@@ -28,6 +28,9 @@ var developer = actions.Actor{Kind: actions.ActorPerson, Label: "d@example.com",
 type events struct {
 	mu   sync.Mutex
 	list []string
+	// waits: each look's set of servers waiting for the key, kept apart so
+	// the event lists other tests compare stay as they were.
+	waits []map[uuid.UUID]bool
 }
 
 func (e *events) add(s string) {
@@ -61,6 +64,14 @@ func (e *events) TestNone(_ context.Context, _, _ uuid.UUID, name string) {
 	e.add("test-none " + name)
 }
 func (e *events) TestNoneClear(context.Context, uuid.UUID, uuid.UUID) {}
+func (e *events) KeyWaiting(_ context.Context, _, _ uuid.UUID, name, reason string) {
+	e.add("key-waiting " + name + ": " + reason)
+}
+func (e *events) KeyWaitsAre(_ context.Context, waiting map[uuid.UUID]bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.waits = append(e.waits, waiting)
+}
 func (e *events) MoveChoose(_ context.Context, _, _ uuid.UUID, app, _, _ string, _ uuid.UUID, _ string) {
 	e.add("move-choose " + app)
 }
@@ -495,7 +506,7 @@ func TestRunWithoutKeySkippedAfterTwoHoursSaysWhy(t *testing.T) {
 			skipped = &r
 		}
 	}
-	if skipped == nil || !strings.Contains(skipped.Reason, "Waiting for another server to share the backup key") {
+	if skipped == nil || !strings.Contains(skipped.Reason, "has not been given the backup key yet") || !strings.Contains(skipped.Reason, "recovery kit") {
 		t.Fatalf("runs = %+v", x.runs(t, x.app))
 	}
 }

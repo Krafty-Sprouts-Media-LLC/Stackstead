@@ -142,3 +142,29 @@ func TestChangesNotSentAlert(t *testing.T) {
 		t.Fatalf("sent = %v", w.rec.subjects())
 	}
 }
+
+// #1629 (#1648 review): one call owns the waiting-for-the-key alerts. Each
+// look names the servers waiting now; every other open one closes, however
+// its server stopped waiting, and the one still waiting stays open.
+func TestKeyWaitsAreClosesEveryServerNoLongerWaiting(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	b := &alerts.Backups{E: w.e}
+	stillWaits, given := uuid.New(), uuid.New()
+	b.KeyWaiting(ctx, w.ws, stillWaits, "serverla", "No server holds the backup key.")
+	b.KeyWaiting(ctx, w.ws, given, "web-02", "No server holds the backup key.")
+	b.KeyWaitsAre(ctx, map[uuid.UUID]bool{stillWaits: true})
+	state := func(server uuid.UUID) string {
+		var s string
+		_ = w.pool.QueryRow(ctx, `select state from alerts where kind = $1 and subject_id = $2 order by opened_at desc limit 1`,
+			alerts.KindBackupKeyWaiting, server).Scan(&s)
+		return s
+	}
+	if state(stillWaits) != "open" || state(given) == "open" {
+		t.Fatalf("still waiting: %s, given the key: %s", state(stillWaits), state(given))
+	}
+	b.KeyWaitsAre(ctx, map[uuid.UUID]bool{})
+	if state(stillWaits) == "open" {
+		t.Fatal("an alert stayed open with no server waiting")
+	}
+}
