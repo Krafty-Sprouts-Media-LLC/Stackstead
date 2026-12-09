@@ -26,7 +26,7 @@ import { ago, clock, gb, mem } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
-import { partTrouble } from '@/routes/apps/trouble'
+import { partBackups, partTrouble } from '@/routes/apps/trouble'
 import { DiskFill } from '@/routes/servers/disk'
 import { ServerHead } from '@/routes/servers/head'
 import { HelperLinkProblem } from '@/routes/servers/helperlink'
@@ -83,6 +83,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const system = Math.max(0, used - appsBytes - (own ?? 0))
 	const free = Math.max(0, s.memTotalBytes - setAside - (own ?? 0) - system)
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
+	const backups = partBackups(alerts.data ?? [])
 	const last = (vals: (number | null)[] | undefined) => [...(vals ?? [])].reverse().find((x) => x != null)
 	// The rates are in bits a second (as the helper sends them); the card says megabytes.
 	const mbps = (rx: (number | null)[] | undefined, tx: (number | null)[] | undefined) => {
@@ -97,6 +98,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 		return x == null && t == null ? null : ((x ?? 0) + (t ?? 0)) / 8e6
 	})
 	const needs = (a: (typeof apps)[number]) => a.parts.filter((p) => trouble.has(p.serviceId)).length
+	// Backup problems count apart and stay amber: the app still serves (#1637).
+	const backupsOf = (a: (typeof apps)[number]) => a.parts.filter((p) => backups.has(p.serviceId)).length
 	const listed = [...apps]
 		.map((a) => ({
 			a,
@@ -320,6 +323,14 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 														title={`${needs(a)} needs you`}
 													>
 														{needs(a)}
+													</span>
+												)}
+												{needs(a) === 0 && backupsOf(a) > 0 && (
+													<span
+														className="ml-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-warn px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
+														title={`${backupsOf(a)} backup ${backupsOf(a) === 1 ? 'problem' : 'problems'}`}
+													>
+														{backupsOf(a)}
 													</span>
 												)}
 											</Go>

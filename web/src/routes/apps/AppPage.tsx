@@ -37,7 +37,7 @@ import {
 import { HowItIsDoing } from '@/routes/apps/overview-how'
 import { PartPanel } from '@/routes/apps/part-panel'
 import { PartsMap } from '@/routes/apps/parts-map'
-import { partTrouble } from '@/routes/apps/trouble'
+import { isBackupAlert, partBackups, partTrouble } from '@/routes/apps/trouble'
 import { WrongPortFix } from '@/routes/apps/wrong-port'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -75,10 +75,15 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const shown = m?.environment ? envs.find((e) => e.id === m.environment?.id) : undefined
 	// Trouble comes from alerts and failed deploys: a part's own status only says new or running.
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
+	// A backup problem is a warning under the part, never its state: the part still runs (#1637).
+	const backups = partBackups(alerts.data ?? [])
 	const parts = (m?.parts ?? []).map((x) => {
 		const t = trouble.get(x.id)
+		const backup = backups.get(x.id)?.why
 		// The card says why: an alert's title, or how its deploy failed (#1199).
-		return t ? { ...x, status: t.tone === 'err' ? 'failed' : 'warning', why: t.why } : x
+		return t
+			? { ...x, status: t.tone === 'err' ? 'failed' : 'warning', why: t.why, backup }
+			: { ...x, backup }
 	})
 	const main =
 		parts.find((x) => x.public && x.kind !== 'database') ?? parts.find((x) => x.kind !== 'database')
@@ -98,7 +103,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const exceptions = (notes.data ?? []).filter((n) => n.kind === 'exception')
 	const freshData = parts.some((x) => x.kind === 'database' && x.status === 'new')
 	const base = `/${w.id}/apps/${p.slug ?? p.id}`
-	const st = appState(parts, trouble)
+	const st = appState(parts, trouble, false, backups)
 	const live = shown
 		? (deps.data ?? []).find(
 				(d) => d.projectId === p.id && d.environmentId === shown.id && d.status === 'succeeded',
@@ -119,7 +124,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							{mine.map((a) => (
 								<ProblemStrip
 									key={a.id}
-									tone={a.severity === 'advisory' ? 'warn' : 'err'}
+									tone={a.severity === 'advisory' || isBackupAlert(a) ? 'warn' : 'err'}
 									title={a.title}
 									cause={a.what}
 								>

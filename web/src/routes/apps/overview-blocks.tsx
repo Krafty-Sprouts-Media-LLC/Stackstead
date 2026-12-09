@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { deployVersion, versionLabel } from '@/lib/version'
 import { differsFromProduction, isProduction } from '@/routes/apps/env-switch'
 import { memWords } from '@/routes/apps/overview-how'
+import { isBackupAlert } from '@/routes/apps/trouble'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { StepIcon } from '@/routes/deployments/StepIcon'
 import { serversQuery } from '@/routes/servers/queries'
@@ -166,7 +167,7 @@ export function WhatHappened({
 			key: a.id,
 			at: a.openedAt,
 			icon:
-				a.severity === 'advisory' ? (
+				a.severity === 'advisory' || isBackupAlert(a) ? (
 					<Glyph name="warn" className="size-4 text-warn" aria-hidden="true" />
 				) : (
 					<Glyph name="alert" className="size-4 text-err" aria-hidden="true" />

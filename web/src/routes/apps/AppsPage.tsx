@@ -25,7 +25,15 @@ import { buttonVariants } from '@/components/ui/button'
 import { agoShort, mem } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
-import { mainEnv, partTrouble, type Trouble, unreachableServers } from '@/routes/apps/trouble'
+import {
+	type BackupNote,
+	backupNote,
+	mainEnv,
+	partBackups,
+	partTrouble,
+	type Trouble,
+	unreachableServers,
+} from '@/routes/apps/trouble'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** A part's dot from its status. */
@@ -51,7 +59,8 @@ export function appState(
 	parts: { id: string; status: string }[],
 	trouble: Map<string, Trouble>,
 	unreachable = false,
-): { tone: DotTone; word: string } {
+	backups?: Map<string, BackupNote>,
+): { tone: DotTone; word: string; note?: string } {
 	if (parts.length === 0) return { tone: 'off', word: 'Nothing in it yet' }
 	// Nothing has ever run, so nothing can be "Running" with parts that need you.
 	// A first deploy that went wrong is trouble, not "not yet": its parts stay new until one succeeds.
@@ -67,10 +76,13 @@ export function appState(
 		return {
 			tone: parts.some((s) => tone(s) === 'err') ? 'err' : 'warn',
 			word: bad === 1 ? 'Running, 1 part needs you' : `Running, ${bad} parts need you`,
+			note: backupNote(parts, backups),
 		}
-	if (parts.some((s) => tone(s) === 'run')) return { tone: 'run', word: 'Deploying' }
-	if (unreachable) return { tone: 'warn', word: 'Running, but visitors cannot reach it' }
-	return { tone: 'ok', word: 'Running' }
+	// A backup problem is a warning beside the state, never the state: the parts still run (#1637).
+	const note = backupNote(parts, backups)
+	if (parts.some((s) => tone(s) === 'run')) return { tone: 'run', word: 'Deploying', note }
+	if (unreachable) return { tone: 'warn', word: 'Running, but visitors cannot reach it', note }
+	return { tone: 'ok', word: 'Running', note }
 }
 
 const ENGINES: [RegExp, string][] = [
@@ -104,10 +116,11 @@ export function AppsPage() {
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const alerts = useQuery(alertsQuery(w.id))
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
+	const backups = partBackups(alerts.data ?? [])
 	const cut = unreachableServers(alerts.data ?? [])
 	const stateOf = (p: Project) => {
 		const e = mainEnv(p)
-		return appState(e?.services ?? [], trouble, !!e && cut.has(e.serverId))
+		return appState(e?.services ?? [], trouble, !!e && cut.has(e.serverId), backups)
 	}
 	const overview = useQuery(overviewQuery(w.id, '1h'))
 	const notes = useQueries({
@@ -121,7 +134,7 @@ export function AppsPage() {
 	const [q, setQ] = useState('')
 	const list = projects.data ?? []
 	const parts = list.reduce((t, p) => t + p.environments.reduce((u, e) => u + e.services.length, 0), 0)
-	const needs = list.filter((p) => ['err', 'warn'].includes(stateOf(p).tone))
+	const needs = list.filter((p) => ['err', 'warn'].includes(stateOf(p).tone) || !!stateOf(p).note)
 	// An app's exceptions: the notes it keeps about what is not the Stackstead way.
 	const exceptionsOf = new Map(
 		list.map((p, i) => [p.id, (notes[i]?.data ?? []).filter((n) => n.kind === 'exception')]),
@@ -289,6 +302,7 @@ export function AppsPage() {
 								return (
 									<span>
 										<StateWord tone={st.tone}>{st.word}</StateWord>
+										{st.note && <span className="text-warn-ink"> · {st.note}</span>}
 										{ex && (
 											<>
 												{' '}

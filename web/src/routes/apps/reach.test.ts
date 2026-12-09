@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
 import { appState } from '@/routes/apps/AppsPage'
-import { partTrouble, type Trouble, unreachableServers } from '@/routes/apps/trouble'
+import { partBackups, partTrouble, type Trouble, unreachableServers } from '@/routes/apps/trouble'
 
 const alert = (over: Partial<Alert>): Alert => ({
 	id: 'a1',
@@ -80,5 +80,50 @@ describe('an app on a server visitors cannot reach', () => {
 		expect(appState(parts, new Map([['web', { tone: 'err', why: 'x' }]]), true).word).toBe(
 			'Running, 1 part needs you',
 		)
+	})
+})
+
+describe('backup problems are amber, never a part failing (#1637)', () => {
+	const backup = (id: string, kind = 'backup-failing') =>
+		alert({
+			id: `a-${id}`,
+			kind,
+			serviceId: id,
+			severity: 'action',
+			subjectKind: 'service',
+			title: 'Backup failing',
+		})
+	const parts = ['worker', 'web', 'redis', 'mariadb'].map((id) => ({ id, status: 'running' }))
+
+	it("leaves backup alerts out of a part's trouble and notes them apart", () => {
+		const alerts = parts.map((p) => backup(p.id))
+		expect(partTrouble(alerts, []).size).toBe(0)
+		expect(partBackups(alerts).size).toBe(4)
+		// A crashing part is still trouble, red, whatever its backups say.
+		const mixed = [
+			...alerts,
+			alert({ kind: 'crashing', serviceId: 'web', severity: 'outage', title: 'web crashing' }),
+		]
+		expect(partTrouble(mixed, []).get('web')?.tone).toBe('err')
+	})
+
+	it('keeps an app whose four parts run at Running, with an amber note', () => {
+		const backups = partBackups(parts.map((p) => backup(p.id)))
+		expect(appState(parts, partTrouble([], []), false, backups)).toEqual({
+			tone: 'ok',
+			word: 'Running',
+			note: 'backups failing',
+		})
+	})
+
+	it('says waiting when every backup problem only awaits the key', () => {
+		const backups = partBackups(parts.map((p) => backup(p.id, 'backup-key-waiting')))
+		expect(appState(parts, new Map(), false, backups).note).toBe('backups waiting')
+	})
+
+	it('still turns red for a part in trouble, and keeps the note', () => {
+		const backups = partBackups([backup('web')])
+		const st = appState(parts, new Map([['web', { tone: 'err', why: 'x' }]]), false, backups)
+		expect(st).toMatchObject({ tone: 'err', word: 'Running, 1 part needs you', note: 'backups failing' })
 	})
 })
