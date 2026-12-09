@@ -164,6 +164,8 @@ export function sourceOf(name: string, parts: PartRef[]): Source | null {
 			return { text: 'The environment’s name', follows: 'the environment’s name' }
 		case 'STACKSTEAD_VERSION':
 			return { text: 'Stackstead’s version', follows: 'Stackstead’s version' }
+		case 'STACKSTEAD_PANEL_URL':
+			return { text: 'The panel’s address', follows: 'the panel’s address' }
 	}
 	return null
 }

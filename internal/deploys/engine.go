@@ -102,6 +102,10 @@ type EngineDeps struct {
 	Checks []Check
 	// Automatic gives a service's automatic variables (database URLs, PUBLIC_URL).
 	Automatic func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error)
+	// PanelURL is the address people open the dashboard at, read at each
+	// deploy so a change of it reaches the parts at their next one. Every
+	// app part gets it as STACKSTEAD_PANEL_URL (#1689); nil gives none.
+	PanelURL func() string
 	// Archive gives where a database that keeps every change sends each
 	// timeline it spools from a server (backups.Deps.ArchiveFor), and false
 	// when it does not; nil sends none.
@@ -262,11 +266,33 @@ func NewEngine(ctx context.Context, d EngineDeps) (*Engine, error) {
 // Steps is where deployments keep their steps and logs.
 func (e *Engine) Steps() *Steps { return e.steps }
 
+// Automatic is what Stackstead sets for a part at a deploy, but for
+// STACKSTEAD_VERSION, which depends on what it runs: Automatic's values, and
+// an app part's STACKSTEAD_PANEL_URL. The Variables list shows these, so it
+// says what a deploy would set.
+func (e *Engine) Automatic(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
+	return e.automatic(ctx, q, s)
+}
+
 func (e *Engine) automatic(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
-	if e.d.Automatic == nil {
-		return nil, nil
+	var out map[string]variables.Automatic
+	if e.d.Automatic != nil {
+		var err error
+		if out, err = e.d.Automatic(ctx, q, s); err != nil {
+			return nil, err
+		}
 	}
-	return e.d.Automatic(ctx, q, s)
+	// The panel's address: not a secret (its sign-in page is there) and with
+	// no token; a database part gets none, as it gets no app variables.
+	if e.d.PanelURL != nil && s.Kind != services.KindDatabase {
+		if u := strings.TrimRight(e.d.PanelURL(), "/"); u != "" {
+			if out == nil {
+				out = map[string]variables.Automatic{}
+			}
+			out[variables.PanelURL] = variables.Automatic{Value: u}
+		}
+	}
+	return out, nil
 }
 
 func (e *Engine) auth(ctx context.Context, q db.Querier, wsID uuid.UUID, image string) (*proto.RegistryAuth, error) {

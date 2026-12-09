@@ -114,10 +114,14 @@ export function ProjectStandard({
 		],
 		['Logs and usage', 'Kept 14 days, with alerts'],
 	]
-	const gets = ['PORT', 'PUBLIC_URL', 'STACKSTEAD_APP', 'STACKSTEAD_PART', 'STACKSTEAD_ENVIRONMENT'].concat(
-		hasDatabase ? ['DATABASE_URL'] : [],
-		hasCache ? ['REDIS_URL'] : [],
-	)
+	const gets = [
+		'PORT',
+		'PUBLIC_URL',
+		'STACKSTEAD_APP',
+		'STACKSTEAD_PART',
+		'STACKSTEAD_ENVIRONMENT',
+		'STACKSTEAD_PANEL_URL',
+	].concat(hasDatabase ? ['DATABASE_URL'] : [], hasCache ? ['REDIS_URL'] : [])
 	const ask = (q: string) => {
 		if (!assistant) return
 		assistant.setOpen(true)
