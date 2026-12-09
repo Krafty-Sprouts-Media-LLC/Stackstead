@@ -24,7 +24,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { useWidth } from '@/hooks/use-width'
 import { when, whenIn, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { versionLabel } from '@/lib/version'
+import { updateWords, versionLabel } from '@/lib/version'
 import {
 	appDeploysQuery,
 	appTriggersQuery,
@@ -192,6 +192,9 @@ export function drawnSteps(
 
 /** A deploy's version as the drawing writes it: a commit in mono and its message, or the tag · short digest in mono. */
 function Version({ e }: { e: Entry }) {
+	// An image update changed no code: it says what it did and shows no commit (#1638).
+	const update = updateWords(e)
+	if (update) return <>{update}</>
 	if (e.commit)
 		return (
 			<>
@@ -369,6 +372,8 @@ function Line({
 /** The live version as the drawing writes it in Live now: the tag · short digest, or the commit for a built one. */
 function LiveVersion({ e }: { e: Entry }) {
 	const v = e.parts.find((x) => x.version)?.version ?? null
+	const update = updateWords(e)
+	if (update) return <>{update}</>
 	if (e.label && !e.commit) return <>{e.label}</>
 	return (
 		<span className="font-mono text-mono">
@@ -381,6 +386,8 @@ function LiveVersion({ e }: { e: Entry }) {
 function DetailTitle({ e }: { e: Entry }) {
 	const rb = rollbackLine(e, whenIn)
 	if (rb) return <>{rb}</>
+	const update = updateWords(e)
+	if (update) return <>{update}</>
 	if (e.commit) return <>{e.commitMessage}</>
 	if (e.label) return <>{e.label}</>
 	return <LiveVersion e={e} />

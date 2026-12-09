@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
+import { runningWords } from '@/lib/version'
 import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
 import { AccountMenu } from './account-menu'
 import { ChangesBar } from './ChangesBar'
@@ -423,7 +424,7 @@ function TopBar({
 					className="inline-flex h-7 items-center gap-1.75 rounded-pill bg-brand-soft px-2.75 text-note font-medium whitespace-nowrap text-brand max-md:hidden"
 				>
 					<Dot tone="run" />
-					{running.length === 1 ? `${running[0].projectName} deploying` : `${running.length} deploying`}
+					{running.length === 1 ? runningWords(running[0]) : `${running.length} deploying`}
 				</HrefLink>
 			)}
 			{current && <BellLink ws={current.id} />}

@@ -412,6 +412,33 @@ describe('Deployments tab: how new versions arrive (#890)', () => {
 		expect(screen.queryByRole('button', { name: 'Deploy main' })).toBeNull()
 	})
 
+	it('says what an image update did, with no commit (#1638)', async () => {
+		const update = entry('d8', 'succeeded', [part('web1', 'Web', 'live', 'x')], {
+			live: true,
+			commit: '388ac71f0aa1',
+			commitMessage: 'Fix the footer',
+			label: 'Updated to Redis 8.12.2',
+		})
+		api('developer', [update])
+		renderAt('/w1/apps/telema/deployments')
+		await screen.findAllByText('Updated Redis to 8.12.2')
+		expect(screen.queryByText(/388ac71/)).toBeNull()
+		expect(screen.queryByText('Fix the footer')).toBeNull()
+		expect(screen.queryByText('Updated to Redis 8.12.2')).toBeNull()
+	})
+
+	it('says Updating, not Deploying, while an image update runs (#1638)', async () => {
+		const going = entry('d8', 'running', [part('web1', 'Web', 'deploying', 'x')], {
+			commit: '388ac71f0aa1',
+			label: 'Updated to Redis 8.12.2',
+		})
+		api('developer', [going])
+		renderAt('/w1/apps/telema/deployments')
+		await screen.findAllByText('Updating Redis to 8.12.2')
+		expect(screen.queryByText(/388ac71/)).toBeNull()
+		expect(screen.queryByText('Deploying')).toBeNull()
+	})
+
 	it('says the registry is checked when a part watches one', async () => {
 		api('developer', [live], {
 			[`GET ${W}/environments/e1/triggers`]: {

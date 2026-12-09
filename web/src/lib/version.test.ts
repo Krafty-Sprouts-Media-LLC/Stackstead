@@ -1,6 +1,6 @@
 // The version a person reads: the tag, then the digest shortened like a commit.
 import { describe, expect, it } from 'vitest'
-import { deployVersion, versionLabel } from '@/lib/version'
+import { deployVersion, runningWords, updateWords, versionLabel } from '@/lib/version'
 
 const DIGEST = 'e831a13f71cc350cde748aa7a0e952744cf842bf0e08eba0a3c49fe61d2445e9'
 
@@ -34,5 +34,35 @@ describe('deployVersion', () => {
 		expect(deployVersion({ tag: `latest@sha256:${DIGEST}`, source: 'image', commit: '4f2a9c81d0aa' })).toBe(
 			'latest · e831a13',
 		)
+	})
+})
+
+describe('updateWords (#1638)', () => {
+	it('names an image update by its part and version, by state', () => {
+		const label = 'Updated to Redis 8.12.2'
+		expect(updateWords({ label, state: 'running' })).toBe('Updating Redis to 8.12.2')
+		expect(updateWords({ label, status: 'succeeded' })).toBe('Updated Redis to 8.12.2')
+		expect(updateWords({ label, status: 'failed' })).toBe('Update Redis to 8.12.2')
+	})
+	it('reads the label that names where it came from', () => {
+		const label = 'Update redis 8.12.1 → 8.12.2'
+		expect(updateWords({ label, state: 'running' })).toBe(label)
+		expect(updateWords({ label, state: 'succeeded' })).toBe('Updated redis to 8.12.2')
+	})
+	it('leaves any other deploy alone', () => {
+		expect(updateWords({ label: 'Rolled back to the last one', state: 'running' })).toBeNull()
+		expect(updateWords({ label: '', state: 'running' })).toBeNull()
+	})
+	it('puts it in deployVersion and the top bar, never a commit or the app name', () => {
+		const d = {
+			tag: 'redis:8',
+			source: 'git',
+			commit: '388ac71f0aa1',
+			label: 'Updated to Redis 8.12.2',
+			status: 'running',
+		}
+		expect(deployVersion(d)).toBe('Updating Redis to 8.12.2')
+		expect(runningWords({ projectName: 'wheelsinquirer', label: d.label })).toBe('Updating Redis')
+		expect(runningWords({ projectName: 'wheelsinquirer', label: '' })).toBe('wheelsinquirer deploying')
 	})
 })
