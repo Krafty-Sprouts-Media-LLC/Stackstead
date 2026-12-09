@@ -782,7 +782,7 @@ describe('Backups', () => {
 	it('show recovery key is only for owners', async () => {
 		api('admin')
 		const dialog = await panel('bk-key')
-		expect(await within(dialog).findByText(/web-01/)).toBeInTheDocument()
+		expect((await within(dialog).findAllByText(/web-01/))[0]).toBeInTheDocument()
 		expect(within(dialog).queryByRole('button', { name: /Show recovery key/ })).not.toBeInTheDocument()
 	})
 
@@ -854,6 +854,69 @@ describe('Backups', () => {
 		expect(sent[1]).toMatchObject({ server: 's1' })
 		// The control server is sent the key wrapped to the checking server only.
 		expect(JSON.stringify(sent)).not.toContain(hexKey)
+	})
+
+	// #1629: no server that holds the key is online, so the waiting one gets
+	// it from the recovery kit, wrapped in the browser to its own key only.
+	it('gives a waiting server the key from the recovery kit when no holder is online', async () => {
+		const theKey = crypto.getRandomValues(new Uint8Array(32))
+		const hexKey = Array.from(theKey, (x) => x.toString(16).padStart(2, '0')).join('')
+		const serverla = await newPair()
+		const sent: Record<string, unknown>[] = []
+		api('owner', {
+			[`GET ${W}/backups/key`]: {
+				body: {
+					made: true,
+					holding: [{ id: 's0', name: 'test001', online: false }],
+					waiting: [
+						{
+							id: 's2',
+							name: 'serverla',
+							online: true,
+							publicKey: btoa(String.fromCharCode(...serverla.publicRaw)),
+						},
+					],
+				},
+			},
+			[`POST ${W}/backups/key/give`]: async (b) => {
+				const body = b as { server: string; wrapped: string; password: string }
+				sent.push(body)
+				const got = await unwrap(serverla.privateKey, serverla.publicRaw, fromB64(body.wrapped))
+				return { body: { ok: toB64(got) === toB64(theKey) } }
+			},
+		})
+		const sheet = await panel('bk-key')
+		expect(await within(sheet).findByText(/no server that holds it is online/)).toBeInTheDocument()
+		expect(within(sheet).getByText(/Only test001 holds it/)).toBeInTheDocument()
+		await userEvent.click(within(sheet).getByRole('button', { name: 'Give it from your recovery kit' }))
+		const dialog = await screen.findByRole('dialog', { name: /Give serverla the key/ })
+		const give = within(dialog).getByRole('button', { name: 'Give serverla the key' })
+		expect(give).toBeDisabled()
+		const kit = new File([`Backup key (restic's password): ${hexKey}\n`], 'kit.txt', { type: 'text/plain' })
+		await userEvent.upload(within(dialog).getByLabelText('Your recovery kit'), kit)
+		await userEvent.type(within(dialog).getByLabelText('Your password'), 'secret')
+		await userEvent.click(give)
+		await waitFor(() => expect(sent).toHaveLength(1))
+		expect(sent[0]).toMatchObject({ server: 's2', password: 'secret' })
+		// Only the wrap leaves the browser, never the key itself.
+		expect(JSON.stringify(sent)).not.toContain(hexKey)
+	})
+
+	it('offers no kit button while a server that holds the key is online', async () => {
+		api('owner', {
+			[`GET ${W}/backups/key`]: {
+				body: {
+					made: true,
+					holding: [{ id: 's1', name: 'web-01', online: true }],
+					waiting: [{ id: 's2', name: 'serverla', online: true, publicKey: 'AA==' }],
+				},
+			},
+		})
+		const sheet = await panel('bk-key')
+		expect(await within(sheet).findByText(/shares it within a minute/)).toBeInTheDocument()
+		expect(
+			within(sheet).queryByRole('button', { name: 'Give it from your recovery kit' }),
+		).not.toBeInTheDocument()
 	})
 
 	it('a change going on shows each step, storage and database, and cancels', async () => {

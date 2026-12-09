@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
@@ -227,8 +228,12 @@ func (s *server) listBackupStorages(w http.ResponseWriter, r *http.Request) {
 }
 
 type keyServer struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
+	ID     uuid.UUID `json:"id"`
+	Name   string    `json:"name"`
+	Online bool      `json:"online"`
+	// PublicKey is a waiting server's own public key, so the owner's browser
+	// can wrap the key from the recovery kit to it (#1629). Never a key.
+	PublicKey []byte `json:"publicKey,omitempty"`
 }
 
 // backupKeyState says whether the workspace's backup key exists, which
@@ -257,7 +262,8 @@ func (s *server) backupKeyState(w http.ResponseWriter, r *http.Request) {
 }
 
 func keyServers(ctx context.Context, s *server, ws uuid.UUID, holding bool) ([]keyServer, error) {
-	rows, err := s.Pool.Query(ctx, `select s.id, s.name from servers s where s.workspace_id = $1 and s.removed_at is null
+	rows, err := s.Pool.Query(ctx, `select s.id, s.name, s.last_seen_at, case when $2 then null else (select k.public_key from helper_backup_keys k where k.server_id = s.id) end
+		from servers s where s.workspace_id = $1 and s.removed_at is null
 		and exists (select 1 from backup_key_wraps w join workspaces kx on kx.id = w.workspace_id
 			where w.workspace_id = s.workspace_id and w.server_id = s.id and w.generation = kx.backup_key_generation) = $2
 		order by lower(s.name)`, ws, holding)
@@ -266,7 +272,10 @@ func keyServers(ctx context.Context, s *server, ws uuid.UUID, holding bool) ([]k
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (keyServer, error) {
 		var k keyServer
-		return k, r.Scan(&k.ID, &k.Name)
+		var seen *time.Time
+		err := r.Scan(&k.ID, &k.Name, &seen, &k.PublicKey)
+		k.Online = seen != nil && time.Since(*seen) <= fleet.OfflineAfter
+		return k, err
 	})
 	if out == nil {
 		out = []keyServer{}

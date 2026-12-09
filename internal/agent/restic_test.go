@@ -529,6 +529,25 @@ func TestStorageCheckInitsWhenMissing(t *testing.T) {
 	}
 }
 
+// #1629: open only, as a key from the recovery kit is proved, never starts a
+// store: an empty bucket would otherwise "open" with any key.
+func TestStorageCheckOpenOnlyNeverInits(t *testing.T) {
+	h := newHelperWorld(t)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		if args[0] == "cat" {
+			return "", &docker.ExitError{Code: 10, Stderr: "Fatal: repository does not exist"}
+		}
+		return "", nil
+	}
+	res := h.job(proto.JobStorageCheck, proto.BackupJob{OpenOnly: true})
+	if res.OK || !strings.Contains(res.Message, "no backups in this storage") {
+		t.Fatalf("res = %+v", res)
+	}
+	if len(h.f.find("init")) != 0 {
+		t.Fatal("open only started a repository")
+	}
+}
+
 // The storage test also reads the bucket's expiry rules and hands the answer
 // back (#777): here a bucket whose rule expires everything in stackstead/.
 func TestStorageCheckReportsABucketRuleThatExpiresBackups(t *testing.T) {

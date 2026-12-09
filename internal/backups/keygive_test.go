@@ -1,0 +1,164 @@
+// #1629: when no server that holds the backup key is online, an owner gives a
+// waiting server the key from the recovery kit. The browser wraps it to that
+// server; the server opens every tested storage with it, open only, and the
+// wrap is kept only then.
+package backups_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/keywrap"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+type giveWorld struct {
+	*keyWorld
+	waiting  uuid.UUID
+	openOnly []bool
+}
+
+func newGiveWorld(t *testing.T) *giveWorld {
+	t.Helper()
+	k := newKeyWorld(t)
+	g := &giveWorld{keyWorld: k, waiting: uuid.Must(uuid.NewV7())}
+	ctx := context.Background()
+	if _, err := k.pool.Exec(ctx, `insert into servers (id, workspace_id, name, agent_version) values ($1, $2, 'serverla', '1.11.3')`, g.waiting, k.ws); err != nil {
+		t.Fatal(err)
+	}
+	k.f.join(t, k.world, g.waiting)
+	// The only holder is gone, and the storage passed its test.
+	k.f.mu.Lock()
+	k.f.online[k.server] = false
+	k.f.mu.Unlock()
+	if _, err := k.pool.Exec(ctx, `update backup_storages set checked_at = now(), check_error = '' where id = $1`, k.st); err != nil {
+		t.Fatal(err)
+	}
+	// A storage check opens the storage with the key it is given: only the
+	// workspace's key opens it.
+	plain := k.f.answer
+	k.f.answer = func(server uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind != proto.JobStorageCheck {
+			if plain != nil {
+				return plain(server, j)
+			}
+			return proto.JobResult{}, false
+		}
+		g.openOnly = append(g.openOnly, j.Backup.OpenOnly)
+		key, err := keywrap.Unwrap(k.f.keys[server], j.Backup.Wrapped)
+		if err != nil || !bytes.Equal(key, k.gen1) {
+			return proto.JobResult{ID: j.ID, Message: "Fatal: wrong password or no key found"}, true
+		}
+		return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{}}, true
+	}
+	return g
+}
+
+// kit is the key wrapped, as the browser does, to the waiting server.
+func (g *giveWorld) kit(t *testing.T, key []byte) string {
+	t.Helper()
+	w, err := keywrap.Wrap(g.f.keys[g.waiting].PublicKey(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.StdEncoding.EncodeToString(w)
+}
+
+func (g *giveWorld) held(t *testing.T) bool {
+	t.Helper()
+	var n int
+	if err := g.pool.QueryRow(context.Background(), `select count(*) from backup_key_wraps where server_id = $1`, g.waiting).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n > 0
+}
+
+func TestGiveKeyFromKit(t *testing.T) {
+	g := newGiveWorld(t)
+	in := map[string]any{"server": g.waiting, "wrapped": g.kit(t, g.gen1)}
+	if _, err := g.execAs(t, ownerP, "backup.key.give", false, in); err == nil || !strings.Contains(err.Error(), "password again") {
+		t.Fatalf("without the password again: %v", err)
+	}
+	if _, err := g.execAs(t, ownerP, "backup.key.give", true, in); err != nil {
+		t.Fatal(err)
+	}
+	if !g.held(t) {
+		t.Fatal("serverla does not hold the key")
+	}
+	if len(g.openOnly) != 1 || !g.openOnly[0] {
+		t.Fatalf("the proof did not open the storage open only: %v", g.openOnly)
+	}
+	// The wrap kept opens on serverla to the workspace's key.
+	var w []byte
+	if err := g.pool.QueryRow(context.Background(), `select wrapped from backup_key_wraps where server_id = $1`, g.waiting).Scan(&w); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := keywrap.Unwrap(g.f.keys[g.waiting], w); err != nil || !bytes.Equal(got, g.gen1) {
+		t.Fatal("the kept wrap does not open to the workspace's key")
+	}
+	if _, err := g.execAs(t, ownerP, "backup.key.give", true, in); err == nil || !strings.Contains(err.Error(), "holds the backup key already") {
+		t.Fatalf("a second give: %v", err)
+	}
+}
+
+func TestGiveKeyRefusesAWrongKit(t *testing.T) {
+	g := newGiveWorld(t)
+	wrong := bytes.Repeat([]byte{7}, 32)
+	_, err := g.execAs(t, ownerP, "backup.key.give", true, map[string]any{"server": g.waiting, "wrapped": g.kit(t, wrong)})
+	if err == nil || !strings.Contains(err.Error(), "does not open your backups") {
+		t.Fatalf("a wrong kit: %v", err)
+	}
+	if g.held(t) {
+		t.Fatal("a wrong kit was kept")
+	}
+}
+
+func TestGiveKeyRefusals(t *testing.T) {
+	g := newGiveWorld(t)
+	ctx := context.Background()
+	in := map[string]any{"server": g.waiting, "wrapped": g.kit(t, g.gen1)}
+	// A holder online shares it: no kit is needed.
+	g.f.mu.Lock()
+	g.f.online[g.server] = true
+	g.f.mu.Unlock()
+	if _, err := g.execAs(t, ownerP, "backup.key.give", true, in); err == nil || !strings.Contains(err.Error(), "is online") {
+		t.Fatalf("with a holder online: %v", err)
+	}
+	g.f.mu.Lock()
+	g.f.online[g.server] = false
+	g.f.online[g.waiting] = false
+	g.f.mu.Unlock()
+	if _, err := g.execAs(t, ownerP, "backup.key.give", true, in); err == nil || !strings.Contains(err.Error(), "must be online") {
+		t.Fatalf("serverla offline: %v", err)
+	}
+	g.f.mu.Lock()
+	g.f.online[g.waiting] = true
+	g.f.mu.Unlock()
+	if _, err := g.pool.Exec(ctx, `update servers set agent_version = '1.11.2' where id = $1`, g.waiting); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.execAs(t, ownerP, "backup.key.give", true, in); err == nil || !strings.Contains(err.Error(), "Update serverla") {
+		t.Fatalf("an older helper: %v", err)
+	}
+	if _, err := g.pool.Exec(ctx, `update servers set agent_version = '1.11.3' where id = $1`, g.waiting); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.Exec(ctx, `update backup_storages set checked_at = null`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.execAs(t, ownerP, "backup.key.give", true, in); err == nil || !strings.Contains(err.Error(), "nothing to check the kit against") {
+		t.Fatalf("no tested storage: %v", err)
+	}
+	if g.held(t) {
+		t.Fatal("a refused give was kept")
+	}
+	// Only owners; never the assistant.
+	if _, err := g.execAs(t, admin, "backup.key.give", true, in); err == nil {
+		t.Fatal("an admin gave the key")
+	}
+}
