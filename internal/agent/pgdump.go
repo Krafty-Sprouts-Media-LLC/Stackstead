@@ -67,9 +67,12 @@ if [ "$super" = t ]; then
   pg_dumpall > "$d/.` + proto.DumpFile + `.part"
 else
   pg_dump "$PGDATABASE" > "$d/.` + proto.DumpFile + `.part"
+  only=1
 fi
 tail -n 5 "$d/.` + proto.DumpFile + `.part" | grep -q "dump complete" || { echo "the dump ended early" >&2; exit 4; }
 mv -f "$d/.` + proto.DumpFile + `.part" "$d/` + proto.DumpFile + `"
+# Said last, once the dump is whole: only this database was dumped.
+[ -z "${only:-}" ] || echo "dumped-one"
 `
 
 // dumpRoom is the room check both dump scripts make before they write

@@ -34,7 +34,7 @@ export interface ServiceCoverage {
 	liveDbHint?: string
 	/**
 	 * How the newest files backup of a MySQL or MariaDB app part made its
-	 * database safe to restore (#1428): "dump", "stopped", "missing", or "".
+	 * database safe to restore (#1428): "dump", "stopped", "one" (only its own database, #1561), "missing", or "".
 	 * Absent from older servers.
 	 */
 	dump?: string

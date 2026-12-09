@@ -645,7 +645,7 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 	// A dumped (or stopped) MySQL, MariaDB or PostgreSQL part needs no "its
 	// files were copied while it ran" note: the dump is in the same restore
 	// point.
-	if safe := dumped == DumpDone || dumped == DumpStopped; (res.Backup.SQLite || res.Backup.LiveDB != "") && (!safe || res.Backup.LiveDB != dumpedEngine(j.Backup.Dump)) {
+	if safe := dumped == DumpDone || dumped == DumpStopped || dumped == DumpOne; (res.Backup.SQLite || res.Backup.LiveDB != "") && (!safe || res.Backup.LiveDB != dumpedEngine(j.Backup.Dump)) {
 		engine := res.Backup.LiveDB
 		if engine == "" {
 			engine = "SQLite" // an older helper only says sqlite

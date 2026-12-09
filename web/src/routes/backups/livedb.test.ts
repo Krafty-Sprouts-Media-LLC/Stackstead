@@ -33,6 +33,11 @@ describe('dumpNote', () => {
 	it('says a stopped part was copied whole', () => {
 		expect(dumpNote('stopped')).toContain('copied whole')
 	})
+	// #1561 item 3: a user that is no superuser dumps only its own database.
+	it('says when only its own database was dumped, and how to dump them all', () => {
+		expect(dumpNote('one')).toContain('Only its own database')
+		expect(dumpNote('one')).toContain('POSTGRESQL_POSTGRES_PASSWORD')
+	})
 	it('warns when nothing was dumped', () => {
 		expect(dumpNote('missing')).toContain('may not restore')
 	})
