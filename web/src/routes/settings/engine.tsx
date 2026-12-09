@@ -50,6 +50,8 @@ export interface Line {
 	text?: ReactNode
 	/** A second line under its name (V7 .sline .sh), such as where a value comes from. */
 	hint?: ReactNode
+	/** Move the value down when it needs more room than the label can spare. */
+	wrapValue?: boolean
 	/** For custom: the right-hand side. */
 	render?: () => ReactNode
 	/** Drawn after the control, such as a button that opens a side panel. */
@@ -308,22 +310,25 @@ export function LineRow({
 	sub,
 	children,
 	className,
+	wrapValue = false,
 }: {
 	label: ReactNode
 	tip?: string
 	sub?: ReactNode
 	children?: ReactNode
 	className?: string
+	wrapValue?: boolean
 }) {
 	return (
 		<div
 			data-line=""
 			className={cn(
 				'flex min-h-13 items-center justify-between gap-4.5 border-line py-2 not-first:border-t max-page:flex-wrap',
+				wrapValue && 'flex-wrap',
 				className,
 			)}
 		>
-			<span className="min-w-0 flex-1">
+			<span className={cn('min-w-0', wrapValue ? 'flex-auto' : 'flex-1')}>
 				<span className="inline-flex items-center gap-1.5">
 					<span className="min-w-0 break-words">{label}</span>
 					{tip && <InfoHint text={tip} />}
@@ -335,7 +340,7 @@ export function LineRow({
 				)}
 			</span>
 			{children && (
-				<span className="flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
+				<span className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
 					{children}
 				</span>
 			)}
@@ -353,12 +358,13 @@ export function SettingLine({ l }: { l: Line }) {
 			data-line=""
 			className={cn(
 				'flex min-h-13 items-center justify-between gap-4.5 border-line py-2 not-first:border-t max-page:flex-wrap',
+				l.wrapValue && 'flex-wrap',
 				l.soon && 'opacity-60',
 			)}
 		>
-			<span className="min-w-0 flex-1">
+			<span className={cn('min-w-0', l.wrapValue ? 'flex-auto' : 'flex-1')}>
 				<span className="inline-flex items-center gap-1.5">
-					<span className="min-w-0">{l.label}</span>
+					<span className="min-w-0 break-words">{l.label}</span>
 					{tip && <InfoHint text={tip} />}
 					{dirty && (
 						<span
@@ -375,7 +381,7 @@ export function SettingLine({ l }: { l: Line }) {
 					</span>
 				)}
 			</span>
-			<span className="flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
+			<span className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
 				{dirty && l.save && !l.readonly && l.def !== undefined && (
 					<button
 						type="button"

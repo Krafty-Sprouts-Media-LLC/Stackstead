@@ -25,11 +25,11 @@ export function fromDomain(from: string | undefined): string {
 	return m ? m[1].toLowerCase() : ''
 }
 
-/** "SPF ✓ · DKIM ✓ · DMARC not found (…) · Checked 2 hours ago", as the drawing says it. */
+/** The record results and when they were last looked up. */
 export function recordsWords(r: MailRecords | undefined, now = Date.now()): string {
 	if (!r) return 'Not checked yet'
 	const one = (name: string, state: string, missing: string, notChecked: string) =>
-		state === 'ok' ? `${name} ✓` : state === 'missing' ? `${name} ${missing}` : `${name} ${notChecked}`
+		state === 'ok' ? `${name} found` : state === 'missing' ? `${name} ${missing}` : `${name} ${notChecked}`
 	const parts = [
 		one('SPF', r.spf, 'not found', 'not checked'),
 		one('DKIM', r.dkim, 'not found', r.selector ? 'not checked' : 'not checked: name its selector'),
@@ -37,6 +37,12 @@ export function recordsWords(r: MailRecords | undefined, now = Date.now()): stri
 	]
 	parts.push(r.checkedAt ? `Checked ${ago(r.checkedAt, now)}` : 'Not checked yet')
 	return parts.join(' · ')
+}
+
+function recordsSummary(r: MailRecords | undefined): string {
+	if (!r) return 'Not checked yet'
+	const mark = (state: string) => (state === 'ok' ? '✓' : state === 'missing' ? '–' : '?')
+	return `SPF ${mark(r.spf)} · DKIM ${mark(r.dkim)} · DMARC ${mark(r.dmarc)}`
 }
 
 /** The separate key apps send with: a login and password of the provider, and the address apps send from. */
@@ -132,7 +138,8 @@ function RecordsForm({ ws, s, onDone }: { ws: string; s: NotifySettings | undefi
 				save.mutate()
 			}}
 		>
-			<p className="text-ink-2">
+			<p className="break-words text-ink-2">{recordsWords(r)}</p>
+			<p className="break-words text-ink-2">
 				Stackstead only looks these records up; it never adds or changes one. They belong to{' '}
 				{fromDomain(s?.mail?.from) || 'the domain'} and its provider. Your provider’s setup page names both.
 			</p>
@@ -203,11 +210,12 @@ export function useMailLines(): { lines: Line[]; dialogs: ReactNode } {
 		k: 'mail-provider',
 		label: 'Provider',
 		type: 'custom',
+		wrapValue: true,
 		tip: 'One mail service for the workspace, used for every email it sends. Its password is stored sealed and never shown again.',
 		render: () => (
 			<span className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
 				{m?.configured ? (
-					<span className="min-w-0 truncate text-ink-2">{m.provider ?? m.host}</span>
+					<span className="min-w-0 break-words text-ink-2">{m.provider ?? m.host}</span>
 				) : (
 					<span className="text-ink-3">Not set up</span>
 				)}
@@ -241,13 +249,12 @@ export function useMailLines(): { lines: Line[]; dialogs: ReactNode } {
 		k: 'mail-apps-key',
 		label: 'For apps',
 		type: 'custom',
+		wrapValue: true,
 		tip: 'A separate key, so an app’s settings can never send Stackstead’s own mail.',
 		render: () => (
 			<span className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
 				{m.apps?.configured ? (
-					<span className="min-w-0 truncate text-ink-2">
-						{m.apps.username}, from {m.apps.from}
-					</span>
+					<span className="text-ink-2">Key set</span>
 				) : (
 					<span className="text-ink-3">No key yet</span>
 				)}
@@ -261,10 +268,13 @@ export function useMailLines(): { lines: Line[]; dialogs: ReactNode } {
 		k: 'mail-records',
 		label: 'Its records, checked',
 		type: 'custom',
+		wrapValue: true,
 		tip: 'They belong to the domain and its provider; Stackstead only looks them up, so you can see why mail lands in spam.',
 		render: () => (
 			<span className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
-				<span className="min-w-0 text-ink-2">{recordsWords(m.records)}</span>
+				<span role="img" aria-label={recordsWords(m.records)} className="text-ink-2">
+					{recordsSummary(m.records)}
+				</span>
 				<Button
 					size="sm"
 					variant="outline"
@@ -281,6 +291,7 @@ export function useMailLines(): { lines: Line[]; dialogs: ReactNode } {
 		k: 'mail-apps',
 		label: 'Apps that send through it',
 		type: 'custom',
+		wrapValue: true,
 		tip: 'Apps with Send email through the workspace’s mail on, in their Variables. A change here reaches each at its next deploy.',
 		render: () =>
 			using.length === 0 ? (
@@ -288,7 +299,7 @@ export function useMailLines(): { lines: Line[]; dialogs: ReactNode } {
 			) : (
 				<span className="flex min-w-0 flex-wrap justify-end gap-x-2 text-ink-2">
 					{using.map((a, i) => (
-						<span key={a.id}>
+						<span key={a.id} className="min-w-0 break-words">
 							{a.name}
 							{a.redeployed ? '' : ' (Not yet redeployed)'}
 							{i < using.length - 1 ? ',' : ''}
