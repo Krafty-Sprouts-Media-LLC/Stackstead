@@ -69,6 +69,24 @@ Files are copied while the app runs. That is fine for uploads and media. If an a
 
 - If the database does not start from the copied files, load the dump into a fresh one: `psql -U postgres -f stackstead-dump.sql postgres`. Lines that re-create a role or database the fresh one already has fail harmlessly.
 - Each database in the dump is whole on its own; two databases are not taken at the same instant.
+- **TimescaleDB, a PostgreSQL add-on, needs two extra steps.** Loading its dump with plain `psql` can lose rows without a clear error. In a test with compressed data, 21 of 2,000 rows were missing and the only sign was one line, `could not find hypertable`, among the harmless "role already exists" lines. This order loaded every row. Use a fresh database from the same TimescaleDB image, so the add-on has the same version:
+  1. Make the app's own database. Its name is on the `CREATE DATABASE` line of the dump (here `shop`): `psql -U postgres -c "CREATE DATABASE shop"`
+  2. In that database, run `psql -U postgres -d shop -c "SELECT timescaledb_pre_restore();"`
+  3. Load the dump: `psql -U postgres -f stackstead-dump.sql postgres`
+  4. In that database again, run `psql -U postgres -d shop -c "SELECT timescaledb_post_restore();"`
+
+  Run steps 2 and 4 in the app's own database, not in `postgres`: in `postgres` they change nothing that matters and rows go missing. The steps can be separate `psql` runs, as above, or one session. For one session, put this in `restore.sql` and run `psql -U postgres -f restore.sql postgres`. The second `\connect` is needed because the dump moves between databases while it loads:
+
+  ```sql
+  \connect shop
+  SELECT timescaledb_pre_restore();
+  \i stackstead-dump.sql
+  \connect shop
+  SELECT timescaledb_post_restore();
+  ```
+
+  Errors that say `database "shop" already exists` or `role "postgres" already exists` are harmless. The copied files are not affected: this only matters when you load the dump by hand.
+- **A dump from a recent PostgreSQL minor version (17.6 and later, and the matching fixes in older lines) starts with `\restrict` lines.** An older `psql` cannot read them and prints errors. Load the dump with a `psql` of the same release or newer, or delete the `\restrict` and `\unrestrict` lines first.
 - The rest is as for MySQL above: a failed dump fails the backup, a stopped part is copied as files, and a helper older than 1.11.0 copies without a dump.
 
 **MariaDB and MySQL databases Stackstead runs** are backed up by a dump in one transaction, counted as it streams (tables, views, routines, triggers, events), and stored as the restore point. A restore loads it into a fresh copy, makes your apps' users again and reads every table.

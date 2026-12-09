@@ -25,6 +25,11 @@ describe('dumpNote', () => {
 	it('says the dump is in each restore point', () => {
 		expect(dumpNote('dump')).toContain('stackstead-dump.sql')
 	})
+	it('names the TimescaleDB exception for PostgreSQL only', () => {
+		expect(dumpNote('dump', true)).toContain('TimescaleDB')
+		expect(dumpNote('dump')).not.toContain('TimescaleDB')
+		expect(dumpNote('dump', false)).not.toContain('TimescaleDB')
+	})
 	it('says a stopped part was copied whole', () => {
 		expect(dumpNote('stopped')).toContain('copied whole')
 	})
