@@ -11,6 +11,7 @@ import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, useLast } from '@/components/confirm'
 import { Choice, Field } from '@/components/form'
+import { PanelList, PanelListItem } from '@/components/panel-list'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
@@ -250,48 +251,52 @@ export function Channels({ base, title, note }: { base: string; title: string; n
 				{channels.isError ? (
 					<p className="text-ink-2">The channels could not be read. {channels.error.message}</p>
 				) : channels.data?.length ? (
-					<ul aria-label={title} className="@container divide-y divide-line text-ui">
+					<PanelList label={title}>
 						{channels.data.map((c) => {
 							const error =
 								why[c.id] || ((c.status === 'not-delivering' || c.status === 'paused') && c.lastError)
 							return (
-								<li key={c.id} className="grid min-w-0 gap-2 py-3 @cards-4:grid-cols-2 @cards-4:items-center">
-									<div className="grid min-w-0 gap-1">
-										<div className="flex items-baseline justify-between gap-3">
-											<span className="min-w-0 font-medium break-words">{c.name}</span>
-											<StateWord tone={STATUS[c.status][0]} className="shrink-0">
-												{STATUS[c.status][1]}
-											</StateWord>
-										</div>
-										<p className="text-note break-words text-ink-3">
-											{c.kind === 'email'
-												? `Email to people by their choice${
-														c.config.others ? `, and ${c.config.others}` : ''
-													}`
-												: `Telegram chat ${c.config.chatId}`}
-										</p>
-										{error && <p className="text-note break-words text-err-ink">{error}</p>}
-									</div>
-									<div className="flex flex-wrap gap-1.5 @cards-4:justify-end">
-										<Button
-											size="sm"
-											variant="outline"
-											disabled={test.isPending}
-											onClick={() => test.mutate(c)}
-										>
-											Send test
-										</Button>
-										<Button size="sm" variant="ghost" onClick={() => setDialog({ kind: c.kind, editing: c })}>
-											Edit
-										</Button>
-										<Button size="sm" variant="ghost" onClick={() => setRemoving(c)}>
-											Remove
-										</Button>
-									</div>
-								</li>
+								<PanelListItem
+									key={c.id}
+									wideActions
+									label={c.name}
+									state={
+										<StateWord tone={STATUS[c.status][0]} className="shrink-0">
+											{STATUS[c.status][1]}
+										</StateWord>
+									}
+									facts={
+										c.kind === 'email'
+											? `Email to people by their choice${c.config.others ? `, and ${c.config.others}` : ''}`
+											: `Telegram chat ${c.config.chatId}`
+									}
+									detail={error && <p className="text-note break-words text-err-ink">{error}</p>}
+									actions={
+										<>
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={test.isPending}
+												onClick={() => test.mutate(c)}
+											>
+												Send test
+											</Button>
+											<Button
+												size="sm"
+												variant="ghost"
+												onClick={() => setDialog({ kind: c.kind, editing: c })}
+											>
+												Edit
+											</Button>
+											<Button size="sm" variant="ghost" onClick={() => setRemoving(c)}>
+												Remove
+											</Button>
+										</>
+									}
+								/>
 							)
 						})}
-					</ul>
+					</PanelList>
 				) : (
 					<p className="py-3 text-ui text-ink-3">
 						No channel yet. Without one, problems show on Home and in Activity only.
