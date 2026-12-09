@@ -64,6 +64,16 @@ const panel = async () => {
 }
 
 describe('control server updates', () => {
+	it('leads with the setup step when there is no update source', async () => {
+		api({ ...BASE, sourceSet: false })
+		renderAt('/w1/control/settings?sec=updates')
+		const p = within(await panel())
+		const warning = p.getByText('This installation cannot update yet.')
+		const source = p.getByText('Where updates come from: not set yet')
+		expect(warning.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+		expect(p.getByText(/Enter the release bucket and its read-only keys below/)).toBeInTheDocument()
+	})
+
 	it('up to date, with no Check now button (the check runs by itself)', async () => {
 		const calls = api(BASE)
 		renderAt('/w1/control/settings?sec=updates')

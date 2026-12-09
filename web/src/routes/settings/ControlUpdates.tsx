@@ -14,6 +14,7 @@ import { Markdown } from '@/components/markdown'
 import { noAutofill, SecretInput } from '@/components/secret-input'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -153,6 +154,14 @@ export function ControlUpdates() {
 					<FormError>{state.error?.message}</FormError>
 				) : (
 					<div className="grid gap-4 text-ui">
+						{!state.data.sourceSet && (
+							<Alert>
+								<AlertTitle>This installation cannot update yet.</AlertTitle>
+								<AlertDescription>
+									Enter the release bucket and its read-only keys below, under Where updates come from.
+								</AlertDescription>
+							</Alert>
+						)}
 						<LastResult s={state.data} />
 						<Status s={state.data} busy={busy} onUpdate={update} applying={apply.isPending} />
 						<UpdateLines s={state.data} />

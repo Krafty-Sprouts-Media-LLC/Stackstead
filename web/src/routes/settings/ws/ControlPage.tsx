@@ -100,7 +100,8 @@ export function ControlPage({
 	const checks: [string, DotTone, string][] = []
 	if (u) {
 		checks.push(['Helper', 'ok', `Stackstead ${version(u.running)}`])
-		if (u.checkError) checks.push(['Updates', 'warn', u.checkError])
+		if (!u.sourceSet) checks.push(['Updates', 'warn', 'Source needed'])
+		else if (u.checkError) checks.push(['Updates', 'warn', u.checkError])
 		else if (u.last?.outcome === 'updated') checks.push(['Updates', 'ok', `Installed ${when(u.last.at)}`])
 		else if (u.checkedAt) checks.push(['Updates', 'ok', `Checked ${ago(u.checkedAt)}`])
 	}
@@ -138,7 +139,7 @@ export function ControlPage({
 						question="Is the control server healthy?"
 						subject={{ label: 'The control server', context: { kind: 'explain' } }}
 					/>
-					{u?.offer && !updating && (
+					{u?.sourceSet && u.offer && !updating && (
 						<Button onClick={update.start} disabled={update.applying}>
 							<RefreshCwIcon data-icon="inline-start" />
 							Update to {version(u.offer.version)}
@@ -218,7 +219,7 @@ function Overview({
 	const machine = useQuery(controlMachineQuery)
 	const mc = machine.data
 	const u = updates.data
-	const offer = u?.offer
+	const offer = u?.sourceSet ? u.offer : undefined
 	const progress = u?.progress
 	const running = !!progress?.step && !progress.error
 	const settings = (sec: string) => `/${w.id}/control/settings?sec=${sec}`
@@ -231,7 +232,13 @@ function Overview({
 			id: 'stackstead',
 			label: 'Stackstead',
 			value: u ? version(u.running) : '—',
-			note: offer ? `${version(offer.version)} is ready` : u ? 'Up to date' : undefined,
+			note: offer
+				? `${version(offer.version)} is ready`
+				: u
+					? u.sourceSet
+						? 'Up to date'
+						: 'Update source needed'
+					: undefined,
 		},
 		{
 			id: 'address',
@@ -343,6 +350,16 @@ function Overview({
 				>
 					<Go href={settings('updates')} className={buttonVariants({ size: 'sm' })}>
 						See why
+					</Go>
+				</ProblemStrip>
+			) : !u.sourceSet ? (
+				<ProblemStrip
+					tone="warn"
+					title="This installation cannot update yet."
+					cause="Add the release bucket and its read-only keys in Updates."
+				>
+					<Go href={settings('updates')} className={buttonVariants({ size: 'sm' })}>
+						Set the update source
 					</Go>
 				</ProblemStrip>
 			) : offer ? (
