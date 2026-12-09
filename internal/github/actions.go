@@ -50,6 +50,7 @@ func InstallURL(base, slug, state string) string {
 
 // RegisterActions adds the GitHub actions.
 func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
+	registerHookActions(reg, box, o)
 	reg.Register(actions.Definition{
 		Name: "github.connect", Risk: actions.RiskNeverAI, InstanceLevel: true,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {

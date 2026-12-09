@@ -3,6 +3,7 @@ package github_test
 import (
 	"context"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -135,5 +136,28 @@ func TestHookTransientRetries(t *testing.T) {
 	}
 	if u, why := r.stored(t); u != "https://live.example/hooks/github" || why != "" {
 		t.Fatalf("stored %q %q", u, why)
+	}
+}
+
+// Two address changes in a row: GitHub ends at the last.
+func TestOwnAddressChangeLastWins(t *testing.T) {
+	r := newHookRig(t)
+	r.gh.hookURL = "https://old.example/hooks/github"
+	var mu sync.Mutex
+	addr := "https://a.example"
+	f := &github.Follower{Pool: r.pool, Box: r.box, Client: r.c, PublicURL: func() string { mu.Lock(); defer mu.Unlock(); return addr }}
+	f.Moved()
+	mu.Lock()
+	addr = "https://b.example"
+	mu.Unlock()
+	f.Moved()
+	f.Wait()
+	if r.gh.hookURL != "https://b.example/hooks/github" {
+		t.Fatalf("GitHub sends to %q", r.gh.hookURL)
+	}
+	var n int
+	_ = r.pool.QueryRow(context.Background(), `select count(*) from activity where action = 'github.hook.follow'`).Scan(&n)
+	if n < 1 {
+		t.Fatal("the change was not said in Activity")
 	}
 }

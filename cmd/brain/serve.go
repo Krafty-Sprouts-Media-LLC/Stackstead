@@ -281,6 +281,11 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// pipeline and the webhook.
 	ghClient := github.NewClient(cfg.GitHubURL)
 	ghAccess := &github.Access{Pool: pool, Box: box, Client: ghClient}
+	// Where GitHub sends the app's pushes: read as the server starts, never
+	// changed then (a rehearsal holds the live key); changed only when this
+	// server changes its own address (#1657).
+	ghFollow := &github.Follower{Pool: pool, Box: box, Client: ghClient, PublicURL: address.PublicURL, Logf: logf}
+	go (&github.HookWatch{Pool: pool, Box: box, Client: ghClient, Logf: logf}).Run(runCtx)
 	// The backups' handle on helpers' reports of sending database changes,
 	// set once the backups are made below.
 	var walDeps atomic.Pointer[backups.Deps]
@@ -539,8 +544,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go sftpaccess.Run(runCtx, pool, sftpRec, sftpPush, logf)
 	control.RegisterActions(reg, control.Deps{
 		Address: address, Resolver: net.DefaultResolver, OurIPs: ourIPs(cfg, address), Obtain: obtain,
-		// Connected helpers are told the new helper address (issue 882).
-		OnMoved: hub.AnnounceAddress,
+		// Connected helpers are told the new helper address (issue 882), and
+		// GitHub where to send the app's pushes (#1657).
+		OnMoved: func() { hub.AnnounceAddress(); ghFollow.Moved() },
 	})
 	// Backups (Phase 4): helpers run them; the control server orchestrates
 	// and never holds the backup key.
