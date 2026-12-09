@@ -17,7 +17,7 @@ import { MORE } from '@/components/section'
 import { Button } from '@/components/ui/button'
 import { ago, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { deployVersion, versionLabel } from '@/lib/version'
+import { deployVersion, updateWords, versionLabel } from '@/lib/version'
 import { differsFromProduction, isProduction } from '@/routes/apps/env-switch'
 import { memWords } from '@/routes/apps/overview-how'
 import { isBackupAlert } from '@/routes/apps/trouble'
@@ -148,7 +148,7 @@ export function WhatHappened({
 			key: d.id,
 			at: d.createdAt,
 			icon: <StepIcon state={STEP[d.status]} />,
-			title: d.commitMessage || deployVersion(d),
+			title: updateWords(d) ?? (d.commitMessage || deployVersion(d)),
 			meta: (
 				<>
 					{d.status === 'succeeded'
@@ -158,7 +158,7 @@ export function WhatHappened({
 						: d.status === 'failed' && d.failedStep
 							? `Failed at ${d.failedStep}`
 							: WORD[d.status]}{' '}
-					<span className="font-mono">{deployVersion(d)}</span>
+					{!updateWords(d) && <span className="font-mono">{deployVersion(d)}</span>}
 				</>
 			),
 			href: `/${ws}/deployments/${d.id}`,

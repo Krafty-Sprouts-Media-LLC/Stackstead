@@ -4,7 +4,7 @@
 // the page itself only lays them out.
 import { queryOptions } from '@tanstack/react-query'
 import { api } from '@/api/client'
-import { versionLabel } from '@/lib/version'
+import { updateWords, versionLabel } from '@/lib/version'
 import { wsPath } from '@/routes/services/queries'
 
 /** How one part did in a deploy (deploys/entries.go PartState). */
@@ -182,7 +182,7 @@ export function entryWord(e: Entry): { text: string; tone: 'ok' | 'bad' | 'warn'
 			return { text: 'Partly failed', tone: 'warn' }
 		case 'queued':
 		case 'running':
-			return { text: 'Deploying', tone: 'run' }
+			return { text: updateWords(e) ? 'Updating' : 'Deploying', tone: 'run' }
 		case 'waiting':
 			return { text: 'Waiting for a choice', tone: 'warn' }
 		case 'cancelled':

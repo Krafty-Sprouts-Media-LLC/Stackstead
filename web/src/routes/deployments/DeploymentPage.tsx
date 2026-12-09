@@ -14,7 +14,7 @@ import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { when } from '@/lib/format'
-import { deployVersion } from '@/lib/version'
+import { deployVersion, updateWords } from '@/lib/version'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { Banner, useDeployAction } from '@/routes/deployments/Banners'
 import {
@@ -139,7 +139,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const parent = list.find((r) => r.key === selected?.parent)
 	const logTitle = selected ? (parent ? `${parent.label} · ${selected.label}` : selected.label) : 'Log'
 
-	const heading = d.commitMessage || deployVersion(d)
+	const heading = updateWords(d) ?? (d.commitMessage || deployVersion(d))
 
 	return (
 		<div className="mx-auto max-w-270 py-3">
@@ -161,7 +161,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 						<Tag className={TAG[tone]}>{word}</Tag>
 					</h1>
 					<p className="mt-1.5 flex flex-wrap gap-x-2.5 gap-y-0.5 text-note text-ink-3">
-						{d.commit && repo ? (
+						{updateWords(d) ? null : d.commit && repo ? (
 							<a
 								className="font-mono break-all underline decoration-line-strong underline-offset-3 hover:text-ink"
 								href={`https://github.com/${repo}/commit/${d.commit}`}
@@ -178,7 +178,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 						</span>
 						<span>{live ? `${elapsed} so far` : `took ${elapsed}`}</span>
 						<span>on {d.serverName || 'its server'}</span>
-						{d.label && <span>{d.label}</span>}
+						{d.label && !updateWords(d) && <span>{d.label}</span>}
 					</p>
 				</div>
 				{can &&
