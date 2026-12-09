@@ -233,7 +233,7 @@ func PlanConvert(ctx context.Context, q db.Querier, box *secrets.Box, ws uuid.UU
 	if part.Kind == services.KindDatabase || p.Engine == "" {
 		return p, "", actions.Invalid(part.Name + " is not a MariaDB or MySQL app part.")
 	}
-	vals, err := variables.EnvValues(ctx, q, box, ws, part.EnvironmentID)
+	vals, err := runningValues(ctx, q, box, ws, part.EnvironmentID)
 	if err != nil {
 		return p, "", err
 	}
@@ -562,11 +562,20 @@ func LinkKept(ctx context.Context, q db.Querier, box *secrets.Box, ws, dbID, app
 // DB_*) of which one names the old part. The link fills them anew; wordpress
 // says WordPress's names were among them, so it fills those for any image
 // (#1618). laravel says the same of Laravel's (#1621).
+// Both what runs now and what is staged are read (#1463 item 31): the switch
+// removes these variables outright and the apps deploy with what runs now,
+// so a staged change that no longer names the part still has its live
+// value removed, and one staged to name it is removed too.
 func ConvertVariables(ctx context.Context, q db.Querier, box *secrets.Box, ws, env, app uuid.UUID, partName string) (ids []uuid.UUID, wordpress, laravel bool, err error) {
-	vals, err := variables.EnvValues(ctx, q, box, ws, env)
+	vals, err := variables.EnvValuesOf(ctx, q, box, ws, env, variables.Live)
 	if err != nil {
 		return nil, false, false, err
 	}
+	staged, err := variables.EnvValues(ctx, q, box, ws, env)
+	if err != nil {
+		return nil, false, false, err
+	}
+	vals = append(vals, staged...)
 	families := map[string]bool{}
 	for _, v := range vals {
 		if v.ServiceID != nil && *v.ServiceID == app && namesHost(v.Value, strings.ToLower(partName)) {
@@ -576,11 +585,37 @@ func ConvertVariables(ctx context.Context, q db.Querier, box *secrets.Box, ws, e
 		}
 	}
 	var names []string
+	seen := map[uuid.UUID]bool{}
 	for _, v := range vals {
-		if v.ServiceID != nil && *v.ServiceID == app && families[v.Name] {
+		if v.ServiceID != nil && *v.ServiceID == app && families[v.Name] && !seen[v.ID] {
+			seen[v.ID] = true
 			ids = append(ids, v.ID)
 			names = append(names, v.Name)
 		}
 	}
 	return ids, NamesWordPress(names), NamesLaravel(names), nil
+}
+
+// runningValues are an environment's variables as they run now, and the
+// staged value of one never deployed (#1463 item 31): root's password and
+// who names the part are what runs, not a change waiting for a deploy.
+func runningValues(ctx context.Context, q db.Querier, box *secrets.Box, ws, env uuid.UUID) ([]variables.EnvValue, error) {
+	live, err := variables.EnvValuesOf(ctx, q, box, ws, env, variables.Live)
+	if err != nil {
+		return nil, err
+	}
+	staged, err := variables.EnvValues(ctx, q, box, ws, env)
+	if err != nil {
+		return nil, err
+	}
+	have := map[uuid.UUID]bool{}
+	for _, v := range live {
+		have[v.ID] = true
+	}
+	for _, v := range staged {
+		if !have[v.ID] {
+			live = append(live, v)
+		}
+	}
+	return live, nil
 }
