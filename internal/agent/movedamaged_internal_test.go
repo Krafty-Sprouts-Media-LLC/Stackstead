@@ -210,3 +210,17 @@ func TestMoveEndOnADamagedRecord(t *testing.T) {
 		t.Fatalf("code %d: %s", code, out.String())
 	}
 }
+
+// #1527 item 5: a lease that can't be read at all (a disk error; here a
+// folder where the file should be) is damaged like one that is not JSON:
+// the helper starts and says so, rather than stopping.
+func TestUnreadableLeaseStartsTheHelper(t *testing.T) {
+	w := newLeaseWorld(t)
+	if err := os.Mkdir(filepath.Join(w.dir, leaseFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.restart() // fails the test if NewReconciler refuses
+	if w.r.damagedWhy() == "" {
+		t.Fatal("the unreadable lease was not noticed")
+	}
+}
