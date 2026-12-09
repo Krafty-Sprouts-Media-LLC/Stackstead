@@ -19,6 +19,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -278,3 +279,20 @@ const (
 	// itself runs it again (#1453 review).
 	labelPGVector = "Turned on pgvector"
 )
+
+// stoppedWords says why a database is held stopped, as far as Stackstead's
+// records go (#1683): its import is still looking on the server for data an
+// earlier run of the stack left (a deploy goes on once that is done), the
+// import failed (it stays held until imported again), or someone stopped it.
+func stoppedWords(ctx context.Context, q db.Querier, s services.Service) error {
+	var state, reason string
+	err := q.QueryRow(ctx, `select state, reason from mysql_conversions
+		where workspace_id = $1 and database_id = $2 and kind = 'import' order by started_at desc limit 1`, s.WorkspaceID, s.ID).Scan(&state, &reason)
+	switch {
+	case err == nil && state == "running":
+		return actions.Invalid(s.Name + " waits while Stackstead looks on the server for data an earlier run of the stack left. It can be deployed when that is done, a few seconds.")
+	case err == nil && state == "failed":
+		return actions.Invalid(s.Name + " is held: its import failed. " + reason + " Open " + s.Name + " to import again, or remove it.")
+	}
+	return actions.Invalid(s.Name + " is stopped. Start it again on its Settings first.")
+}

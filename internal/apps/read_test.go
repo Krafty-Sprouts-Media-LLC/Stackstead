@@ -367,3 +367,20 @@ func TestReadValkeyFillsRedisURL(t *testing.T) {
 		}
 	}
 }
+
+// #1682: when Stackstead runs the MariaDB, the Compose file's DB_PASSWORD
+// and DB_ROOT_PASSWORD are used only by the database's own settings and by
+// the app's WORDPRESS_DB_PASSWORD, which the link replaces. None of them is
+// asked of the person: Add app would block Create on a value that goes
+// unused.
+func TestManagedMariaDBAsksForNoPassword(t *testing.T) {
+	p := read(t, "wordpress-mariadb")
+	if k := part(t, p, "mariadb").Kind; k != KindDatabase {
+		t.Fatalf("mariadb is a %s part, want a database Stackstead runs", k)
+	}
+	for _, v := range p.Vars {
+		if (v.Name == "DB_PASSWORD" || v.Name == "DB_ROOT_PASSWORD") && (v.State == VarNeed || v.Required) {
+			t.Errorf("%s is asked of the person (%s, required %v), but the database Stackstead runs and its link replace it", v.Name, v.State, v.Required)
+		}
+	}
+}

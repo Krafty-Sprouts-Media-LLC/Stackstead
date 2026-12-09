@@ -12,6 +12,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -351,13 +352,23 @@ func frontsBuilt(deps []string, built map[string]bool) bool {
 
 // composeOnly names the variables a Compose file uses only for itself:
 // referenced in it, but never by a part that is made.
+// A MariaDB or MySQL that Stackstead runs is not set up from the file: its own
+// settings and the app's names its link fills are never read, so what they
+// reference is not used either (#1682).
 func composeOnly(file []byte, parts []Part) map[string]bool {
-	used := map[string]bool{}
+	dropped := droppedByManagedMySQL(parts)
+	used, dropRefs := map[string]bool{}, map[string]bool{}
 	for _, x := range parts {
-		if x.madeAs() == KindLeftOut || x.Planned == nil {
+		if x.madeAs() == KindLeftOut || x.Planned == nil || x.madeAs() == KindDatabase && proto.MySQLLike(x.Engine) {
 			continue
 		}
 		for _, v := range x.Planned.Vars {
+			if dropped[x.Name][v.Name] {
+				for _, m := range refName.FindAllStringSubmatch(v.Value, -1) {
+					dropRefs[m[1]] = true
+				}
+				continue
+			}
 			used[v.Name] = true
 			for _, m := range refName.FindAllStringSubmatch(v.Value, -1) {
 				used[m[1]] = true
@@ -375,13 +386,44 @@ func composeOnly(file []byte, parts []Part) map[string]bool {
 			}
 		}
 		for _, n := range x.Planned.Settings.RequiredVars {
-			used[n] = true
+			if !dropRefs[n] || used[n] {
+				used[n] = true
+			}
 		}
 	}
 	out := map[string]bool{}
 	for _, m := range refName.FindAllSubmatch(file, -1) {
 		if n := string(m[1]); !used[n] {
 			out[n] = true
+		}
+	}
+	return out
+}
+
+// droppedByManagedMySQL names, per kept part, the variables a MariaDB or MySQL
+// that Stackstead runs replaces through its link: the names of each family
+// (WORDPRESS_DB_*, DB_*, MYSQL_*, DATABASE_URL) of which one names it.
+func droppedByManagedMySQL(parts []Part) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	for _, y := range parts {
+		if y.madeAs() != KindDatabase || !proto.MySQLLike(y.Engine) {
+			continue
+		}
+		for _, x := range parts {
+			if x.madeAs() == KindLeftOut || x.madeAs() == KindDatabase || x.Planned == nil {
+				continue
+			}
+			vars := map[string]string{}
+			for _, v := range x.Planned.Vars {
+				vars[v.Name] = v.Value
+			}
+			drop, _ := databases.MySQLAppVars(vars, y.Name)
+			for _, n := range drop {
+				if out[x.Name] == nil {
+					out[x.Name] = map[string]bool{}
+				}
+				out[x.Name][n] = true
+			}
 		}
 	}
 	return out

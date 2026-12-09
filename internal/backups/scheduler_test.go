@@ -121,6 +121,9 @@ type sched struct {
 	now   time.Time
 	ev    *events
 	st    uuid.UUID
+	// undeployed are parts a test keeps never deployed: tick marks every other
+	// part the test made as deployed (#1683).
+	undeployed []uuid.UUID
 }
 
 func newSched(t *testing.T) *sched {
@@ -151,6 +154,13 @@ func (x *sched) setNow(t time.Time) {
 
 func (x *sched) tick(t *testing.T, at time.Time) {
 	t.Helper()
+	// The parts these tests make run: the schedule leaves a part never
+	// deployed (#1683), so each tick counts them as deployed, except those a
+	// test keeps undeployed.
+	if _, err := x.pool.Exec(context.Background(), `update services set live_settings = settings, live_image = image, live_tag = tag
+		where restore_of is null and live_settings is null and not (id = any($1))`, append([]uuid.UUID{}, x.undeployed...)); err != nil {
+		t.Fatal(err)
+	}
 	x.setNow(at)
 	if err := x.s.Tick(context.Background()); err != nil {
 		t.Fatal(err)
@@ -1067,3 +1077,24 @@ func TestStoppedDatabaseKeepsItsFailure(t *testing.T) {
 }
 
 var _ backups.MoveNotifier = (*events)(nil)
+
+// #1683: a part never deployed has nothing to back up: the schedule leaves it,
+// so a database that never ran is never "failing". Once it has its first
+// deploy it gets its first point at once.
+func TestScheduleLeavesAPartNeverDeployed(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	x.undeployed = []uuid.UUID{x.app}
+	if _, err := x.pool.Exec(ctx, `update services set live_settings = null where id = $1`, x.app); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, at(2, 0))
+	if n := len(x.runs(t, x.app)); n != 0 {
+		t.Fatalf("runs for a part never deployed = %d, want none", n)
+	}
+	x.undeployed = nil // its first deploy: tick marks it deployed
+	x.tick(t, at(2, 5))
+	if n := len(x.runs(t, x.app)); n != 1 {
+		t.Fatalf("runs after its first deploy = %d, want 1: its first point at once", n)
+	}
+}

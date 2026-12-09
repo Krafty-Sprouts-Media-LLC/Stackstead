@@ -299,3 +299,33 @@ func TestDatabaseStopWaitsForBackups(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// #1683: a database held while Stackstead looks on the server for data an
+// earlier run of the stack left is not "stopped": a deploy says it waits for
+// the look, and, once the import failed, why it stays held. Telling the
+// person to Start it was wrong advice: Start was not what was missing.
+func TestDeployOfADatabaseHeldByItsImportSaysSo(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	ctx := context.Background()
+	db := oldDatabase(t, f, "db", "postgres")
+	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"paused": true}' where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	run := uuid.Must(uuid.NewV7())
+	if _, err := f.pool.Exec(ctx, `insert into mysql_conversions (id, workspace_id, database_id, kind, part_name, state, detail, started_by)
+		values ($1, $2, $3, 'import', 'db', 'running', '{}', 'k')`, run, f.ws, db); err != nil {
+		t.Fatal(err)
+	}
+	_, err := e.Deploy(ctx, deploys.Request{WorkspaceID: f.ws, ServiceID: &db, Tag: "18", Actor: dev})
+	if err == nil || !strings.Contains(err.Error(), "waits while Stackstead looks on the server") || strings.Contains(err.Error(), "Start it again") {
+		t.Fatalf("a deploy while its look runs = %v", err)
+	}
+	if _, err := f.pool.Exec(ctx, `update mysql_conversions set state = 'failed', reason = 'Two volumes held its data.' where id = $1`, run); err != nil {
+		t.Fatal(err)
+	}
+	_, err = e.Deploy(ctx, deploys.Request{WorkspaceID: f.ws, ServiceID: &db, Tag: "18", Actor: dev})
+	if err == nil || !strings.Contains(err.Error(), "its import failed. Two volumes held its data.") {
+		t.Fatalf("a deploy after its import failed = %v", err)
+	}
+}

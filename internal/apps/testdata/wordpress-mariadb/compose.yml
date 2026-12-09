@@ -1,0 +1,25 @@
+# A WordPress image with its own MariaDB, as StacksteadPress writes it: the
+# password is a bare ${DB_PASSWORD} for the app and the database alike.
+services:
+  web:
+    image: ghcr.io/example/press:1.1.2
+    ports:
+      - "8080:8080"
+    environment:
+      WORDPRESS_DB_HOST: mariadb
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+    depends_on:
+      - mariadb
+  mariadb:
+    image: mariadb:11.8
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - dbdata:/var/lib/mysql
+volumes:
+  dbdata:
