@@ -33,9 +33,13 @@ export function rebuildRisks(f: RebuildFacts): string[] {
 	}
 	if (f.backup === undefined) {
 		// Unknown: never a warning that may be false.
-	} else if (!f.backup || !f.backup.storage || f.backup.state === 'none') {
+	} else if (!f.backup?.storage) {
 		out.push(
-			"Stackstead's own backup is not set: if this server is lost, there is nothing to rebuild it from. Choose a storage under Stackstead's own backup, then keep the recovery kit somewhere other than this server.",
+			"Stackstead's own backup is not set. If this server is lost, there is nothing to rebuild it from. Choose a storage under Its own backup. Once State says Covered, save the recovery kit somewhere other than this server.",
+		)
+	} else if (f.backup.state === 'none') {
+		out.push(
+			'Stackstead does not have a complete backup. See Its own backup for its state. Get the recovery kit once State says Covered.',
 		)
 	} else if (f.backup.state === 'late' || f.backup.state === 'failing') {
 		out.push(
