@@ -164,3 +164,20 @@ func TestMySQLGrantsWithin(t *testing.T) {
 		}
 	}
 }
+
+// #1463 item 2: batch output escapes backslash, tab, newline and NUL; a
+// name read back is the server's own name.
+func TestMySQLUnescape(t *testing.T) {
+	for in, want := range map[string]string{
+		`plain`:      "plain",
+		`a\\b`:       `a\b`,
+		`tab\there`:  "tab\there",
+		`line\nnext`: "line\nnext",
+		`nul\0x`:     "nul\x00x",
+		`end\`:       `end\`,
+	} {
+		if got := mysqlUnescape(in); got != want {
+			t.Errorf("mysqlUnescape(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

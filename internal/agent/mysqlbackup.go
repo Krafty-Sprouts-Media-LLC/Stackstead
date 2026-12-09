@@ -49,7 +49,11 @@ func mysqlQuery(ctx context.Context, run DBExec, engine, sql string) ([][]string
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
 		if l := sc.Text(); l != "" {
-			rows = append(rows, strings.Split(l, "\t"))
+			fields := strings.Split(l, "\t")
+			for i, f := range fields {
+				fields[i] = mysqlUnescape(f)
+			}
+			rows = append(rows, fields)
 		}
 	}
 	return rows, sc.Err()
@@ -566,4 +570,33 @@ func (e errOddDatabase) Error() string {
 		"up to 64, and not start with - or $. No database of this part is backed up until it is renamed or removed. "+
 		"To rename it, copy it whole into a database with a plain name: dump it (mariadb-dump or mysqldump, with --routines --triggers --events), "+
 		"load the dump into the new database, point the app at it, check it, and only then drop the old one", e.name)
+}
+
+// mysqlUnescape undoes what the client's batch mode (-B without -r) does to
+// a value so tabs and lines keep their meaning: \ \t \n \0 (#1463 item 2).
+// A table named with a backslash, tab or newline is then the name the
+// server has, and a good restore's check finds it.
+func mysqlUnescape(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 == len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		i++
+		switch s[i] {
+		case 't':
+			b.WriteByte('\t')
+		case 'n':
+			b.WriteByte('\n')
+		case '0':
+			b.WriteByte(0)
+		default:
+			b.WriteByte(s[i]) // \ and anything else: the character itself
+		}
+	}
+	return b.String()
 }
