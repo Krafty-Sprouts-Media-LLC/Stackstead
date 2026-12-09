@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/mod/semver"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
@@ -73,8 +74,13 @@ func (d *Deps) giveKey(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.
 	// would hold up every insert that points at the workspace (Activity,
 	// backup runs, deploys) and with them the scheduler's tick for every
 	// workspace. A key change starting meanwhile is caught by the second
-	// check after the proofs.
-	if _, err := tx.Exec(ctx, `select 1 from workspaces where id = $1 for no key update`, ws); err != nil {
+	// check after the proofs. "nowait": a second give is refused at once
+	// rather than holding a connection open for minutes behind the first.
+	if _, err := tx.Exec(ctx, `select 1 from workspaces where id = $1 for no key update nowait`, ws); err != nil {
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "55P03" {
+			return actions.Result{}, actions.Invalid("The kit is being checked already. Wait for that to finish.")
+		}
 		return actions.Result{}, err
 	}
 	if err := d.keySteady(ctx, tx, ws); err != nil {
