@@ -1057,6 +1057,48 @@ describe('Add an app, the Compose file it reads (#1127)', () => {
 		expect(await screen.findByRole('combobox', { name: 'Compose file it reads' })).toBeInTheDocument()
 	})
 
+	// #1622: a Dockerfile was used and a Compose file a folder down was found:
+	// the page says which, and the picker offers it.
+	it('offers a Compose file found in a folder when the Dockerfile was used', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						composeFile: '',
+						composeFiles: ['stackstead/compose.yml'],
+						warnings: [
+							'`stackstead/compose.yml` was found but not read: choose it above to read it instead of the Dockerfile.',
+						],
+					},
+					servers: [test01],
+				},
+			},
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2&composeFile=stackstead%2Fcompose.yml':
+				{
+					body: {
+						proposal: {
+							...happy,
+							found: ['Read stackstead/compose.yml, as asked'],
+							composeFile: 'stackstead/compose.yml',
+							composeFiles: ['stackstead/compose.yml'],
+						},
+						servers: [test01],
+					},
+				},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText(/was found but not read: choose it above/)).toBeInTheDocument()
+		const pick = await screen.findByRole('combobox', { name: 'Compose file it reads' })
+		expect(pick).toHaveTextContent('None: the Dockerfile')
+		await userEvent.click(pick)
+		await userEvent.click(await screen.findByRole('option', { name: 'stackstead/compose.yml' }))
+		expect(await screen.findByText('Read stackstead/compose.yml, as asked')).toBeInTheDocument()
+		expect(calls.some((c) => c.path.includes('composeFile=stackstead'))).toBe(true)
+	})
+
 	it('keeps the name, the server and the values typed when another file is read', async () => {
 		const prod = {
 			...happy,

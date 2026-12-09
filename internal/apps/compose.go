@@ -59,7 +59,7 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 			}
 		}
 	}
-	plan, err := compose.PlanWith(ctx, file, nil, compose.Options{FromRepo: true, StripDokploy: true, Profiles: profiles, KeepProfiled: true})
+	plan, err := compose.PlanWith(ctx, file, nil, compose.Options{FromRepo: true, RepoDir: path.Dir(name), StripDokploy: true, Profiles: profiles, KeepProfiled: true})
 	if err != nil || len(plan.Services) == 0 {
 		why := "it holds no service."
 		if err != nil {
