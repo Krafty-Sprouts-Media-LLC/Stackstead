@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1591,14 +1592,16 @@ func TestMoveKeptDuringAChooseRoundLeavesNoAlert(t *testing.T) {
 func TestMoveSwitchRefusedWhenBStoppedTakingApps(t *testing.T) {
 	m := newMoveWorld(t)
 	var inSwitch bool
+	var started atomic.Bool // the move is under way: its start asked in a transaction too
 	m.d.MayDeployServer = func(_ context.Context, q db.Querier, server uuid.UUID) error {
-		if _, tx := q.(pgx.Tx); tx && server == m.to {
+		if _, tx := q.(pgx.Tx); tx && started.Load() && server == m.to {
 			inSwitch = true
 			return actions.Invalid("apps-02 is the machine the control server itself runs on.")
 		}
 		return nil
 	}
 	id := m.start(t)
+	started.Store(true)
 	m.letSwitch()
 	got := m.waitEnd(t, id, false)
 	if !inSwitch {
