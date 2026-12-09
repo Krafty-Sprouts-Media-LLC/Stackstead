@@ -32,10 +32,20 @@ func storageInput() map[string]any {
 		"region": "eu-central-003", "accessKeyId": "0031a", "secretKey": "K003-very-secret"}
 }
 
-// addStorage saves a storage and returns its ID.
+// addStorage saves a storage and returns its ID. The first is storageInput
+// as it is; each further one gets its own bucket, as one bucket and folder
+// can belong to one storage only (#1678).
 func (w *world) addStorage(t *testing.T) uuid.UUID {
 	t.Helper()
-	out, err := w.exec(t, admin, "backup.storage.save", storageInput())
+	in := storageInput()
+	var n int
+	if err := w.pool.QueryRow(context.Background(), `select count(*) from backup_storages where workspace_id = $1`, w.ws).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n > 0 {
+		in["bucket"] = fmt.Sprintf("%s-%d", in["bucket"], n+1)
+	}
+	out, err := w.exec(t, admin, "backup.storage.save", in)
 	if err != nil {
 		t.Fatal(err)
 	}
