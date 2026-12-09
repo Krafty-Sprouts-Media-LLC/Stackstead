@@ -150,3 +150,29 @@ func TestCheck_UnknownAnswersStayUnchecked(t *testing.T) {
 		})
 	}
 }
+
+// #1677: Cloudflare R2 refuses the MinIO-only withUpdatedAt parameter
+// minio-go adds to the lifecycle question. The check asks the plain S3
+// question, signed, so R2's rules are read instead of always "unchecked".
+func TestCheck_AsksThePlainQuestionR2Answers(t *testing.T) {
+	var auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.Method != http.MethodGet || !q.Has("lifecycle") || len(q) != 1 || strings.Trim(r.URL.Path, "/") != "bkt" {
+			w.WriteHeader(400)
+			_, _ = fmt.Fprint(w, `<?xml version="1.0" encoding="UTF-8"?><Error><Code>InvalidArgument</Code><Message>Search param withUpdatedAt is unsupported for bucket lifecycle</Message></Error>`)
+			return
+		}
+		auth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = fmt.Fprint(w, config(rule("tidy", "Enabled", `<Filter><Prefix>uploads/</Prefix></Filter>`, days)))
+	}))
+	t.Cleanup(srv.Close)
+	got := bucketrules.Check(context.Background(), proto.Repo{URL: "s3:" + srv.URL + "/bkt/stackstead/ws1", AccessKeyID: "k", SecretKey: "s"})
+	if got.State != proto.ExpiryNone {
+		t.Fatalf("state = %s (%s), want none: a rule elsewhere in the bucket is fine", got.State, got.Reason)
+	}
+	if !strings.HasPrefix(auth, "AWS4-HMAC-SHA256 Credential=k/") {
+		t.Fatalf("the question was not signed: %q", auth)
+	}
+}

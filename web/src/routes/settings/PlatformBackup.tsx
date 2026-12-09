@@ -58,7 +58,13 @@ function StorageForm({ storage, onDone }: { storage: Storage | null; onDone: () 
 			}
 			toast.success('Stackstead now backs itself up every hour.')
 			// A bucket rule that deletes under stackstead/ breaks backups (#777).
-			if (r.warning) toast.warning(r.warning, { duration: 20000 })
+			// One line: the full words stay on the Bucket rules row (#1677).
+			if (r.warning)
+				toast.warning(
+					r.warning.startsWith('Could not check')
+						? 'Expiry rules could not be checked: see Bucket rules.'
+						: 'A bucket rule may delete backups: see Bucket rules.',
+				)
 			onDone()
 		},
 		onError: (e) => setError(e.message),
@@ -190,7 +196,18 @@ export function PlatformBackup() {
 						{st ? 'Change storage' : 'Choose a storage'}
 					</Button>
 				</LineRow>
-				{st?.expiryNote && <LineRow label="Bucket rules">{st.expiryNote}</LineRow>}
+				{st?.expiryNote && (
+					// A short state first, the full words below it, as State does:
+					// the long reason never runs over the label (#1677).
+					<LineRow label="Bucket rules" wrapValue>
+						<div className="grid min-w-0 gap-1">
+							<StateWord tone={st.expiryState === 'rules' ? 'err' : 'warn'}>
+								{st.expiryState === 'rules' ? 'A rule may delete backups' : 'Not checked'}
+							</StateWord>
+							<p className="text-note break-words text-ink-3">{st.expiryNote}</p>
+						</div>
+					</LineRow>
+				)}
 				<LineRow
 					label="Recovery kit"
 					tip="What a new control server needs to take over, if this one is lost."

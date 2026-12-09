@@ -18,7 +18,6 @@ import (
 	"strings"
 
 	"github.com/minio/minio-go/v7"
-	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/minio/minio-go/v7/pkg/lifecycle"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -32,13 +31,7 @@ func Check(ctx context.Context, repo proto.Repo) *proto.ExpiryCheck {
 		return unchecked("the storage address could not be read")
 	}
 	region := regionFor(host, repo.Region)
-	c, err := minio.New(host, &minio.Options{
-		Creds: credentials.NewStaticV4(repo.AccessKeyID, repo.SecretKey, ""), Secure: secure, Region: region,
-	})
-	if err != nil {
-		return unchecked("the storage address could not be read")
-	}
-	cfg, err := c.GetBucketLifecycle(ctx, bucket)
+	cfg, err := readLifecycle(ctx, host, secure, bucket, region, repo.AccessKeyID, repo.SecretKey)
 	if err != nil {
 		var er minio.ErrorResponse
 		if errors.As(err, &er) {
