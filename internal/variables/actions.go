@@ -774,6 +774,7 @@ func Fills(value string, secret bool, known func(string) bool) bool {
 var stacksteadNames = map[string]bool{
 	"PUBLIC_URL": true, "PORT": true, "DATABASE_URL": true, "REDIS_URL": true,
 	"STACKSTEAD_APP": true, "STACKSTEAD_PART": true, "STACKSTEAD_ENVIRONMENT": true, "STACKSTEAD_VERSION": true,
+	PanelURL: true,
 }
 
 // mailNames are the names a mail service fills in for a part that sends
@@ -816,6 +817,34 @@ func StacksteadSets(name string, parts []Part) bool {
 		}
 	}
 	return false
+}
+
+// PanelURL is the name of the panel's own address, the one people open the
+// dashboard at, which Stackstead sets on every app part (#1689): a
+// self-updating app's way back to the panel that runs it.
+const PanelURL = "STACKSTEAD_PANEL_URL"
+
+// AddressOf says whose address a name is when Stackstead sets it for part,
+// one of parts: PUBLIC_URL is part's own, STACKSTEAD_URL_<PART> that of the
+// part of parts it names, and STACKSTEAD_PANEL_URL the panel's. ok is false
+// for any other name, and for a STACKSTEAD_URL_ that names no part (a typo).
+func AddressOf(name, part string, parts []string) (whose string, ok bool) {
+	switch name {
+	case "PUBLIC_URL":
+		return part + "'s address", true
+	case PanelURL:
+		return "the panel's address", true
+	}
+	rest, found := strings.CutPrefix(name, "STACKSTEAD_URL_")
+	if !found {
+		return "", false
+	}
+	for _, p := range parts {
+		if partSuffix(p) == rest {
+			return p + "'s address", true
+		}
+	}
+	return "", false
 }
 
 // partSuffix is a part's name as the names Stackstead sets for it end:

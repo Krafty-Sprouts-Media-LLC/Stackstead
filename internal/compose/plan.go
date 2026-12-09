@@ -110,6 +110,7 @@ type ImportPlan struct {
 	// unread are each service's fields written with a variable whose
 	// default cannot be read, while it is planned (#1238).
 	unread    map[string][]string
+	parts     []string                     // every service the file names, for whose address STACKSTEAD_URL_<PART> is
 	lines     map[string]map[string]string // a command or entrypoint written as one line, by service (#1427)
 	Services  []PlannedService             `json:"services"`
 	Databases []PlannedDatabase            `json:"databases"` // offered; also listed as services until chosen
@@ -153,6 +154,28 @@ type Options struct {
 	// KeepProfiled plans a service only in a profile that is not started
 	// as well, with its Profiles set, so it can be chosen (Add an app).
 	KeepProfiled bool
+}
+
+// whoSets says who sets each of names, the variables a value of part
+// refers to: "SITE_URL, which you set in Stackstead, and PUBLIC_URL, which
+// Stackstead sets: web's address".
+func whoSets(names []string, part string, parts []string) string {
+	var yours, ours, whose []string
+	for _, n := range names {
+		if w, ok := variables.AddressOf(n, part, parts); ok {
+			ours, whose = append(ours, n), append(whose, w)
+		} else {
+			yours = append(yours, n)
+		}
+	}
+	var said []string
+	if len(yours) > 0 {
+		said = append(said, strings.Join(yours, ", ")+", which you set in Stackstead")
+	}
+	if len(ours) > 0 {
+		said = append(said, strings.Join(ours, ", ")+", which Stackstead sets: "+strings.Join(whose, ", "))
+	}
+	return strings.Join(said, ", and ")
 }
 
 func (p *ImportPlan) note(level, format string, args ...any) {
@@ -348,6 +371,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	p.parts = names
 	for name, nw := range proj.Networks {
 		if name == "default" {
 			continue
@@ -671,13 +695,20 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			required = append(required, r[1])
 		}
 		if len(required)+len(optional) > 0 {
-			st.RequiredVars = append(st.RequiredVars, required...)
+			// An address Stackstead sets (PUBLIC_URL, STACKSTEAD_URL_<PART>,
+			// the panel's) is not one to set, so it is not required and the
+			// report says who sets it (#1688, #1689).
+			for _, r := range required {
+				if _, ours := variables.AddressOf(r, n, p.parts); !ours {
+					st.RequiredVars = append(st.RequiredVars, r)
+				}
+			}
 			from := append(slices.Clone(required), optional...)
 			slices.Sort(from)
 			// Kept as a reference: the value is filled in at deploy, so the
 			// app gets the variable under the name it reads.
 			ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Expand: true, Secret: variables.LooksSecret(k)})
-			p.note(Info, "%s: %s gets its value from %s, which you set in Stackstead.", n, k, strings.Join(slices.Compact(from), ", "))
+			p.note(Info, "%s: %s gets its value from %s.", n, k, whoSets(slices.Compact(from), n, p.parts))
 			continue
 		}
 		ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Secret: variables.LooksSecret(k)})
