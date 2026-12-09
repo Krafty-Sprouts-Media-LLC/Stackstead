@@ -7,6 +7,11 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### GitHub
+
+- The GitHub app follows the control server (#1657). When you change the control server's address, Stackstead tells GitHub where to send pushes. After a rebuild or restore onto another address, Settings, GitHub says where pushes go, and **Send pushes here** moves them (it asks for your password again; a rehearsal never does it by itself). Settings, GitHub also says when to set the app's Callback URL on GitHub, which GitHub doesn't let Stackstead change.
+- **Use an app you already have:** a fresh control server whose database was lost can take over the existing GitHub app, with its App ID, Client ID, a new private key and a new client secret. Stackstead checks them and the app's permissions before changing anything. Each workspace's owner then links the app's existing installations on its owner's account, so nothing has to be installed again.
+
 ## [1.11.3] - 2026-12-09
 
 Give a server the backup key from your recovery kit, managed MariaDB that fills WordPress's and Laravel's settings for any image, and fixes for adding apps. Update with the **Update** button; helpers update themselves. Let every server's helper update: giving the key from the kit needs the 1.11.3 helper on that server.

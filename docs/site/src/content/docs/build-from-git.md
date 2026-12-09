@@ -18,6 +18,15 @@ description: Connect GitHub, point a service at a repository, and deploy every p
 
 If GitHub access is taken away (the app is uninstalled, or a repository is no longer shared), the services that build from it show **GitHub access was removed** and stop deploying on push. Their running version keeps running.
 
+## Your GitHub app after a move or rebuild
+
+GitHub sends the app's pushes to one address, so it has to know where your control server is.
+
+- **You change the control server's address** (Settings, Control server): Stackstead tells GitHub the new address by itself, and says so in Activity.
+- **You rebuild or restore onto another address:** **Settings, GitHub** says where GitHub sends the pushes. If this control server replaces that one, choose **Send pushes here**. Stackstead never does this by itself after a rebuild, so a rehearsal can't take your live server's pushes.
+- **The callback URL:** GitHub doesn't let Stackstead change it. Before you install the app on more accounts, open the app on GitHub, set its Callback URL to the address **Settings, GitHub** shows, then choose **Done** there. The note comes back after the next address change.
+- **The database is lost and there's no recovery kit:** on a fresh control server, choose **Use an app you already have** instead of **Connect GitHub**. On the app's page on GitHub (Settings, Developer settings, GitHub Apps), copy its App ID and Client ID, generate a new private key and a new client secret, and check that Webhook is **Active**. Paste them in. Before it changes anything, Stackstead checks them, and that the app has the permissions and events it needs. Then each workspace's owner links the app's existing installations on its owner's account with **Link to this workspace**, so nothing has to be installed again. An installation on another account is listed but never linked this way: install the app there again with **Add an account or organisation**.
+
 ## Point a service at a repository
 
 Open the app, then **Settings**. Under **Code & build**, on the **Comes from** line, choose **Change** and pick **Its GitHub repository**.
