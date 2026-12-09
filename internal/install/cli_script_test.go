@@ -100,3 +100,58 @@ func TestCLIScriptCutOffInstallsNothing(t *testing.T) {
 		t.Fatal("a cut-off script made the install directory")
 	}
 }
+
+// #1494 item 8: the script carries the SHA-256 of each build and refuses a
+// download that does not match, installing nothing; and it refuses a plain
+// http address that is not this computer unless asked by name.
+func TestCLIScriptChecksTheDownloadAndRefusesPlainHTTP(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("the script runs on macOS and Linux")
+	}
+	data := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(data, "downloads"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	build := filepath.Join(data, "downloads", "cli-"+runtime.GOOS+"-"+runtime.GOARCH)
+	if err := os.WriteFile(build, []byte("#!/bin/sh\necho stackstead 1.11.4\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var url string
+	srv := httptest.NewServer(install.LiveHandler(func() string { return url }, data, fakeCA("pem")))
+	defer srv.Close()
+	url = srv.URL
+	_, script, _ := get(t, install.LiveHandler(func() string { return url }, data, fakeCA("pem")), "/install-cli.sh")
+	if !strings.Contains(script, runtime.GOOS+"-"+runtime.GOARCH+"=") {
+		t.Fatalf("the script carries no sum for this computer:\n%s", script)
+	}
+	run := func(script string, env ...string) (string, string, error) {
+		bin := filepath.Join(t.TempDir(), "bin")
+		cmd := exec.Command("sh", "-s")
+		cmd.Stdin = strings.NewReader(script)
+		cmd.Env = append(append(os.Environ(), "STACKSTEAD_BIN_DIR="+bin, "HOME="+t.TempDir()), env...)
+		out, err := cmd.CombinedOutput()
+		return bin, string(out), err
+	}
+
+	// The build changes after the script was served: refused, nothing installed.
+	if err := os.WriteFile(build, []byte("#!/bin/sh\necho something else\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin, out, err := run(script)
+	if err == nil || !strings.Contains(out, "does not match") {
+		t.Fatalf("a changed download = %v: %s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(bin, "stackstead")); !os.IsNotExist(err) {
+		t.Fatalf("something was installed: %v", err)
+	}
+
+	// Plain http to another computer: refused before anything is downloaded.
+	_, far, _ := get(t, install.LiveHandler(func() string { return "http://203.0.113.9" }, data, fakeCA("pem")), "/install-cli.sh")
+	if _, out, err := run(far); err == nil || !strings.Contains(out, "is not https") || strings.Contains(out, "Downloading") {
+		t.Fatalf("plain http = %v: %s", err, out)
+	}
+	// Asked for by name, it goes on (and fails only at the unreachable download).
+	if _, out, _ := run(far, "STACKSTEAD_ALLOW_HTTP=1"); strings.Contains(out, "is not https") || !strings.Contains(out, "Downloading") {
+		t.Fatalf("plain http allowed by name: %s", out)
+	}
+}

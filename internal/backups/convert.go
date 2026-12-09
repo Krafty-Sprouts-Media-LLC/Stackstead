@@ -379,7 +379,10 @@ func (w *convertWork) switchApps(ctx context.Context) error {
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `update variables set next = null, next_value_sealed = null, updated_at = now() where id = any($1) and workspace_id = $2`, ids, w.ws); err != nil {
+		// Removed outright, live and staged (#1463 item 31): the apps then
+		// deploy with what runs now, so nothing else that waits for a
+		// deploy goes live with the conversion.
+		if _, err := tx.Exec(ctx, `delete from variables where id = any($1) and workspace_id = $2`, ids, w.ws); err != nil {
 			return err
 		}
 	}
@@ -407,7 +410,13 @@ func (w *convertWork) finish(ctx context.Context) error {
 		return nil //nolint:nilerr // switched; the apps start at their next deploy
 	}
 	if start := w.toStart(); len(start) > 0 && d.Deploy != nil {
-		if err := d.Deploy(ctx, w.ws, convertActor, start); err != nil {
+		// What runs now, not what is staged (#1463 item 31): changes waiting
+		// for the owner's deploy stay waiting.
+		deploy := d.Deploy
+		if d.DeployLive != nil {
+			deploy = d.DeployLive
+		}
+		if err := deploy(ctx, w.ws, convertActor, start); err != nil {
 			d.logf("backups: a conversion's apps did not deploy: %v", err)
 		}
 	}

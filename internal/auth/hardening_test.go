@@ -8,10 +8,13 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
@@ -140,5 +143,62 @@ func TestSweepExpired(t *testing.T) {
 		if len(got) != len(c.want) || (len(got) > 0 && got[0] != c.want[0]) || (len(got) > 1 && got[1] != c.want[1]) {
 			t.Errorf("%s left %v, want %v", c.table, got, c.want)
 		}
+	}
+}
+
+// #1455 item 10: a confirmation code that expired on an earlier day is
+// swept; one of today stays even when expired, since its row counts the
+// day's sends (the daily cap).
+func TestSweepExpiredConfirmationCodes(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	store := tenancy.NewStore(pool)
+	old, _ := store.CreateUser(ctx, pool, "old@example.com", "h", false)
+	today, _ := store.CreateUser(ctx, pool, "today@example.com", "h", false)
+	live, _ := store.CreateUser(ctx, pool, "live@example.com", "h", false)
+	past, future := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+	for _, r := range []struct {
+		user    uuid.UUID
+		expires time.Time
+		day     string
+	}{{old.ID, past, "current_date - 1"}, {today.ID, past, "current_date"}, {live.ID, future, "current_date"}} {
+		if _, err := pool.Exec(ctx, `insert into email_confirmations (user_id, code_hash, expires_at, sends, sends_day)
+			values ($1, 'x', $2, 3, `+r.day+`)`, r.user, r.expires); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := auth.SweepExpired(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var left []uuid.UUID
+	rows, _ := pool.Query(ctx, `select user_id from email_confirmations`)
+	for rows.Next() {
+		var id uuid.UUID
+		_ = rows.Scan(&id)
+		left = append(left, id)
+	}
+	rows.Close()
+	if len(left) != 2 || slices.Contains(left, old.ID) {
+		t.Fatalf("left %v; want today's and the live one, not the old one", left)
+	}
+}
+
+// #1455 item 2: an account is confirmed only when the code that makes it
+// says so; the column no longer fills itself.
+func TestEmailConfirmedHasNoDefault(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	u, err := tenancy.NewStore(pool).CreateUser(ctx, pool, "made@example.com", "h", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var made, raw bool
+	_ = pool.QueryRow(ctx, `select email_confirmed_at is not null from users where id = $1`, u.ID).Scan(&made)
+	if _, err := pool.Exec(ctx, `insert into users (id, email, password_hash) values ($1, 'raw@example.com', 'h')`, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	_ = pool.QueryRow(ctx, `select email_confirmed_at is not null from users where email = 'raw@example.com'`).Scan(&raw)
+	if !made || raw {
+		t.Fatalf("CreateUser confirmed = %v, a row made another way confirmed = %v", made, raw)
 	}
 }

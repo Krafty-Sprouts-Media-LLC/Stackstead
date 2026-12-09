@@ -456,8 +456,18 @@ type EnvValue struct {
 // at which parts name another (#96: the apps of a MariaDB or MySQL part).
 // A variable deleted at the next deploy is left out.
 func EnvValues(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uuid.UUID) ([]EnvValue, error) {
-	rows, err := q.Query(ctx, `select id, service_id, name, next, next_value_sealed
-		from variables where workspace_id = $1 and environment_id = $2 and next is not null order by name`, wsID, envID)
+	return EnvValuesOf(ctx, q, box, wsID, envID, Next)
+}
+
+// EnvValuesOf is EnvValues as which reads them: Next (staged, what the next
+// dashboard deploy uses) or Live (as deployed, what runs now; a variable
+// not deployed yet is left out).
+func EnvValuesOf(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uuid.UUID, which Which) ([]EnvValue, error) {
+	cols := `next, next_value_sealed from variables where workspace_id = $1 and environment_id = $2 and next is not null`
+	if which == Live {
+		cols = `live, live_value_sealed from variables where workspace_id = $1 and environment_id = $2 and live is not null`
+	}
+	rows, err := q.Query(ctx, `select id, service_id, name, `+cols+` order by name`, wsID, envID)
 	if err != nil {
 		return nil, err
 	}

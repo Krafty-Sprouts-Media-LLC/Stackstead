@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -892,5 +893,48 @@ func TestNewConversionSendsAnOwedReleaseFirst(t *testing.T) {
 				t.Fatalf("released: %s %q, %d owed", state, reason, owed)
 			}
 		})
+	}
+}
+
+// #1463 item 31: the conversion's apps deploy with what runs now. A change
+// the owner staged on the site and has not deployed stays staged, and the
+// variables that named the old part go, live and staged alike, so they
+// can't come back at the next deploy.
+func TestConvertLeavesUnrelatedStagedChangesWaiting(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	if err := variables.Insert(ctx, c.pool, c.d.Box, c.ws, c.env, &c.site, "THEME", "light", variables.Meta{Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	// Everything so far is deployed; then the owner stages a new THEME.
+	if err := variables.ApplyNext(ctx, c.pool, c.ws, c.env, c.site, c.part); err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.ReplaceNext(ctx, c.pool, c.d.Box, c.ws, c.site, "THEME", "dark"); err != nil {
+		t.Fatal(err)
+	}
+	var live []uuid.UUID
+	c.d.DeployLive = func(ctx context.Context, ws uuid.UUID, _ actions.Actor, ids []uuid.UUID) error {
+		live = append(live, ids...)
+		_, err := c.pool.Exec(ctx, `update services set status = 'running' where id = any($1)`, ids)
+		return err
+	}
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, reason := c.run(t); state != "passed" {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	if !slices.Contains(live, c.site) {
+		t.Fatalf("the site was not started again with what runs now: %v", live)
+	}
+	if v, err := variables.ValueOf(ctx, c.pool, c.d.Box, c.ws, c.site, "THEME"); err != nil || v != "light" {
+		t.Fatalf("THEME runs as %q (%v), want light", v, err)
+	}
+	if v, set, err := variables.NextValueOf(ctx, c.pool, c.d.Box, c.ws, c.site, "THEME"); err != nil || !set || v != "dark" {
+		t.Fatalf("the staged THEME is %q (%v %v), want dark, still waiting", v, set, err)
+	}
+	var left int
+	if err := c.pool.QueryRow(ctx, `select count(*) from variables where service_id = $1 and name like 'WORDPRESS_DB_%'`, c.site).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("%d WORDPRESS_DB_ variables are left, live or staged (%v)", left, err)
 	}
 }

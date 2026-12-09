@@ -62,10 +62,21 @@ func renderWith(t *template.Template, publicURL string) []byte {
 	return buf.Bytes()
 }
 
+// renderCLI fills the stackstead command's installer with the dashboard
+// address and the sums of the builds it may download.
+func renderCLI(publicURL, sumLine string) []byte {
+	var buf bytes.Buffer
+	if err := cliScript.Execute(&buf, struct{ PublicURL, Sums string }{shellQuoted(strings.TrimRight(publicURL, "/")), shellQuoted(sumLine)}); err != nil {
+		panic(err) // the template is embedded and tested; this cannot fail at run time
+	}
+	return buf.Bytes()
+}
+
 // LiveHandler is Handler for an address that can change while running: the
 // script is rendered on each request with the current address.
 func LiveHandler(publicURL func() string, dataDir string, ca CertSource) http.Handler {
 	started := time.Now()
+	cliSums := &sums{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /install.sh", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
@@ -75,7 +86,7 @@ func LiveHandler(publicURL func() string, dataDir string, ca CertSource) http.Ha
 	mux.HandleFunc("GET /install-cli.sh", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		http.ServeContent(w, r, "install-cli.sh", started, bytes.NewReader(renderWith(cliScript, publicURL())))
+		http.ServeContent(w, r, "install-cli.sh", started, bytes.NewReader(renderCLI(publicURL(), cliSums.line(dataDir))))
 	})
 	mux.HandleFunc("GET /install-control.sh", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
