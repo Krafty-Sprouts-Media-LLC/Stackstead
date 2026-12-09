@@ -58,10 +58,13 @@ func isUniqueViolation(err error) bool {
 }
 
 // CreateUser adds a person. Emails are unique regardless of letter case.
+// The account counts as having proven its address; a path that has not
+// proven it (an invitation link passed on by hand) clears it after.
+// The column has no default (#1455 item 2): nothing else confirms by itself.
 func (s *Store) CreateUser(ctx context.Context, q db.Querier, email, passwordHash string, instanceAdmin bool) (User, error) {
 	u := User{ID: uuid.Must(uuid.NewV7()), Email: strings.TrimSpace(email), InstanceAdmin: instanceAdmin}
 	_, err := s.q(q).Exec(ctx,
-		`insert into users (id, email, password_hash, is_instance_admin) values ($1, $2, $3, $4)`,
+		`insert into users (id, email, password_hash, is_instance_admin, email_confirmed_at) values ($1, $2, $3, $4, now())`,
 		u.ID, u.Email, passwordHash, instanceAdmin)
 	if isUniqueViolation(err) {
 		return User{}, ErrEmailTaken
