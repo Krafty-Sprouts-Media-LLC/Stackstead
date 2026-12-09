@@ -56,7 +56,8 @@ describe('control server', () => {
 				.getAllByRole('link')
 				.map((a) => a.textContent),
 		).toEqual(['Overview', 'Logs', 'Activity', 'Settings'])
-		expect(await screen.findByText('Stackstead is up to date.')).toBeInTheDocument()
+		expect(await screen.findByText('This installation cannot update yet.')).toBeInTheDocument()
+		expect(screen.queryByText('Stackstead is up to date.')).not.toBeInTheDocument()
 		const talks = await screen.findByRole('region', { name: 'Servers it looks after' })
 		expect(await within(talks).findByRole('link', { name: 'edge-01' })).toHaveAttribute(
 			'href',
@@ -303,7 +304,18 @@ describe('control server', () => {
 		expect(await screen.findByText('Helper address')).toBeInTheDocument()
 		expect(screen.getByText('https://panel.example.com:7443')).toBeInTheDocument()
 		expect(screen.getByText('https://49-12-188-31.sslip.io:7443')).toBeInTheDocument()
-		expect(screen.getByText(/keeps working for servers that joined through it/)).toBeInTheDocument()
+		const note = screen.getByText(/keeps working for servers that joined through it/)
+		const row = screen.getByText('Helper address').closest('[data-line]')
+		expect(row).toContainElement(note)
+		expect(note.parentElement).toHaveClass('grid')
+		const domainRow = screen.getByText('Use your own domain').closest('[data-line]') as HTMLElement
+		expect(within(domainRow).getByText('panel.example.com')).toBeInTheDocument()
+		expect(within(domainRow).queryByLabelText('Your own domain')).not.toBeInTheDocument()
+		expect(within(domainRow).getByRole('button', { name: /Go back to 49-12-188-31/ })).toBeEnabled()
+		await userEvent.click(within(domainRow).getByRole('button', { name: 'Change' }))
+		expect(within(domainRow).getByLabelText('Your own domain')).toHaveFocus()
+		await userEvent.click(within(domainRow).getByRole('button', { name: 'Cancel' }))
+		expect(within(domainRow).queryByLabelText('Your own domain')).not.toBeInTheDocument()
 	})
 
 	it('a helper address that has not moved shows alone', async () => {
@@ -382,6 +394,10 @@ describe('rebuild warning', () => {
 		).toBeInTheDocument()
 		expect(screen.getByText(/joined again/)).toBeInTheDocument()
 		expect(screen.getByText(/backup is not set/)).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Set the update source' })).toHaveAttribute(
+			'href',
+			'/w1/control/settings?sec=updates',
+		)
 	})
 	it('says nothing with a domain and a fresh backup', async () => {
 		api(

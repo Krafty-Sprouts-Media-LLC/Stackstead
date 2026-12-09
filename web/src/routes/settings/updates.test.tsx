@@ -64,6 +64,16 @@ const panel = async () => {
 }
 
 describe('control server updates', () => {
+	it('leads with the setup step when there is no update source', async () => {
+		api({ ...BASE, sourceSet: false })
+		renderAt('/w1/control/settings?sec=updates')
+		const p = within(await panel())
+		const warning = p.getByText('This installation cannot update yet.')
+		const source = p.getByText('Where updates come from: not set yet')
+		expect(warning.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+		expect(p.getByText(/Enter the release bucket and its read-only keys below/)).toBeInTheDocument()
+	})
+
 	it('up to date, with no Check now button (the check runs by itself)', async () => {
 		const calls = api(BASE)
 		renderAt('/w1/control/settings?sec=updates')
@@ -184,7 +194,13 @@ describe('control server updates', () => {
 		expect(within(p).getByText(/No update is offered until this is saved/)).toBeInTheDocument()
 		await userEvent.type(within(p).getByLabelText('S3 API'), 'https://r2.example')
 		await userEvent.type(within(p).getByLabelText('Bucket name'), 'stackstead-releases')
-		await userEvent.type(within(p).getByLabelText('Access Key ID'), 'id1')
+		const keyID = within(p).getByLabelText('Access Key ID')
+		const secret = within(p).getByLabelText('Secret Access Key')
+		expect(keyID).toHaveAttribute('data-1p-ignore', 'true')
+		expect(secret).toHaveAttribute('data-1p-ignore', 'true')
+		expect(keyID).toHaveAttribute('type', 'text')
+		expect(secret).toHaveAttribute('type', 'password')
+		await userEvent.type(keyID, 'id1')
 		await userEvent.type(within(p).getByLabelText('Secret Access Key'), 'the-secret')
 		await userEvent.click(within(p).getByRole('button', { name: 'Save where updates come from' }))
 		await waitFor(() =>

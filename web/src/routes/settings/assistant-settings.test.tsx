@@ -65,14 +65,17 @@ async function providerForm(word: 'Choose' | 'Change') {
 }
 
 describe('AI assistant settings', () => {
-	it('off by default, its provider form says what goes to the AI provider', async () => {
+	it('shows what goes to the provider on the page and keeps the dialog focused on setup', async () => {
 		api(settings())
 		section()
 		// With no key yet it cannot be turned on: no switch, and the provider to choose first.
-		await userEvent.click(await screen.findByRole('button', { name: 'Choose: Provider' }))
-		expect(screen.queryByRole('switch', { name: 'The assistant' })).not.toBeInTheDocument()
 		expect(await screen.findByText('What goes to the AI provider')).toBeInTheDocument()
 		expect(screen.getByText('Secret values of variables and databases')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Choose: Provider' }))
+		const dialog = await screen.findByRole('dialog', { name: "The assistant's provider" })
+		expect(within(dialog).getByRole('heading', { name: "The assistant's provider" })).toBeVisible()
+		expect(within(dialog).queryByText('What goes to the AI provider')).not.toBeInTheDocument()
+		expect(within(dialog).getByLabelText('Key')).toHaveAttribute('data-1p-ignore', 'true')
 	})
 
 	it('turning on needs a key and a cap', async () => {

@@ -18,6 +18,7 @@ import {
 } from '@/api/backups'
 import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
+import { noAutofill, SecretInput } from '@/components/secret-input'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
 import {
@@ -299,6 +300,7 @@ export function KeyChangeDialog({
 											<Input
 												className="h-9 bg-surface"
 												id={`key-change-ak-${s.id}`}
+												{...noAutofill}
 												value={access[s.id]?.accessKeyId ?? ''}
 												onChange={(e) =>
 													setAccess((a) => ({
@@ -310,11 +312,9 @@ export function KeyChangeDialog({
 										</Field>
 										<Field>
 											<FieldLabel htmlFor={`key-change-sk-${s.id}`}>New secret key</FieldLabel>
-											<Input
+											<SecretInput
 												className="h-9 bg-surface"
 												id={`key-change-sk-${s.id}`}
-												type="password"
-												autoComplete="off"
 												value={access[s.id]?.secretKey ?? ''}
 												onChange={(e) =>
 													setAccess((a) => ({

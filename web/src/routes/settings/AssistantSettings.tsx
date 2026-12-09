@@ -18,6 +18,7 @@ import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { Pairs } from '@/components/pairs'
+import { SecretInput } from '@/components/secret-input'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
@@ -121,10 +122,8 @@ export function SetupForm({ s }: { s: Settings }) {
 				<label htmlFor={`${id}-key`} className="font-medium">
 					Key
 				</label>
-				<Input
+				<SecretInput
 					id={`${id}-key`}
-					type="password"
-					autoComplete="off"
 					value={key}
 					onChange={(e) => setKey(e.target.value)}
 					placeholder={
@@ -178,7 +177,8 @@ export function SetupForm({ s }: { s: Settings }) {
 	)
 }
 
-export function WhatIsSent({ provider }: { provider: string }) {
+/** What the selected provider receives when a member uses the assistant. */
+export function WhatIsSent({ provider, className }: { provider: string; className?: string }) {
 	const lists: [string, string[]][] = [
 		[
 			'Sent',
@@ -206,18 +206,20 @@ export function WhatIsSent({ provider }: { provider: string }) {
 		],
 	]
 	return (
-		<Section title={`What goes to ${PROVIDER_NAMES[provider] ?? 'the AI provider'}`}>
-			<div className="grid gap-4 text-ui md:grid-cols-3">
-				{lists.map(([title, items]) => (
-					<div key={title} className="min-w-0">
-						<b className="font-semibold">{title}</b>
-						<ul className="mt-1 list-disc space-y-1 pl-4.5 text-ink-2">
-							{items.map((i) => (
-								<li key={i}>{i}</li>
-							))}
-						</ul>
-					</div>
-				))}
+		<Section title={`What goes to ${PROVIDER_NAMES[provider] ?? 'the AI provider'}`} className={className}>
+			<div className="@container">
+				<div className="grid gap-4 text-ui @row:grid-cols-3">
+					{lists.map(([title, items]) => (
+						<div key={title} className="min-w-0">
+							<b className="font-semibold">{title}</b>
+							<ul className="mt-1 list-disc space-y-1 pl-4.5 text-ink-2">
+								{items.map((i) => (
+									<li key={i}>{i}</li>
+								))}
+							</ul>
+						</div>
+					))}
+				</div>
 			</div>
 		</Section>
 	)

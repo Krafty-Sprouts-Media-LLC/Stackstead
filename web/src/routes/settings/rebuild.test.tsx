@@ -35,9 +35,11 @@ describe('rebuildRisks', () => {
 		expect(r[0]).toMatch(/your own domain/)
 	})
 	it('names a backup that is not set, late or failing', () => {
-		expect(rebuildRisks({ host: 'panel.example.com', backup: null })[0]).toMatch(/not set/)
+		expect(rebuildRisks({ host: 'panel.example.com', backup: null })[0]).toMatch(
+			/Choose a storage under Its own backup.*Once State says Covered/,
+		)
 		expect(rebuildRisks({ host: 'panel.example.com', backup: { state: 'none', storage: true } })[0]).toMatch(
-			/not set/,
+			/See Its own backup for its state/,
 		)
 		expect(
 			rebuildRisks({ host: 'panel.example.com', backup: { state: 'covered', storage: false } })[0],

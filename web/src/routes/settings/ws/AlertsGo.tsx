@@ -129,8 +129,8 @@ export function MailForm({
 				One mail service for the workspace: ZeptoMail, Resend, Postmark, SES, Mailgun or any SMTP server. A
 				test goes to you when you save; email is used once it arrives.
 			</p>
-			<div className="grid gap-3 sm:grid-cols-4">
-				<div className="sm:col-span-3">
+			<div className="flex flex-wrap gap-3">
+				<div className="min-w-0 flex-1 basis-48">
 					<Field
 						label="Mail server"
 						value={f.host}
@@ -139,7 +139,9 @@ export function MailForm({
 						required
 					/>
 				</div>
-				<Field label="Port" value={f.port} onChange={set('port')} required />
+				<div className="w-20 max-w-full">
+					<Field label="Port" value={f.port} onChange={set('port')} required />
+				</div>
 			</div>
 			<Choice
 				label="Encryption"
@@ -154,8 +156,7 @@ export function MailForm({
 			<Field label="Login" value={f.username} onChange={set('username')} />
 			<Field
 				label="Password"
-				type="password"
-				autoComplete="new-password"
+				secret
 				value={f.secret}
 				onChange={set('secret')}
 				hint={m?.hasSecret ? 'Leave empty to keep the saved one.' : undefined}

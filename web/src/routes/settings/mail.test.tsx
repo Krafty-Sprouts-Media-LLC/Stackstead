@@ -78,12 +78,12 @@ describe('Settings, Mail', () => {
 		}
 		expect(screen.getByText('kraftysprouts.com')).toBeInTheDocument()
 		expect(screen.getByText('Alerts, invitations, password resets')).toBeInTheDocument()
-		expect(
-			screen.getByText(
-				'SPF ✓ · DKIM ✓ · DMARC not found (optional; set by whoever runs this domain’s email) · Checked 2 h ago',
-			),
-		).toBeInTheDocument()
-		expect(screen.getByText('apps-key, from noreply@kraftysprouts.com')).toBeInTheDocument()
+		expect(screen.getByText('SPF ✓ · DKIM ✓ · DMARC –')).toBeInTheDocument()
+		expect(screen.queryByText(/DMARC not found/)).not.toBeInTheDocument()
+		expect(screen.getByText('Key set')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Change: For apps' }))
+		const panel = await screen.findByRole('dialog', { name: 'Mail for apps' })
+		expect(within(panel).getByLabelText('Login')).toHaveValue('apps-key')
 		expect(screen.getByText('Telema,')).toBeInTheDocument()
 		expect(screen.getByText('Beleteye (Not yet redeployed)')).toBeInTheDocument()
 		expect(screen.getByText('All of it shares ZeptoMail’s limits for this account.')).toBeInTheDocument()
@@ -107,7 +107,7 @@ describe('Settings, Mail', () => {
 			dmarc: 'ok',
 			checkedAt: null,
 		})
-		expect(words).toBe('SPF ✓ · DKIM not checked: name its selector · DMARC ✓ · Not checked yet')
+		expect(words).toBe('SPF found · DKIM not checked: name its selector · DMARC found · Not checked yet')
 	})
 
 	it('adds the key for apps in a side panel', async () => {
@@ -145,6 +145,7 @@ describe('Settings, Mail', () => {
 		await userEvent.click(await screen.findByRole('button', { name: 'Where to look: records' }))
 		const panel = await screen.findByRole('dialog')
 		expect(within(panel).getByText(/never adds or changes one/)).toBeInTheDocument()
+		expect(within(panel).getByText(/DMARC not found.*Checked 2 h ago/)).toBeInTheDocument()
 		await userEvent.type(within(panel).getByLabelText('Return-path domain'), 'bounce.kraftysprouts.com')
 		await userEvent.click(within(panel).getByRole('button', { name: 'Save and look up' }))
 		await waitFor(() => expect(sent).toEqual({ returnPath: 'bounce.kraftysprouts.com', selector: 'zmail' }))
