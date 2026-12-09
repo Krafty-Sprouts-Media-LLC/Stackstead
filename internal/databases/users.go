@@ -395,11 +395,32 @@ func (u *Users) makeMissing(ctx context.Context) error {
 	rows.Close()
 	var errs []error
 	for _, p := range all {
-		if _, err := u.makeOne(ctx, p.ws, p.db, p.app, true); err != nil {
+		to, err := u.makeOne(ctx, p.ws, p.db, p.app, true)
+		if err != nil {
 			errs = append(errs, err)
+			continue
+		}
+		if to != "" {
+			// Made under another name than the app's address holds: the app
+			// signs in only after a deploy, and that is said (#1463 item 11).
+			u.sayNamedAgain(ctx, p.ws, p.db, p.app, to)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// sayNamedAgain records in Activity that an app's user in a MariaDB or MySQL
+// part was made as to, because the name its address holds was taken, so the
+// app needs a deploy to sign in.
+func (u *Users) sayNamedAgain(ctx context.Context, ws, dbID, appID uuid.UUID, to string) {
+	var part, app string
+	_ = u.Pool.QueryRow(ctx, `select (select name from services where id = $1), (select name from services where id = $2)`, dbID, appID).Scan(&part, &app)
+	w := ws
+	if err := activity.Insert(ctx, u.Pool, activity.Entry{WorkspaceID: &w, ActorKind: "system", ActorLabel: "Stackstead",
+		Action: "database.user.made", TargetKind: "service", TargetID: appID.String(),
+		Summary: part + " already had a user by the name " + app + "'s address holds, one Stackstead did not make, so " + app + "'s user there is named " + to + ". Deploy " + app + " so its address names it."}); err != nil {
+		u.logf("databases: could not say %s's user was named %s: %v", app, to, err)
+	}
 }
 
 // activeUserIndex is the unique index that lets an app have one active user
