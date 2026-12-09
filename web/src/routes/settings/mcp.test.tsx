@@ -81,7 +81,7 @@ describe('AI clients', () => {
 	it('MCP off says ask an owner', async () => {
 		api('developer', { [`GET ${W}/mcp`]: state(false, false) })
 		await aiClients()
-		expect(await screen.findByText('MCP is off in this workspace; ask an owner.')).toBeInTheDocument()
+		expect(await screen.findByText('Ask an owner to turn on AI clients.')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Make the key' })).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: /Turn on/ })).not.toBeInTheDocument()
 	})
@@ -101,11 +101,14 @@ describe('AI clients', () => {
 			},
 		})
 		await aiClients()
-		const row = (await screen.findByText('Claude Code on my laptop')).closest('tr') as HTMLElement
+		const row = (await screen.findByText('Claude Code on my laptop')).closest('li') as HTMLElement
 		expect(within(row).getByRole('button', { name: 'Revoke Claude Code on my laptop' })).toBeInTheDocument()
 		expect(await screen.findByText(/A deleted key/)).toBeInTheDocument()
 		expect(screen.queryByRole('form', { name: 'Make a key' })).not.toBeInTheDocument()
-		expect(screen.getByText(/MCP is off in this workspace. Turn it on/)).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Turn on for the workspace' })).toBeInTheDocument()
+		const sheet = within(screen.getByRole('dialog', { name: 'AI clients' }))
+		expect(sheet.getAllByText('Off')).toHaveLength(1)
+		expect(screen.queryByRole('button', { name: 'Make a key' })).not.toBeInTheDocument()
 	})
 
 	it('making a key shows it once with the Claude Code line and a copy button', async () => {
@@ -116,6 +119,7 @@ describe('AI clients', () => {
 			},
 		})
 		await aiClients()
+		await userEvent.click(await screen.findByRole('button', { name: 'Make a key' }))
 		const form = await screen.findByRole('form', { name: 'Make a key' })
 		await userEvent.type(within(form).getByLabelText('Name'), 'Cursor at work')
 		await userEvent.click(within(form).getByRole('radio', { name: 'Chosen projects' }))
@@ -140,6 +144,7 @@ describe('AI clients', () => {
 	it('logs are off by default', async () => {
 		api('developer')
 		await aiClients()
+		await userEvent.click(await screen.findByRole('button', { name: 'Make a key' }))
 		const form = await screen.findByRole('form', { name: 'Make a key' })
 		expect(within(form).getByRole('checkbox', { name: 'Logs and deploy output' })).not.toBeChecked()
 		expect(within(form).getByRole('radio', { name: 'All my projects' })).toBeChecked()
@@ -148,9 +153,9 @@ describe('AI clients', () => {
 	it('keys show projects, logs, last used and Revoke', async () => {
 		const calls = api('developer', { [`DELETE ${W}/tokens/k1`]: { body: { ok: true } } })
 		await aiClients()
-		const row = (await screen.findByText('Claude Code on my laptop')).closest('tr') as HTMLElement
+		const row = (await screen.findByText('Claude Code on my laptop')).closest('li') as HTMLElement
 		expect(within(row).getByText('Shop')).toBeInTheDocument()
-		expect(within(row).getByText('Yes')).toBeInTheDocument()
+		expect(within(row).getByText('Can read logs')).toBeInTheDocument()
 		expect(screen.queryByText('cli')).not.toBeInTheDocument()
 		await userEvent.click(within(row).getByRole('button', { name: 'Revoke Claude Code on my laptop' }))
 		await userEvent.click(
@@ -181,7 +186,7 @@ describe('AI clients', () => {
 		await aiClients()
 		expect(await screen.findByText(/Everyone's/)).toBeInTheDocument()
 		expect(await screen.findByText(/tomasz@example.com/)).toBeInTheDocument()
-		expect(screen.getByText('Refused: This key cannot read logs.')).toBeInTheDocument()
+		expect(screen.getByText('This key cannot read logs.')).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'Turn off for the workspace' }))
 		await userEvent.click(
 			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Turn off' }),

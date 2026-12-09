@@ -124,8 +124,8 @@ describe('API tokens', () => {
 			},
 		})
 		await openPanel()
-		const mine = (await screen.findByText('laptop')).closest('tr') as HTMLElement
-		const theirs = screen.getByText('github-actions').closest('tr') as HTMLElement
+		const mine = (await screen.findByText('laptop')).closest('li') as HTMLElement
+		const theirs = screen.getByText('github-actions').closest('li') as HTMLElement
 		expect(within(mine).getByRole('button', { name: 'Rotate laptop' })).toBeInTheDocument()
 		expect(within(theirs).queryByRole('button', { name: /Rotate/ })).not.toBeInTheDocument()
 		expect(within(theirs).getByText('Can only deploy web')).toBeInTheDocument()
@@ -149,10 +149,10 @@ describe('API tokens', () => {
 		Object.assign(projects.body.projects[0].environments[0], { groups: [{ id: 'g1', name: 'storefront' }] })
 		api('owner', () => [{ ...MINE, ownerEmail: 'k@example.com' }, GROUP], { [`GET ${W}/projects`]: projects })
 		await openPanel()
-		const row = (await screen.findByText('release-ci')).closest('tr') as HTMLElement
+		const row = (await screen.findByText('release-ci')).closest('li') as HTMLElement
 		expect(within(row).getByText('ada@harbour.example')).toBeInTheDocument()
 		expect(within(row).getByText('Can only deploy the deploy group storefront')).toBeInTheDocument()
-		const mine = screen.getByText('laptop').closest('tr') as HTMLElement
+		const mine = screen.getByText('laptop').closest('li') as HTMLElement
 		expect(within(mine).getByText('You')).toBeInTheDocument()
 		await userEvent.click(screen.getAllByRole('button', { name: 'New token' })[0])
 		const dialog = await screen.findByRole('dialog')
@@ -179,7 +179,7 @@ describe('API tokens', () => {
 			},
 		})
 		await openPanel()
-		const row = (await screen.findByText('gh-webhook')).closest('tr') as HTMLElement
+		const row = (await screen.findByText('gh-webhook')).closest('li') as HTMLElement
 		expect(within(row).getByText('In a webhook address')).toBeInTheDocument()
 		expect(within(row).getByText(/Make a webhook secret and switch the webhook to it/)).toBeInTheDocument()
 		await userEvent.click(within(row).getByRole('button', { name: 'Webhook secret for gh-webhook' }))
