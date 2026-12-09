@@ -123,6 +123,9 @@ type fakeGitHub struct {
 	hookStatus int
 	hookReads  atomic.Int32
 	hookPatch  []map[string]any
+	// the app as GET /app describes it (nil: everything Stackstead needs)
+	appPerms  map[string]string
+	appEvents []string
 }
 
 func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
@@ -130,6 +133,27 @@ func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	f := &fakeGitHub{key: key, expiresIn: time.Hour, known: map[int64]bool{42: true}, personAdmin: true}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+prefix+"/app", func(w http.ResponseWriter, r *http.Request) {
+		if !f.signedByKey(r) {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		perms, events := f.appPerms, f.appEvents
+		if perms == nil {
+			perms = github.Permissions
+		}
+		if events == nil {
+			events = github.Events
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": 9001, "slug": "stackstead-panel", "client_id": "Iv1.abc", "owner": map[string]any{"login": "harbourpine"}, "permissions": perms, "events": events})
+	})
+	mux.HandleFunc("POST "+prefix+"/applications/{cid}/token", func(w http.ResponseWriter, r *http.Request) {
+		if u, p, ok := r.BasicAuth(); ok && u == "Iv1.abc" && p == "client-secret-value" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	})
 	mux.HandleFunc("GET "+prefix+"/app/hook/config", func(w http.ResponseWriter, _ *http.Request) {
 		f.hookReads.Add(1)
 		if f.hookStatus != 0 {

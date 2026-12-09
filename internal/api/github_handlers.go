@@ -36,6 +36,7 @@ func (s *server) mountGitHub(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/admin/github/connect", admin(act("github.connect", nil)))
 	h("POST /api/v1/admin/github/replace", admin(act("github.replace", nil)))
 	h("POST /api/v1/admin/github/hook/point", admin(s.reauthed("github.hook.point", "Send pushes here from Settings, GitHub, signed in: it asks for your password again.")))
+	h("POST /api/v1/admin/github/take-over", admin(s.reauthed("github.take_over", "Use an app you already have from Settings, GitHub, signed in: it asks for your password again.")))
 	h("GET /api/v1/github/manifest", s.requireSession(false, s.githubManifest))
 	h("GET /api/v1/github/installed", s.requireSession(false, s.githubInstalled))
 	h("GET /api/v1/github/failures/{ref}", s.requireSession(false, s.githubFailure))
