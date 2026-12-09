@@ -859,6 +859,22 @@ describe('Add an app', () => {
 		).toBeInTheDocument()
 	})
 
+	// #1610: reading the repository brings its row up to date on the server,
+	// so the list is read again and shows the repository as it now is.
+	it('reads the repository list again after a repository is read', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: happy, servers: [test01] },
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await screen.findByLabelText(/Its name/)
+		await waitFor(() =>
+			expect(calls.filter((c) => c.path.endsWith('/github/repositories')).length).toBeGreaterThan(1),
+		)
+	})
+
 	it('says which server it came from, and which is chosen when that one cannot fit', async () => {
 		const big = { ...test01, id: 's2', name: 'apps-01', spec: '4 vCPU, 8 GB', freeMb: 6000 }
 		api(

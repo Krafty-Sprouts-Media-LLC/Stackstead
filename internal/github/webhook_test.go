@@ -452,3 +452,66 @@ func TestWebhook_PullRequestNudgesPreviews(t *testing.T) {
 		t.Fatalf("outcome %q, nudges %+v", outcome, got)
 	}
 }
+
+// #1610: a repository made public (or private), renamed, or given another
+// default branch is shown as GitHub now has it.
+func TestWebhook_RepositoryEventKeepsWhatIsShownCurrent(t *testing.T) {
+	e := newHookEnv(t)
+	show := func() (name, branch string, private bool) {
+		e.t.Helper()
+		if err := e.pool.QueryRow(context.Background(), `select full_name, default_branch, private from github_repositories where installation_id = 42 and repo_id = 7`).Scan(&name, &branch, &private); err != nil {
+			e.t.Fatal(err)
+		}
+		return
+	}
+	event := func(action, name, branch string, private bool, repoID int64) map[string]any {
+		return map[string]any{"action": action, "installation": map[string]any{"id": 42},
+			"repository": map[string]any{"id": repoID, "full_name": name, "default_branch": branch, "private": private}}
+	}
+	if name, branch, private := show(); name != "harbourpine/booking" || branch != "main" || !private {
+		t.Fatalf("before: %q %q %v", name, branch, private)
+	}
+	if w := e.deliver("repository", "d-1", event("publicized", "harbourpine/booking", "main", false, 7)); w.Code != 200 {
+		t.Fatalf("publicized = %d %s", w.Code, w.Body)
+	}
+	if _, _, private := show(); private {
+		t.Fatal("made public, still shown Private")
+	}
+	if w := e.deliver("repository", "d-2", event("renamed", "harbourpine/reservations", "main", false, 7)); w.Code != 200 {
+		t.Fatalf("renamed = %d %s", w.Code, w.Body)
+	}
+	if name, _, _ := show(); name != "harbourpine/reservations" {
+		t.Fatalf("renamed, shown %q", name)
+	}
+	if w := e.deliver("repository", "d-3", event("edited", "harbourpine/reservations", "trunk", false, 7)); w.Code != 200 {
+		t.Fatalf("edited = %d %s", w.Code, w.Body)
+	}
+	if _, branch, _ := show(); branch != "trunk" {
+		t.Fatalf("default branch shown %q", branch)
+	}
+	if w := e.deliver("repository", "d-4", event("privatized", "harbourpine/reservations", "", true, 7)); w.Code != 200 {
+		t.Fatalf("privatized = %d %s", w.Code, w.Body)
+	}
+	if _, branch, private := show(); !private || branch != "trunk" {
+		t.Fatalf("privatized: private %v, branch %q (kept when the event has none)", private, branch)
+	}
+	if outcome, _, _ := e.row("d-4"); !strings.HasPrefix(outcome, "updated ") {
+		t.Fatalf("recorded %q", outcome)
+	}
+	// A repository not connected here, and an action that changes nothing shown.
+	if w := e.deliver("repository", "d-5", event("renamed", "other/thing", "main", false, 999)); w.Code != 200 {
+		t.Fatalf("unknown repository = %d %s", w.Code, w.Body)
+	}
+	if outcome, _, _ := e.row("d-5"); !strings.HasPrefix(outcome, "ignored: ") {
+		t.Fatalf("unknown repository recorded %q", outcome)
+	}
+	if w := e.deliver("repository", "d-6", event("archived", "x/y", "main", true, 7)); w.Code != 200 {
+		t.Fatalf("archived = %d %s", w.Code, w.Body)
+	}
+	if outcome, _, _ := e.row("d-6"); !strings.HasPrefix(outcome, "ignored: ") {
+		t.Fatalf("archived recorded %q", outcome)
+	}
+	if name, _, _ := show(); name != "harbourpine/reservations" {
+		t.Fatalf("an ignored event changed the name to %q", name)
+	}
+}

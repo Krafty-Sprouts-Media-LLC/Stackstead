@@ -5,7 +5,7 @@
 // with a Summary beside them holding its name and Deploy. Every field starts
 // filled; the person changes only what they want different. The first deploy
 // follows on the same page (AddAppDeploy.tsx).
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
@@ -380,6 +380,13 @@ function Proposed({
 	useEffect(() => {
 		if (q.data) setReadFile(composeFile)
 	}, [q.data, composeFile])
+	// Reading the repository also brings its row up to date with GitHub (#1610):
+	// the list shows it as it now is when the person goes back to it.
+	const queries = useQueryClient()
+	const read = !!q.data
+	useEffect(() => {
+		if (read) void queries.invalidateQueries({ queryKey: ['github', w.id, 'repositories'] })
+	}, [read, queries, w.id])
 	// While a picked file is read, or when it cannot be, the file read
 	// before stays on the page with all the person changed (#1127 review).
 	const pending = composeFile !== readFile && !q.data

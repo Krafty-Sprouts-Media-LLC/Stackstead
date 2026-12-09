@@ -33,7 +33,7 @@ import (
 var (
 	Permissions = map[string]string{"contents": "read", "metadata": "read", "statuses": "read", "checks": "write", "deployments": "write",
 		"pull_requests": "write"} // previews (#1306): read pull requests, write their one comment
-	Events = []string{"push", "check_suite", "check_run", "pull_request"}
+	Events = []string{"push", "check_suite", "check_run", "pull_request", "repository"} // repository: made public, renamed (#1610)
 )
 
 // MissingForPreviews says what an installation has not granted that

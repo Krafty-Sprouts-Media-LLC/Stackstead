@@ -312,6 +312,14 @@ func (c *Client) InstallationRepos(ctx context.Context, tok string) ([]Repo, err
 	}
 }
 
+// Repository reads one repository by its id (installation token): its
+// name, default branch and whether it is private, as GitHub has them now.
+func (c *Client) Repository(ctx context.Context, tok string, id int64) (Repo, error) {
+	var out Repo
+	err := c.do(ctx, http.MethodGet, "/repositories/"+strconv.FormatInt(id, 10), token(tok), nil, &out)
+	return out, err
+}
+
 // Comparison is what changed between two commits. GitHub lists at most 300 files.
 type Comparison struct {
 	Status       string `json:"status"` // ahead, behind, identical, diverged
