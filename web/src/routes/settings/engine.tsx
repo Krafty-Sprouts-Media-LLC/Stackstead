@@ -75,6 +75,8 @@ export interface SettingsSection {
 	/** The drawing's glyph for it on V7's flat group list (redesign/v7 settings.js SETTINGS icon). */
 	glyph?: GlyphName
 	lines?: Line[]
+	/** Context shown below the lines when the group is unfiltered. */
+	details?: ReactNode
 	/** The one line under its heading (V7's Settings). */
 	tip?: string
 	/** Whose group it is, said muted before its name when every thing's groups show at once (V7's Settings). */

@@ -342,7 +342,12 @@ export function SettingsPane7({
 										{sec.custom}
 									</GroupNames.Provider>
 								) : (
-									lines.map((l) => <SettingLine key={l.k} l={l} />)
+									<>
+										{lines.map((l) => (
+											<SettingLine key={l.k} l={l} />
+										))}
+										{!wide && sec.details}
+									</>
 								)}
 							</div>
 						</section>
