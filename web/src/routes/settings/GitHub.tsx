@@ -18,11 +18,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { AppHookNotes, type GitHubApp, TakenOverInstallations, TakeOverDialog } from './GitHubFollows'
 
 /** GET /workspaces/{ws}/github */
 export type GitHubStatus = {
 	connected: boolean
-	app?: { slug: string; owner: string }
+	app?: GitHubApp
 	installations: {
 		id: string
 		installationId: number
@@ -60,6 +61,7 @@ export function GitHubSettings() {
 		queryFn: () => api<GitHubStatus>(`/api/v1/workspaces/${w.id}/github`),
 	})
 	const [replacing, setReplacing] = useState(false)
+	const [takingOver, setTakingOver] = useState(false)
 	// Where the code lives decides which accounts the app can reach (#766).
 	const [choosing, setChoosing] = useState<{ replace: boolean } | null>(null)
 	// Replacing removes the app here first, then GitHub creates a new one.
@@ -113,9 +115,14 @@ export function GitHubSettings() {
 							Replace
 						</Button>
 					) : (
-						<Button size="sm" disabled={connect.isPending} onClick={() => setChoosing({ replace: false })}>
-							Connect GitHub
-						</Button>
+						<span className="flex flex-wrap gap-2">
+							<Button size="sm" variant="ghost" onClick={() => setTakingOver(true)}>
+								Use an app you already have
+							</Button>
+							<Button size="sm" disabled={connect.isPending} onClick={() => setChoosing({ replace: false })}>
+								Connect GitHub
+							</Button>
+						</span>
 					))
 				}
 			>
@@ -135,6 +142,7 @@ export function GitHubSettings() {
 						Settings, GitHub.
 					</p>
 				)}
+				{s.connected && s.app && <AppHookNotes app={s.app} instanceAdmin={instanceAdmin} />}
 				<FormError>{connect.error?.message}</FormError>
 			</Section>
 
@@ -204,9 +212,11 @@ export function GitHubSettings() {
 							))}
 						</ul>
 					)}
+					{s.app?.takenOver && <TakenOverInstallations />}
 					<FormError>{install.error?.message}</FormError>
 				</Section>
 			)}
+			{takingOver && <TakeOverDialog open={takingOver} onOpenChange={setTakingOver} />}
 			<WhereCodeLives
 				open={choosing !== null}
 				onOpenChange={(o) => !o && setChoosing(null)}
