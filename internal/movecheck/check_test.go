@@ -334,27 +334,54 @@ func TestCheckWarnsWhenTheDiskIsNotKnown(t *testing.T) {
 // #1395 item 2: a storage reached only on A itself (a container's name,
 // localhost, a loopback or unspecified address, a name that looks up to
 // one) counts as on A; a private address, maybe on a network A and B
-// share, does not.
+// share, does not. The refusal says "only reachable on" for these, as it is
+// not a claim that the storage's own machine is A (#1395, review of #1552).
 func TestCheckStorageOnlyReachableOnA(t *testing.T) {
 	for endpoint, onA := range map[string]bool{
-		"http://minio:9000":       true,
-		"http://localhost:9000":   true,
-		"http://127.0.0.1:9000":   true,
-		"http://[::1]:9000":       true,
-		"http://0.0.0.0:9000":     true,
-		"http://[::]:9000":        true,
-		"http://self.example.com": true,
-		"http://10.0.0.5:9000":    false,
-		"https://s3.example.com/": false,
+		"http://minio:9000":        true,
+		"http://localhost:9000":    true,
+		"http://s3.localhost:9000": true,
+		"http://127.0.0.1:9000":    true,
+		"http://[::1]:9000":        true,
+		"http://0.0.0.0:9000":      true,
+		"http://[::]:9000":         true,
+		"http://self.example.com":  true,
+		"http://10.0.0.5:9000":     false,
+		"https://s3.example.com/":  false,
 	} {
 		w := setup(t)
 		w.names["s3.example.com"] = []net.IP{net.ParseIP("198.51.100.20")}
 		w.names["self.example.com"] = []net.IP{net.ParseIP("127.0.0.1")}
 		w.exec(`update backup_storages set endpoint = $1 where workspace_id = $2`, endpoint, w.ws)
 		r := w.check()
-		if got := has(r, "The backup storage is on apps-01"); got != onA {
+		if got := has(r, "The backup storage is only reachable on apps-01. Use storage that is not on this server."); got != onA {
 			t.Errorf("%s: on A = %v, want %v (%q)", endpoint, got, onA, r.Refusals)
 		}
+		if has(r, "The backup storage is on apps-01") {
+			t.Errorf("%s: said it is on apps-01, but only A can reach it: %q", endpoint, r.Refusals)
+		}
+	}
+	// The move's own recheck says the same.
+	w := setup(t)
+	w.exec(`update backup_storages set endpoint = 'http://minio:9000'`)
+	var st uuid.UUID
+	if err := w.pool.QueryRow(context.Background(), `select id from backup_storages where workspace_id = $1`, w.ws).Scan(&st); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.c.StorageOK(context.Background(), w.ws, w.a, st); err == nil || !strings.Contains(err.Error(), "only reachable on apps-01") {
+		t.Fatalf("StorageOK for a name only A reaches = %v", err)
+	}
+}
+
+// #1395 item 3: with no backup of the app there is no size to compare, so
+// B's unreported disk is not warned about.
+func TestCheckDoesNotWarnAboutDiskWhenNoBackupExists(t *testing.T) {
+	w := setup(t)
+	w.exec(`delete from backup_runs`)
+	w.exec(`delete from server_metrics where server_id = $1`, w.b)
+	r := w.check()
+	if r.NeedDisk != 0 || slices.ContainsFunc(r.Warnings, func(s string) bool { return strings.Contains(s, "how much disk") }) {
+		t.Fatalf("need %d, warnings %q", r.NeedDisk, r.Warnings)
 	}
 }
 
