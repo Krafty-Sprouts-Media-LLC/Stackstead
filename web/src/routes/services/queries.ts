@@ -202,17 +202,6 @@ export const deploymentQuery = (ws: string, id: string) =>
 		queryFn: () => api<DeploymentDetail>(`${base(ws)}/deployments/${id}`),
 	})
 
-/** GET /services/{id}/triggers: the service's and its group's trigger log. */
-export const triggersQuery = (ws: string, id: string) =>
-	queryOptions({
-		queryKey: ['services', ws, id, 'triggers'],
-		queryFn: () =>
-			api<{ triggers: TriggerEvent[] }>(`${base(ws)}/services/${id}/triggers`).then((r) =>
-				[...r.triggers].sort((a, b) => b.at.localeCompare(a.at)),
-			),
-		refetchInterval: 15_000,
-	})
-
 /** GET /services/{id}/runs: the last 100 runs of a scheduled service. */
 export const runsQuery = (ws: string, id: string) =>
 	queryOptions({
@@ -387,25 +376,6 @@ export function took(from: string | null, to: string | null): string {
 	if (!from || !to) return ''
 	const s = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000))
 	return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`
-}
-
-/** Deployment status as a dot and a word. */
-export const DEP_STATUS: Record<string, [Tone, string]> = {
-	queued: ['run', 'Queued'],
-	running: ['run', 'Deploying'],
-	succeeded: ['ok', 'Succeeded'],
-	failed: ['err', 'Failed'],
-	cancelled: ['idle', 'Cancelled'],
-}
-
-/** What started a deployment, in words. */
-export const TRIGGER_WORD: Record<string, string> = {
-	dashboard: 'Dashboard',
-	ci: 'CI',
-	registry: 'Registry',
-	rollback: 'Rollback',
-	promote: 'Promote',
-	refresh: 'Restart',
 }
 
 /** A service's status as a tone and a word. */
