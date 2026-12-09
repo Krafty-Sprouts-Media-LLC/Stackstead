@@ -1076,10 +1076,12 @@ type PartUser struct {
 	Password string
 }
 
-// PartUsers are a PostgreSQL part's own users that are made, in use and
-// linked, with their passwords.
+// PartUsers are a part's own users that exist in it and are linked, with
+// their passwords: the one in use and, during a password change, the one
+// it replaces, which copies still running sign in with until removeUnused
+// drops it (#1463 item 6, #1442 item 5). A restore or a move makes them all.
 func PartUsers(ctx context.Context, q db.Querier, box *secrets.Box, databaseID uuid.UUID) ([]PartUser, error) {
-	rows, err := q.Query(ctx, `select id, name, password_sealed from database_users where database_id = $1 and active
+	rows, err := q.Query(ctx, `select id, name, password_sealed from database_users where database_id = $1
 		and made_at is not null and unlinked_at is null order by name`, databaseID)
 	if err != nil {
 		return nil, err

@@ -338,7 +338,7 @@ func MySQLRestoreUsers(ctx context.Context, q db.Querier, box *secrets.Box, data
 		var dbs []string
 		err := q.QueryRow(ctx, `select l.databases from database_links l join database_users x
 			on x.database_id = l.database_id and x.service_id = l.service_id
-			where x.database_id = $1 and x.name = $2 and x.active`, databaseID, u.Name).Scan(&dbs)
+			where x.database_id = $1 and x.name = $2`, databaseID, u.Name).Scan(&dbs)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
 		}
