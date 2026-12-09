@@ -506,7 +506,7 @@ func TestRunWithoutKeySkippedAfterTwoHoursSaysWhy(t *testing.T) {
 			skipped = &r
 		}
 	}
-	if skipped == nil || !strings.Contains(skipped.Reason, "Waiting for another server to share the backup key") {
+	if skipped == nil || !strings.Contains(skipped.Reason, "has not been given the backup key yet") || !strings.Contains(skipped.Reason, "recovery kit") {
 		t.Fatalf("runs = %+v", x.runs(t, x.app))
 	}
 }
