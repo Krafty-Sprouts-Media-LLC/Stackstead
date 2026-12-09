@@ -110,6 +110,10 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
 			if err != nil {
 				return actions.Result{}, err
 			}
+			// The manifest sent GitHub this address for the webhook (#1657).
+			if _, err := tx.Exec(ctx, `update github_apps set hook_url = $2, hook_checked_at = now() where id = $1`, id, HookURL(o.PublicURL())); err != nil {
+				return actions.Result{}, err
+			}
 			return actions.Result{
 				Output:   map[string]any{"slug": conv.Slug},
 				Activity: activity.Entry{Summary: "Connected GitHub: the app " + conv.Slug + " was created on " + conv.Owner.Login + ". Its keys are kept encrypted on this server.", TargetKind: "github_app", TargetID: id.String()},

@@ -145,7 +145,7 @@ func TestOwnAddressChangeLastWins(t *testing.T) {
 	r.gh.hookURL = "https://old.example/hooks/github"
 	var mu sync.Mutex
 	addr := "https://a.example"
-	f := &github.Follower{Pool: r.pool, Box: r.box, Client: r.c, PublicURL: func() string { mu.Lock(); defer mu.Unlock(); return addr }}
+	f := &github.Follower{Pool: r.pool, Box: r.box, Client: r.c, Previous: "https://old.example", PublicURL: func() string { mu.Lock(); defer mu.Unlock(); return addr }}
 	f.Moved()
 	mu.Lock()
 	addr = "https://b.example"
@@ -159,5 +159,18 @@ func TestOwnAddressChangeLastWins(t *testing.T) {
 	_ = r.pool.QueryRow(context.Background(), `select count(*) from activity where action = 'github.hook.follow'`).Scan(&n)
 	if n < 1 {
 		t.Fatal("the change was not said in Activity")
+	}
+}
+
+// B2: a restored copy changes its address while GitHub sends the pushes to
+// the live server: nothing is sent to GitHub.
+func TestOwnAddressChangeLeavesAnotherServersHook(t *testing.T) {
+	r := newHookRig(t)
+	r.gh.hookURL = "https://live.example/hooks/github"
+	f := &github.Follower{Pool: r.pool, Box: r.box, Client: r.c, Previous: "https://copy.sslip.io", PublicURL: func() string { return "https://copy.example" }}
+	f.Moved()
+	f.Wait()
+	if len(r.gh.hookPatch) != 0 || r.gh.hookURL != "https://live.example/hooks/github" {
+		t.Fatalf("a copy took the live server's pushes: %v", r.gh.hookPatch)
 	}
 }

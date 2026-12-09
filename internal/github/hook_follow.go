@@ -18,14 +18,19 @@ import (
 )
 
 // Follower points the app's webhook at this control server after the
-// server changes its own address. Nothing else is using the app then, so
-// it needs no one's click.
+// server changes its own address, but only when GitHub was sending the
+// pushes to this server's previous address. A restored copy that sets an
+// address of its own leaves another server's webhook alone: Settings,
+// GitHub then offers Send pushes here.
 type Follower struct {
 	Pool      *pgxpool.Pool
 	Box       *secrets.Box
 	Client    *Client
 	PublicURL func() string
 	Logf      func(string, ...any)
+	// Previous is this server's address before the change: set to the
+	// address at start, and kept current by Follow.
+	Previous string
 
 	mu sync.Mutex     // one change at a time, each reading the address as it runs: the last wins
 	wg sync.WaitGroup // for tests
@@ -56,7 +61,22 @@ func (f *Follower) Follow(ctx context.Context) {
 		f.logf("github: could not load the app to point its webhook at the new address: %v", err)
 		return
 	}
-	to := HookURL(f.PublicURL())
+	now := f.PublicURL()
+	prev := f.Previous
+	f.Previous = now
+	to := HookURL(now)
+	was, err := ReadHook(ctx, f.Pool, a)
+	if err != nil {
+		f.logf("github: could not read the app %s's webhook after the address change: %v", a.Slug, err)
+		return
+	}
+	if SameURL(was, to) {
+		return
+	}
+	if prev == "" || !SameURL(was, HookURL(prev)) {
+		f.logf("github: the app %s sends pushes to %s, not to this server's previous address: left as it is (Send pushes here moves them)", a.Slug, was)
+		return
+	}
 	changed, was, err := PointHook(ctx, f.Pool, a, to)
 	if err != nil {
 		// The hourly read shows it on Settings, GitHub until it is mended.

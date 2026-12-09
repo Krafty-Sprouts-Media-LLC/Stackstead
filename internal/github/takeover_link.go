@@ -1,8 +1,9 @@
 package github
 
 // Linking a taken-over app's installations (#1657). Taking the app over
-// with its private key already proves control of the installations on the
-// app owner's account, so these link without the #160 per-person check;
+// with its private key proves the instance admin controls the installations
+// on the app owner's account, so an instance admin who owns the workspace
+// links them without the #160 per-person check;
 // an installation on any other account is never linked this way.
 
 import (
@@ -73,6 +74,12 @@ func registerLinkTakenOver(reg *actions.Registry, box *secrets.Box, o Options) {
 	reg.Register(actions.Definition{
 		Name: "github.link_taken_over", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleOwner,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			// Taking the app over proved the instance admin controls the owner's
+			// installations, not a workspace's owner: both are needed, or a
+			// client workspace could take the business's repositories.
+			if !c.Actor.InstanceAdmin {
+				return actions.Result{}, actions.Invalid("An instance admin who owns this workspace links the taken-over app's installations.")
+			}
 			var in struct{ InstallationID int64 }
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err

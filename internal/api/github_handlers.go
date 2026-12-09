@@ -225,6 +225,11 @@ func (s *server) githubStatus(w http.ResponseWriter, r *http.Request) {
 // githubTakenOver lists a taken-over app's installations for the workspace
 // (#1657): which can be linked here, and which are on another account.
 func (s *server) githubTakenOver(w http.ResponseWriter, r *http.Request) {
+	// Only an instance admin can link them, so only they see them.
+	if !actorFrom(r).InstanceAdmin {
+		writeJSON(w, 200, map[string]any{"installations": []any{}})
+		return
+	}
 	list, err := github.TakenOverInstallations(r.Context(), s.Pool, s.Box, s.githubClient(), workspaceFrom(r))
 	if err != nil {
 		WriteError(w, err, s.Logf)

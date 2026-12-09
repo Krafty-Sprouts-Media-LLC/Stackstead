@@ -284,7 +284,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// Where GitHub sends the app's pushes: read as the server starts, never
 	// changed then (a rehearsal holds the live key); changed only when this
 	// server changes its own address (#1657).
-	ghFollow := &github.Follower{Pool: pool, Box: box, Client: ghClient, PublicURL: address.PublicURL, Logf: logf}
+	ghFollow := &github.Follower{Pool: pool, Box: box, Client: ghClient, PublicURL: address.PublicURL, Previous: address.PublicURL(), Logf: logf}
 	go (&github.HookWatch{Pool: pool, Box: box, Client: ghClient, Logf: logf}).Run(runCtx)
 	// The backups' handle on helpers' reports of sending database changes,
 	// set once the backups are made below.

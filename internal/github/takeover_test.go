@@ -183,7 +183,7 @@ func (r *takeRig) workspace(t *testing.T, name string) uuid.UUID {
 func (r *takeRig) link(ws uuid.UUID, role tenancy.Role, id int64) error {
 	raw, _ := json.Marshal(map[string]any{"installationId": id})
 	_, err := r.reg.Execute(context.Background(), "github.link_taken_over",
-		actions.Call{Actor: actions.Actor{Kind: actions.ActorPerson, Label: "k", Role: role}, WorkspaceID: ws, Input: raw})
+		actions.Call{Actor: actions.Actor{Kind: actions.ActorPerson, Label: "k", Role: role, InstanceAdmin: true}, WorkspaceID: ws, Input: raw})
 	return err
 }
 
@@ -197,6 +197,12 @@ func TestLinkTakenOverByWorkspaceOwner(t *testing.T) {
 	ws := r.workspace(t, "Harbourpine")
 	if err := r.link(ws, tenancy.RoleAdmin, 42); err == nil {
 		t.Fatal("a workspace admin linked it")
+	}
+	// B1: a workspace owner who is not an instance admin can't: the key
+	// proved the instance admin controls the installations, not them.
+	raw, _ := json.Marshal(map[string]any{"installationId": 42})
+	if _, err := r.reg.Execute(context.Background(), "github.link_taken_over", actions.Call{Actor: actions.Actor{Kind: actions.ActorPerson, Label: "c", Role: tenancy.RoleOwner}, WorkspaceID: ws, Input: raw}); err == nil {
+		t.Fatal("a client workspace's owner linked the business's installation")
 	}
 	if err := r.link(ws, tenancy.RoleOwner, 42); err != nil {
 		t.Fatal(err)
@@ -246,5 +252,28 @@ func TestLinkTakenOverOnlyForTakenOverApps(t *testing.T) {
 	_ = tx.Commit(ctx)
 	if err := r.link(r.workspace(t, "Harbourpine"), tenancy.RoleOwner, 42); err == nil || !strings.Contains(err.Error(), "made by this control server") {
 		t.Fatalf("made here = %v", err)
+	}
+}
+
+// N2: two take-overs at once: one wins, the other is refused before it
+// changes GitHub, so GitHub and Stackstead hold the same secret.
+func TestTakeOverTwiceAtOnce(t *testing.T) {
+	r := newTakeRig(t)
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() { errs <- r.take(r.good()) }()
+	}
+	ok := 0
+	for range 2 {
+		if <-errs == nil {
+			ok++
+		}
+	}
+	if ok != 1 || len(r.gh.hookPatch) != 1 {
+		t.Fatalf("succeeded %d, patches %d", ok, len(r.gh.hookPatch))
+	}
+	app, err := github.LoadApp(context.Background(), r.pool, r.box, &github.Client{API: r.gh.srv.URL, HTTP: r.gh.srv.Client()})
+	if err != nil || app.WebhookSecret() != r.gh.hookPatch[0]["secret"] {
+		t.Fatalf("GitHub's secret is not the saved one: %v", err)
 	}
 }
