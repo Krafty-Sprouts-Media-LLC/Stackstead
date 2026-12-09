@@ -574,3 +574,17 @@ func TestUpgradeMariaDBToANewerLine(t *testing.T) {
 		t.Fatalf("activity = %s", got)
 	}
 }
+
+// #1494 item 7: a plain PostgreSQL database on Debian trixie keeps its
+// release across a major upgrade, and one with no release named (made
+// before 1.11.4) keeps the plain tag: it is never moved by a guess.
+func TestTargetKeepsTheDebianRelease(t *testing.T) {
+	pinned := databases.TargetFor(databases.Settings{Engine: databases.Postgres, Version: "17", Base: "trixie"}, "18")
+	if pinned.Image != "postgres:18-trixie" {
+		t.Fatalf("a pinned database upgrades to %s, want postgres:18-trixie", pinned.Image)
+	}
+	old := databases.TargetFor(databases.Settings{Engine: databases.Postgres, Version: "17"}, "18")
+	if old.Image != "postgres:18" {
+		t.Fatalf("a database with no release named upgrades to %s, want postgres:18", old.Image)
+	}
+}

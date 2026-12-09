@@ -227,3 +227,15 @@ func TestVariableNames_AgreeWithAutomatic(t *testing.T) {
 		}
 	}
 }
+
+// #1494 item 7: a new plain PostgreSQL database names its Debian release,
+// so its minor updates follow 18-trixie and never change the C library
+// under its data.
+func TestDatabaseCreate_PlainPostgresIsPinnedToItsRelease(t *testing.T) {
+	f := setup(t)
+	id := f.db(t, "plain-db", "postgres", "18", nil)
+	s, err := services.Get(context.Background(), f.pool, admin, f.ws, id)
+	if err != nil || s.Image != "postgres" || s.Tag != "18-trixie" {
+		t.Fatalf("a new PostgreSQL database runs %s:%s (%v), want postgres:18-trixie", s.Image, s.Tag, err)
+	}
+}

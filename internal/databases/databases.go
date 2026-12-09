@@ -234,8 +234,14 @@ func checkRedis(r *RedisSettings) error {
 }
 
 // postgresImage is a PostgreSQL database's image, tag and data folder.
+// With Base set the tag names its Debian release (18-trixie), so a minor
+// update never moves the database onto another release: a new C library
+// can sort text differently under the data and its indexes (#1494 item 7).
 func postgresImage(d Settings) (image, tag, path string) {
 	image, tag = "postgres", d.Version
+	if d.Base != "" {
+		tag += "-" + d.Base
+	}
 	if slices.Contains(d.Extensions, "pgvector") {
 		image, tag = "pgvector/pgvector", "pg"+d.Version
 		if d.Base != "" {
@@ -264,9 +270,10 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 				return "", "", st, actions.Invalid("The extension " + x + " needs its own image; pgvector is offered. Others that come with PostgreSQL can be turned on with CREATE EXTENSION.")
 			}
 		}
-		if slices.Contains(d.Extensions, "pgvector") && d.Base == "" {
-			// The Debian release the official image runs on now, so a new
-			// database with pgvector sorts text as one without it (#1453).
+		if d.Base == "" {
+			// Every new database is pinned to the Debian release the official
+			// image runs on now (#1494 item 7), with pgvector or without, so
+			// the two sort text alike (#1453) and an update never changes it.
 			d.Base = PGVectorBase
 		} else if d.Base != "" && !slices.Contains(pgvectorBases, d.Base) {
 			return "", "", st, actions.Invalid("pgvector's image is offered on Debian " + strings.Join(pgvectorBases, " or ") + ".")
