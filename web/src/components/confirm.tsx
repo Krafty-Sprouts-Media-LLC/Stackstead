@@ -125,7 +125,7 @@ export function Confirm({
 								{copied === 'yes'
 									? 'Copied'
 									: copied === 'no'
-										? 'Could not copy. Select it and copy it yourself.'
+										? 'Could not copy; select the name and copy it'
 										: ''}
 							</span>
 						</div>

@@ -1,6 +1,7 @@
 // The typed name in a type-to-confirm dialog copies on click (#1615).
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { describe, expect, it, vi } from 'vitest'
 import { Confirm } from './confirm'
 
@@ -48,8 +49,32 @@ describe('Confirm, the typed name', () => {
 		render(dialog())
 		vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue(undefined as unknown as Clipboard)
 		await user.click(screen.getByRole('button', { name: 'wheelsinquirer' }))
-		expect(await screen.findByText(/Could not copy/)).toBeInTheDocument()
+		expect(await screen.findByText('Could not copy; select the name and copy it')).toBeInTheDocument()
 		expect(screen.queryByText('Copied')).not.toBeInTheDocument()
+		vi.restoreAllMocks()
+	})
+
+	// The copy being refused (a permission, say) is not "Copied".
+	it('says Copied only when the copy worked', async () => {
+		const user = userEvent.setup()
+		render(dialog())
+		vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('denied'))
+		await user.click(screen.getByRole('button', { name: 'wheelsinquirer' }))
+		expect(await screen.findByText('Could not copy; select the name and copy it')).toBeInTheDocument()
+		expect(screen.queryByText('Copied')).not.toBeInTheDocument()
+		vi.restoreAllMocks()
+	})
+
+	// One confirmation: the line says it, and no toast says it again.
+	it('confirms once, with no toast', async () => {
+		const user = userEvent.setup()
+		const success = vi.spyOn(toast, 'success')
+		const error = vi.spyOn(toast, 'error')
+		render(dialog())
+		await user.click(screen.getByRole('button', { name: 'wheelsinquirer' }))
+		expect(await screen.findByText('Copied')).toBeInTheDocument()
+		expect(success).not.toHaveBeenCalled()
+		expect(error).not.toHaveBeenCalled()
 		vi.restoreAllMocks()
 	})
 })
