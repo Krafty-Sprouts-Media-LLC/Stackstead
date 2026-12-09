@@ -42,7 +42,7 @@ const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
  * by the page from its open alerts and deploys (an alert's title, or "Its last
  * start failed"), so the card says the real reason (#1199).
  */
-export type ShownPart = MapPart & { why?: string }
+export type ShownPart = MapPart & { why?: string; backup?: string }
 
 /**
  * What a failing part is doing: the reason the page found, else said by its
@@ -368,6 +368,9 @@ export function PartsMap({
 						{failNote(p.status, p.why)}
 					</span>
 				)}
+				{p.backup && (
+					<span className="mt-0.5 block truncate text-tag font-medium text-warn-ink">{p.backup}</span>
+				)}
 			</button>
 		)
 	}
@@ -579,6 +582,9 @@ function ListView({
 														<span className="block text-note font-medium text-err-ink">
 															{failNote(p.status, p.why)}
 														</span>
+													)}
+													{p.backup && (
+														<span className="block text-note font-medium text-warn-ink">{p.backup}</span>
 													)}
 												</span>
 												<span

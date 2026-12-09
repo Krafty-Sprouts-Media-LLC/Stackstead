@@ -103,7 +103,8 @@ func (r *Reconciler) dumpBeforeCopy(ctx context.Context, b *proto.BackupJob) (st
 		}
 		return "", err
 	}
-	stderr, err := ex.ExecIn(ctx, name, []string{"sh", "-c", script, "sh", d.Path}, nil, io.Discard)
+	var said strings.Builder
+	stderr, err := ex.ExecIn(ctx, name, []string{"sh", "-c", script, "sh", d.Path}, nil, &said)
 	if err != nil {
 		if ctx.Err() != nil {
 			// A cancelled job ends only the exec here: the dump goes on in
@@ -115,6 +116,9 @@ func (r *Reconciler) dumpBeforeCopy(ctx context.Context, b *proto.BackupJob) (st
 			return "", errors.New(dumpWhy(lastLine(msg)))
 		}
 		return "", err
+	}
+	if strings.Contains(said.String(), "dumped-one") {
+		return proto.DumpedOne, nil // only its own database (#1561 item 3)
 	}
 	return proto.DumpedDump, nil
 }

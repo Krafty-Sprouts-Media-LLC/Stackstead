@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -49,7 +50,11 @@ func mysqlQuery(ctx context.Context, run DBExec, engine, sql string) ([][]string
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
 		if l := sc.Text(); l != "" {
-			rows = append(rows, strings.Split(l, "\t"))
+			fields := strings.Split(l, "\t")
+			for i, f := range fields {
+				fields[i] = mysqlUnescape(f)
+			}
+			rows = append(rows, fields)
 		}
 	}
 	return rows, sc.Err()
@@ -315,7 +320,7 @@ func (r *Reconciler) restoreMySQL(ctx context.Context, res proto.JobResult, b *p
 	// A row near the server's packet limit is twice that in the dump
 	// (--hex-blob): the server takes the loader's limit while it loads,
 	// and its own again after (#96 review).
-	setPacket := func(n int) error {
+	setPacket := func(ctx context.Context, n int) error {
 		se, err := run(ctx, mysqlRoot(eng), strings.NewReader("SET GLOBAL max_allowed_packet = "+strconv.Itoa(n)+";\n"), io.Discard)
 		if err != nil {
 			return errors.New(mysqlError(se, err))
@@ -330,10 +335,16 @@ func (r *Reconciler) restoreMySQL(ctx context.Context, res proto.JobResult, b *p
 	if err != nil {
 		return fail("The copy could not be readied for the dump: %v", err)
 	}
-	if err := setPacket(proto.MySQLMaxPacketBytes); err != nil {
+	if err := setPacket(ctx, proto.MySQLMaxPacketBytes); err != nil {
 		return fail("The copy could not be readied for the dump: %s", err)
 	}
-	defer func() { _ = setPacket(was) }()
+	// Put back even when the job was cancelled (#1463 item 18): the copy
+	// must not be left at the loader's 1 GB.
+	defer func() {
+		back, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		_ = setPacket(back, was)
+	}()
 	// Load. A load that fails stops reading the dump, whose stream then
 	// breaks: that is not the cause. Any other dump error is.
 	{
@@ -566,4 +577,33 @@ func (e errOddDatabase) Error() string {
 		"up to 64, and not start with - or $. No database of this part is backed up until it is renamed or removed. "+
 		"To rename it, copy it whole into a database with a plain name: dump it (mariadb-dump or mysqldump, with --routines --triggers --events), "+
 		"load the dump into the new database, point the app at it, check it, and only then drop the old one", e.name)
+}
+
+// mysqlUnescape undoes what the client's batch mode (-B without -r) does to
+// a value so tabs and lines keep their meaning: \ \t \n \0 (#1463 item 2).
+// A table named with a backslash, tab or newline is then the name the
+// server has, and a good restore's check finds it.
+func mysqlUnescape(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 == len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		i++
+		switch s[i] {
+		case 't':
+			b.WriteByte('\t')
+		case 'n':
+			b.WriteByte('\n')
+		case '0':
+			b.WriteByte(0)
+		default:
+			b.WriteByte(s[i]) // \ and anything else: the character itself
+		}
+	}
+	return b.String()
 }

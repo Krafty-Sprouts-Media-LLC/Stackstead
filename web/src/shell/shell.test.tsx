@@ -144,6 +144,23 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		expect(screen.getByTitle('Ask the assistant (Ctrl J)')).toBeInTheDocument()
 	})
 
+	it('keeps the Alerts count amber while only backup alerts are open, red once an outage is (#1637)', async () => {
+		api('owner', { [`GET ${W}/alerts/count`]: { body: { open: 2, outage: 0 } } })
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		const count = await within(within(nav).getByRole('link', { name: /^Alerts/ })).findByText('2')
+		expect(count).toHaveClass('bg-warn')
+		expect(count).not.toHaveClass('bg-err')
+	})
+
+	it('turns the Alerts count red while an outage is open', async () => {
+		api('owner', { [`GET ${W}/alerts/count`]: { body: { open: 2, outage: 1 } } })
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		const count = await within(within(nav).getByRole('link', { name: /^Alerts/ })).findByText('2')
+		expect(count).toHaveClass('bg-err')
+	})
+
 	it('Apps is the word, projects the address', async () => {
 		api('owner')
 		renderAt('/w1')

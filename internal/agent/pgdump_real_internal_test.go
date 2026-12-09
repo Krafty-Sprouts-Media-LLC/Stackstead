@@ -124,8 +124,14 @@ func pgDumpRoundTrip(t *testing.T, image, mode string) {
 	}
 
 	// The script, exactly as the helper runs it in the part's container.
-	if out, err := dockerCLI(t, nil, "exec", name, "sh", "-c", pgDumpScript, "sh", data); err != nil {
+	out, err := dockerCLI(t, nil, "exec", name, "sh", "-c", pgDumpScript, "sh", data)
+	if err != nil {
 		t.Fatalf("the dump script failed: %v: %s", err, out)
+	}
+	// #1561 item 3: a user that is no superuser dumps only its own database,
+	// and says so, so the backup is not recorded as a whole dump.
+	if one := strings.Contains(out, "dumped-one"); one != (bitnami && mode == "user") {
+		t.Fatalf("%s/%s: says it dumped one database = %v: %s", image, mode, one, out)
 	}
 	dump, err := dockerCLI(t, nil, "exec", name, "cat", data+"/"+proto.DumpFile)
 	if err != nil || !strings.Contains(dump, "dump complete") || !strings.Contains(dump, "kept by the dump") {

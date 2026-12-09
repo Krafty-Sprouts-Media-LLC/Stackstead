@@ -3,9 +3,11 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
@@ -54,14 +56,30 @@ func (s *server) serviceVariables(w http.ResponseWriter, r *http.Request) {
 	}
 	// With what Stackstead fills in (database addresses and the rest), as a
 	// deploy would, so the list can say which values are set for the part.
-	var auto map[string]variables.Automatic
-	if s.Automatic != nil {
-		if auto, err = s.Automatic(ctx, s.Pool, svc); err != nil {
-			WriteError(w, err, s.Logf)
-			return
+	// Read in a transaction that is always rolled back: filling them can
+	// record a database user for a link, and a look must change nothing
+	// (#1463 item 4). The next deploy records it for real.
+	look := func() (variables.Resolved, error) {
+		tx, err := s.Pool.Begin(ctx)
+		if err != nil {
+			return variables.Resolved{}, err
 		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		var auto map[string]variables.Automatic
+		if s.Automatic != nil {
+			if auto, err = s.Automatic(ctx, tx, svc); err != nil {
+				return variables.Resolved{}, err
+			}
+		}
+		return variables.Resolve(ctx, tx, s.Box, ws, id, auto, variables.Next)
 	}
-	res, err := variables.Resolve(ctx, s.Pool, s.Box, ws, id, auto, variables.Next)
+	res, err := look()
+	if lookClashed(err) {
+		// The minute's loop or a deploy recorded the same user meanwhile,
+		// and a clash ends the whole transaction (#1660 review): read again,
+		// which now finds the one recorded.
+		res, err = look()
+	}
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -86,4 +104,11 @@ func (s *server) serviceVariables(w http.ResponseWriter, r *http.Request) {
 		items = append(items, item)
 	}
 	writeJSON(w, 200, map[string]any{"variables": items})
+}
+
+// lookClashed reports an error from a unique clash, or from a transaction a
+// clash already ended: a look that met a row recorded at the same moment.
+func lookClashed(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && (pe.Code == "23505" || pe.Code == "25P02")
 }

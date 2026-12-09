@@ -445,6 +445,29 @@ func TestKeyChangeStepsOneToFiveB(t *testing.T) {
 	if err := k.pool.QueryRow(ctx, `select backup_key_earlier_until from workspaces where id = $1`, k.ws).Scan(&until); err != nil || until == nil {
 		t.Fatalf("the earlier key has no end: %v", err)
 	}
+	// #1641 N1: the scheduler's earlier-key step waits only a moment for the
+	// workspace's row. Held (a kit give checking its storages), it is tried
+	// again next tick instead of stalling every workspace's tick.
+	if _, err := k.pool.Exec(ctx, `update workspaces set backup_key_earlier_until = null where id = $1`, k.ws); err != nil {
+		t.Fatal(err)
+	}
+	hold, err := k.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hold.Exec(ctx, `select 1 from workspaces where id = $1 for no key update`, k.ws); err != nil {
+		t.Fatal(err)
+	}
+	began := time.Now()
+	k.tick(t, at.Add(4*time.Minute))
+	if waited := time.Since(began); waited > 20*time.Second {
+		t.Fatalf("the tick waited %s for a held workspace row", waited)
+	}
+	_ = hold.Rollback(ctx)
+	k.tick(t, at.Add(5*time.Minute))
+	if err := k.pool.QueryRow(ctx, `select backup_key_earlier_until from workspaces where id = $1`, k.ws).Scan(&until); err != nil || until == nil {
+		t.Fatalf("the earlier key was not settled once the row was free: %v", err)
+	}
 	// Restic jobs now use the new key: a storage check opens with it.
 	if _, err := k.exec(t, admin, "backup.storage.test", map[string]any{"id": k.st}); err != nil {
 		t.Fatal(err)

@@ -53,11 +53,13 @@ func TestMembersLeaveOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	u, err := store.CreateUser(ctx, pool, "owner@example.com", "x", false)
-	if err != nil {
+	// The user as the schema at 42 holds it: CreateUser writes columns
+	// added later (email_confirmed_at, 00151).
+	uid := uuid.Must(uuid.NewV7())
+	if _, err := pool.Exec(ctx, `insert into users (id, email, password_hash) values ($1, 'owner@example.com', 'x')`, uid); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.AddMember(ctx, pool, ws.ID, u.ID, tenancy.RoleOwner); err != nil {
+	if err := store.AddMember(ctx, pool, ws.ID, uid, tenancy.RoleOwner); err != nil {
 		t.Fatal(err)
 	}
 	id := uuid.Must(uuid.NewV7())

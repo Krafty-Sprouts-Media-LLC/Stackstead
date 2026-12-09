@@ -31,7 +31,7 @@ func MoveServerName(server uuid.UUID) string {
 
 // forwardsSQL are the moves whose addresses are still forwarded: switched,
 // waiting for the owner's choice, or done, and not past their forward time
-// or ended (Keep A ends it), and only while the environment is not back
+// or ended, and only while the environment is not back
 // on the server it left: moved back within the forward time, that server
 // serves it itself again and must not also send its visitors away
 // (#1434 item 3). Moved on again (A to B, then B to C), A still forwards

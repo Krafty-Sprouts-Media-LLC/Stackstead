@@ -32,4 +32,4 @@ There is **one choice: keep the copy on the new server.** An owner keeps it by t
 
 Why only that one: the old server's databases were read-only during the move, so the copy on the new server has all their data. At most a cache's or a session store's last writes (Redis, for example) are not in it. Staying on the old server after an interrupted switch is not offered yet.
 
-While the move waits, there is nothing to do on the old server. Do not run `stackstead-agent move end` there; its own message says the same.
+While the move waits, there is nothing to do on the old server. Do not run `stackstead-agent move end` there; its own message says the same. If the old server's helper could not reach Stackstead before it heard that the move waits, it may still say to run `move end`: do not, and keep the copy in the dashboard instead.

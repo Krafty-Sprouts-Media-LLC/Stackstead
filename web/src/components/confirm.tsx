@@ -5,6 +5,8 @@
 // if the action fails, instead of closing as if it had worked.
 import { type ReactNode, useRef, useState } from 'react'
 import { FormError } from '@/auth/layout'
+import { copyQuietly } from '@/components/copy'
+import { Glyph } from '@/components/glyph'
 import {
 	AlertDialog,
 	AlertDialogCancel,
@@ -63,6 +65,14 @@ export function Confirm({
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 	const ok = !typed || text.trim() === typed
+	// What the click on the name did, shown briefly (#1615): the line says
+	// so itself, once, and only as the copy went.
+	const [copied, setCopied] = useState<'yes' | 'no' | ''>('')
+	const copyName = async () => {
+		if (!typed) return
+		setCopied((await copyQuietly(typed)) ? 'yes' : 'no')
+		setTimeout(() => setCopied(''), 1500)
+	}
 	const close = (o: boolean) => {
 		if (!o) {
 			setText('')
@@ -80,9 +90,45 @@ export function Confirm({
 				{body}
 				{typed && (
 					<div className="mt-4 grid gap-1.5">
-						<label htmlFor="confirm-typed" className="text-ui">
-							Type <span className="font-mono font-medium">{typed}</span> to confirm
-						</label>
+						<div className="flex items-baseline gap-2">
+							<label htmlFor="confirm-typed" className="text-ui">
+								Type{' '}
+								{/* A span, not a button: a button inside the label would take the
+									    label's place as its control. Click, Enter and Space copy. */}
+								{/* biome-ignore lint/a11y/useSemanticElements: see above. */}
+								<span
+									role="button"
+									tabIndex={0}
+									title="Copy"
+									onClick={copyName}
+									onKeyDown={(e) => {
+										if (e.key === 'Enter' || e.key === ' ') {
+											e.preventDefault()
+											copyName()
+										}
+									}}
+									className="group inline-flex cursor-pointer items-center gap-1 rounded-md font-mono font-medium hover:bg-fill focus-visible:outline-2 focus-visible:outline-brand"
+								>
+									{typed}
+									<Glyph
+										name="copy"
+										size="sm"
+										className="size-3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+									/>
+								</span>{' '}
+								to confirm
+							</label>
+							<span
+								role="status"
+								className={cn('text-note', copied === 'no' ? 'text-warn-ink' : 'text-ok-ink')}
+							>
+								{copied === 'yes'
+									? 'Copied'
+									: copied === 'no'
+										? 'Could not copy; select the name and copy it'
+										: ''}
+							</span>
+						</div>
 						<Input
 							id="confirm-typed"
 							value={text}

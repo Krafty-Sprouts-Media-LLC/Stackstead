@@ -16,7 +16,14 @@ import { Dot, type DotTone } from '@/components/dot'
 import { cn } from '@/lib/utils'
 import { appState } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
-import { mainEnv, partTrouble, type Trouble, unreachableServers } from '@/routes/apps/trouble'
+import {
+	type BackupNote,
+	mainEnv,
+	partBackups,
+	partTrouble,
+	type Trouble,
+	unreachableServers,
+} from '@/routes/apps/trouble'
 import { serversQuery } from '@/routes/servers/queries'
 import { HrefLink } from './thing-nav'
 
@@ -28,6 +35,8 @@ export interface SideApp {
 	p: Project
 	/** How many of its parts need you. */
 	need: number
+	/** How many of its parts have a backup problem: an amber count, never red (#1637). */
+	backup: number
 	tone: DotTone
 	word: string
 	deploying: boolean
@@ -39,21 +48,23 @@ export function sideApps(
 	trouble: Map<string, Trouble>,
 	running: WorkspaceDeployment[],
 	cut: Set<string> = new Set(),
+	backups: Map<string, BackupNote> = new Map(),
 ): SideApp[] {
 	return projects
 		.map((p) => {
 			const e = mainEnv(p)
 			const parts = e?.services ?? []
-			const st = appState(parts, trouble, !!e && cut.has(e.serverId))
+			const st = appState(parts, trouble, !!e && cut.has(e.serverId), backups)
 			return {
 				p,
 				need: parts.filter((s) => trouble.has(s.id)).length,
+				backup: parts.filter((s) => backups.has(s.id)).length,
 				tone: st.tone,
 				word: st.word,
 				deploying: running.some((d) => d.projectId === p.id),
 			}
 		})
-		.sort((a, b) => b.need - a.need || a.p.name.localeCompare(b.p.name))
+		.sort((a, b) => b.need - a.need || b.backup - a.backup || a.p.name.localeCompare(b.p.name))
 }
 
 /** The update's steps (internal/update Progress), each with the share done once it is reached. */
@@ -115,6 +126,7 @@ export function AppList({ ws }: { ws: string }) {
 		trouble,
 		running.data ?? [],
 		unreachableServers(alerts.data ?? []),
+		partBackups(alerts.data ?? []),
 	)
 	const shown = all ? list : list.slice(0, APPS_SHOWN)
 	const [, , area, id] = path.split('/')
@@ -153,8 +165,18 @@ export function AppList({ ws }: { ws: string }) {
 							>
 								{a.need}
 							</span>
+						) : a.backup > 0 ? (
+							<span
+								data-v7="count-row"
+								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-warn px-1.25 text-mini font-medium text-brand-ink tabular-nums"
+								role="img"
+								aria-label={`${a.backup} ${a.backup === 1 ? 'backup problem' : 'backup problems'}`}
+								data-tip={`${a.backup} ${a.backup === 1 ? 'backup problem' : 'backup problems'}`}
+							>
+								{a.backup}
+							</span>
 						) : null}
-						{a.deploying || a.need > 0 ? null : (
+						{a.deploying || a.need > 0 || a.backup > 0 ? null : (
 							<span data-v7="s7m" className={MARK} role="img" aria-label={a.word} data-tip={a.word}>
 								<Dot tone={a.tone} className="mx-1" />
 							</span>

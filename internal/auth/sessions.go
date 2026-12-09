@@ -139,7 +139,9 @@ func endKeysIn(ctx context.Context, q db.Querier, userID uuid.UUID) (int64, erro
 
 // SweepExpired deletes what can no longer be used: expired sessions, invites
 // never accepted that have expired, and password links past their expiry
-// (used or not). Accepted invites stay, since they say who joined. It returns
+// (used or not), and email confirmation codes that expired on an earlier day
+// (#1455 item 10; a code of today keeps its row, which counts the day's
+// sends). Accepted invites stay, since they say who joined. It returns
 // how many rows went (issue 46).
 func SweepExpired(ctx context.Context, q db.Querier) (int64, error) {
 	var n int64
@@ -147,6 +149,7 @@ func SweepExpired(ctx context.Context, q db.Querier) (int64, error) {
 		`delete from sessions where expires_at <= now()`,
 		`delete from invites where accepted_at is null and expires_at <= now()`,
 		`delete from password_resets where expires_at <= now()`,
+		`delete from email_confirmations where expires_at <= now() and sends_day < current_date`,
 	} {
 		tag, err := q.Exec(ctx, stmt)
 		if err != nil {

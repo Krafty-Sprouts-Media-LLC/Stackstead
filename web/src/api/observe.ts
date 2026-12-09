@@ -26,7 +26,7 @@ export interface ServiceMetrics {
 	p95Ms?: { avg: Values; peak: Values; before?: Values }
 	deaths: { at: string; exitCode: number | null }[]
 	/**
-	 * A database's own numbers, read from PostgreSQL or Redis about once a minute; null while
+	 * A database's own numbers, read from the database (PostgreSQL, Redis, Valkey, MariaDB or MySQL) about once a minute; null while
 	 * nothing was read lately (it is starting, or its helper is older). Absent for an app.
 	 */
 	engine?: DatabaseEngine | null

@@ -72,4 +72,4 @@ jobs:
         with:
           fetch-depth: 0
       - name: gitleaks (the whole history; .gitleaksignore lists checked findings)
-        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact --no-banner -v

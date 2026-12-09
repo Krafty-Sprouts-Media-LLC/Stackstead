@@ -154,6 +154,8 @@ export const RULES: Record<string, string> = {
 	'cert-expiring': 'Certificate ending. An address’s certificate ends in under 14 days.',
 	'backup-failing': 'Backup failing. A backup of an app fails. It ends when one succeeds.',
 	'backup-late': 'Backups late. Nothing was backed up in time. It ends when a backup succeeds.',
+	'backup-key-waiting':
+		'Waiting for the backup key. A server has not been given the backup key for 10 minutes, so nothing on it is backed up. It ends when it is given the key.',
 	'storage-full': 'Storage nearly full. A backup storage holds 95% of its limit. It ends under 90%.',
 	limit:
 		'Over your limit. A measure you chose (requests, response time, errors, CPU or memory) stays past your limit for the minutes you chose. It ends after 5 minutes back under.',
@@ -170,7 +172,7 @@ export const RULES: Record<string, string> = {
 	'mail-stopped':
 		'Mail stopped. A part with the workspace’s mail switched on was deployed without it, because it now sets a mail variable of its own. It ends at the next deploy that fills it; turning the switch off or Keep closes it.',
 	'move-choose':
-		'Keep the copy on the new server. After a move switched, the quiet time on the server it left ended (by hand, it holds none, or a Redis pause lapsed), so both servers may have writes. The app runs on neither until an owner keeps the copy on the new server; the old server’s copy is kept, not deleted. The old server’s database was read-only during the move, so the new copy has its data. It ends when the copy is kept.',
+		'Keep the copy on the new server. After a move switched, the quiet time on the server it left ended (by hand, it holds none, or a Redis pause lapsed), so both servers may have writes. The app runs on neither until an owner keeps the copy on the new server; the old server’s copy is kept, not deleted. The old server’s database was read-only during the move, so the new copy has its data. Writes made on the copy not kept will be missing from the app. It ends when the copy is kept.',
 	'security-notice':
 		'Security notice not delivered. An email telling an owner about a change to the security of an account, such as two-step sign-in turned off, could not be sent after 8 tries. Recorded once, already over.',
 	'oom-kill':

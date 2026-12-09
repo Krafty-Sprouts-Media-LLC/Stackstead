@@ -115,7 +115,7 @@ export function databaseLines(x: {
 			tip: mysql
 				? d.engine === 'mysql'
 					? 'MySQL 8.4, its long-term line. It stays on that line.'
-					: 'MariaDB 12.3 or 11.8 for a new database; 11.4 and 10.11 for one brought from elsewhere. It moves only up to a newer line, tried on a copy first.'
+					: 'MariaDB 12.3 or 11.8 for a new database; 11.4 and 10.11 for one brought from elsewhere. It moves only up to a newer line, tried on a copy first. One value can be at most 16 MB; the database refuses a larger one, so that every backup loads again.'
 				: d.engine === 'valkey'
 					? 'Valkey 9 or 8. A newer minor version of the same major is looked for once a day and suggested on its part panel; it never updates by itself.'
 					: redis
@@ -765,7 +765,7 @@ function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode
 					<p className="mt-1 max-w-170 text-note text-ink-3">
 						{redis
 							? `Each linked part gets REDIS_URL. A second linked ${engineName} gets its own name.`
-							: 'Each linked part gets DATABASE_URL. A second linked PostgreSQL gets its own name, for example DATABASE_URL_ANALYTICS_DB for analytics-db.'}
+							: 'Each linked part gets DATABASE_URL. A second linked SQL database (PostgreSQL, MariaDB or MySQL) gets its own name, for example DATABASE_URL_ANALYTICS_DB for analytics-db.'}
 					</p>
 				</div>
 				{canLink && (

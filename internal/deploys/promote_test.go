@@ -205,7 +205,7 @@ func TestEnvironmentCopy_DatabasesAreNewAndEmpty(t *testing.T) {
 			copyWeb = s
 		}
 	}
-	if copyDB.Kind != services.KindDatabase || copyDB.Tag != "18" {
+	if copyDB.Kind != services.KindDatabase || copyDB.Tag != "18-trixie" { // pinned to its Debian release, like the original (#1494 item 7)
 		t.Fatalf("copied database = %+v", copyDB)
 	}
 	oldPW, _ := variables.ValueOf(ctx, f.pool, f.box, f.ws, db, "POSTGRES_PASSWORD")

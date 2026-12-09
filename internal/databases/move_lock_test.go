@@ -90,3 +90,20 @@ func TestMoveRefusesDatabaseWork(t *testing.T) {
 		}
 	}
 }
+
+// #1527 item 4: a changes window opened before a move started stays open,
+// but nothing is run or tried in it while the move goes on: it would be
+// written on the old server after the last copy and lost.
+func TestChangesRunRefusedDuringAMove(t *testing.T) {
+	f := setup(t)
+	db := f.db(t, "db", "postgres", "18", nil)
+	owner := f.person(t, "o@example.com", tenancy.RoleOwner)
+	f.must(t, owner, "database.changes.start", map[string]any{"databaseId": db, "snapshotId": f.snapshot(t, db, time.Now())})
+	f.openMove(t)
+	for _, name := range []string{"database.changes.run", "database.changes.try"} {
+		_, err := f.exec(owner, name, map[string]any{"databaseId": db, "sql": "update orders set paid = true where id = 7"})
+		if err == nil || !strings.Contains(err.Error(), "Database changes open again when the move ends") {
+			t.Fatalf("%s during a move = %v", name, err)
+		}
+	}
+}

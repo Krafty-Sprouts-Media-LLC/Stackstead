@@ -7,6 +7,38 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.11.4] - 2026-12-09
+
+Safety fixes for databases, backups, moves and sign-in, a clearer word when backups wait for the key, and backup problems shown in amber instead of red. Update with the **Update** button; helpers update themselves. Several fixes run in the helper, so let every server's helper update too.
+
+### Backups
+- **A backup waiting for the key says so** ([#1629](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1629)). Backups shows **Waiting for key** instead of a backup at 0%, with who holds the key and the way out (bring that server online, or give the key from your recovery kit). One alert per server opens after 10 minutes and closes by itself once the server has the key.
+- **Backup problems are amber, not red** ([#1637](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1637)). A failing backup puts data at risk but does not stop your site, so the app keeps saying Running, with an amber note; red is kept for parts down, failed deploys and unreachable addresses.
+- **A PostgreSQL dump of only its own database says so** ([#1561](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1561)): a Bitnami part signed in as a named user dumps that user's database only, and the part's Backups now says so and how to dump them all.
+- The Last night column shows a short word, with the reason under What.
+
+### Databases
+- **New PostgreSQL databases are pinned to their Debian release** (`postgres:18-trixie`), so an update never changes the system library under the data, which can change how text sorts. Databases made before keep their tag.
+- **A conversion to a managed database no longer sends your staged changes live**: its apps start again with what runs now, and only the variables that named the old part are replaced.
+- **During a conversion**, restores into the old part are refused and its backups wait; **during a move**, nothing runs in a database changes window opened before it.
+- **A restore makes again every user still in use**, including the one a password change replaces, so copies still running keep signing in.
+- Table names with a backslash, tab or newline restore correctly; pgvector is made in the `public` schema; a user renamed by Stackstead's minute loop is said in Activity, with the deploy the app needs; a 1.9 helper still runs MariaDB and MySQL parts.
+
+### Security
+- The installer of the `stackstead` command checks the download against the control server's checksum and refuses a plain http address unless you allow it by name.
+- SFTP: connections that never sign in can no longer keep a person out.
+- The rule that apps go on the control server's own machine only when an instance admin allows it is checked again when a move switches and when an import builds, copies or switches.
+- No account confirms its email address by itself; old confirmation codes are cleared.
+
+### Smaller fixes
+- An image update shows as an update ("Update redis 8.12.1 → 8.12.2"), not a numbered deploy with a commit.
+- Click a name in a type-to-confirm dialog to copy it.
+- Looking at a part's variables changes nothing; cleaning a converted part keeps volumes another part uses; a helper whose state file cannot be read starts and says so; the backup schedule never waits behind a recovery-kit give.
+- The control server installer works on Ubuntu 26.04 when it downloads the release itself.
+- Wording fixes across moves, databases, domains and the control machine.
+
+One migration: 00177 drops a column default (instant, no downtime).
+
 ## [1.11.3] - 2026-12-09
 
 Give a server the backup key from your recovery kit, managed MariaDB that fills WordPress's and Laravel's settings for any image, and fixes for adding apps. Update with the **Update** button; helpers update themselves. Let every server's helper update: giving the key from the kit needs the 1.11.3 helper on that server.

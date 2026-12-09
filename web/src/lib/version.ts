@@ -8,8 +8,16 @@
  * its tag. An image deploy can carry a stale commit field, so the source is
  * checked, as the deployment list does.
  */
-export function deployVersion(d: { tag: string; source?: string; commit?: string | null }): string {
-	return versionLabel(d.tag, d.source === 'git' ? d.commit : null)
+export function deployVersion(d: {
+	tag: string
+	source?: string
+	commit?: string | null
+	label?: string | null
+	status?: string
+	state?: string
+}): string {
+	// An image update says what it did, never a version number or commit (#1638).
+	return updateWords(d) ?? versionLabel(d.tag, d.source === 'git' ? d.commit : null)
 }
 
 /** The short form of a deploy's version. `tag` is `name@sha256:digest` or just `name`. */
@@ -21,4 +29,31 @@ export function versionLabel(tag: string, commit?: string | null): string {
 	if (!digest) return name
 	const short = digest.slice(0, 7)
 	return name ? `${name} · ${short}` : short
+}
+
+/**
+ * The words for an image update of a database part (internal/deploys
+ * dbupdate.go labels it "Updated to Redis 8.12.2"), or null for any other
+ * deploy. An update changes no code, so it shows these and never a commit
+ * (#1638). Also reads the label "Update Redis 8.12.1 → 8.12.2" for when the
+ * deploy says where it came from. state is the deploy's status or state.
+ */
+export function updateWords(d: { label?: string | null; state?: string; status?: string }): string | null {
+	const label = d.label ?? ''
+	const from = /^Update (.+?) (\S+) → (\S+)$/.exec(label)
+	const to = from ? null : /^Updated to (.+) (\S+)$/.exec(label)
+	if (!from && !to) return null
+	const name = from ? from[1] : (to as RegExpExecArray)[1]
+	const version = from ? from[3] : (to as RegExpExecArray)[2]
+	const state = d.state ?? d.status ?? ''
+	if (['succeeded', 'partial'].includes(state)) return `Updated ${name} to ${version}`
+	if (['queued', 'running', 'waiting'].includes(state)) return from ? label : `Updating ${name} to ${version}`
+	return from ? label : `Update ${name} to ${version}`
+}
+
+/** What a top-bar pill says of one running deploy: "Updating Redis" for an image update, else "<app> deploying". */
+export function runningWords(d: { projectName: string; label?: string | null; status?: string }): string {
+	const words = updateWords({ label: d.label, state: 'running' })
+	const m = words && /^Updat(?:ing|e) (.+?)(?: to \S+| \S+ → \S+)$/.exec(words)
+	return m ? `Updating ${m[1]}` : `${d.projectName} deploying`
 }

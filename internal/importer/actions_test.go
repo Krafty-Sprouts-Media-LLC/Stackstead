@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -103,6 +105,9 @@ type world struct {
 	server uuid.UUID
 	url    string
 	runner *importer.Runner
+	// refuse makes the server stop taking apps, as an instance admin can
+	// (#1462).
+	refuse atomic.Bool
 }
 
 var owner = actions.Actor{Kind: actions.ActorPerson, Label: "o@example.com", Role: tenancy.RoleOwner}
@@ -121,7 +126,13 @@ func newWorld(t *testing.T) *world {
 	srv := fakeDokploy(t)
 	w.url = srv.URL
 	w.runner = &importer.Runner{Pool: pool, Box: box, HTTP: srv.Client(), Wait: func(context.Context, uuid.UUID) error { return nil }}
-	importer.RegisterActions(w.reg, importer.Deps{Box: box, HTTP: srv.Client(), Runner: w.runner})
+	importer.RegisterActions(w.reg, importer.Deps{Box: box, HTTP: srv.Client(), Runner: w.runner,
+		MayDeployServer: func(context.Context, db.Querier, uuid.UUID) error {
+			if w.refuse.Load() {
+				return actions.Invalid("new-01 is the machine the control server itself runs on.")
+			}
+			return nil
+		}})
 	return w
 }
 

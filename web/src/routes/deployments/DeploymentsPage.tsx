@@ -15,7 +15,7 @@ import { PageSum } from '@/components/page-sum'
 import { Button } from '@/components/ui/button'
 import { agoShort, whenExact, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { deployVersion } from '@/lib/version'
+import { deployVersion, updateWords } from '@/lib/version'
 import { AppTile } from '@/routes/apps/app-header'
 import { RollbackTag } from '@/routes/services/rollback'
 import { useCurrentWorkspace } from '@/workspace'
@@ -182,8 +182,10 @@ export function DeploymentsPage() {
 									const title = d.commitMessage || d.label || (engine ? `${engine} ${version}` : version)
 									return (
 										<span className="block min-w-0 truncate">
-											{d.commit && <span className="font-mono">{d.commit.slice(0, 7)}</span>} {title}{' '}
-											<RollbackTag d={d} />
+											{d.commit && !updateWords(d) && (
+												<span className="font-mono">{d.commit.slice(0, 7)}</span>
+											)}{' '}
+											{updateWords(d) ?? title} <RollbackTag d={d} />
 										</span>
 									)
 								},

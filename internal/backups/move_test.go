@@ -11,10 +11,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
@@ -1252,7 +1254,7 @@ func TestMoveCommitRefusedAfterTheSwitchIsNeverAPutBack(t *testing.T) {
 // time for the move is over ("writes may have reached it"), after a restart
 // or "move end". Nothing carries on: the switch stands, nothing is undone or
 // removed, both servers stop the app, the owners are alerted, and the move
-// waits for Keep A or Keep B.
+// waits for the owner to keep the copy on B (Keep A is not offered, #1470).
 func TestMoveCommitRefusedAfterTheSwitchWaitsForAChoice(t *testing.T) {
 	m := newMoveWorld(t)
 	why := "This server holds no quiet time for this move, so writes may have reached it."
@@ -1581,5 +1583,37 @@ func TestMoveKeptDuringAChooseRoundLeavesNoAlert(t *testing.T) {
 	m.tick(t, m.getNow())
 	if m.ev.count("move-chosen") <= chosen {
 		t.Fatal("a round that raised after the copy was kept did not clear the alert again")
+	}
+}
+
+// #1462 review (a): the switch's own transaction asks again whether B takes
+// apps. An instance admin who takes apps off B during the quiet copy, after
+// lastCopy asked, keeps the app on A: nothing switches, A is put back.
+func TestMoveSwitchRefusedWhenBStoppedTakingApps(t *testing.T) {
+	m := newMoveWorld(t)
+	var inSwitch bool
+	var started atomic.Bool // the move is under way: its start asked in a transaction too
+	m.d.MayDeployServer = func(_ context.Context, q db.Querier, server uuid.UUID) error {
+		if _, tx := q.(pgx.Tx); tx && started.Load() && server == m.to {
+			inSwitch = true
+			return actions.Invalid("apps-02 is the machine the control server itself runs on.")
+		}
+		return nil
+	}
+	id := m.start(t)
+	started.Store(true)
+	m.letSwitch()
+	got := m.waitEnd(t, id, false)
+	if !inSwitch {
+		t.Fatal("the switch did not ask again")
+	}
+	if got.state != "failed" || !strings.Contains(got.err, "stays on") || !strings.Contains(got.err, "the machine the control server itself runs on") {
+		t.Fatalf("move = %+v", got)
+	}
+	if s := m.serverOf(t); s != m.server {
+		t.Fatal("the environment left A")
+	}
+	if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietCommit) || ops[len(ops)-1] != proto.MoveQuietUndo {
+		t.Fatalf("quiet ops = %v", ops)
 	}
 }

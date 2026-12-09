@@ -721,7 +721,7 @@ func (e *Engine) MayDeployServer(ctx context.Context, q db.Querier, server uuid.
 	if allowed || !marked && !e.d.ControlMachine(server) {
 		return nil
 	}
-	return actions.Invalid(name + " is the machine the control server itself runs on. An app deployed there runs beside the control server and everything it keeps, so an instance admin must allow it first: Servers, " + name + ", Settings, Apps on this machine.")
+	return actions.Invalid(name + " is the machine the control server itself runs on. An app deployed there runs beside the control server and everything it keeps, so an instance admin must allow it first: Servers, " + name + ", Settings, Apps on this machine. With it off, apps already there are refused too when they restart with new variables, change their limits or roll back; they keep running as they are.")
 }
 
 // MayDeploy is the refusal a deploy to env would get before anything else
@@ -3253,8 +3253,16 @@ func MySQLHelperCheck(runs func(server uuid.UUID) (known, can bool)) Check {
 				part = p.Service.Name
 			}
 		} else {
-			_ = q.QueryRow(ctx, `select d.name from database_links l join services d on d.id = l.database_id
+			err := q.QueryRow(ctx, `select d.name from database_links l join services d on d.id = l.database_id
 				where l.service_id = $1 and d.settings->'database'->>'engine' in ('mariadb', 'mysql') order by d.name limit 1`, p.Service.ID).Scan(&part)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				// Not known, so not let through as if it had none (#1463 item 37).
+				return []Problem{{
+					What:    "Stackstead could not check whether " + p.Service.Name + " uses a MariaDB or MySQL database: " + err.Error() + ".",
+					Matters: "This server's helper is too old for one, and the deploy would start an app that cannot sign in.",
+					ToDo:    "Deploy again in a minute.",
+				}}
+			}
 		}
 		if part == "" {
 			return nil

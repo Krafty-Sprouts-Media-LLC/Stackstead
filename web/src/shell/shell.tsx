@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
+import { runningWords } from '@/lib/version'
 import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
 import { AccountMenu } from './account-menu'
 import { ChangesBar } from './ChangesBar'
@@ -166,7 +167,7 @@ const KBD =
 	'rounded-5 bg-fill px-1.25 py-0.75 font-mono text-mini leading-none font-medium whitespace-nowrap text-ink-3 shadow-kbd'
 
 /** A count beside a menu entry: plain, or a pill for something live (brand) or wrong (err). */
-function Count({ n, tone }: { n?: number; tone?: 'brand' | 'err' }) {
+function Count({ n, tone }: { n?: number; tone?: 'brand' | 'err' | 'warn' }) {
 	if (n == null || n <= 0) return null
 	return (
 		<span
@@ -176,6 +177,7 @@ function Count({ n, tone }: { n?: number; tone?: 'brand' | 'err' }) {
 				tone ? 'grid h-4.5 min-w-4.5 place-items-center rounded-pill px-1.25 text-mini' : 'text-xs',
 				tone === 'brand' && 'bg-brand text-brand-ink',
 				tone === 'err' && 'bg-err text-brand-ink',
+				tone === 'warn' && 'bg-warn text-brand-ink',
 			)}
 		>
 			{n}
@@ -192,7 +194,7 @@ function AreaLink({
 	area: Area
 	ws: string
 	count?: number
-	tone?: 'brand' | 'err'
+	tone?: 'brand' | 'err' | 'warn'
 }) {
 	const matchRoute = useMatchRoute()
 	const path = useRouterState({ select: (s) => s.location.pathname })
@@ -305,9 +307,10 @@ function PlatformNav({ running, onFind }: { running: number; onFind: () => void 
 	const ws = current?.id ?? ''
 	const alerts = useQuery({ ...alertCountQuery(ws), enabled: !!current })
 	const path = useRouterState({ select: (s) => s.location.pathname })
-	const counts: Record<string, { n?: number; tone?: 'brand' | 'err' }> = {
+	const counts: Record<string, { n?: number; tone?: 'brand' | 'err' | 'warn' }> = {
 		deployments: { n: running, tone: 'brand' },
-		alerts: { n: alerts.data?.open, tone: 'err' },
+		// Red only while an outage is open, as the bell: a backup problem alone is amber (#1637).
+		alerts: { n: alerts.data?.open, tone: (alerts.data?.outage ?? 0) > 0 ? 'err' : 'warn' },
 	}
 	return (
 		<nav
@@ -423,7 +426,7 @@ function TopBar({
 					className="inline-flex h-7 items-center gap-1.75 rounded-pill bg-brand-soft px-2.75 text-note font-medium whitespace-nowrap text-brand max-md:hidden"
 				>
 					<Dot tone="run" />
-					{running.length === 1 ? `${running[0].projectName} deploying` : `${running.length} deploying`}
+					{running.length === 1 ? runningWords(running[0]) : `${running.length} deploying`}
 				</HrefLink>
 			)}
 			{current && <BellLink ws={current.id} />}

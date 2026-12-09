@@ -335,6 +335,28 @@ describe('Backups', () => {
 		expect(runs).toBe(2) // one press, both parts; the second press did nothing
 	})
 
+	// #1629: a backup whose server has not been given the key says so at once, with the way out, not 0%.
+	it('says a backup waits for the backup key, with the reason under What', async () => {
+		const since = new Date(Date.now() - 60_000).toISOString()
+		const reason =
+			'No server that holds the backup key is online (test001 holds it). Give it from your recovery kit in Settings, Backups, or bring test001 online.'
+		api('owner', {
+			[`GET ${W}/backups/coverage`]: {
+				body: {
+					services: COVERAGE.services.map((c) => ({
+						...c,
+						now: { state: 'running', since, bytes: 0, waitingForKey: true, reason },
+					})),
+				},
+			},
+		})
+		renderAt('/w1/backups')
+		expect(await screen.findByText('Waiting for key')).toBeInTheDocument()
+		expect(screen.getByText(reason)).toBeInTheDocument()
+		expect(screen.queryByText('0%')).not.toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Waiting for the key' })).toBeDisabled()
+	})
+
 	it('a backup started by hand that ended says so, with See it (#1095)', async () => {
 		const at = new Date(Date.now() - 5000).toISOString()
 		api('owner', {

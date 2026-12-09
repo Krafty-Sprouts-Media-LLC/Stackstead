@@ -549,6 +549,12 @@ func registerChangesActions(reg *actions.Registry) {
 				if err != nil {
 					return actions.Result{}, err
 				}
+				// A window opened before a move started stays open; a statement
+				// run during the move would be written on the old server after
+				// the last copy and lost (#1527 item 4).
+				if err := moves.Refuse(ctx, tx, "Database changes open again when the move ends.", in.Service.ID); err != nil {
+					return actions.Result{}, err
+				}
 				// Read by its own engine's quoting: MariaDB and MySQL quote strings in "..." too.
 				ch, err := ReadChangeFor(in.Ref.Engine, i.SQL)
 				if err != nil {

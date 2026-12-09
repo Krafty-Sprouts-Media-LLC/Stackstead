@@ -190,3 +190,28 @@ func TestDatabaseUserGiveRecordsTheOutcome(t *testing.T) {
 		t.Fatalf("a give that failed left %q", got)
 	}
 }
+
+// #1463 item 4: looking at a part's variables changes nothing. Filling in
+// what Stackstead sets can record a database user for a link; the look
+// does it in a transaction that is rolled back.
+func TestServiceVariablesLookWritesNothing(t *testing.T) {
+	var ws string
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.Automatic = func(ctx context.Context, q db.Querier, _ services.Service) (map[string]variables.Automatic, error) {
+			if _, err := q.Exec(ctx, `update workspaces set name = 'written by a look' where id = $1`, ws); err != nil {
+				return nil, err
+			}
+			return map[string]variables.Automatic{"DATABASE_URL": {Value: "mysql://x", Secret: true}}, nil
+		}
+	})
+	c, w := e.admin()
+	ws = w
+	_, _, web, _ := e.project(t, c, ws)
+	if code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/services/"+web+"/variables", nil); code != 200 || !strings.Contains(toJSON(out), `"name":"DATABASE_URL"`) {
+		t.Fatalf("variables = %d %v", code, out)
+	}
+	var name string
+	if err := e.deps.Pool.QueryRow(context.Background(), `select name from workspaces where id = $1`, ws).Scan(&name); err != nil || name == "written by a look" {
+		t.Fatalf("the look wrote: workspace name %q (%v)", name, err)
+	}
+}

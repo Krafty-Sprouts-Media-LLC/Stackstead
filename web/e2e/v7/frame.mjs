@@ -57,6 +57,8 @@ export const frame = {
 			name: 'count-err',
 			data: SEED,
 			draw: '.s7nav > a .count.bad',
+			optional:
+				"the dev seed's open alerts are backup problems, which show amber since #1637, so no red count shows",
 			skip: ['grid-template-columns', 'margin-left'],
 		},
 		// A count is as wide as its number: the seed's numbers are not the drawing's.

@@ -63,6 +63,11 @@ type Notifier interface {
 	TestRecovered(ctx context.Context, ws, service uuid.UUID)
 	TestNone(ctx context.Context, ws, service uuid.UUID, name string)
 	TestNoneClear(ctx context.Context, ws, service uuid.UUID)
+	// A server whose backups have waited 10 minutes for the backup key
+	// (#1629); KeyWaitsAre is every such server now, after each look, and
+	// closes the alert of every other.
+	KeyWaiting(ctx context.Context, ws, server uuid.UUID, name, reason string)
+	KeyWaitsAre(ctx context.Context, waiting map[uuid.UUID]bool)
 }
 
 // Scheduler queues and starts backups.
@@ -193,6 +198,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"ending the forwards of moved apps", s.d.endForwards},
 		{"queueing due backups", s.queueDue},
 		{"skipping stale runs", s.skipStale},
+		{"telling owners of servers waiting for the key", s.keyWaits},
 		{"freeing servers that dropped mid-run", s.freeDropped},
 		{"changing backup keys", s.keyChanges},
 		{"keeping the earlier backup key", s.keyEarlier},
@@ -325,7 +331,7 @@ func (s *Scheduler) queueDue(ctx context.Context, now time.Time) error {
 // runs (keepDeleted), so the two can never deadlock (#1179).
 func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 	const busy = "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
-	const noKey = "Skipped: this server has not been given the backup key yet. Waiting for another server to share the backup key: a server that holds it must be online."
+	const noKey = "Skipped: this server has not been given the backup key yet. A server that holds it must be online to share it, or give it from your recovery kit in Settings, Backups."
 	rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'skipped', finished_at = $1,
 			reason = case when `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
 				then $2 else $4 end
@@ -413,6 +419,7 @@ func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
 		and `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
 		and not `+keySwitching("r.workspace_id")+`
 		and not exists (select 1 from backup_runs x where x.server_id = r.server_id and x.status = 'running')
+		and not `+convertingSQL("r.service_id")+`
 		and not `+baseBusy)
 	if err != nil {
 		return err
@@ -430,6 +437,7 @@ func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
 			where id = (select id from backup_runs r where server_id = $1 and status = 'queued' and service_id is not null
 				and `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
 				and not `+keySwitching("r.workspace_id")+`
+				and not `+convertingSQL("r.service_id")+`
 				order by queued_at, id limit 1 for update skip locked)
 			returning `+runCols, server, now).Scan(&r.ID, &r.WorkspaceID, &r.ServiceID, &r.StorageID, &r.ServerID, &r.Part, &r.Status,
 			&r.Reason, &r.SnapshotID, &r.Bytes, &r.Kept, &r.Trigger, &r.SQLite, &r.QueuedAt, &r.StartedAt, &r.FinishedAt)
@@ -639,7 +647,7 @@ func (s *Scheduler) runOne(ctx context.Context, r Run) {
 	// A dumped (or stopped) MySQL, MariaDB or PostgreSQL part needs no "its
 	// files were copied while it ran" note: the dump is in the same restore
 	// point.
-	if safe := dumped == DumpDone || dumped == DumpStopped; (res.Backup.SQLite || res.Backup.LiveDB != "") && (!safe || res.Backup.LiveDB != dumpedEngine(j.Backup.Dump)) {
+	if safe := dumped == DumpDone || dumped == DumpStopped || dumped == DumpOne; (res.Backup.SQLite || res.Backup.LiveDB != "") && (!safe || res.Backup.LiveDB != dumpedEngine(j.Backup.Dump)) {
 		engine := res.Backup.LiveDB
 		if engine == "" {
 			engine = "SQLite" // an older helper only says sqlite

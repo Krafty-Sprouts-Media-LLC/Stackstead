@@ -12,6 +12,15 @@ export const STATE_DOT: Record<CoverageState, DotTone> = {
 	none: 'off',
 }
 
+/** The short word a narrow column shows for a part's state; the reason is said where there is room. */
+export const STATE_SHORT: Record<CoverageState, string> = {
+	covered: 'Backed up',
+	'one-place': 'One place',
+	late: 'Late',
+	failing: 'Failed',
+	none: 'Not backed up',
+}
+
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 /** 1st, 2nd, 3rd, 4th ... 21st, 22nd, 23rd. */

@@ -271,3 +271,47 @@ func (b *Backups) WALNotCopied(ctx context.Context, ws, svc uuid.UUID, name, wor
 func (b *Backups) WALSending(ctx context.Context, ws, svc uuid.UUID) {
 	b.clear(ctx, &ws, KindWALStopped, svc)
 }
+
+// KeyWaitingAlert is the alert for a server whose backups wait for the
+// backup key (#1629), for checking its wording.
+func KeyWaitingAlert(ws, server uuid.UUID, name, reason string) Alert {
+	return Alert{WorkspaceID: &ws, Kind: KindBackupKeyWaiting, SubjectKind: "server", SubjectID: server, Name: name, Severity: Action,
+		Title:   "Waiting for the backup key: " + name,
+		What:    "Nothing on " + name + " has been backed up for 10 minutes: it has not been given the backup key.",
+		Matters: "Until " + name + " holds the key, none of its apps are backed up, and restore points grow older.",
+		Todo:    reason,
+		Link:    "/w/" + ws.String() + "/settings/backups",
+		Cause:   &Cause{Strength: Known, Text: reason, Short: name + " has no backup key"},
+	}
+}
+
+// KeyWaiting reports a server waiting 10 minutes for the backup key.
+func (b *Backups) KeyWaiting(ctx context.Context, ws, server uuid.UUID, name, reason string) {
+	b.raise(ctx, KeyWaitingAlert(ws, server, name, reason))
+}
+
+// KeyWaitsAre resolves the waiting-for-the-key alert of every server not
+// in waiting: given the key since (shared, from the kit, a new key or a key
+// change), skipped, removed, or with nothing queued any more. One owner
+// for the alert, so it never stays open by itself (#1648 review).
+func (b *Backups) KeyWaitsAre(ctx context.Context, waiting map[uuid.UUID]bool) {
+	rows, err := b.E.Pool.Query(ctx, `select workspace_id, subject_id from alerts where kind = $1 and state = 'open'`, KindBackupKeyWaiting)
+	if err != nil {
+		b.E.logf("alerts: could not read the waiting-for-the-key alerts: %v", err)
+		return
+	}
+	type open struct{ ws, server uuid.UUID }
+	var list []open
+	for rows.Next() {
+		var o open
+		if rows.Scan(&o.ws, &o.server) == nil {
+			list = append(list, o)
+		}
+	}
+	rows.Close()
+	for _, o := range list {
+		if !waiting[o.server] {
+			b.clear(ctx, &o.ws, KindBackupKeyWaiting, o.server)
+		}
+	}
+}

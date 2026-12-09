@@ -14,7 +14,36 @@ import type { Project, WorkspaceDeployment } from '@/api/apps'
  */
 export type Trouble = { tone: 'err' | 'warn'; why: string; deployFailed?: boolean }
 
-/** Trouble per part id. `deps` are newest first, as the API returns them. */
+/** The alerts about a part's backups. A data-safety warning, not an outage: shown amber, never as the part failing (#1637). */
+export const BACKUP_KINDS = ['backup-failing', 'backup-late', 'backup-key-waiting']
+
+/** True for an alert about backups, whatever its severity. */
+export const isBackupAlert = (a: Pick<Alert, 'kind'>) => BACKUP_KINDS.includes(a.kind)
+
+/** A part's backup problem: the alert's title, and whether it is only waiting (for the key). */
+export type BackupNote = { why: string; waiting: boolean }
+
+/** Backup problems per part id, from the open backup alerts. */
+export function partBackups(alerts: Alert[]): Map<string, BackupNote> {
+	const out = new Map<string, BackupNote>()
+	for (const a of alerts) {
+		if (a.state !== 'open' || !a.serviceId || !isBackupAlert(a)) continue
+		const waiting = a.kind === 'backup-key-waiting'
+		const had = out.get(a.serviceId)
+		// Failing outranks waiting when a part has both.
+		if (!had || (had.waiting && !waiting)) out.set(a.serviceId, { why: a.title, waiting })
+	}
+	return out
+}
+
+/** The words beside "Running" when parts have backup problems: "backups failing", or "backups waiting" when all only wait. */
+export function backupNote(parts: { id: string }[], backups?: Map<string, BackupNote>): string | undefined {
+	const mine = parts.map((x) => backups?.get(x.id)).filter((b): b is BackupNote => !!b)
+	if (mine.length === 0) return undefined
+	return mine.every((b) => b.waiting) ? 'backups waiting' : 'backups failing'
+}
+
+/** Trouble per part id (backup problems are not trouble: see partBackups). `deps` are newest first, as the API returns them. */
 export function partTrouble(alerts: Alert[], deps: WorkspaceDeployment[]): Map<string, Trouble> {
 	const out = new Map<string, Trouble>()
 	const put = (id: string, t: Trouble) => {
@@ -24,7 +53,7 @@ export function partTrouble(alerts: Alert[], deps: WorkspaceDeployment[]): Map<s
 		else if (t.deployFailed) out.set(id, { ...had, deployFailed: true })
 	}
 	for (const a of alerts) {
-		if (a.state !== 'open' || !a.serviceId) continue
+		if (a.state !== 'open' || !a.serviceId || isBackupAlert(a)) continue
 		put(a.serviceId, { tone: a.severity === 'advisory' ? 'warn' : 'err', why: a.title })
 	}
 	const seen = new Set<string>()

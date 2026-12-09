@@ -33,7 +33,13 @@ const (
 	MaxAuthTries = 3
 	MaxConns     = 4
 	failPause    = time.Second
-	handshake    = 30 * time.Second
+	// handshake is how long a connection has to sign in: long enough for a
+	// person answering the host key question and typing a password (#1649
+	// review); the per-address cap and admit's eviction keep connections
+	// that never sign in from holding every place (#1493 item 9).
+	handshake = 30 * time.Second
+	// MaxPendingPerAddr: connections from one address not signed in yet.
+	MaxPendingPerAddr = 2
 )
 
 // Config is what the server is told, in its settings file.
@@ -82,7 +88,15 @@ type Server struct {
 	ssh  *ssh.ServerConfig
 	root *os.Root
 	mu   sync.Mutex
-	open map[net.Conn]bool
+	open map[net.Conn]*connState
+}
+
+// connState is one open connection: where from, since when, and whether
+// it has signed in.
+type connState struct {
+	addr     string
+	at       time.Time
+	signedIn bool
 }
 
 // Prepare checks the settings and opens the volume.
@@ -124,7 +138,7 @@ func (s *Server) Prepare() error {
 	if err != nil {
 		return fmt.Errorf("the volume could not be opened: %w", err)
 	}
-	s.ssh, s.root, s.open = cfg, root, map[net.Conn]bool{}
+	s.ssh, s.root, s.open = cfg, root, map[net.Conn]*connState{}
 	return nil
 }
 
@@ -205,14 +219,10 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 			}
 			return err
 		}
-		s.mu.Lock()
-		if len(s.open) >= MaxConns {
-			s.mu.Unlock()
+		if !s.admit(c) {
 			_ = c.Close()
 			continue
 		}
-		s.open[c] = true
-		s.mu.Unlock()
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -227,6 +237,41 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	}
 }
 
+// admit takes a new connection, or says no (#1493 item 9). One address
+// holds at most MaxPendingPerAddr connections that have not signed in. When
+// every place is taken, the oldest connection that has not signed in gives
+// way, so connections that never sign in can't keep a person out.
+func (s *Server) admit(c net.Conn) bool {
+	addr := hostOf(c.RemoteAddr())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pending := 0
+	var oldest net.Conn
+	for oc, st := range s.open {
+		if st.signedIn {
+			continue
+		}
+		if st.addr == addr {
+			pending++
+		}
+		if oldest == nil || st.at.Before(s.open[oldest].at) {
+			oldest = oc
+		}
+	}
+	if pending >= MaxPendingPerAddr {
+		return false
+	}
+	if len(s.open) >= MaxConns {
+		if oldest == nil {
+			return false // every place is a signed-in person
+		}
+		_ = oldest.Close()
+		delete(s.open, oldest)
+	}
+	s.open[c] = &connState{addr: addr, at: time.Now()}
+	return true
+}
+
 // conn is one connection: its sign-in, then its sessions.
 func (s *Server) conn(c net.Conn) {
 	_ = c.SetDeadline(time.Now().Add(handshake))
@@ -235,6 +280,11 @@ func (s *Server) conn(c net.Conn) {
 		return
 	}
 	_ = c.SetDeadline(time.Time{})
+	s.mu.Lock()
+	if st := s.open[c]; st != nil {
+		st.signedIn = true
+	}
+	s.mu.Unlock()
 	defer func() { _ = sc.Close() }()
 	remote := hostOf(sc.RemoteAddr())
 	s.tell(Event{Kind: EventSignIn, Remote: remote})

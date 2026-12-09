@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -546,5 +547,30 @@ func TestControlScript_RehearsalGuardsComeFirst(t *testing.T) {
 	end := funcBody(t, "end_rehearsal")
 	if !strings.Contains(end, "shred_kit") || !strings.Contains(end, "trap - EXIT INT TERM HUP") || !strings.Contains(funcBody(t, "shred_kit"), `shred -u -- "$k"`) {
 		t.Fatalf("end_rehearsal = %s", end)
+	}
+}
+
+// Ubuntu 26.04's os-release sets VERSION="26.04 (Resolute Raccoon)": the
+// installer reads it to check the system, and must keep the release asked
+// for with --version, or it downloads from that text (seen installing a new
+// control server, 2026-12-09). Run the real lines with such a file.
+func TestControlScript_KeepsVersionAcrossOSRelease(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the script runs on Linux")
+	}
+	script := install.ControlScript
+	start := strings.Index(script, "WANT_VERSION=$VERSION")
+	end := strings.Index(script, "VERSION=$WANT_VERSION")
+	if start < 0 || end < start || !strings.Contains(script[start:end], ". /etc/os-release") {
+		t.Fatal("the installer does not keep --version across reading /etc/os-release")
+	}
+	osRelease := filepath.Join(t.TempDir(), "os-release")
+	if err := os.WriteFile(osRelease, []byte("ID=ubuntu\nVERSION_ID=\"26.04\"\nVERSION=\"26.04 (Resolute Raccoon)\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	part := strings.ReplaceAll(script[start:end+len("VERSION=$WANT_VERSION")], "/etc/os-release", osRelease)
+	out, err := exec.Command("sh", "-c", "VERSION=v1.11.4\n"+part+"\nprintf %s \"$VERSION\"").CombinedOutput()
+	if err != nil || string(out) != "v1.11.4" {
+		t.Fatalf("VERSION after reading os-release = %q (%v), want v1.11.4", out, err)
 	}
 }

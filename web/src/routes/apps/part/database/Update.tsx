@@ -18,7 +18,7 @@ export interface DatabaseVersion {
 	newest: string
 	checkedAt: string | null
 	suggest: boolean
-	/** The engine for people: PostgreSQL, Redis or Valkey (#864). Older servers leave it out. */
+	/** The engine for people: PostgreSQL, Redis, Valkey, MariaDB or MySQL (#864). Older servers leave it out. */
 	engine?: string
 }
 
@@ -28,7 +28,11 @@ export const versionQuery = (ws: string, id: string) =>
 		queryFn: () => api<DatabaseVersion>(`/api/v1/workspaces/${ws}/databases/${id}/version`),
 	})
 
-/** "18.1": the major is what the dialog names, the rest is what changes. */
+/**
+ * The engine's name when the server did not send one (older servers leave
+ * it out): Redis or PostgreSQL only. MariaDB, MySQL and Valkey always come
+ * named, so their dialogs never read this.
+ */
 function engineWord(redis: boolean) {
 	return redis ? 'Redis' : 'PostgreSQL'
 }

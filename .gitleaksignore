@@ -24,3 +24,5 @@ f2e88d73e81f3904e37b00e0068dfe2b8bfa0450:internal/agent/dbuser_ready_test.go:gen
 1577b70984cb841fd9a7fd3585e2302f7b1fca4e:internal/secrets/forms_test.go:private-key:27
 76fa2d7116b16370fb1112b16c33a93dd33dafae:internal/api/own_logs_handlers_test.go:generic-api-key:169
 c45bfdb6072a06664277f13e0411df89dab27768:internal/secrets/forms_test.go:private-key:27
+# A test types only the PEM header line into the private-key field (#1657); no key.
+a0ed21bc35df622ac3f195a489b80787ce572474:web/src/routes/settings/github-follows.test.tsx:private-key:116

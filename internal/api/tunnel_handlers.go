@@ -69,7 +69,10 @@ func (s *server) tunnelCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	actor := actorFrom(r)
 	open := s.Tunnels.Count(actor.UserID.String())
-	out := map[string]any{"allowed": true, "open": open, "max": fleet.TunnelsPerPerson}
+	// publicUrl is the address the CLI installs from and signs in to: the
+	// install script downloads from it, so the dashboard shows the same one
+	// even when reached by another host name (#1494 item 11).
+	out := map[string]any{"allowed": true, "open": open, "max": fleet.TunnelsPerPerson, "publicUrl": s.publicURL()}
 	switch {
 	case actor.Kind != actions.ActorPerson || actor.UserID == uuid.Nil:
 		out["allowed"], out["reason"] = false, "Only a person can open a tunnel, with their own token."

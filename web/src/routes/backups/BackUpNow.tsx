@@ -13,7 +13,7 @@ import { ago, size } from '@/lib/format'
 /** What several parts' Back up now says together. */
 export type BackUpNowState =
 	| { state: 'idle' }
-	| { state: 'running'; since: string }
+	| { state: 'running'; since: string; waitingForKey?: boolean }
 	| { state: 'done'; at: string; bytes: number }
 	| { state: 'failed'; at: string; reason: string }
 
@@ -25,7 +25,12 @@ export function backUpNowOf(parts: Pick<ServiceCoverage, 'now'>[]): BackUpNowSta
 	const nows = parts.map((p) => p.now).filter((n): n is BackupNow => !!n)
 	const running = nows.filter((n) => n.state === 'running' && n.since)
 	if (running.length) {
-		return { state: 'running', since: running.map((n) => n.since as string).sort()[0] }
+		return {
+			state: 'running',
+			since: running.map((n) => n.since as string).sort()[0],
+			// Every running part waits for its server to be given the backup key (#1629).
+			...(running.every((n) => n.waitingForKey) && { waitingForKey: true }),
+		}
 	}
 	const ended = nows.filter((n) => n.at)
 	if (!ended.length) return { state: 'idle' }
@@ -107,6 +112,8 @@ export function BackUpNow({
 	const since = st.state === 'running' ? st.since : pressedShown ? pressedAt : null
 	const elapsed = useElapsed(since)
 	if (since) {
+		if (st.state === 'running' && st.waitingForKey)
+			return <>{button({ label: 'Waiting for the key', disabled: true, onClick: () => {} })}</>
 		return <>{button({ label: `Backing up… ${elapsed}`, disabled: true, onClick: () => {} })}</>
 	}
 	const ended = st.state === 'done' || st.state === 'failed' ? st : null

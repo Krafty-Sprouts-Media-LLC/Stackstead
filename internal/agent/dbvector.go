@@ -16,7 +16,9 @@ import (
 )
 
 // makeVectorSQL makes the extension; one already made is left as it is.
-const makeVectorSQL = `/* stackstead */ create extension if not exists vector`
+// In public, whatever the user's search_path says, so every app finds it
+// where pgvector's own guide puts it (#1494 item 2).
+const makeVectorSQL = `/* stackstead */ create extension if not exists vector schema public`
 
 // makeVector makes pgvector's extension in db, as user.
 func makeVector(ctx context.Context, ex ContainerExec, name, user, db string) error {

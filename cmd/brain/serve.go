@@ -599,6 +599,18 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 				}
 			}
 			return fmt.Errorf("the deploy did not finish within 30 minutes")
+		},
+		// A conversion's apps (#1463 item 31): each starts again as it runs
+		// now with its variables read again, so the new database's link
+		// reaches it and nothing staged goes live with it.
+		DeployLive: func(ctx context.Context, ws uuid.UUID, _ actions.Actor, ids []uuid.UUID) error {
+			var errs []error
+			for _, id := range ids {
+				if err := engine.RestartWithVariables(ctx, ws, id, "Moved to its managed database"); err != nil {
+					errs = append(errs, err)
+				}
+			}
+			return errors.Join(errs...)
 		}}
 	walDeps.Store(backupDeps)
 	movesBack.Store(backupDeps)
