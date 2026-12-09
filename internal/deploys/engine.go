@@ -637,7 +637,7 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 	// to answer (#1034).
 	for _, s := range svcs {
 		if Stopped(s) {
-			return uuid.Nil, req, nil, actions.Invalid(s.Name + " is stopped. Start it again on its Settings first.")
+			return uuid.Nil, req, nil, stoppedWords(ctx, q, s)
 		}
 	}
 	tag := strings.TrimSpace(req.Tag)
