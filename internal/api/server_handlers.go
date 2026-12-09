@@ -100,7 +100,9 @@ func (s *server) serverJSON(ctx context.Context, x servers.Server, latest *proto
 	out["terminalsOn"] = x.TerminalsOn
 	// The control server's own machine takes apps only on an instance
 	// admin's word (#1448).
-	if s.ControlMachineServer != nil && s.ControlMachineServer(x.ID) {
+	// The stored flag too, so the line stays while its helper is away (#1462
+	// item 1): the live answer is unknown then.
+	if x.ControlMachine || s.ControlMachineServer != nil && s.ControlMachineServer(x.ID) {
 		out["controlMachine"] = true
 		out["controlApps"] = x.ControlApps
 	}

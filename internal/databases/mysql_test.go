@@ -492,3 +492,23 @@ func TestMySQLLike_CreateNeedsAHelperThatCan(t *testing.T) {
 		t.Fatalf("no helper connected = %v", err)
 	}
 }
+
+// #1463 item 11: when the minute's loop (not a deploy) has to give an app's
+// MariaDB user another name, Activity says so, and that the app needs a
+// deploy to sign in.
+func TestMySQLLike_LoopRenameIsSaid(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	shop := w.db
+	_, _ = w.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database}', '{"engine":"mariadb","version":"12.3"}') where id = $1`, shop)
+	w.must(t, admin, "database.link", map[string]any{"databaseId": shop, "serviceIds": []uuid.UUID{w.web}})
+	_ = w.url(t) // the address names its user: the pending one is recorded
+	var first string
+	_ = w.pool.QueryRow(ctx, `select name from database_users where database_id = $1 and service_id = $2`, shop, w.web).Scan(&first)
+	w.h.taken[first] = true
+	w.tick(t)
+	all := w.activityText(t)
+	if !strings.Contains(all, "already had a user by the name") || !strings.Contains(all, "so its address names it") {
+		t.Fatalf("Activity does not say the app needs a deploy: %s", all)
+	}
+}

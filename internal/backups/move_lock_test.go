@@ -5,6 +5,7 @@ package backups_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,5 +79,38 @@ func TestMoveHoldsRestoreTests(t *testing.T) {
 	w.endMove(t, move)
 	if parts, err := d.PartsToTest(ctx, w.ws, backups.TestsWeek, true); err != nil || len(parts) != 1 {
 		t.Fatalf("parts to test after the move = %+v, %v; want 1", parts, err)
+	}
+}
+
+// #1463 item 27: while a part is being converted to a managed database, a
+// restore into it is refused and its queued backups wait: the conversion
+// stops it, copies it and may end its sessions.
+func TestConversionHoldsRestoresAndBackups(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	if _, err := x.pool.Exec(ctx, `insert into mysql_conversions (id, workspace_id, part_id, part_name, state, detail, started_by)
+		values ($1, $2, $3, 'shop', 'running', '{}', 'o@example.com')`, uuid.New(), x.ws, x.app); err != nil {
+		t.Fatal(err)
+	}
+	in := map[string]any{"serviceId": x.app, "storageId": x.st, "at": x.getNow(), "parts": []string{"settings"}}
+	if _, err := x.exec(t, developer, "backup.restore.start", in); err == nil || !strings.Contains(err.Error(), "is becoming a managed database now. Restores wait until that ends.") {
+		t.Fatalf("a restore during a conversion = %v", err)
+	}
+	x.tick(t, at(2, 0))
+	for _, r := range x.runs(t, x.app) {
+		if r.Status != backups.RunQueued {
+			t.Fatalf("a backup ran during the conversion: %+v", r)
+		}
+	}
+	if _, err := x.pool.Exec(ctx, `update mysql_conversions set state = 'passed' where part_id = $1`, x.app); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, at(2, 1))
+	started := false
+	for _, r := range x.runs(t, x.app) {
+		started = started || r.Status != backups.RunQueued
+	}
+	if !started {
+		t.Fatal("the backups did not go once the conversion ended")
 	}
 }

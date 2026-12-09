@@ -395,11 +395,33 @@ func (u *Users) makeMissing(ctx context.Context) error {
 	rows.Close()
 	var errs []error
 	for _, p := range all {
-		if _, err := u.makeOne(ctx, p.ws, p.db, p.app, true); err != nil {
+		to, err := u.makeOne(ctx, p.ws, p.db, p.app, true)
+		if err != nil {
 			errs = append(errs, err)
+		}
+		// Said even when the proof after it failed: the user was made under
+		// the new name, and later minutes find it made (#1660 review).
+		if to != "" {
+			// Made under another name than the app's address holds: the app
+			// signs in only after a deploy, and that is said (#1463 item 11).
+			u.sayNamedAgain(ctx, p.ws, p.db, p.app, to)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// sayNamedAgain records in Activity that an app's user in a MariaDB or MySQL
+// part was made as to, because the name its address holds was taken, so the
+// app needs a deploy to sign in.
+func (u *Users) sayNamedAgain(ctx context.Context, ws, dbID, appID uuid.UUID, to string) {
+	var part, app string
+	_ = u.Pool.QueryRow(ctx, `select (select name from services where id = $1), (select name from services where id = $2)`, dbID, appID).Scan(&part, &app)
+	w := ws
+	if err := activity.Insert(ctx, u.Pool, activity.Entry{WorkspaceID: &w, ActorKind: "system", ActorLabel: "Stackstead",
+		Action: "database.user.made", TargetKind: "service", TargetID: appID.String(),
+		Summary: part + " already had a user by the name " + app + "'s address holds, one Stackstead did not make, so " + app + "'s user there is named " + to + ". Deploy " + app + " so its address names it."}); err != nil {
+		u.logf("databases: could not say %s's user was named %s: %v", app, to, err)
+	}
 }
 
 // activeUserIndex is the unique index that lets an app have one active user
@@ -1076,10 +1098,12 @@ type PartUser struct {
 	Password string
 }
 
-// PartUsers are a PostgreSQL part's own users that are made, in use and
-// linked, with their passwords.
+// PartUsers are a part's own users that exist in it and are linked, with
+// their passwords: the one in use and, during a password change, the one
+// it replaces, which copies still running sign in with until removeUnused
+// drops it (#1463 item 6, #1442 item 5). A restore or a move makes them all.
 func PartUsers(ctx context.Context, q db.Querier, box *secrets.Box, databaseID uuid.UUID) ([]PartUser, error) {
-	rows, err := q.Query(ctx, `select id, name, password_sealed from database_users where database_id = $1 and active
+	rows, err := q.Query(ctx, `select id, name, password_sealed from database_users where database_id = $1
 		and made_at is not null and unlinked_at is null order by name`, databaseID)
 	if err != nil {
 		return nil, err

@@ -48,7 +48,7 @@ func TestDatabaseUpgradeThroughTheServer(t *testing.T) {
 	if code != 202 || out["to"] != "18" || out["from"] != "17" {
 		t.Fatalf("upgrade = %d %v", code, out)
 	}
-	if st := <-up.done; st.To.Image != "postgres:18" || st.Name != "app-db" {
+	if st := <-up.done; st.To.Image != "postgres:18-trixie" || st.Name != "app-db" { // keeps its Debian release (#1494 item 7)
 		t.Fatalf("handed over %+v", st)
 	}
 	code, out = e.do(c, "GET", base+"/services/"+db+"/upgrade", nil)

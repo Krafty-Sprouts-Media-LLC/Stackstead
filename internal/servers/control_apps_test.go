@@ -47,4 +47,11 @@ func TestControlAppsSet_InstanceAdminsOnly(t *testing.T) {
 	if _, err := f.reg.Execute(ctx, "server.control_apps.set", actions.Call{Actor: viewer, WorkspaceID: f.wsA, Input: raw}); !errors.Is(err, actions.ErrForbidden) {
 		t.Fatalf("an instance admin who is a viewer here: %v", err)
 	}
+	// One who is a Developer here may (#1462 item 2).
+	dev := actor(tenancy.RoleDeveloper)
+	dev.InstanceAdmin = true
+	off, _ := json.Marshal(map[string]any{"serverId": id, "on": false})
+	if _, err := f.reg.Execute(ctx, "server.control_apps.set", actions.Call{Actor: dev, WorkspaceID: f.wsA, Input: off}); err != nil {
+		t.Fatalf("an instance admin who is a Developer here was refused: %v", err)
+	}
 }

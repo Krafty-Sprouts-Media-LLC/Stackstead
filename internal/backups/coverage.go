@@ -30,6 +30,7 @@ import (
 const (
 	DumpDone    = "dump"    // proto.DumpedDump
 	DumpStopped = "stopped" // proto.DumpedStopped
+	DumpOne     = "one"     // proto.DumpedOne: only its own database was dumped (#1561 item 3)
 	DumpMissing = "missing" // asked, and the helper did not: an older helper
 )
 

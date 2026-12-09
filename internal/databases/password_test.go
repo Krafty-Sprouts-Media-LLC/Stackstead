@@ -280,3 +280,26 @@ func TestPasswordChangeMySQLLike(t *testing.T) {
 		t.Fatalf("activity: %s", all)
 	}
 }
+
+// #1463 item 6, #1442 item 5: during a password change the user it replaces
+// still exists, and copies still running sign in with it until it is
+// removed. A restore or a move makes every such user again, not only the
+// one in use, so those copies keep working.
+func TestPartUsersIncludesTheUserAChangeReplaces(t *testing.T) {
+	w, _, _ := linkedWorld(t)
+	ctx := context.Background()
+	if _, err := w.pool.Exec(ctx, `update database_users set active = false, retired_at = now() where name = 'shop_web'`); err != nil {
+		t.Fatal(err)
+	}
+	var db uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select database_id from database_users where name = 'shop_web'`).Scan(&db); err != nil {
+		t.Fatal(err)
+	}
+	users, err := databases.PartUsers(ctx, w.pool, w.box, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(users) != 1 || users[0].Name != "shop_web" || users[0].Password == "" {
+		t.Fatalf("users made again = %+v, want shop_web with its password", users)
+	}
+}

@@ -124,6 +124,11 @@ const DumpFile = "stackstead-dump.sql"
 const (
 	DumpedDump    = "dump"    // dumped while it ran
 	DumpedStopped = "stopped" // not running: its files are whole as they are
+	// DumpedOne: dumped while it ran, but only its own database: the part's
+	// user is no superuser and no admin password is set (a Bitnami image
+	// with POSTGRESQL_USERNAME, #1561 item 3); any other database is in the
+	// copied files only.
+	DumpedOne = "one"
 )
 
 // SQLImage reports whether image is MySQL or MariaDB (the official images

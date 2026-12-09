@@ -1222,9 +1222,32 @@ func (s *Scheduler) keyEarlier(ctx context.Context, now time.Time) error {
 		if err := s.d.settleBases(ctx, s.d.Pool, x.id); err != nil {
 			return err
 		}
-		if err := settleEarlier(ctx, s.d.Pool, x.id, x.ws, x.from, now); err != nil {
+		if err := s.settleEarlierSoon(ctx, x.id, x.ws, x.from, now); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// settleEarlierSoon is settleEarlier with a short wait for the workspace's
+// row: a kit give holds it while it checks the storages (minutes), and this
+// step runs in the scheduler's serial tick, which would stall every
+// workspace behind it (#1641 N1). A row held now is tried again next tick.
+func (s *Scheduler) settleEarlierSoon(ctx context.Context, change, ws uuid.UUID, from int, now time.Time) error {
+	tx, err := s.d.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `set local lock_timeout = '2s'`); err != nil {
+		return err
+	}
+	if err := settleEarlier(ctx, tx, change, ws, from, now); err != nil {
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "55P03" {
+			return nil // held: next tick
+		}
+		return err
+	}
+	return tx.Commit(ctx)
 }

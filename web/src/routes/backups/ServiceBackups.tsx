@@ -313,6 +313,8 @@ export function dumpNote(dump: string | undefined, postgres = false): string {
 	if (dump === 'dump')
 		return `Its database is dumped before its files are copied. Each restore point holds stackstead-dump.sql in the data folder: a whole copy that loads even if the copied files do not start.${postgres ? ' TimescaleDB, a PostgreSQL add-on, needs two extra steps to load it: see the backups guide.' : ''}`
 	if (dump === 'stopped') return 'It was stopped at its last backup, so its files were copied whole.'
+	if (dump === 'one')
+		return 'Only its own database is dumped before its files are copied: its user can read no other, and no admin password is set. Any other database in it is in the copied files only, which may not start again. Set POSTGRESQL_POSTGRES_PASSWORD on this part to dump them all.'
 	if (dump === 'missing')
 		return "Its database files were copied while it ran, without a dump first, so this copy may not restore. Update this server's helper: the next backup dumps it first."
 	return ''
@@ -443,7 +445,13 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 				/>
 				{dumpNote(c?.dump, postgres) && (
 					<div className="border-t px-5 py-3">
-						<p className={c?.dump === 'missing' ? 'text-note text-warn-ink' : 'text-note text-ink-3'}>
+						<p
+							className={
+								c?.dump === 'missing' || c?.dump === 'one'
+									? 'text-note text-warn-ink'
+									: 'text-note text-ink-3'
+							}
+						>
 							{dumpNote(c?.dump, postgres)}
 						</p>
 					</div>
