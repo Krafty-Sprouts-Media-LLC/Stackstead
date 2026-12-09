@@ -370,16 +370,18 @@ func (c *Checker) storage(ctx context.Context, ws, from uuid.UUID, fromName stri
 	if err := c.Pool.QueryRow(ctx, `select coalesce(public_ip, '') from servers where id = $1`, from).Scan(&ip); err != nil {
 		return uuid.Nil, err
 	}
+	onA := false // some storage is A's own, not only reached from A
 	for _, x := range list {
-		on, err := c.onServer(ctx, ws, from, ip, x.endpoint)
+		where, err := c.onServer(ctx, ws, from, ip, x.endpoint)
 		if err != nil {
 			return uuid.Nil, err
 		}
-		if !on {
+		if where == notOnServer {
 			return x.id, nil // one storage not on A is enough: the move uses it
 		}
+		onA = onA || where == onTheServer
 	}
-	refuse("The backup storage is on " + fromName + ". Use storage that is not on this server.")
+	refuse(storageWords(onA, fromName) + ". Use storage that is not on this server.")
 	return uuid.Nil, nil
 }
 
@@ -404,21 +406,42 @@ func (c *Checker) StorageOK(ctx context.Context, ws, from, storage uuid.UUID) er
 	if err := c.Pool.QueryRow(ctx, `select coalesce(public_ip, ''), name from servers where id = $1`, from).Scan(&ip, &fromName); err != nil {
 		return err
 	}
-	on, err := c.onServer(ctx, ws, from, ip, endpoint)
+	where, err := c.onServer(ctx, ws, from, ip, endpoint)
 	if err != nil {
 		return err
 	}
-	if on {
-		return errors.New("the backup storage it was to use is on " + fromName + ". Use storage that is not on this server")
+	if where != notOnServer {
+		return errors.New("the backup storage it was to use " + strings.TrimPrefix(storageWords(where == onTheServer, fromName), "The backup storage ") +
+			". Use storage that is not on this server")
 	}
 	return nil
 }
+
+// storageWords says where a refused storage is. A storage on the server
+// itself "is on" it; one that only the server can reach (a container's
+// name, localhost, a loopback address) is "only reachable on" it, as its
+// own machine may be elsewhere (#1395, review of #1552).
+func storageWords(onServer bool, serverName string) string {
+	if onServer {
+		return "The backup storage is on " + serverName
+	}
+	return "The backup storage is only reachable on " + serverName
+}
+
+// placement is where a storage's endpoint is, from the server the app leaves.
+type placement int
+
+const (
+	notOnServer  placement = iota // B can reach it too
+	onTheServer                   // the server's own address, or a domain it serves
+	onlyReachedA                  // a name or address only that server can reach
+)
 
 // onServer says whether a storage's endpoint is served by server: its
 // address is the server's, a domain one of the server's parts serves, or
 // a name that looks up to the server's address. A name that does not look
 // up is not counted as on the server.
-func (c *Checker) onServer(ctx context.Context, ws, server uuid.UUID, ip, endpoint string) (bool, error) {
+func (c *Checker) onServer(ctx context.Context, ws, server uuid.UUID, ip, endpoint string) (placement, error) {
 	host := endpoint
 	if u, err := url.Parse(endpoint); err == nil && u.Host != "" {
 		host = u.Hostname()
@@ -427,7 +450,7 @@ func (c *Checker) onServer(ctx context.Context, ws, server uuid.UUID, ip, endpoi
 	}
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if host == "" {
-		return false, nil
+		return notOnServer, nil
 	}
 	serverIP := net.ParseIP(ip)
 	// Reached only on A itself: a loopback or unspecified address,
@@ -437,21 +460,21 @@ func (c *Checker) onServer(ctx context.Context, ws, server uuid.UUID, ip, endpoi
 	// and B share, and is judged as before.
 	if a := net.ParseIP(host); a != nil {
 		if onlyHere(a) {
-			return true, nil
+			return onlyReachedA, nil
 		}
-		return serverIP != nil && a.Equal(serverIP), nil
+		return isOn(serverIP != nil && a.Equal(serverIP)), nil
 	}
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") || !strings.Contains(host, ".") {
-		return true, nil
+		return onlyReachedA, nil
 	}
 	var served bool
 	if err := c.Pool.QueryRow(ctx, `select exists (select 1 from domains d join services s on s.id = d.service_id
 		join environments e on e.id = s.environment_id where d.workspace_id = $1 and e.server_id = $2 and lower(d.host) = $3)`,
 		ws, server, host).Scan(&served); err != nil {
-		return false, err
+		return notOnServer, err
 	}
 	if served {
-		return true, nil
+		return isOn(true), nil
 	}
 	resolve := c.Resolve
 	if resolve == nil {
@@ -463,9 +486,14 @@ func (c *Checker) onServer(ctx context.Context, ws, server uuid.UUID, ip, endpoi
 	defer cancel()
 	ips, err := resolve(lctx, host)
 	if err != nil {
-		return false, nil //nolint:nilerr // a name that does not look up is not on the server
+		return notOnServer, nil //nolint:nilerr // a name that does not look up is not on the server
 	}
-	return slices.ContainsFunc(ips, func(a net.IP) bool { return onlyHere(a) || a.Equal(serverIP) }), nil
+	for _, a := range ips {
+		if onlyHere(a) {
+			return onlyReachedA, nil
+		}
+	}
+	return isOn(slices.ContainsFunc(ips, serverIP.Equal)), nil
 }
 
 // onlyHere is an address that reaches whichever server dials it: a loopback
@@ -723,4 +751,12 @@ func listed(names []string) string {
 		return strings.Join(names, ", ")
 	}
 	return strings.Join(names[:listMost], ", ") + fmt.Sprintf(" and %d more", len(names)-listMost)
+}
+
+// isOn is onTheServer when on, else notOnServer.
+func isOn(on bool) placement {
+	if on {
+		return onTheServer
+	}
+	return notOnServer
 }

@@ -5,10 +5,12 @@ package deploys
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
@@ -368,16 +370,22 @@ func (e *Engine) pushDesired(ctx context.Context, q db.Querier, serverID uuid.UU
 // before it sends any.
 func (e *Engine) resend(ctx context.Context, serverID uuid.UUID, have int64) {
 	var rev int64
-	if err := e.d.Pool.QueryRow(ctx, `select desired_revision from servers where id = $1`, serverID).Scan(&rev); err != nil {
+	// A server that was removed is not sent anything (#1612).
+	if err := e.d.Pool.QueryRow(ctx, `select desired_revision from servers where id = $1 and removed_at is null`, serverID).Scan(&rev); err != nil {
 		return
 	}
 	if rev == 0 && have == 0 {
-		if err := e.PushDesired(ctx, serverID, nil); err != nil {
-			e.d.Logf("could not send server %s its first desired state: %v", serverID, err)
+		// The first state is claimed by moving the revision from 0 to 1, so
+		// two reports at once send it once: the one that loses finds no row.
+		err := e.d.Pool.QueryRow(ctx, `update servers set desired_revision = 1 where id = $1 and desired_revision = 0 and removed_at is null returning desired_revision`, serverID).Scan(&rev)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return // another report got there first
 		}
-		return
-	}
-	if have >= rev {
+		if err != nil {
+			e.d.Logf("could not claim the first desired state of server %s: %v", serverID, err)
+			return
+		}
+	} else if have >= rev {
 		return
 	}
 	d, err := e.buildDesired(ctx, e.d.Pool, serverID, rev, nil)

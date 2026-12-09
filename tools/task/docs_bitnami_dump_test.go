@@ -1,18 +1,33 @@
-// Tests that the backups guide says where a Bitnami MariaDB or MySQL part's
-// dump is written (#1441 item 7). Bitnami keeps its databases in a data
-// folder inside the mounted volume, and the dump goes beside that folder,
-// one level up; a guide that names only /var/lib/mysql leaves a reader of a
-// Bitnami restore looking in the wrong place.
+// Tests that the backups guide names the data folders a database part's
+// dump is written in, the same ones the backup looks for (#1441 item 7,
+// #1607 item 2). The folders come from internal/backups, so the guide and
+// the code cannot drift apart: a folder added to the code must be named in
+// its section, and a folder the section names must be one the code uses.
 package main
 
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 )
 
-func TestBackupsGuideSaysWhereBitnamiDumpIs(t *testing.T) {
+// dataFolders are the data folders a guide section names in backticks.
+func dataFolders(sec string) []string {
+	var out []string
+	for _, m := range regexp.MustCompile("`(/(?:var/lib|bitnami|home/postgres)[^`]*)`").FindAllStringSubmatch(sec, -1) {
+		if !slices.Contains(out, m[1]) {
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+func TestBackupsGuideNamesTheDumpDataFolders(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "docs", "site", "src", "content", "docs", "backups.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -21,10 +36,31 @@ func TestBackupsGuideSaysWhereBitnamiDumpIs(t *testing.T) {
 	if !ok {
 		t.Fatal("backups.md lost its MySQL app part paragraph")
 	}
-	sec, _, _ := strings.Cut(rest, "**PostgreSQL run as an app part**")
-	for _, want := range []string{"Bitnami", "/bitnami/mariadb", "beside `data`"} {
-		if !strings.Contains(sec, want) {
-			t.Errorf("the MySQL app part section does not mention %q", want)
+	mysqlSec, rest, ok := strings.Cut(rest, "**PostgreSQL run as an app part**")
+	if !ok {
+		t.Fatal("backups.md lost its PostgreSQL app part paragraph")
+	}
+	pgSec, _, _ := strings.Cut(rest, "**MariaDB and MySQL databases Stackstead runs**")
+	mysql, pg := backups.DumpDataPaths()
+	for name, c := range map[string]struct {
+		sec  string
+		want []string
+	}{"MySQL and MariaDB": {mysqlSec, mysql}, "PostgreSQL": {pgSec, pg}} {
+		got := dataFolders(c.sec)
+		for _, p := range c.want {
+			if !slices.Contains(got, p) {
+				t.Errorf("the %s section does not name %s, which the backup dumps from", name, p)
+			}
 		}
+		for _, p := range got {
+			if !slices.Contains(c.want, p) && !strings.HasSuffix(p, "/data") {
+				t.Errorf("the %s section names %s, which the backup does not look in", name, p)
+			}
+		}
+	}
+	// Bitnami keeps its databases in a data folder one level down, and the
+	// dump is written beside it.
+	if !strings.Contains(mysqlSec, "beside `data`") {
+		t.Error("the MySQL section does not say a Bitnami dump is beside `data`")
 	}
 }

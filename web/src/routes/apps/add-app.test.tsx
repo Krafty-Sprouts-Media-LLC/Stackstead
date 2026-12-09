@@ -818,6 +818,30 @@ describe('Add an app', () => {
 		expect(screen.getByRole('button', { name: /test-01/ })).toBeDisabled()
 	})
 
+	// #1617: a server that is not reporting is never chosen by itself, and the
+	// page says no online server fits, with the numbers.
+	it('never picks an offline server by itself', async () => {
+		const offline = { ...test01, id: 's2', name: 'test001', freeMb: 16000, online: false }
+		const online = { ...test01, id: 's3', name: 'serverla', freeMb: 1228, online: true }
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: { ...happy, parts: [{ ...happy.parts[0], memoryMb: 4915 }] },
+					servers: [online, offline],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(
+			await screen.findByText(
+				/Fits on no server that is online: serverla has 1\.2 GB free, this needs 4\.8 GB/,
+			),
+		).toBeInTheDocument()
+		expect(screen.getByText(/Offline\./)).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /Deploy|No server has room/ })).toBeDisabled()
+	})
+
 	// #1611: the name field says what the name is, and starts with the name the server found free.
 	it('says what its name is and fills the free name the server gave', async () => {
 		api({
@@ -1072,6 +1096,48 @@ describe('Add an app, the Compose file it reads (#1127)', () => {
 		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
 		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
 		expect(await screen.findByRole('combobox', { name: 'Compose file it reads' })).toBeInTheDocument()
+	})
+
+	// #1622: a Dockerfile was used and a Compose file a folder down was found:
+	// the page says which, and the picker offers it.
+	it('offers a Compose file found in a folder when the Dockerfile was used', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						composeFile: '',
+						composeFiles: ['stackstead/compose.yml'],
+						warnings: [
+							'`stackstead/compose.yml` was found but not read: choose it above to read it instead of the Dockerfile.',
+						],
+					},
+					servers: [test01],
+				},
+			},
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2&composeFile=stackstead%2Fcompose.yml':
+				{
+					body: {
+						proposal: {
+							...happy,
+							found: ['Read stackstead/compose.yml, as asked'],
+							composeFile: 'stackstead/compose.yml',
+							composeFiles: ['stackstead/compose.yml'],
+						},
+						servers: [test01],
+					},
+				},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText(/was found but not read: choose it above/)).toBeInTheDocument()
+		const pick = await screen.findByRole('combobox', { name: 'Compose file it reads' })
+		expect(pick).toHaveTextContent('None: the Dockerfile')
+		await userEvent.click(pick)
+		await userEvent.click(await screen.findByRole('option', { name: 'stackstead/compose.yml' }))
+		expect(await screen.findByText('Read stackstead/compose.yml, as asked')).toBeInTheDocument()
+		expect(calls.some((c) => c.path.includes('composeFile=stackstead'))).toBe(true)
 	})
 
 	it('keeps the name, the server and the values typed when another file is read', async () => {

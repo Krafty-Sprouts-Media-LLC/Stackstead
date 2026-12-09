@@ -4,6 +4,7 @@ package apps
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -119,5 +120,35 @@ func TestFitsSayTheAddress(t *testing.T) {
 	}
 	if taken, err := TakenNames(ctx, pool, ws.ID); err != nil || len(taken) != 1 || taken[0] != "web" {
 		t.Fatalf("taken %v, %v", taken, err)
+	}
+}
+
+// #1617: a server that is not reporting comes last and says so, however much
+// room it has; it is never the one that fits first.
+func TestFitsRanksOfflineServersLast(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	add := func(name string, memMB int64, seen string) {
+		if _, err := pool.Exec(ctx, `insert into servers (id, workspace_id, name, cpu_count, mem_total_bytes, last_seen_at)
+			values ($1, $2, $3, 2, $4, `+seen+`)`, uuid.New(), ws.ID, name, memMB*mb); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("test001", 16*1024, "now() - interval '2 hours'")
+	add("never", 32*1024, "null")
+	add("serverla", 1228, "now()")
+	p := Proposal{Name: "StacksteadPress", Parts: []Part{{MemoryMB: 4915}}}
+	fs, err := Fits(ctx, pool, ws.ID, p)
+	if err != nil || len(fs) != 3 {
+		t.Fatalf("fits = %+v, %v", fs, err)
+	}
+	if fs[0].Name != "serverla" || !fs[0].Online || fs[0].Fits {
+		t.Fatalf("first = %+v, want the online server that does not fit", fs[0])
+	}
+	for _, f := range fs[1:] {
+		if f.Online || !f.Fits || !strings.HasPrefix(f.Why, "Offline") {
+			t.Fatalf("%s = %+v, want offline and said so", f.Name, f)
+		}
 	}
 }
