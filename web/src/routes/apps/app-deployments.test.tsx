@@ -427,6 +427,19 @@ describe('Deployments tab: how new versions arrive (#890)', () => {
 		expect(screen.queryByText('Updated to Redis 8.12.2')).toBeNull()
 	})
 
+	it('still shows the commit of an ordinary code deploy', async () => {
+		const code = entry('d7', 'succeeded', [part('web1', 'Web', 'live', 'x')], {
+			live: true,
+			source: 'git',
+			trigger: 'git',
+			commit: '4f2a9c81d0aa',
+			commitMessage: 'Fix the footer',
+		})
+		api('developer', [code])
+		renderAt('/w1/apps/telema/deployments')
+		await screen.findAllByText('Fix the footer')
+	})
+
 	it('says Updating, not Deploying, while an image update runs (#1638)', async () => {
 		const going = entry('d8', 'running', [part('web1', 'Web', 'deploying', 'x')], {
 			commit: '388ac71f0aa1',
