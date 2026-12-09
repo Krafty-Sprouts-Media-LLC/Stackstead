@@ -118,6 +118,11 @@ type fakeGitHub struct {
 	secondRepo  bool // the installation also covers repository 8, which the person cannot see
 	noRepos     bool // the installation covers nothing yet
 	reposAuth   string
+	// the app's webhook (#1657): where it goes, what GET answers, and every PATCH
+	hookURL    string
+	hookStatus int
+	hookReads  atomic.Int32
+	hookPatch  []map[string]any
 }
 
 func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
@@ -125,6 +130,23 @@ func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	f := &fakeGitHub{key: key, expiresIn: time.Hour, known: map[int64]bool{42: true}, personAdmin: true}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+prefix+"/app/hook/config", func(w http.ResponseWriter, _ *http.Request) {
+		f.hookReads.Add(1)
+		if f.hookStatus != 0 {
+			w.WriteHeader(f.hookStatus)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"url": f.hookURL, "content_type": "json", "secret": "********"})
+	})
+	mux.HandleFunc("PATCH "+prefix+"/app/hook/config", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.hookPatch = append(f.hookPatch, body)
+		if u, ok := body["url"].(string); ok {
+			f.hookURL = u
+		}
+		_ = json.NewEncoder(w).Encode(body)
+	})
 	mux.HandleFunc("POST "+prefix+"/app-manifests/{code}/conversions", func(w http.ResponseWriter, r *http.Request) {
 		pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": 9001, "slug": "stackstead-panel", "client_id": "Iv1.abc", "client_secret": "client-secret-value",
