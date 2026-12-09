@@ -138,7 +138,32 @@ function api(role: string, extra: Record<string, Reply | ((b: unknown) => Reply)
 		[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
 		[`GET ${W}/alerts/count`]: { body: { open: 0, outage: 0 } },
+		[`GET ${W}/projects/p1/map?env=e1`]: {
+			body: {
+				environment: { id: 'e1', name: 'production', serverId: 'sv1', serverName: 'apps-01' },
+				environments: [{ id: 'e1', name: 'production' }],
+				parts: [
+					{
+						id: 'web1',
+						name: 'Web',
+						kind: 'app',
+						role: 'web',
+						replicas: 1,
+						status: 'running',
+						port: 3000,
+						public: true,
+						domains: ['telema.example.com'],
+						memBytes: 300e6,
+						limitBytes: 1e9,
+						cpuPct: 12,
+						reaches: [],
+					},
+				],
+			},
+		},
+		[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		[`GET ${W}/services/web1/metrics?range=24h`]: { body: metrics(spike) },
+		[`GET ${W}/services/web1/metrics?range=1h`]: { body: metrics(spike) },
 		[`GET ${W}/projects/p1/limits`]: { body: { limits: [] } },
 		[`GET ${W}/projects/p1/notifications`]: {
 			body: {
@@ -159,7 +184,7 @@ function api(role: string, extra: Record<string, Reply | ((b: unknown) => Reply)
 describe('Suggest an alert', () => {
 	it('a chart with a spike shows what happened and Suggest an alert', async () => {
 		api('developer')
-		renderAt('/w1/apps/telema/metrics?part=web1')
+		renderAt('/w1/apps/telema/metrics?part=Web')
 		const box = await screen.findByText(/Requests more than doubled at/)
 		expect(box.closest('div')).toHaveTextContent('to 850 a minute, then went back.')
 		expect(screen.getByRole('button', { name: 'Suggest an alert' })).toBeInTheDocument()
@@ -167,15 +192,15 @@ describe('Suggest an alert', () => {
 
 	it('a chart without a spike shows nothing', async () => {
 		api('developer', {}, false)
-		renderAt('/w1/apps/telema/metrics?part=web1')
-		await screen.findByRole('heading', { name: 'CPU' })
+		renderAt('/w1/apps/telema/metrics?part=Web')
+		await screen.findByText('Of 954 MB, its limit')
 		expect(screen.queryByText(/more than doubled/)).not.toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Suggest an alert' })).not.toBeInTheDocument()
 	})
 
 	it('a viewer sees the spike but cannot suggest an alert', async () => {
 		api('viewer')
-		renderAt('/w1/apps/telema/metrics?part=web1')
+		renderAt('/w1/apps/telema/metrics?part=Web')
 		expect(await screen.findByText(/Requests more than doubled at/)).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Suggest an alert' })).not.toBeInTheDocument()
 	})
@@ -188,7 +213,7 @@ describe('Suggest an alert', () => {
 				return { body: { id: 'l1' } }
 			},
 		})
-		renderAt('/w1/apps/telema/metrics?part=web1')
+		renderAt('/w1/apps/telema/metrics?part=Web')
 		await userEvent.click(await screen.findByRole('button', { name: 'Suggest an alert' }))
 		const dialog = await screen.findByRole('dialog')
 		expect(within(dialog).getByText("Telema's requests a minute")).toBeInTheDocument()
@@ -212,7 +237,7 @@ describe('Suggest an alert', () => {
 
 	it('Cancel leaves nothing behind', async () => {
 		const calls = api('developer')
-		renderAt('/w1/apps/telema/metrics?part=web1')
+		renderAt('/w1/apps/telema/metrics?part=Web')
 		await userEvent.click(await screen.findByRole('button', { name: 'Suggest an alert' }))
 		await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }))
 		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

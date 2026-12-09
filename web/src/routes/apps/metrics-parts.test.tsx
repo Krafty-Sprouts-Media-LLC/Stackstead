@@ -1,0 +1,185 @@
+// An app's Metrics, the per-part section (#1639): V7 cards in the top half's style, one time
+// control for the page, charts only for what the part has, the memory limit the table shows,
+// and the Running count Overview shows.
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { AppMap } from '@/api/app-map'
+import type { Project } from '@/api/apps'
+import { ME, mockApi, renderAt } from '@/test/app'
+
+afterEach(() => localStorage.clear())
+
+const W = '/api/v1/workspaces/w1'
+const MB = 1024 ** 2
+
+const project: Project = {
+	id: 'p1',
+	name: 'Booking',
+	createdAt: '2026-11-01T10:00:00Z',
+	environments: [
+		{
+			id: 'e1',
+			name: 'production',
+			production: true,
+			serverId: 's1',
+			serverName: 'main-01',
+			services: [
+				{ id: 'v1', name: 'web', kind: 'app', status: 'running', image: 'x', tag: '1', groupId: null },
+				{
+					id: 'v2',
+					name: 'db',
+					kind: 'database',
+					status: 'running',
+					image: 'postgres',
+					tag: '18',
+					groupId: null,
+				},
+			],
+		},
+	],
+}
+
+const part = (id: string, name: string, kind: 'app' | 'database', pub: boolean) => ({
+	id,
+	name,
+	kind,
+	role: kind === 'database' ? ('database' as const) : ('web' as const),
+	replicas: 1,
+	status: 'running',
+	port: 3000,
+	public: pub,
+	domains: pub ? ['book.example.com'] : [],
+	memBytes: 300 * MB,
+	// A limit that is not a round number of decimal megabytes: 384 MiB reads 403 MB when divided by 1e6.
+	limitBytes: 384 * MB,
+	cpuPct: 4,
+	reaches: [],
+})
+
+const map: AppMap = {
+	environment: { id: 'e1', name: 'production', serverId: 's1', serverName: 'main-01' },
+	environments: [{ id: 'e1', name: 'production' }],
+	parts: [part('v1', 'web', 'app', true), part('v2', 'db', 'database', false)],
+}
+
+const web = {
+	range: '1h',
+	stepSeconds: 300,
+	times: Array.from({ length: 12 }, (_, i) => `2026-11-30T1${i % 10}:00:00Z`),
+	cpu: { avg: Array(12).fill(5), peak: Array(12).fill(5) },
+	mem: { avg: Array(12).fill(300 * MB), peak: Array(12).fill(300 * MB) },
+	memLimitBytes: 384 * MB,
+	requests: { sum: Array(12).fill(600) },
+	r5xx: { sum: Array(12).fill(6) },
+	p50Ms: { avg: Array(12).fill(40) },
+	deaths: [],
+}
+const stopped = { ...web, deaths: [{ at: '2026-11-30T11:00:00Z', exitCode: 137 }] }
+const stopped0: typeof stopped = { ...web, deaths: [] }
+const db = { ...web, requests: undefined, r5xx: undefined, p50Ms: undefined }
+
+const alert = {
+	id: 'a1',
+	kind: 'down',
+	subjectKind: 'service',
+	subjectId: 'v2',
+	serviceId: 'v2',
+	name: 'db',
+	severity: 'outage',
+	state: 'open',
+	openedAt: '2026-11-30T11:00:00Z',
+	resolvedAt: null,
+	snoozedUntil: null,
+	snoozedTillResolved: false,
+	title: 'db restore test failed',
+	what: 'x',
+	matters: 'x',
+	todo: 'x',
+	detail: '',
+	link: '/w1/alerts/a1',
+}
+
+function api(alerts: unknown[] = [], webData: typeof stopped = stopped0) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': {
+			body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role: 'owner' }] },
+		},
+		[`GET ${W}/projects`]: { body: { projects: [project] } },
+		[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+		[`GET ${W}/projects/p1/notes`]: { body: { notes: [] } },
+		[`GET ${W}/servers`]: { body: { servers: [{ id: 's1', name: 'main-01', status: 'online' }] } },
+		[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
+		[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
+		[`GET ${W}/alerts?state=open`]: { body: { alerts } },
+		[`GET ${W}/alerts/count`]: { body: { open: 0, outage: 0 } },
+		...Object.fromEntries(
+			['1h', '24h', '7d'].flatMap((r) => [
+				[`GET ${W}/services/v1/metrics?range=${r}`, { body: { ...webData, range: r } }],
+				[`GET ${W}/services/v2/metrics?range=${r}`, { body: { ...db, range: r } }],
+				[`GET ${W}/services/v1/metrics?range=${r}&compare=day`, { body: { ...webData, range: r } }],
+				[`GET ${W}/services/v2/metrics?range=${r}&compare=day`, { body: { ...db, range: r } }],
+			]),
+		),
+	})
+}
+
+describe("an app's Metrics, a part's own charts", () => {
+	it('draws the part as V7 cards under one time control, with no second picker or Explain buttons', async () => {
+		api()
+		renderAt('/w1/apps/p1/metrics?part=web')
+		const sec = await screen.findByRole('region', { name: 'web, its own' })
+		expect(within(sec).getByText('Requests a minute')).toBeInTheDocument()
+		expect(within(sec).getByText('CPU')).toBeInTheDocument()
+		expect(within(sec).getByText('Memory')).toBeInTheDocument()
+		// One Range control for the page; the old 1 hour … 30 days picker and Explain are gone.
+		expect(screen.getAllByRole('radiogroup', { name: 'Range' })).toHaveLength(1)
+		expect(screen.queryByRole('radiogroup', { name: 'Time range' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('radio', { name: '30 days' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /Explain/ })).not.toBeInTheDocument()
+	})
+
+	it('shows no request charts for a database, and says why in one line', async () => {
+		api()
+		renderAt('/w1/apps/p1/metrics?part=db')
+		const sec = await screen.findByRole('region', { name: 'db, its own' })
+		expect(await within(sec).findByText(/db is not reached over the web/)).toBeInTheDocument()
+		expect(within(sec).queryByText('Requests a minute')).not.toBeInTheDocument()
+		expect(within(sec).queryByText('Failed')).not.toBeInTheDocument()
+		expect(within(sec).queryByText('How long answers take')).not.toBeInTheDocument()
+		expect(within(sec).getByText('CPU')).toBeInTheDocument()
+	})
+
+	it("reads the memory limit as the part's own, 384 MB, the number the table shows", async () => {
+		api()
+		renderAt('/w1/apps/p1/metrics?part=db')
+		const sec = await screen.findByRole('region', { name: 'db, its own' })
+		expect(await within(sec).findByText('Of 384 MB, its limit')).toBeInTheDocument()
+		expect(screen.queryByText(/403 MB/)).not.toBeInTheDocument()
+	})
+
+	it('says when a copy stopped, and why, in one line', async () => {
+		api([], stopped)
+		renderAt('/w1/apps/p1/metrics?part=web')
+		expect(await screen.findByText(/Stopped once in this time, last .*exit code 137/)).toBeInTheDocument()
+	})
+
+	it('draws the dashed earlier line and its legend when the page compares against yesterday', async () => {
+		api()
+		renderAt('/w1/apps/p1/metrics?part=web')
+		await userEvent.click(await screen.findByRole('radio', { name: '24 hours' }))
+		await userEvent.click(await screen.findByRole('radio', { name: 'Against yesterday' }))
+		const sec = screen.getByRole('region', { name: 'web, its own' })
+		await waitFor(() => expect(within(sec).getAllByText('Yesterday, same hours').length).toBeGreaterThan(0))
+	})
+
+	it('agrees with Overview on how many parts run, even with an open alert on one', async () => {
+		api([alert])
+		renderAt('/w1/apps/p1/metrics')
+		const table = await screen.findByText('What each part uses')
+		const running = await within(table.closest('section') as HTMLElement).findAllByText('Running')
+		expect(running).toHaveLength(2)
+	})
+})

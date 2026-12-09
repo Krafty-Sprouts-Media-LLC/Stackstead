@@ -98,25 +98,6 @@ function api(extra: Record<string, Reply | ((b: unknown) => Reply)> = {}, port =
 	})
 }
 
-describe('Metrics', () => {
-	it('metrics shows requests and errors for a site', async () => {
-		api()
-		renderAt('/w1/apps/p1/metrics?part=s1')
-		expect(await screen.findByRole('heading', { name: 'Requests' })).toBeInTheDocument()
-		expect(screen.getByRole('heading', { name: 'Errors' })).toBeInTheDocument()
-		expect(screen.getByRole('heading', { name: 'Response time' })).toBeInTheDocument()
-		expect(screen.getByRole('heading', { name: 'CPU' })).toBeInTheDocument()
-		expect(screen.getByText(/exit code 137/)).toBeInTheDocument()
-	})
-
-	it('a service without a site has no request charts', async () => {
-		api({}, 0)
-		renderAt('/w1/apps/p1/metrics?part=s1')
-		expect(await screen.findByRole('heading', { name: 'CPU' })).toBeInTheDocument()
-		expect(screen.queryByRole('heading', { name: 'Requests' })).not.toBeInTheDocument()
-	})
-})
-
 describe('Logs search', () => {
 	it('a log search sends the range and text', async () => {
 		const calls = api()
