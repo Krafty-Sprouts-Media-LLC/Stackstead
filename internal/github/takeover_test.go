@@ -15,12 +15,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
 // signedByKey reports whether r carries a JWT signed with the app's key.
@@ -166,5 +168,83 @@ func TestTakeOverSaveFailsThenRetries(t *testing.T) {
 	app, err := github.LoadApp(ctx, r.pool, r.box, &github.Client{API: r.gh.srv.URL, HTTP: r.gh.srv.Client()})
 	if err != nil || app.WebhookSecret() != r.gh.hookPatch[1]["secret"] {
 		t.Fatalf("saved secret is not GitHub's: %v", err)
+	}
+}
+
+func (r *takeRig) workspace(t *testing.T, name string) uuid.UUID {
+	t.Helper()
+	ws, err := tenancy.NewStore(r.pool).CreateWorkspace(context.Background(), r.pool, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ws.ID
+}
+
+func (r *takeRig) link(ws uuid.UUID, role tenancy.Role, id int64) error {
+	raw, _ := json.Marshal(map[string]any{"installationId": id})
+	_, err := r.reg.Execute(context.Background(), "github.link_taken_over",
+		actions.Call{Actor: actions.Actor{Kind: actions.ActorPerson, Label: "k", Role: role}, WorkspaceID: ws, Input: raw})
+	return err
+}
+
+// The workspace's owner links an installation on the app owner's account;
+// an admin can't.
+func TestLinkTakenOverByWorkspaceOwner(t *testing.T) {
+	r := newTakeRig(t)
+	if err := r.take(r.good()); err != nil {
+		t.Fatal(err)
+	}
+	ws := r.workspace(t, "Harbourpine")
+	if err := r.link(ws, tenancy.RoleAdmin, 42); err == nil {
+		t.Fatal("a workspace admin linked it")
+	}
+	if err := r.link(ws, tenancy.RoleOwner, 42); err != nil {
+		t.Fatal(err)
+	}
+	list, err := github.TakenOverInstallations(context.Background(), r.pool, r.box, &github.Client{API: r.gh.srv.URL, HTTP: r.gh.srv.Client()}, ws)
+	if err != nil || len(list) != 2 || !list[0].OnOwner || !list[0].LinkedHere || list[1].OnOwner {
+		t.Fatalf("list = %+v, %v", list, err)
+	}
+}
+
+// An installation on another account is listed but never linked.
+func TestLinkTakenOverRefusesOtherAccount(t *testing.T) {
+	r := newTakeRig(t)
+	if err := r.take(r.good()); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.link(r.workspace(t, "Harbourpine"), tenancy.RoleOwner, 44); err == nil || !strings.Contains(err.Error(), "not on the app's owner harbourpine") {
+		t.Fatalf("another account = %v", err)
+	}
+}
+
+// An installation another workspace has stays there.
+func TestLinkTakenOverRefusesLinkedElsewhere(t *testing.T) {
+	r := newTakeRig(t)
+	if err := r.take(r.good()); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.link(r.workspace(t, "One"), tenancy.RoleOwner, 42); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.link(r.workspace(t, "Two"), tenancy.RoleOwner, 42); err == nil || !strings.Contains(err.Error(), "another workspace") {
+		t.Fatalf("linked elsewhere = %v", err)
+	}
+}
+
+// An app this control server made links only through GitHub's install
+// flow, with its per-person check.
+func TestLinkTakenOverOnlyForTakenOverApps(t *testing.T) {
+	r := newTakeRig(t)
+	ctx := context.Background()
+	c := &github.Client{API: r.gh.srv.URL, Web: r.gh.srv.URL, HTTP: r.gh.srv.Client()}
+	conv, _ := c.ConvertManifest(ctx, "code")
+	tx, _ := r.pool.Begin(ctx)
+	if _, err := github.SaveApp(ctx, tx, r.box, conv, "https://github.com"); err != nil {
+		t.Fatal(err)
+	}
+	_ = tx.Commit(ctx)
+	if err := r.link(r.workspace(t, "Harbourpine"), tenancy.RoleOwner, 42); err == nil || !strings.Contains(err.Error(), "made by this control server") {
+		t.Fatalf("made here = %v", err)
 	}
 }

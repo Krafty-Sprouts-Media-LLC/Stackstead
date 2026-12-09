@@ -43,6 +43,8 @@ func (s *server) mountGitHub(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/github", ws(s.githubStatus))
 	h("POST /api/v1/workspaces/{ws}/github/install", sess(act("github.install_link", nil)))
 	h("DELETE /api/v1/workspaces/{ws}/github/installations/{id}", sess(act("github.unlink_installation", map[string]string{"id": "id"})))
+	h("GET /api/v1/workspaces/{ws}/github/taken-over", ws(s.githubTakenOver))
+	h("POST /api/v1/workspaces/{ws}/github/taken-over/link", sess(act("github.link_taken_over", nil)))
 }
 
 // githubLanding sends the browser to the dashboard's GitHub page.
@@ -205,4 +207,23 @@ func (s *server) githubStatus(w http.ResponseWriter, r *http.Request) {
 		out["installations"] = list
 	}
 	writeJSON(w, 200, out)
+}
+
+// githubTakenOver lists a taken-over app's installations for the workspace
+// (#1657): which can be linked here, and which are on another account.
+func (s *server) githubTakenOver(w http.ResponseWriter, r *http.Request) {
+	list, err := github.TakenOverInstallations(r.Context(), s.Pool, s.Box, s.githubClient(), workspaceFrom(r))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"installations": list})
+}
+
+// githubClient is the GitHub client the actions use.
+func (s *server) githubClient() *github.Client {
+	if s.GitHubClient != nil {
+		return s.GitHubClient
+	}
+	return github.NewClient(s.GitHubURL)
 }

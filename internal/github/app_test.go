@@ -176,6 +176,9 @@ func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": 9001, "slug": "stackstead-panel", "client_id": "Iv1.abc", "client_secret": "client-secret-value",
 			"webhook_secret": "webhook-secret-value", "pem": string(pemKey), "owner": map[string]any{"login": "harbourpine"}, "html_url": "https://github.com/apps/stackstead-panel"})
 	})
+	mux.HandleFunc("GET "+prefix+"/app/installations", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"id":42,"account":{"login":"harbourpine","type":"Organization"}},{"id":44,"account":{"login":"someone-else","type":"Organization"}}]`))
+	})
 	mux.HandleFunc("GET "+prefix+"/app/installations/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.paths = append(f.paths, r.URL.Path)
 		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
@@ -183,6 +186,10 @@ func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
 			return
 		}
 		id := r.PathValue("id")
+		if id == "44" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 44, "account": map[string]any{"login": "someone-else", "type": "Organization"}})
+			return
+		}
 		if id != "42" {
 			w.WriteHeader(404)
 			_, _ = w.Write([]byte(`{"message":"Not Found"}`))
