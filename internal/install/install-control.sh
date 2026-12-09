@@ -219,8 +219,12 @@ fi
 if [ ! -r /etc/os-release ]; then
 	fail "Cannot tell which system this server runs (/etc/os-release is missing). Supported: Ubuntu 26.04 or 24.04, Debian 13 or 12."
 fi
+# os-release sets VERSION too ("26.04 (Resolute Raccoon)"): the release
+# asked for with --version is kept, or the download address is that text.
+WANT_VERSION=$VERSION
 # shellcheck disable=SC1091
 . /etc/os-release
+VERSION=$WANT_VERSION
 case "${ID:-}:${VERSION_ID:-}" in
 ubuntu:26.04 | ubuntu:24.04 | debian:13 | debian:12) ;;
 *) fail "This server runs ${PRETTY_NAME:-an unknown system}. Supported: Ubuntu 26.04 or 24.04, Debian 13 or 12." ;;
