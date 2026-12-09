@@ -683,10 +683,16 @@ func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
 		// with its app. Removing only its data leaves a part that any deploy,
 		// move or backup would bring back empty (review of #1532), so its data
 		// stays too.
+		// Held means stopped and never started since the conversion ended: a
+		// part a person started again and later stopped for a reason of their
+		// own is theirs, though it is stopped again (#1563 item 4). Any start
+		// is a deploy of it, so one that succeeded since tells them apart.
 		var points, held bool
 		if err := d.Pool.QueryRow(ctx, `select exists (select 1 from backup_runs where service_id = $1 and status = 'succeeded' and part <> 'settings'),
-			exists (select 1 from services where id = $1 and coalesce((settings->>'paused')::boolean, false))`,
-			w.det.Part).Scan(&points, &held); err != nil {
+			exists (select 1 from services where id = $1 and coalesce((settings->>'paused')::boolean, false))
+			and not exists (select 1 from deployments p join mysql_conversions c on c.id = $2
+				where $1 = any(p.service_ids) and p.status = 'succeeded' and p.started_at > coalesce(c.ended_at, c.started_at))`,
+			w.det.Part, w.run).Scan(&points, &held); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -700,6 +706,10 @@ func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
 		default:
 			// Only a part still held stopped: one started again since is
 			// the person's, and stays.
+			if !held {
+				summary = fmt.Sprintf("%s was kept: it was started again after it became the managed database %s.", w.det.PartName, w.det.NewName)
+				break
+			}
 			tag, err := d.Pool.Exec(ctx, `delete from services where id = $1 and workspace_id = $2 and coalesce((settings->>'paused')::boolean, false)`, w.det.Part, w.ws)
 			if err != nil {
 				errs = append(errs, err)

@@ -972,3 +972,29 @@ func TestConvertLeavesUnrelatedStagedChangesWaiting(t *testing.T) {
 		t.Fatalf("%d WORDPRESS_DB_ variables are left, live or staged (%v)", left, err)
 	}
 }
+
+// #1563 item 4: a part a person started again after the conversion, and
+// later stopped for a reason of their own, is theirs: it is not removed
+// after 30 days although it is stopped again.
+func TestConvertedPartStartedAgainThenStoppedIsKept(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, reason := c.run(t); state != "passed" {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	// Started again: a deploy of it that succeeded after the conversion.
+	if _, err := c.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_ids, status, trigger, started_at)
+		values ($1, $2, $3, $4, 'succeeded', 'dashboard', now() + interval '1 minute')`, uuid.New(), c.ws, c.env, []uuid.UUID{c.part}); err != nil {
+		t.Fatal(err)
+	}
+	// Stopped again by the person (it is paused, as the conversion left it).
+	if err := c.d.CleanConverted(ctx, time.Now().Add(31*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := c.pool.QueryRow(ctx, `select count(*) from services where id = $1`, c.part).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("a part started again and stopped again was removed (%d left, %v)", n, err)
+	}
+}
