@@ -717,6 +717,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,
 		PublicURL: cfg.PublicURL, PublicURLFunc: address.PublicURL, Control: address, HelperLink: helperLink(hub), HelperAnswersIn: hub.AnswersIn, HelperMoveDamaged: func(id uuid.UUID) string {
+			// The latest report, which a "move end" clears; the hello only until one comes.
+			if a, ok := engine.Actual(id); ok {
+				return a.MoveDamaged
+			}
 			if h, ok := hub.Hello(id); ok && h.MoveLease != nil {
 				return h.MoveLease.Damaged
 			}

@@ -237,4 +237,8 @@ func TestDamagedRecordIsInTheLeaseState(t *testing.T) {
 	if s == nil || !strings.Contains(s.Damaged, "could not be read") {
 		t.Fatalf("lease state = %+v", s)
 	}
+	// And in every report after it, so the page follows a "move end".
+	if a := w.r.Actual(context.Background()); !strings.Contains(a.MoveDamaged, "could not be read") {
+		t.Fatalf("the report does not carry the damage: %q", a.MoveDamaged)
+	}
 }

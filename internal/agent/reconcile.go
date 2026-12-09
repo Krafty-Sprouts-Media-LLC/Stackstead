@@ -909,7 +909,7 @@ func (r *Reconciler) RunsWaiting() <-chan struct{} { return r.runsOut }
 // service, with its usage, and the proxy's state.
 func (r *Reconciler) Actual(ctx context.Context) proto.Actual {
 	r.mu.Lock()
-	a := proto.Actual{Revision: r.desired.Revision}
+	a := proto.Actual{Revision: r.desired.Revision, MoveDamaged: r.leaseDamaged}
 	order := make([]string, 0, len(r.desired.Services))
 	for _, s := range r.desired.Services {
 		order = append(order, s.ID)
