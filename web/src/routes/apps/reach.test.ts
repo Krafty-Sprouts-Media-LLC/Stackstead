@@ -127,3 +127,36 @@ describe('backup problems are amber, never a part failing (#1637)', () => {
 		expect(st).toMatchObject({ tone: 'err', word: 'Running, 1 part needs you', note: 'backups failing' })
 	})
 })
+
+describe('restore-test problems are amber, never a part failing (#1651)', () => {
+	const test = (id: string, kind: string) =>
+		alert({
+			id: `a-${id}-${kind}`,
+			kind,
+			serviceId: id,
+			severity: 'action',
+			subjectKind: 'service',
+			title: 'Restore test problem',
+		})
+	const parts = ['web', 'mariadb'].map((id) => ({ id, status: 'running' }))
+
+	it.each([
+		['restore-test-failed', 'restore test failing'],
+		['restore-test-none', 'no recent restore test'],
+		['restore-test-skipped', 'restore test skipped'],
+	])('keeps %s out of part trouble, said as %s', (kind, note) => {
+		const alerts = [test('mariadb', kind)]
+		expect(partTrouble(alerts, []).size).toBe(0)
+		expect(partBackups(alerts).size).toBe(1)
+		expect(appState(parts, partTrouble(alerts, []), false, partBackups(alerts))).toEqual({
+			tone: 'ok',
+			word: 'Running',
+			note: note,
+		})
+	})
+
+	it('still says backups failing when a backup also fails', () => {
+		const alerts = [test('mariadb', 'restore-test-failed'), test('mariadb', 'backup-failing')]
+		expect(appState(parts, new Map(), false, partBackups(alerts)).note).toBe('backups failing')
+	})
+})

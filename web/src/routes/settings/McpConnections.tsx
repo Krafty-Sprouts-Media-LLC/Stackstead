@@ -9,16 +9,16 @@ import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
-import { lookedAt, type McpCall, mcpCallsQuery, mcpStateQuery, type NewMcpKey } from '@/api/mcp'
+import { lookedAt, mcpCallsQuery, mcpStateQuery, type NewMcpKey } from '@/api/mcp'
 import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
 import { Confirm, useLast } from '@/components/confirm'
 import { copy } from '@/components/copy'
 import type { DotTone } from '@/components/dot'
+import { PanelList, PanelListItem } from '@/components/panel-list'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
-import { type Col, Table } from '@/components/table'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -33,11 +33,10 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ago, when } from '@/lib/format'
-import { SettingsHead } from '@/routes/settings/head'
 import { type ApiToken, tokensQuery } from '@/routes/settings/queries'
 import { useCurrentWorkspace } from '@/workspace'
 
-/** The AI clients page. */
+/** The AI clients side panel. */
 export function McpConnections() {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
@@ -60,58 +59,42 @@ export function McpConnections() {
 		)
 	else if (state.isError) body = <FormError>{state.error.message}</FormError>
 	else {
-		// Off, the keys and the calls stay: a key can still be revoked and
-		// refused calls read. Only making a key waits for MCP to be on.
-		const off = !state.data.installationEnabled ? (
-			<div className="min-w-0 rounded-2xl p-4 ring-1 ring-line">
-				<p className="text-ui">MCP is off for this Stackstead installation.</p>
-				<p className="mt-1 text-note text-ink-3">
-					An instance admin turns it on under Settings, This installation.
-				</p>
-			</div>
-		) : !state.data.enabled ? (
-			<div className="min-w-0 rounded-2xl p-4 ring-1 ring-line">
-				<p className="text-ui">
-					{state.data.canSwitch
-						? 'MCP is off in this workspace. Turn it on to let members connect Claude Code, Cursor and other AI clients.'
-						: 'MCP is off in this workspace; ask an owner.'}
-				</p>
-				<p className="mt-1 text-note text-ink-3">Every workspace starts off.</p>
-			</div>
-		) : null
-		body = <McpOn address={state.data.address} admin={state.data.canSwitch} off={off} />
+		// Off, existing keys and calls stay visible, and a key can still be revoked.
+		body = <McpLists address={state.data.address} admin={state.data.canSwitch} enabled={on} />
 	}
 
 	return (
 		<>
-			<SettingsHead
-				title="AI clients"
-				sentence={`Claude Code and Cursor can look at ${w.name} for the people who connected them, and only look: nothing they ask changes anything. Secret values are never sent. Log text is cleaned of your known secrets, which cannot catch everything an app prints.`}
-				actions={
-					s ? (
-						<>
-							{on ? (
-								<StateWord tone="ok">On in this workspace</StateWord>
+			<div className="grid min-w-0 gap-5">
+				{s && (
+					<div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+						<StateWord tone={on ? 'ok' : 'off'}>
+							{on ? 'On in this workspace' : s.installationEnabled ? 'Off' : 'Off for this installation'}
+						</StateWord>
+						{s.canSwitch && s.installationEnabled ? (
+							on ? (
+								<Button size="sm" variant="outline" onClick={() => setTurningOff(true)}>
+									Turn off for the workspace
+								</Button>
 							) : (
-								<StateWord tone="off">Off</StateWord>
-							)}
-							{s.canSwitch &&
-								s.installationEnabled &&
-								(s.enabled ? (
-									<Button size="sm" variant="outline" onClick={() => setTurningOff(true)}>
-										Turn off for the workspace
-									</Button>
-								) : (
-									<Button size="sm" disabled={sw.isPending} onClick={() => sw.mutate(true)}>
-										{sw.isPending && <Spinner data-icon="inline-start" />}
-										Turn on for the workspace
-									</Button>
-								))}
-						</>
-					) : undefined
-				}
-			/>
-			<div className="grid min-w-0 gap-10">{body}</div>
+								<Button size="sm" disabled={sw.isPending} onClick={() => sw.mutate(true)}>
+									{sw.isPending && <Spinner data-icon="inline-start" />}
+									Turn on for the workspace
+								</Button>
+							)
+						) : (
+							!on && (
+								<p className="text-note text-ink-3">
+									{s.installationEnabled
+										? 'Ask an owner to turn on AI clients.'
+										: 'Ask an instance admin to turn on AI clients.'}
+								</p>
+							)
+						)}
+					</div>
+				)}
+				{body}
+			</div>
 			<Confirm
 				open={turningOff}
 				onOpenChange={setTurningOff}
@@ -124,14 +107,15 @@ export function McpConnections() {
 	)
 }
 
-/** The keys, the calls, and the form (or why it is off). */
-function McpOn({ address, admin, off }: { address: string; admin: boolean; off: ReactNode }) {
+/** The keys and calls, plus the form when a member chooses to make a key. */
+function McpLists({ address, admin, enabled }: { address: string; admin: boolean; enabled: boolean }) {
 	const w = useCurrentWorkspace()
 	const me = useMe()
 	const qc = useQueryClient()
 	const tokens = useQuery(tokensQuery(w.id))
 	const projects = useQuery(projectsQuery(w.id))
 	const calls = useQuery(mcpCallsQuery(w.id))
+	const [making, setMaking] = useState(false)
 	const [shown, setShown] = useState<NewMcpKey | null>(null)
 	const [revoking, setRevoking] = useState<ApiToken | null>(null)
 	const lastRevoking = useLast(revoking)
@@ -149,109 +133,108 @@ function McpOn({ address, admin, off }: { address: string; admin: boolean; off: 
 		<>
 			<Section
 				title={admin ? 'Keys in this workspace' : 'Your keys'}
-				hint="Each acts as its person, never more"
+				hint="Each key can only read what its owner can see. Secret values are never sent."
+				action={
+					enabled && (
+						<Button size="sm" variant="outline" aria-expanded={making} onClick={() => setMaking(!making)}>
+							{making ? 'Cancel' : 'Make a key'}
+						</Button>
+					)
+				}
 			>
+				{enabled && making && (
+					<MakeKey
+						onMade={async (key) => {
+							setMaking(false)
+							setShown(key)
+							await qc.invalidateQueries({ queryKey: ['tokens', w.id] })
+						}}
+					/>
+				)}
 				{tokens.isPending ? (
 					<div role="status" aria-label="Loading keys">
 						<Skeleton className="h-8 w-full" />
 					</div>
-				) : (
-					<Table
-						label="MCP keys"
-						rows={keys}
-						rowKey={(t) => t.id}
-						empty="No keys yet. Make one below."
-						cols={[
-							{
-								id: 'key',
-								h: 'Key',
-								cell: (t) => (
-									<span className="grid">
-										<span className="font-medium">{t.name}</span>
-										<span className="text-note text-ink-3">
-											Made {when(t.createdAt)}
-											{admin && t.userId !== myId ? ', another member' : ''}
+				) : tokens.isError ? (
+					<FormError>{tokens.error.message}</FormError>
+				) : keys.length ? (
+					<PanelList label="MCP keys">
+						{keys.map((key) => (
+							<PanelListItem
+								key={key.id}
+								label={key.name}
+								facts={
+									<>
+										<span>{sees(key)}</span> · <span>{key.logs ? 'Can read logs' : 'No log access'}</span>
+										{' · '}
+										<span>
+											Made {when(key.createdAt)}
+											{admin && key.userId !== myId ? ' by another member' : ''}
+											{' · '}
+											{key.lastUsedAt ? `Used ${ago(key.lastUsedAt)}` : 'Never used'}
+											{' · '}
+											{key.expiresAt ? `Ends ${when(key.expiresAt)}` : 'Ends when revoked'}
 										</span>
-									</span>
-								),
-							},
-							{ id: 'sees', h: 'Sees', cell: sees },
-							{
-								id: 'logs',
-								h: 'Logs',
-								cell: (t) => (t.logs ? 'Yes' : <span className="text-ink-3">No</span>),
-							},
-							{
-								id: 'used',
-								h: 'Last used',
-								cell: (t) => (
-									<span className="whitespace-nowrap">{t.lastUsedAt ? ago(t.lastUsedAt) : 'Never'}</span>
-								),
-							},
-							{
-								id: 'ends',
-								h: 'Ends',
-								cell: (t) =>
-									t.expiresAt ? (
-										<span className="whitespace-nowrap">{when(t.expiresAt)}</span>
-									) : (
-										<span className="text-ink-3">When revoked</span>
-									),
-							},
-							{
-								id: 'actions',
-								h: <span className="sr-only">Change</span>,
-								className: 'text-right',
-								cell: (t) => (
+									</>
+								}
+								actions={
 									<Button
 										size="sm"
 										variant="outline"
-										aria-label={`Revoke ${t.name}`}
-										onClick={() => setRevoking(t)}
+										aria-label={`Revoke ${key.name}`}
+										onClick={() => setRevoking(key)}
 									>
 										Revoke
 									</Button>
-								),
-							},
-						]}
-					/>
+								}
+							/>
+						))}
+					</PanelList>
+				) : (
+					<p className="text-note text-ink-3">No keys yet.</p>
 				)}
 			</Section>
 
-			<div className="grid items-start gap-10 lg:grid-cols-5">
-				<Section title={admin ? 'Recent calls' : 'Your calls'} className="lg:col-span-3">
-					<p className="mb-2.5 text-note text-ink-3">
-						{admin
-							? "Everyone's, as you are an owner or admin. What was looked at, never what came back"
-							: 'What was looked at, never what came back'}
-					</p>
-					{calls.isPending ? (
-						<div role="status" aria-label="Loading calls">
-							<Skeleton className="h-8 w-full" />
-						</div>
-					) : calls.isError ? (
-						<FormError>{calls.error.message}</FormError>
-					) : (
-						<Table
-							label="MCP calls"
-							rows={calls.data}
-							rowKey={(c) => c.id}
-							empty="No calls yet."
-							cols={CALL_COLS(admin)}
-						/>
-					)}
-				</Section>
-				<div className="min-w-0 lg:col-span-2">
-					{off ?? (
-						<MakeKey
-							onMade={async (k) => {
-								setShown(k)
-								await qc.invalidateQueries({ queryKey: ['tokens', w.id] })
-							}}
-						/>
-					)}
-				</div>
-			</div>
+			<Section title={admin ? 'Recent calls' : 'Your calls'}>
+				<p className="mb-2.5 text-note text-ink-3">
+					{admin ? "Everyone's calls. What each key looked at." : 'What your keys looked at.'}
+				</p>
+				{calls.isPending ? (
+					<div role="status" aria-label="Loading calls">
+						<Skeleton className="h-8 w-full" />
+					</div>
+				) : calls.isError ? (
+					<FormError>{calls.error.message}</FormError>
+				) : calls.data.length ? (
+					<PanelList label="MCP calls">
+						{calls.data.map((call) => {
+							const [tone, word] = RESULT[call.result] ?? RESULT.failed
+							return (
+								<PanelListItem
+									key={call.id}
+									label={lookedAt(call)}
+									state={
+										<StateWord tone={tone} className="shrink-0">
+											{word}
+										</StateWord>
+									}
+									facts={[call.key || 'A deleted key', admin && call.person, ago(call.at)]
+										.filter(Boolean)
+										.join(' · ')}
+									detail={
+										call.reason &&
+										(word === 'Refused' || word === 'Failed') && (
+											<p className="text-note break-words text-ink-3">{call.reason}</p>
+										)
+									}
+								/>
+							)
+						})}
+					</PanelList>
+				) : (
+					<p className="text-note text-ink-3">No calls yet.</p>
+				)}
+			</Section>
 
 			<ShownOnce shown={shown} address={address} onClose={() => setShown(null)} />
 			<Confirm
@@ -272,37 +255,11 @@ function McpOn({ address, admin, off }: { address: string; admin: boolean; off: 
 	)
 }
 
-/** The calls' columns; an owner or admin also sees whose key made each. */
-const CALL_COLS = (admin: boolean): Col<McpCall>[] => [
-	{
-		id: 'at',
-		h: 'When',
-		cell: (c) => <span className="whitespace-nowrap">{ago(c.at)}</span>,
-	},
-	{
-		id: 'key',
-		h: 'Key',
-		cell: (c) => (admin ? `${c.key || 'A deleted key'}, ${c.person}` : c.key || 'A deleted key'),
-	},
-	{ id: 'what', h: 'Looked at', cell: (c) => lookedAt(c) },
-	{ id: 'result', h: 'Result', cell: (c) => <Result c={c} /> },
-]
-
-const TONE: Record<string, DotTone> = { answered: 'ok', running: 'run', refused: 'off', failed: 'err' }
-
-/** A call's result, with the reason it was refused or failed. */
-function Result({ c }: { c: McpCall }) {
-	const label =
-		c.result === 'answered'
-			? 'Answered'
-			: c.result === 'running'
-				? 'Running'
-				: `${c.result === 'refused' ? 'Refused' : 'Failed'}${c.reason ? `: ${c.reason}` : ''}`
-	return (
-		<StateWord tone={TONE[c.result] ?? 'off'} className="whitespace-normal">
-			{label}
-		</StateWord>
-	)
+const RESULT: Record<string, [DotTone, string]> = {
+	answered: ['ok', 'Answered'],
+	running: ['run', 'Running'],
+	refused: ['off', 'Refused'],
+	failed: ['err', 'Failed'],
 }
 
 const ENDS: [value: string, label: string][] = [
@@ -334,115 +291,102 @@ function MakeKey({ onMade }: { onMade: (k: NewMcpKey) => Promise<void> }) {
 					expiresInDays: Number(ends),
 				},
 			}),
-		onSuccess: async (k) => {
-			await onMade(k)
-			setName('')
-			setSees('all')
-			setPicked([])
-			setLogs(false)
-			setEnds('90')
-		},
+		onSuccess: onMade,
 	})
 	const ok = !!name.trim() && name.trim().length <= 60 && (sees === 'all' || picked.length > 0)
 	return (
-		<Section title="Make a key">
-			<form
-				aria-label="Make a key"
-				className="grid gap-3.5 text-ui"
-				onSubmit={(e) => {
-					e.preventDefault()
-					if (ok) make.mutate()
-				}}
-			>
-				<div className="grid gap-1.5">
-					<label htmlFor="mcp-name" className="font-medium">
-						Name
-					</label>
-					<Input
-						id="mcp-name"
-						value={name}
-						onChange={(e) => setName(e.target.value)}
-						placeholder="Claude Code on my laptop"
-						autoComplete="off"
+		<form
+			aria-label="Make a key"
+			className="mb-3 grid gap-3.5 border-b border-line pb-3 text-ui"
+			onSubmit={(e) => {
+				e.preventDefault()
+				if (ok) make.mutate()
+			}}
+		>
+			<div className="grid gap-1.5">
+				<label htmlFor="mcp-name" className="font-medium">
+					Name
+				</label>
+				<Input
+					id="mcp-name"
+					value={name}
+					onChange={(e) => setName(e.target.value)}
+					placeholder="Claude Code on my laptop"
+					autoComplete="off"
+				/>
+			</div>
+			<div className="grid gap-1.5">
+				<span aria-hidden="true" className="font-medium">
+					Sees
+				</span>
+				<div>
+					<Seg
+						label="Sees"
+						value={sees}
+						onChange={setSees}
+						options={[
+							['all', 'All my projects'],
+							['chosen', 'Chosen projects'],
+						]}
 					/>
 				</div>
-				<div className="grid gap-1.5">
-					<span aria-hidden="true" className="font-medium">
-						Sees
-					</span>
-					<div>
-						<Seg
-							label="Sees"
-							value={sees}
-							onChange={setSees}
-							options={[
-								['all', 'All my projects'],
-								['chosen', 'Chosen projects'],
-							]}
-						/>
-					</div>
-					{sees === 'chosen' && (
-						<div className="grid max-h-40 gap-1.5 overflow-y-auto">
-							{(projects.data ?? []).map((p) => (
-								<label
-									key={p.id}
-									htmlFor={`mcp-p-${p.id}`}
-									className="flex cursor-pointer items-center gap-2"
-								>
-									<Checkbox
-										id={`mcp-p-${p.id}`}
-										aria-label={p.name}
-										checked={picked.includes(p.id)}
-										onCheckedChange={(v) =>
-											setPicked((x) => (v ? [...x, p.id] : x.filter((id) => id !== p.id)))
-										}
-									/>
-									{p.name}
-								</label>
-							))}
-						</div>
-					)}
-				</div>
-				<div className="grid gap-1">
-					<label htmlFor="mcp-logs" className="flex cursor-pointer items-center gap-2">
-						<Checkbox
-							id="mcp-logs"
-							aria-label="Logs and deploy output"
-							checked={logs}
-							onCheckedChange={(v) => setLogs(!!v)}
-						/>
-						Logs and deploy output
-					</label>
-					<p className="text-note text-ink-3">
-						Off unless you tick it. Logs can hold what your apps print, cleaned of your known secrets.
-					</p>
-				</div>
-				<div className="grid gap-1.5">
-					<label htmlFor="mcp-ends" className="font-medium">
-						Ends
-					</label>
-					<select
-						id="mcp-ends"
-						value={ends}
-						onChange={(e) => setEnds(e.target.value)}
-						className="h-8 rounded-lg border border-line bg-surface px-2 text-ui"
-					>
-						{ENDS.map(([v, l]) => (
-							<option key={v} value={v}>
-								{l}
-							</option>
+				{sees === 'chosen' && (
+					<div className="grid max-h-40 gap-1.5 overflow-y-auto">
+						{(projects.data ?? []).map((p) => (
+							<label key={p.id} htmlFor={`mcp-p-${p.id}`} className="flex cursor-pointer items-center gap-2">
+								<Checkbox
+									id={`mcp-p-${p.id}`}
+									aria-label={p.name}
+									checked={picked.includes(p.id)}
+									onCheckedChange={(v) =>
+										setPicked((x) => (v ? [...x, p.id] : x.filter((id) => id !== p.id)))
+									}
+								/>
+								{p.name}
+							</label>
 						))}
-					</select>
-				</div>
-				<FormError>{make.error?.message}</FormError>
-				<div>
-					<Button type="submit" size="sm" disabled={!ok || make.isPending}>
-						{make.isPending ? <Spinner data-icon="inline-start" /> : <PlusIcon data-icon="inline-start" />}
-						Make the key
-					</Button>
-				</div>
-			</form>
-		</Section>
+					</div>
+				)}
+			</div>
+			<div className="grid gap-1">
+				<label htmlFor="mcp-logs" className="flex cursor-pointer items-center gap-2">
+					<Checkbox
+						id="mcp-logs"
+						aria-label="Logs and deploy output"
+						checked={logs}
+						onCheckedChange={(v) => setLogs(!!v)}
+					/>
+					Logs and deploy output
+				</label>
+				<p className="text-note text-ink-3">
+					Off unless you tick it. Logs can hold what your apps print, cleaned of your known secrets.
+				</p>
+			</div>
+			<div className="grid gap-1.5">
+				<label htmlFor="mcp-ends" className="font-medium">
+					Ends
+				</label>
+				<select
+					id="mcp-ends"
+					value={ends}
+					onChange={(e) => setEnds(e.target.value)}
+					className="h-8 rounded-lg border border-line bg-surface px-2 text-ui"
+				>
+					{ENDS.map(([v, l]) => (
+						<option key={v} value={v}>
+							{l}
+						</option>
+					))}
+				</select>
+			</div>
+			<FormError>{make.error?.message}</FormError>
+			<div>
+				<Button type="submit" size="sm" disabled={!ok || make.isPending}>
+					{make.isPending ? <Spinner data-icon="inline-start" /> : <PlusIcon data-icon="inline-start" />}
+					Make the key
+				</Button>
+			</div>
+		</form>
 	)
 }
 

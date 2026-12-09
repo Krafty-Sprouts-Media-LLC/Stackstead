@@ -7,6 +7,32 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.12.1] - 2026-12-09
+
+Settings that fit their panels, key fields password managers stay out of, and backup storage fixes. Update with the **Update** button; helpers update themselves. Let every server's helper update: reading Cloudflare R2's expiry rules and the volume fix are in the helper.
+
+### Security
+
+- Every key and secret field keeps password managers out: AI provider, mail, alert channels, Cloudflare, update source, backup storages, the Dokploy importer, the GitHub App and protected addresses. Before, a password manager could fill your sign-in email and password into a key field (#1674). The fields where you type your own password still let it in. A check stops a plain password field coming back.
+
+### Backups
+
+- Saving a storage twice no longer makes two storages for the same bucket. A second press updates the one saved, and the dialog says Done once it works. Two storages can't share a bucket and folder, so they never prune each other's backups (#1678).
+- Cloudflare R2's expiry rules are read now. Before, every R2 storage said "Could not check expiry rules" (#1677). The warning, when there is one, is short on its row and in its pop-up.
+- A skipped restore test, or none passing lately, shows amber and says which happened (#1651).
+- A backup taken before an app's first deploy no longer leaves a volume without Stackstead's label. That made the first deploy fail with "volume … not created by Stackstead" (#1685). If you already hit it, remove the stray empty volume on that server (`docker volume rm <name>`) and deploy again.
+
+### Settings
+
+- Side panels show lists, not page tables: backup policies, AI clients, your tokens, connections and alert channels (#1679, #1673).
+- The assistant's provider dialog fits the window, with only what you choose in it (#1672).
+- Mail's record check, the control server's addresses, a missing update source and Its own backup's state read clearly, without text running over labels (#1671, #1675, #1676).
+
+### Apps
+
+- An app's Metrics per part follow the V7 design, with one time control for the whole page (#1639).
+- The unused Deployments tab on a part is gone (#1659).
+
 ## [1.12.0] - 2026-12-09
 
 The GitHub app follows the control server: an address change tells GitHub where to send pushes, a rebuilt or restored control server takes them over with one click, and a control server whose database was lost can use the GitHub app you already have. Update with the **Update** button; helpers update themselves.

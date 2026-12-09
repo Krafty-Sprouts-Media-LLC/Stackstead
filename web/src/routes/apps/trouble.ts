@@ -17,11 +17,15 @@ export type Trouble = { tone: 'err' | 'warn'; why: string; deployFailed?: boolea
 /** The alerts about a part's backups. A data-safety warning, not an outage: shown amber, never as the part failing (#1637). */
 export const BACKUP_KINDS = ['backup-failing', 'backup-late', 'backup-key-waiting']
 
+/** The alerts about a part's restore tests: the same class as backups, amber too (#1651). */
+export const RESTORE_TEST_KINDS = ['restore-test-failed', 'restore-test-none', 'restore-test-skipped']
+
 /** True for an alert about backups, whatever its severity. */
-export const isBackupAlert = (a: Pick<Alert, 'kind'>) => BACKUP_KINDS.includes(a.kind)
+export const isBackupAlert = (a: Pick<Alert, 'kind'>) =>
+	BACKUP_KINDS.includes(a.kind) || RESTORE_TEST_KINDS.includes(a.kind)
 
 /** A part's backup problem: the alert's title, and whether it is only waiting (for the key). */
-export type BackupNote = { why: string; waiting: boolean }
+export type BackupNote = { why: string; waiting: boolean; restoreTest?: boolean; kind?: string }
 
 /** Backup problems per part id, from the open backup alerts. */
 export function partBackups(alerts: Alert[]): Map<string, BackupNote> {
@@ -30,8 +34,11 @@ export function partBackups(alerts: Alert[]): Map<string, BackupNote> {
 		if (a.state !== 'open' || !a.serviceId || !isBackupAlert(a)) continue
 		const waiting = a.kind === 'backup-key-waiting'
 		const had = out.get(a.serviceId)
-		// Failing outranks waiting when a part has both.
-		if (!had || (had.waiting && !waiting)) out.set(a.serviceId, { why: a.title, waiting })
+		const restoreTest = RESTORE_TEST_KINDS.includes(a.kind)
+		// Failing backups outrank restore-test notes, which outrank waiting.
+		const rank = (b: BackupNote) => (b.waiting ? 0 : b.restoreTest ? 1 : 2)
+		const next: BackupNote = { why: a.title, waiting, restoreTest, kind: a.kind }
+		if (!had || rank(next) > rank(had)) out.set(a.serviceId, next)
 	}
 	return out
 }
@@ -40,7 +47,14 @@ export function partBackups(alerts: Alert[]): Map<string, BackupNote> {
 export function backupNote(parts: { id: string }[], backups?: Map<string, BackupNote>): string | undefined {
 	const mine = parts.map((x) => backups?.get(x.id)).filter((b): b is BackupNote => !!b)
 	if (mine.length === 0) return undefined
-	return mine.every((b) => b.waiting) ? 'backups waiting' : 'backups failing'
+	if (mine.every((b) => b.waiting)) return 'backups waiting'
+	if (mine.every((b) => b.restoreTest)) {
+		// Say what happened: a failed test, none passing lately, or one skipped.
+		if (mine.some((b) => b.kind === 'restore-test-failed')) return 'restore test failing'
+		if (mine.some((b) => b.kind === 'restore-test-none')) return 'no recent restore test'
+		return 'restore test skipped'
+	}
+	return 'backups failing'
 }
 
 /** Trouble per part id (backup problems are not trouble: see partBackups). `deps` are newest first, as the API returns them. */

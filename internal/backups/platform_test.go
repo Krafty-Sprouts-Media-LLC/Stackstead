@@ -179,6 +179,14 @@ func TestPlatformActionsForInstanceAdminsOnly(t *testing.T) {
 func TestPlatformRowOnlyForInstanceAdmins(t *testing.T) {
 	pw := newPlatformWorld(t)
 	ctx := context.Background()
+	coverage, err := backups.PlatformCoverage(ctx, pw.pool, pw.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const wantReason = "Choose a storage in Settings, Its own backup. Get the recovery kit once State says Covered."
+	if coverage.State != backups.StateNone || coverage.Reason != wantReason {
+		t.Fatalf("platform coverage = %s, %q; want %s, %q", coverage.State, coverage.Reason, backups.StateNone, wantReason)
+	}
 	pw.setUp(t)
 	if err := pw.p.Tick(ctx); err != nil {
 		t.Fatal(err)

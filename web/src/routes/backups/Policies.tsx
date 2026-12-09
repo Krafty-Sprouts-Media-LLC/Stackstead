@@ -8,8 +8,9 @@ import { backupsPath, type Policy, policiesQuery, post, storagesQuery } from '@/
 import { FormError } from '@/auth/layout'
 import { Confirm, useLast } from '@/components/confirm'
 import { Choice, Field } from '@/components/form'
-import { Section } from '@/components/section'
-import { type Col, Table } from '@/components/table'
+import { PanelList, PanelListItem } from '@/components/panel-list'
+import { GroupNames, Section } from '@/components/section'
+import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -363,6 +364,7 @@ function PolicyDialog({
 	)
 }
 
+/** The policy list and its actions in Settings, Backups. */
 export function Policies() {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
@@ -374,83 +376,79 @@ export function Policies() {
 	const lastRemoving = useLast(removing)
 	const [removeFewer, setRemoveFewer] = useState('')
 	const names = new Map((storages.data ?? []).map((s) => [s.id, s.name]))
-	const cols: Col<Policy>[] = [
-		{
-			id: 'name',
-			h: 'Policy',
-			cell: (p) => (
-				<div className="flex items-center gap-2">
-					<span className="font-medium">{p.name}</span>
-					{p.isDefault && (
-						<span className="rounded-sm bg-fill-2 px-1.5 text-tag font-medium text-ink-2">Default</span>
-					)}
-				</div>
-			),
-		},
-		{
-			id: 'when',
-			h: 'Runs',
-			cell: (p) => (
-				<div className="grid">
-					<span>{scheduleWords(p)}</span>
-					{nextWords(p.next) && <span className="text-note text-ink-3">{nextWords(p.next)}</span>}
-				</div>
-			),
-		},
-		{ id: 'keep', h: 'Keeps', cell: (p) => keepWords(p) },
-		{
-			id: 'where',
-			h: 'Storages',
-			cell: (p) => p.storageIds.map((id) => names.get(id) ?? 'a removed storage').join(', '),
-		},
-		{ id: 'services', h: 'Services', cell: (p) => p.services },
-	]
-	if (admin)
-		cols.push({
-			id: 'act',
-			h: <span className="sr-only">Change</span>,
-			className: 'text-right',
-			cell: (p) => (
-				<div className="flex justify-end gap-1.5">
-					<Button size="sm" variant="ghost" onClick={() => setDialog({ editing: p })}>
-						Edit
-					</Button>
-					{!p.isDefault && (
-						<Button size="sm" variant="ghost" onClick={() => setRemoving(p)}>
-							Remove
-						</Button>
-					)}
-				</div>
-			),
-		})
 	return (
 		<>
-			<Section
-				title="Policies"
-				count={policies.data?.length}
-				hint="New services follow the default policy. Change a service's policy on its Backups section."
-				action={
-					admin && (storages.data ?? []).some((s) => s.ready) ? (
-						<Button size="sm" onClick={() => setDialog({ editing: null })}>
-							New policy
-						</Button>
-					) : undefined
-				}
-			>
-				{policies.isError ? (
-					<p className="text-ink-2">The policies could not be read. {policies.error.message}</p>
-				) : !policies.data ? (
-					<p className="text-ink-2">Looking at the policies…</p>
-				) : (
-					<Table
-						label="Policies"
-						rows={policies.data}
-						rowKey={(p) => p.id}
-						empty="No policy yet. The Daily policy is made when the first storage passes its test."
-						cols={cols}
-					/>
-				)}
-			</Section>
+			<GroupNames.Provider value={['Policies']}>
+				<Section
+					title="Policies"
+					note="New services follow the default policy. Change a service's policy on its Backups section."
+					action={
+						admin && (storages.data ?? []).some((s) => s.ready) ? (
+							<Button size="sm" onClick={() => setDialog({ editing: null })}>
+								New policy
+							</Button>
+						) : undefined
+					}
+				>
+					{policies.isError ? (
+						<p className="text-ink-2">The policies could not be read. {policies.error.message}</p>
+					) : !policies.data ? (
+						<p className="text-ink-2">Looking at the policies…</p>
+					) : policies.data.length === 0 ? (
+						<p className="py-3 text-note text-ink-3">
+							No policy yet. The Daily policy is made when the first storage passes its test.
+						</p>
+					) : (
+						<PanelList label="Policies">
+							{policies.data.map((p) => {
+								const next = nextWords(p.next)
+								const destinations = p.storageIds.map((id) => names.get(id) ?? 'a removed storage').join(', ')
+								const keeps = keepWords(p)
+								return (
+									<PanelListItem
+										key={p.id}
+										label={p.name}
+										state={p.isDefault && <Tag>Default</Tag>}
+										facts={
+											<>
+												<span>
+													{scheduleWords(p)}
+													{next && ` · ${next.replace('Next: ', 'next ')}`}
+												</span>
+												{keeps && (
+													<>
+														{' · '}
+														<span>Keeps {keeps}</span>
+													</>
+												)}
+												{' · '}
+												<span>
+													{destinations || 'No storage'} · {p.services}{' '}
+													{p.services === 1 ? 'service' : 'services'}
+												</span>
+											</>
+										}
+										actions={
+											admin && (
+												<>
+													<Button size="sm" variant="ghost" onClick={() => setDialog({ editing: p })}>
+														Edit
+													</Button>
+													{!p.isDefault && (
+														<Button size="sm" variant="ghost" onClick={() => setRemoving(p)}>
+															Remove
+														</Button>
+													)}
+												</>
+											)
+										}
+									/>
+								)
+							})}
+						</PanelList>
+					)}
+				</Section>
+			</GroupNames.Provider>
 			<PolicyDialog
 				open={!!dialog}
 				onOpenChange={(o) => !o && setDialog(null)}

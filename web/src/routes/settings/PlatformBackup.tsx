@@ -58,7 +58,13 @@ function StorageForm({ storage, onDone }: { storage: Storage | null; onDone: () 
 			}
 			toast.success('Stackstead now backs itself up every hour.')
 			// A bucket rule that deletes under stackstead/ breaks backups (#777).
-			if (r.warning) toast.warning(r.warning, { duration: 20000 })
+			// One line: the full words stay on the Bucket rules row (#1677).
+			if (r.warning)
+				toast.warning(
+					r.warning.startsWith('Could not check')
+						? 'Expiry rules could not be checked: see Bucket rules.'
+						: 'A bucket rule may delete backups: see Bucket rules.',
+				)
 			onDone()
 		},
 		onError: (e) => setError(e.message),
@@ -79,14 +85,7 @@ function StorageForm({ storage, onDone }: { storage: Storage | null; onDone: () 
 				<Field label="Region" value={f.region} onChange={set('region')} />
 			</div>
 			<Field label="Access key ID" value={f.accessKeyId} onChange={set('accessKeyId')} required />
-			<Field
-				label="Secret key"
-				type="password"
-				autoComplete="new-password"
-				value={f.secretKey}
-				onChange={set('secretKey')}
-				required={!storage}
-			/>
+			<Field label="Secret key" secret value={f.secretKey} onChange={set('secretKey')} required={!storage} />
 			{error && <FormError>{error}</FormError>}
 			<DialogFooter>
 				<Button type="button" variant="ghost" onClick={onDone}>
@@ -162,6 +161,12 @@ export function PlatformBackup() {
 	const [kit, setKit] = useState(false)
 	const c = state.data?.coverage
 	const st = state.data?.storage
+	// The kit can open a prior complete backup even if the latest one is late or failing.
+	const hasBackup = c?.state === 'covered' || (c?.parts?.length === 2 && c.parts.every((part) => part.lastAt))
+	const reason =
+		c?.state === 'none' && !st
+			? 'Choose a storage below, then get the recovery kit once State says Covered.'
+			: c?.reason
 	return (
 		<>
 			<Section title="Stackstead's own backup">
@@ -173,11 +178,13 @@ export function PlatformBackup() {
 					<>
 						<LineRow
 							label="State"
+							wrapValue
 							tip="Every hour: its database and its data folder, kept 48 hours hourly and 30 days daily."
 						>
-							<StateWord tone={STATE_DOT[c.state]} className="whitespace-normal">
-								{`${STATE_LABEL[c.state]}. ${c.reason}`}
-							</StateWord>
+							<div className="grid min-w-0 gap-1">
+								<StateWord tone={STATE_DOT[c.state]}>{STATE_LABEL[c.state]}</StateWord>
+								{reason && <p className="text-note break-words text-ink-3">{reason}</p>}
+							</div>
 						</LineRow>
 						<LineRow label="Last good backup">{c.lastOk ? ago(c.lastOk) : 'none yet'}</LineRow>
 					</>
@@ -189,12 +196,23 @@ export function PlatformBackup() {
 						{st ? 'Change storage' : 'Choose a storage'}
 					</Button>
 				</LineRow>
-				{st?.expiryNote && <LineRow label="Bucket rules">{st.expiryNote}</LineRow>}
+				{st?.expiryNote && (
+					// A short state first, the full words below it, as State does:
+					// the long reason never runs over the label (#1677).
+					<LineRow label="Bucket rules" wrapValue>
+						<div className="grid min-w-0 gap-1">
+							<StateWord tone={st.expiryState === 'rules' ? 'err' : 'warn'}>
+								{st.expiryState === 'rules' ? 'A rule may delete backups' : 'Not checked'}
+							</StateWord>
+							<p className="text-note break-words text-ink-3">{st.expiryNote}</p>
+						</div>
+					</LineRow>
+				)}
 				<LineRow
 					label="Recovery kit"
 					tip="What a new control server needs to take over, if this one is lost."
 				>
-					<Button size="sm" variant="outline" onClick={() => setKit(true)}>
+					<Button size="sm" variant="outline" disabled={!hasBackup} onClick={() => setKit(true)}>
 						Get the platform recovery kit
 					</Button>
 				</LineRow>

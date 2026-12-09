@@ -118,7 +118,7 @@ describe('integrations', () => {
 			},
 		})
 		await connections()
-		const row = (await screen.findByText('acme-bot')).closest('tr') as HTMLElement
+		const row = (await screen.findByText('acme-bot')).closest('li') as HTMLElement
 		await userEvent.click(screen.getByRole('button', { name: 'Add registry login' }))
 		const dialog = await screen.findByRole('dialog')
 		await userEvent.type(within(dialog).getByLabelText('Registry'), 'registry.gitlab.com')

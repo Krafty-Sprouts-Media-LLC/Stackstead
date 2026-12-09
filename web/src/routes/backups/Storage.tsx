@@ -70,10 +70,13 @@ function StorageDialog({
 	const [error, setError] = useState('')
 	const [warning, setWarning] = useState('')
 	const [seeded, setSeeded] = useState<string | null>(null)
+	// The storage this dialog saved: a second Save updates it, never adds another (#1678).
+	const [savedId, setSavedId] = useState<string | null>(null)
 	const key = editing?.id ?? 'new'
 	if (open && seeded !== key) {
 		setSeeded(key)
 		setError('')
+		setSavedId(null)
 		setWarning('')
 		setF(
 			editing
@@ -94,9 +97,11 @@ function StorageDialog({
 	const save = useMutation({
 		mutationFn: async () => {
 			const body = { ...f, limitGb: f.limitGb ? Number(f.limitGb) : null }
-			const saved = editing
-				? await post<{ id: string }>(`${backupsPath(w.id)}/storages/${editing.id}`, body, 'PUT')
+			const id = editing?.id ?? savedId
+			const saved = id
+				? await post<{ id: string }>(`${backupsPath(w.id)}/storages/${id}`, body, 'PUT')
 				: await post<{ id: string }>(`${backupsPath(w.id)}/storages`, body)
+			setSavedId(saved.id)
 			return post<{ ok: boolean; message?: string; warning?: string }>(
 				`${backupsPath(w.id)}/storages/${saved.id}/test`,
 			)
@@ -170,7 +175,7 @@ function StorageDialog({
 					<Field label="Access key ID" value={f.accessKeyId} onChange={set('accessKeyId')} required />
 					<Field
 						label="Secret key"
-						type="password"
+						secret
 						value={f.secretKey}
 						onChange={set('secretKey')}
 						required={!editing}
@@ -199,19 +204,33 @@ function StorageDialog({
 						/>
 					)}
 					<DialogFooter>
-						<Button
-							type="button"
-							variant="ghost"
-							onClick={() => {
-								setSeeded(null)
-								onOpenChange(false)
-							}}
-						>
-							{warning ? 'Close' : 'Cancel'}
-						</Button>
-						<Button type="submit" disabled={save.isPending}>
-							{save.isPending ? 'Testing…' : 'Save and test'}
-						</Button>
+						{!warning && (
+							<Button
+								type="button"
+								variant="ghost"
+								onClick={() => {
+									setSeeded(null)
+									onOpenChange(false)
+								}}
+							>
+								Cancel
+							</Button>
+						)}
+						{warning ? (
+							<Button
+								type="button"
+								onClick={() => {
+									setSeeded(null)
+									onOpenChange(false)
+								}}
+							>
+								Done
+							</Button>
+						) : (
+							<Button type="submit" disabled={save.isPending}>
+								{save.isPending ? 'Testing…' : savedId ? 'Save again and test' : 'Save and test'}
+							</Button>
+						)}
 					</DialogFooter>
 				</form>
 			</DialogContent>
@@ -296,7 +315,13 @@ export function Storage() {
 			post<{ ok: boolean; message?: string; warning?: string }>(`${backupsPath(w.id)}/storages/${s.id}/test`),
 		onSuccess: (r, s) => {
 			qc.invalidateQueries({ queryKey: ['backups', w.id] })
-			if (r.ok && r.warning) toast.warning(`${s.name} works, but: ${r.warning}`, { duration: 15000 })
+			// One line: the full words stay on the storage (#1677).
+			if (r.ok && r.warning)
+				toast.warning(
+					r.warning.startsWith('Could not check')
+						? `${s.name} works. Its expiry rules could not be checked.`
+						: `${s.name} works, but a bucket rule may delete backups.`,
+				)
 			else if (r.ok) toast.success(`${s.name} works.`)
 			else toast.error(`${s.name} did not pass: ${r.message ?? ''}`)
 		},

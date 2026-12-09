@@ -12,9 +12,10 @@ import { FormError } from '@/auth/layout'
 import { Confirm, useLast } from '@/components/confirm'
 import { Empty } from '@/components/empty'
 import { InfoHint } from '@/components/hint'
+import { PanelList, PanelListItem } from '@/components/panel-list'
+import { noAutofill, SecretInput } from '@/components/secret-input'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
-import { type Col, Table } from '@/components/table'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import {
@@ -82,7 +83,7 @@ function Manage({ w }: { w: MyWorkspace }) {
 	const cloudflare = list.data.filter((i) => i.kind === 'cloudflare')
 	const registries = list.data.filter((i) => i.kind === 'registry')
 	return (
-		<div className="grid gap-10">
+		<div className="grid min-w-0 gap-5">
 			<CloudflarePanel w={w} list={cloudflare} />
 			<AppDomainPanel w={w} connected={cloudflare.length > 0} />
 			<RegistriesPanel w={w} list={registries} />
@@ -127,33 +128,43 @@ function CloudflarePanel({ w, list }: { w: MyWorkspace; list: Integration[] }) {
 				</div>
 			) : (
 				<>
-					<div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui">
+					<PanelList label="Cloudflare connections">
 						{list.map((i) => (
-							<span key={i.id} className="inline-flex min-w-0 flex-wrap items-center gap-2">
-								{i.lastError ? (
-									<StateWord tone="err">Not working</StateWord>
-								) : (
-									<StateWord tone="ok">Connected</StateWord>
-								)}
-								<span className="min-w-0 break-words text-ink-3">
-									Checked {i.lastCheckAt ? ago(i.lastCheckAt) : 'never'}
-									{i.lastError ? `: ${i.lastError}` : ''}
-								</span>
-								<Button size="sm" variant="ghost" onClick={() => setRemoving(i)}>
-									Disconnect
-								</Button>
-							</span>
+							<PanelListItem
+								key={i.id}
+								label={i.name}
+								state={
+									<StateWord tone={i.lastError ? 'err' : 'ok'} className="shrink-0">
+										{i.lastError ? 'Not working' : 'Connected'}
+									</StateWord>
+								}
+								facts={`Checked ${i.lastCheckAt ? ago(i.lastCheckAt) : 'never'}`}
+								detail={i.lastError && <p className="text-note break-words text-err-ink">{i.lastError}</p>}
+								actions={
+									<Button size="sm" variant="ghost" onClick={() => setRemoving(i)}>
+										Disconnect
+									</Button>
+								}
+							/>
 						))}
-					</div>
-					<div className="mt-3">
-						<Table
-							label="Cloudflare domains"
-							rows={zones}
-							rowKey={(z) => `${z.i.id}:${z.d}`}
-							empty="This token covers no domains."
-							cols={ZONE_COLS}
-						/>
-					</div>
+					</PanelList>
+					{zones.length ? (
+						<PanelList label="Cloudflare domains">
+							{zones.map(({ d, i }) => (
+								<PanelListItem
+									key={`${i.id}:${d}`}
+									label={<span className="font-mono">{d}</span>}
+									state={
+										<StateWord tone="ok" className="shrink-0">
+											Can edit
+										</StateWord>
+									}
+								/>
+							))}
+						</PanelList>
+					) : (
+						<p className="text-note text-ink-3">This token covers no domains.</p>
+					)}
 				</>
 			)}
 			<ConnectCloudflare w={w} open={connecting} onOpenChange={setConnecting} />
@@ -172,11 +183,6 @@ function CloudflarePanel({ w, list }: { w: MyWorkspace; list: Integration[] }) {
 		</Section>
 	)
 }
-
-const ZONE_COLS: Col<{ d: string; i: Integration }>[] = [
-	{ id: 'domain', h: 'Domain', cell: (z) => <b className="font-mono text-note break-all">{z.d}</b> },
-	{ id: 'dns', h: 'DNS', cell: () => <StateWord tone="ok">Can edit</StateWord> },
-]
 
 export function ConnectCloudflare({
 	w,
@@ -230,13 +236,11 @@ export function ConnectCloudflare({
 						<label htmlFor="cf-token" className="font-medium">
 							API token
 						</label>
-						<Input
+						<SecretInput
 							id="cf-token"
-							type="password"
 							value={token}
 							onChange={(e) => setToken(e.target.value)}
 							placeholder="Paste the token"
-							autoComplete="off"
 						/>
 						<p className="text-note text-ink-3">
 							Stored encrypted on the control server and never shown again after saving.
@@ -289,7 +293,7 @@ function AppDomainPanel({ w, connected }: { w: MyWorkspace; connected: boolean }
 			<p className="mb-2.5 text-ui">
 				{current ? (
 					<>
-						Apps get addresses under <span className="font-mono">{current}</span>.
+						Apps get addresses under <span className="font-mono wrap-anywhere">{current}</span>.
 					</>
 				) : (
 					'Apps get temporary sslip.io addresses.'
@@ -308,7 +312,7 @@ function AppDomainPanel({ w, connected }: { w: MyWorkspace; connected: boolean }
 							if (domain.trim()) save.mutate()
 						}}
 					>
-						<div className="grid gap-1.5">
+						<div className="grid min-w-0 max-w-full gap-1.5">
 							<label htmlFor="app-domain" className="font-medium">
 								App domain
 							</label>
@@ -376,63 +380,47 @@ function RegistriesPanel({ w, list }: { w: MyWorkspace; list: Integration[] }) {
 	const last = useLast(removing)
 	const remove = useRemove(w.id)
 	const server = (i: Integration) => i.meta.server ?? i.name
-	let body: ReactNode
-	if (list.length === 0)
-		body = (
-			<Empty
-				title="No registry logins"
-				text="Public images need none. Add a login to deploy private images, for example from ghcr.io or a private Docker Hub repository."
-			/>
-		)
-	else
-		body = (
-			<Table
-				label="Registry logins"
-				empty="No registry logins"
-				rows={list}
-				rowKey={(i) => i.id}
-				cols={[
-					{
-						id: 'registry',
-						h: 'Registry',
-						cell: (i) => <b className="font-mono text-note break-all">{server(i)}</b>,
-					},
-					{ id: 'user', h: 'Username', cell: (i) => i.meta.username ?? '' },
-					{
-						id: 'added',
-						h: 'Added',
-						cell: (i) => <span className="whitespace-nowrap">{when(i.createdAt)}</span>,
-					},
-					{
-						id: 'checked',
-						h: 'Last checked',
-						cell: (i) =>
-							i.lastError ? (
-								<StateWord tone="err" className="whitespace-normal">
-									{i.lastError}
-								</StateWord>
-							) : (
-								<span className="whitespace-nowrap">{i.lastCheckAt ? ago(i.lastCheckAt) : 'Not yet'}</span>
-							),
-					},
-					{
-						id: 'actions',
-						h: <span className="sr-only">Change</span>,
-						className: 'text-right',
-						cell: (i) => (
-							<Button
-								size="sm"
-								variant="outline"
-								aria-label={`Remove the login for ${server(i)}`}
-								onClick={() => setRemoving(i)}
-							>
-								Remove
-							</Button>
-						),
-					},
-				]}
-			/>
-		)
+	const body = list.length ? (
+		<PanelList label="Registry logins">
+			{list.map((i) => (
+				<PanelListItem
+					key={i.id}
+					label={<span className="font-mono">{server(i)}</span>}
+					state={
+						i.lastError ? (
+							<StateWord tone="err" className="shrink-0">
+								Check failed
+							</StateWord>
+						) : undefined
+					}
+					facts={
+						<>
+							{i.meta.username && (
+								<>
+									<span>{i.meta.username}</span> ·{' '}
+								</>
+							)}
+							Added {when(i.createdAt)} ·{' '}
+							{i.lastCheckAt ? `Checked ${ago(i.lastCheckAt)}` : 'Not checked yet'}
+						</>
+					}
+					detail={i.lastError && <p className="text-note break-words text-err-ink">{i.lastError}</p>}
+					actions={
+						<Button
+							size="sm"
+							variant="outline"
+							aria-label={`Remove the login for ${server(i)}`}
+							onClick={() => setRemoving(i)}
+						>
+							Remove
+						</Button>
+					}
+				/>
+			))}
+		</PanelList>
+	) : (
+		<p className="text-note text-ink-3">No registry logins</p>
+	)
 	return (
 		<Section
 			title="Registry logins"
@@ -517,17 +505,20 @@ function AddRegistry({
 		label: string,
 		value: string,
 		set: (v: string) => void,
-		extra: object,
+		{ secret, ...extra }: { placeholder: string; className?: string; secret?: boolean },
 		help?: string,
-	) => (
-		<div className="grid gap-1.5">
-			<label htmlFor={id} className="font-medium">
-				{label}
-			</label>
-			<Input id={id} value={value} onChange={(e) => set(e.target.value)} autoComplete="off" {...extra} />
-			{help && <p className="text-note text-ink-3">{help}</p>}
-		</div>
-	)
+	) => {
+		const Control = secret ? SecretInput : Input
+		return (
+			<div className="grid gap-1.5">
+				<label htmlFor={id} className="font-medium">
+					{label}
+				</label>
+				<Control id={id} value={value} onChange={(e) => set(e.target.value)} {...noAutofill} {...extra} />
+				{help && <p className="text-note text-ink-3">{help}</p>}
+			</div>
+		)
+	}
 	return (
 		<Dialog open={open} onOpenChange={close}>
 			<DialogContent className="sm:max-w-lg">
@@ -558,7 +549,7 @@ function AddRegistry({
 						'Token or password',
 						token,
 						setToken,
-						{ type: 'password', placeholder: 'Paste a token with pull access' },
+						{ secret: true, placeholder: 'Paste a token with pull access' },
 						'Stored encrypted and never shown again after saving.',
 					)}
 					{field(

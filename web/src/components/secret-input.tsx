@@ -24,14 +24,16 @@ export const noAutofill = {
 /**
  * A secret value: dots, an eye to show and hide it, never autofilled. It is
  * the design system's Input; plain keeps a bare input with the caller's own
- * classes, for a page drawn with its own field (Add app's FIELD).
+ * classes, for a page drawn with its own field (Add app's FIELD). An access
+ * key ID can start visible with defaultShown.
  */
 export function SecretInput({
 	className,
 	plain,
+	defaultShown = false,
 	...props
-}: Omit<ComponentProps<'input'>, 'type'> & { plain?: boolean }) {
-	const [shown, setShown] = useState(false)
+}: Omit<ComponentProps<'input'>, 'type'> & { plain?: boolean; defaultShown?: boolean }) {
+	const [shown, setShown] = useState(defaultShown)
 	const field = {
 		...props,
 		...noAutofill,

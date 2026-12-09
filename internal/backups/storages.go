@@ -214,6 +214,16 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			if changing && (s.Endpoint != in.Endpoint || s.Bucket != in.Bucket || s.Prefix != in.Prefix) {
 				return actions.Result{}, ErrKeyChanging
 			}
+			// Two storages on one bucket and folder would each prune the other's
+			// backups (#1678). The lock makes two saves at once take turns.
+			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('backup-storages:' || $1::text))`, c.WorkspaceID); err != nil {
+				return actions.Result{}, err
+			}
+			if other, err := samePlace(ctx, tx, c.WorkspaceID, s.ID, in.Endpoint, in.Bucket, in.Prefix); err != nil {
+				return actions.Result{}, err
+			} else if other != "" {
+				return actions.Result{}, actions.Invalid(other + " already uses this bucket and folder. Edit it instead of adding it again.")
+			}
 			// Its restore points so far stay where they were: the reconcile
 			// never judges them by a listing of the new place (#1217). New
 			// keys count too: a bucket of the same name may be another
@@ -412,4 +422,33 @@ func (d *Deps) check(ctx context.Context, q db.Querier, ws uuid.UUID, s Storage)
 		}
 	}
 	return used, expiry, ""
+}
+
+// placeKey is where a storage keeps backups, spelled one way: the endpoint
+// without scheme, case or trailing slash, the bucket, and the folder.
+func placeKey(endpoint, bucket, prefix string) string {
+	e := strings.ToLower(strings.TrimSpace(endpoint))
+	e = strings.TrimPrefix(strings.TrimPrefix(e, "https://"), "http://")
+	return strings.TrimRight(e, "/") + "|" + strings.ToLower(strings.TrimSpace(bucket)) + "|" + strings.Trim(strings.TrimSpace(prefix), "/")
+}
+
+// samePlace names another storage of workspace ws that keeps backups where
+// endpoint, bucket and prefix point, or "" when there is none.
+func samePlace(ctx context.Context, q db.Querier, ws, self uuid.UUID, endpoint, bucket, prefix string) (string, error) {
+	rows, err := q.Query(ctx, `select name, endpoint, bucket, prefix from backup_storages where workspace_id = $1 and id <> $2`, ws, self)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	want := placeKey(endpoint, bucket, prefix)
+	for rows.Next() {
+		var name, e, b, p string
+		if err := rows.Scan(&name, &e, &b, &p); err != nil {
+			return "", err
+		}
+		if placeKey(e, b, p) == want {
+			return name, nil
+		}
+	}
+	return "", rows.Err()
 }

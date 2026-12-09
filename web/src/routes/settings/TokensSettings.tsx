@@ -15,10 +15,9 @@ import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
 import { Confirm, useLast } from '@/components/confirm'
 import { copy } from '@/components/copy'
-import { Empty } from '@/components/empty'
+import { PanelList, PanelListItem } from '@/components/panel-list'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
-import { type Col, Table } from '@/components/table'
 import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import {
@@ -132,112 +131,6 @@ export function TokensSettings() {
 		</Button>
 	)
 
-	const cols: Col<ApiToken>[] = [
-		{ id: 'name', h: 'Name', cell: (t) => <span className="font-medium break-all">{t.name}</span> },
-		{ id: 'kind', h: 'Kind', cell: (t) => <Tag>{t.scope === 'deploy' ? 'Deploy' : 'Personal'}</Tag> },
-		...(admin
-			? [
-					{
-						id: 'owner',
-						h: 'Owner',
-						cell: (t: ApiToken) =>
-							t.userId === myId ? (
-								'You'
-							) : (
-								<span className="break-all">{t.ownerEmail || 'Another member'}</span>
-							),
-					},
-				]
-			: []),
-		{
-			id: 'can',
-			h: 'What it can do',
-			cell: (t) =>
-				t.scope === 'deploy' ? (
-					<div className="grid gap-1">
-						<span>{`Can only deploy ${targetName(projects.data, t.targetId)}`}</span>
-						{t.addressUsedAt && (
-							<span className="grid gap-0.5">
-								<StateWord tone="warn">In a webhook address</StateWord>
-								<span className="text-note text-ink-3">
-									Last sent in an address {ago(t.addressUsedAt)}, where logs keep it.{' '}
-									{t.userId === myId
-										? 'Make a webhook secret and switch the webhook to it.'
-										: 'Its owner can switch the webhook to a webhook secret.'}
-								</span>
-							</span>
-						)}
-						{t.hasWebhookSecret && !t.addressUsedAt && (
-							<span className="text-note text-ink-3">Has a webhook secret</span>
-						)}
-					</div>
-				) : t.userId === myId ? (
-					'Acts as you, with your role, in this workspace'
-				) : (
-					'Acts as its owner, with their role, in this workspace'
-				),
-		},
-		{
-			id: 'created',
-			h: 'Created',
-			cell: (t) => (
-				<span className="whitespace-nowrap" title={whenExact(t.createdAt)}>
-					{when(t.createdAt)}
-				</span>
-			),
-		},
-		{
-			id: 'used',
-			h: 'Last used',
-			cell: (t) => (
-				<span className="whitespace-nowrap" title={t.lastUsedAt ? whenExact(t.lastUsedAt) : undefined}>
-					{t.lastUsedAt ? ago(t.lastUsedAt) : 'Never'}
-				</span>
-			),
-		},
-		{
-			id: 'expires',
-			h: 'Expires',
-			cell: (t) => (
-				<span className="whitespace-nowrap" title={t.expiresAt ? whenExact(t.expiresAt) : undefined}>
-					{t.expiresAt ? when(t.expiresAt) : 'Never'}
-				</span>
-			),
-		},
-		{
-			id: 'actions',
-			h: <span className="sr-only">Change</span>,
-			className: 'text-right',
-			cell: (t) => (
-				<span className="inline-flex gap-1.5">
-					{t.userId === myId && t.scope === 'deploy' && (
-						<Button
-							size="sm"
-							variant="outline"
-							aria-label={`Webhook secret for ${t.name}`}
-							onClick={() => setSigning(t)}
-						>
-							Webhook secret
-						</Button>
-					)}
-					{t.userId === myId && (
-						<Button
-							size="sm"
-							variant="outline"
-							aria-label={`Rotate ${t.name}`}
-							onClick={() => setRotating(t)}
-						>
-							Rotate
-						</Button>
-					)}
-					<Button size="sm" variant="outline" aria-label={`Revoke ${t.name}`} onClick={() => setRevoking(t)}>
-						Revoke
-					</Button>
-				</span>
-			),
-		},
-	]
-
 	let body: ReactNode
 	if (tokens.isPending)
 		body = (
@@ -255,17 +148,95 @@ export function TokensSettings() {
 				</Button>
 			</div>
 		)
-	else if (tokens.data.length === 0)
-		body = (
-			<Empty
-				title="No tokens yet"
-				text="Create a personal token for the command-line tool or a coding agent such as Claude Code or Cursor, or a deploy token for CI."
-				action={newButton}
-			/>
-		)
+	else if (tokens.data.length === 0) body = <p className="text-note text-ink-3">No tokens yet</p>
 	else
 		body = (
-			<Table label="Tokens" rows={tokens.data} rowKey={(t) => t.id} empty="Nothing here yet." cols={cols} />
+			<PanelList label="Tokens">
+				{tokens.data.map((t) => {
+					const own = t.userId === myId
+					const deploy = t.scope === 'deploy'
+					return (
+						<PanelListItem
+							key={t.id}
+							label={t.name}
+							state={<Tag>{deploy ? 'Deploy' : 'Personal'}</Tag>}
+							facts={
+								<>
+									<span>
+										{deploy
+											? `Can only deploy ${targetName(projects.data, t.targetId)}`
+											: own
+												? 'Acts as you, with your role, in this workspace'
+												: 'Acts as its owner, with their role, in this workspace'}
+									</span>
+									{' · '}
+									{admin && (
+										<>
+											<span>{own ? 'You' : t.ownerEmail || 'Another member'}</span> ·{' '}
+										</>
+									)}
+									<span title={whenExact(t.createdAt)}>Created {when(t.createdAt)}</span> ·{' '}
+									<span title={t.lastUsedAt ? whenExact(t.lastUsedAt) : undefined}>
+										{t.lastUsedAt ? `Used ${ago(t.lastUsedAt)}` : 'Never used'}
+									</span>{' '}
+									·{' '}
+									<span title={t.expiresAt ? whenExact(t.expiresAt) : undefined}>
+										{t.expiresAt ? `Expires ${when(t.expiresAt)}` : 'Never expires'}
+									</span>
+								</>
+							}
+							detail={
+								deploy &&
+								(t.addressUsedAt ? (
+									<div className="grid min-w-0 gap-0.5">
+										<StateWord tone="warn">In a webhook address</StateWord>
+										<p className="text-note break-words text-ink-3">
+											Last sent in an address {ago(t.addressUsedAt)}, where logs keep it.{' '}
+											{own
+												? 'Make a webhook secret and switch the webhook to it.'
+												: 'Its owner can switch the webhook to a webhook secret.'}
+										</p>
+									</div>
+								) : (
+									t.hasWebhookSecret && <p className="text-note text-ink-3">Has a webhook secret</p>
+								))
+							}
+							actions={
+								<>
+									{own && deploy && (
+										<Button
+											size="sm"
+											variant="outline"
+											aria-label={`Webhook secret for ${t.name}`}
+											onClick={() => setSigning(t)}
+										>
+											Webhook secret
+										</Button>
+									)}
+									{own && (
+										<Button
+											size="sm"
+											variant="outline"
+											aria-label={`Rotate ${t.name}`}
+											onClick={() => setRotating(t)}
+										>
+											Rotate
+										</Button>
+									)}
+									<Button
+										size="sm"
+										variant="outline"
+										aria-label={`Revoke ${t.name}`}
+										onClick={() => setRevoking(t)}
+									>
+										Revoke
+									</Button>
+								</>
+							}
+						/>
+					)
+				})}
+			</PanelList>
 		)
 
 	return (
@@ -277,7 +248,7 @@ export function TokensSettings() {
 						? "You see everyone's tokens in this workspace because you are an owner or admin. Developers and viewers see only their own."
 						: "You see only your own tokens. Owners and admins see everyone's."
 				}
-				action={tokens.data?.length ? newButton : undefined}
+				action={tokens.data ? newButton : undefined}
 			>
 				{body}
 			</Section>

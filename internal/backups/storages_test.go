@@ -32,10 +32,20 @@ func storageInput() map[string]any {
 		"region": "eu-central-003", "accessKeyId": "0031a", "secretKey": "K003-very-secret"}
 }
 
-// addStorage saves a storage and returns its ID.
+// addStorage saves a storage and returns its ID. The first is storageInput
+// as it is; each further one gets its own bucket, as one bucket and folder
+// can belong to one storage only (#1678).
 func (w *world) addStorage(t *testing.T) uuid.UUID {
 	t.Helper()
-	out, err := w.exec(t, admin, "backup.storage.save", storageInput())
+	in := storageInput()
+	var n int
+	if err := w.pool.QueryRow(context.Background(), `select count(*) from backup_storages where workspace_id = $1`, w.ws).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n > 0 {
+		in["bucket"] = fmt.Sprintf("%s-%d", in["bucket"], n+1)
+	}
+	out, err := w.exec(t, admin, "backup.storage.save", in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +124,15 @@ func TestFirstPassingStorageMakesDefaultPolicy(t *testing.T) {
 	if at == nil || at.PolicyID != p.ID || strings.Join(at.Parts, ",") != "volumes,settings" {
 		t.Fatalf("app attachment = %+v (an app backs up whatever volumes it has, and its settings)", at)
 	}
-	// A second passing storage does not make another default.
-	id2 := w.addStorage(t)
+	// A second passing storage (another bucket: the same one is refused,
+	// #1678) does not make another default.
+	second := storageInput()
+	second["name"], second["bucket"] = "B2 second", "shop-backups-2"
+	out2, err := w.exec(t, admin, "backup.storage.save", second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id2 := out2["id"].(uuid.UUID)
 	if _, err := w.exec(t, admin, "backup.storage.test", map[string]any{"id": id2}); err != nil {
 		t.Fatal(err)
 	}
@@ -347,5 +364,35 @@ func TestExpiryNote(t *testing.T) {
 	}
 	if state, note = backups.ExpiryNote(nil); state != "" || note != "" {
 		t.Fatalf("nil: %q %q", state, note)
+	}
+}
+
+// #1678: a second new storage on the same bucket and folder is refused,
+// whatever the spelling, so two storages never prune the same backups.
+// Editing the one there is still works, and another folder is another storage.
+func TestStorageSameBucketAndFolderRefused(t *testing.T) {
+	w := newWorld(t)
+	w.withBackups(t, newFleet())
+	first := w.addStorage(t)
+	again := storageInput()
+	again["name"] = "B2 again"
+	again["endpoint"] = strings.ToUpper(again["endpoint"].(string)) + "/"
+	if _, err := w.exec(t, admin, "backup.storage.save", again); err == nil || !strings.Contains(err.Error(), "already uses this bucket and folder") {
+		t.Fatalf("a second storage on the same place = %v", err)
+	}
+	var n int
+	_ = w.pool.QueryRow(context.Background(), `select count(*) from backup_storages`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("storages = %d, want 1", n)
+	}
+	edit := storageInput()
+	edit["id"], edit["secretKey"], edit["name"] = first, "", "B2 renamed"
+	if _, err := w.exec(t, admin, "backup.storage.save", edit); err != nil {
+		t.Fatalf("editing the storage itself = %v", err)
+	}
+	other := storageInput()
+	other["name"], other["prefix"] = "B2 other folder", "elsewhere"
+	if _, err := w.exec(t, admin, "backup.storage.save", other); err != nil {
+		t.Fatalf("another folder in the same bucket = %v", err)
 	}
 }

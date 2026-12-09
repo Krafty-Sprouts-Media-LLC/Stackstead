@@ -3,7 +3,7 @@
 // it spent. The drawing's "It may, by itself" and "It reads logs" are not
 // built yet, so they show as Coming soon.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { type AssistantSettings, assistantSettingsQuery, dollars, PROVIDER_NAMES } from '@/api/assistant'
 import { api } from '@/api/client'
 import { Button } from '@/components/ui/button'
@@ -15,7 +15,7 @@ import { useCurrentWorkspace } from '@/workspace'
 type Change = { on: boolean; provider: string; model: string; capCents: number }
 
 /** The lines of Assistant, and the provider dialog they open. */
-export function useAssistantLines(): { lines: Line[]; dialogs: React.ReactNode } {
+export function useAssistantLines(): { lines: Line[]; dialogs: ReactNode; details?: ReactNode } {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const q = useQuery(assistantSettingsQuery(w.id))
@@ -135,6 +135,7 @@ export function useAssistantLines(): { lines: Line[]; dialogs: React.ReactNode }
 	)
 	return {
 		lines,
+		details: <WhatIsSent provider={s.provider} className="border-t border-line py-3" />,
 		dialogs: s.canChange && <ProviderDialog s={s} open={setting} onOpenChange={setSetting} />,
 	}
 }
@@ -151,12 +152,11 @@ function ProviderDialog({
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-lg">
-				<DialogHeader>
+				<DialogHeader className="pr-8">
 					<DialogTitle>The assistant's provider</DialogTitle>
 					<DialogDescription>Your own key, stored sealed on the control server.</DialogDescription>
 				</DialogHeader>
 				<SetupForm s={s} />
-				<WhatIsSent provider={s.provider} />
 			</DialogContent>
 		</Dialog>
 	)

@@ -11,9 +11,9 @@ import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, useLast } from '@/components/confirm'
 import { Choice, Field } from '@/components/form'
+import { PanelList, PanelListItem } from '@/components/panel-list'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
-import { type Col, Table } from '@/components/table'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -128,8 +128,7 @@ function ChannelDialog({
 							/>
 							<Field
 								label="Bot token"
-								type="password"
-								autoComplete="new-password"
+								secret
 								value={f.secret ?? ''}
 								onChange={set('secret')}
 								required={!editing}
@@ -138,8 +137,8 @@ function ChannelDialog({
 						</>
 					) : (
 						<>
-							<div className="grid gap-3 sm:grid-cols-4">
-								<div className="sm:col-span-3">
+							<div className="flex flex-wrap gap-3">
+								<div className="min-w-0 flex-1 basis-48">
 									<Field
 										label="Mail server"
 										value={f.host ?? ''}
@@ -148,7 +147,9 @@ function ChannelDialog({
 										required
 									/>
 								</div>
-								<Field label="Port" value={f.port ?? ''} onChange={set('port')} required />
+								<div className="w-20 max-w-full">
+									<Field label="Port" value={f.port ?? ''} onChange={set('port')} required />
+								</div>
 							</div>
 							<Choice
 								label="Encryption"
@@ -163,8 +164,7 @@ function ChannelDialog({
 							<Field label="Login" value={f.username ?? ''} onChange={set('username')} />
 							<Field
 								label="Password"
-								type="password"
-								autoComplete="new-password"
+								secret
 								value={f.secret ?? ''}
 								onChange={set('secret')}
 								hint={editing ? 'Leave empty to keep the saved one.' : undefined}
@@ -228,52 +228,6 @@ export function Channels({ base, title, note }: { base: string; title: string; n
 		},
 		onError: (e) => toast.error(e.message),
 	})
-	const cols: Col<Channel>[] = [
-		{
-			id: 'name',
-			h: 'Channel',
-			cell: (c) => (
-				<div className="min-w-0">
-					<div className="font-medium">{c.name}</div>
-					<div className="max-w-80 text-note break-all text-ink-3">
-						{c.kind === 'email'
-							? `Email to people by their choice${c.config.others ? `, and ${c.config.others}` : ''}`
-							: `Telegram chat ${c.config.chatId}`}
-					</div>
-				</div>
-			),
-		},
-		{
-			id: 'state',
-			h: 'State',
-			cell: (c) => (
-				<div className="grid gap-1">
-					<StateWord tone={STATUS[c.status][0]}>{STATUS[c.status][1]}</StateWord>
-					{(why[c.id] || ((c.status === 'not-delivering' || c.status === 'paused') && c.lastError)) && (
-						<span className="max-w-80 text-note break-words text-err-ink">{why[c.id] || c.lastError}</span>
-					)}
-				</div>
-			),
-		},
-		{
-			id: 'act',
-			h: <span className="sr-only">Change</span>,
-			className: 'text-right',
-			cell: (c) => (
-				<div className="flex justify-end gap-1.5">
-					<Button size="sm" variant="outline" disabled={test.isPending} onClick={() => test.mutate(c)}>
-						Send test
-					</Button>
-					<Button size="sm" variant="ghost" onClick={() => setDialog({ kind: c.kind, editing: c })}>
-						Edit
-					</Button>
-					<Button size="sm" variant="ghost" onClick={() => setRemoving(c)}>
-						Remove
-					</Button>
-				</div>
-			),
-		},
-	]
 	return (
 		<>
 			<Section
@@ -296,14 +250,57 @@ export function Channels({ base, title, note }: { base: string; title: string; n
 			>
 				{channels.isError ? (
 					<p className="text-ink-2">The channels could not be read. {channels.error.message}</p>
+				) : channels.data?.length ? (
+					<PanelList label={title}>
+						{channels.data.map((c) => {
+							const error =
+								why[c.id] || ((c.status === 'not-delivering' || c.status === 'paused') && c.lastError)
+							return (
+								<PanelListItem
+									key={c.id}
+									wideActions
+									label={c.name}
+									state={
+										<StateWord tone={STATUS[c.status][0]} className="shrink-0">
+											{STATUS[c.status][1]}
+										</StateWord>
+									}
+									facts={
+										c.kind === 'email'
+											? `Email to people by their choice${c.config.others ? `, and ${c.config.others}` : ''}`
+											: `Telegram chat ${c.config.chatId}`
+									}
+									detail={error && <p className="text-note break-words text-err-ink">{error}</p>}
+									actions={
+										<>
+											<Button
+												size="sm"
+												variant="outline"
+												disabled={test.isPending}
+												onClick={() => test.mutate(c)}
+											>
+												Send test
+											</Button>
+											<Button
+												size="sm"
+												variant="ghost"
+												onClick={() => setDialog({ kind: c.kind, editing: c })}
+											>
+												Edit
+											</Button>
+											<Button size="sm" variant="ghost" onClick={() => setRemoving(c)}>
+												Remove
+											</Button>
+										</>
+									}
+								/>
+							)
+						})}
+					</PanelList>
 				) : (
-					<Table
-						label={title}
-						rows={channels.data ?? []}
-						rowKey={(c) => c.id}
-						empty="No channel yet. Without one, problems show on Home and in Activity only."
-						cols={cols}
-					/>
+					<p className="py-3 text-ui text-ink-3">
+						No channel yet. Without one, problems show on Home and in Activity only.
+					</p>
 				)}
 			</Section>
 			<ChannelDialog

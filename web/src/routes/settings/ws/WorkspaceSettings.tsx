@@ -96,6 +96,7 @@ export function WorkspaceSettings({ section }: { section: WorkspaceSection }) {
 			icon: SparklesIcon,
 			glyph: 'sparkle',
 			lines: assistant.lines,
+			details: assistant.details,
 			tip: 'Which model answers, and what it may do by itself.',
 		},
 		{

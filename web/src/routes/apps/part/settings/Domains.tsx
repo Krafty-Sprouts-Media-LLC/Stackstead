@@ -10,6 +10,7 @@ import type { Service } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, Pick } from '@/components/confirm'
+import { SecretInput } from '@/components/secret-input'
 import { Section } from '@/components/section'
 import { Table } from '@/components/table'
 import { Tag } from '@/components/tag'
@@ -286,12 +287,10 @@ export function DomainsSection({ s }: { s: Service }) {
 									<Label htmlFor="dom-pass" className="sr-only">
 										Password
 									</Label>
-									<Input
+									<SecretInput
 										id="dom-pass"
-										type="password"
 										className="h-8 w-56 text-ui"
 										placeholder="At least 12 characters"
-										autoComplete="new-password"
 										value={pass}
 										onChange={(e) => setPass(e.target.value)}
 									/>

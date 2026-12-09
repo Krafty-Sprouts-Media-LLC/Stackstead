@@ -232,3 +232,29 @@ func TestRunOnceOutOfMemorySaysItsCap(t *testing.T) {
 		t.Fatalf("%d containers left behind", n)
 	}
 }
+
+// #1685: a one-off container that mounts a volume which does not exist yet
+// (a backup of an app before its first deploy) must not leave Docker to make
+// it: Docker makes it without Stackstead's label, and the app's first deploy
+// then refuses it ("not created by Stackstead").
+func TestRunOnceMissingVolumeIsMadeManaged(t *testing.T) {
+	d, _, run := setup(t)
+	ctx := context.Background()
+	vol := "ss-test-missing-" + run
+	t.Cleanup(func() {
+		c, err := client.New(client.FromEnv)
+		if err != nil {
+			return
+		}
+		defer func() { _ = c.Close() }()
+		_, _ = c.VolumeRemove(context.Background(), vol, client.VolumeRemoveOptions{Force: true})
+	})
+	o := oneShot(run, "ls", "/data")
+	o.Mounts = []docker.Mount{{Volume: vol, Target: "/data", ReadOnly: true}}
+	if _, err := d.RunOnce(ctx, o, nil, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.EnsureVolume(ctx, vol, nil); err != nil {
+		t.Fatalf("the deploy refused the volume a one-off had made: %v", err)
+	}
+}

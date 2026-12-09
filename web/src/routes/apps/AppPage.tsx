@@ -109,7 +109,9 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 				(d) => d.projectId === p.id && d.environmentId === shown.id && d.status === 'succeeded',
 			)
 		: undefined
-	const up = parts.filter((x) => x.kind !== 'outside' && x.status === 'running').length
+	// What is running is the part's own status, as Metrics says it: an open alert or a failed deploy
+	// colours its card but does not stop it (the count read 0 of 4 while Metrics said Running on all four).
+	const up = (m?.parts ?? []).filter((x) => x.kind !== 'outside' && x.status === 'running').length
 	const own = parts.filter((x) => x.kind !== 'outside').length
 
 	return (
