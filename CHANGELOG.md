@@ -9,7 +9,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [1.12.1] - 2026-12-09
 
-Settings that fit their panels, key fields password managers stay out of, and backup storage fixes. Update with the **Update** button; helpers update themselves. Let every server's helper update: reading Cloudflare R2's expiry rules is done by the helper.
+Settings that fit their panels, key fields password managers stay out of, and backup storage fixes. Update with the **Update** button; helpers update themselves. Let every server's helper update: reading Cloudflare R2's expiry rules and the volume fix are in the helper.
 
 ### Security
 
@@ -20,6 +20,7 @@ Settings that fit their panels, key fields password managers stay out of, and ba
 - Saving a storage twice no longer makes two storages for the same bucket. A second press updates the one saved, and the dialog says Done once it works. Two storages can't share a bucket and folder, so they never prune each other's backups (#1678).
 - Cloudflare R2's expiry rules are read now. Before, every R2 storage said "Could not check expiry rules" (#1677). The warning, when there is one, is short on its row and in its pop-up.
 - A skipped restore test, or none passing lately, shows amber and says which happened (#1651).
+- A backup taken before an app's first deploy no longer leaves a volume without Stackstead's label. That made the first deploy fail with "volume … not created by Stackstead" (#1685). If you already hit it, remove the stray empty volume on that server (`docker volume rm <name>`) and deploy again.
 
 ### Settings
 

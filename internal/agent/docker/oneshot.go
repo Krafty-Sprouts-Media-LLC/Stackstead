@@ -147,6 +147,11 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 	hc.BlkioWeight = o.BlkioWeight
 	hc.NetworkMode = container.NetworkMode(o.Network)
 	for _, m := range o.Mounts {
+		if m.Bind == "" {
+			if err := d.madeManaged(ctx, m.Volume); err != nil {
+				return "", err
+			}
+		}
 		mm := mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Target, ReadOnly: m.ReadOnly}
 		if m.Bind != "" {
 			mm.Type, mm.Source = mount.TypeBind, m.Bind
@@ -379,4 +384,19 @@ func (d *Driver) Beside(ctx context.Context, name string) (Beside, error) {
 		}
 	}
 	return b, nil
+}
+
+// madeManaged makes the named volume, labelled as Stackstead's, when it does
+// not exist yet; one that exists is left as it is, whoever made it. A volume
+// a one-off mounts is otherwise made by Docker with no labels, and the app's
+// first deploy then refuses it as "not created by Stackstead" (#1685): a
+// backup runs before the first deploy when "backed up every night" is on.
+func (d *Driver) madeManaged(ctx context.Context, name string) error {
+	if _, err := d.c.VolumeInspect(ctx, name, client.VolumeInspectOptions{}); err == nil {
+		return nil
+	} else if !cerrdefs.IsNotFound(err) {
+		return err
+	}
+	_, err := d.c.VolumeCreate(ctx, client.VolumeCreateOptions{Name: name, Labels: managedLabels(nil)})
+	return err
 }
