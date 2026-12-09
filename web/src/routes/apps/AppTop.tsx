@@ -33,7 +33,7 @@ import { changesWord, neverDeployed, tabMarks, useChanges } from '@/routes/apps/
 import { EnvSwitch, isProduction, liveCommits } from '@/routes/apps/env-switch'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
-import { partTrouble, unreachableServers } from '@/routes/apps/trouble'
+import { partBackups, partTrouble, unreachableServers } from '@/routes/apps/trouble'
 import { type DeployUnit, unitsOf } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -90,7 +90,7 @@ export function AppTop({
 	const parts = map.data?.parts ?? []
 	// Its server serves it, but visitors cannot reach that server (#455).
 	const cut = !!current && unreachableServers(alerts.data ?? []).has(current.serverId)
-	const st = appState(parts, trouble, cut && parts.some((x) => x.public))
+	const st = appState(parts, trouble, cut && parts.some((x) => x.public), partBackups(alerts.data ?? []))
 	const address = parts.find((x) => x.public)?.domains[0]
 	// The app's version is its last deploy of an app part: a database taken
 	// along, or deployed alone, does not name it (#902).
@@ -151,6 +151,7 @@ export function AppTop({
 					>
 						<Dot tone={st.tone} />
 						{st.word}
+						{st.note && <span className="font-medium text-warn-ink">· {st.note}</span>}
 					</span>
 				}
 				meta={

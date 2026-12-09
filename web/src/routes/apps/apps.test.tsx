@@ -339,6 +339,77 @@ describe('Apps', () => {
 	})
 })
 
+/** An open backup alert on a part, as the API lists it: a data-safety warning, "Tell me today" (#1637). */
+const backupAlert = (serviceId: string, kind = 'backup-failing') => ({
+	id: `a-${serviceId}`,
+	kind,
+	subjectKind: 'service',
+	subjectId: serviceId,
+	serviceId,
+	name: serviceId,
+	severity: 'action',
+	state: 'open',
+	openedAt: '2026-12-08T10:00:00Z',
+	resolvedAt: null,
+	snoozedUntil: null,
+	snoozedTillResolved: false,
+	title: 'Backup failing',
+	what: 'The backup key is missing on this server.',
+	matters: '',
+	todo: '',
+	detail: '',
+	link: '/w1/apps/p1',
+})
+
+describe('an app whose backups fail but whose parts run (#1637)', () => {
+	const failing = {
+		[`GET ${W}/alerts?state=open`]: { body: { alerts: [backupAlert('v1'), backupAlert('v2')] } },
+	}
+
+	it('says Running with an amber note on the Apps list, and no red', async () => {
+		api('owner', [booking], failing)
+		renderAt('/w1/apps')
+		await (await main()).findByRole('link', { name: /^Booking/ })
+		const row = rowOf(await main(), /^Booking/)
+		await waitFor(() => expect(row).toHaveTextContent('backups failing'))
+		expect(row).toHaveTextContent('Running')
+		expect(row).not.toHaveTextContent('need you')
+		expect(row.querySelector('.text-err-ink, .bg-err')).toBeNull()
+		expect(within(row).getByText(/backups failing/)).toHaveClass('text-warn-ink')
+	})
+
+	it('keeps the header Running, the parts green, and the backup line amber', async () => {
+		api('owner', [booking], failing)
+		renderAt('/w1/apps/p1')
+		await screen.findByRole('heading', { level: 1, name: /Booking/ })
+		const note = await screen.findByText(/backups failing/)
+		expect(note).toHaveClass('text-warn-ink')
+		expect(note.parentElement).toHaveTextContent('Running')
+		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
+		await waitFor(() => expect(within(map).getAllByText('Backup failing').length).toBe(2))
+		for (const line of within(map).getAllByText('Backup failing')) expect(line).toHaveClass('text-warn-ink')
+		expect(map.querySelector('.bg-err, .text-err-ink')).toBeNull()
+	})
+
+	it('shows the sidebar count amber', async () => {
+		api('owner', [booking], failing)
+		renderAt('/w1/apps')
+		await main()
+		const badge = await screen.findByRole('img', { name: '2 backup problems' })
+		expect(badge).toHaveClass('bg-warn')
+	})
+
+	it('says waiting, not failing, while only the key is awaited', async () => {
+		api('owner', [booking], {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [backupAlert('v1', 'backup-key-waiting')] } },
+		})
+		renderAt('/w1/apps')
+		await (await main()).findByRole('link', { name: /^Booking/ })
+		const row = rowOf(await main(), /^Booking/)
+		await waitFor(() => expect(row).toHaveTextContent('backups waiting'))
+	})
+})
+
 describe('one app', () => {
 	it('shows its header, its tabs, and its parts map with a wire for a real link', async () => {
 		api('owner', [booking])
