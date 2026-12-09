@@ -239,6 +239,13 @@ describe("an app's Overview, V7", () => {
 		expect(strip.compareDocumentPosition(how) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 	})
 
+	it('counts a part that has an open alert as running, as Metrics does', async () => {
+		api({ [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert] } } })
+		renderAt('/w1/apps/p1')
+		const parts = await screen.findByRole('region', { name: 'Its parts' })
+		expect(parts).toHaveTextContent('2 of 2 running')
+	})
+
 	it('says it is healthy in one quiet line when nothing needs you', async () => {
 		api()
 		renderAt('/w1/apps/p1')

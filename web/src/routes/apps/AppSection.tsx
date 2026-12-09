@@ -24,10 +24,9 @@ import { AppSettingsPane } from '@/routes/apps/AppSettings'
 import { AppTop } from '@/routes/apps/AppTop'
 import { AppVariables } from '@/routes/apps/AppVariables'
 import { EnvironmentBranch } from '@/routes/apps/EnvironmentBranch'
-import { PartChoice, partsOf as servicesOf } from '@/routes/apps/PartChoice'
+import { partsOf as servicesOf } from '@/routes/apps/PartChoice'
 import { ProjectStandard } from '@/routes/apps/ProjectStandard'
 import { AppLogs } from '@/routes/apps/part/AppLogs'
-import { MetricsTab } from '@/routes/apps/part/Metrics'
 import { RunsTab } from '@/routes/apps/part/Runs'
 import { TerminalTab } from '@/routes/apps/part/Terminal'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -233,18 +232,6 @@ function AppSectionView({
 							detail={part}
 							href={here}
 						/>
-						{/* A part's own charts open when its row is clicked (v6 keeps the tab to the rows). */}
-						{part && (
-							<Section
-								id="part"
-								title={`${part}, its own`}
-								hint="A part's requests, errors and limits, with Suggest an alert."
-							>
-								<PartChoice env={current} part={part} href={here}>
-									{(s) => <MetricsTab s={s} p={p} />}
-								</PartChoice>
-							</Section>
-						)}
 					</div>
 				)}
 				{section === 'logs' && (
