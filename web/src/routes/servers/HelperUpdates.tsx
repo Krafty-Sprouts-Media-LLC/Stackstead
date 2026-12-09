@@ -30,6 +30,8 @@ export type HelperUpdateStatus = {
 	/** Servers that could not update, skipped until a resume (#110). */
 	failed?: number
 	lastFailure?: string
+	/** Servers that keep their version while a move holds them (#1607). */
+	held?: number
 }
 
 const KEY = ['helper-updates']
@@ -135,6 +137,13 @@ export function HelperUpdates() {
 					<p className="text-warn-ink">
 						{r.failed === 1 ? '1 server' : `${r.failed} servers`} could not update and{' '}
 						{r.failed === 1 ? 'was' : 'were'} skipped: {r.lastFailure}. Resume tries again.
+					</p>
+				)}
+				{!done && Boolean(r.held) && (
+					<p className="text-ink-2">
+						{r.held === 1
+							? '1 server keeps its version while a move holds it.'
+							: `${r.held} servers keep their version while a move holds them.`}
 					</p>
 				)}
 				{r.paused && !r.stopped && (
