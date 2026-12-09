@@ -219,16 +219,31 @@ func publish() error {
 	if err := os.WriteFile(filepath.Join(dir, "manifest.sig"), ed25519.Sign(priv, body), 0o644); err != nil {
 		return err
 	}
+	// Each file goes up in one request: R2 lost parts of multipart uploads
+	// twice in a row for 1.11.4 ("InvalidPart"), and every release file is
+	// far under R2's 5 GB single-upload limit.
+	cfg := filepath.Join(os.TempDir(), "stackstead-release-aws.cfg")
+	if err := os.WriteFile(cfg, []byte("[default]\ns3 =\n  multipart_threshold = 4GB\n  max_concurrent_requests = 4\n"), 0o600); err != nil {
+		return err
+	}
 	s3 := func(stdin io.Reader, args ...string) ([]byte, error) {
 		c := exec.Command("aws", append([]string{"s3"}, append(args, "--endpoint-url", endpoint)...)...)
-		c.Env = append(os.Environ(), "AWS_ACCESS_KEY_ID="+os.Getenv("RELEASE_KEY_ID"), "AWS_SECRET_ACCESS_KEY="+os.Getenv("RELEASE_KEY_SECRET"), "AWS_DEFAULT_REGION=auto")
+		c.Env = append(os.Environ(), "AWS_ACCESS_KEY_ID="+os.Getenv("RELEASE_KEY_ID"), "AWS_SECRET_ACCESS_KEY="+os.Getenv("RELEASE_KEY_SECRET"), "AWS_DEFAULT_REGION=auto", "AWS_CONFIG_FILE="+cfg)
 		c.Stdin, c.Stderr = stdin, os.Stderr
 		return c.Output()
 	}
 	base := "s3://" + bucket
 	fmt.Printf("Uploading %s to the release bucket...\n", version)
-	if _, err := s3(nil, "cp", dir, base+"/releases/"+version+"/", "--recursive", "--only-show-errors"); err != nil {
-		return fmt.Errorf("uploading the files failed: %w", err)
+	var upErr error
+	for try := 1; try <= 3; try++ {
+		if _, upErr = s3(nil, "cp", dir, base+"/releases/"+version+"/", "--recursive", "--only-show-errors"); upErr == nil {
+			break
+		}
+		fmt.Printf("Upload try %d failed; trying again.\n", try)
+		time.Sleep(time.Duration(try*10) * time.Second)
+	}
+	if upErr != nil {
+		return fmt.Errorf("uploading the files failed: %w", upErr)
 	}
 	channels := []string{"rc"}
 	if m.Channel == "final" {
