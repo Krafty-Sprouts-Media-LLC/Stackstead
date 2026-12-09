@@ -137,6 +137,11 @@ func (s *server) appProposal(w http.ResponseWriter, r *http.Request, reader apps
 		WriteError(w, err, s.Logf)
 		return
 	}
+	// The repository's name when no app has it, else a free one (#1611).
+	if p.Name, err = apps.FreeName(ctx, s.Pool, workspaceFrom(r), p.Name); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	fits, err := apps.Fits(ctx, s.Pool, workspaceFrom(r), p)
 	if err != nil {
 		WriteError(w, err, s.Logf)
