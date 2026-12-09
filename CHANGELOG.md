@@ -7,6 +7,21 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.11.5] - 2026-12-09
+
+Small fixes for moves, database conversions and older helpers. Update with the **Update** button; helpers update themselves.
+
+### Servers and moves
+
+- A helper whose move record was damaged when it started now says so on its server's page, with the helper's own words and what to run. Until now this showed only in the server's login message (#1527). The warning clears when the move ends.
+- A helper from 1.9.0 to 1.9.x counts as able to run MySQL and MariaDB parts. Parts made on 1.9 had their deploys refused until the helper reached 1.10 (#1463).
+
+### Databases
+
+- A conversion checks that the part is running, not only that it isn't held (#1574).
+- After a conversion is undone, Stackstead keeps trying to release the part's hold, logging each failed try. After five failed tries, it says once in Activity that it keeps trying (#1574).
+- After 30 days, Stackstead removes the old part a conversion replaced, but only if that part is still stopped. A part someone started again after the conversion is now kept, even if it was stopped again later, along with its data (#1563).
+
 ## [1.11.4] - 2026-12-09
 
 Safety fixes for databases, backups, moves and sign-in, a clearer word when backups wait for the key, and backup problems shown in amber instead of red. Update with the **Update** button; helpers update themselves. Several fixes run in the helper, so let every server's helper update too.
