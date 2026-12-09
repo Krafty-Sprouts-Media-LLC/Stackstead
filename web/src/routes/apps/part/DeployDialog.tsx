@@ -24,11 +24,8 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { when } from '@/lib/format'
-import { deployVersion } from '@/lib/version'
 import { ToneWord } from '@/routes/apps/part/tone'
 import {
-	type Deployment,
 	type DeployUnit,
 	deployCheckQuery,
 	type Problem,
@@ -292,48 +289,6 @@ export function DeployDialog({
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
-	)
-}
-
-/** Rolls back to a deployment that succeeded: its image and settings, not variables or data. */
-export function RollbackDialog({
-	deployment,
-	serviceName,
-	onOpenChange,
-	onDone,
-}: {
-	deployment: Deployment | null
-	serviceName: string
-	onOpenChange: (o: boolean) => void
-	onDone?: (id: string) => void
-}) {
-	const w = useCurrentWorkspace()
-	const refresh = useRefreshService()
-	const d = deployment
-	return (
-		<Confirm
-			open={!!d}
-			onOpenChange={onOpenChange}
-			destructive={false}
-			title={d ? `Roll ${serviceName} back to ${deployVersion(d)}?` : 'Roll back?'}
-			desc={
-				<>
-					Runs the image and settings of the deployment from {d ? when(d.createdAt) : ''} again. Database
-					changes are not undone, and variables keep their current values. The version running now is kept, so
-					you can deploy it again.
-				</>
-			}
-			action="Roll back"
-			onConfirm={async () => {
-				if (!d) return
-				const r = await api<{ deploymentId: string }>(`${wsPath(w.id)}/deployments/${d.id}/rollback`, {
-					method: 'POST',
-				})
-				toast.success(`Rolling ${serviceName} back to ${deployVersion(d)}.`)
-				await refresh(w.id)
-				onDone?.(r.deploymentId)
-			}}
-		/>
 	)
 }
 
