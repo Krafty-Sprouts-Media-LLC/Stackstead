@@ -3,8 +3,9 @@ package backups
 // A server waiting for the backup key (#1629, "Saying it at once" in
 // docs/superpowers/specs/2026-12-08-backup-key-from-kit-design.md). Its
 // runs stay queued until it holds the key: the Backups page says so at
-// once, with the way out, and after 10 minutes an alert opens. The alert
-// closes once the server is given the key.
+// once, with the way out, and after 10 minutes an alert opens. The
+// scheduler's look closes it once the server stops waiting, however it
+// stopped (given the key, skipped, removed).
 
 import (
 	"context"
@@ -57,12 +58,12 @@ func (s *Scheduler) keyWaits(ctx context.Context, now time.Time) error {
 		ws, server uuid.UUID
 		name       string
 	}
+	// A key change's switch is not left out: a server waiting before it
+	// waits through it, and its alert must not close and open again.
 	rows, err := s.d.Pool.Query(ctx, `select distinct r.workspace_id, r.server_id, s.name from backup_runs r
 		join servers s on s.id = r.server_id and s.removed_at is null
 		where r.status = 'queued' and r.queued_at < $1 and r.trigger <> 'undo'
 			and not `+hasCurrentWrap("r.workspace_id", "r.server_id"), now.Add(-keyWaitAfter))
-	// A key change's switch is not left out: a server waiting before it
-	// waits through it, and its alert must not close and open again.
 	if err != nil {
 		return err
 	}
