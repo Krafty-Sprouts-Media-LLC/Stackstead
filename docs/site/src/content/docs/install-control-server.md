@@ -154,7 +154,7 @@ If you set `STACKSTEAD_HELPER_PUBLIC_URL` yourself, that address is kept as you 
 
 ## Apps on the control server's own machine
 
-When the machine that runs the control server is also added as a server, an app deployed there is built and run beside the control server and everything it keeps: every workspace's settings and secrets. So deploys to that server are refused until an instance admin allows them: open **Servers**, the server, **Settings**, **Security**, and turn on **Apps on this machine**. A workspace's owner cannot turn it on. Turning it off stops new deploys; apps already there keep running. A server that already had apps when you updated keeps taking deploys.
+When the machine that runs the control server is also added as a server, an app deployed there is built and run beside the control server and everything it keeps: every workspace's settings and secrets. So deploys to that server are refused until an instance admin allows them: open **Servers**, the server, **Settings**, **Security**, and turn on **Apps on this machine**. A workspace's owner cannot turn it on. Turning it off stops every deploy there, including the ones that change an app already on the machine: a restart with fresh variables, a database's limits and a roll back are refused too. Apps already there keep running as they are. A server that already had apps when you updated keeps taking deploys.
 
 If other people's workspaces share this Stackstead, keep it off and run apps on other servers.
 

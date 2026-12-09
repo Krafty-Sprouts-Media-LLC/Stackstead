@@ -721,7 +721,7 @@ func (e *Engine) MayDeployServer(ctx context.Context, q db.Querier, server uuid.
 	if allowed || !marked && !e.d.ControlMachine(server) {
 		return nil
 	}
-	return actions.Invalid(name + " is the machine the control server itself runs on. An app deployed there runs beside the control server and everything it keeps, so an instance admin must allow it first: Servers, " + name + ", Settings, Apps on this machine.")
+	return actions.Invalid(name + " is the machine the control server itself runs on. An app deployed there runs beside the control server and everything it keeps, so an instance admin must allow it first: Servers, " + name + ", Settings, Apps on this machine. With it off, apps already there are refused too when they restart with new variables, change their limits or roll back; they keep running as they are.")
 }
 
 // MayDeploy is the refusal a deploy to env would get before anything else

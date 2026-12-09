@@ -156,6 +156,9 @@ func TestTunnel_CheckAndOpenList(t *testing.T) {
 		}
 		return out
 	}
+	if out := check(owner); out["publicUrl"] == nil || out["publicUrl"] == "" {
+		t.Fatalf("check gives no public address: %v", out)
+	}
 	if out := check(owner); out["allowed"] != true || out["open"] != float64(0) || out["max"] != float64(4) {
 		t.Fatalf("owner = %v", out)
 	}

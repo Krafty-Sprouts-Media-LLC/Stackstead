@@ -316,6 +316,25 @@ describe("how to connect, in the part's panel", () => {
 		)
 	})
 
+	it("the command uses the public address the server gives, not the browser's host (#1494)", async () => {
+		api(
+			'developer',
+			{ ...PG, allowDeveloperTunnel: true },
+			{
+				[`GET ${W}/databases/d1/tunnel-check`]: {
+					body: { allowed: true, open: 0, max: 4, publicUrl: 'https://stack.example.com/' },
+				},
+			},
+		)
+		await openConnect()
+		expect(
+			await screen.findByText('curl -fsSL https://stack.example.com/install-cli.sh | sh'),
+		).toBeInTheDocument()
+		expect(
+			screen.getByText('stackstead login --url https://stack.example.com --token ss_p_...'),
+		).toBeInTheDocument()
+	})
+
 	it("says the server's reason when the person may not open another tunnel, and lists the open ones (#116)", async () => {
 		const full = 'You already have 4 database tunnels open. Close one first.'
 		const calls = api('owner', PG, {

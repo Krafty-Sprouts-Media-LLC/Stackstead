@@ -131,8 +131,18 @@ func TestMoveEndedByHandAfterTheSwitchWaitsForAChoice(t *testing.T) {
 	if _, err := m.exec(t, admin, "move.keep", map[string]any{"moveId": id, "server": m.to, "name": app}); err == nil {
 		t.Fatal("an admin kept a copy")
 	}
-	if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": m.to, "name": "wrong"}); err == nil {
-		t.Fatal("a copy was kept with the wrong name")
+	if !strings.Contains(got.err, "missing from the app") {
+		t.Fatalf("the alert's words do not say writes on the copy not kept are lost: %q", got.err)
+	}
+	// Stop while the owner chooses says what is true: nothing waits to be
+	// removed, the choice is the way out (#1467 item 8), and nothing ends.
+	if _, err := m.exec(t, owner, "move.stop", map[string]any{"moveId": id}); err == nil ||
+		strings.Contains(err.Error(), "removes the old") || !strings.Contains(err.Error(), "Keep the copy on apps-02") {
+		t.Fatalf("Stop while the owner chooses: %v", err)
+	}
+	if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": m.to, "name": "wrong"}); err == nil ||
+		!strings.Contains(err.Error(), "missing from "+app) {
+		t.Fatalf("a copy was kept with the wrong name, or its words say nothing of lost writes: %v", err)
 	}
 	if _, err := m.exec(t, owner, "move.keep", map[string]any{"moveId": id, "server": uuid.New(), "name": app}); err == nil {
 		t.Fatal("a third server was chosen")

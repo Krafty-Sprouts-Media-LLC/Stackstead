@@ -88,15 +88,20 @@ func registerMoveActions(reg *actions.Registry, d *Deps) {
 			}
 			env, app := m.env, m.app
 			switch {
+			case state == moves.StateChoose:
+				// Nothing is waiting to be removed: the app runs on neither
+				// server until an owner keeps the copy on the new one (#1467).
+				return actions.Result{}, actions.Invalid(app + " may have writes on both " + m.fromName + " and " + m.toName +
+					", so stopping the move does not apply. Keep the copy on " + m.toName + "; the copy on " + m.fromName + " is kept, not deleted.")
 			case state == moves.StateSwitched || (state != moves.StateRunning && m.detail.SwitchedAt != nil):
-				return actions.Result{}, actions.Invalid(app + " has moved to " + m.toName + "; its quiet time on " + m.fromName + " ends when " +
-					m.fromName + " removes the old parts.")
+				return actions.Result{}, actions.Invalid(app + " has moved to " + m.toName + "; its quiet time on " + m.fromName +
+					" ends when " + m.fromName + " removes the old parts, and the move can no longer be put back.")
 			case state != moves.StateRunning:
 				return actions.Result{}, actions.Invalid("This move has already ended; stopping it puts nothing back.")
 			case m.detail.Disarmed && !strings.EqualFold(strings.TrimSpace(in.Name), app):
 				return actions.Result{}, actions.Invalid("Type " + app + " to end the quiet time on " + m.fromName + ". " + app +
-					" becomes writable on " + m.fromName + " again. If visitors already reached " + app + " on " + m.toName + ", what they write on " +
-					m.fromName + " is lost.")
+					" becomes writable on " + m.fromName + " again and the move is put back: " + m.toName + " does not serve " + app +
+					" yet, so nothing written on " + m.toName + " is lost, and the copy made there is not used.")
 			}
 			// Ended in this transaction, on the row it locked: a switch
 			// that comes after finds it ended and never writes.
@@ -145,7 +150,7 @@ func registerMoveActions(reg *actions.Registry, d *Deps) {
 				return actions.Result{}, actions.Invalid("Keep the copy on " + m.toName + ".")
 			}
 			if !strings.EqualFold(strings.TrimSpace(in.Name), m.app) {
-				return actions.Result{}, actions.Invalid("Type " + m.app + " to keep its copy on " + m.toName + ".")
+				return actions.Result{}, actions.Invalid("Type " + m.app + " to keep its copy on " + m.toName + ". Writes made on " + m.fromName + " since the switch will be missing from " + m.app + ".")
 			}
 			summary, err := d.keepCopy(ctx, tx, &m)
 			if err != nil {
