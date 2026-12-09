@@ -232,8 +232,8 @@ export function DomainsSection({ s }: { s: Service }) {
 						{www && (
 							<p className="basis-full text-note text-ink-3">
 								Stackstead does not check www{host.trim() ? `.${host.trim()}` : ''} against the dashboard’s
-								own address. It matters only for an app on the control server’s machine: make sure the
-								dashboard does not use that address.
+								own address. Stackstead makes the www record wherever the app runs, so this matters when the
+								app is on the control server’s machine: make sure the dashboard does not use that address.
 							</p>
 						)}
 						<Button
