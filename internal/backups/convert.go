@@ -781,7 +781,11 @@ func (d *Deps) unusedVolumes(ctx context.Context, ws, server uuid.UUID, vols []s
 			return nil, err
 		}
 		var list []services.Volume
-		_ = json.Unmarshal(raw, &list)
+		// Unreadable: refuse rather than count its volumes as unused, since
+		// this decides what is deleted (#1658 review).
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, fmt.Errorf("the volumes of a part on the server could not be read, so nothing was removed: %w", err)
+		}
 		for _, v := range list {
 			used[deploys.PartVolume(env, v)] = true
 		}
