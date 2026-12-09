@@ -433,6 +433,8 @@ export const addApp7 = {
 		// #895: a variable the Compose file requires says so, with the file's own reason, as Needed.
 		'vrow @text': 'a required variable is marked Needed, with why the app cannot start without it (#895)',
 		'vrow height': 'the Needed mark and its reason take a line (#895)',
+		// #1616: a secret value shows dots, with an eye to show it (the owner asked for it).
+		'vrow @icons': 'a secret value has an eye to show and hide it (#1616)',
 		// #803: Decided for you says On or Off: it is not chosen here, only later in the app's Settings.
 		'sline @text': 'On or Off in words, and where it is changed later: not chosen on this page (#803)',
 		'sline #2 @text': 'On in words: not chosen on this page (#803)',
