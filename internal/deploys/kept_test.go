@@ -174,3 +174,27 @@ func TestDeploy_ActivityDoesNotNameTheKeptPart(t *testing.T) {
 		})
 	}
 }
+
+// #1605: the Activity of a rollback of a group names the parts it really
+// brings back, not a kept converted part it leaves out.
+func TestRollback_ActivityDoesNotNameTheKeptPart(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	e, _ := newEngine(t, f)
+	db := f.worker(t)
+	g := f.group(t, nil, f.web, db)
+	v1 := f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	f.keep(t, db, true)
+	if _, err := f.reg.Execute(ctx, "deploy.rollback", actions.Call{Actor: dev, WorkspaceID: f.ws,
+		Input: json.RawMessage(`{"deploymentId":"` + v1.ID.String() + `"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	var summary, kept string
+	if err := f.pool.QueryRow(ctx, `select summary from activity where workspace_id = $1 and action = 'deploy.rollback' order by at desc limit 1`, f.ws).Scan(&summary); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.pool.QueryRow(ctx, `select name from services where id = $1`, db).Scan(&kept)
+	if strings.Contains(summary, kept) || !strings.Contains(summary, "web") {
+		t.Fatalf("Activity = %q: names the kept part %q, or not the web part", summary, kept)
+	}
+}

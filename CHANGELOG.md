@@ -5,6 +5,11 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [Unreleased]
+
+### Backups
+- **TimescaleDB dumps need two extra steps to load by hand** ([#1561](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1561)). The 1.11.2 note that a PostgreSQL part's `stackstead-dump.sql` "loads even if the copied files do not start" has this exception: a TimescaleDB database, a PostgreSQL add-on, loads fully only with `timescaledb_pre_restore()` and `timescaledb_post_restore()` run in the app's own database. The Backups screen and the backups guide say so, with the commands. Nothing changes in how backups are taken.
+
 ## [1.11.2] - 2026-12-08
 
 Fixes for new servers, moving apps, old MySQL dumps and helper updates. Update with the **Update** button; helpers update themselves. Several fixes run in the helper, so let every server's helper update too.

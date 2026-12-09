@@ -3157,7 +3157,13 @@ func (e *Engine) rollbackRequest(ctx context.Context, tx pgx.Tx, c actions.Call,
 	if err := keepsDatabaseImage(svcs, snaps); err != nil {
 		return Request{}, "", err
 	}
-	summary := "Rolled back " + serviceNames(svcs) + " to " + old.Tag
+	// The Activity names the parts the rollback really changes: a kept
+	// converted part is left out of it, as it is of a deploy (#1605).
+	named := svcs
+	if covered, _, err := coveredParts(ctx, tx, req); err == nil {
+		named = covered
+	}
+	summary := "Rolled back " + serviceNames(named) + " to " + old.Tag
 
 	// Images built from Git run as they were: the server is asked
 	// whether it still has each one, by its image ID.

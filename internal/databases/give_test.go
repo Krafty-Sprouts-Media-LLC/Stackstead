@@ -4,6 +4,7 @@ package databases_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -24,6 +25,15 @@ func TestGiveToTheDataRole(t *testing.T) {
 	owner.Role = tenancy.RoleOwner
 	if _, err := w.exec(owner, "database.user.give", in); err != nil {
 		t.Fatal(err)
+	}
+	// The Activity is written before the helper has done anything, so it
+	// must not say the give happened (#1395 item 4).
+	var summary string
+	if err := w.pool.QueryRow(ctx, `select summary from activity where workspace_id = $1 and action = 'database.user.give' order by at desc limit 1`, w.ws).Scan(&summary); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(summary, "Started giving ") || strings.HasPrefix(summary, "Gave ") {
+		t.Fatalf("Activity = %q", summary)
 	}
 	w.h.reset()
 	if err := w.u.Give(ctx, w.ws, w.db, w.web); err != nil {

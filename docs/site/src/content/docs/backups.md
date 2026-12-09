@@ -56,7 +56,7 @@ A policy has a **Name**, a schedule, the **keeps**, and the **Storages** it send
 
 Files are copied while the app runs. That is fine for uploads and media. If an app keeps a database in a file (SQLite), a copy can catch it mid-write: its Backups section says so. Use a database service for data like that.
 
-**MySQL and MariaDB run as an app part** (a WordPress site's database, for example) are dumped before their files are copied. Stackstead runs `mariadb-dump` or `mysqldump` in the part's own container, in one transaction, and writes the result to `stackstead-dump.sql` in the data folder (`/var/lib/mysql`), so every restore point holds a whole copy of the databases beside the files. The password never leaves the container.
+**MySQL and MariaDB run as an app part** (a WordPress site's database, for example) are dumped before their files are copied. Stackstead runs `mariadb-dump` or `mysqldump` in the part's own container, in one transaction, and writes the result to `stackstead-dump.sql` in the data folder (`/var/lib/mysql`, or `/bitnami/mariadb` or `/bitnami/mysql` for Bitnami's images), so every restore point holds a whole copy of the databases beside the files. The password never leaves the container.
 
 - A restore brings the data folder back. If the database does not start from the copied files, load the dump into a fresh one: `mariadb -u root -p < stackstead-dump.sql`.
 - **Bitnami images keep their data one folder down.** Bitnami's MariaDB and MySQL mount the volume at `/bitnami/mariadb` (or `/bitnami/mysql`) and keep the databases in its `data` folder. `stackstead-dump.sql` is written in the mounted folder itself, beside `data`, not inside it. Look for it there after a restore.
@@ -65,10 +65,28 @@ Files are copied while the app runs. That is fine for uploads and media. If an a
 - The dump takes about as much disk as the data. It is replaced at each backup.
 - A server whose helper is older than 1.9.0 copies the files without a dump; Coverage then says the copy may not restore, until the helper updates.
 
-**PostgreSQL run as an app part** (an app's own `postgres`, `postgis`, `pgvector`, `timescaledb` or Bitnami `postgresql` image) is dumped the same way. Stackstead runs `pg_dumpall` in the part's own container (or `pg_dump` of its one database when the image's user is not a superuser) and writes `stackstead-dump.sql` into the data folder (`/var/lib/postgresql/data`, or `/var/lib/postgresql` from PostgreSQL 18). The password never leaves the container.
+**PostgreSQL run as an app part** (an app's own `postgres`, `postgis`, `pgvector`, `timescaledb` or Bitnami `postgresql` image) is dumped the same way. Stackstead runs `pg_dumpall` in the part's own container (or `pg_dump` of its one database when the image's user is not a superuser) and writes `stackstead-dump.sql` into the data folder (`/var/lib/postgresql/data`, or `/var/lib/postgresql` from PostgreSQL 18; `/bitnami/postgresql` for Bitnami's image, beside its `data` folder as above; `/home/postgres/pgdata` for `timescaledb-ha`). The password never leaves the container.
 
 - If the database does not start from the copied files, load the dump into a fresh one: `psql -U postgres -f stackstead-dump.sql postgres`. Lines that re-create a role or database the fresh one already has fail harmlessly.
 - Each database in the dump is whole on its own; two databases are not taken at the same instant.
+- **TimescaleDB, a PostgreSQL add-on, needs two extra steps.** Loading its dump with plain `psql` can lose rows without a clear error. In a test with compressed data, 21 of 2,000 rows were missing and the only sign was one line, `could not find hypertable`, among the harmless "role already exists" lines. This order loaded every row. Use a fresh database from the same TimescaleDB image, so the add-on has the same version:
+  1. Make the app's own database. Its name is on the `CREATE DATABASE` line of the dump (here `shop`): `psql -U postgres -c "CREATE DATABASE shop"`
+  2. In that database, run `psql -U postgres -d shop -c "SELECT timescaledb_pre_restore();"`
+  3. Load the dump: `psql -U postgres -f stackstead-dump.sql postgres`
+  4. In that database again, run `psql -U postgres -d shop -c "SELECT timescaledb_post_restore();"`
+
+  Run steps 2 and 4 in the app's own database, not in `postgres`: in `postgres` they change nothing that matters and rows go missing. The steps can be separate `psql` runs, as above, or one session. For one session, put this in `restore.sql` and run `psql -U postgres -f restore.sql postgres`. The second `\connect` is needed because the dump moves between databases while it loads:
+
+  ```sql
+  \connect shop
+  SELECT timescaledb_pre_restore();
+  \i stackstead-dump.sql
+  \connect shop
+  SELECT timescaledb_post_restore();
+  ```
+
+  Errors that say `database "shop" already exists` or `role "postgres" already exists` are harmless. The copied files are not affected: this only matters when you load the dump by hand.
+- **A dump from a recent PostgreSQL minor version (17.6 and later, and the matching fixes in older lines) starts with `\restrict` lines.** An older `psql` cannot read them and prints errors. Load the dump with a `psql` of the same release or newer, or delete the `\restrict` and `\unrestrict` lines first.
 - The rest is as for MySQL above: a failed dump fails the backup, a stopped part is copied as files, and a helper older than 1.11.0 copies without a dump.
 
 **MariaDB and MySQL databases Stackstead runs** are backed up by a dump in one transaction, counted as it streams (tables, views, routines, triggers, events), and stored as the restore point. A restore loads it into a fresh copy, makes your apps' users again and reads every table.

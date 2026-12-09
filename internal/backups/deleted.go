@@ -143,6 +143,9 @@ type planPart struct {
 	// (database_links.wordpress_names, #1618); none in a snapshot from
 	// before it.
 	WordPressNames []uuid.UUID `json:"wordpressNames,omitempty"`
+	// LaravelNames: the same, for Laravel's (database_links.laravel_names,
+	// #1621).
+	LaravelNames []uuid.UUID `json:"laravelNames,omitempty"`
 }
 
 // planVar is a variable: a secret by its name only, never its value.
@@ -230,7 +233,8 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 					where l.service_id = s.id and cardinality(l.names) > 0),
 				(select jsonb_object_agg(l.database_id::text, to_jsonb(l.databases)) from database_links l
 					where l.service_id = s.id and cardinality(l.databases) > 0),
-				coalesce((select array_agg(l.database_id) from database_links l where l.service_id = s.id and l.wordpress_names), '{}')
+				coalesce((select array_agg(l.database_id) from database_links l where l.service_id = s.id and l.wordpress_names), '{}'),
+				coalesce((select array_agg(l.database_id) from database_links l where l.service_id = s.id and l.laravel_names), '{}')
 			from services s where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null order by lower(s.name), s.id`,
 			c.WorkspaceID, e.ID)
 		if err != nil {
@@ -238,7 +242,7 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 		}
 		e.Parts, err = pgx.CollectRows(rows, func(r pgx.CollectableRow) (planPart, error) {
 			var x planPart
-			return x, r.Scan(&x.ID, &x.Name, &x.Kind, &x.Image, &x.Tag, &x.Group, &x.Settings, &x.Source, &x.Databases, &x.Names, &x.DBs, &x.WordPressNames)
+			return x, r.Scan(&x.ID, &x.Name, &x.Kind, &x.Image, &x.Tag, &x.Group, &x.Settings, &x.Source, &x.Databases, &x.Names, &x.DBs, &x.WordPressNames, &x.LaravelNames)
 		})
 		if err != nil {
 			return projects.PartsGone{}, err
@@ -724,7 +728,7 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 				if dbs == nil {
 					dbs = []string{}
 				}
-				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at, names, databases, databases_kept, wordpress_names) values ($1, $2, now() + $3::int * interval '1 millisecond', $4, $5, cardinality($5::text[]) > 0, $6) on conflict do nothing`, to, app, i, names, dbs, slices.Contains(p.WordPressNames, db)); err != nil {
+				if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id, created_at, names, databases, databases_kept, wordpress_names, laravel_names) values ($1, $2, now() + $3::int * interval '1 millisecond', $4, $5, cardinality($5::text[]) > 0, $6, $7) on conflict do nothing`, to, app, i, names, dbs, slices.Contains(p.WordPressNames, db), slices.Contains(p.LaravelNames, db)); err != nil {
 					return reviveEnv{}, err
 				}
 			}

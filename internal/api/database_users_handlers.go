@@ -13,6 +13,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
@@ -56,11 +58,22 @@ func (s *server) databaseUserGive(w http.ResponseWriter, r *http.Request) {
 	ug := out.(databases.UserGive)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
 	defer cancel()
+	call := callFor(r, nil)
 	if err := s.DBUsers.Give(ctx, workspaceFrom(r), ug.DatabaseID, ug.ServiceID); err != nil {
+		s.recordGive(ctx, call, ug, "Could not give what "+ug.User+" ("+ug.App+"’s user) owns in "+ug.Database+" to the data role: "+err.Error()+". Nothing is lost; you can try again.")
 		writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
+	s.recordGive(ctx, call, ug, "Gave what "+ug.User+" ("+ug.App+"’s user) owns in "+ug.Database+" to the data role.")
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// recordGive writes how a give went: the action's own row only says it started.
+func (s *server) recordGive(ctx context.Context, call actions.Call, ug databases.UserGive, summary string) {
+	e := actions.Followup("database.user.give", call, activity.Entry{Summary: summary, TargetKind: "service", TargetID: ug.DatabaseID.String()})
+	if err := activity.Insert(ctx, s.Pool, e); err != nil {
+		s.Logf("database users: could not record how a give went: %v", err)
+	}
 }
 
 func (s *server) databaseUsers(w http.ResponseWriter, r *http.Request) {

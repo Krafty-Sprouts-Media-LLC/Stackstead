@@ -47,6 +47,9 @@ type RolloutStatus struct {
 	// LastFailure says why the last one could not.
 	Failed      int    `json:"failed,omitempty"`
 	LastFailure string `json:"lastFailure,omitempty"`
+	// Held is how many servers keep their version while a move holds them
+	// (#1601): they are tried again later, and are neither waiting nor failed.
+	Held int `json:"held,omitempty"`
 }
 
 // Rollout decides which helpers get the new version, and when.
@@ -251,6 +254,8 @@ func (r *Rollout) Status() RolloutStatus {
 		s.Total++
 		if h.Version == version {
 			s.Updated++
+		} else if _, ok := r.held[h.ID]; ok {
+			s.Held++
 		}
 	}
 	return s

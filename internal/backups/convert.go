@@ -365,12 +365,17 @@ func (w *convertWork) switchApps(ctx context.Context) error {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	for _, app := range w.det.Apps {
-		ids, wpNames, err := databases.ConvertVariables(ctx, tx, d.Box, w.ws, w.det.Env, app, w.det.PartName)
+		ids, wpNames, lvNames, err := databases.ConvertVariables(ctx, tx, d.Box, w.ws, w.det.Env, app, w.det.PartName)
 		if err != nil {
 			return err
 		}
 		if wpNames {
 			if err := databases.MarkWordPressNames(ctx, tx, w.det.New, app); err != nil {
+				return err
+			}
+		}
+		if lvNames {
+			if err := databases.MarkLaravelNames(ctx, tx, w.det.New, app); err != nil {
 				return err
 			}
 		}

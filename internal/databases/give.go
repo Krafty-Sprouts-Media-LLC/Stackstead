@@ -20,7 +20,11 @@ import (
 )
 
 // UserGive is what database.user.give checked, for Users.Give.
-type UserGive struct{ DatabaseID, ServiceID uuid.UUID }
+type UserGive struct {
+	DatabaseID, ServiceID uuid.UUID
+	// Names for the line that says how it went (Followup).
+	User, App, Database string
+}
 
 // registerGiveAction adds database.user.give. It checks and records; the
 // caller does it with Users.Give.
@@ -52,8 +56,10 @@ func registerGiveAction(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			return actions.Result{Output: UserGive{DatabaseID: db.ID, ServiceID: in.ServiceID}, Activity: activity.Entry{
-				Summary:    "Gave what " + user + " (" + app + "'s user) owns in " + db.Name + " to the data role, so a move's quiet time can stop its writes.",
+			return actions.Result{Output: UserGive{DatabaseID: db.ID, ServiceID: in.ServiceID, User: user, App: app, Database: db.Name}, Activity: activity.Entry{
+				// Written before the helper does the work, so it says what was
+				// started, never that it worked (#1395 item 4).
+				Summary:    "Started giving what " + user + " (" + app + "'s user) owns in " + db.Name + " to the data role, so a move's quiet time can stop its writes.",
 				TargetKind: "service", TargetID: db.ID.String(),
 			}}, nil
 		},

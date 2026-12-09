@@ -87,6 +87,8 @@ export type ServerFit = {
 	needMb: number
 	fits: boolean
 	why: string
+	/** The server's helper has reported lately; an app is never put on one that has not, by itself (#1617). */
+	online?: boolean
 	/** Builds are turned off on this server, so an app built from its repository cannot go there (#780). */
 	buildsOff?: boolean
 	/** What follows the part's name in its Stackstead address on this server (#1005). */

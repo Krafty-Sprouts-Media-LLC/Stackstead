@@ -69,9 +69,12 @@ func displayName(repo string) string {
 
 // files is what was found in the repository's tree.
 type files struct {
-	compose     []string // top-level Compose files named for development or nothing in particular
-	prod        []string // top-level Compose files named for production (#1094)
-	override    string   // docker-compose.override.yml, merged by docker compose on its own (#1270)
+	compose []string // top-level Compose files named for development or nothing in particular
+	prod    []string // top-level Compose files named for production (#1094)
+	// nested are Compose files one or two folders down: offered to choose,
+	// never read unless chosen (#1622).
+	nested      []string
+	override    string // docker-compose.override.yml, merged by docker compose on its own (#1270)
 	composeUsed string
 	dockerfiles []string
 	env         string
@@ -96,12 +99,22 @@ func scan(paths []string) files {
 			f.override = p
 		case depth == 0 && f.env == "" && contains(envNames, base):
 			f.env = p
+		case (depth == 1 || depth == 2) && (contains(composeNames, base) || prodCompose.MatchString(base)) && !skippedFolder(p):
+			f.nested = append(f.nested, p)
 		case depth < maxDepth && (base == "Dockerfile" || strings.HasPrefix(base, "Dockerfile.") || strings.HasSuffix(base, ".Dockerfile")):
 			if !strings.HasPrefix(p, "node_modules/") && !strings.Contains(p, "/node_modules/") {
 				f.dockerfiles = append(f.dockerfiles, p)
 			}
 		}
 	}
+	// The shallowest first, then by name.
+	sort.SliceStable(f.nested, func(i, j int) bool {
+		a, b := f.nested[i], f.nested[j]
+		if da, db := strings.Count(a, "/"), strings.Count(b, "/"); da != db {
+			return da < db
+		}
+		return a < b
+	})
 	// The plainest first: shallowest, and Dockerfile before its variants.
 	sort.SliceStable(f.dockerfiles, func(i, j int) bool {
 		a, b := f.dockerfiles[i], f.dockerfiles[j]
@@ -111,6 +124,17 @@ func scan(paths []string) files {
 		return path.Base(a) == "Dockerfile" && path.Base(b) != "Dockerfile"
 	})
 	return f
+}
+
+// skippedFolder says a file sits in a folder that holds other people's
+// code or tooling, not the app's own: its Compose files are not offered.
+func skippedFolder(p string) bool {
+	for seg := range strings.SplitSeq(path.Dir(p), "/") {
+		if seg == "node_modules" || seg == "vendor" || strings.HasPrefix(seg, ".") {
+			return true
+		}
+	}
+	return false
 }
 
 func contains(list []string, s string) bool {
@@ -213,6 +237,9 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	candidates := append(slices.Clone(f.prod), f.compose...)
 	if i := slices.Index(candidates, repo.ComposeFile); i > 0 {
 		candidates = append([]string{repo.ComposeFile}, slices.Delete(candidates, i, i+1)...)
+	} else if slices.Contains(f.nested, repo.ComposeFile) {
+		// One a folder down, chosen: read first (#1622).
+		candidates = append([]string{repo.ComposeFile}, candidates...)
 	}
 	// Each candidate is tried on a copy, so one that fails or gives way
 	// leaves nothing behind (#1144).
@@ -285,7 +312,18 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		p.Warnings = append(p.Warnings, instead+"\n"+x[1])
 	}
 	p.ComposeFile = f.composeUsed
-	p.ComposeFiles = candidates
+	p.ComposeFiles = slices.Clone(candidates)
+	for _, n := range f.nested {
+		if !slices.Contains(p.ComposeFiles, n) {
+			p.ComposeFiles = append(p.ComposeFiles, n)
+		}
+	}
+	// A Dockerfile used while a Compose file sits deeper down: say which,
+	// and that it can be chosen (#1622).
+	if !usedCompose && len(f.nested) > 0 {
+		p.Warnings = append(p.Warnings, "`"+f.nested[0]+"` was found but not read: choose it above to read it instead of the Dockerfile."+
+			alsoNested(f.nested[1:]))
+	}
 	if usedCompose {
 		sayComposeChoice(&p, candidates, f.composeUsed)
 		if f.override != "" && slices.Contains(f.compose, f.composeUsed) {
@@ -330,6 +368,19 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	foundEnv(&p, f, env)
 	proposeRelease(&p, f.all, readFile)
 	return p, readErr
+}
+
+// alsoNested names the other Compose files a folder down, for the line
+// that says the first was not read.
+func alsoNested(rest []string) string {
+	if len(rest) == 0 {
+		return ""
+	}
+	q := make([]string, len(rest))
+	for i, r := range rest {
+		q[i] = "`" + r + "`"
+	}
+	return " Also found: " + strings.Join(q, ", ") + "."
 }
 
 // sayComposeChoice says which Compose file was read when the repository has

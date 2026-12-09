@@ -1,4 +1,4 @@
-// Live against the v6 drawing, one screen at a time (#811). For a screen in
+// Live against the v6 drawing (or, with --v7, the v7 drawing), one screen at a time (#811). For a screen in
 // screens.mjs it opens the live dashboard (the Vite dev server, with the
 // API answered from fixtures.mjs, so no control server is needed) and the
 // drawing (redesign/v6 served as files), at desktop and phone widths; saves
@@ -16,7 +16,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { answer } from './fixtures.mjs'
-import { SCREENS } from './screens.mjs'
+import { drawingProblem, SCREENS } from './screens.mjs'
 
 const args = process.argv.slice(2)
 const flag = (n, d) => {
@@ -27,6 +27,12 @@ const name = args.find((a) => !a.startsWith('--') && !args[args.indexOf(a) - 1]?
 const screen = SCREENS[name]
 if (!screen) {
 	console.error(`Which screen? One of: ${Object.keys(SCREENS).join(', ')}`)
+	process.exit(2)
+}
+// A screen run against the wrong drawing would measure nothing: say so and stop (#1508 item 7).
+const wrongDrawing = drawingProblem(name, args.includes('--v7'))
+if (wrongDrawing) {
+	console.error(wrongDrawing)
 	process.exit(2)
 }
 const LIVE = flag('live', 'http://localhost:5173')
