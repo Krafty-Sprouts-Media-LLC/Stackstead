@@ -55,6 +55,15 @@ describe('Settings, Notifications', () => {
 		expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
 	})
 
+	it('wraps the email server and port fields in a narrow dialog', async () => {
+		api('admin')
+		await openPanel()
+		await userEvent.click(await screen.findByRole('button', { name: 'Add email' }))
+		const dialog = await screen.findByRole('dialog', { name: /email/i })
+		const host = within(dialog).getByLabelText('Mail server')
+		expect(host.parentElement?.parentElement?.parentElement).toHaveClass('flex-wrap')
+	})
+
 	it('a new channel is off until its test succeeds', async () => {
 		let channels = [] as object[]
 		api('admin', {
@@ -78,6 +87,26 @@ describe('Settings, Notifications', () => {
 		// The channel's state shows in the side panel (the first dialog), beside its line.
 		const panel = screen.getAllByRole('dialog')[0]
 		expect(await within(panel).findByText('Tested')).toBeInTheDocument()
+	})
+
+	it('gives each channel its state, description and actions in the side panel', async () => {
+		const recipient = 'long-recipient-name@operations.example.com'
+		api('admin', {
+			[`GET ${W}/notifications/channels`]: {
+				body: { channels: [{ ...TESTED, kind: 'email', config: { others: recipient } }] },
+			},
+		})
+		await openPanel()
+		const panel = await screen.findByRole('dialog')
+		const entry = await within(panel).findByRole('listitem')
+		const name = within(entry).getByText('Ops chat')
+		expect(name.parentElement).toContainElement(within(entry).getByText('Tested'))
+		expect(within(entry).getByText(`Email to people by their choice, and ${recipient}`)).toHaveClass(
+			'break-words',
+		)
+		for (const action of ['Send test', 'Edit', 'Remove']) {
+			expect(within(entry).getByRole('button', { name: action })).toBeInTheDocument()
+		}
 	})
 
 	it('a failing test shows the reason', async () => {
