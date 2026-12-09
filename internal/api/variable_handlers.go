@@ -54,14 +54,23 @@ func (s *server) serviceVariables(w http.ResponseWriter, r *http.Request) {
 	}
 	// With what Stackstead fills in (database addresses and the rest), as a
 	// deploy would, so the list can say which values are set for the part.
+	// Read in a transaction that is always rolled back: filling them can
+	// record a database user for a link, and a look must change nothing
+	// (#1463 item 4). The next deploy records it for real.
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
 	var auto map[string]variables.Automatic
 	if s.Automatic != nil {
-		if auto, err = s.Automatic(ctx, s.Pool, svc); err != nil {
+		if auto, err = s.Automatic(ctx, tx, svc); err != nil {
 			WriteError(w, err, s.Logf)
 			return
 		}
 	}
-	res, err := variables.Resolve(ctx, s.Pool, s.Box, ws, id, auto, variables.Next)
+	res, err := variables.Resolve(ctx, tx, s.Box, ws, id, auto, variables.Next)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return

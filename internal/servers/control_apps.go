@@ -18,7 +18,10 @@ import (
 // registerControlApps adds server.control_apps.set, instance admins only.
 func registerControlApps(reg *actions.Registry) {
 	reg.Register(actions.Definition{
-		Name: "server.control_apps.set", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleAdmin,
+		// Developer and up in the workspace: the instance admin check below is
+		// what decides, so an instance admin who is a Developer here is not
+		// refused (#1462 item 2); one who is only a viewer still is.
+		Name: "server.control_apps.set", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleDeveloper,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			if !c.Actor.InstanceAdmin {
 				return actions.Result{}, actions.ErrForbidden
