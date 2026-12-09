@@ -398,8 +398,9 @@ func (u *Users) makeMissing(ctx context.Context) error {
 		to, err := u.makeOne(ctx, p.ws, p.db, p.app, true)
 		if err != nil {
 			errs = append(errs, err)
-			continue
 		}
+		// Said even when the proof after it failed: the user was made under
+		// the new name, and later minutes find it made (#1660 review).
 		if to != "" {
 			// Made under another name than the app's address holds: the app
 			// signs in only after a deploy, and that is said (#1463 item 11).
