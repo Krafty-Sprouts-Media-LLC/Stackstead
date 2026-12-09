@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -191,5 +192,43 @@ func TestInformationCheckDoesNotBlock(t *testing.T) {
 		from import_items where move_id = $1`, id).Scan(&checked, &copied)
 	if checked < 2 || copied < 3 {
 		t.Fatalf("checked %d, copied %d", checked, copied)
+	}
+}
+
+// #1462 review: the server is asked again as the build and each copy start.
+// An instance admin who took apps off it since it was chosen stops both,
+// and nothing is built or copied there.
+func TestBuildAndCopyRefusedWhenTheServerStoppedTakingApps(t *testing.T) {
+	w := newWorld(t)
+	id := w.connect(t)
+	w.choose(t, id)
+	w.must(t, "import.plan", map[string]any{"id": id})
+	w.refuse.Store(true)
+	if _, err := w.exec(owner, "import.build", map[string]any{"id": id}); err == nil || !strings.Contains(err.Error(), "the machine the control server itself runs on") {
+		t.Fatalf("build onto a machine that takes no apps = %v", err)
+	}
+	var n int
+	_ = w.pool.QueryRow(context.Background(), `select count(*) from projects where workspace_id = $1`, w.ws).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d projects were made", n)
+	}
+	w.refuse.Store(false)
+	w.must(t, "import.build", map[string]any{"id": id})
+	w.refuse.Store(true)
+	if _, err := w.exec(owner, "import.copy", map[string]any{"id": id}); err == nil || !strings.Contains(err.Error(), "the machine the control server itself runs on") {
+		t.Fatalf("copy onto a machine that takes no apps = %v", err)
+	}
+	var state string
+	_ = w.pool.QueryRow(context.Background(), `select state from import_moves where id = $1`, id).Scan(&state)
+	if state == "copying" {
+		t.Fatal("the copy started")
+	}
+	// The switch asks again too (#1649 review): it stops the apps on Dokploy
+	// and copies the last changes onto the server.
+	if _, err := w.pool.Exec(context.Background(), `update import_moves set state = 'copying' where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.exec(owner, "import.switch", map[string]any{"id": id, "itemIds": []string{uuid.NewString()}}); err == nil || !strings.Contains(err.Error(), "the machine the control server itself runs on") {
+		t.Fatalf("switch onto a machine that takes no apps = %v", err)
 	}
 }

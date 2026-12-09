@@ -380,7 +380,10 @@ func (w *convertWork) switchApps(ctx context.Context) error {
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `update variables set next = null, next_value_sealed = null, updated_at = now() where id = any($1) and workspace_id = $2`, ids, w.ws); err != nil {
+		// Removed outright, live and staged (#1463 item 31): the apps then
+		// deploy with what runs now, so nothing else that waits for a
+		// deploy goes live with the conversion.
+		if _, err := tx.Exec(ctx, `delete from variables where id = any($1) and workspace_id = $2`, ids, w.ws); err != nil {
 			return err
 		}
 	}
@@ -408,7 +411,13 @@ func (w *convertWork) finish(ctx context.Context) error {
 		return nil //nolint:nilerr // switched; the apps start at their next deploy
 	}
 	if start := w.toStart(); len(start) > 0 && d.Deploy != nil {
-		if err := d.Deploy(ctx, w.ws, convertActor, start); err != nil {
+		// What runs now, not what is staged (#1463 item 31): changes waiting
+		// for the owner's deploy stay waiting.
+		deploy := d.Deploy
+		if d.DeployLive != nil {
+			deploy = d.DeployLive
+		}
+		if err := deploy(ctx, w.ws, convertActor, start); err != nil {
 			d.logf("backups: a conversion's apps did not deploy: %v", err)
 		}
 	}
@@ -703,7 +712,14 @@ func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
 			summary = fmt.Sprintf("%s, kept stopped for 30 days after it became the managed database %s, was removed with its data.", w.det.PartName, w.det.NewName)
 			_ = d.push(ctx, w.det.Server)
 			d.waitStopped(ctx, w.det.Server, []uuid.UUID{w.det.Part})
-			d.removeVolumes(ctx, w.ws, w.det.Server, w.det.OldVolumes)
+			// Only volumes no other part uses (#1463 item 32): a volume shared
+			// with another part, or adopted by one since, stays.
+			gone, err := d.unusedVolumes(ctx, w.ws, w.det.Server, w.det.OldVolumes)
+			if err != nil {
+				errs = append(errs, err)
+			} else {
+				d.removeVolumes(ctx, w.ws, w.det.Server, gone)
+			}
 		}
 		if _, err := d.Pool.Exec(ctx, `update mysql_conversions set cleaned_at = $2 where id = $1`, w.run, now); err != nil {
 			errs = append(errs, err)
@@ -779,4 +795,41 @@ func refuseConverting(ctx context.Context, q db.Querier, ids ...uuid.UUID) error
 		return err
 	}
 	return actions.Invalid(name + " is becoming a managed database now. Restores wait until that ends.")
+}
+
+// unusedVolumes are those of vols that no part on server still uses.
+func (d *Deps) unusedVolumes(ctx context.Context, ws, server uuid.UUID, vols []string) ([]string, error) {
+	rows, err := d.Pool.Query(ctx, `select s.environment_id, coalesce(s.settings->'volumes', '[]') || coalesce(s.live_settings->'volumes', '[]') from services s
+		join environments e on e.id = s.environment_id where s.workspace_id = $1 and e.server_id = $2`, ws, server)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	used := map[string]bool{}
+	for rows.Next() {
+		var env uuid.UUID
+		var raw []byte
+		if err := rows.Scan(&env, &raw); err != nil {
+			return nil, err
+		}
+		var list []services.Volume
+		// Unreadable: refuse rather than count its volumes as unused, since
+		// this decides what is deleted (#1658 review).
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, fmt.Errorf("the volumes of a part on the server could not be read, so nothing was removed: %w", err)
+		}
+		for _, v := range list {
+			used[deploys.PartVolume(env, v)] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, v := range vols {
+		if !used[v] {
+			out = append(out, v)
+		}
+	}
+	return out, nil
 }

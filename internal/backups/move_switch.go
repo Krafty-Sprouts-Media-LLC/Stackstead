@@ -192,6 +192,18 @@ func (d *Deps) commitSwitch(ctx context.Context, m *move) error {
 	if state != moves.StateRunning {
 		return errMoveEnded
 	}
+	// Still allowed onto B, asked again in the transaction that switches
+	// (#1462 review): the quiet copy takes minutes, and an instance admin may
+	// have taken apps off that machine since lastCopy asked. The row is held
+	// for share, so the switch can't change until this commits.
+	if d.MayDeployServer != nil {
+		if _, err := tx.Exec(ctx, `select 1 from servers where id = $1 for share`, m.to); err != nil {
+			return err
+		}
+		if err := d.MayDeployServer(ctx, tx, m.to); err != nil {
+			return err
+		}
+	}
 	renames := map[string]string{}
 	var copies []uuid.UUID
 	var restore *Restore

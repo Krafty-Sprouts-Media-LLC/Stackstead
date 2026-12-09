@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -319,7 +320,7 @@ func (r *Reconciler) restoreMySQL(ctx context.Context, res proto.JobResult, b *p
 	// A row near the server's packet limit is twice that in the dump
 	// (--hex-blob): the server takes the loader's limit while it loads,
 	// and its own again after (#96 review).
-	setPacket := func(n int) error {
+	setPacket := func(ctx context.Context, n int) error {
 		se, err := run(ctx, mysqlRoot(eng), strings.NewReader("SET GLOBAL max_allowed_packet = "+strconv.Itoa(n)+";\n"), io.Discard)
 		if err != nil {
 			return errors.New(mysqlError(se, err))
@@ -334,10 +335,16 @@ func (r *Reconciler) restoreMySQL(ctx context.Context, res proto.JobResult, b *p
 	if err != nil {
 		return fail("The copy could not be readied for the dump: %v", err)
 	}
-	if err := setPacket(proto.MySQLMaxPacketBytes); err != nil {
+	if err := setPacket(ctx, proto.MySQLMaxPacketBytes); err != nil {
 		return fail("The copy could not be readied for the dump: %s", err)
 	}
-	defer func() { _ = setPacket(was) }()
+	// Put back even when the job was cancelled (#1463 item 18): the copy
+	// must not be left at the loader's 1 GB.
+	defer func() {
+		back, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		_ = setPacket(back, was)
+	}()
 	// Load. A load that fails stops reading the dump, whose stream then
 	// breaks: that is not the cause. Any other dump error is.
 	{
