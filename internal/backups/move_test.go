@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
@@ -1581,5 +1582,35 @@ func TestMoveKeptDuringAChooseRoundLeavesNoAlert(t *testing.T) {
 	m.tick(t, m.getNow())
 	if m.ev.count("move-chosen") <= chosen {
 		t.Fatal("a round that raised after the copy was kept did not clear the alert again")
+	}
+}
+
+// #1462 review (a): the switch's own transaction asks again whether B takes
+// apps. An instance admin who takes apps off B during the quiet copy, after
+// lastCopy asked, keeps the app on A: nothing switches, A is put back.
+func TestMoveSwitchRefusedWhenBStoppedTakingApps(t *testing.T) {
+	m := newMoveWorld(t)
+	var inSwitch bool
+	m.d.MayDeployServer = func(_ context.Context, q db.Querier, server uuid.UUID) error {
+		if _, tx := q.(pgx.Tx); tx && server == m.to {
+			inSwitch = true
+			return actions.Invalid("apps-02 is the machine the control server itself runs on.")
+		}
+		return nil
+	}
+	id := m.start(t)
+	m.letSwitch()
+	got := m.waitEnd(t, id, false)
+	if !inSwitch {
+		t.Fatal("the switch did not ask again")
+	}
+	if got.state != "failed" || !strings.Contains(got.err, "stays on") || !strings.Contains(got.err, "the machine the control server itself runs on") {
+		t.Fatalf("move = %+v", got)
+	}
+	if s := m.serverOf(t); s != m.server {
+		t.Fatal("the environment left A")
+	}
+	if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietCommit) || ops[len(ops)-1] != proto.MoveQuietUndo {
+		t.Fatalf("quiet ops = %v", ops)
 	}
 }

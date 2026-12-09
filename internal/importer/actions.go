@@ -491,6 +491,9 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if m.IntoProjectID != nil {
 				return actions.Result{}, actions.Invalid("This move fills an app; pair its items with the app's parts instead.")
 			}
+			if err := d.mayTarget(ctx, tx, m); err != nil {
+				return actions.Result{}, err
+			}
 			if err := storeReport(ctx, tx, d.Box, m.ID, rep); err != nil {
 				return actions.Result{}, err
 			}
@@ -519,6 +522,9 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			}
 			if m.ProjectID == nil || (m.State != StatePlanned && m.State != StateCopying) {
 				return actions.Result{}, actions.Invalid("Make the project first, then copy.")
+			}
+			if err := d.mayTarget(ctx, tx, m); err != nil {
+				return actions.Result{}, err
 			}
 			if d.Runner == nil {
 				return actions.Result{}, actions.Invalid("This control server cannot copy moves.")
@@ -658,4 +664,15 @@ func (d Deps) mapMove(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UU
 	}
 	rep, err := Map(ps[i], det)
 	return m, rep, err
+}
+
+// mayTarget asks again, as the build and each copy start, whether the
+// move's server takes apps (#1462 review): it was asked when the server was
+// chosen, but an instance admin may have taken apps off that machine since,
+// and nothing is copied or built there then.
+func (d Deps) mayTarget(ctx context.Context, tx pgx.Tx, m Move) error {
+	if d.MayDeployServer == nil || m.TargetServerID == nil {
+		return nil
+	}
+	return d.MayDeployServer(ctx, tx, *m.TargetServerID)
 }
