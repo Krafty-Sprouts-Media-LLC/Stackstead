@@ -165,7 +165,6 @@ func (d *Deps) giveKey(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.
 	if tag.RowsAffected() == 0 {
 		return actions.Result{}, actions.Invalid(name + " holds the backup key already.")
 	}
-	d.keyGiven(ctx, ws, gen, []helperKey{{server: in.Server}})
 	if d.kick != nil {
 		d.kick()
 	}

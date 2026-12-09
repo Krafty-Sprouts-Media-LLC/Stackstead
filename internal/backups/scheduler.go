@@ -64,9 +64,10 @@ type Notifier interface {
 	TestNone(ctx context.Context, ws, service uuid.UUID, name string)
 	TestNoneClear(ctx context.Context, ws, service uuid.UUID)
 	// A server whose backups have waited 10 minutes for the backup key
-	// (#1629), and one given it.
+	// (#1629); KeyWaitsAre is every such server now, after each look, and
+	// closes the alert of every other.
 	KeyWaiting(ctx context.Context, ws, server uuid.UUID, name, reason string)
-	KeyGiven(ctx context.Context, ws, server uuid.UUID)
+	KeyWaitsAre(ctx context.Context, waiting map[uuid.UUID]bool)
 }
 
 // Scheduler queues and starts backups.

@@ -212,11 +212,24 @@ func TestWaitingForTheKeyIsSaidThenAlertedThenClosed(t *testing.T) {
 	if _, err := g.execAs(t, ownerP, "backup.key.give", true, map[string]any{"server": g.waiting, "wrapped": g.kit(t, g.gen1)}); err != nil {
 		t.Fatal(err)
 	}
-	g.ev.mu.Lock()
-	given := slices.Contains(g.ev.given, g.waiting)
-	g.ev.mu.Unlock()
-	if !given {
-		t.Fatal("the waiting alert did not close when the key was given")
+	// The waiting set of each look: serverla is in it until it is given the
+	// key, then out of it, which closes its alert (one owner, #1648 review).
+	last := func() map[uuid.UUID]bool {
+		g.ev.mu.Lock()
+		defer g.ev.mu.Unlock()
+		if len(g.ev.waits) == 0 {
+			return nil
+		}
+		return g.ev.waits[len(g.ev.waits)-1]
+	}
+	if w := last(); w == nil || !w[g.waiting] {
+		t.Fatalf("serverla is not in the waiting set: %v", w)
+	}
+	if err := g.s.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if w := last(); w == nil || w[g.waiting] {
+		t.Fatalf("serverla is still waiting after it was given the key: %v", w)
 	}
 }
 

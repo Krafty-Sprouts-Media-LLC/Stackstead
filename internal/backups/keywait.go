@@ -47,8 +47,8 @@ func keyWaitWords(held, online string) string {
 }
 
 // keyWaits opens an alert for each server whose backups have waited for
-// the key for 10 minutes. It closes when the server is given the key
-// (keyGiven, and the kit give).
+// the key for 10 minutes, and closes it for every other server (given the
+// key, skipped, removed, nothing queued): it alone opens and closes them.
 func (s *Scheduler) keyWaits(ctx context.Context, now time.Time) error {
 	if s.d.Notify == nil {
 		return nil
@@ -59,9 +59,10 @@ func (s *Scheduler) keyWaits(ctx context.Context, now time.Time) error {
 	}
 	rows, err := s.d.Pool.Query(ctx, `select distinct r.workspace_id, r.server_id, s.name from backup_runs r
 		join servers s on s.id = r.server_id and s.removed_at is null
-		where r.status = 'queued' and r.queued_at < $1
-			and not `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
-			and not `+keySwitching("r.workspace_id"), now.Add(-keyWaitAfter))
+		where r.status = 'queued' and r.queued_at < $1 and r.trigger <> 'undo'
+			and not `+hasCurrentWrap("r.workspace_id", "r.server_id"), now.Add(-keyWaitAfter))
+	// A key change's switch is not left out: a server waiting before it
+	// waits through it, and its alert must not close and open again.
 	if err != nil {
 		return err
 	}
@@ -72,26 +73,15 @@ func (s *Scheduler) keyWaits(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	waiting := map[uuid.UUID]bool{}
 	for _, w := range waits {
 		reason, err := KeyWaitReason(ctx, s.d.Pool, w.ws, now)
 		if err != nil {
 			return err
 		}
 		s.d.Notify.KeyWaiting(ctx, w.ws, w.server, w.name, reason)
+		waiting[w.server] = true
 	}
+	s.d.Notify.KeyWaitsAre(ctx, waiting)
 	return nil
-}
-
-// keyGiven closes the waiting-for-the-key alert of each server given the
-// key of the generation backups use now.
-func (d *Deps) keyGiven(ctx context.Context, ws uuid.UUID, gen int, to []helperKey) {
-	if d.Notify == nil {
-		return
-	}
-	if cur, err := KeyGeneration(ctx, d.Pool, ws); err != nil || cur != gen {
-		return
-	}
-	for _, h := range to {
-		d.Notify.KeyGiven(ctx, ws, h.server)
-	}
 }

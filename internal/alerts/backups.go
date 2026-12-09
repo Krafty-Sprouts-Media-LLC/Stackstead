@@ -290,7 +290,28 @@ func (b *Backups) KeyWaiting(ctx context.Context, ws, server uuid.UUID, name, re
 	b.raise(ctx, KeyWaitingAlert(ws, server, name, reason))
 }
 
-// KeyGiven resolves a server's waiting-for-the-key alert.
-func (b *Backups) KeyGiven(ctx context.Context, ws, server uuid.UUID) {
-	b.clear(ctx, &ws, KindBackupKeyWaiting, server)
+// KeyWaitsAre resolves the waiting-for-the-key alert of every server not
+// in waiting: given the key since (shared, from the kit, a new key or a key
+// change), skipped, removed, or with nothing queued any more. One owner
+// for the alert, so it never stays open by itself (#1648 review).
+func (b *Backups) KeyWaitsAre(ctx context.Context, waiting map[uuid.UUID]bool) {
+	rows, err := b.E.Pool.Query(ctx, `select workspace_id, subject_id from alerts where kind = $1 and state = 'open'`, KindBackupKeyWaiting)
+	if err != nil {
+		b.E.logf("alerts: could not read the waiting-for-the-key alerts: %v", err)
+		return
+	}
+	type open struct{ ws, server uuid.UUID }
+	var list []open
+	for rows.Next() {
+		var o open
+		if rows.Scan(&o.ws, &o.server) == nil {
+			list = append(list, o)
+		}
+	}
+	rows.Close()
+	for _, o := range list {
+		if !waiting[o.server] {
+			b.clear(ctx, &o.ws, KindBackupKeyWaiting, o.server)
+		}
+	}
 }
