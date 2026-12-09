@@ -896,6 +896,40 @@ func TestNewConversionSendsAnOwedReleaseFirst(t *testing.T) {
 	}
 }
 
+// #1463 item 32: cleaning a converted part removes only the volumes no other
+// part uses. One shared with another part stays.
+func TestCleanConvertedKeepsAVolumeAnotherPartUses(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	c.d.RunConvert(ctx, st)
+	if state, reason := c.run(t); state != "passed" {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	// A tool part that reads the same volume.
+	if _, err := c.exec(t, owner, "service.create", map[string]any{"environmentId": c.env, "kind": "app", "name": "dbtool",
+		"image": "busybox", "tag": "1", "settings": map[string]any{"volumes": []map[string]any{{"name": "shopdb-data", "path": "/data"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	var removed []string
+	plain := c.f.answer
+	c.f.answer = func(server uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobVolumeRemove {
+			removed = append(removed, j.Backup.Volumes...)
+			return proto.JobResult{ID: j.ID, OK: true}, true
+		}
+		return plain(server, j)
+	}
+	if err := c.d.CleanConverted(ctx, time.Now().Add(31*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range removed {
+		if strings.HasSuffix(v, "-shopdb-data") {
+			t.Fatalf("the shared volume %s was removed", v)
+		}
+	}
+}
+
 // #1463 item 31: the conversion's apps deploy with what runs now. A change
 // the owner staged on the site and has not deployed stays staged, and the
 // variables that named the old part go, live and staged alike, so they

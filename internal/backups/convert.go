@@ -711,7 +711,14 @@ func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
 			summary = fmt.Sprintf("%s, kept stopped for 30 days after it became the managed database %s, was removed with its data.", w.det.PartName, w.det.NewName)
 			_ = d.push(ctx, w.det.Server)
 			d.waitStopped(ctx, w.det.Server, []uuid.UUID{w.det.Part})
-			d.removeVolumes(ctx, w.ws, w.det.Server, w.det.OldVolumes)
+			// Only volumes no other part uses (#1463 item 32): a volume shared
+			// with another part, or adopted by one since, stays.
+			gone, err := d.unusedVolumes(ctx, w.ws, w.det.Server, w.det.OldVolumes)
+			if err != nil {
+				errs = append(errs, err)
+			} else {
+				d.removeVolumes(ctx, w.ws, w.det.Server, gone)
+			}
 		}
 		if _, err := d.Pool.Exec(ctx, `update mysql_conversions set cleaned_at = $2 where id = $1`, w.run, now); err != nil {
 			errs = append(errs, err)
@@ -766,3 +773,40 @@ func (w *convertWork) releaseOwed(ctx context.Context) string {
 // oldHelperReleased is how a helper older than 1.11.2 answers a
 // release-only job, after it let the hold go (internal/agent importPart).
 const oldHelperReleased = "Root's password is not known"
+
+// unusedVolumes are those of vols that no part on server still uses.
+func (d *Deps) unusedVolumes(ctx context.Context, ws, server uuid.UUID, vols []string) ([]string, error) {
+	rows, err := d.Pool.Query(ctx, `select s.environment_id, coalesce(s.settings->'volumes', '[]') || coalesce(s.live_settings->'volumes', '[]') from services s
+		join environments e on e.id = s.environment_id where s.workspace_id = $1 and e.server_id = $2`, ws, server)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	used := map[string]bool{}
+	for rows.Next() {
+		var env uuid.UUID
+		var raw []byte
+		if err := rows.Scan(&env, &raw); err != nil {
+			return nil, err
+		}
+		var list []services.Volume
+		// Unreadable: refuse rather than count its volumes as unused, since
+		// this decides what is deleted (#1658 review).
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, fmt.Errorf("the volumes of a part on the server could not be read, so nothing was removed: %w", err)
+		}
+		for _, v := range list {
+			used[deploys.PartVolume(env, v)] = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, v := range vols {
+		if !used[v] {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}

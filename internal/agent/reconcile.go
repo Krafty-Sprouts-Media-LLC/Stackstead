@@ -264,7 +264,10 @@ func loadJSON(path string, v any) error {
 		return nil
 	}
 	if err != nil {
-		return err
+		// A file there that can't be read (a disk error, #1527 item 5) is
+		// damaged like one that is not JSON: the helper starts and says so,
+		// rather than stopping.
+		return fmt.Errorf("%s: %w: %w", filepath.Base(path), errDamaged, err)
 	}
 	if err := json.Unmarshal(b, v); err != nil {
 		return fmt.Errorf("%s: %w: %w", filepath.Base(path), errDamaged, err)
