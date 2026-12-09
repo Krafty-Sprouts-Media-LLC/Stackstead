@@ -48,6 +48,11 @@ func newImportWorld(t *testing.T, line string, moving bool) *importWorld {
 		t.Fatal(err)
 	}
 	c.site = s["id"].(uuid.UUID)
+	// Just made by the import, never deployed: world.exec counts what it makes
+	// as deployed (#1683), so this one is put back.
+	if _, err := w.pool.Exec(ctx, `update services set live_settings = null, live_image = null, live_tag = null where id = $1`, c.site); err != nil {
+		t.Fatal(err)
+	}
 	tx, err := w.pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)

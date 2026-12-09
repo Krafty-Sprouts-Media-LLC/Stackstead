@@ -38,6 +38,7 @@ import {
 	size,
 	type Var,
 } from '@/routes/apps/add-app-queries'
+import { waitForImports } from '@/routes/apps/import-wait'
 import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { secs } from '@/routes/deployments/model'
 import { serversQuery } from '@/routes/servers/queries'
@@ -562,6 +563,8 @@ function Choose({
 	const [fromDokploy, setFromDokploy] = useState(false)
 	const navigate = useNavigate()
 	const [domainDone, setDomainDone] = useState(false)
+	// While Stackstead looks on the server for data an earlier run left (#1683).
+	const [looking, setLooking] = useState(false)
 	const go = useMutation({
 		mutationFn: async () => {
 			let m = made
@@ -596,6 +599,26 @@ function Choose({
 			if (fromDokploy) {
 				navigate({ href: `/${w.id}/imports?into=${m.projectId}` })
 				return
+			}
+			// A database made from a Compose file is held stopped while Stackstead
+			// looks for data an earlier run of the stack left: deploy after the look,
+			// not into a refusal (#1683).
+			if (m.databaseIds.length > 0) {
+				const dbs = m.databaseIds.map((id) => ({
+					id,
+					name: Object.entries(m.services).find(([, sid]) => sid === id)?.[0] ?? 'the database',
+				}))
+				setLooking(true)
+				try {
+					const held = await waitForImports(w.id, dbs)
+					if (held.length > 0) {
+						throw new Error(
+							`${held.join(' ')} Nothing was deployed. Open the database to import again, or remove it.`,
+						)
+					}
+				} finally {
+					setLooking(false)
+				}
 			}
 			// Databases first, each once; then the app's parts as one group.
 			for (const id of m.databaseIds) {
@@ -801,6 +824,11 @@ function Choose({
 						{made && ` ${name} is made; choose Deploy again to carry on, or change the domain first.`}
 					</FormError>
 				</div>
+			) : looking ? (
+				<p data-v7="go-note" className="mt-2 text-center text-note text-ink-3">
+					Looking on the server for data an earlier run of this stack left. It deploys by itself when that is
+					done.
+				</p>
 			) : (
 				// Said once, and true: never "ready" while a value is still missing (#803).
 				<p data-v7="go-note" className="mt-2 text-center text-note text-ink-3">
