@@ -121,6 +121,9 @@ type sched struct {
 	now   time.Time
 	ev    *events
 	st    uuid.UUID
+	// undeployed are parts a test keeps never deployed: tick marks every other
+	// part the test made as deployed (#1683).
+	undeployed []uuid.UUID
 }
 
 func newSched(t *testing.T) *sched {
@@ -132,10 +135,6 @@ func newSched(t *testing.T) *sched {
 	x := &sched{world: w, f: f, d: d, now: time.Date(2026, 11, 17, 2, 0, 0, 0, time.UTC), ev: &events{}}
 	d.Now = x.getNow
 	d.Notify = x.ev
-	// The world's apps run: the schedule leaves a part never deployed (#1683).
-	if _, err := w.pool.Exec(context.Background(), `update services set live_settings = settings, live_image = image, live_tag = tag where restore_of is null`); err != nil {
-		t.Fatal(err)
-	}
 	x.st = w.readyStorage(t, f)
 	x.s = backups.NewScheduler(d)
 	return x
@@ -155,6 +154,13 @@ func (x *sched) setNow(t time.Time) {
 
 func (x *sched) tick(t *testing.T, at time.Time) {
 	t.Helper()
+	// The parts these tests make run: the schedule leaves a part never
+	// deployed (#1683), so each tick counts them as deployed, except those a
+	// test keeps undeployed.
+	if _, err := x.pool.Exec(context.Background(), `update services set live_settings = settings, live_image = image, live_tag = tag
+		where restore_of is null and live_settings is null and not (id = any($1))`, append([]uuid.UUID{}, x.undeployed...)); err != nil {
+		t.Fatal(err)
+	}
 	x.setNow(at)
 	if err := x.s.Tick(context.Background()); err != nil {
 		t.Fatal(err)
@@ -1078,6 +1084,7 @@ var _ backups.MoveNotifier = (*events)(nil)
 func TestScheduleLeavesAPartNeverDeployed(t *testing.T) {
 	x := newSched(t)
 	ctx := context.Background()
+	x.undeployed = []uuid.UUID{x.app}
 	if _, err := x.pool.Exec(ctx, `update services set live_settings = null where id = $1`, x.app); err != nil {
 		t.Fatal(err)
 	}
@@ -1085,22 +1092,9 @@ func TestScheduleLeavesAPartNeverDeployed(t *testing.T) {
 	if n := len(x.runs(t, x.app)); n != 0 {
 		t.Fatalf("runs for a part never deployed = %d, want none", n)
 	}
-	if _, err := x.pool.Exec(ctx, `update services set live_settings = settings where id = $1`, x.app); err != nil {
-		t.Fatal(err)
-	}
+	x.undeployed = nil // its first deploy: tick marks it deployed
 	x.tick(t, at(2, 5))
 	if n := len(x.runs(t, x.app)); n != 1 {
 		t.Fatalf("runs after its first deploy = %d, want 1: its first point at once", n)
 	}
-}
-
-// service makes an app that runs: the schedule leaves a part never deployed
-// (#1683), so the services these tests add count as deployed.
-func (x *sched) service(t *testing.T, name string) uuid.UUID {
-	t.Helper()
-	id := x.world.service(t, name)
-	if _, err := x.pool.Exec(context.Background(), `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, id); err != nil {
-		t.Fatal(err)
-	}
-	return id
 }

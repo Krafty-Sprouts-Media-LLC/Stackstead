@@ -35,6 +35,15 @@ func (w *world) exec(t *testing.T, a actions.Actor, name string, in any) (map[st
 	raw, _ := json.Marshal(in)
 	out, err := w.reg.Execute(context.Background(), name, actions.Call{Actor: a, WorkspaceID: w.ws, Input: raw})
 	m, _ := out.(map[string]any)
+	// A service these tests make runs: the schedule leaves a part never deployed
+	// (#1683). A test that needs one undeployed says so.
+	if err == nil && name == "service.create" {
+		if id, ok := m["id"].(uuid.UUID); ok {
+			if _, e := w.pool.Exec(context.Background(), `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, id); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
 	return m, err
 }
 
