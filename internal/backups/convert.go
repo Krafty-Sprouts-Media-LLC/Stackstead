@@ -582,6 +582,17 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 			w.det.WritableTries++
 			w.det.WritableNext = now.Add(min(time.Minute<<min(w.det.WritableTries-1, 6), time.Hour))
 			save("")
+			// Said, not only tried again (#1574): a log line each time, and
+			// Activity once it has failed five times.
+			why := msg
+			if err != nil {
+				why = err.Error()
+			}
+			d.logf("backups: %s's hold could not be let go yet after its undone conversion (try %d): %s", w.det.PartName, w.det.WritableTries, why)
+			if w.det.WritableTries == 5 {
+				_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
+					TargetKind: "service", TargetID: w.det.Part.String(), Summary: "The helper on " + w.det.PartName + "'s server has not let go of it after five tries: " + why + ". Stackstead keeps trying; if it stays stopped, check the server's helper is connected and up to date."})
+			}
 			continue
 		}
 		why := w.writable(ctx)

@@ -998,3 +998,17 @@ func TestConvertedPartStartedAgainThenStoppedIsKept(t *testing.T) {
 		t.Fatalf("a part started again and stopped again was removed (%d left, %v)", n, err)
 	}
 }
+
+// #1574: a part that is stopped is not looked at for a conversion, even
+// when it is not held: its data is copied from it while it runs.
+func TestConvertLookRefusesAStoppedPart(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	if _, err := c.pool.Exec(ctx, `update services set status = 'stopped' where id = $1`, c.part); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(map[string]any{"partId": c.part})
+	if _, err := c.reg.Execute(ctx, "database.convert.check", actions.Call{Actor: admin, WorkspaceID: c.ws, Input: raw}); err == nil || !strings.Contains(err.Error(), "is not running") {
+		t.Fatalf("a stopped part = %v", err)
+	}
+}

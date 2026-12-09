@@ -355,7 +355,9 @@ func getConvertPart(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID
 	if s.Kind == services.KindDatabase || mysqlImageEngine(s.Image) == "" {
 		return s, actions.Invalid(s.Name + " is not a MariaDB or MySQL app part.")
 	}
-	if s.LiveSettings == nil || s.LiveSettings.Paused {
+	// Its status too, not only its hold: one deployed and not held may still
+	// be stopped (#1574).
+	if s.LiveSettings == nil || s.LiveSettings.Paused || s.Status == "stopped" {
 		return s, actions.Invalid(s.Name + " is not running. Start it first: its data is copied from it while it runs.")
 	}
 	return s, nil
