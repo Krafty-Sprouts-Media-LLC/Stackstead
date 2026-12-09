@@ -36,6 +36,10 @@ type User struct {
 	Email         string
 	TOTPEnabled   bool
 	InstanceAdmin bool
+	// EmailConfirmed: the person proved the address is theirs (#11). Loaded
+	// by UserByID only, so a session's user carries it; other lookups leave it
+	// false.
+	EmailConfirmed bool
 }
 
 // Workspace is a private space for one team or client.

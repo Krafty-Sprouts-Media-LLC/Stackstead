@@ -89,8 +89,8 @@ func (s *Store) UserByEmail(ctx context.Context, email string) (User, string, er
 func (s *Store) UserByID(ctx context.Context, id uuid.UUID) (User, error) {
 	var u User
 	err := s.pool.QueryRow(ctx,
-		`select id, email, totp_enabled, is_instance_admin from users where id = $1`, id).
-		Scan(&u.ID, &u.Email, &u.TOTPEnabled, &u.InstanceAdmin)
+		`select id, email, totp_enabled, is_instance_admin, email_confirmed_at is not null from users where id = $1`, id).
+		Scan(&u.ID, &u.Email, &u.TOTPEnabled, &u.InstanceAdmin, &u.EmailConfirmed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
 	}

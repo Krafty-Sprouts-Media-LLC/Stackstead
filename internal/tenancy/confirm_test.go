@@ -40,3 +40,24 @@ func TestEmailCodesAreCappedPerDay(t *testing.T) {
 		t.Fatalf("sends = %d on a new day, want 1", sends)
 	}
 }
+
+// #1455 item 6: the session's user (UserByID) carries emailConfirmed, so /me
+// needs no second query for it.
+func TestUserByIDCarriesEmailConfirmed(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	s := tenancy.NewStore(pool)
+	u, err := s.CreateUser(ctx, pool, "a@x.com", "h", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []bool{false, true} {
+		if _, err := pool.Exec(ctx, `update users set email_confirmed_at = case when $2 then now() end where id = $1`, u.ID, want); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.UserByID(ctx, u.ID)
+		if err != nil || got.EmailConfirmed != want {
+			t.Fatalf("confirmed=%v err=%v, want %v", got.EmailConfirmed, err, want)
+		}
+	}
+}
