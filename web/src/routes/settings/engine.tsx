@@ -340,7 +340,7 @@ export function LineRow({
 				)}
 			</span>
 			{children && (
-				<span className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
+				<span className="flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
 					{children}
 				</span>
 			)}
@@ -381,7 +381,7 @@ export function SettingLine({ l }: { l: Line }) {
 					</span>
 				)}
 			</span>
-			<span className="flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
+			<span className="flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
 				{dirty && l.save && !l.readonly && l.def !== undefined && (
 					<button
 						type="button"
