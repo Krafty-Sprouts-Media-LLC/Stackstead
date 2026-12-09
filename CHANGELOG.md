@@ -7,6 +7,20 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.12.2] - 2026-12-09
+
+Add app that works for a stack with its own MariaDB, and no backups of a part that has never run. Update with the **Update** button; helpers update themselves.
+
+### Apps
+
+- Add app waits for the look on the server, then deploys by itself. When a MariaDB or MySQL from your Compose file is run by Stackstead, it is held while Stackstead looks for data an earlier run of the stack left (a few seconds). Deploying at once was refused with "mariadb is stopped. Start it again on its Settings first" (#1683). The page now says what it is waiting for, deploys when the look is done, and, if the look fails, deploys nothing and says why.
+- A deploy refused because a database waits for that look, or because its import failed, says so, instead of telling you to start it.
+- When Stackstead runs your MariaDB, Add app no longer asks you for the Compose file's `DB_PASSWORD`: the link makes the app's own database user and password (#1682).
+
+### Backups
+
+- A part is not backed up on schedule until its first deploy. Before, an app got a first backup before it had ever run, which showed "Backup failing" for a database that had never started (#1683).
+
 ## [1.12.1] - 2026-12-09
 
 Settings that fit their panels, key fields password managers stay out of, and backup storage fixes. Update with the **Update** button; helpers update themselves. Let every server's helper update: reading Cloudflare R2's expiry rules and the volume fix are in the helper.

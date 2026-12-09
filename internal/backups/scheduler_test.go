@@ -132,6 +132,10 @@ func newSched(t *testing.T) *sched {
 	x := &sched{world: w, f: f, d: d, now: time.Date(2026, 11, 17, 2, 0, 0, 0, time.UTC), ev: &events{}}
 	d.Now = x.getNow
 	d.Notify = x.ev
+	// The world's apps run: the schedule leaves a part never deployed (#1683).
+	if _, err := w.pool.Exec(context.Background(), `update services set live_settings = settings, live_image = image, live_tag = tag where restore_of is null`); err != nil {
+		t.Fatal(err)
+	}
 	x.st = w.readyStorage(t, f)
 	x.s = backups.NewScheduler(d)
 	return x
@@ -1067,3 +1071,36 @@ func TestStoppedDatabaseKeepsItsFailure(t *testing.T) {
 }
 
 var _ backups.MoveNotifier = (*events)(nil)
+
+// #1683: a part never deployed has nothing to back up: the schedule leaves it,
+// so a database that never ran is never "failing". Once it has its first
+// deploy it gets its first point at once.
+func TestScheduleLeavesAPartNeverDeployed(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	if _, err := x.pool.Exec(ctx, `update services set live_settings = null where id = $1`, x.app); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, at(2, 0))
+	if n := len(x.runs(t, x.app)); n != 0 {
+		t.Fatalf("runs for a part never deployed = %d, want none", n)
+	}
+	if _, err := x.pool.Exec(ctx, `update services set live_settings = settings where id = $1`, x.app); err != nil {
+		t.Fatal(err)
+	}
+	x.tick(t, at(2, 5))
+	if n := len(x.runs(t, x.app)); n != 1 {
+		t.Fatalf("runs after its first deploy = %d, want 1: its first point at once", n)
+	}
+}
+
+// service makes an app that runs: the schedule leaves a part never deployed
+// (#1683), so the services these tests add count as deployed.
+func (x *sched) service(t *testing.T, name string) uuid.UUID {
+	t.Helper()
+	id := x.world.service(t, name)
+	if _, err := x.pool.Exec(context.Background(), `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}

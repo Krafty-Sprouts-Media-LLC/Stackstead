@@ -30,7 +30,7 @@ description: Back up every service's database, files and settings to S3-compatib
 
 - The storage shows **Working**.
 - The first time, Stackstead makes the backup key and the **Daily** policy: every day at 03:00 UTC, keeping 7 daily, 4 weekly and 6 monthly restore points. Every service follows it, and every new service does too.
-- Within a minute, each service has its first backup. **Backups**, **Coverage** shows each service **Covered** when every part has a fresh copy in every storage of its policy.
+- Within a minute, each service that has been deployed has its first backup. A part never deployed has nothing to back up yet, so it is left until its first deploy. **Backups**, **Coverage** shows each service **Covered** when every part has a fresh copy in every storage of its policy.
 
 ## Read what is protected
 

@@ -26,7 +26,7 @@ description: Pick a GitHub repository; Stackstead reads it, proposes the app's p
 7. Under **What it needs**, paste the values only you have (an API key, say). Stackstead fills the rest: database addresses, secrets it makes, the app's own address.
    - **Set the same by every part:** a Compose file lists the environment under each service, so each part would get its own copy of a variable, and fixing one would leave the others wrong. When every part of the app sets a variable to the same value, it is listed with "web and worker set it the same. Shared, it is one value they all read." and a switch, **on** by default. Left on, it is made one value for the whole app. Turn it off to keep a copy on each part. A value you type on the page wins either way. A variable that reads its own name is not offered, and one is offered only while every part of the app (databases Stackstead runs are not counted) sets it, so removing a part on the page can take the offer away.
 8. Under **Release step**, check the command that runs once on each deploy before the parts start (database migrations). Add an app fills it when your Compose file names one or it finds migrations; otherwise type one, or leave it empty. You can change it later in the app's **Settings**.
-9. Choose **Deploy**.
+9. Choose **Deploy**. When a MariaDB or MySQL from your Compose file is run by Stackstead, the page first says it is looking on the server for data an earlier run of the stack left (a few seconds), and then deploys by itself. If that look fails, nothing is deployed and the page says why; see [Compose files](/compose/).
 
 ## Cancel while it deploys
 
@@ -75,4 +75,6 @@ Above the list, a line counts the variables that **need you**, are **optional**,
 - **"Stackstead can no longer read <repository>"**: GitHub stopped sharing it. Share it with the Stack-Stead app on GitHub again.
 - **"Does not fit"** on every server: make parts smaller under **What it is**, or add a bigger server.
 - **"There is already an app called <name>"**: change **Its name** at the bottom, or open the app you have.
+- **"<database> is held: importing its data failed"**: Stackstead found data an earlier run of the stack left, and could not copy it safely. Nothing was deployed. The old volume is untouched. The reason is in the message; see [Compose files](/compose/) for what to do.
+- **"<database> waits while Stackstead looks on the server"**: deploying from the app's own page before the look has ended. It ends within seconds; deploy again.
 - **The build fails**: open **The whole deploy, step by step**. The build step's log says why; see [Build from Git](/build-from-git/) for builds without a Dockerfile.
