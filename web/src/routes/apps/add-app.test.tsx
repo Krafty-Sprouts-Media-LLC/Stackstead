@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Repository } from '@/api/apps'
 import { matchRepos } from '@/components/RepoPicker'
 import { type Proposal, proposalQuery, type ServerFit } from '@/routes/apps/add-app-queries'
+import { importWait } from '@/routes/apps/import-wait'
 import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
@@ -17,7 +18,11 @@ vi.mock('sonner', async (real) => {
 	return { ...m, toast: Object.assign(vi.fn(), m.toast) }
 })
 
-afterEach(() => localStorage.clear())
+const pollEvery = importWait.every
+afterEach(() => {
+	localStorage.clear()
+	importWait.every = pollEvery
+})
 
 const repos: Repository[] = [
 	{ installationId: 1, repoId: 2, fullName: 'iamkingsleyf/Happy', defaultBranch: 'main', private: false },
@@ -165,6 +170,86 @@ describe('Add an app', () => {
 		expect(screen.getByRole('link', { name: 'Open Happy' })).toHaveAttribute('href', '/w1/apps/p1')
 		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
 		expect(made?.body).toMatchObject({ serverId: 's1', values: { FAL_KEY: 'fal-123' }, name: 'Happy' })
+	})
+
+	it('waits for a database to be let go before it deploys anything (#1683)', async () => {
+		importWait.every = 5
+		let looks = 0
+		const calls = api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1', 'db1'],
+					databaseIds: ['db1'],
+					services: { app: 'v1', mariadb: 'db1' },
+				},
+			},
+			// Held while Stackstead looks on the server for data an earlier run left.
+			'GET /api/v1/workspaces/w1/services/db1/import': () =>
+				++looks < 3
+					? { body: { run: { state: 'running', reason: '' } } }
+					: { body: { run: { state: 'passed', reason: 'it had no data on the server.' } } },
+			'POST /api/v1/workspaces/w1/services/db1/deploy': { body: { deploymentId: 'd0' } },
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+			'GET /api/v1/workspaces/w1/deployments/d1': {
+				body: {
+					id: 'd1',
+					status: 'succeeded',
+					log: 'Started app-1',
+					groupId: 'g1',
+					serviceId: null,
+					serviceIds: ['v1'],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Deploy Happy' }))
+		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
+		const order = calls
+			.map((c) => `${c.method} ${c.path.replace('/api/v1/workspaces/w1/', '')}`)
+			.filter((c) => /services\/db1\/(import|deploy)|groups\/g1\/deploy/.test(c))
+		// Three looks (two still running), and only then the deploys.
+		expect(order).toEqual([
+			'GET services/db1/import',
+			'GET services/db1/import',
+			'GET services/db1/import',
+			'POST services/db1/deploy',
+			'POST groups/g1/deploy',
+		])
+	})
+
+	it('stops with the reason, deploying nothing, when the database stays held (#1683)', async () => {
+		importWait.every = 5
+		const calls = api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1', 'db1'],
+					databaseIds: ['db1'],
+					services: { app: 'v1', mariadb: 'db1' },
+				},
+			},
+			'GET /api/v1/workspaces/w1/services/db1/import': {
+				body: {
+					run: { state: 'failed', reason: 'Two volumes held its data; the old ones were not changed.' },
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Deploy Happy' }))
+		expect(
+			await screen.findByText(/mariadb is held: importing its data failed\. Two volumes held its data/),
+		).toBeInTheDocument()
+		expect(screen.getByText(/Nothing was deployed/)).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'POST' && /deploy$/.test(c.path))).toBe(false)
 	})
 
 	it('coming back to the tab keeps the page and does not read the repository again (#804)', async () => {
