@@ -658,43 +658,50 @@ func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, 
 	return out, nil
 }
 
-// refPattern is a reference to another variable, in Compose's forms (#745):
-// ${NAME}, ${NAME:-default} and ${NAME-default} (a default, so NAME is
-// optional), and ${NAME:?message} and ${NAME?message} (NAME is required).
-var refPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-?])([^}]*))?\}`)
-
-// References says which variables a value refers to: required ones, and
-// optional ones that have a default.
+// References says which variables a value refers to, in Compose's forms
+// (#745): required ones (${NAME}, ${NAME:?message} and ${NAME?message}), and
+// optional ones: ${NAME:-default}, ${NAME-default}, ${NAME:+other} and
+// ${NAME+other}, and every name in a default or other value, which is read
+// only when it is used (${A:-${B}}, #1688). A message is not read.
 func References(value string) (required, optional []string) {
-	for _, part := range strings.Split(value, "$${") {
-		for _, m := range refPattern.FindAllStringSubmatch(part, -1) {
-			if strings.HasSuffix(m[2], "-") {
-				optional = append(optional, m[1])
-			} else {
-				required = append(required, m[1])
-			}
+	depth := 0
+	var r Reader
+	r.At = func(name, op, arg string) string {
+		if depth == 0 && (op == "" || op == ":?" || op == "?") {
+			required = append(required, name)
+		} else {
+			optional = append(optional, name)
 		}
+		if op != ":?" && op != "?" {
+			depth++
+			r.Read(arg)
+			depth--
+		}
+		return ""
 	}
+	r.Read(value)
 	return required, optional
 }
 
 // missingRefs are the references that leave a value unfilled given vars:
-// ${X:?} with X empty and ${X?} with X unset. selfToo is true when one of them
-// is the value's own name, which reads the layer below.
+// ${X:?} with X empty and ${X?} with X unset, in a default only when it is
+// used. selfToo is true when one of them is the value's own name, which
+// reads the layer below.
 func missingRefs(value, self string, vars map[string]string) (names []string, selfToo bool) {
-	for _, part := range strings.Split(value, "$${") {
-		for _, m := range refPattern.FindAllStringSubmatch(part, -1) {
-			name, op := m[1], m[2]
-			v, set := vars[name]
-			if (op == ":?" && v == "") || (op == "?" && !set) {
-				if name == self {
-					selfToo = true
-					continue
-				}
+	var r Reader
+	r.At = func(name, op, arg string) string {
+		v, set := vars[name]
+		out, missing := Fill(op, arg, v, set, r.Read)
+		if missing {
+			if name == self {
+				selfToo = true
+			} else {
 				names = append(names, name)
 			}
 		}
+		return out
 	}
+	r.Read(value)
 	return names, selfToo
 }
 
@@ -726,32 +733,26 @@ func SelfDefault(name, value string) (plain string, ok bool) {
 // value has a reference with no default, which Resolve holds on when a
 // part's own value comes out empty as a whole (#1188).
 func expandRefs(value string, vars map[string]string, self string, selfValue func() (string, bool)) (out string, used []string, unfilled, bare bool) {
-	parts := strings.Split(value, "$${")
-	for i, part := range parts {
-		parts[i] = refPattern.ReplaceAllStringFunc(part, func(s string) string {
-			m := refPattern.FindStringSubmatch(s)
-			name, op, def := m[1], m[2], m[3]
-			v, set := vars[name]
-			if name == self {
-				v, set = "", false
-				if selfValue != nil {
-					v, set = selfValue()
-				}
+	var r Reader
+	r.At = func(name, op, arg string) string {
+		v, set := vars[name]
+		if name == self {
+			v, set = "", false
+			if selfValue != nil {
+				v, set = selfValue()
 			}
-			switch {
-			case op == ":-" && v == "", op == "-" && !set:
-				return def
-			case op == ":?" && v == "", op == "?" && !set:
-				unfilled = true
-			}
-			if op == "" || op == ":?" || op == "?" {
-				bare = true
-			}
+		}
+		if op == "" || op == ":?" || op == "?" {
+			bare = true
+		}
+		if name != self {
 			used = append(used, name)
-			return v
-		})
+		}
+		filled, missing := Fill(op, arg, v, set, r.Read)
+		unfilled = unfilled || missing
+		return filled
 	}
-	out = strings.Join(parts, "${")
+	out = r.Read(value)
 	return out, used, unfilled, bare
 }
 

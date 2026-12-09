@@ -10,6 +10,7 @@ import (
 	"github.com/compose-spec/compose-go/v2/types"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
 // The settings an imported Compose file may write with a variable, such as
@@ -83,140 +84,35 @@ type Interpolated struct {
 // each variable is, and whether it is set.
 func Interpolate(s string, lookup func(name string) (string, bool)) Interpolated {
 	var r Interpolated
-	r.Value = interpolate(s, lookup, &r)
+	// The same reader a deploy fills values in with (#1688), reading Compose's
+	// bare $NAME and $$ too.
+	rd := variables.Reader{Compose: true}
+	rd.At = func(name, op, arg string) string {
+		r.Uses = append(r.Uses, name)
+		v, set := lookup(name)
+		if op == "" && !set {
+			r.Needs = append(r.Needs, name)
+		}
+		read := func(arg string) string {
+			d := rd.Read(arg)
+			if op == ":-" || op == "-" {
+				r.fallback(name, d)
+			}
+			return d
+		}
+		out, missing := variables.Fill(op, arg, v, set, read)
+		if missing {
+			r.Needs = append(r.Needs, name)
+			r.refuse(name, arg)
+		}
+		return out
+	}
+	r.Value = rd.Read(s)
 	slices.Sort(r.Uses)
 	r.Uses = slices.Compact(r.Uses)
 	slices.Sort(r.Needs)
 	r.Needs = slices.Compact(r.Needs)
 	return r
-}
-
-func interpolate(s string, lookup func(string) (string, bool), r *Interpolated) string {
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		if s[i] != '$' || i+1 == len(s) {
-			b.WriteByte(s[i])
-			i++
-			continue
-		}
-		switch c := s[i+1]; {
-		case c == '$':
-			b.WriteByte('$')
-			i += 2
-		case c == '{':
-			end := closing(s, i+2)
-			if end < 0 {
-				b.WriteString(s[i:])
-				return b.String()
-			}
-			b.WriteString(reference(s[i+2:end], lookup, r))
-			i = end + 1
-		case nameStart(c):
-			j := i + 2
-			for j < len(s) && nameByte(s[j]) {
-				j++
-			}
-			b.WriteString(reference(s[i+1:j], lookup, r))
-			i = j
-		default:
-			b.WriteByte('$')
-			i++
-		}
-	}
-	return b.String()
-}
-
-// closing finds the } that ends the reference whose body starts at from,
-// counting the references nested inside it; -1 when there is none.
-func closing(s string, from int) int {
-	depth := 0
-	for i := from; i < len(s); i++ {
-		switch {
-		case s[i] == '$' && i+1 < len(s) && s[i+1] == '$':
-			i++
-		case s[i] == '$' && i+1 < len(s) && s[i+1] == '{':
-			depth++
-			i++
-		case s[i] == '}':
-			if depth == 0 {
-				return i
-			}
-			depth--
-		}
-	}
-	return -1
-}
-
-func nameStart(c byte) bool { return c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' }
-func nameByte(c byte) bool  { return nameStart(c) || c >= '0' && c <= '9' }
-
-// reference fills in one reference's body: NAME, then perhaps an operator
-// and its argument.
-func reference(body string, lookup func(string) (string, bool), r *Interpolated) string {
-	j := 0
-	for j < len(body) && nameByte(body[j]) {
-		j++
-	}
-	name, rest := body[:j], body[j:]
-	if name == "" || !nameStart(name[0]) {
-		return "${" + body + "}"
-	}
-	r.Uses = append(r.Uses, name)
-	v, set := lookup(name)
-	op := ""
-	for _, o := range []string{":-", ":?", ":+", "-", "?", "+"} {
-		if strings.HasPrefix(rest, o) {
-			op, rest = o, rest[len(o):]
-			break
-		}
-	}
-	if op == "" && rest != "" {
-		return "${" + body + "}" // not a reference Compose reads
-	}
-	full := set && v != ""
-	switch op {
-	case "":
-		if !set {
-			r.Needs = append(r.Needs, name)
-		}
-		return v
-	case ":-":
-		if full {
-			return v
-		}
-		d := interpolate(rest, lookup, r)
-		r.fallback(name, d)
-		return d
-	case "-":
-		if set {
-			return v
-		}
-		d := interpolate(rest, lookup, r)
-		r.fallback(name, d)
-		return d
-	case ":?":
-		if !full {
-			r.Needs = append(r.Needs, name)
-			r.refuse(name, rest)
-		}
-		return v
-	case "?":
-		if !set {
-			r.Needs = append(r.Needs, name)
-			r.refuse(name, rest)
-		}
-		return v
-	case ":+":
-		if full {
-			return interpolate(rest, lookup, r)
-		}
-		return ""
-	default: // "+"
-		if set {
-			return interpolate(rest, lookup, r)
-		}
-		return ""
-	}
 }
 
 // refuse records Compose's message for a required variable with no value
