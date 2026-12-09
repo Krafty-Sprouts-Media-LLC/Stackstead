@@ -368,5 +368,9 @@ func (d *Deps) share(ctx context.Context, ws uuid.UUID, gen int, to []helperKey)
 	if !res.OK || res.Backup == nil {
 		return errors.New(res.Message)
 	}
-	return saveWraps(ctx, d.Pool, ws, gen, to, res.Backup.Wraps)
+	if err := saveWraps(ctx, d.Pool, ws, gen, to, res.Backup.Wraps); err != nil {
+		return err
+	}
+	d.keyGiven(ctx, ws, gen, to)
+	return nil
 }

@@ -53,6 +53,8 @@ export interface BackupNow {
 	at?: string
 	bytes?: number
 	reason?: string
+	/** Running, but every part waits for its server to be given the backup key (#1629); reason says what puts it right. */
+	waitingForKey?: boolean
 }
 
 /** Where one storage keeps a service's backups (#1097). */

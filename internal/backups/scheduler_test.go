@@ -28,6 +28,9 @@ var developer = actions.Actor{Kind: actions.ActorPerson, Label: "d@example.com",
 type events struct {
 	mu   sync.Mutex
 	list []string
+	// given: servers whose waiting-for-the-key alert closed, kept apart so
+	// the event lists other tests compare stay as they were.
+	given []uuid.UUID
 }
 
 func (e *events) add(s string) {
@@ -61,6 +64,14 @@ func (e *events) TestNone(_ context.Context, _, _ uuid.UUID, name string) {
 	e.add("test-none " + name)
 }
 func (e *events) TestNoneClear(context.Context, uuid.UUID, uuid.UUID) {}
+func (e *events) KeyWaiting(_ context.Context, _, _ uuid.UUID, name, reason string) {
+	e.add("key-waiting " + name + ": " + reason)
+}
+func (e *events) KeyGiven(_ context.Context, _, server uuid.UUID) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.given = append(e.given, server)
+}
 func (e *events) MoveChoose(_ context.Context, _, _ uuid.UUID, app, _, _ string, _ uuid.UUID, _ string) {
 	e.add("move-choose " + app)
 }

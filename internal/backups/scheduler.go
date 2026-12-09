@@ -63,6 +63,10 @@ type Notifier interface {
 	TestRecovered(ctx context.Context, ws, service uuid.UUID)
 	TestNone(ctx context.Context, ws, service uuid.UUID, name string)
 	TestNoneClear(ctx context.Context, ws, service uuid.UUID)
+	// A server whose backups have waited 10 minutes for the backup key
+	// (#1629), and one given it.
+	KeyWaiting(ctx context.Context, ws, server uuid.UUID, name, reason string)
+	KeyGiven(ctx context.Context, ws, server uuid.UUID)
 }
 
 // Scheduler queues and starts backups.
@@ -193,6 +197,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"ending the forwards of moved apps", s.d.endForwards},
 		{"queueing due backups", s.queueDue},
 		{"skipping stale runs", s.skipStale},
+		{"telling owners of servers waiting for the key", s.keyWaits},
 		{"freeing servers that dropped mid-run", s.freeDropped},
 		{"changing backup keys", s.keyChanges},
 		{"keeping the earlier backup key", s.keyEarlier},
@@ -325,7 +330,7 @@ func (s *Scheduler) queueDue(ctx context.Context, now time.Time) error {
 // runs (keepDeleted), so the two can never deadlock (#1179).
 func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 	const busy = "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
-	const noKey = "Skipped: this server has not been given the backup key yet. Waiting for another server to share the backup key: a server that holds it must be online."
+	const noKey = "Skipped: this server has not been given the backup key yet. A server that holds it must be online to share it, or give it from your recovery kit in Settings, Backups."
 	rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'skipped', finished_at = $1,
 			reason = case when `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
 				then $2 else $4 end

@@ -92,6 +92,9 @@ type BackupNow struct {
 	At     *time.Time `json:"at,omitempty"`
 	Bytes  int64      `json:"bytes"`
 	Reason string     `json:"reason,omitempty"`
+	// WaitingForKey: every queued part waits for its server to be given
+	// the backup key (#1629); Reason then says what puts it right.
+	WaitingForKey bool `json:"waitingForKey,omitempty"`
 }
 
 // nowShownFor is how long the end of a backup started by hand is shown.
@@ -101,25 +104,44 @@ const nowShownFor = 15 * time.Minute
 func backupsNow(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.UUID, now time.Time) (map[uuid.UUID]*BackupNow, error) {
 	out := map[uuid.UUID]*BackupNow{}
 	// Running: any part queued or being copied, whatever started it.
-	rows, err := q.Query(ctx, `select service_id, min(queued_at) from backup_runs
-		where workspace_id = $1 and service_id is not null and status in ('queued', 'running') and trigger <> 'undo'
-		and ($2::uuid is null or service_id = $2) group by service_id`, ws, service)
+	// Waiting for the key: every part is queued on a server not given the
+	// key yet (#1629). A key change's switch is a pause, not a wait.
+	rows, err := q.Query(ctx, `select r.service_id, min(r.queued_at),
+			bool_and(r.status = 'queued' and r.server_id is not null and not `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
+				and not `+keySwitching("r.workspace_id")+`)
+		from backup_runs r
+		where r.workspace_id = $1 and r.service_id is not null and r.status in ('queued', 'running') and r.trigger <> 'undo'
+		and ($2::uuid is null or r.service_id = $2) group by r.service_id`, ws, service)
 	if err != nil {
 		return nil, err
 	}
+	waiting := false
 	for rows.Next() {
 		var id uuid.UUID
 		var since time.Time
-		if err := rows.Scan(&id, &since); err != nil {
+		var wait bool
+		if err := rows.Scan(&id, &since, &wait); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		s := since.UTC()
-		out[id] = &BackupNow{State: "running", Since: &s}
+		out[id] = &BackupNow{State: "running", Since: &s, WaitingForKey: wait}
+		waiting = waiting || wait
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if waiting {
+		reason, err := KeyWaitReason(ctx, q, ws, now)
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range out {
+			if n.WaitingForKey {
+				n.Reason = reason
+			}
+		}
 	}
 	// Ended: the newest Back up now (its parts are queued within seconds of
 	// each other), once every part of it finished.

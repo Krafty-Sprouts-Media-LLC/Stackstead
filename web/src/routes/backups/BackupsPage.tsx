@@ -42,7 +42,7 @@ import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { DeletedApps } from '@/routes/backups/DeletedApps'
 import { RestoreTestBox, RestoreTestPending } from '@/routes/backups/RestoreTestBox'
 import { ServiceBackups } from '@/routes/backups/ServiceBackups'
-import { keepWords, STATE_DOT } from '@/routes/backups/shared'
+import { keepWords, STATE_DOT, STATE_SHORT } from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const DAY = 86_400_000
@@ -206,6 +206,11 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 	}
 
 	// A backup under way: how many of the app's parts have finished their copy, as a share (#1095's `now`).
+	// Every running part waits for its server to be given the backup key (#1629): said at once, not as 0%.
+	const waitingOf = (a: AppLine) => {
+		const going = a.parts.filter((p) => p.now?.state === 'running')
+		return going.length > 0 && going.every((p) => p.now?.waitingForKey) ? going[0].now : undefined
+	}
 	const progressOf = (a: AppLine) => {
 		const going = a.parts.filter((p) => p.now?.state === 'running').length
 		if (going === 0) return null
@@ -330,6 +335,27 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 												.map((p) => (
 													<PITRLine key={p.serviceId} ws={w.id} id={p.serviceId} />
 												))}
+											{/* The reason goes here, where there is room; Last night keeps a short word. */}
+											{(() => {
+												const wait = waitingOf(a)
+												const bad = a.parts.find((p) => p.state !== 'covered')
+												const why = wait ? wait.reason : bad?.reason
+												if (!why) return null
+												return (
+													<span
+														className={cn(
+															'mt-1 block text-note',
+															wait
+																? 'text-warn-ink'
+																: bad && STATE_DOT[bad.state] === 'err'
+																	? 'text-err-ink'
+																	: 'text-ink-2',
+														)}
+													>
+														{why}
+													</span>
+												)
+											})()}
 										</span>
 									),
 								},
@@ -338,6 +364,12 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 									h: 'Last night',
 									w: '110px',
 									cell: (a) => {
+										if (waitingOf(a))
+											return (
+												<StateWord tone="warn" className="text-note">
+													Waiting for key
+												</StateWord>
+											)
 										const going = progressOf(a)
 										if (going != null)
 											return (
@@ -350,7 +382,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 										if (bad)
 											return (
 												<StateWord tone={STATE_DOT[bad.state]} className="text-note">
-													{bad.reason || 'Needs you'}
+													{STATE_SHORT[bad.state]}
 												</StateWord>
 											)
 										return last ? (

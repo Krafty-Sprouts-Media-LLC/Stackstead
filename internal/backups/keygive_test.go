@@ -8,11 +8,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/keywrap"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -161,4 +164,65 @@ func TestGiveKeyRefusals(t *testing.T) {
 	if _, err := g.execAs(t, admin, "backup.key.give", true, in); err == nil {
 		t.Fatal("an admin gave the key")
 	}
+}
+
+// #1629: a run queued on a server not given the key says so at once, with
+// the way out; after 10 minutes an alert opens, and it closes when the
+// server is given the key from the kit.
+func TestWaitingForTheKeyIsSaidThenAlertedThenClosed(t *testing.T) {
+	g := newGiveWorld(t)
+	ctx := context.Background()
+	svc := g.service(t, "shop")
+	if _, err := g.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, trigger, queued_at)
+		values ($1, $2, $3, $4, $5, 'volumes', 'queued', 'schedule', $6)`, uuid.New(), g.ws, svc, g.st, g.waiting, g.getNow()); err != nil {
+		t.Fatal(err)
+	}
+	cov, err := backups.Coverage(ctx, g.pool, g.ws, owner, g.getNow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var now *backups.BackupNow
+	for _, c := range cov {
+		if c.ServiceID == svc {
+			now = c.Now
+		}
+	}
+	if now == nil || now.State != "running" || !now.WaitingForKey ||
+		!strings.Contains(now.Reason, "No server that holds the backup key is online") ||
+		!strings.Contains(now.Reason, "recovery kit") {
+		t.Fatalf("the run should say it waits for the key: %+v", now)
+	}
+
+	// Not yet 10 minutes: no alert.
+	g.setNow(g.getNow().Add(9 * time.Minute))
+	if err := g.s.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if g.ev.has("key-waiting") {
+		t.Fatalf("alerted before 10 minutes: %v", g.ev.list)
+	}
+	g.setNow(g.getNow().Add(2 * time.Minute))
+	if err := g.s.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !g.ev.has("key-waiting serverla: No server that holds the backup key is online") {
+		t.Fatalf("no waiting alert after 10 minutes: %v", g.ev.list)
+	}
+
+	if _, err := g.execAs(t, ownerP, "backup.key.give", true, map[string]any{"server": g.waiting, "wrapped": g.kit(t, g.gen1)}); err != nil {
+		t.Fatal(err)
+	}
+	g.ev.mu.Lock()
+	given := slices.Contains(g.ev.given, g.waiting)
+	g.ev.mu.Unlock()
+	if !given {
+		t.Fatal("the waiting alert did not close when the key was given")
+	}
+}
+
+// has says whether an event starting with prefix was heard.
+func (e *events) has(prefix string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.ContainsFunc(e.list, func(s string) bool { return strings.HasPrefix(s, prefix) })
 }

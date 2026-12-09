@@ -13,3 +13,16 @@ func TestHelperOpensOnly(t *testing.T) {
 		}
 	}
 }
+
+// The waiting words name who holds the key and the way out.
+func TestKeyWaitWords(t *testing.T) {
+	if got := keyWaitWords("web-01", "web-01"); got != "web-01 holds the backup key and is online: it gives it within a minute." {
+		t.Error(got)
+	}
+	if got := keyWaitWords("test001", ""); got != "No server that holds the backup key is online (test001 holds it). Give it from your recovery kit in Settings, Backups, or bring test001 online." {
+		t.Error(got)
+	}
+	if got := keyWaitWords("", ""); got != "No server holds the backup key. Give it from your recovery kit in Settings, Backups." {
+		t.Error(got)
+	}
+}

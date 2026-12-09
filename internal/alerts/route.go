@@ -23,6 +23,7 @@ var dataAtRisk = map[string]bool{
 	KindPlatformBackup:    true,
 	KindDiskFull:          true,
 	KindRestoreTestFailed: true,
+	KindBackupKeyWaiting:  true,
 }
 
 // DataAtRisk reports whether an alert of this kind means data could be

@@ -271,3 +271,26 @@ func (b *Backups) WALNotCopied(ctx context.Context, ws, svc uuid.UUID, name, wor
 func (b *Backups) WALSending(ctx context.Context, ws, svc uuid.UUID) {
 	b.clear(ctx, &ws, KindWALStopped, svc)
 }
+
+// KeyWaitingAlert is the alert for a server whose backups wait for the
+// backup key (#1629), for checking its wording.
+func KeyWaitingAlert(ws, server uuid.UUID, name, reason string) Alert {
+	return Alert{WorkspaceID: &ws, Kind: KindBackupKeyWaiting, SubjectKind: "server", SubjectID: server, Name: name, Severity: Action,
+		Title:   "Waiting for the backup key: " + name,
+		What:    "Nothing on " + name + " has been backed up for 10 minutes: it has not been given the backup key.",
+		Matters: "Until " + name + " holds the key, none of its apps are backed up, and restore points grow older.",
+		Todo:    reason,
+		Link:    "/w/" + ws.String() + "/settings/backups",
+		Cause:   &Cause{Strength: Known, Text: reason, Short: name + " has no backup key"},
+	}
+}
+
+// KeyWaiting reports a server waiting 10 minutes for the backup key.
+func (b *Backups) KeyWaiting(ctx context.Context, ws, server uuid.UUID, name, reason string) {
+	b.raise(ctx, KeyWaitingAlert(ws, server, name, reason))
+}
+
+// KeyGiven resolves a server's waiting-for-the-key alert.
+func (b *Backups) KeyGiven(ctx context.Context, ws, server uuid.UUID) {
+	b.clear(ctx, &ws, KindBackupKeyWaiting, server)
+}
