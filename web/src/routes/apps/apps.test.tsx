@@ -389,6 +389,21 @@ describe('an app whose backups fail but whose parts run (#1637)', () => {
 		await waitFor(() => expect(within(map).getAllByText('Backup failing').length).toBe(2))
 		for (const line of within(map).getAllByText('Backup failing')) expect(line).toHaveClass('text-warn-ink')
 		expect(map.querySelector('.bg-err, .text-err-ink')).toBeNull()
+		// The strips about it are amber too (#1637).
+		const strips = [...document.querySelectorAll('[data-tone]')]
+		expect(strips.length).toBeGreaterThan(0)
+		for (const strip of strips) expect(strip).toHaveAttribute('data-tone', 'warn')
+	})
+
+	it('keeps the part List view green, with the backup line amber', async () => {
+		api('owner', [booking], failing)
+		renderAt('/w1/apps/p1')
+		await screen.findByRole('heading', { level: 1, name: /Booking/ })
+		await userEvent.click(await screen.findByRole('radio', { name: 'List' }))
+		const rows = await screen.findAllByRole('button', { name: /^(web|db), Running$/ })
+		expect(rows).toHaveLength(2)
+		await waitFor(() => expect(within(rows[0]).getByText('Backup failing')).toHaveClass('text-warn-ink'))
+		expect(rows[0].querySelector('.bg-err, .text-err-ink')).toBeNull()
 	})
 
 	it('shows the sidebar count amber', async () => {
