@@ -229,6 +229,13 @@ export function DomainsSection({ s }: { s: Service }) {
 								Proxied through Cloudflare (when Stackstead makes the DNS record)
 							</Label>
 						</div>
+						{www && (
+							<p className="basis-full text-note text-ink-3">
+								Stackstead does not check www{host.trim() ? `.${host.trim()}` : ''} against the dashboard’s
+								own address. It matters only for an app on the control server’s machine: make sure the
+								dashboard does not use that address.
+							</p>
+						)}
 						<Button
 							type="button"
 							variant="link"

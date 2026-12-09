@@ -95,7 +95,7 @@ func TestMoveHoldsDeploys(t *testing.T) {
 	}
 }
 
-// While an owner chooses which copy to keep after "move end" ran on A past
+// While an owner keeps the copy on the new server after "move end" ran on A past
 // the switch, the server the environment is on runs nothing of it and
 // routes none of its addresses: neither copy takes a write meanwhile.
 func TestMoveWaitingForAChoiceRunsNothing(t *testing.T) {

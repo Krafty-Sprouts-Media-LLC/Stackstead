@@ -172,7 +172,7 @@ type MoveQuietResult struct {
 	Undone bool `json:"undone,omitempty"`
 	// EndedByHand is when someone ran "move end" on this server for the
 	// move, once its lease is over: after the switch, the owner then
-	// chooses which copy to keep.
+	// keeps the copy on the new server (the only choice offered, #1470).
 	EndedByHand *time.Time `json:"endedByHand,omitempty"`
 }
 

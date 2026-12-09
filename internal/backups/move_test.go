@@ -1252,7 +1252,7 @@ func TestMoveCommitRefusedAfterTheSwitchIsNeverAPutBack(t *testing.T) {
 // time for the move is over ("writes may have reached it"), after a restart
 // or "move end". Nothing carries on: the switch stands, nothing is undone or
 // removed, both servers stop the app, the owners are alerted, and the move
-// waits for Keep A or Keep B.
+// waits for the owner to keep the copy on B (Keep A is not offered, #1470).
 func TestMoveCommitRefusedAfterTheSwitchWaitsForAChoice(t *testing.T) {
 	m := newMoveWorld(t)
 	why := "This server holds no quiet time for this move, so writes may have reached it."

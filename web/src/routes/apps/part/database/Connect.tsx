@@ -237,7 +237,7 @@ const WINDOWS_BUILDS: [label: string, path: string][] = [
 ]
 
 /** GET .../tunnel-check: whether this person may open a tunnel now (#116). */
-type TunnelCheck = { allowed: boolean; reason?: string; open: number; max: number }
+type TunnelCheck = { allowed: boolean; reason?: string; open: number; max: number; publicUrl?: string }
 /** One tunnel open now (GET .../tunnels). */
 type OpenTunnel = { id: number; by: string; from: string; openedAt: string }
 
@@ -252,6 +252,8 @@ export function ConnectFromComputer({ c }: { c: DatabaseCtx }) {
 	const ruled = admin || (c.w.role === 'developer' && !!c.d.allowDeveloperTunnel)
 	const allowed = check.data ? check.data.allowed : ruled
 	const reason = check.data?.reason ?? FORBIDDEN
+	// The address the install script downloads from; the browser's own only until the server says it.
+	const cliOrigin = (check.data?.publicUrl ?? window.location.origin).replace(/\/+$/, '')
 	const port = PORT[c.d.engine] ?? 5432
 	const pw = admin ? (c.password ?? '<password>') : '<ask an admin for the password>'
 	return (
@@ -272,7 +274,7 @@ export function ConnectFromComputer({ c }: { c: DatabaseCtx }) {
 						<li>
 							<p className="mb-1.5 font-medium">1. Install the stackstead command</p>
 							<p className="mb-1.5">On macOS and Linux, from this control server:</p>
-							<Cmd text={`curl -fsSL ${window.location.origin}/install-cli.sh | sh`} />
+							<Cmd text={`curl -fsSL ${cliOrigin}/install-cli.sh | sh`} />
 							<p className="mt-1 text-note text-ink-3">
 								On Windows, download it:{' '}
 								{WINDOWS_BUILDS.map(([label, path], i) => (
@@ -288,7 +290,7 @@ export function ConnectFromComputer({ c }: { c: DatabaseCtx }) {
 						</li>
 						<li>
 							<p className="mb-1.5 font-medium">2. Sign in with an API token</p>
-							<Cmd text={`stackstead login --url ${window.location.origin} --token ss_p_...`} />
+							<Cmd text={`stackstead login --url ${cliOrigin} --token ss_p_...`} />
 							<p className="mt-1 text-note text-ink-3">
 								Make a personal token in{' '}
 								<A to="/$ws/settings/$section" params={{ ws: c.w.id, section: 'account' }}>

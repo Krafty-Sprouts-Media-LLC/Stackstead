@@ -50,7 +50,7 @@ func TestDeployToTheControlMachineNeedsAnAdminsWord(t *testing.T) {
 	control = true
 	req := deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerDashboard, WorkspaceID: f.ws, Actor: dev}
 	_, err = e.Deploy(ctx, req)
-	if err == nil || !strings.Contains(err.Error(), "the machine the control server itself runs on") || !strings.Contains(err.Error(), "instance admin") {
+	if err == nil || !strings.Contains(err.Error(), "the machine the control server itself runs on") || !strings.Contains(err.Error(), "instance admin") || !strings.Contains(err.Error(), "roll back") {
 		t.Fatalf("a deploy to the control machine, not allowed: %v", err)
 	}
 	var n int

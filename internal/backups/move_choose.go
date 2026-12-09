@@ -55,7 +55,8 @@ func (d *Deps) chooseMove(ctx context.Context, id uuid.UUID, byHand *time.Time, 
 		onA += ", which said: \"" + strings.TrimSuffix(said, ".") + "\""
 	}
 	msg := fmt.Sprintf("%s may have writes on both servers since %s: on %s, and on %s. "+
-		"It runs on neither until an owner keeps the copy on %s; the copy on %s is kept, not deleted.",
+		"It runs on neither until an owner keeps the copy on %s; the copy on %s is kept, not deleted. "+
+		"Writes made on the copy not kept since then will be missing from the app.",
 		m.app, hhmm(since), onA, m.toName, m.toName, m.fromName)
 	raw, _ := json.Marshal(m.detail)
 	now := d.now()
@@ -87,7 +88,8 @@ func (d *Deps) keepCopy(ctx context.Context, tx pgx.Tx, m *move) (string, error)
 	raw, _ := json.Marshal(m.detail)
 	_, err := tx.Exec(ctx, `update moves set state = $2, step = $3, detail = $4, error = '', ended_at = $5, updated_at = $5 where id = $1`,
 		m.id, moves.StateDone, MoveStepDone, raw, now)
-	return "Kept " + m.app + " on " + m.toName + ". The copy on " + m.fromName + " is kept until you remove it.", err
+	return "Kept " + m.app + " on " + m.toName + ". The copy on " + m.fromName + " is kept until you remove it. Writes made on it since " +
+		"the switch are not in " + m.app + ".", err
 }
 
 // lockMove reads a move of the workspace in tx, its row locked.

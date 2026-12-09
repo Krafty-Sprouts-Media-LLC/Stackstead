@@ -3,7 +3,7 @@
 // try for that kind of part (typed, not run), the note of where it opens
 // (without the files sentence for a database), Copy 1 / Copy 2 for a part
 // with two copies, and what it says when nothing runs.
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ME, mockApi, renderAt } from '@/test/app'
@@ -35,6 +35,7 @@ const mapPart = (s: ReturnType<typeof part>, replicas = 1) => ({
 	name: s.name,
 	kind: s.kind,
 	role: s.kind === 'database' ? (/redis/.test(s.image) ? 'cache' : 'database') : 'web',
+	engine: /mariadb/.test(s.image) ? 'mariadb' : undefined,
 	replicas,
 	status: s.status,
 	port: 3000,
@@ -148,6 +149,13 @@ describe("an app's Terminal tab", () => {
 })
 
 describe("a MariaDB or MySQL part's terminal (decision 0020)", () => {
+	it('never asks for the tables list the server refuses for it (#1463)', async () => {
+		const calls = api([part('db', 'shopdb', 'database', 'running', 'mariadb:12.3')])
+		renderAt('/w1/apps/telema/terminal?part=shopdb')
+		await waitFor(() => expect(FakeSocket.all).toHaveLength(1))
+		expect(calls.some((c) => c.path.endsWith('/inside/tables'))).toBe(false)
+	})
+
 	it("opens the engine's own client, with its own commands to try", async () => {
 		const { opens, triesFor } = await import('@/routes/apps/part/Terminal')
 		const p = {

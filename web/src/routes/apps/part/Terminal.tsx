@@ -106,7 +106,8 @@ export function TerminalTab({
 	const svc = useQuery({ ...serviceQuery(w.id, chosen?.id ?? ''), enabled: chosen?.role === 'web' })
 	const tables = useQuery({
 		...insideTablesQuery(w.id, chosen?.id ?? ''),
-		enabled: chosen?.role === 'database',
+		// Only psql can list tables; the server refuses it for MariaDB and MySQL (#1463).
+		enabled: chosen?.role === 'database' && opens(chosen) === 'psql',
 		retry: false,
 	})
 

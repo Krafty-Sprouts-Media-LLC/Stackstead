@@ -21,7 +21,7 @@ func (b *Backups) MoveChoose(ctx context.Context, ws, env uuid.UUID, app, words,
 	b.raise(ctx, Alert{WorkspaceID: &ws, Kind: KindMoveChoose, SubjectKind: "environment", SubjectID: env, Name: app, Severity: Outage,
 		Title:   "Keep the copy on " + toName + ": " + app,
 		What:    words,
-		Matters: app + " runs on neither server until an owner keeps the copy on " + toName + ", so its visitors get errors. Nothing is deleted.",
+		Matters: app + " runs on neither server until an owner keeps the copy on " + toName + ", so its visitors get errors. Nothing is deleted, but writes made on the copy you do not keep will be missing from the app.",
 		Todo: "An owner keeps the copy on " + toName + ", typing " + app + ": POST /api/v1/workspaces/" + ws.String() +
 			"/moves/" + moveID + "/keep with {\"server\": \"" + to.String() + "\", \"name\": \"" + app + "\"}.",
 		Link: link,
