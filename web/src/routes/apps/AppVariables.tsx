@@ -20,6 +20,7 @@ import { Confirm } from '@/components/confirm'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
+import { noAutofill } from '@/components/secret-input'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -44,12 +45,7 @@ import {
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** Keeps password managers out of every box here (tabVars7b's data-lpignore, data-1p-ignore, data-bwignore, data-form-type). */
-const NO_FILL = {
-	'data-lpignore': 'true',
-	'data-1p-ignore': '',
-	'data-bwignore': '',
-	'data-form-type': 'other',
-} as const
+const NO_FILL = noAutofill
 
 /** A part as this tab needs it: which role it plays decides if it runs code. */
 export type PartRef = Pick<MapPart, 'id' | 'name' | 'role' | 'kind'> &

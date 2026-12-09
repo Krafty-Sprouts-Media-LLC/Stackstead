@@ -289,15 +289,26 @@ func mysqlAddress(ctx context.Context, q db.Querier, box *secrets.Box, s, d serv
 	if !first {
 		return u.String(), nil
 	}
-	if imageBase(s.Image) == "wordpress" {
+	// WordPress's names: for the wordpress image, or an app whose own
+	// WORDPRESS_DB_* were dropped for this database (#1618).
+	var wpNames, lvNames bool
+	if err := q.QueryRow(ctx, `select wordpress_names, laravel_names from database_links where database_id = $1 and service_id = $2`, d.ID, s.ID).Scan(&wpNames, &lvNames); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	if imageBase(s.Image) == "wordpress" || wpNames {
 		fill(wordpress, []string{d.Name + ":" + port, user, pw, database}, []bool{false, false, true, false}, "")
 	}
 	conn, connSet, err := variables.SetFor(ctx, q, box, s.WorkspaceID, s.ID, "DB_CONNECTION")
 	if err != nil {
 		return "", err
 	}
-	if connSet && (conn == "mysql" || conn == "mariadb") {
+	switch {
+	case connSet && (conn == "mysql" || conn == "mariadb"):
 		fill(laravel, []string{d.Name, port, database, user, pw}, []bool{false, false, false, false, true}, "")
+	case !connSet && lvNames:
+		// The app's own DB_* were dropped for this database (#1621): Laravel
+		// is told which driver too, unless the app says.
+		fill(append(slices.Clone(laravel), "DB_CONNECTION"), []string{d.Name, port, database, user, pw, "mysql"}, []bool{false, false, false, false, true, false}, "")
 	}
 	return u.String(), nil
 }
@@ -337,4 +348,32 @@ func MySQLRestoreUsers(ctx context.Context, q db.Querier, box *secrets.Box, data
 		out = append(out, proto.MySQLUser{Name: u.Name, Password: u.Password, Databases: dbs})
 	}
 	return out, nil
+}
+
+// NamesWordPress says whether names, an app's own variables dropped for a
+// database Stackstead runs, hold WordPress's (WORDPRESS_DB_*): the link
+// then fills them for any image (#1618).
+func NamesWordPress(names []string) bool {
+	return slices.ContainsFunc(names, func(n string) bool { return slices.Contains(wordpress, n) })
+}
+
+// MarkWordPressNames records on the link between a database and an app that
+// the app reads WordPress's names (#1618).
+func MarkWordPressNames(ctx context.Context, q db.Querier, dbID, appID uuid.UUID) error {
+	_, err := q.Exec(ctx, `update database_links set wordpress_names = true where database_id = $1 and service_id = $2`, dbID, appID)
+	return err
+}
+
+// NamesLaravel says whether names, an app's own variables dropped for a
+// database Stackstead runs, hold Laravel's (DB_HOST and its family): the
+// link then fills them, DB_CONNECTION too (#1621).
+func NamesLaravel(names []string) bool {
+	return slices.ContainsFunc(names, func(n string) bool { return slices.Contains(laravel, n) })
+}
+
+// MarkLaravelNames records on the link between a database and an app that
+// the app reads Laravel's names (#1621).
+func MarkLaravelNames(ctx context.Context, q db.Querier, dbID, appID uuid.UUID) error {
+	_, err := q.Exec(ctx, `update database_links set laravel_names = true where database_id = $1 and service_id = $2`, dbID, appID)
+	return err
 }

@@ -161,3 +161,22 @@ func TestAccess_ExistsAsksGitHubAsTheInstallation(t *testing.T) {
 		t.Fatalf("%d tokens after a refused one, want 2", minted)
 	}
 }
+
+// #1610: a repository is read by its id, as the installation, with what
+// GitHub has now.
+func TestClient_RepositoryReadsOneByItsID(t *testing.T) {
+	var got, auth string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, auth = r.URL.Path, r.Header.Get("Authorization")
+		_, _ = w.Write([]byte(`{"id":7,"full_name":"harbourpine/booking","default_branch":"trunk","private":false}`))
+	}))
+	defer api.Close()
+	c := &github.Client{API: api.URL, Web: api.URL, HTTP: api.Client()}
+	r, err := c.Repository(context.Background(), "ghs_tok", 7)
+	if err != nil || got != "/repositories/7" || auth != "token ghs_tok" {
+		t.Fatalf("asked %q with %q: %v", got, auth, err)
+	}
+	if r.ID != 7 || r.FullName != "harbourpine/booking" || r.DefaultBranch != "trunk" || r.Private {
+		t.Fatalf("repository = %+v", r)
+	}
+}

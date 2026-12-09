@@ -992,6 +992,13 @@ var sqlDataPaths = []string{"/var/lib/mysql", "/bitnami/mariadb", "/bitnami/mysq
 // and timescaledb-ha.
 var pgDataPaths = []string{"/var/lib/postgresql/data", "/var/lib/postgresql", "/bitnami/postgresql", "/home/postgres/pgdata"}
 
+// DumpDataPaths are the data folders a volumes backup dumps first: those of
+// the MySQL and MariaDB images, and those of the PostgreSQL images. The
+// backups guide names them, and a test holds the guide to this list.
+func DumpDataPaths() (mysql, postgres []string) {
+	return slices.Clone(sqlDataPaths), slices.Clone(pgDataPaths)
+}
+
 // dumpFirst is the dump a volumes backup of this part takes before its
 // files are copied: for a MySQL or MariaDB (#1428) or PostgreSQL (#1559)
 // image run as an app part, with its data folder on one of its volumes.

@@ -186,6 +186,81 @@ func TestMySQLLike_Families(t *testing.T) {
 	}
 }
 
+// #1618: an image not named wordpress (StacksteadPress) gets WordPress's
+// names once its link says its own WORDPRESS_DB_* were dropped for the
+// database Stackstead runs, and not before.
+func TestMySQLLike_WordPressNamesForAnyImage(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	site := f.must(t, admin, "service.create", map[string]any{"environmentId": f.env, "name": "site", "image": "ghcr.io/krafty-sprouts-media-llc/stacksteadpress:1.1.2"})["id"].(uuid.UUID)
+	db := f.db(t, "mariadb", "mariadb", "11.8", nil)
+	f.must(t, admin, "database.link", map[string]any{"databaseId": db, "serviceIds": []uuid.UUID{site}})
+	auto := func() map[string]variables.Automatic {
+		t.Helper()
+		s, _ := services.Get(ctx, f.pool, admin, f.ws, site)
+		out, err := databases.Automatic(f.box)(ctx, f.pool, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := auto(); got["WORDPRESS_DB_HOST"].Value != "" {
+		t.Fatalf("WordPress's names for an unmarked custom image: %v", got)
+	}
+	if !databases.NamesWordPress([]string{"WORDPRESS_DB_HOST", "WORDPRESS_DB_PASSWORD"}) || databases.NamesWordPress([]string{"MYSQL_HOST"}) {
+		t.Fatal("NamesWordPress")
+	}
+	if err := databases.MarkWordPressNames(ctx, f.pool, db, site); err != nil {
+		t.Fatal(err)
+	}
+	got := auto()
+	if got["WORDPRESS_DB_HOST"].Value != "mariadb:3306" || got["WORDPRESS_DB_USER"].Value != got["MYSQL_USER"].Value || got["WORDPRESS_DB_USER"].Value == "" ||
+		!got["WORDPRESS_DB_PASSWORD"].Secret || got["WORDPRESS_DB_PASSWORD"].Value != got["MYSQL_PASSWORD"].Value {
+		t.Fatalf("WordPress's names once marked = %v", got)
+	}
+}
+
+// #1621: an app whose own Laravel DB_* were dropped for the database gets
+// them back from its marked link, with DB_CONNECTION, even without
+// DB_CONNECTION set; an app that sets another DB_CONNECTION gets none.
+func TestMySQLLike_LaravelNamesWhenMarked(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	app := f.must(t, admin, "service.create", map[string]any{"environmentId": f.env, "name": "cms", "image": "ghcr.io/x/teme-cms"})["id"].(uuid.UUID)
+	db := f.db(t, "mariadb", "mariadb", "11.8", nil)
+	f.must(t, admin, "database.link", map[string]any{"databaseId": db, "serviceIds": []uuid.UUID{app}})
+	auto := func() map[string]variables.Automatic {
+		t.Helper()
+		s, _ := services.Get(ctx, f.pool, admin, f.ws, app)
+		out, err := databases.Automatic(f.box)(ctx, f.pool, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if got := auto(); got["DB_HOST"].Value != "" {
+		t.Fatalf("Laravel's names before the link is marked: %v", got)
+	}
+	if !databases.NamesLaravel([]string{"DB_HOST"}) || databases.NamesLaravel([]string{"MYSQL_HOST"}) {
+		t.Fatal("NamesLaravel")
+	}
+	if err := databases.MarkLaravelNames(ctx, f.pool, db, app); err != nil {
+		t.Fatal(err)
+	}
+	got := auto()
+	if got["DB_HOST"].Value != "mariadb" || got["DB_PORT"].Value != "3306" || got["DB_USERNAME"].Value != got["MYSQL_USER"].Value || got["DB_USERNAME"].Value == "" ||
+		!got["DB_PASSWORD"].Secret || got["DB_CONNECTION"].Value != "mysql" {
+		t.Fatalf("Laravel's names once marked = %v", got)
+	}
+	// The app says another driver: its own word wins, none of the family.
+	if err := variables.Insert(ctx, f.pool, f.box, f.ws, f.env, &app, "DB_CONNECTION", "pgsql", variables.Meta{Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if got := auto(); got["DB_HOST"].Value != "" || got["DB_CONNECTION"].Value != "" {
+		t.Fatalf("with DB_CONNECTION=pgsql: %v", got)
+	}
+}
+
 // A deploy makes the app's MariaDB or MySQL user before the app runs. A
 // name already used in the database (by a user Stackstead did not make)
 // is changed, the link's database with it, and the deploy is told to run

@@ -176,6 +176,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 	registerMomentActions(reg, d)
 	registerDeletedActions(reg, d)
 	registerKeyChangeActions(reg, d)
+	registerKeyGive(reg, d)
 	registerMoveActions(reg, d)
 	reg.Register(actions.Definition{
 		Name: "backup.storage.save", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,

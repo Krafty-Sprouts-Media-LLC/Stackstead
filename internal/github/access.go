@@ -108,6 +108,17 @@ func (a *Access) Tree(ctx context.Context, installationID int64, repo, ref strin
 	return paths, truncated, a.refused(app, installationID, err)
 }
 
+// Repository reads a repository's name, default branch and visibility as
+// GitHub has them now, as the installation (#1610).
+func (a *Access) Repository(ctx context.Context, installationID, repoID int64) (Repo, error) {
+	app, tok, err := a.as(ctx, installationID)
+	if err != nil {
+		return Repo{}, err
+	}
+	r, err := app.Client.Repository(ctx, tok, repoID)
+	return r, a.refused(app, installationID, err)
+}
+
 // File reads one file of at most 64 KB at ref in repo, as the installation.
 func (a *Access) File(ctx context.Context, installationID int64, repo, ref, path string) ([]byte, error) {
 	app, tok, err := a.as(ctx, installationID)

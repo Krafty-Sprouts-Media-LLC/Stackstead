@@ -21,6 +21,7 @@ import {
 import { fromB64, newPair, unwrap } from '@/lib/keywrap'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { KeyChangeDialog, keyChangeOpen } from './KeyChange'
+import { giveTo, KeyGiveDialog } from './KeyGive'
 
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 
@@ -116,8 +117,14 @@ export function Key() {
 	const [changing, setChanging] = useState(false)
 	const change = useQuery({ ...keyChangeQuery(w.id), enabled: owner })
 	const going = keyChangeOpen(change.data)
+	const [giving, setGiving] = useState(false)
 	if (key.isError) return <p className="text-ink-2">The key's state could not be read. {key.error.message}</p>
 	const k = key.data
+	// No server that holds the key is online: the waiting ones can get it only
+	// from the recovery kit (#1629).
+	const stuck = !!k && k.waiting.length > 0 && !k.holding.some((s) => s.online)
+	const target = k ? giveTo(k.waiting) : undefined
+	const holders = k?.holding.map((s) => s.name).join(', ') ?? ''
 	return (
 		<>
 			<Section
@@ -158,8 +165,21 @@ export function Key() {
 								<StateWord tone="warn">Waiting for it</StateWord>
 								{k.waiting.map((s) => s.name).join(', ')}
 								<span className="text-ink-3">
-									(a server that holds it shares it within a minute, once both are online)
+									{stuck
+										? `(no server that holds it is online, so it can't be shared: ${holders || 'no server'} holds it)`
+										: '(a server that holds it shares it within a minute, once both are online)'}
 								</span>
+								{owner && stuck && target && !going && (
+									<Button size="sm" onClick={() => setGiving(true)}>
+										Give it from your recovery kit
+									</Button>
+								)}
+							</p>
+						)}
+						{k.holding.length === 1 && (
+							<p className="text-ink-2">
+								Only {k.holding[0].name} holds it. If {k.holding[0].name} is lost, only the recovery kit can
+								give it to your other servers again.
 							</p>
 						)}
 						{going && change.data && (
@@ -177,6 +197,14 @@ export function Key() {
 			</Section>
 			<KitDialog open={open} onOpenChange={setOpen} />
 			{owner && <KeyChangeDialog open={changing} onOpenChange={setChanging} />}
+			{owner && target && (
+				<KeyGiveDialog
+					server={target}
+					open={giving}
+					onOpenChange={setGiving}
+					onDone={() => void key.refetch()}
+				/>
+			)}
 		</>
 	)
 }

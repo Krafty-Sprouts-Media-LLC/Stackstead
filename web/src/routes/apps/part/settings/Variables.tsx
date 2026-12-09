@@ -12,6 +12,7 @@ import type { Service } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
+import { noAutofill, SecretInput } from '@/components/secret-input'
 import { Section } from '@/components/section'
 import { Table } from '@/components/table'
 import { Tag } from '@/components/tag'
@@ -368,6 +369,7 @@ export function AddVariable({
 						<Input
 							id="var-name"
 							className="font-mono"
+							{...noAutofill}
 							value={name}
 							onChange={(e) => setName(e.target.value.replace(/[^A-Za-z0-9_]/g, '_'))}
 							placeholder="SMTP_HOST"
@@ -383,8 +385,16 @@ export function AddVariable({
 						{asFile ? (
 							<Textarea
 								id="var-value"
+								{...noAutofill}
 								rows={4}
 								className="font-mono text-note"
+								value={value}
+								onChange={(e) => setValue(e.target.value)}
+							/>
+						) : secret ? (
+							<SecretInput
+								id="var-value"
+								className="font-mono"
 								value={value}
 								onChange={(e) => setValue(e.target.value)}
 							/>
@@ -394,8 +404,7 @@ export function AddVariable({
 								className="font-mono"
 								value={value}
 								onChange={(e) => setValue(e.target.value)}
-								type={secret ? 'password' : 'text'}
-								autoComplete="off"
+								{...noAutofill}
 							/>
 						)}
 					</div>
@@ -417,6 +426,7 @@ export function AddVariable({
 							<Input
 								id="var-path"
 								className="font-mono"
+								{...noAutofill}
 								value={path}
 								onChange={(e) => setPath(e.target.value)}
 								placeholder={`/run/secrets/${name.toLowerCase() || 'name'}`}

@@ -91,6 +91,10 @@ type BackupJob struct {
 	// Candidate is a key a JobKeySame compares with Wrapped's: the one the
 	// owner's browser read from the downloaded kit, wrapped to this helper.
 	Candidate []byte `json:"candidate,omitempty"`
+	// OpenOnly, on a storage check, opens the storage and never starts one: a
+	// key given from the recovery kit is proved by opening the backups it
+	// must open, so a wrong kit can never start a store of its own (#1629).
+	OpenOnly bool `json:"openOnly,omitempty"`
 	// KeyID is the restic key a JobKeyRemove removes. Without it, the job
 	// removes the key NewWrapped's key opens, if any (a cancel, which may
 	// not know the id when an add's answer was lost).

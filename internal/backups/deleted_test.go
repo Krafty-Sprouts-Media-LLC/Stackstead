@@ -1095,7 +1095,8 @@ func TestRestoreDeletedAppKeepsWhichCopyIsProduction(t *testing.T) {
 func TestRestoreDeletedAppKeepsTheLinksDatabases(t *testing.T) {
 	x := newDeletedWorld(t)
 	ctx := context.Background()
-	if _, err := x.pool.Exec(ctx, `update database_links set databases = '{shop_web,shop_extra}' where service_id = $1`, x.notes); err != nil {
+	// #1618: and its mark that it reads WordPress's names.
+	if _, err := x.pool.Exec(ctx, `update database_links set databases = '{shop_web,shop_extra}', wordpress_names = true where service_id = $1`, x.notes); err != nil {
 		t.Fatal(err)
 	}
 	x.deleteShop(t, false)
@@ -1106,13 +1107,16 @@ func TestRestoreDeletedAppKeepsTheLinksDatabases(t *testing.T) {
 	}
 	x.d.WaitRestores()
 	var dbs []string
-	var kept bool
-	if err := x.pool.QueryRow(ctx, `select l.databases, l.databases_kept from database_links l join services a on a.id = l.service_id
-		join environments e on e.id = a.environment_id where e.project_id = $1 and a.name = 'notes'`, out["projectId"]).Scan(&dbs, &kept); err != nil {
+	var kept, wpNames bool
+	if err := x.pool.QueryRow(ctx, `select l.databases, l.databases_kept, l.wordpress_names from database_links l join services a on a.id = l.service_id
+		join environments e on e.id = a.environment_id where e.project_id = $1 and a.name = 'notes'`, out["projectId"]).Scan(&dbs, &kept, &wpNames); err != nil {
 		t.Fatal(err)
 	}
 	// Kept on purpose: its user is granted on them as they are.
 	if len(dbs) != 2 || dbs[0] != "shop_web" || dbs[1] != "shop_extra" || !kept {
 		t.Fatalf("databases = %v kept %v, want [shop_web shop_extra], kept", dbs, kept)
+	}
+	if !wpNames {
+		t.Fatal("the link lost its mark that the app reads WordPress's names")
 	}
 }

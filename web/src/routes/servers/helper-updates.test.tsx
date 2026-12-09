@@ -106,6 +106,15 @@ describe('helper updates', () => {
 		).toBeInTheDocument()
 	})
 
+	it('says a server a move holds keeps its version', async () => {
+		api(true, () => ({ body: { ...STATUS, held: 1 } }))
+		renderAt('/w1/servers')
+		const card = await screen.findByRole('region', { name: 'Helper updates' })
+		expect(
+			await within(card).findByText('1 server keeps its version while a move holds it.'),
+		).toBeInTheDocument()
+	})
+
 	it('is not shown to people who are not instance admins', async () => {
 		const calls = api(false, () => ({ body: STATUS }))
 		renderAt('/w1/servers')

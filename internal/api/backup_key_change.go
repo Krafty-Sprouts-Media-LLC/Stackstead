@@ -26,7 +26,10 @@ func (s *server) mountBackupKeyChange(h func(string, http.HandlerFunc)) {
 		return ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, name, 200, nil) })
 	}
 	h("GET /api/v1/workspaces/{ws}/backups/key/change", ws(s.backupKeyChange))
-	h("POST /api/v1/workspaces/{ws}/backups/key/change", ws(s.startBackupKeyChange))
+	h("POST /api/v1/workspaces/{ws}/backups/key/change", ws(s.reauthed("backup.key.change.start", "Change the backup key from the dashboard, signed in: it asks for your password again.")))
+	// Give a waiting server the key from the recovery kit (#1629): the same
+	// password check.
+	h("POST /api/v1/workspaces/{ws}/backups/key/give", ws(s.reauthed("backup.key.give", "Give the backup key from the dashboard, signed in: it asks for your password again.")))
 	h("POST /api/v1/workspaces/{ws}/backups/key/change/confirm", act("backup.key.change.confirm"))
 	h("POST /api/v1/workspaces/{ws}/backups/key/change/cancel", act("backup.key.change.cancel"))
 }
@@ -41,7 +44,16 @@ func (s *server) backupKeyChange(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"change": c})
 }
 
-func (s *server) startBackupKeyChange(w http.ResponseWriter, r *http.Request) {
+// reauthed runs action name once the person has given their password again,
+// and a current code when two-step sign-in is on. The action refuses a call
+// that did not pass here (backups.WithReauth).
+func (s *server) reauthed(name, signedOut string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		s.runReauthed(w, r, name, signedOut)
+	}
+}
+
+func (s *server) runReauthed(w http.ResponseWriter, r *http.Request, name, signedOut string) {
 	in := map[string]any{}
 	if err := decode(r, &in); err != nil {
 		WriteError(w, err, s.Logf)
@@ -52,7 +64,7 @@ func (s *server) startBackupKeyChange(w http.ResponseWriter, r *http.Request) {
 	delete(in, "password")
 	delete(in, "code")
 	if tokenFrom(r) == "" {
-		WriteError(w, invalid("Change the backup key from the dashboard, signed in: it asks for your password again."), s.Logf)
+		WriteError(w, invalid(signedOut), s.Logf)
 		return
 	}
 	u := userFrom(r)
@@ -95,12 +107,15 @@ func (s *server) startBackupKeyChange(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// The password and code passed: the limiter guards guessing them, so an
+	// action that then refuses (a wrong kit, a server offline) never spends
+	// one of the owner's tries.
+	s.Limiter.Reset(key)
 	raw, _ := json.Marshal(in)
-	out, err := s.Actions.Execute(backups.WithReauth(r.Context()), "backup.key.change.start", callFor(r, raw))
+	out, err := s.Actions.Execute(backups.WithReauth(r.Context()), name, callFor(r, raw))
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	s.Limiter.Reset(key)
 	writeJSON(w, 200, out)
 }

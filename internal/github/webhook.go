@@ -239,8 +239,10 @@ type payload struct {
 	Deleted    bool `json:"deleted"`
 	Forced     bool `json:"forced"`
 	Repository struct {
-		ID       int64  `json:"id"`
-		FullName string `json:"full_name"`
+		ID            int64  `json:"id"`
+		FullName      string `json:"full_name"`
+		Private       bool   `json:"private"`
+		DefaultBranch string `json:"default_branch"`
 	} `json:"repository"`
 	Installation struct {
 		ID int64 `json:"id"`
@@ -289,6 +291,9 @@ func (h *Webhook) handle(ctx context.Context, tx pgx.Tx, appID int64, event, del
 			return nil, "asked to deploy that commit again", nil
 		}
 		return nil, h.check(ctx, p.Action, p.Repository.ID, p.CheckRun.HeadSHA), nil
+	case "repository":
+		outcome, err := h.repository(ctx, tx, p)
+		return nil, outcome, err
 	case "installation":
 		outcome, err := h.installation(ctx, tx, p)
 		return nil, outcome, err
@@ -297,6 +302,40 @@ func (h *Webhook) handle(ctx context.Context, tx pgx.Tx, appID int64, event, del
 		return nil, outcome, err
 	}
 	return nil, "ignored: this server does not act on " + clip(event) + " events", nil
+}
+
+// repository keeps what is shown of a repository current when GitHub says it
+// changed: made public or private, renamed, or given another default branch
+// (#1610). Only the three display fields change, on a repository already
+// connected; who may read it is unchanged.
+func (h *Webhook) repository(ctx context.Context, tx pgx.Tx, p payload) (string, error) {
+	switch p.Action {
+	case "publicized", "privatized", "renamed", "edited":
+	default:
+		return "ignored: nothing shown of the repository changed with " + clip(p.Action), nil
+	}
+	r := p.Repository
+	if r.ID == 0 || r.FullName == "" {
+		return "", errUnreadable
+	}
+	// A repository's visibility is what its action says; the flag is read
+	// from the payload otherwise.
+	private := r.Private
+	switch p.Action {
+	case "publicized":
+		private = false
+	case "privatized":
+		private = true
+	}
+	tag, err := tx.Exec(ctx, `update github_repositories set full_name = $3, private = $4, default_branch = coalesce(nullif($5, ''), default_branch)
+		where installation_id = $1 and repo_id = $2 and removed_at is null`, p.Installation.ID, r.ID, r.FullName, private, r.DefaultBranch)
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "ignored: this repository is not connected to a workspace here", nil
+	}
+	return "updated " + clip(r.FullName) + " (" + p.Action + ")", nil
 }
 
 // clip keeps a name GitHub sent short enough to record.

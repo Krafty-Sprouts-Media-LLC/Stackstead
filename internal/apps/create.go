@@ -63,6 +63,26 @@ func SharedRepo(ctx context.Context, q db.Querier, ws uuid.UUID, installationID,
 	return r, err
 }
 
+// RepoReader reads a repository's details from GitHub, as the installation.
+// *github.Access satisfies it.
+type RepoReader interface {
+	Repository(ctx context.Context, installationID, repoID int64) (github.Repo, error)
+}
+
+// RefreshRepo brings the repository's row up to date with GitHub: its name,
+// default branch and whether it is private, which change on GitHub after the
+// App is installed (#1610). The App's `repository` event does this as it
+// happens; this covers an App installed before it listened to that event.
+// GitHub being out of reach, or refusing, leaves the row as it is.
+func RefreshRepo(ctx context.Context, q db.Querier, rr RepoReader, installationID, repoID int64) {
+	r, err := rr.Repository(ctx, installationID, repoID)
+	if err != nil || r.ID != repoID || r.FullName == "" {
+		return
+	}
+	_, _ = q.Exec(ctx, `update github_repositories set full_name = $3, default_branch = coalesce(nullif($4, ''), default_branch), private = $5
+		where installation_id = $1 and repo_id = $2 and removed_at is null`, installationID, repoID, r.FullName, r.DefaultBranch, r.Private)
+}
+
 // madeSecretLen is how long a secret Stackstead makes is.
 const madeSecretLen = 48
 
@@ -453,6 +473,16 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 			}
 			linked[ids[y.Name]] = true
 			apps[ids[x.Name]] = cmp.Or(named, y.MySQL.Database)
+			if databases.NamesWordPress(drop) {
+				if err := databases.MarkWordPressNames(ctx, tx, ids[y.Name], ids[x.Name]); err != nil {
+					return actions.Result{}, err
+				}
+			}
+			if databases.NamesLaravel(drop) {
+				if err := databases.MarkLaravelNames(ctx, tx, ids[y.Name], ids[x.Name]); err != nil {
+					return actions.Result{}, err
+				}
+			}
 		}
 		src := databases.ImportSource{Engine: y.Engine, Line: y.Version, Moving: y.MySQL.Moving, DataVolume: y.MySQL.DataVolume, Project: p.project, Database: y.MySQL.Database}
 		if err := databases.QueueImport(ctx, tx, c.WorkspaceID, ids[y.Name], src, apps, c.Actor.Label); err != nil {

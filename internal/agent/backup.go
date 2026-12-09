@@ -161,7 +161,7 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 	switch j.Kind {
 	case proto.JobStorageCheck:
 		say("Opening the storage…")
-		return r.storageCheck(ctx, res, b.Repo, pw)
+		return r.storageCheck(ctx, res, b.Repo, pw, b.OpenOnly)
 	case proto.JobBackup:
 		res = r.backupParts(ctx, res, b, pw, say)
 		if res.OK && res.Backup != nil && len(b.Map) > 0 {
@@ -321,10 +321,15 @@ func resticMessage(err error) string {
 
 // storageCheck opens the repository, starting it when it is new, and
 // measures it.
-func (r *Reconciler) storageCheck(ctx context.Context, res proto.JobResult, repo proto.Repo, pw []byte) proto.JobResult {
+func (r *Reconciler) storageCheck(ctx context.Context, res proto.JobResult, repo proto.Repo, pw []byte, openOnly bool) proto.JobResult {
 	_, err := r.Restic.Run(ctx, repo, pw, []string{"cat", "config"}, nil, nil, io.Discard)
 	var ee *docker.ExitError
-	if errors.As(err, &ee) && ee.Code == resticRepoMissing {
+	missing := errors.As(err, &ee) && ee.Code == resticRepoMissing
+	if missing && openOnly {
+		res.OK, res.Message = false, "There are no backups in this storage to check the key against."
+		return res
+	}
+	if missing {
 		if _, err := r.Restic.Run(ctx, repo, pw, []string{"init"}, nil, nil, io.Discard); err != nil {
 			res.OK, res.Message = false, "Could not start the backup store in this bucket: "+resticMessage(err)
 			return res

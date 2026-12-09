@@ -24,6 +24,7 @@ type fakeDBUsers struct {
 	retried []uuid.UUID
 	retry   error
 	given   []uuid.UUID
+	giveErr error
 }
 
 func (f *fakeDBUsers) Retry(_ context.Context, _, _, app uuid.UUID) error {
@@ -33,7 +34,7 @@ func (f *fakeDBUsers) Retry(_ context.Context, _, _, app uuid.UUID) error {
 
 func (f *fakeDBUsers) Give(_ context.Context, _, _, app uuid.UUID) error {
 	f.given = append(f.given, app)
-	return nil
+	return f.giveErr
 }
 
 func (f *fakeDBUsers) ChangePassword(_ context.Context, pc databases.PasswordChange) {
@@ -134,5 +135,58 @@ func TestServiceVariablesListWhatStacksteadSets(t *testing.T) {
 	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/services/"+web+"/variables", nil)
 	if code != 200 || !strings.Contains(toJSON(out), `"name":"DATABASE_URL"`) || !strings.Contains(toJSON(out), `"source":"automatic"`) {
 		t.Fatalf("variables = %d %v", code, out)
+	}
+}
+
+// Giving to the data role records how it went (#1395 item 4): the action's own
+// row only says it started, so a line follows for the end, worked or not.
+func TestDatabaseUserGiveRecordsTheOutcome(t *testing.T) {
+	users := &fakeDBUsers{done: make(chan databases.PasswordChange, 1)}
+	e := newServerEnvChange(t, nil, func(d *api.Deps) { d.DBUsers = users })
+	c, ws := e.admin()
+	_, env, web, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	_, d := e.do(c, "POST", base+"/environments/"+env+"/databases", map[string]any{"name": "app-db", "engine": "postgres", "version": "18"})
+	db := d["id"].(string)
+	if code, out := e.do(c, "POST", base+"/databases/"+db+"/link", map[string]any{"serviceIds": []string{web}}); code != 200 {
+		t.Fatalf("link = %d %v", code, out)
+	}
+	if _, err := e.deps.Pool.Exec(context.Background(), `insert into database_users (id, workspace_id, database_id, service_id, name, password_sealed, made_at, proved_at)
+		values ($1, $2, $3, $4, 'shop_web', '\x00', now(), now())`, uuid.Must(uuid.NewV7()), ws, db, web); err != nil {
+		t.Fatal(err)
+	}
+	url := base + "/databases/" + db + "/users/" + web + "/give"
+	lines := func() []string {
+		rows, err := e.deps.Pool.Query(context.Background(), `select summary from activity where workspace_id = $1 and action = 'database.user.give' order by at, id`, ws)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var x string
+			if err := rows.Scan(&x); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, x)
+		}
+		return out
+	}
+
+	if code, out := e.do(c, "POST", url, nil); code != 200 || out["ok"] != true {
+		t.Fatalf("give = %d %v", code, out)
+	}
+	got := lines()
+	if len(got) != 2 || !strings.HasPrefix(got[0], "Started giving") || !strings.HasPrefix(got[1], "Gave what") {
+		t.Fatalf("a give that worked left %q", got)
+	}
+
+	users.giveErr = errors.New("the server did not answer")
+	if code, out := e.do(c, "POST", url, nil); code != 200 || out["ok"] != false {
+		t.Fatalf("a failed give = %d %v", code, out)
+	}
+	got = lines()
+	if len(got) != 4 || !strings.HasPrefix(got[2], "Started giving") || !strings.HasPrefix(got[3], "Could not give") || !strings.Contains(got[3], "the server did not answer") {
+		t.Fatalf("a give that failed left %q", got)
 	}
 }

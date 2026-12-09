@@ -309,6 +309,10 @@ func TestRollout_HeldServerIsTriedAgainLater(t *testing.T) {
 	if s := r.Status(); s.Stopped || s.Failed != 0 {
 		t.Fatalf("two held servers stopped the rollout: %+v", s)
 	}
+	// Status says how many a move holds, so Updated < Total is explained (#1607).
+	if s := r.Status(); s.Held != 2 || s.Waiting != 0 {
+		t.Fatalf("status = %+v, want 2 held and none waiting", s)
+	}
 	r.Step()
 	for _, id := range w.sent {
 		if id == a || id == b {

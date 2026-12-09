@@ -5,6 +5,36 @@ All notable changes to Stackstead are recorded here, newest first. The format fo
 [Semantic Versioning](https://semver.org/). Entries are written for people who run
 Stackstead, in plain words: what changed, whether you need to do anything, and how.
 
+## [Unreleased]
+
+## [1.11.3] - 2026-12-09
+
+Give a server the backup key from your recovery kit, managed MariaDB that fills WordPress's and Laravel's settings for any image, and fixes for adding apps. Update with the **Update** button; helpers update themselves. Let every server's helper update: giving the key from the kit needs the 1.11.3 helper on that server.
+
+### Backups
+- **Give a server the backup key from your recovery kit** ([#1629](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1629)). A server gets the backup key from another server that holds it, and both must be online. When none is online, or the only one is gone, a new server's backups could never start. Now, on **Settings → Backups → recovery key**, an owner chooses **Give it from your recovery kit**, picks the kit file and enters their password (and code). Your browser reads the key from the kit and seals it to that server alone: the control server never sees it. The server then opens every tested storage with it, without writing anything, and the key is kept only if it opens them; an old or wrong kit is refused. The panel also warns when only one server holds the key.
+- **TimescaleDB dumps need two extra steps to load by hand** ([#1561](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1561)). The 1.11.2 note that a PostgreSQL part's `stackstead-dump.sql` "loads even if the copied files do not start" has this exception: a TimescaleDB database, a PostgreSQL add-on, loads fully only with `timescaledb_pre_restore()` and `timescaledb_post_restore()` run in the app's own database. The Backups screen and the backups guide say so, with the commands. Nothing changes in how backups are taken.
+
+### Databases
+- **A managed MariaDB or MySQL fills WordPress's settings for any WordPress image** ([#1618](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1618)), not only the image named `wordpress`: `WORDPRESS_DB_HOST`, `_USER`, `_PASSWORD` and `_NAME`. StacksteadPress and other WordPress images built on the official one connect without setting them by hand.
+- **Laravel's settings too** ([#1621](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1621)): `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` and `DB_CONNECTION=mysql`, for an app whose own were taken out when its database was made managed. An app set to another database (`DB_CONNECTION=pgsql`) is refused for the conversion rather than left without its settings.
+
+### Adding an app
+- **Secret fields have an eye button, and password managers stay out** ([#1616](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1616)). A saved password could fill a variable or the app's name without anyone seeing; now a secret shows dots until you choose the eye, and the name, domain and variable fields are not filled by password managers.
+- **An offline server is never picked by itself** ([#1617](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1617)). Servers that are not reporting go last; when no online server has room, the page says so, with the numbers.
+- **The name field says what the name is**, and starts with a free one ([#1611](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1611)): adding the same repository again gives `name-2`, and the part inside keeps the repository's name.
+- **Compose files one or two folders down are offered** ([#1622](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1622)), not only at the top of the repository.
+- **A repository made public shows as public** ([#1610](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1610)): its visibility, name and default branch now follow GitHub.
+
+### Smaller fixes
+- A rollback's Activity names only the parts it changes ([#1605](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1605)).
+- The move check says a storage only the old server can reach is reachable only from there ([#1395](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1395)), and a database user's give says it started, not that it worked.
+- A first push to a new server is claimed once, and removed servers are skipped ([#1612](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1612)). The helper rollout counts servers held by a move ([#1607](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1607)), and the guide names every dump folder.
+- A job ended by `exit 137` is asked about again before it is called out of memory ([#1569](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1569)).
+- Compare screens refuse the wrong drawing ([#1508](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1508)).
+
+Two migrations: `database_links` gets `wordpress_names` and `laravel_names` columns (instant, no downtime).
+
 ## [1.11.2] - 2026-12-08
 
 Fixes for new servers, moving apps, old MySQL dumps and helper updates. Update with the **Update** button; helpers update themselves. Several fixes run in the helper, so let every server's helper update too.

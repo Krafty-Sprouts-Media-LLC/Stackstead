@@ -310,9 +310,13 @@ func TestImport_MariaDBManagedWaitsForTheLook(t *testing.T) {
 	if _, set, _ := variables.SetFor(ctx, f.pool, f.box, f.ws, wp.ID, "WORDPRESS_CONFIG_EXTRA"); !set {
 		t.Fatal("WORDPRESS_CONFIG_EXTRA went")
 	}
-	var linked bool
-	if err := f.pool.QueryRow(ctx, `select exists (select 1 from database_links where database_id = $1 and service_id = $2)`, db.ID, wp.ID).Scan(&linked); err != nil || !linked {
+	var linked, wpNames bool
+	if err := f.pool.QueryRow(ctx, `select true, wordpress_names from database_links where database_id = $1 and service_id = $2`, db.ID, wp.ID).Scan(&linked, &wpNames); err != nil || !linked {
 		t.Fatal("wordpress is not linked", err)
+	}
+	// #1618: the link fills them again for any image.
+	if !wpNames {
+		t.Fatal("the link does not say wordpress named the database with WORDPRESS_DB_*")
 	}
 	var det databases.ImportDetail
 	var state string
