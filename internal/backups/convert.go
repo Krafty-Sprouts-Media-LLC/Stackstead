@@ -21,6 +21,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -757,3 +758,25 @@ func (w *convertWork) releaseOwed(ctx context.Context) string {
 // oldHelperReleased is how a helper older than 1.11.2 answers a
 // release-only job, after it let the hold go (internal/agent importPart).
 const oldHelperReleased = "Root's password is not known"
+
+// convertingSQL is SQL true when part (an expression) is being converted
+// to a managed database now (#1463 item 27).
+func convertingSQL(part string) string {
+	return `exists (select 1 from mysql_conversions mc where mc.part_id = ` + part + ` and mc.state = 'running')`
+}
+
+// refuseConverting refuses a restore into a part that is being converted
+// to a managed database: the conversion stops it, copies it and may end
+// its sessions, and a restore meanwhile would be lost or cut off (#1463
+// item 27).
+func refuseConverting(ctx context.Context, q db.Querier, ids ...uuid.UUID) error {
+	var name string
+	err := q.QueryRow(ctx, `select mc.part_name from mysql_conversions mc where mc.part_id = any($1) and mc.state = 'running' limit 1`, ids).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return actions.Invalid(name + " is becoming a managed database now. Restores wait until that ends.")
+}

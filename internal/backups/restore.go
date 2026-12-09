@@ -1011,6 +1011,9 @@ func (d *Deps) startRestore(ctx context.Context, tx pgx.Tx, c actions.Call, in *
 	if err := moves.Refuse(ctx, tx, "Restores wait until the move ends.", in.ServiceID); err != nil {
 		return uuid.Nil, "", err
 	}
+	if err := refuseConverting(ctx, tx, in.ServiceID); err != nil {
+		return uuid.Nil, "", err
+	}
 	switch in.Point {
 	case "":
 		in.Point = PointBackup
