@@ -11,6 +11,7 @@ import { type UpdatesState, updatesQuery } from '@/api/updates'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { Markdown } from '@/components/markdown'
+import { noAutofill, SecretInput } from '@/components/secret-input'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
@@ -472,32 +473,36 @@ function SourceForm({ s }: { s: UpdatesState }) {
 						key must only be able to read: see the install guide, step 4. The secret is shown once, never
 						again.
 					</p>
-					{SOURCE_FIELDS.map(([id, label, where, ph, get, set]) => (
-						<div key={id} className="grid gap-1">
-							<label htmlFor={id} className="font-medium">
-								{label}
-							</label>
-							<Input
-								id={id}
-								value={vals[get]}
-								placeholder={ph}
-								onChange={(e) => set(e.target.value)}
-								autoComplete="off"
-							/>
-							<span className="text-note text-ink-3">{where}</span>
-						</div>
-					))}
+					{SOURCE_FIELDS.map(([id, label, where, ph, get, set]) => {
+						const field = {
+							id,
+							value: vals[get],
+							placeholder: ph,
+							onChange: (e: React.ChangeEvent<HTMLInputElement>) => set(e.target.value),
+						}
+						return (
+							<div key={id} className="grid gap-1">
+								<label htmlFor={id} className="font-medium">
+									{label}
+								</label>
+								{id === 'upd-keyid' ? (
+									<SecretInput {...field} defaultShown />
+								) : (
+									<Input {...field} {...noAutofill} />
+								)}
+								<span className="text-note text-ink-3">{where}</span>
+							</div>
+						)
+					})}
 					<div className="grid gap-1">
 						<label htmlFor="upd-secret" className="font-medium">
 							Secret Access Key
 						</label>
-						<Input
+						<SecretInput
 							id="upd-secret"
-							type="password"
 							value={secret}
 							placeholder={s.sourceSet ? 'Leave empty to keep the one saved' : 'Paste the Secret Access Key'}
 							onChange={(e) => setSecret(e.target.value)}
-							autoComplete="off"
 						/>
 						<span className="text-note text-ink-3">
 							On Cloudflare, shown once when you create the API token. Use a token with Object Read only.

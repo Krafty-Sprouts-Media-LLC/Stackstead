@@ -79,14 +79,7 @@ function StorageForm({ storage, onDone }: { storage: Storage | null; onDone: () 
 				<Field label="Region" value={f.region} onChange={set('region')} />
 			</div>
 			<Field label="Access key ID" value={f.accessKeyId} onChange={set('accessKeyId')} required />
-			<Field
-				label="Secret key"
-				type="password"
-				autoComplete="new-password"
-				value={f.secretKey}
-				onChange={set('secretKey')}
-				required={!storage}
-			/>
+			<Field label="Secret key" secret value={f.secretKey} onChange={set('secretKey')} required={!storage} />
 			{error && <FormError>{error}</FormError>}
 			<DialogFooter>
 				<Button type="button" variant="ghost" onClick={onDone}>

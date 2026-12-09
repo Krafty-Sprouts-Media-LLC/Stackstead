@@ -154,8 +154,7 @@ export function MailForm({
 			<Field label="Login" value={f.username} onChange={set('username')} />
 			<Field
 				label="Password"
-				type="password"
-				autoComplete="new-password"
+				secret
 				value={f.secret}
 				onChange={set('secret')}
 				hint={m?.hasSecret ? 'Leave empty to keep the saved one.' : undefined}

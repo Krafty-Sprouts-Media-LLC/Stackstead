@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
+import { noAutofill, SecretInput } from '@/components/secret-input'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
 import {
@@ -284,6 +285,7 @@ export function TakeOverDialog({
 				<Input
 					className="h-9 bg-surface"
 					id="gh-take-id"
+					{...noAutofill}
 					inputMode="numeric"
 					value={f.appId}
 					onChange={set('appId')}
@@ -291,13 +293,20 @@ export function TakeOverDialog({
 			</Field>
 			<Field>
 				<FieldLabel htmlFor="gh-take-client">Client ID</FieldLabel>
-				<Input className="h-9 bg-surface" id="gh-take-client" value={f.clientId} onChange={set('clientId')} />
+				<Input
+					className="h-9 bg-surface"
+					id="gh-take-client"
+					{...noAutofill}
+					value={f.clientId}
+					onChange={set('clientId')}
+				/>
 			</Field>
 			<Field>
 				<FieldLabel htmlFor="gh-take-key">Private key (the whole .pem file)</FieldLabel>
 				<Textarea
 					className="bg-surface font-mono text-note"
 					id="gh-take-key"
+					{...noAutofill}
 					rows={4}
 					value={f.privateKey}
 					onChange={set('privateKey')}
@@ -305,11 +314,9 @@ export function TakeOverDialog({
 			</Field>
 			<Field>
 				<FieldLabel htmlFor="gh-take-secret">Client secret</FieldLabel>
-				<Input
+				<SecretInput
 					className="h-9 bg-surface"
 					id="gh-take-secret"
-					type="password"
-					autoComplete="off"
 					value={f.clientSecret}
 					onChange={set('clientSecret')}
 				/>

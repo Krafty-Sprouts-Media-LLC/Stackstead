@@ -18,6 +18,7 @@ import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { Pairs } from '@/components/pairs'
+import { SecretInput } from '@/components/secret-input'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
@@ -121,10 +122,8 @@ export function SetupForm({ s }: { s: Settings }) {
 				<label htmlFor={`${id}-key`} className="font-medium">
 					Key
 				</label>
-				<Input
+				<SecretInput
 					id={`${id}-key`}
-					type="password"
-					autoComplete="off"
 					value={key}
 					onChange={(e) => setKey(e.target.value)}
 					placeholder={

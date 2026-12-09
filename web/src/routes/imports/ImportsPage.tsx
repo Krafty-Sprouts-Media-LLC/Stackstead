@@ -151,7 +151,7 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 					/>
 					<Field
 						label="API key"
-						type="password"
+						secret
 						value={key}
 						onChange={setKey}
 						required

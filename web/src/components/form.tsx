@@ -1,6 +1,7 @@
 // v6's small form parts: a labelled input and a labelled select. Labels are
 // tied to their controls for screen readers.
 import { type ReactNode, useId } from 'react'
+import { SecretInput } from '@/components/secret-input'
 import { Input } from '@/components/ui/input'
 
 /** A labelled text input. */
@@ -10,6 +11,7 @@ export function Field({
 	value,
 	onChange,
 	type = 'text',
+	secret = false,
 	placeholder,
 	required,
 	autoComplete = 'off',
@@ -19,6 +21,7 @@ export function Field({
 	value: string
 	onChange: (v: string) => void
 	type?: string
+	secret?: boolean
 	placeholder?: string
 	required?: boolean
 	autoComplete?: string
@@ -29,15 +32,25 @@ export function Field({
 			<label htmlFor={id} className="text-ui font-medium">
 				{label}
 			</label>
-			<Input
-				id={id}
-				type={type}
-				value={value}
-				placeholder={placeholder}
-				required={required}
-				autoComplete={autoComplete}
-				onChange={(e) => onChange(e.target.value)}
-			/>
+			{secret ? (
+				<SecretInput
+					id={id}
+					value={value}
+					placeholder={placeholder}
+					required={required}
+					onChange={(e) => onChange(e.target.value)}
+				/>
+			) : (
+				<Input
+					id={id}
+					type={type}
+					value={value}
+					placeholder={placeholder}
+					required={required}
+					autoComplete={autoComplete}
+					onChange={(e) => onChange(e.target.value)}
+				/>
+			)}
 			{hint && <p className="text-note text-ink-3">{hint}</p>}
 		</div>
 	)

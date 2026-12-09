@@ -170,7 +170,7 @@ function StorageDialog({
 					<Field label="Access key ID" value={f.accessKeyId} onChange={set('accessKeyId')} required />
 					<Field
 						label="Secret key"
-						type="password"
+						secret
 						value={f.secretKey}
 						onChange={set('secretKey')}
 						required={!editing}

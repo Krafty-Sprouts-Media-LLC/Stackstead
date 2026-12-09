@@ -73,8 +73,7 @@ function AppsKeyForm({ ws, s, onDone }: { ws: string; s: NotifySettings | undefi
 			<Field label="Login" value={f.username} onChange={set('username')} required />
 			<Field
 				label="Password"
-				type="password"
-				autoComplete="new-password"
+				secret
 				value={f.secret}
 				onChange={set('secret')}
 				hint={apps?.configured ? 'Leave empty to keep the saved one.' : undefined}

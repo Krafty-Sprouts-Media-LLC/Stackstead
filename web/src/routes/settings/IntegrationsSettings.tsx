@@ -12,6 +12,7 @@ import { FormError } from '@/auth/layout'
 import { Confirm, useLast } from '@/components/confirm'
 import { Empty } from '@/components/empty'
 import { InfoHint } from '@/components/hint'
+import { noAutofill, SecretInput } from '@/components/secret-input'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { type Col, Table } from '@/components/table'
@@ -230,13 +231,11 @@ export function ConnectCloudflare({
 						<label htmlFor="cf-token" className="font-medium">
 							API token
 						</label>
-						<Input
+						<SecretInput
 							id="cf-token"
-							type="password"
 							value={token}
 							onChange={(e) => setToken(e.target.value)}
 							placeholder="Paste the token"
-							autoComplete="off"
 						/>
 						<p className="text-note text-ink-3">
 							Stored encrypted on the control server and never shown again after saving.
@@ -517,17 +516,20 @@ function AddRegistry({
 		label: string,
 		value: string,
 		set: (v: string) => void,
-		extra: object,
+		{ secret, ...extra }: { placeholder: string; className?: string; secret?: boolean },
 		help?: string,
-	) => (
-		<div className="grid gap-1.5">
-			<label htmlFor={id} className="font-medium">
-				{label}
-			</label>
-			<Input id={id} value={value} onChange={(e) => set(e.target.value)} autoComplete="off" {...extra} />
-			{help && <p className="text-note text-ink-3">{help}</p>}
-		</div>
-	)
+	) => {
+		const Control = secret ? SecretInput : Input
+		return (
+			<div className="grid gap-1.5">
+				<label htmlFor={id} className="font-medium">
+					{label}
+				</label>
+				<Control id={id} value={value} onChange={(e) => set(e.target.value)} {...noAutofill} {...extra} />
+				{help && <p className="text-note text-ink-3">{help}</p>}
+			</div>
+		)
+	}
 	return (
 		<Dialog open={open} onOpenChange={close}>
 			<DialogContent className="sm:max-w-lg">
@@ -558,7 +560,7 @@ function AddRegistry({
 						'Token or password',
 						token,
 						setToken,
-						{ type: 'password', placeholder: 'Paste a token with pull access' },
+						{ secret: true, placeholder: 'Paste a token with pull access' },
 						'Stored encrypted and never shown again after saving.',
 					)}
 					{field(

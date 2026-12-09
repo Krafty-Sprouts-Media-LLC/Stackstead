@@ -128,8 +128,7 @@ function ChannelDialog({
 							/>
 							<Field
 								label="Bot token"
-								type="password"
-								autoComplete="new-password"
+								secret
 								value={f.secret ?? ''}
 								onChange={set('secret')}
 								required={!editing}
@@ -163,8 +162,7 @@ function ChannelDialog({
 							<Field label="Login" value={f.username ?? ''} onChange={set('username')} />
 							<Field
 								label="Password"
-								type="password"
-								autoComplete="new-password"
+								secret
 								value={f.secret ?? ''}
 								onChange={set('secret')}
 								hint={editing ? 'Leave empty to keep the saved one.' : undefined}
