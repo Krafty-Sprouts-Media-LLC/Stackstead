@@ -224,3 +224,21 @@ func TestUnreadableLeaseStartsTheHelper(t *testing.T) {
 		t.Fatal("the unreadable lease was not noticed")
 	}
 }
+
+// #1527 item 3: the helper tells the control server about a damaged record,
+// even with no lease of its own left.
+func TestDamagedRecordIsInTheLeaseState(t *testing.T) {
+	w := newLeaseWorld(t)
+	if err := os.WriteFile(filepath.Join(w.dir, leaseFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.restart()
+	s := w.r.LeaseState()
+	if s == nil || !strings.Contains(s.Damaged, "could not be read") {
+		t.Fatalf("lease state = %+v", s)
+	}
+	// And in every report after it, so the page follows a "move end".
+	if a := w.r.Actual(context.Background()); !strings.Contains(a.MoveDamaged, "could not be read") {
+		t.Fatalf("the report does not carry the damage: %q", a.MoveDamaged)
+	}
+}

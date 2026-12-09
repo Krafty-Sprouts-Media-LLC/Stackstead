@@ -110,6 +110,11 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 							)}
 						</p>
 						{s.status !== 'online' && <p className="mt-1 text-ink-2">{s.statusSentence}</p>}
+						{s.moveDamaged && (
+							<p role="alert" className="mt-1 max-w-[70ch] text-note text-warn-ink">
+								{s.moveDamaged}
+							</p>
+						)}
 						<p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-note">
 							{checks.map(([n, tone, v]) => (
 								<span key={n} className="inline-flex items-center gap-1.5">

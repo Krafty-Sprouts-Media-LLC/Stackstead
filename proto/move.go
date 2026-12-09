@@ -219,6 +219,11 @@ type MoveLeaseState struct {
 	Why    string `json:"why,omitempty"`
 	// Lapse is why A stopped being quiet, when it did.
 	Lapse string `json:"lapse,omitempty"`
+	// Damaged: the helper found its move record damaged as it started and
+	// holds what a move stops until someone runs "move end" on the server
+	// (#1397 item 2); the words say why. Shown on the server's page (#1527
+	// item 3).
+	Damaged string `json:"damaged,omitempty"`
 }
 
 // RestoresOver reports whether the helper restores files over a copy's

@@ -92,6 +92,11 @@ func (s *server) serverJSON(ctx context.Context, x servers.Server, latest *proto
 	if x.PublicIP != nil {
 		out["ip"] = *x.PublicIP
 	}
+	if s.HelperMoveDamaged != nil {
+		if why := s.HelperMoveDamaged(x.ID); why != "" {
+			out["moveDamaged"] = why
+		}
+	}
 	if s.HelperAnswersIn != nil {
 		if d, ok := s.HelperAnswersIn(x.ID); ok {
 			out["answersInMs"] = d.Milliseconds()
