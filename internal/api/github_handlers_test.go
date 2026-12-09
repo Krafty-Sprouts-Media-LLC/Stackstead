@@ -67,6 +67,17 @@ func fakeGitHubAPI(t *testing.T) *httptest.Server {
 	mux.HandleFunc("GET /installation/repositories", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"repositories": []any{map[string]any{"id": 7, "full_name": "harbourpine/booking", "default_branch": "main", "private": true}}})
 	})
+	// The app's webhook (#1657): it starts at another control server's address.
+	hookURL := "https://old.example/hooks/github"
+	mux.HandleFunc("GET /app/hook/config", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"url": hookURL, "content_type": "json"})
+	})
+	mux.HandleFunc("PATCH /app/hook/config", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		hookURL, _ = in["url"].(string)
+		_ = json.NewEncoder(w).Encode(in)
+	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
@@ -216,5 +227,69 @@ func TestGitHub_WebhookAddressTakesOnlySignedDeliveries(t *testing.T) {
 	}
 	if code := deliver(good); code != 200 {
 		t.Fatalf("a signed delivery answered %d, want 200", code)
+	}
+}
+
+// #1657: Send pushes here is for instance admins who give their password
+// again; it points the app's webhook at this control server.
+func TestHookPointNeedsInstanceAdminAndReauth(t *testing.T) {
+	gh := fakeGitHubAPI(t)
+	e := newEnv(t)
+	e.srv.Close()
+	e.deps.Actions = actions.NewRegistry(e.deps.Pool)
+	e.deps.GitHubClient = &github.Client{API: gh.URL, Web: gh.URL, HTTP: gh.Client()}
+	e.srv = httptest.NewServer(api.NewRouter(e.deps))
+	t.Cleanup(e.srv.Close)
+	owner, ws := e.admin()
+	dev, _ := e.join(owner, ws, "dev@example.com", "admin")
+	_, out := e.do(owner, "POST", "/api/v1/admin/github/connect", map[string]any{})
+	if res := e.get(owner, "/api/v1/github/manifest?code=abc&state="+stateOf(t, out["url"].(string))); res.Header.Get("Location") != "/github?step=created" {
+		t.Fatalf("manifest = %s", res.Header.Get("Location"))
+	}
+	path := "/api/v1/admin/github/hook/point"
+	if code, _ := e.do(dev, "POST", path, map[string]any{"password": "a long password"}); code != 403 {
+		t.Fatalf("a workspace admin = %d, want 403", code)
+	}
+	if code, out := e.do(owner, "POST", path, map[string]any{}); code == 200 {
+		t.Fatalf("no password = %d %v", code, out)
+	}
+	if code, out := e.do(owner, "POST", path, map[string]any{"password": "not it"}); code == 200 {
+		t.Fatalf("a wrong password = %d %v", code, out)
+	}
+	code, out := e.do(owner, "POST", path, map[string]any{"password": "a long password"})
+	to, _ := out["hookUrl"].(string)
+	if code != 200 || !strings.HasSuffix(to, "/hooks/github") {
+		t.Fatalf("send pushes here = %d %v", code, out)
+	}
+	res, err := http.Get(gh.URL + "/app/hook/config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var now map[string]any
+	_ = json.NewDecoder(res.Body).Decode(&now)
+	_ = res.Body.Close()
+	if now["url"] != to {
+		t.Fatalf("GitHub sends to %v, want %s", now["url"], to)
+	}
+	var said string
+	_ = e.deps.Pool.QueryRow(t.Context(), `select summary from activity where action = 'github.hook.point'`).Scan(&said)
+	if !strings.Contains(said, "it sent them to https://old.example/hooks/github") {
+		t.Fatalf("activity = %q", said)
+	}
+	// The page reads where GitHub sends pushes, and the callback note until Done.
+	_, st := e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/github", nil)
+	app, _ := st["app"].(map[string]any)
+	if app["hookIsHere"] != true || app["hookUrl"] != to || app["callbackDone"] != false || !strings.HasSuffix(app["callbackUrl"].(string), "/api/v1/github/installed") {
+		t.Fatalf("status = %v", app)
+	}
+	if code, _ := e.do(dev, "POST", "/api/v1/admin/github/callback-done", map[string]any{}); code != 403 {
+		t.Fatalf("callback done by a workspace admin = %d", code)
+	}
+	if code, out := e.do(owner, "POST", "/api/v1/admin/github/callback-done", map[string]any{}); code != 200 {
+		t.Fatalf("callback done = %d %v", code, out)
+	}
+	_, st = e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/github", nil)
+	if st["app"].(map[string]any)["callbackDone"] != true {
+		t.Fatalf("status after Done = %v", st["app"])
 	}
 }

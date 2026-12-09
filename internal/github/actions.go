@@ -50,6 +50,10 @@ func InstallURL(base, slug, state string) string {
 
 // RegisterActions adds the GitHub actions.
 func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
+	registerHookActions(reg, box, o)
+	registerTakeOver(reg, box, o)
+	registerLinkTakenOver(reg, box, o)
+	registerCallbackDone(reg, o)
 	reg.Register(actions.Definition{
 		Name: "github.connect", Risk: actions.RiskNeverAI, InstanceLevel: true,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -104,6 +108,10 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, o Options) {
 			}
 			id, err := SaveApp(ctx, tx, box, conv, o.base())
 			if err != nil {
+				return actions.Result{}, err
+			}
+			// The manifest sent GitHub this address for the webhook (#1657).
+			if _, err := tx.Exec(ctx, `update github_apps set hook_url = $2, hook_checked_at = now() where id = $1`, id, HookURL(o.PublicURL())); err != nil {
 				return actions.Result{}, err
 			}
 			return actions.Result{

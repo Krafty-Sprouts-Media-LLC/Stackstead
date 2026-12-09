@@ -7,6 +7,15 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-09
+
+The GitHub app follows the control server: an address change tells GitHub where to send pushes, a rebuilt or restored control server takes them over with one click, and a control server whose database was lost can use the GitHub app you already have. Update with the **Update** button; helpers update themselves.
+
+### GitHub
+
+- The GitHub app follows the control server (#1657). When you change the control server's address, Stackstead tells GitHub where to send pushes. After a rebuild or restore onto another address, Settings, GitHub says where pushes go, and **Send pushes here** moves them (it asks for your password again; a rehearsal never does it by itself). Settings, GitHub also says when to set the app's Callback URL on GitHub, which GitHub doesn't let Stackstead change.
+- **Use an app you already have:** a fresh control server whose database was lost can take over the existing GitHub app, with its App ID, Client ID, a new private key and a new client secret. Stackstead checks them and the app's permissions before changing anything. Each workspace's owner then links the app's existing installations on its owner's account, so nothing has to be installed again.
+
 ## [1.11.5] - 2026-12-09
 
 Small fixes for moves, database conversions and older helpers. Update with the **Update** button; helpers update themselves.

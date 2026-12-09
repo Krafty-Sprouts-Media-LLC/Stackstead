@@ -93,16 +93,11 @@ var ErrKeyChanging = actions.Invalid("Finish or cancel the key change first.")
 // backup is off (owner, 2026-12-04, "Refuse to start").
 var errPlatformOff = actions.Invalid("Changing the key needs the control server's own backup, so a restore of the control server has the new key. An instance admin turns it on in Control server settings, Backup.")
 
-// reauthKey marks a call whose person gave their password (and code)
-// again, in the handler, just before it (#251, as #36).
-type reauthKey struct{}
+// WithReauth marks ctx as carrying a call whose person signed in again
+// (actions.WithReauth; kept here for the backup key's callers).
+func WithReauth(ctx context.Context) context.Context { return actions.WithReauth(ctx) }
 
-// WithReauth marks ctx as carrying a call whose person signed in again.
-func WithReauth(ctx context.Context) context.Context {
-	return context.WithValue(ctx, reauthKey{}, true)
-}
-
-func reauthed(ctx context.Context) bool { ok, _ := ctx.Value(reauthKey{}).(bool); return ok }
+func reauthed(ctx context.Context) bool { return actions.Reauthed(ctx) }
 
 // keyChanging reports whether workspace ws has a key change going on.
 func keyChanging(ctx context.Context, q db.Querier, ws uuid.UUID) (bool, error) {
