@@ -7,7 +7,7 @@ The guide for everyone, people and AI coding agents, who works on this repositor
 
 It is a product for anyone, not built around one person's sites.
 - Full design: `docs/superpowers/specs/2026-11-05-stackstead-platform-design.md`.
-- The UI reference: the drawing in `redesign/v6` (open `redesign/v6/index.html` over any local HTTP server). Every dashboard page is rebuilt to its drawing, not restyled. The owner's rulings, one line each, are in `docs/notes/v6-rulings.md`; the page-by-page comparison is `docs/notes/v6-drawing-audit.md`. Older designs (`docs/prototype/demo-v4`, `demo-v2`, `redesign/v3`) are history only.
+- The UI reference: the drawing in `redesign/v6` (open `redesign/v6/index.html` over any local HTTP server). Every dashboard page is rebuilt to its drawing, not restyled. The owner's rulings (`docs/notes/v6-rulings.md`), the page-by-page comparison (`docs/notes/v6-drawing-audit.md`) and every other design note are in the private repository Krafty-Sprouts-Media-LLC/stackstead-notes since 2026-12-09, with the older drawings; only `redesign/v6` and `redesign/v7` stay here, for CI's visual check and the dev sample data. Security findings go to the private repository Krafty-Sprouts-Media-LLC/stackstead-security or a private advisory, never a public issue.
 
 **It is not** a GitHub Actions clone, a Kubernetes platform, a mail host, or a simplified toy. "Easy to understand" means **full depth, explained**, never hidden features.
 

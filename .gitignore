@@ -25,3 +25,9 @@ web/dist/*
 !web/dist/.keep
 *.test
 coverage.out
+
+# Moved to the private repository Krafty-Sprouts-Media-LLC/stackstead-notes (2026-12-09).
+/docs/notes/
+/redesign/*
+!/redesign/v6/
+!/redesign/v7/
