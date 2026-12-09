@@ -6,6 +6,7 @@ package github
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 
 	"github.com/jackc/pgx/v5"
@@ -110,6 +111,24 @@ func registerHookActions(reg *actions.Registry, box *secrets.Box, o Options) {
 			}
 			return actions.Result{Output: map[string]any{"hookUrl": to},
 				Activity: activity.Entry{Summary: pointedWords(a.Slug, to, was), TargetKind: "github_app", TargetID: a.ID.String()}}, nil
+		},
+	})
+}
+
+// registerCallbackDone adds the person's Done on the callback-URL note:
+// GitHub has no API for it, so the note stays until they say they set it,
+// and comes back after the next address change.
+func registerCallbackDone(reg *actions.Registry, o Options) {
+	reg.Register(actions.Definition{
+		Name: "github.callback.done", Risk: actions.RiskNeverAI, InstanceLevel: true,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			here := strings.TrimRight(o.PublicURL(), "/")
+			var slug string
+			if err := tx.QueryRow(ctx, `update github_apps set callback_said = $1 returning slug`, here).Scan(&slug); err != nil {
+				return actions.Result{}, ErrNoApp
+			}
+			return actions.Result{Output: map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Said the GitHub app " + slug + "'s callback URL is set to " + here + "/api/v1/github/installed on GitHub."}}, nil
 		},
 	})
 }

@@ -37,6 +37,7 @@ func (s *server) mountGitHub(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/admin/github/replace", admin(act("github.replace", nil)))
 	h("POST /api/v1/admin/github/hook/point", admin(s.reauthed("github.hook.point", "Send pushes here from Settings, GitHub, signed in: it asks for your password again.")))
 	h("POST /api/v1/admin/github/take-over", admin(s.reauthed("github.take_over", "Use an app you already have from Settings, GitHub, signed in: it asks for your password again.")))
+	h("POST /api/v1/admin/github/callback-done", admin(act("github.callback.done", nil)))
 	h("GET /api/v1/github/manifest", s.requireSession(false, s.githubManifest))
 	h("GET /api/v1/github/installed", s.requireSession(false, s.githubInstalled))
 	h("GET /api/v1/github/failures/{ref}", s.requireSession(false, s.githubFailure))
@@ -178,9 +179,21 @@ func (s *server) githubInstalled(w http.ResponseWriter, r *http.Request) {
 func (s *server) githubStatus(w http.ResponseWriter, r *http.Request) {
 	ctx, ws := r.Context(), workspaceFrom(r)
 	out := map[string]any{"connected": false, "installations": []any{}}
-	var slug, owner string
-	if err := s.Pool.QueryRow(ctx, `select slug, owner_login from github_apps`).Scan(&slug, &owner); err == nil {
-		out["connected"], out["app"] = true, map[string]any{"slug": slug, "owner": owner}
+	var slug, owner, hookErr, callbackSaid string
+	var hook *string
+	var taken *time.Time
+	if err := s.Pool.QueryRow(ctx, `select slug, owner_login, hook_url, hook_error, callback_said, taken_over_at from github_apps`).
+		Scan(&slug, &owner, &hook, &hookErr, &callbackSaid, &taken); err == nil {
+		// Where GitHub sends the app's pushes, and what GitHub won't let
+		// Stackstead change (#1657).
+		here := strings.TrimRight(s.publicURL(), "/")
+		app := map[string]any{"slug": slug, "owner": owner, "hookChecked": hook != nil, "hookError": hookErr, "takenOver": taken != nil,
+			"callbackUrl": here + "/api/v1/github/installed", "callbackDone": callbackSaid != "" && github.SameURL(callbackSaid, here),
+			"appUrl": github.WebBase(s.GitHubURL) + "/apps/" + slug}
+		if hook != nil {
+			app["hookUrl"], app["hookIsHere"] = *hook, github.SameURL(*hook, github.HookURL(here))
+		}
+		out["connected"], out["app"] = true, app
 	}
 	rows, err := s.Pool.Query(ctx, `select i.id, i.installation_id, i.account_login, i.account_type, i.suspended_at,
 			(select count(*) from github_repositories r where r.installation_id = i.installation_id and r.removed_at is null)

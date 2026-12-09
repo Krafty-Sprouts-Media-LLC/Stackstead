@@ -276,4 +276,20 @@ func TestHookPointNeedsInstanceAdminAndReauth(t *testing.T) {
 	if !strings.Contains(said, "it sent them to https://old.example/hooks/github") {
 		t.Fatalf("activity = %q", said)
 	}
+	// The page reads where GitHub sends pushes, and the callback note until Done.
+	_, st := e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/github", nil)
+	app, _ := st["app"].(map[string]any)
+	if app["hookIsHere"] != true || app["hookUrl"] != to || app["callbackDone"] != false || !strings.HasSuffix(app["callbackUrl"].(string), "/api/v1/github/installed") {
+		t.Fatalf("status = %v", app)
+	}
+	if code, _ := e.do(dev, "POST", "/api/v1/admin/github/callback-done", map[string]any{}); code != 403 {
+		t.Fatalf("callback done by a workspace admin = %d", code)
+	}
+	if code, out := e.do(owner, "POST", "/api/v1/admin/github/callback-done", map[string]any{}); code != 200 {
+		t.Fatalf("callback done = %d %v", code, out)
+	}
+	_, st = e.do(owner, "GET", "/api/v1/workspaces/"+ws+"/github", nil)
+	if st["app"].(map[string]any)["callbackDone"] != true {
+		t.Fatalf("status after Done = %v", st["app"])
+	}
 }
