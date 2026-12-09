@@ -567,6 +567,11 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if m.State != StateCopying || d.Runner == nil || len(in.ItemIDs) == 0 {
 				return actions.Result{}, actions.Invalid("Copy the move first, then choose what to switch.")
 			}
+			// Asked again here too (#1649 review): the switch stops the apps on
+			// Dokploy and copies the last changes onto the server.
+			if err := d.mayTarget(ctx, tx, m); err != nil {
+				return actions.Result{}, err
+			}
 			if d.Runner.Busy(c.WorkspaceID) {
 				return actions.Result{}, errBusy
 			}
@@ -666,7 +671,7 @@ func (d Deps) mapMove(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UU
 	return m, rep, err
 }
 
-// mayTarget asks again, as the build and each copy start, whether the
+// mayTarget asks again, as the build, each copy and the switch start, whether the
 // move's server takes apps (#1462 review): it was asked when the server was
 // chosen, but an instance admin may have taken apps off that machine since,
 // and nothing is copied or built there then.

@@ -223,4 +223,12 @@ func TestBuildAndCopyRefusedWhenTheServerStoppedTakingApps(t *testing.T) {
 	if state == "copying" {
 		t.Fatal("the copy started")
 	}
+	// The switch asks again too (#1649 review): it stops the apps on Dokploy
+	// and copies the last changes onto the server.
+	if _, err := w.pool.Exec(context.Background(), `update import_moves set state = 'copying' where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.exec(owner, "import.switch", map[string]any{"id": id, "itemIds": []string{uuid.NewString()}}); err == nil || !strings.Contains(err.Error(), "the machine the control server itself runs on") {
+		t.Fatalf("switch onto a machine that takes no apps = %v", err)
+	}
 }

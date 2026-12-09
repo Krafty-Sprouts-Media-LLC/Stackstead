@@ -33,8 +33,11 @@ const (
 	MaxAuthTries = 3
 	MaxConns     = 4
 	failPause    = time.Second
-	// handshake is how long a connection has to sign in (#1493 item 9).
-	handshake = 10 * time.Second
+	// handshake is how long a connection has to sign in: long enough for a
+	// person answering the host key question and typing a password (#1649
+	// review); the per-address cap and admit's eviction keep connections
+	// that never sign in from holding every place (#1493 item 9).
+	handshake = 30 * time.Second
 	// MaxPendingPerAddr: connections from one address not signed in yet.
 	MaxPendingPerAddr = 2
 )

@@ -43,7 +43,12 @@ func TestAdmitCapsPendingPerAddressAndEvictsTheOldest(t *testing.T) {
 	conn := func(addr string) *fromConn { return &fromConn{addr: addr} }
 
 	a1, a2, a3 := conn("203.0.113.1"), conn("203.0.113.1"), conn("203.0.113.1")
-	if !s.admit(a1) || !s.admit(a2) {
+	if !s.admit(a1) {
+		t.Fatal("the first connection was refused")
+	}
+	// Clearly later, even on a coarse clock (Windows): a1 is the oldest.
+	time.Sleep(20 * time.Millisecond)
+	if !s.admit(a2) {
 		t.Fatal("the first two from one address were refused")
 	}
 	if s.admit(a3) {
