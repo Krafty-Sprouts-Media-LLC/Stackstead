@@ -1,6 +1,6 @@
 # The GitHub App follows the control server (#1657)
 
-Status: written 2026-12-09, builder-checked, waiting for the owner's approval. A 1.12 feature.
+Status: approved by the owner 2026-12-09 (builder-checked). A 1.12 feature.
 
 ## Why
 
