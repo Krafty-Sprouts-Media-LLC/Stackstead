@@ -88,6 +88,8 @@ export type Server = {
 	answersInMs?: number
 	/** Whether terminals open on the server and its apps (owners switch it). */
 	terminalsOn?: boolean
+	/** Its helper found its move record damaged, in the helper's own words: what a move stops stays stopped until "move end" (#1527 item 3). */
+	moveDamaged?: string
 	/** This server is the machine the control server itself runs on (#1448). */
 	controlMachine?: boolean
 	/** On the control machine: an instance admin allowed apps there. */

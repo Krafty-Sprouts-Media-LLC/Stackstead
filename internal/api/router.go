@@ -169,6 +169,9 @@ type Deps struct {
 	// HelperAnswersIn is how long a connected server's helper took to answer
 	// the last ping (nil in tests).
 	HelperAnswersIn func(uuid.UUID) (time.Duration, bool)
+	// HelperMoveDamaged is why a connected helper holds a damaged move record,
+	// or "" (#1527 item 3).
+	HelperMoveDamaged func(uuid.UUID) string
 	// ControlMachineServer says whether a server is the machine the control
 	// server itself runs on (#1448). Nil: none is.
 	ControlMachineServer func(uuid.UUID) bool

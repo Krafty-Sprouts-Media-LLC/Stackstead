@@ -138,6 +138,15 @@ describe('one server', () => {
 		expect(await screen.findByText('Firewall on')).toBeInTheDocument()
 	})
 
+	// #1527 item 3: a helper that found its move record damaged says so on the server's page.
+	it("says when its helper holds a damaged move record, in the helper's words", async () => {
+		const words =
+			"The record of a move on this server could not be read (lease.json: damaged), so the helper cannot tell whether that move committed. Run 'stackstead-agent move end' on this server."
+		api({ ...server(), moveDamaged: words } as ReturnType<typeof server>)
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByRole('alert')).toHaveTextContent('stackstead-agent move end')
+	})
+
 	it('says when security updates install, that they are off, or nothing when it cannot tell (#863)', async () => {
 		const nextAt = new Date(Date.now() + 5 * 3_600_000).toISOString()
 		api({ ...server(), securityUpdates: { on: true, nextAt } } as ReturnType<typeof server>)

@@ -277,10 +277,13 @@ func timePtr(t time.Time) *time.Time {
 func (r *Reconciler) LeaseState() *proto.MoveLeaseState {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.leaseView == nil {
+	var s proto.MoveLeaseState
+	if r.leaseView != nil {
+		s = r.leaseView.state
+	} else if r.leaseDamaged == "" {
 		return nil
 	}
-	s := r.leaseView.state
+	s.Damaged = r.leaseDamaged // said to the control server too (#1527 item 3)
 	return &s
 }
 

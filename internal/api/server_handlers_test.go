@@ -551,3 +551,22 @@ func TestServerAPI_ShowsSecurityUpdates(t *testing.T) {
 		t.Fatalf("securityUpdates = %v", out["securityUpdates"])
 	}
 }
+
+// #1527 item 3: a server whose helper holds a damaged move record says so,
+// in the helper's words; one whose helper says nothing shows nothing.
+func TestServerAPI_ShowsADamagedMoveRecord(t *testing.T) {
+	why := ""
+	e := newServerEnvChange(t, nil, func(d *api.Deps) {
+		d.HelperMoveDamaged = func(uuid.UUID) string { return why }
+	})
+	owner, ws := e.admin()
+	id := e.addServer(t, ws, "main-01", nil)
+	url := "/api/v1/workspaces/" + ws + "/servers/" + id.String()
+	if _, out := e.do(owner, "GET", url, nil); out["moveDamaged"] != nil {
+		t.Fatalf("a server with no damaged record shows one: %v", out["moveDamaged"])
+	}
+	why = "The record of a move on this server could not be read (lease.json: damaged)."
+	if _, out := e.do(owner, "GET", url, nil); out["moveDamaged"] != why {
+		t.Fatalf("moveDamaged = %v, want the helper's words", out["moveDamaged"])
+	}
+}

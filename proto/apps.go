@@ -343,6 +343,10 @@ type Actual struct {
 	WAL []WALState `json:"wal,omitempty"`
 	// SFTP is how each volume's SFTP the desired state lists is doing (#815).
 	SFTP []SFTPState `json:"sftp,omitempty"`
+	// MoveDamaged is why the helper holds a damaged move record now, or ""
+	// (#1527 item 3): sent with every report, so the server's page clears it
+	// once someone runs "move end", not only when the helper reconnects.
+	MoveDamaged string `json:"moveDamaged,omitempty"`
 }
 
 // ActualService lists one service's containers.

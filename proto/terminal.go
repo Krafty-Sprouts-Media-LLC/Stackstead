@@ -6,6 +6,11 @@
 // those keys are never recorded) and, in bash, each command about to run.
 package proto
 
+import (
+	"strconv"
+	"strings"
+)
+
 // Terminal message types.
 const (
 	TypeTermOpen    = "termOpen"    // brain -> helper: start a terminal on a stream
@@ -197,7 +202,28 @@ func (h Hello) MakesPGVector() bool { return h.Caps != nil && h.Caps.PGVector }
 
 // RunsMySQLParts reports whether the helper does MariaDB and MySQL parts'
 // jobs (HelperCaps.MySQLParts).
-func (h Hello) RunsMySQLParts() bool { return h.Caps != nil && h.Caps.MySQLParts }
+// Helpers 1.9.0 to 1.9.x ran a MariaDB or MySQL part's jobs before the
+// capability was said (#1463 item 34): they count as able too, so a part
+// made on 1.9 keeps deploying until 1.10 reaches its server.
+func (h Hello) RunsMySQLParts() bool {
+	return h.Caps != nil && h.Caps.MySQLParts || versionAtLeast(h.AgentVersion, 1, 9)
+}
+
+// versionAtLeast reports whether v ("1.9.1", "v1.10.0", "1.9.0-rc.1") is at
+// least major.minor. A version that is not one ("dev", "") is not.
+func versionAtLeast(v string, major, minor int) bool {
+	v = strings.TrimPrefix(v, "v")
+	parts := strings.SplitN(v, ".", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	ma, err1 := strconv.Atoi(parts[0])
+	mi, err2 := strconv.Atoi(strings.SplitN(parts[1], "-", 2)[0])
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return ma > major || ma == major && mi >= minor
+}
 
 // UpdateForMySQLWords say what to do on a server whose helper cannot.
 const UpdateForMySQLWords = "Update this server's helper (Servers, then the server, then Update the helper), then try again."
