@@ -422,6 +422,17 @@ function Proposed({
 
 /** The server cards show what is free after the app, as the drawing says it. */
 function fitText(s: ServerFit & { fits: boolean }, need: number, name: string) {
+	// A server not reporting says so first, whatever room it has (#1617).
+	if (s.online === false) {
+		return (
+			<span className="text-warn-ink">
+				Offline.{' '}
+				{s.fits
+					? `Not chosen by itself: ${s.name} is not reporting.`
+					: `Does not fit: ${name} needs about ${size(need)}.`}
+			</span>
+		)
+	}
 	return s.fits ? (
 		<>
 			<span className="text-ok-ink">Fits.</span> {size(s.freeMb - need)} left after
@@ -438,15 +449,15 @@ function fitText(s: ServerFit & { fits: boolean }, need: number, name: string) {
  * that fits. An app built from Git skips servers with builds off while any
  * other server fits (#1032).
  */
-export function pickFirstFit<T extends { id: string; fits: boolean; buildsOff?: boolean }>(
+export function pickFirstFit<T extends { id: string; fits: boolean; online?: boolean; buildsOff?: boolean }>(
 	fits: T[],
 	builds: boolean,
 	prefer?: string,
 ): T | undefined {
-	const ok = (s: T) => s.fits && !(builds && s.buildsOff)
-	return (
-		fits.find((s) => ok(s) && (prefer ? s.id === prefer : true)) ?? fits.find(ok) ?? fits.find((s) => s.fits)
-	)
+	// A server that is not reporting is never picked by itself (#1617).
+	const up = (s: T) => s.fits && s.online !== false
+	const ok = (s: T) => up(s) && !(builds && s.buildsOff)
+	return fits.find((s) => ok(s) && (prefer ? s.id === prefer : true)) ?? fits.find(ok) ?? fits.find(up)
 }
 
 function Choose({
@@ -621,6 +632,9 @@ function Choose({
 		})
 	const todo = stillOut.length ? (proposal.todo ?? []) : []
 	const chosen = fits.find((s) => s.id === server)
+	// Some server has the room but none of them is reporting (#1617): say so with the numbers.
+	const noneOnline = fits.some((s) => s.fits && s.online === false)
+	const roomiest = [...fits].filter((s) => s.online !== false).sort((a, b) => b.freeMb - a.freeMb)[0]
 	// The server the person came with cannot fit the app, and another is chosen: say so (fromSrv).
 	// When none fits, "No server fits" below says it all.
 	const passed = prefer && chosen ? fits.find((s) => s.id === prefer && !s.fits) : undefined
@@ -929,8 +943,20 @@ function Choose({
 				)}
 				{!firstFit && (
 					<p className="mt-2 text-note text-warn-ink">
-						{proposal.name} needs about {size(need)}. No server has that much free. Make parts smaller above,
-						or add a bigger server.
+						{noneOnline ? (
+							<>
+								Fits on no server that is online
+								{roomiest
+									? `: ${roomiest.name} has ${size(roomiest.freeMb)} free, this needs ${size(need)}`
+									: ''}
+								. Lower the parts' memory, or add a bigger server.
+							</>
+						) : (
+							<>
+								{proposal.name} needs about {size(need)}. No server has that much free. Make parts smaller
+								above, or add a bigger server.
+							</>
+						)}
 					</p>
 				)}
 			</Sec>
