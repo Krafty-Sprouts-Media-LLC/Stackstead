@@ -7,6 +7,24 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Apps
+
+- Add app waits for a linked database's look too. When your app's part links to a MariaDB or MySQL from the Compose file that only the app's deploy starts, the first deploy was refused with "mariadb waits while Stackstead looks on the server for data an earlier run of the stack left" (#1704). Add app now waits for that look before it deploys.
+- Add app finds a Compose file by what it holds, not only by its name: a YAML file up to two folders down whose top level has `services:` or an `x-stackstead` block is offered to choose (#1686).
+- Add app no longer offers to build a repository with no app code. With no Dockerfile and nothing Railpack builds from, a Compose file whose parts all run images says "Every part runs an image; nothing is built here.", and a repository with no Compose file read says there is no app code and names any Compose file it found. Deploy is off when there is nothing to make.
+- A part built beside Compose parts that all run images can be left out, and is built again if you keep it.
+
+### Variables
+
+- A default that holds braces, such as a JSON default `${CFG:-{"k":1}}`, no longer leaves a stray `}` on the value: braces are counted as Compose counts them (#1697).
+- A value you type such as `${SITE_URL:-${PUBLIC_URL}}` is filled in at deploy once the names it needs are known. Before, it was kept as typed until `SITE_URL` was set somewhere too (#1702). A default with no name in it, such as `${HOME:-/root}`, is still kept as typed.
+- The **Variables** page says every name a value is filled in from, including names in a default and the `:+` forms, and saves pasted lines in the order those names need (#1699).
+- The Compose import says a part's address is set by Stackstead only when something will set it (#1698): for a part only in a profile, "if tools is kept", and Add app asks for it when that part is left out; `PUBLIC_URL` only when some part has an address; and, in a Dokploy import, by the names the parts are made with.
+
+### Alerts
+
+- **Out of memory** clears once a deploy has replaced the copies that lost processes. After you raised a part's memory and deployed, it stayed open for up to 30 minutes naming the old limit, and the app's map kept the part red (#1705). If the new copies lose processes too, it opens again with the limit in force.
+
 ## [1.12.3] - 2026-12-10
 
 A reference in a default now deploys as Compose reads it, and apps get the panel's own address. Update with the **Update** button; helpers update themselves.
