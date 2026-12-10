@@ -136,7 +136,7 @@ func scan(paths []string) files {
 var codeFiles = map[string]bool{
 	"package.json": true, "deno.json": true, "deno.jsonc": true, "bun.lockb": true, "bun.lock": true,
 	"composer.json": true, "index.php": true,
-	"go.mod": true, "main.go": true,
+	"go.mod": true, "go.work": true, "main.go": true, "gleam.toml": true, "CMakeLists.txt": true, "meson.build": true, "uv.lock": true,
 	"requirements.txt": true, "pyproject.toml": true, "Pipfile": true, "setup.py": true, "main.py": true, "app.py": true,
 	"Gemfile": true, "config.ru": true,
 	"Cargo.toml": true, "pom.xml": true, "build.gradle": true, "build.gradle.kts": true, "mvnw": true, "gradlew": true,

@@ -118,3 +118,14 @@ func TestCreateRefusesNothingToMake(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// The files Railpack builds from beyond the common ones still make a
+// Railpack part (#1686 review).
+func TestMoreRailpackMarkers(t *testing.T) {
+	for _, f := range []string{"go.work", "gleam.toml", "CMakeLists.txt", "meson.build", "uv.lock"} {
+		p := readAs(t, repoOf(t, map[string]string{f: "x\n", "README.md": "# x\n"}), "acme/shop", "")
+		if len(p.Parts) != 1 || p.Parts[0].Builder != "railpack" {
+			t.Errorf("%s: parts = %+v, want a Railpack part", f, p.Parts)
+		}
+	}
+}
