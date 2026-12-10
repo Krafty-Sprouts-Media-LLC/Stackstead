@@ -101,7 +101,16 @@ Either:
 
 Git submodules and Git LFS files are not fetched: don't rely on them.
 
-A part gets Docker's default 64 MB of shared memory (`/dev/shm`). Headless Chrome (Puppeteer, Playwright) needs more: raise **Shared memory** in the part's **Parts & resources** settings (1 GB is usual), or start Chrome with `--disable-dev-shm-usage`.
+A part gets Docker's default 64 MB of shared memory (`/dev/shm`). Headless Chrome (Puppeteer, Playwright) needs more: raise **Shared memory** in the part's **Parts & resources** settings (256 MB is enough; it counts inside the part's memory ceiling), or start Chrome with `--disable-dev-shm-usage`.
+
+## Memory: ceilings and bookings
+
+A part's memory has two numbers. Its **ceiling** is the most it may ever use: you set it, and the kernel stops the part past it. What it **books** is what Stackstead counts on the server: what the part really uses. A new part books Stackstead's measured figure for its kind, else half its ceiling; after a day, each part books its busiest moment of the week plus a quarter. A server fits an app when what its parts book, plus what is kept free for the system and builds (1 GB, or a tenth of a larger server), fits in its memory.
+
+- **Set honest ceilings:** the most a part may ever need, such as a video render. Don't shrink them to "fit", and don't inflate them "to be safe". A ceiling no longer fills the server on paper.
+- **Shared memory counts inside the ceiling.** Keep it small: Chrome needs 256 MB or less headless, or none with `--disable-dev-shm-usage` ([#1719](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1719)).
+- **Heavy work that's rare belongs in its own part,** such as a video worker, so its ceiling doesn't bloat the parts that run all the time.
+- **Stackstead learns the rest:** after a day, each part books what it really uses.
 
 ## Leave these out
 

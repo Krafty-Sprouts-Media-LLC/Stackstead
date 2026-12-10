@@ -571,6 +571,17 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			tip: `The most memory ${s.name} may use; above it, it is restarted.`,
 			save: (x) => stage({ settings: { memoryBytes: Number(x) * MB } }),
 		}),
+		...(s.bookedBytes !== undefined
+			? [
+					{
+						k: 'books',
+						label: 'Books',
+						type: 'info' as const,
+						text: booksText(s),
+						tip: 'What it counts for on its server when Stackstead works out the room for another app. Its memory above stays the most it may use.',
+					},
+				]
+			: []),
 		staged({
 			k: 'cpu',
 			label: 'CPU limit',
@@ -1468,6 +1479,35 @@ function partWords(s: Service): string {
 	if (k === 'data') return 'Plain data'
 	const mem = Math.round((s.settings.memoryBytes ?? 0) / MB)
 	return mem ? `Runs its code · ${fmtMb(mem)}` : 'Runs its code'
+}
+
+/**
+ * What a part books of its server's memory, and why (#1619): its busiest
+ * moment this week plus a quarter, capped at its memory; until it has run a
+ * day, a starting estimate.
+ */
+export function booksText(
+	s: Pick<Service, 'bookedBytes' | 'bookedWhy' | 'bookedPeakBytes' | 'settings' | 'liveSettings'>,
+): string {
+	const v = s.liveSettings ?? s.settings
+	if (v.schedule) return 'Books nothing: it runs on its schedule, now and then.'
+	if (v.paused) return 'Books nothing while it is stopped.'
+	const b = fmtMb(Math.round((s.bookedBytes ?? 0) / MB))
+	switch (s.bookedWhy) {
+		case 'measured': {
+			const peak = s.bookedPeakBytes ?? 0
+			const quarter = Math.max(Math.ceil((peak * 1.25) / (64 * MB)) * 64 * MB, 64 * MB)
+			return (s.bookedBytes ?? 0) < quarter
+				? `Books ${b}: its ceiling, as its busiest moment this week, ${fmtMb(Math.round(peak / MB))}, plus 25% is more.`
+				: `Books ${b}: its busiest moment this week, ${fmtMb(Math.round(peak / MB))}, plus 25%.`
+		}
+		case 'kind':
+			return `Books about ${b}: Stackstead's measured figure for this kind of part, until it has run a day.`
+		case 'half':
+			return `Books about ${b}: half its ceiling, until it has run a day.`
+		default:
+			return `Books about ${b}: it has no ceiling, until it has run a day.`
+	}
 }
 
 function fmtMb(m: number) {

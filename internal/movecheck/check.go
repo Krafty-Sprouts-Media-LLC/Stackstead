@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
@@ -34,9 +35,6 @@ const (
 	QuietLimit = 30 * time.Minute
 	// QuietLong is where the confirm warns that the quiet time is long.
 	QuietLong = 5 * time.Minute
-	// unlimitedBytes is what a part with no memory limit is counted as
-	// (apps.Fits counts the same).
-	unlimitedBytes = 256 << 20
 	// deployDefault is the deploy's usual time when the app has none yet.
 	deployDefault = time.Minute
 	// checkTimeout is how long the helper's look inside may take.
@@ -72,12 +70,16 @@ type Report struct {
 	ToName   string    `json:"toName"`
 	// Memory and disk B needs, and what it has free. Disk free is unknown
 	// (0, DiskKnown false) until B has reported its disk.
-	NeedMemory int64 `json:"needMemory"`
-	FreeMemory int64 `json:"freeMemory"`
-	NeedDisk   int64 `json:"needDisk"`
-	FreeDisk   int64 `json:"freeDisk"`
-	DiskKnown  bool  `json:"diskKnown"`
-	Fits       bool  `json:"fits"`
+	// Memory is what the parts book, not their ceilings (#1619): B's free
+	// memory is its total less what its own parts book and MarginMemory,
+	// which it keeps free for the system, the helper and builds.
+	NeedMemory   int64 `json:"needMemory"`
+	FreeMemory   int64 `json:"freeMemory"`
+	MarginMemory int64 `json:"marginMemory"`
+	NeedDisk     int64 `json:"needDisk"`
+	FreeDisk     int64 `json:"freeDisk"`
+	DiskKnown    bool  `json:"diskKnown"`
+	Fits         bool  `json:"fits"`
 	// Quiet is the quiet time estimate, in seconds; Long when it is past
 	// QuietLong.
 	Quiet int  `json:"quietSeconds"`
@@ -112,8 +114,10 @@ type part struct {
 	kind    string
 	volumes int
 	paused  bool
-	memory  int64
-	db      *databases.Settings
+	// booked is what the part's copies book; ceiling its memory ceiling,
+	// 0 for none (#1619).
+	booked, ceiling int64
+	db              *databases.Settings
 }
 
 func (p part) hasData() bool { return p.db != nil || p.volumes > 0 }
@@ -181,11 +185,8 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 	}
 
 	// Room on B.
-	if err := c.room(ctx, ws, env, to, parts, &r); err != nil {
+	if err := c.room(ctx, ws, env, to, parts, &r, refuse); err != nil {
 		return r, err
-	}
-	if !r.Fits {
-		refuse(r.ToName + " needs " + room(r) + ".")
 	}
 
 	// The storage the data travels through.
@@ -234,18 +235,19 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 var ErrNotFound = errors.New("not found")
 
 func (c *Checker) parts(ctx context.Context, ws, env uuid.UUID) ([]part, error) {
-	rows, err := c.Pool.Query(ctx, `select id, name, kind, coalesce(jsonb_array_length(settings->'volumes'), 0),
-			coalesce((settings->>'paused')::boolean, false),
-			coalesce(nullif((coalesce(live_settings, settings)->>'memoryBytes')::bigint, 0), $3::bigint),
-			settings->'database'
-		from services where workspace_id = $1 and environment_id = $2 and restore_of is null order by name, id`, ws, env, int64(unlimitedBytes))
+	rows, err := c.Pool.Query(ctx, `select s.id, s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0),
+			coalesce((s.settings->>'paused')::boolean, false),
+			`+booking.Part("s", "e")+` * `+booking.Copies("s")+`, `+booking.Ceiling("s", "e")+`,
+			s.settings->'database'
+		from services s join environments e on e.id = s.environment_id
+		where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null order by s.name, s.id`, ws, env)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (part, error) {
 		var p part
 		var raw []byte
-		if err := row.Scan(&p.id, &p.name, &p.kind, &p.volumes, &p.paused, &p.memory, &raw); err != nil {
+		if err := row.Scan(&p.id, &p.name, &p.kind, &p.volumes, &p.paused, &p.booked, &p.ceiling, &raw); err != nil {
 			return p, err
 		}
 		if p.kind == "database" && len(raw) > 0 {
@@ -259,11 +261,17 @@ func (c *Checker) parts(ctx context.Context, ws, env uuid.UUID) ([]part, error) 
 	})
 }
 
-// room fills in what B needs and has: memory for every part's limit, and
-// disk for the data as its last backups read it, plus 20%.
-func (c *Checker) room(ctx context.Context, ws, env, to uuid.UUID, parts []part, r *Report) error {
+// room fills in what B needs and has, and refuses what does not fit:
+// memory for what every part books, with B's margin kept and each part's
+// ceiling within what B can give (#1619), and disk for the data as its last
+// backups read it, plus 20%.
+func (c *Checker) room(ctx context.Context, ws, env, to uuid.UUID, parts []part, r *Report, refuse func(string)) error {
+	var largest part
 	for _, p := range parts {
-		r.NeedMemory += p.memory
+		r.NeedMemory += p.booked
+		if p.ceiling > largest.ceiling {
+			largest = p
+		}
 	}
 	// What a backup read is the data's own size; what it added is compressed
 	// and only what changed since the one before, so it is used only for a
@@ -284,19 +292,28 @@ func (c *Checker) room(ctx context.Context, ws, env, to uuid.UUID, parts []part,
 	var total, used int64
 	var diskTotal, diskUsed *int64
 	if err := c.Pool.QueryRow(ctx, `select coalesce(v.mem_total_bytes, 0),
-			coalesce((select sum(coalesce(nullif((s.live_settings->>'memoryBytes')::bigint, 0), $3::bigint))
-				from services s join environments e on e.id = s.environment_id
-				where e.server_id = v.id and s.live_settings is not null and coalesce((s.live_settings->>'paused')::boolean, false) = false), 0),
+			`+booking.OnServer("v.id")+`,
 			v.disk_total_bytes,
 			(select m.disk_used_bytes from server_metrics m where m.server_id = v.id and m.disk_used_bytes is not null order by m.at desc limit 1)
-		from servers v where v.workspace_id = $1 and v.id = $2`, ws, to, int64(unlimitedBytes)).Scan(&total, &used, &diskTotal, &diskUsed); err != nil {
+		from servers v where v.workspace_id = $1 and v.id = $2`, ws, to).Scan(&total, &used, &diskTotal, &diskUsed); err != nil {
 		return err
 	}
-	r.FreeMemory = max(total-used, 0)
+	r.MarginMemory = booking.Margin(total)
+	r.FreeMemory = max(total-r.MarginMemory-used, 0)
 	if diskTotal != nil && diskUsed != nil {
 		r.DiskKnown, r.FreeDisk = true, max(*diskTotal-*diskUsed, 0)
 	}
-	r.Fits = r.NeedMemory <= r.FreeMemory && (!r.DiskKnown || r.NeedDisk <= r.FreeDisk)
+	tooBig := total > 0 && largest.ceiling > 0 && largest.ceiling > total-r.MarginMemory
+	r.Fits = total > 0 && !tooBig && r.NeedMemory <= r.FreeMemory && (!r.DiskKnown || r.NeedDisk <= r.FreeDisk)
+	switch {
+	case total == 0:
+		refuse(r.ToName + " has not said yet how much memory it has. Check it in Servers first.")
+	case tooBig:
+		refuse(largest.name + " may use up to " + Size(largest.ceiling) + ", more than " + r.ToName + " can give.")
+	}
+	if total > 0 && !r.Fits && !tooBig {
+		refuse(r.ToName + " needs " + room(*r) + ".")
+	}
 	// Not checked, or counted low, is said, not passed over (#1395 item 3).
 	more := ""
 	if guessed {
@@ -316,11 +333,12 @@ func (c *Checker) room(ctx context.Context, ws, env, to uuid.UUID, parts []part,
 	return nil
 }
 
-// room says what B lacks: "1.5 GB of memory, has 512 MB free".
+// room says what B lacks: "1.5 GB of memory and has 512 MB free, after
+// 1 GB kept free for the system and builds".
 func room(r Report) string {
 	var out []string
 	if r.NeedMemory > r.FreeMemory {
-		out = append(out, Size(r.NeedMemory)+" of memory and has "+Size(r.FreeMemory)+" free")
+		out = append(out, Size(r.NeedMemory)+" of memory and has "+Size(r.FreeMemory)+" free, after "+Size(r.MarginMemory)+" kept free for the system and builds")
 	}
 	if r.DiskKnown && r.NeedDisk > r.FreeDisk {
 		out = append(out, Size(r.NeedDisk)+" of disk and has "+Size(r.FreeDisk)+" free")

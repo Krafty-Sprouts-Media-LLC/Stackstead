@@ -1,0 +1,211 @@
+// The stored bookings, refreshed hourly from each part's busiest hour of
+// the last week, and the SQL that sums what a server's parts book (#1619).
+package booking
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// ForNew is what one copy of a part books: Book with the part's kind, and
+// for a preview (decision 0014) a ceiling of at most proto.PreviewMemoryBytes
+// and no kind, so it books half its preview ceiling until it has a day of
+// its own history (spec call 2).
+func ForNew(ceiling int64, preview bool, image, engine string, h *History) int64 {
+	b, _ := forPart(ceiling, preview, image, engine, h)
+	return b
+}
+
+func forPart(ceiling int64, preview bool, image, engine string, h *History) (int64, string) {
+	estimate := Estimate(image, engine)
+	if preview {
+		if ceiling <= 0 || ceiling > proto.PreviewMemoryBytes {
+			ceiling = proto.PreviewMemoryBytes
+		}
+		estimate = 0
+	}
+	return Book(ceiling, h, estimate)
+}
+
+// Booked is what one copy of a part books now, why, and the busiest
+// moment it came from when measured: Part's rule, from the stored peak and
+// the ceiling as it is now. For the part's own page.
+type Booked struct {
+	Bytes     int64  `json:"bookedBytes"`
+	Why       string `json:"bookedWhy"`
+	PeakBytes *int64 `json:"bookedPeakBytes,omitempty"`
+}
+
+// Of is what the part id books now.
+func Of(ctx context.Context, q db.Querier, id uuid.UUID) (Booked, error) {
+	var ceiling int64
+	var preview bool
+	var image, engine, why string
+	var peak *int64
+	if err := q.QueryRow(ctx, `select `+Ceiling("s", "e")+`, e.pull_request is not null, s.image, coalesce(s.settings -> 'database' ->> 'engine', ''),
+			coalesce(s.booked_why, ''), s.booked_peak_bytes
+		from services s join environments e on e.id = s.environment_id where s.id = $1`, id).Scan(&ceiling, &preview, &image, &engine, &why, &peak); err != nil {
+		return Booked{}, err
+	}
+	var h *History
+	if why == "measured" && peak != nil {
+		h = &History{PeakBytes: *peak, Span: Learning}
+	}
+	b := Booked{}
+	b.Bytes, b.Why = forPart(ceiling, preview, image, engine, h)
+	if h != nil {
+		b.PeakBytes = peak
+	}
+	return b, nil
+}
+
+// Ceiling is the SQL for the memory ceiling of the part s in environment e:
+// as it runs, or as it will once deployed (spec call 1), 0 for none; a
+// preview's is capped as ForNew caps it.
+func Ceiling(s, e string) string {
+	c := fmt.Sprintf(`coalesce(nullif((coalesce(%[1]s.live_settings, %[1]s.settings) ->> 'memoryBytes')::bigint, 0), 0)`, s)
+	return fmt.Sprintf(`(case when %[2]s.pull_request is not null then least(coalesce(nullif(%[1]s, 0), %[3]d), %[3]d) else %[1]s end)`, c, e, proto.PreviewMemoryBytes)
+}
+
+// estimateSQL is Estimate in SQL, made from the same tables, 0 for a preview.
+func estimateSQL(s, e string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `(case when %s.pull_request is not null then 0`, e)
+	for _, k := range sortedKeys(byEngine) {
+		fmt.Fprintf(&b, ` when %s.settings -> 'database' ->> 'engine' = '%s' then %d`, s, k, byEngine[k])
+	}
+	// Repository: the last path element, without a digest or a tag.
+	repo := fmt.Sprintf(`lower(split_part(regexp_replace(split_part(%s.image, '@', 1), '^.*/', ''), ':', 1))`, s)
+	for _, k := range sortedKeys(byImage) {
+		fmt.Fprintf(&b, ` when %s = '%s' then %d`, repo, k, byImage[k])
+	}
+	b.WriteString(` else 0 end)`)
+	return b.String()
+}
+
+func sortedKeys(m map[string]int64) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Part is the SQL for what one copy of the part s (in environment e) books:
+// Book, worked out from its stored busiest peak and its ceiling as it is
+// now, so a ceiling changed since the last refresh counts at once; a part
+// without a day of history books its starting estimate.
+func Part(s, e string) string {
+	c := Ceiling(s, e)
+	capped := func(x string) string {
+		return fmt.Sprintf(`(case when %[1]s > 0 then least(%[2]s, %[1]s) else %[2]s end)`, c, x)
+	}
+	measured := capped(fmt.Sprintf(`greatest((((%[1]s.booked_peak_bytes * 5 + 3) / 4 + %[2]d) / %[3]d) * %[3]d, %[3]d)`, s, MinBytes-1, MinBytes))
+	est := estimateSQL(s, e)
+	return fmt.Sprintf(`(case when %[1]s.booked_why = 'measured' and %[1]s.booked_peak_bytes is not null then %[2]s
+		when %[3]s > 0 then %[4]s
+		when %[5]s > 0 then %[6]s
+		else %[7]d end)::bigint`, s, measured, est, capped(est), c, capped(fmt.Sprintf(`greatest(%s / 2, %d)`, c, NewMinBytes)), NoCeilingBytes)
+}
+
+// NewPreview is the SQL for what a preview copy of the part s books when
+// it is made: ForNew for a preview with no history, so half its preview
+// ceiling (decision 0014), at least 128 MB.
+func NewPreview(s string) string {
+	pc := fmt.Sprintf(`least(coalesce(nullif((coalesce(%[1]s.live_settings, %[1]s.settings) ->> 'memoryBytes')::bigint, 0), %[2]d), %[2]d)`, s, proto.PreviewMemoryBytes)
+	return fmt.Sprintf(`least(greatest(%[1]s / 2, %[2]d), %[1]s)::bigint`, pc, NewMinBytes)
+}
+
+// Copies is the SQL for how many copies of the part s book memory: 0 while
+// it is paused or scheduled (a scheduled part runs now and then; a paused
+// one does not run), else its replicas.
+func Copies(s string) string {
+	return fmt.Sprintf(`(case when coalesce((coalesce(%[1]s.live_settings, %[1]s.settings) ->> 'paused')::boolean, false)
+			or coalesce(%[1]s.settings ->> 'schedule', '') <> '' then 0
+		else greatest(coalesce((coalesce(%[1]s.live_settings, %[1]s.settings) ->> 'replicas')::int, 1), 1) end)`, s)
+}
+
+// OnServer is the SQL for the bytes booked on the server whose id is the
+// SQL expression server: every part there that is deployed or will be, and
+// is not paused or scheduled (a scheduled part runs now and then; a paused
+// one does not run), for each of its copies.
+func OnServer(server string) string {
+	return fmt.Sprintf(`coalesce((select sum(%s * %s)
+		from services bs join environments be on be.id = bs.environment_id
+		where be.server_id = %s), 0)::bigint`, Part("bs", "be"), Copies("bs"), server)
+}
+
+// Refresh works out every part's booking from the hour peaks of its copies
+// over the last Window, and stores it. A part with no samples in the
+// window (its server stopped reporting, say) keeps what it had: a missing
+// sample never lowers a booking. One read and one write, whatever the
+// number of parts.
+func Refresh(ctx context.Context, q db.Querier, now time.Time) error {
+	return refresh(ctx, q, now, nil)
+}
+
+// ForService refreshes one part's booking and returns it, for one copy.
+func ForService(ctx context.Context, q db.Querier, id uuid.UUID, now time.Time) (int64, error) {
+	if err := refresh(ctx, q, now, &id); err != nil {
+		return 0, err
+	}
+	var b int64
+	err := q.QueryRow(ctx, `select `+Part("s", "e")+` from services s join environments e on e.id = s.environment_id where s.id = $1`, id).Scan(&b)
+	return b, err
+}
+
+func refresh(ctx context.Context, q db.Querier, now time.Time, only *uuid.UUID) error {
+	rows, err := q.Query(ctx, `with h as (
+			select service_id, max(peak_bytes) as peak, min(at) as first, max(at) as last from copy_memory
+			where step = 3600 and at >= $1 and ($2::uuid is null or service_id = $2)
+			group by service_id)
+		select s.id, `+Ceiling("s", "e")+`, e.pull_request is not null, s.image, coalesce(s.settings -> 'database' ->> 'engine', ''), h.peak, h.first, h.last
+		from services s join environments e on e.id = s.environment_id join h on h.service_id = s.id`, now.Add(-Window), only)
+	if err != nil {
+		return err
+	}
+	var ids []uuid.UUID
+	var bytes, peaks []int64
+	var whys []string
+	var fresh []bool
+	for rows.Next() {
+		var id uuid.UUID
+		var ceiling, peak int64
+		var preview bool
+		var image, engine string
+		var first, last time.Time
+		if err := rows.Scan(&id, &ceiling, &preview, &image, &engine, &peak, &first, &last); err != nil {
+			rows.Close()
+			return err
+		}
+		b, why := forPart(ceiling, preview, image, engine, &History{PeakBytes: peak, Span: now.Sub(first)})
+		ids, bytes, peaks, whys = append(ids, id), append(bytes, b), append(peaks, peak), append(whys, why)
+		fresh = append(fresh, now.Sub(last) <= Stale)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	// A part still learning (under a day) keeps a measured booking it had,
+	// rather than fall back to an estimate. A part with no fresh rows (its
+	// helper offline, or its samples stopped) may only rise: the week's
+	// window sliding past its old peak is not the part using less
+	// (Review Focus 1).
+	_, err = q.Exec(ctx, `update services s set booked_bytes = n.bytes, booked_why = n.why, booked_peak_bytes = n.peak, booked_at = $5
+		from unnest($1::uuid[], $2::bigint[], $3::text[], $4::bigint[], $6::bool[]) as n(id, bytes, why, peak, fresh)
+		where s.id = n.id and not (n.why <> 'measured' and s.booked_why = 'measured')
+		and (n.fresh or s.booked_peak_bytes is null or n.peak > s.booked_peak_bytes)`, ids, bytes, whys, peaks, now, fresh)
+	return err
+}

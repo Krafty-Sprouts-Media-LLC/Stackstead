@@ -5,9 +5,14 @@ package alerts_test
 
 import (
 	"context"
+	"slices"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 )
 
@@ -138,5 +143,37 @@ func TestFixBuildMemory(t *testing.T) {
 	set(int64(3)*gb, `{"memoryBytes": 536870912}`)
 	if f := alerts.FixFor(ctx, w.pool, st, w.ws, alerts.KindDeployFailed, w.svc, short); f != nil {
 		t.Fatalf("2 GB on a 3 GB server, yet %+v", f)
+	}
+}
+
+// #1619: the sizes offered count what the server's parts book, not their
+// ceilings, with its margin kept: another part with a 3 GB ceiling that
+// uses about 100 MB leaves room for 2 GB.
+func TestFixMemoryCountsBookings(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	st := servers.NewStore(w.pool)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := w.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec(`update servers set mem_total_bytes = $2 where id = $1`, w.server, int64(4)*gb)
+	exec(`update services set live_settings = live_settings || '{"memoryBytes": 536870912}' where id = $1`, w.svc)
+	other := uuid.New()
+	exec(`insert into services (id, workspace_id, environment_id, kind, name, image, settings, live_settings, status)
+		select $2, workspace_id, environment_id, 'app', 'render', 'x', '{"memoryBytes": 3221225472}', '{"memoryBytes": 3221225472}', 'running' from services where id = $1`, w.svc, other)
+	now := time.Now().UTC().Truncate(time.Hour)
+	for h := 1; h <= 48; h++ {
+		exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes) values ($1, $2, 'c1', $3, 3600, $4, $5, $5)`,
+			other, w.server, now.Add(-72*time.Hour), now.Add(-time.Duration(h)*time.Hour), int64(100)<<20)
+	}
+	if err := booking.Refresh(ctx, w.pool, now); err != nil {
+		t.Fatal(err)
+	}
+	f := alerts.FixFor(ctx, w.pool, st, w.ws, alerts.KindCrashing, w.svc, "out of memory")
+	if f == nil || !slices.Contains(sizes(f.Sizes), 2048) {
+		t.Fatalf("fix %+v: render's 3 GB ceiling counted, not the 128 MB it books", f)
 	}
 }

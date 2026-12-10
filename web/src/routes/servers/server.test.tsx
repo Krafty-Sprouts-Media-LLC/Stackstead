@@ -240,17 +240,79 @@ describe('one server', () => {
 		)
 		renderAt('/w1/servers/s1')
 		expect(
-			await screen.findByText(
-				/set aside for apps, 300 MB for Stackstead itself, 1\.4 GB for the system, 5\.8 GB free/,
-			),
+			await screen.findByText('1 GB kept free for the system and builds. Stackstead itself uses 300 MB.'),
 		).toBeInTheDocument()
 	})
 
 	it('leaves Stackstead out of the sentence when an older helper does not say (#781)', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
-		expect(await screen.findByText(/set aside for apps, 1\.7 GB for the system/)).toBeInTheDocument()
-		expect(screen.queryByText(/for Stackstead itself/)).not.toBeInTheDocument()
+		expect(await screen.findByText('1 GB kept free for the system and builds.')).toBeInTheDocument()
+		expect(screen.queryByText(/Stackstead itself/)).not.toBeInTheDocument()
+	})
+
+	describe('what its parts book (#1619)', () => {
+		const MB = 1024 ** 2
+		const booked = (parts: { bookedBytes?: number; limitBytes: number; memBytes: number }[]) => ({
+			...overview,
+			servers: [
+				{
+					id: 's1',
+					apps: [
+						{
+							projectId: 'p1',
+							name: 'Booking',
+							parts: parts.map((p, i) => ({
+								serviceId: `v${i}`,
+								name: `web${i}`,
+								kind: 'app',
+								status: 'running',
+								...p,
+							})),
+						},
+					],
+				},
+			],
+		})
+		const big = server({
+			memTotalBytes: 11.4 * GB,
+			latest: {
+				at: new Date().toISOString(),
+				cpuPct: 12,
+				memUsedBytes: 3.8 * GB,
+				diskUsedBytes: 10 * GB,
+				load1: 0.4,
+			},
+		})
+
+		it('says what is booked of its memory, what is in use, and what is kept free', async () => {
+			api(big, {
+				[`GET ${W}/overview?range=1h`]: {
+					body: booked([
+						{ bookedBytes: 4 * GB, limitBytes: 8 * GB, memBytes: 2 * GB },
+						{ bookedBytes: 2.1 * GB, limitBytes: 4 * GB, memBytes: GB },
+					]),
+				},
+			})
+			renderAt('/w1/servers/s1')
+			expect(await screen.findByText('Booked 6.1 of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
+			expect(screen.getByText('1.1 GB kept free for the system and builds.')).toBeInTheDocument()
+			// Free to book: 11.4 less 6.1 booked less the 1.1 kept free.
+			expect(screen.getByText('4.2 GB free to set aside')).toBeInTheDocument()
+		})
+
+		it('counts a part an older control server sends without a booking by its limit, else its use', async () => {
+			api(big, {
+				[`GET ${W}/overview?range=1h`]: {
+					body: booked([
+						{ limitBytes: 512 * MB, memBytes: 300 * MB },
+						{ limitBytes: 0, memBytes: 200 * MB },
+					]),
+				},
+			})
+			renderAt('/w1/servers/s1')
+			expect(await screen.findByText('Booked 712 MB of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
+		})
 	})
 
 	it('says when visitors cannot reach it, with the cause and Restart it for a stopped proxy (#455)', async () => {

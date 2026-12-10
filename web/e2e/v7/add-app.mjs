@@ -388,7 +388,7 @@ const live = [
 ]
 
 /** test-01, chosen from Home, has 200 MB free: too little for Happy's 256 MB. */
-const SMALL = SERVERS.map((s) => (s.id === 'test-01' ? { ...s, freeMb: 200, fits: false } : s))
+const SMALL = SERVERS.map((s) => (s.id === 'test-01' ? { ...s, freeMb: 100, fits: false } : s))
 const smallRoutes = (p) =>
 	p.route(/\/api\/v1\/workspaces\/[^/]+\/apps\/proposal\?/, (r) =>
 		r.fulfill({ json: { proposal: HAPPY, servers: SMALL, takenNames: [] } }),
@@ -403,7 +403,13 @@ const tooSmall = [
 		data: 'what the server has free',
 	},
 	{ name: 'passed', draw: `${P}:has(.srv-pick) p.warn-t` },
-	{ name: 'kv Server', draw: '.a-sum .kv:nth-child(2)', live: '[data-v7="kv"]:nth-child(2)' },
+	{
+		name: 'kv Server',
+		draw: '.a-sum .kv:nth-child(2)',
+		live: '[data-v7="kv"]:nth-child(2)',
+		// apps-01 is chosen here; what it has left after follows the apps on it, as on its card (#1619).
+		data: 'what the server has left after',
+	},
 ]
 
 export const addApp7 = {
@@ -463,10 +469,11 @@ export const addApp7 = {
 			elements: tooSmall,
 			routes: smallRoutes,
 			prepareLive: openHappyLive,
-			// Room for the system only: 200 MB free on test-01, as the live proposal says.
+			// Room for the system only: 100 MB free on test-01, as the live proposal says, less than
+			// Happy's 128 MB booking (#1619).
 			prepareDraw: async (p) => {
 				await p.evaluate(() => {
-					srvOf('test-01').sysMb = 824
+					srvOf('test-01').sysMb = 924
 				})
 				await openHappyDraw(p)
 			},

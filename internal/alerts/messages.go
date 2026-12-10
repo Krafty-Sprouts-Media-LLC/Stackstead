@@ -80,6 +80,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			name + " has not run out of memory for 30 minutes, back after " + after + ".",
 			"Its apps have the memory they need again.",
 			"Nothing to do."
+	case KindServerMemoryShort:
+		return "Memory enough again: " + name,
+			name + "'s memory is back under 90% in use, after " + after + ".",
+			"Its apps have room to grow again.",
+			"Nothing to do."
 	case KindSitesDown:
 		return "Sites answer again: " + name,
 			"The sites on " + name + " answer again, back after " + after + ".",

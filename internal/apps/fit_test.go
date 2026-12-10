@@ -40,21 +40,26 @@ func TestFits(t *testing.T) {
 		}
 		return id
 	}
-	telema := Proposal{Name: "Telema", Parts: []Part{{MemoryMB: 512}, {MemoryMB: 512}, {MemoryMB: 512}, {MemoryMB: 128}, {MemoryMB: 256}, {Kind: KindLeftOut, MemoryMB: 64}}}
+	telema := Proposal{Name: "Telema", Parts: []Part{{Name: "web", MemoryMB: 512}, {Name: "worker", MemoryMB: 512}, {Name: "api", MemoryMB: 512},
+		{Name: "redis", MemoryMB: 128}, {Name: "db", MemoryMB: 256}, {Name: "proxy", Kind: KindLeftOut, MemoryMB: 64}}}
 
 	// No server at all.
 	if fs, err := Fits(ctx, pool, ws.ID, telema); err != nil || len(fs) != 0 {
 		t.Fatalf("fits with no server = %+v, %v", fs, err)
 	}
+	// 1 GB is all margin (#1619): no part can reach its ceiling there.
 	test := server("test-01", 1, 1024, 200)
 	fs, _ := Fits(ctx, pool, ws.ID, telema)
-	if len(fs) != 1 || fs[0].Fits || fs[0].Why != "Does not fit: Telema needs about 1.9 GB, test-01 has 0.8 GB free." || fs[0].ID != test {
+	if len(fs) != 1 || fs[0].Fits || fs[0].Why != "Does not fit: web may use up to 0.5 GB, more than test-01 can give." || fs[0].ID != test {
 		t.Fatalf("only test-01 = %+v", fs)
 	}
-	// 16 GB with 11.5 GB of limits, one service with none (counted 256 MB).
+	// 16 GB with 11 GB of ceilings, booking half each while new, and one
+	// part with none (256 MB). Telema books half its ceilings, 128 MB at least.
 	apps := server("apps-01", 8, 16*1024, 11*1024+512-256, 0)
 	fs, _ = Fits(ctx, pool, ws.ID, telema)
-	if len(fs) != 2 || fs[0].ID != apps || !fs[0].Fits || fs[0].FreeMB != 4608 || fs[0].Spec != "8 vCPU, 16 GB" || fs[0].NeedMB != 1920 || fs[1].Fits {
+	booked := (11*1024+512-256)/2 + 256
+	if len(fs) != 2 || fs[0].ID != apps || !fs[0].Fits || fs[0].BookedMB != booked || fs[0].MarginMB != 1638 ||
+		fs[0].FreeMB != int((16<<30-16<<30/10)>>20)-booked || fs[0].Spec != "8 vCPU, 16 GB" || fs[0].NeedMB != 3*256+128+128 || fs[0].CeilingMB != 1920 || fs[1].Fits {
 		t.Fatalf("fits = %+v", fs)
 	}
 	if fs[0].Why != "Fits." {

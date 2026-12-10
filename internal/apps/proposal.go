@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
@@ -90,6 +91,33 @@ type Part struct {
 	// MySQL is the planner's MariaDB or MySQL database, kept for its import
 	// (decision 0020 section 7).
 	MySQL *compose.PlannedDatabase `json:"-"`
+	// EstimateMB is what Stackstead measured for this kind of part, 0 when
+	// none; Copies is how many copies of it book their server's memory once
+	// it is made, 0 for a scheduled part, which runs now and then (#1619). FillBooking
+	// sets both, so the page works out what a part books as its memory
+	// changes, by the same rule as booking.Book.
+	EstimateMB int `json:"estimateMb,omitempty"`
+	Copies     int `json:"copies"`
+}
+
+// copies is how many copies of x book memory once made: none for a
+// scheduled part, else its replicas. A part left out is made of none; one
+// only in a profile still says how many it would be, for when it is kept.
+func (x Part) copies() int {
+	if x.Planned != nil {
+		if x.Planned.Settings.Schedule != "" {
+			return 0
+		}
+		return max(x.Planned.Settings.Replicas, 1)
+	}
+	return 1
+}
+
+// BookMB is what one copy of x books while it is new: booking.Book with no
+// history.
+func (x Part) BookMB() int {
+	b, _ := booking.Book(int64(x.MemoryMB)<<20, nil, booking.Estimate(x.Image, x.Engine))
+	return int(b >> 20)
 }
 
 // madeAs is what a part is made as: a profiled part counts as kept.
@@ -166,13 +194,46 @@ type Proposal struct {
 	migrationsAt string
 }
 
-// NeedMB is the memory the kept parts need together.
-func (p Proposal) NeedMB() int {
+// FillBooking sets each part's EstimateMB and Copies, for the page.
+func (p *Proposal) FillBooking() {
+	for i := range p.Parts {
+		x := &p.Parts[i]
+		x.EstimateMB = int(booking.Estimate(x.Image, x.Engine) >> 20)
+		x.Copies = x.copies()
+	}
+}
+
+// BookMB is what the kept parts book together while new (#1619): each
+// copy's booking.
+func (p Proposal) BookMB() int {
 	n := 0
 	for _, x := range p.Parts {
 		if x.Kind != KindLeftOut {
-			n += x.MemoryMB
+			n += x.copies() * x.BookMB()
 		}
 	}
 	return n
+}
+
+// CeilingMB is the kept parts' memory ceilings together, for each copy;
+// a scheduled part's once.
+func (p Proposal) CeilingMB() int {
+	n := 0
+	for _, x := range p.Parts {
+		if x.Kind != KindLeftOut {
+			n += max(x.copies(), 1) * x.MemoryMB
+		}
+	}
+	return n
+}
+
+// LargestCeiling is the kept part with the largest memory ceiling: it must
+// fit in a server's memory less its margin, or it could never reach it.
+func (p Proposal) LargestCeiling() (name string, mb int) {
+	for _, x := range p.Parts {
+		if x.Kind != KindLeftOut && x.MemoryMB > mb {
+			name, mb = x.Name, x.MemoryMB
+		}
+	}
+	return name, mb
 }

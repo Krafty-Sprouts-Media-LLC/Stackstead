@@ -52,9 +52,15 @@ export function ServersPage() {
 			Add a server
 		</Go>
 	)
-	// What the servers set aside for parts that name a limit, of all the memory they have.
+	// What the servers' parts book (#1619), of all the memory they have; an older control server
+	// sends no booking, and then a part's limit counts.
 	const setAside = list.reduce(
-		(n, s) => n + (appsOn(s.id) ?? []).reduce((m, a) => m + a.parts.reduce((k, p) => k + p.limitBytes, 0), 0),
+		(n, s) =>
+			n +
+			(appsOn(s.id) ?? []).reduce(
+				(m, a) => m + a.parts.reduce((k, p) => k + (p.bookedBytes ?? p.limitBytes), 0),
+				0,
+			),
 		0,
 	)
 	const memory = list.reduce((n, s) => n + s.memTotalBytes, 0)

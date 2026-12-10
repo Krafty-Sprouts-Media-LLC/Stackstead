@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 )
@@ -105,32 +106,29 @@ func FixFor(ctx context.Context, q db.Querier, st *servers.Store, ws uuid.UUID, 
 	return nil
 }
 
-// memoryFix is the memory choice for a part with a limit.
+// memoryFix is the memory choice for a part with a limit: sizes up to what
+// the server can still book for it (#1619), its own booking included, and
+// never past the server's memory less its margin.
 func memoryFix(ctx context.Context, q db.Querier, ws, svc uuid.UUID) *Fix {
 	var f Fix
-	var limit, total, used int64
+	var limit, total, booked, own, copies int64
 	err := q.QueryRow(ctx, `select s.id, s.name, v.id, v.name, coalesce((s.live_settings ->> 'memoryBytes')::bigint, 0), coalesce(v.mem_total_bytes, 0),
-			coalesce((select sum(coalesce(nullif((o.live_settings ->> 'memoryBytes')::bigint, 0), $3::bigint))
-				from services o join environments oe on oe.id = o.environment_id
-				where oe.server_id = v.id and o.live_settings is not null and coalesce((o.live_settings ->> 'paused')::boolean, false) = false), 0)
+			`+booking.OnServer("v.id")+`, `+booking.Part("s", "e")+` * `+booking.Copies("s")+`, greatest(`+booking.Copies("s")+`, 1)
 		from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
-		where s.id = $1 and s.workspace_id = $2 and v.removed_at is null`, svc, ws, int64(unlimitedMB)<<20).
-		Scan(&f.ServiceID, &f.Service, &f.ServerID, &f.Server, &limit, &total, &used)
+		where s.id = $1 and s.workspace_id = $2 and v.removed_at is null`, svc, ws).
+		Scan(&f.ServiceID, &f.Service, &f.ServerID, &f.Server, &limit, &total, &booked, &own, &copies)
 	if err != nil || limit <= 0 || total <= 0 {
 		return nil // no limit set: it is the server's memory that ran out, not a setting
 	}
+	can := total - booking.Margin(total)
+	room := min(can, (can-booked+own)/copies)
 	f.Kind, f.CurrentMB = FixMemory, int(limit>>20)
-	f.Sizes = MemoryChoices(f.CurrentMB, max(int((total-used)>>20), 0))
+	f.Sizes = MemoryChoices(f.CurrentMB, max(int(room>>20)-f.CurrentMB, 0))
 	if f.Sizes == nil {
 		return nil
 	}
 	return &f
 }
-
-// unlimitedMB is what a running part with no memory limit counts as when
-// the memory still free on a server is worked out (the same figure Add an
-// app uses).
-const unlimitedMB = 256
 
 // buildFix is "give builds 2 GB and retry", when it would raise the build
 // memory and the server has room (builds may take at most half of it).

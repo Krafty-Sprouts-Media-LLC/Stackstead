@@ -14,6 +14,8 @@ export interface OverviewPart {
 	status: string
 	memBytes: number
 	limitBytes: number
+	/** What its copies book of the server's memory (#1619); an older control server sends none. */
+	bookedBytes?: number
 }
 
 /** GET /api/v1/workspaces/{ws}/overview. */
