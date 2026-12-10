@@ -118,7 +118,9 @@ func Pending(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uu
 			out = append(out, StagedChange{ID: "service:" + id.String(), Kind: KindService, ServiceID: &id, ServiceName: s.Name, Target: s.Name, Change: "added", After: s.Image + ":" + s.Tag, Tried: tried[id]})
 			continue
 		}
-		if s.LiveTag != "" && (nextTag(s.Kind, s.Image, s.Tag, s.LiveImage, s.LiveTag) != s.LiveTag || s.Image != s.LiveImage) {
+		// A part built from code takes its image from the build, not the
+		// registry fields, so they never make an image change.
+		if s.Source.Active != services.SourceGit && s.LiveTag != "" && (nextTag(s.Kind, s.Image, s.Tag, s.LiveImage, s.LiveTag) != s.LiveTag || s.Image != s.LiveImage) {
 			c := StagedChange{ID: "image:" + id.String(), Kind: KindImage, ServiceID: &id, ServiceName: s.Name, Target: "tag", Change: "changed", Before: s.LiveTag, After: s.Tag}
 			if s.Image != s.LiveImage {
 				c.Target, c.Before, c.After = "image", s.LiveImage+":"+s.LiveTag, s.Image+":"+s.Tag

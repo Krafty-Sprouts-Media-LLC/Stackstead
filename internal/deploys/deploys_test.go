@@ -334,3 +334,30 @@ func TestDeploymentLog_AppendsAtOnceKeepEveryLine(t *testing.T) {
 		t.Fatalf("kept %d of 40 lines", n)
 	}
 }
+
+// A part built from code has no registry image of its own: after a deploy
+// from Git, the image it built is live, and nothing is waiting. Comparing
+// the empty registry image with the built one listed "Image → :" as a
+// change after every push, and deploying it built again for nothing.
+func TestStaged_BuiltFromGitLeavesNoImageChange(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update services set image = '', tag = '', source = '{"active":"git","git":{"installationId":42,"repoId":7,"fullName":"harbourpine/booking","branch":"main"}}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	f.deployAll(t)
+	// What a Git deploy's makeLive records: the built image, not the registry's.
+	if _, err := f.pool.Exec(ctx, `update services set live_image = 'stackstead/268885cb', live_tag = '463f27b4-09b93d5-df886d4d5' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.pending(t); len(p) != 0 {
+		t.Fatalf("after a deploy from Git, pending = %+v; want nothing", p)
+	}
+	// Moving the part back to a registry image is a change, as before.
+	if _, err := f.pool.Exec(ctx, `update services set image = 'ghcr.io/org/web', tag = 'v2', source = source || '{"active":"registry"}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.pending(t); len(p) != 1 || p[0].Kind != deploys.KindImage || p[0].After != "ghcr.io/org/web:v2" {
+		t.Fatalf("after moving to a registry image, pending = %+v", p)
+	}
+}
