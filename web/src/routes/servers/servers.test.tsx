@@ -67,6 +67,8 @@ function api(servers: Server[]) {
 										status: 'running',
 										memBytes: GB,
 										limitBytes: 2 * GB,
+										// What it books (#1619), not its 2 GB ceiling, is what counts as set aside.
+										bookedBytes: 1.5 * GB,
 									},
 								],
 							},
@@ -136,9 +138,9 @@ describe('Servers', () => {
 		renderAt('/w1/servers')
 		const table = await screen.findByRole('table', { name: 'Servers' })
 		const line = await screen.findByLabelText('The servers in numbers')
-		await waitFor(() => expect(line.textContent).toContain('2 GB of 16 GB'))
+		await waitFor(() => expect(line.textContent).toContain('1.5 GB of 16 GB'))
 		const cells = Array.from(line.querySelectorAll('div')).map((d) => d.textContent)
-		expect(cells).toEqual(['Servers3', 'Apps1', 'Memory set aside2 GB of 16 GB', 'Needs you2'])
+		expect(cells).toEqual(['Servers3', 'Apps1', 'Memory set aside1.5 GB of 16 GB', 'Needs you2'])
 		expect(
 			within(table)
 				.getAllByRole('columnheader')

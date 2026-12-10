@@ -251,3 +251,25 @@ func TestServerSQLIsBook(t *testing.T) {
 		t.Errorf("server books %d MiB, the parts %d MiB", got/mib, want/mib)
 	}
 }
+
+// Of says what a part books now and why, by the same rule as the server's
+// sum: measured from its stored peak, capped by a ceiling lowered since.
+func TestOfSaysWhyAndFollowsTheCeiling(t *testing.T) {
+	w := setup(t)
+	ctx := context.Background()
+	web := w.part(w.env, "web", "app", `{"memoryBytes": 1073741824}`, false)
+	w.hours(web, "c1", flat(48, 336*mib)...)
+	db := w.part(w.env, "db", "postgres:18", `{"memoryBytes": 536870912}`, false)
+	w.refresh()
+	b, err := booking.Of(ctx, w.pool, web)
+	if err != nil || b.Bytes != 448*mib || b.Why != "measured" || b.PeakBytes == nil || *b.PeakBytes != 336*mib {
+		t.Fatalf("web %+v, %v", b, err)
+	}
+	if b, err := booking.Of(ctx, w.pool, db); err != nil || b.Bytes != 170*mib || b.Why != "kind" || b.PeakBytes != nil {
+		t.Fatalf("db %+v, %v", b, err)
+	}
+	w.exec(`update services set live_settings = live_settings || '{"memoryBytes": 402653184}' where id = $1`, web)
+	if b, _ := booking.Of(ctx, w.pool, web); b.Bytes != 384*mib || b.Why != "measured" {
+		t.Fatalf("after the ceiling was lowered to 384 MiB: %+v", b)
+	}
+}

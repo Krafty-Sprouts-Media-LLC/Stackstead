@@ -71,17 +71,20 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const u = usage(s)
 	const none = s.status === 'waiting' ? 'Not connected yet' : 'No live data'
 	const apps = ov.data?.servers.find((x) => x.id === s.id)?.apps ?? []
-	const appsBytes = apps.reduce((t, a) => t + a.parts.reduce((v, p) => v + p.memBytes, 0), 0)
 	const used = s.latest?.memUsedBytes ?? 0
 	const d = m.data
 	const online = s.status === 'online'
-	// Memory still free to set aside: what is left once every part's limit (its use when it has
-	// none) and the system's share are taken, as the drawing's paragraph under the table says.
-	const setAside = apps.reduce((t, a) => t + a.parts.reduce((v, p) => v + (p.limitBytes || p.memBytes), 0), 0)
-	// What Stackstead itself uses (#781) comes out of the system's share; an older helper does not say.
+	// What the parts book (#1619): each its busiest moment this week plus a quarter, as the control
+	// server stores it; an older control server sends none, and then a part's limit counts, else its use.
+	const setAside = apps.reduce(
+		(t, a) => t + a.parts.reduce((v, p) => v + (p.bookedBytes ?? (p.limitBytes || p.memBytes)), 0),
+		0,
+	)
+	// Kept free for the system and builds, as Add app, moves and previews keep it: 1 GB, or a tenth.
+	const margin = Math.max(GiB, s.memTotalBytes / 10)
+	// What Stackstead itself uses (#781); an older helper does not say.
 	const own = s.latest?.own ? s.latest.own.reduce((t, p) => t + p.memBytes, 0) : null
-	const system = Math.max(0, used - appsBytes - (own ?? 0))
-	const free = Math.max(0, s.memTotalBytes - setAside - (own ?? 0) - system)
+	const free = Math.max(0, s.memTotalBytes - setAside - margin)
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const backups = partBackups(alerts.data ?? [])
 	const last = (vals: (number | null)[] | undefined) => [...(vals ?? [])].reverse().find((x) => x != null)
@@ -390,14 +393,13 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 							/>
 						)}
 						{online && apps.length > 0 && s.memTotalBytes > 0 && (
-							<p className="mt-2.5 text-note text-ink-3">
-								{gb(
-									apps.reduce((t, a) => t + a.parts.reduce((v, p) => v + (p.limitBytes || p.memBytes), 0), 0),
-								)}{' '}
-								set aside for apps, {own != null && `${mem(own)} for Stackstead itself, `}
-								{gb(system)} for the system, {gb(free)} free. Every part has a limit, so one app cannot starve
-								the rest.
-							</p>
+							<div className="mt-2.5 text-note text-ink-3">
+								<p>{bookedOf(setAside, s.memTotalBytes, used)}</p>
+								<p>
+									{mem(margin)} kept free for the system and builds.
+									{own != null && ` Stackstead itself uses ${mem(own)}.`}
+								</p>
+							</div>
 						)}
 
 						{s.dockerBehind && (
@@ -437,4 +439,14 @@ function securityNote(u: { on: boolean; nextAt?: string } | undefined): string |
 	return u.nextAt && new Date(u.nextAt).getTime() > Date.now()
 		? `Security updates at ${clock(u.nextAt)} your time`
 		: 'Security updates run by themselves'
+}
+
+const GiB = 1024 ** 3
+
+/** "Booked 6.1 of 11.4 GB · in use 3.8 GB" (#1619): one unit said once when both are in it. */
+export function bookedOf(booked: number, total: number, used: number): string {
+	const b = mem(booked)
+	const t = mem(total)
+	const both = b.endsWith(' GB') && t.endsWith(' GB')
+	return `Booked ${both ? b.slice(0, -3) : b} of ${t} · in use ${mem(used)}`
 }

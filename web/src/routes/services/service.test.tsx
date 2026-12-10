@@ -501,6 +501,33 @@ describe('service page', () => {
 		expect(screen.getByRole('region', { name: 'Health & restarts' })).toBeInTheDocument()
 	})
 
+	// #1619: a part says what it books of its server, beside its ceiling.
+	it('says what a part books, and why', async () => {
+		api('developer', {
+			[`GET ${W}/services/s1`]: {
+				body: {
+					...service,
+					bookedBytes: 448 * 2 ** 20,
+					bookedWhy: 'measured',
+					bookedPeakBytes: 336 * 2 ** 20,
+				},
+			},
+		})
+		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
+		const parts = await screen.findByRole('region', { name: 'Memory, CPU & copies' })
+		expect(
+			within(parts).getByText('Books 448 MB: its busiest moment this week, 336 MB, plus 25%.'),
+		).toBeInTheDocument()
+		cleanup()
+		api('developer', {
+			[`GET ${W}/services/s1`]: { body: { ...service, bookedBytes: 512 * 2 ** 20, bookedWhy: 'half' } },
+		})
+		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
+		expect(
+			await screen.findByText('Books about 512 MB: half its ceiling, until it has run a day.'),
+		).toBeInTheDocument()
+	})
+
 	it('a service never deployed does not connect to its output', async () => {
 		const opened: string[] = []
 		vi.stubGlobal(

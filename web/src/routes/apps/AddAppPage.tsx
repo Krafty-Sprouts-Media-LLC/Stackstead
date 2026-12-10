@@ -30,6 +30,10 @@ import { cn } from '@/lib/utils'
 import { Deploying, useFirstDeploy } from '@/routes/apps/AddAppDeploy'
 import { isException, LeftOutCard, PartRow, ProfiledCard, plain } from '@/routes/apps/AddAppParts'
 import {
+	bookMb,
+	canGive,
+	ceilingMb,
+	largestCeiling,
 	needMb,
 	type Part,
 	type Proposal,
@@ -434,16 +438,23 @@ function Proposed({
 	)
 }
 
-/** The server cards show what is free after the app, as the drawing says it. */
-function fitText(s: ServerFit & { fits: boolean }, need: number, name: string) {
+/**
+ * The server cards show what is free after the app, as the drawing says it.
+ * Room is what parts book, not their ceilings (#1619); largest is the part
+ * with the largest ceiling, which must fit in what the server can give.
+ */
+function fitText(s: ServerFit & { fits: boolean }, need: number, name: string, largest?: Part) {
+	const why =
+		largest && !canGive(s, largest.memoryMb)
+			? s.totalMb === 0
+				? `Waiting: ${s.name} has not said yet how much memory it has.`
+				: `Does not fit: ${largest.name} may use up to ${size(largest.memoryMb)}, more than ${s.name} can give.`
+			: `Does not fit: ${name} books about ${size(need)}.`
 	// A server not reporting says so first, whatever room it has (#1617).
 	if (s.online === false) {
 		return (
 			<span className="text-warn-ink">
-				Offline.{' '}
-				{s.fits
-					? `Not chosen by itself: ${s.name} is not reporting.`
-					: `Does not fit: ${name} needs about ${size(need)}.`}
+				Offline. {s.fits ? `Not chosen by itself: ${s.name} is not reporting.` : why}
 			</span>
 		)
 	}
@@ -452,9 +463,7 @@ function fitText(s: ServerFit & { fits: boolean }, need: number, name: string) {
 			<span className="text-ok-ink">Fits.</span> {size(s.freeMb - need)} left after
 		</>
 	) : (
-		<span className="text-warn-ink">
-			Does not fit: {name} needs about {size(need)}.
-		</span>
+		<span className="text-warn-ink">{why}</span>
 	)
 }
 
@@ -520,8 +529,10 @@ function Choose({
 	const [showAll, setShowAll] = useState(false)
 	// Variables every part sets the same are shared unless the person keeps them apart (#1088).
 	const [unshared, setUnshared] = useState<Set<string>>(new Set())
+	// What the kept parts book, not their ceilings (#1619); every ceiling must still fit in what a server can give.
 	const need = needMb(parts)
-	const fits = servers.map((s) => ({ ...s, fits: need <= s.freeMb }))
+	const largest = largestCeiling(parts)
+	const fits = servers.map((s) => ({ ...s, fits: need <= s.freeMb && canGive(s, largest?.memoryMb ?? 0) }))
 	// An app built from Git needs a server that builds (#1014), so it comes first (#1032).
 	const builds = parts.some((p) => p.kind === 'build')
 	const firstFit = pickFirstFit(fits, builds, prefer)
@@ -726,7 +737,14 @@ function Choose({
 			</Page>
 		)
 	const suggested = (n: string) => proposal.parts.find((p) => p.name === n)
-	const room = (p: Part) => (chosen ? chosen.freeMb - (need - p.memoryMb) : null)
+	// Whether the chosen server has room for p at ceiling mb: what it would book, beside the others' bookings.
+	const room = (p: Part) =>
+		chosen
+			? (mb: number) =>
+					canGive(chosen, mb) &&
+					need - (p.copies ?? 1) * bookMb(p).mb + (p.copies ?? 1) * bookMb({ ...p, memoryMb: mb }).mb <=
+						chosen.freeMb
+			: null
 	// What the button does while something is missing: take the person to it.
 	const focus = (id: string) => document.getElementById(id)?.focus()
 	const ready = !missing && !noPort && !!server
@@ -770,8 +788,8 @@ function Choose({
 			// "2, 1 run by Stackstead, nginx left out".
 			`${kept.length}${dbs ? `, ${dbs} run by Stackstead` : ''}${stillOut.length ? `, ${stillOut.map((p) => p.name).join(', ')} left out` : ''}`,
 		],
-		['Server', chosen ? chosen.name : 'None fits'],
-		['Memory', size(need)],
+		['Server', chosen ? `${chosen.name} · ${size(chosen.freeMb - need)} left after` : 'None fits'],
+		['Memory', `${size(ceilingMb(parts))} ceilings · books about ${size(need)}`],
 		['Release step', release.trim() || 'None'],
 		[
 			'Address',
@@ -968,7 +986,7 @@ function Choose({
 			<Sec title="Where it runs" v7="runs">
 				{passed && (
 					<p data-v7="passed" className="mt-1.5 text-note text-warn-ink">
-						{passed.name} was chosen, but {proposal.name} needs about {size(need)} and it has{' '}
+						{passed.name} was chosen, but {proposal.name} books about {size(need)} and it has{' '}
 						{size(passed.freeMb)}. {chosen?.name} is chosen instead.
 					</p>
 				)}
@@ -994,7 +1012,7 @@ function Choose({
 							<span className="block text-note text-ink-3">
 								{s.spec}, {size(s.freeMb)} free
 							</span>
-							<span className="mt-1 block text-note">{fitText(s, need, proposal.name)}</span>
+							<span className="mt-1 block text-note">{fitText(s, need, proposal.name, largest)}</span>
 						</button>
 					))}
 				</div>
@@ -1011,13 +1029,13 @@ function Choose({
 							<>
 								Fits on no server that is online
 								{roomiest
-									? `: ${roomiest.name} has ${size(roomiest.freeMb)} free, this needs ${size(need)}`
+									? `: ${roomiest.name} has ${size(roomiest.freeMb)} free, this books ${size(need)}`
 									: ''}
 								. Lower the parts' memory, or add a bigger server.
 							</>
 						) : (
 							<>
-								{proposal.name} needs about {size(need)}. No server has that much free. Make parts smaller
+								{proposal.name} books about {size(need)}. No server has that much free. Make parts smaller
 								above, or add a bigger server.
 							</>
 						)}

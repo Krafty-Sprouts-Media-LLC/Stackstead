@@ -8,7 +8,7 @@ import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { type Part, size } from '@/routes/apps/add-app-queries'
+import { bookMb, type Part, size } from '@/routes/apps/add-app-queries'
 
 /** The memory choices a part offers, as the drawing does. */
 const MEMORY = [128, 256, 384, 512, 768, 1024, 2048]
@@ -59,8 +59,8 @@ export function PartRow({
 	suggested: number | undefined
 	/** The port was not found in the repository, so it is asked for. */
 	askPort: boolean
-	/** The most memory this part may take on the chosen server, or null while none is chosen. */
-	room: number | null
+	/** Whether the chosen server has room for this part at a memory ceiling of mb (#1619), or null while none is chosen. */
+	room: ((mb: number) => boolean) | null
 	/** A part built here beside Compose parts that all run images: it may be left out (#1686). */
 	beside?: boolean
 	onChange: (c: Partial<Part>) => void
@@ -74,7 +74,7 @@ export function PartRow({
 			: exception
 				? 'Exception'
 				: 'Private'
-	const sizes = MEMORY.filter((m) => room === null || m <= room || m === p.memoryMb)
+	const sizes = MEMORY.filter((m) => room === null || room(m) || m === p.memoryMb)
 	if (!sizes.includes(p.memoryMb)) sizes.push(p.memoryMb)
 	sizes.sort((a, b) => a - b)
 	return (
@@ -122,6 +122,9 @@ export function PartRow({
 						</label>
 					)}
 				</div>
+				<p data-v7="part-books" className="mt-1 text-note text-ink-3">
+					{booksLine(p)}
+				</p>
 				{(p.kind === 'database' || (p.kind === 'image' && p.engine)) && (
 					<Choice
 						label={`Run ${p.name} as a plain part`}
@@ -285,4 +288,18 @@ export function ProfiledCard({ part, onKeep }: { part: Part; onKeep: (keep: bool
 			</div>
 		</div>
 	)
+}
+
+/** What a new part books of its server's memory, and why (#1619): the ceiling above is only its most. */
+export function booksLine(p: Part): string {
+	if (p.copies === 0) return 'Books nothing: it runs on its schedule, now and then.'
+	const b = bookMb(p)
+	const why =
+		b.why === 'kind'
+			? "Stackstead's measured figure for this kind of part."
+			: b.why === 'half'
+				? 'half its ceiling, until it has run a day.'
+				: 'it has no ceiling, until it has run a day.'
+	const each = (p.copies ?? 1) > 1 ? ` Each of its ${p.copies} copies books this.` : ''
+	return `Books about ${size(b.mb)}: ${why}${each}`
 }

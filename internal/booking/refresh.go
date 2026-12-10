@@ -20,6 +20,11 @@ import (
 // and no kind, so it books half its preview ceiling until it has a day of
 // its own history (spec call 2).
 func ForNew(ceiling int64, preview bool, image, engine string, h *History) int64 {
+	b, _ := forPart(ceiling, preview, image, engine, h)
+	return b
+}
+
+func forPart(ceiling int64, preview bool, image, engine string, h *History) (int64, string) {
 	estimate := Estimate(image, engine)
 	if preview {
 		if ceiling <= 0 || ceiling > proto.PreviewMemoryBytes {
@@ -27,8 +32,39 @@ func ForNew(ceiling int64, preview bool, image, engine string, h *History) int64
 		}
 		estimate = 0
 	}
-	b, _ := Book(ceiling, h, estimate)
-	return b
+	return Book(ceiling, h, estimate)
+}
+
+// Booked is what one copy of a part books now, why, and the busiest
+// moment it came from when measured: Part's rule, from the stored peak and
+// the ceiling as it is now. For the part's own page.
+type Booked struct {
+	Bytes     int64  `json:"bookedBytes"`
+	Why       string `json:"bookedWhy"`
+	PeakBytes *int64 `json:"bookedPeakBytes,omitempty"`
+}
+
+// Of is what the part id books now.
+func Of(ctx context.Context, q db.Querier, id uuid.UUID) (Booked, error) {
+	var ceiling int64
+	var preview bool
+	var image, engine, why string
+	var peak *int64
+	if err := q.QueryRow(ctx, `select `+Ceiling("s", "e")+`, e.pull_request is not null, s.image, coalesce(s.settings -> 'database' ->> 'engine', ''),
+			coalesce(s.booked_why, ''), s.booked_peak_bytes
+		from services s join environments e on e.id = s.environment_id where s.id = $1`, id).Scan(&ceiling, &preview, &image, &engine, &why, &peak); err != nil {
+		return Booked{}, err
+	}
+	var h *History
+	if why == "measured" && peak != nil {
+		h = &History{PeakBytes: *peak, Span: Learning}
+	}
+	b := Booked{}
+	b.Bytes, b.Why = forPart(ceiling, preview, image, engine, h)
+	if h != nil {
+		b.PeakBytes = peak
+	}
+	return b, nil
 }
 
 // Ceiling is the SQL for the memory ceiling of the part s in environment e:
@@ -150,15 +186,7 @@ func refresh(ctx context.Context, q db.Querier, now time.Time, only *uuid.UUID) 
 			rows.Close()
 			return err
 		}
-		h := &History{PeakBytes: peak, Span: now.Sub(first)}
-		estimate := Estimate(image, engine)
-		if preview {
-			if ceiling <= 0 || ceiling > proto.PreviewMemoryBytes {
-				ceiling = proto.PreviewMemoryBytes
-			}
-			estimate = 0
-		}
-		b, why := Book(ceiling, h, estimate)
+		b, why := forPart(ceiling, preview, image, engine, &History{PeakBytes: peak, Span: now.Sub(first)})
 		ids, bytes, peaks, whys = append(ids, id), append(bytes, b), append(peaks, peak), append(whys, why)
 	}
 	rows.Close()
