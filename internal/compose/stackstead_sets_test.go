@@ -4,9 +4,12 @@
 package compose_test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 )
 
 func reportSays(lines []string, want string) bool {
@@ -63,5 +66,88 @@ func TestPlan_AddressesStacksteadSetsAreNotRequired(t *testing.T) {
 		if v.Name == "APP_URL" && (!v.Expand || v.Value != "${SITE_URL:-${PUBLIC_URL}}") {
 			t.Errorf("APP_URL = %+v, want kept as written, filled in at deploy", v)
 		}
+	}
+}
+
+// Review of #1688: STACKSTEAD_URL_<PART> is Stackstead's only for a part with
+// an address of its own. A part with no port, a scheduled one and a database
+// get none, so those stay variables to set, as before. A part with no port
+// reads PUBLIC_URL as its app's address. A bare $NAME is never filled in at
+// deploy, so it stays one to set.
+func TestPlan_OnlyAddressedPartsHaveAnAddress(t *testing.T) {
+	p := plan(t, []byte(`services:
+  web:
+    image: nginx:1.29
+    ports: ["8080:80"]
+    environment:
+      WK: ${STACKSTEAD_URL_WORKER}
+      DBU: ${STACKSTEAD_URL_DB}
+      JOB: ${STACKSTEAD_URL_NIGHTLY}
+      BARE: $PUBLIC_URL
+  worker:
+    image: nginx:1.29
+    environment:
+      LINKS: ${PUBLIC_URL}/l
+  nightly:
+    image: nginx:1.29
+    ports: ["8082:80"]
+    x-stackstead:
+      schedule: "0 3 * * *"
+  db:
+    image: postgres:18
+`), nil)
+	web := svc(p, "web")
+	if web == nil {
+		t.Fatal("web not imported")
+	}
+	for _, n := range []string{"STACKSTEAD_URL_WORKER", "STACKSTEAD_URL_DB", "STACKSTEAD_URL_NIGHTLY", "PUBLIC_URL"} {
+		if !slices.Contains(web.Settings.RequiredVars, n) {
+			t.Errorf("web required = %v, want %s", web.Settings.RequiredVars, n)
+		}
+	}
+	if w := svc(p, "worker"); w == nil || slices.Contains(w.Settings.RequiredVars, "PUBLIC_URL") {
+		t.Errorf("worker = %+v, want PUBLIC_URL not required", w)
+	}
+	var lines []string
+	for _, l := range p.Report {
+		lines = append(lines, l.Text)
+	}
+	for _, want := range []string{
+		"web: WK gets its value from STACKSTEAD_URL_WORKER, which you set in Stackstead.",
+		"web: DBU gets its value from STACKSTEAD_URL_DB, which you set in Stackstead.",
+		"web: JOB gets its value from STACKSTEAD_URL_NIGHTLY, which you set in Stackstead.",
+		"web: BARE gets its value from PUBLIC_URL, which you set in Stackstead.",
+		"worker: LINKS gets its value from PUBLIC_URL, which Stackstead sets: its app's address.",
+	} {
+		if !reportSays(lines, want) {
+			t.Errorf("report lacks %q:\n%s", want, strings.Join(lines, "\n"))
+		}
+	}
+	for _, l := range lines {
+		if strings.Contains(l, "\x00") {
+			t.Errorf("an unfinished line: %q", l)
+		}
+	}
+}
+
+// A part only in a profile keeps its "If ... is kept:" words on a line
+// about a reference.
+func TestPlan_ReferenceLineOfAProfiledPart(t *testing.T) {
+	p, err := compose.PlanWith(context.Background(), []byte(`services:
+  web:
+    image: nginx:1.29
+    ports: ["8080:80"]
+  tools:
+    image: nginx:1.29
+    profiles: ["tools"]
+    environment:
+      U: ${PUBLIC_URL}
+`), nil, compose.Options{KeepProfiled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "If tools is kept: tools: U gets its value from PUBLIC_URL, which Stackstead sets: its app's address."
+	if !strings.Contains(report(p), want) {
+		t.Fatalf("report lacks %q:\n%s", want, report(p))
 	}
 }

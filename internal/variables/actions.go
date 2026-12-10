@@ -824,14 +824,19 @@ func StacksteadSets(name string, parts []Part) bool {
 // self-updating app's way back to the panel that runs it.
 const PanelURL = "STACKSTEAD_PANEL_URL"
 
-// AddressOf says whose address a name is when Stackstead sets it for part,
-// one of parts: PUBLIC_URL is part's own, STACKSTEAD_URL_<PART> that of the
-// part of parts it names, and STACKSTEAD_PANEL_URL the panel's. ok is false
-// for any other name, and for a STACKSTEAD_URL_ that names no part (a typo).
-func AddressOf(name, part string, parts []string) (whose string, ok bool) {
+// AddressOf says whose address a name is when Stackstead sets it for part:
+// PUBLIC_URL is part's own when part is one of addressed (the parts with an
+// address of their own), else its app's; STACKSTEAD_URL_<PART> that of the
+// part of addressed it names; STACKSTEAD_PANEL_URL the panel's. ok is false
+// for any other name, and for a STACKSTEAD_URL_ that names no part with an
+// address (a worker with no port, a database, a typo): nothing sets that.
+func AddressOf(name, part string, addressed []string) (whose string, ok bool) {
 	switch name {
 	case "PUBLIC_URL":
-		return part + "'s address", true
+		if slices.Contains(addressed, part) {
+			return part + "'s address", true
+		}
+		return "its app's address", true
 	case PanelURL:
 		return "the panel's address", true
 	}
@@ -839,7 +844,7 @@ func AddressOf(name, part string, parts []string) (whose string, ok bool) {
 	if !found {
 		return "", false
 	}
-	for _, p := range parts {
+	for _, p := range addressed {
 		if partSuffix(p) == rest {
 			return p + "'s address", true
 		}

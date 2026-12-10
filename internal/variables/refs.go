@@ -2,8 +2,9 @@
 // other forms, with a default or other value that itself holds references
 // (${A:-${B:-x}}), found by counting braces rather than stopping at the first
 // }. A deploy's filling-in (expandRefs, References) and the Compose import
-// (services.Interpolate) both read values with it, so a file the import
-// accepts deploys as the import read it.
+// (services.Interpolate) both read values with it, so every ${...} form,
+// nested or not, deploys as the import read it. The two differ only where
+// the deploy keeps a value as typed: a bare $NAME and a $$ that is not $${.
 package variables
 
 import "strings"
