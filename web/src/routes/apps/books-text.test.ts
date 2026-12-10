@@ -52,4 +52,15 @@ describe('booksText', () => {
 			'Books 640 MB: its busiest moment this week, 512 MB, plus 25%. It books this all the time, so the memory is free whenever its schedule runs it.',
 		)
 	})
+	// #1757: the server counts each copy, so the page says the figure is per copy.
+	it('a part with several copies says each books this', () => {
+		expect(booksText({ ...base, settings: set({ memoryBytes: 512 * MB, replicas: 3 }) })).toBe(
+			'Books about 256 MB: half its ceiling, until it has run a day. Each of its 3 copies books this.',
+		)
+	})
+	it('one copy says nothing more', () => {
+		expect(booksText({ ...base, settings: set({ memoryBytes: 512 * MB, replicas: 1 }) })).toBe(
+			'Books about 256 MB: half its ceiling, until it has run a day.',
+		)
+	})
 })
