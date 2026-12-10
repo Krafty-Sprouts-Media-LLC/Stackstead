@@ -294,6 +294,43 @@ describe('nothing runs: never "Running" (#1716)', () => {
 	})
 })
 
+describe('nothing runs, but a part needs you: never "Running" (#1744)', () => {
+	const trouble = new Map([['db', { tone: 'err' as const, why: 'Its last deploy failed' }]])
+	it('held by Stackstead, and a stopped part with trouble', () => {
+		expect(
+			appState(
+				[
+					{ id: 'web', status: 'paused' },
+					{ id: 'db', status: 'stopped' },
+				],
+				trouble,
+			),
+		).toEqual({ tone: 'err', word: 'Held stopped by Stackstead, 1 part needs you' })
+	})
+	it('every part stopped, two with trouble', () => {
+		expect(
+			appState(
+				[
+					{ id: 'web', status: 'failed' },
+					{ id: 'db', status: 'stopped' },
+				],
+				trouble,
+			),
+		).toEqual({ tone: 'err', word: 'Stopped, 2 parts need you' })
+	})
+	it('a part still running keeps "Running"', () => {
+		expect(
+			appState(
+				[
+					{ id: 'web', status: 'running' },
+					{ id: 'db', status: 'stopped' },
+				],
+				trouble,
+			),
+		).toEqual({ tone: 'err', word: 'Running, 1 part needs you' })
+	})
+})
+
 describe('a silent server leaves known states as they are (#1716)', () => {
 	const silent = [alert({ kind: 'server-silent', subjectId: 'sv1' })]
 	it('only what the server reports turns unknown', () => {
