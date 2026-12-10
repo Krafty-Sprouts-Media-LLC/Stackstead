@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.12.3] - 2026-12-10
+
+A reference in a default now deploys as Compose reads it, and apps get the panel's own address. Update with the **Update** button; helpers update themselves.
+
 ### Variables
 
 - A value whose default holds another reference deploys as Compose reads it. `APP_URL: ${SITE_URL:-${PUBLIC_URL}}` gave the app the text `${PUBLIC_URL}`, or `SITE_URL` with a stray `}` on the end, though the import read it right (#1688). The deploy and the import now read references the same way, to any depth, and `${NAME:+other}` and `${NAME+other}` are filled in too. A `${` that is never closed is kept as you wrote it, and a secret is still never filled in.
