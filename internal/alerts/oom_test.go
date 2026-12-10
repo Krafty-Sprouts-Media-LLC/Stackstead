@@ -231,3 +231,32 @@ func TestOOMKillAfterADeployIsNotHiddenByItsDeaths(t *testing.T) {
 		t.Fatal("a kill after a deploy was hidden by a death during it")
 	}
 }
+
+// A deploy after the last kill replaced the copies that lost processes (the
+// owner raised the memory and deployed): the alert clears then, not 30
+// minutes later still naming the old limit; a kill after it opens it again,
+// with the new limit (#1705).
+func TestOOMKillClearsAfterADeploy(t *testing.T) {
+	w := newRWorld(t)
+	w.limit(t, 256<<20)
+	w.tick(t, time.Minute)
+	w.kill(t, &w.svc, "", "php-fpm", 2, true)
+	w.tick(t, 30*time.Second)
+	if w.open(t, alerts.KindOOMKill) != 1 {
+		t.Fatal("2 kills at its limit opened nothing")
+	}
+	w.limit(t, 512<<20)
+	w.deployed(t)
+	w.tick(t, 30*time.Second)
+	if w.open(t, alerts.KindOOMKill) != 0 {
+		what, _ := w.words(t, alerts.KindOOMKill)
+		t.Fatalf("still open after a deploy with no kill since: %q", what)
+	}
+	w.tick(t, time.Minute)
+	w.kill(t, &w.svc, "", "php-fpm", 1, true)
+	w.tick(t, 30*time.Second)
+	what, _ := w.words(t, alerts.KindOOMKill)
+	if what != "shop-web hit its 512 MB memory limit and lost 1 process to the out-of-memory killer in 5 minutes." {
+		t.Fatalf("after the deploy: %q", what)
+	}
+}
