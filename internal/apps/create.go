@@ -391,6 +391,10 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	}
 	var made []string
 	dbIDs := []uuid.UUID{}
+	// looking are the databases held while Stackstead looks on the server for
+	// data an earlier run of the stack left, linked or not: Add app waits for
+	// each look before the first deploy, which a held database refuses (#1704).
+	looking := []uuid.UUID{}
 	for _, x := range p.Parts {
 		if x.Kind == KindLeftOut {
 			continue
@@ -488,6 +492,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		if err := databases.QueueImport(ctx, tx, c.WorkspaceID, ids[y.Name], src, apps, c.Actor.Label); err != nil {
 			return actions.Result{}, err
 		}
+		looking = append(looking, ids[y.Name])
 	}
 	// A linked database is started by the app's first deploy, which takes a
 	// new linked database along (#977). Started on its own as well, the two
@@ -520,7 +525,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		svcIDs = append(svcIDs, ids[n])
 	}
 	return actions.Result{
-		Output: map[string]any{"projectId": projectID, "environmentId": envID, "groupId": groupID, "serviceIds": svcIDs, "databaseIds": dbIDs, "services": ids},
+		Output: map[string]any{"projectId": projectID, "environmentId": envID, "groupId": groupID, "serviceIds": svcIDs, "databaseIds": dbIDs, "looking": looking, "services": ids},
 		Activity: activity.Entry{Summary: "Added the app " + name + " from " + in.Repo.FullName + " on " + serverName + ": " + strings.Join(made, ", "),
 			TargetKind: "project", TargetID: projectID.String()},
 	}, nil

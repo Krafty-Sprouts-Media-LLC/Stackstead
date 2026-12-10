@@ -222,6 +222,50 @@ describe('Add an app', () => {
 		])
 	})
 
+	it('waits for a linked database too, which only the group deploy starts (#1704)', async () => {
+		importWait.every = 5
+		let looks = 0
+		const calls = api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1', 'db1'],
+					// The app links to it, so it is not started alone; it is still looked at.
+					databaseIds: [],
+					looking: ['db1'],
+					services: { app: 'v1', mariadb: 'db1' },
+				},
+			},
+			'GET /api/v1/workspaces/w1/services/db1/import': () =>
+				++looks < 2
+					? { body: { run: { state: 'running', reason: '' } } }
+					: { body: { run: { state: 'passed', reason: 'it had no data on the server.' } } },
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+			'GET /api/v1/workspaces/w1/deployments/d1': {
+				body: {
+					id: 'd1',
+					status: 'succeeded',
+					log: 'Started app-1',
+					groupId: 'g1',
+					serviceId: null,
+					serviceIds: ['v1'],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Deploy Happy' }))
+		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
+		const order = calls
+			.map((c) => `${c.method} ${c.path.replace('/api/v1/workspaces/w1/', '')}`)
+			.filter((c) => /services\/db1\/(import|deploy)|groups\/g1\/deploy/.test(c))
+		// Looked at until the look is done, never started alone, then the group.
+		expect(order).toEqual(['GET services/db1/import', 'GET services/db1/import', 'POST groups/g1/deploy'])
+	})
+
 	it('stops with the reason, deploying nothing, when the database stays held (#1683)', async () => {
 		importWait.every = 5
 		const calls = api({

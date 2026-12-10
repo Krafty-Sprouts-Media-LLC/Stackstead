@@ -49,6 +49,12 @@ type Made = {
 	projectId: string
 	groupId: string
 	databaseIds: string[]
+	/**
+	 * The databases held while Stackstead looks on the server for data an
+	 * earlier run left, linked or not (#1704): databaseIds leaves out those an
+	 * app part links to, which the group deploy starts.
+	 */
+	looking?: string[]
 	services: Record<string, string>
 }
 
@@ -603,8 +609,9 @@ function Choose({
 			// A database made from a Compose file is held stopped while Stackstead
 			// looks for data an earlier run of the stack left: deploy after the look,
 			// not into a refusal (#1683).
-			if (m.databaseIds.length > 0) {
-				const dbs = m.databaseIds.map((id) => ({
+			const looked = m.looking ?? m.databaseIds
+			if (looked.length > 0) {
+				const dbs = looked.map((id) => ({
 					id,
 					name: Object.entries(m.services).find(([, sid]) => sid === id)?.[0] ?? 'the database',
 				}))
