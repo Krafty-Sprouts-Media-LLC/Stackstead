@@ -152,13 +152,25 @@ func codeFile(base string) bool {
 const maxSniffed = 12
 
 // sniffCompose adds to the nested Compose files those YAML files, whatever
-// their name, whose top level has services or an x-stackstead block (#1686).
-// Read only when no file at the top is named as a Compose file.
+// their name, whose top level has services or an x-stackstead block (#1686),
+// beside a top-level Compose file too (#1708). Files that are clearly not
+// Compose files are not read, and those whose path names a deploy are read
+// first, so the cap is spent where a Compose file is likely (#1713).
 func sniffCompose(f *files) {
-	if len(f.compose) > 0 || len(f.prod) > 0 || f.label == nil {
+	if f.label == nil {
 		return
 	}
-	for i, y := range f.yamls {
+	var likely, rest []string
+	for _, y := range f.yamls {
+		switch {
+		case notCompose(y):
+		case composeLike(y):
+			likely = append(likely, y)
+		default:
+			rest = append(rest, y)
+		}
+	}
+	for i, y := range append(likely, rest...) {
 		if i == maxSniffed {
 			break
 		}
@@ -173,6 +185,34 @@ func sniffCompose(f *files) {
 		}
 	}
 	sortShallow(f.nested)
+}
+
+// notCompose says a YAML file is clearly something else: a lock file, or
+// a translation (#1713).
+func notCompose(p string) bool {
+	base := path.Base(p)
+	if strings.HasSuffix(base, "-lock.yaml") || strings.HasSuffix(base, "-lock.yml") || strings.HasSuffix(base, ".lock.yaml") {
+		return true
+	}
+	for seg := range strings.SplitSeq(path.Dir(p), "/") {
+		switch seg {
+		case "locales", "locale", "i18n", "translations", "lang":
+			return true
+		}
+	}
+	return false
+}
+
+// composeLike says a YAML file's path names a deploy, where a Compose
+// file usually sits: it is read first (#1713).
+func composeLike(p string) bool {
+	low := strings.ToLower(p)
+	for _, w := range []string{"docker", "compose", "deploy", "stack", "swarm", "infra", "prod"} {
+		if strings.Contains(low, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // sortShallow puts the shallowest first, then by name.

@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -187,5 +188,38 @@ func TestCreateKeepsTheRailpackPartLeftOut(t *testing.T) {
 	}
 	if !strings.Contains(string(source), `"railpack"`) {
 		t.Fatalf("source %s, want a Railpack build", source)
+	}
+}
+
+// A top-level Compose file for development does not hide a production one
+// with another name further down (#1708).
+func TestSniffBesideATopLevelComposeFile(t *testing.T) {
+	r := repoOf(t, map[string]string{
+		"compose.yml":      "services:\n  app:\n    build: .\n",
+		"Dockerfile":       "FROM nginx\n",
+		"deploy/stack.yml": "services:\n  app:\n    image: ghcr.io/acme/shop:1\n",
+		"mkdocs.yml":       "site_name: Docs\n",
+	})
+	p := readAs(t, r, "acme/shop", "")
+	if p.ComposeFile != "compose.yml" || !slices.Contains(p.ComposeFiles, "deploy/stack.yml") || slices.Contains(p.ComposeFiles, "mkdocs.yml") {
+		t.Fatalf("compose %q, files %v, want compose.yml read and deploy/stack.yml offered", p.ComposeFile, p.ComposeFiles)
+	}
+}
+
+// Many YAML files that are clearly not Compose files (a Rails app's config
+// and locales) do not use up the files read before the Compose file (#1713).
+func TestSniffCapReachesTheComposeFile(t *testing.T) {
+	files := map[string]string{
+		"Gemfile":          "source 'https://rubygems.org'\n",
+		"docker/stack.yml": "services:\n  app:\n    image: ghcr.io/acme/shop:1\n",
+		"pnpm-lock.yaml":   "lockfileVersion: '9.0'\n",
+	}
+	for i := range 2 * maxSniffed {
+		files[fmt.Sprintf("config/a%02d.yml", i)] = "x: 1\n"
+		files[fmt.Sprintf("config/locales/l%02d.yml", i)] = "en:\n  hi: Hi\n"
+	}
+	p := readAs(t, repoOf(t, files), "acme/shop", "")
+	if !slices.Contains(p.ComposeFiles, "docker/stack.yml") {
+		t.Fatalf("compose files = %v, want docker/stack.yml offered", p.ComposeFiles)
 	}
 }
