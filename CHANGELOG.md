@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.12.5] - 2026-12-10
+
+An app's Overview says what is so: a silent server, parts Stackstead holds stopped, scheduled jobs between runs, memory across copies, and why a card is red or amber. Add app offers a Railpack build it does not recognise and finds more Compose files. Update with the **Update** button; helpers update themselves.
+
 ### Apps
 
 - An app's page shows its server's own alerts (stopped reporting, out of memory, disk full) at the top. While the server is silent, its parts read **Not known** instead of a green **Running**, and the app is not called healthy (#1712).
