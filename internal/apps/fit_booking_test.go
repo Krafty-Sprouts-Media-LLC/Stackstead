@@ -180,9 +180,9 @@ func TestFitsWaitsForAServerThatNeverReported(t *testing.T) {
 	}
 }
 
-// A part's copies book each, a scheduled part books nothing, and a part
-// left out is not made.
-func TestProposalBooksCopiesNotSchedules(t *testing.T) {
+// A part's copies book each, a scheduled part books one copy (it needs
+// its memory free whenever it runs, #1724), and a part left out is not made.
+func TestProposalBooksCopiesAndOneForASchedule(t *testing.T) {
 	planned := func(replicas int, schedule string) *compose.PlannedService {
 		return &compose.PlannedService{Settings: services.Settings{Replicas: replicas, Schedule: schedule}}
 	}
@@ -192,8 +192,8 @@ func TestProposalBooksCopiesNotSchedules(t *testing.T) {
 		{Name: "proxy", Kind: KindLeftOut, MemoryMB: 64},
 	}}
 	p.FillBooking()
-	if got := p.BookMB(); got != 3*256 {
-		t.Fatalf("books %d MB, want 3 copies × 256", got)
+	if got := p.BookMB(); got != 3*256+1024 {
+		t.Fatalf("books %d MB, want 3 copies × 256 and the job's 1024", got)
 	}
 	if got := p.CeilingMB(); got != 3*512+2048 {
 		t.Fatalf("ceilings %d MB", got)
@@ -201,13 +201,13 @@ func TestProposalBooksCopiesNotSchedules(t *testing.T) {
 	if n, mb := p.LargestCeiling(); n != "cron" || mb != 2048 {
 		t.Fatalf("largest %s %d", n, mb)
 	}
-	if p.Parts[0].Copies != 3 || p.Parts[1].Copies != 0 || p.Parts[0].EstimateMB != 0 {
+	if p.Parts[0].Copies != 3 || p.Parts[1].Copies != 1 || p.Parts[0].EstimateMB != 0 {
 		t.Fatalf("parts %+v", p.Parts)
 	}
 	// A part only in a profile is left out, and says what it books once kept.
 	p.Parts = append(p.Parts, Part{Name: "extra", Kind: KindLeftOut, KeepAs: KindImage, Image: "x", MemoryMB: 512, Planned: planned(2, "")})
 	p.FillBooking()
-	if p.BookMB() != 3*256 || p.Parts[3].Copies != 2 {
+	if p.BookMB() != 3*256+1024 || p.Parts[3].Copies != 2 {
 		t.Fatalf("books %d MB, extra %+v", p.BookMB(), p.Parts[3])
 	}
 }

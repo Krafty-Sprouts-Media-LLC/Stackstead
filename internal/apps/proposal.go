@@ -100,13 +100,14 @@ type Part struct {
 	Copies     int `json:"copies"`
 }
 
-// copies is how many copies of x book memory once made: none for a
+// copies is how many copies of x book memory once made: one for a
 // scheduled part, else its replicas. A part left out is made of none; one
 // only in a profile still says how many it would be, for when it is kept.
 func (x Part) copies() int {
 	if x.Planned != nil {
+		// One run at a time, and it needs its memory whenever it runs (#1724).
 		if x.Planned.Settings.Schedule != "" {
-			return 0
+			return 1
 		}
 		return max(x.Planned.Settings.Replicas, 1)
 	}
