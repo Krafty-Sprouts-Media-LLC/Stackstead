@@ -72,7 +72,10 @@ func proposeRelease(p *Proposal, all map[string]bool, readFile func(string) []by
 		if !fromFiles(p, d, all, readFile) {
 			continue
 		}
-		p.ReleaseIn = partIn[d]
+		p.ReleaseIn = mainBuilt(p.Parts, func(x Part) bool { return x.Context == d })
+		if p.ReleaseIn == "" {
+			p.ReleaseIn = partIn[d]
+		}
 		// Another folder with migrations of its own: only one step runs.
 		var also []string
 		for _, o := range dirs[i+1:] {
@@ -82,8 +85,8 @@ func proposeRelease(p *Proposal, all map[string]bool, readFile func(string) []by
 			}
 		}
 		if len(also) > 0 {
-			p.Warnings = append(p.Warnings, "Migrations were found in more than one folder: `"+p.migrationsAt+"` (`"+partIn[d]+"`), and "+strings.Join(also, ", ")+
-				". Only one release step runs, in `"+partIn[d]+"`'s image: write one that runs them all, or run the others as each part starts.")
+			p.Warnings = append(p.Warnings, "Migrations were found in more than one folder: `"+p.migrationsAt+"` (`"+p.ReleaseIn+"`), and "+strings.Join(also, ", ")+
+				". Only one release step runs, in `"+p.ReleaseIn+"`'s image: write one that runs them all, or run the others as each part starts.")
 		}
 		return
 	}
@@ -233,9 +236,29 @@ func inWorkdir(dest, workdir string) bool {
 // firstBuilt is the first part built from the repository, where the engine
 // runs a release step whose group names none.
 func firstBuilt(parts []Part) string {
-	for _, x := range parts {
-		if x.Kind == KindBuild {
-			return x.Name
+	return mainBuilt(parts, func(Part) bool { return true })
+}
+
+// mainBuilt is the part built from the repository a release step runs in,
+// of those in says: the app's main one (on the web, not on a schedule, with
+// no entrypoint or command of its own), then one with no entrypoint or
+// command of its own, then the first by name (#1710).
+func mainBuilt(parts []Part, in func(Part) bool) string {
+	own := func(x Part) bool {
+		return len(x.Command) > 0 || x.Planned != nil && len(x.Planned.Settings.Entrypoint) > 0
+	}
+	tiers := []func(Part) bool{
+		func(x Part) bool {
+			return x.Public && x.Port > 0 && !own(x) && (x.Planned == nil || x.Planned.Settings.Schedule == "")
+		},
+		func(x Part) bool { return !own(x) },
+		func(Part) bool { return true },
+	}
+	for _, ok := range tiers {
+		for _, x := range parts {
+			if x.Kind == KindBuild && in(x) && ok(x) {
+				return x.Name
+			}
 		}
 	}
 	return ""

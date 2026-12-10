@@ -285,6 +285,10 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	if err := apply(&p, in.Parts); err != nil {
 		return actions.Result{}, err
 	}
+	// No part kept: an app with nothing in it is not made (#1686).
+	if !slices.ContainsFunc(p.Parts, func(x Part) bool { return x.Kind != KindLeftOut }) {
+		return actions.Result{}, actions.Invalid("There is nothing to make: " + in.Repo.FullName + " has no app code and no Compose file was read. Choose a Compose file, or use Import a Compose file.")
+	}
 	// A kept part in a profile needs what it names kept too (#1278).
 	for _, x := range p.Parts {
 		if x.KeepAs == "" || x.Kind == KindLeftOut {
@@ -391,6 +395,10 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	}
 	var made []string
 	dbIDs := []uuid.UUID{}
+	// looking are the databases held while Stackstead looks on the server for
+	// data an earlier run of the stack left, linked or not: Add app waits for
+	// each look before the first deploy, which a held database refuses (#1704).
+	looking := []uuid.UUID{}
 	for _, x := range p.Parts {
 		if x.Kind == KindLeftOut {
 			continue
@@ -488,6 +496,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		if err := databases.QueueImport(ctx, tx, c.WorkspaceID, ids[y.Name], src, apps, c.Actor.Label); err != nil {
 			return actions.Result{}, err
 		}
+		looking = append(looking, ids[y.Name])
 	}
 	// A linked database is started by the app's first deploy, which takes a
 	// new linked database along (#977). Started on its own as well, the two
@@ -520,7 +529,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		svcIDs = append(svcIDs, ids[n])
 	}
 	return actions.Result{
-		Output: map[string]any{"projectId": projectID, "environmentId": envID, "groupId": groupID, "serviceIds": svcIDs, "databaseIds": dbIDs, "services": ids},
+		Output: map[string]any{"projectId": projectID, "environmentId": envID, "groupId": groupID, "serviceIds": svcIDs, "databaseIds": dbIDs, "looking": looking, "services": ids},
 		Activity: activity.Entry{Summary: "Added the app " + name + " from " + in.Repo.FullName + " on " + serverName + ": " + strings.Join(made, ", "),
 			TargetKind: "project", TargetID: projectID.String()},
 	}, nil
@@ -578,6 +587,15 @@ func partService(x Part, p Proposal) compose.PlannedService {
 		keep = append(keep, v)
 	}
 	ps.Vars = keep
+	// The address of a part only in a profile is set only if it is kept;
+	// left out, the name is to set (#1698).
+	for n, owner := range ps.AddressIfKept {
+		if !slices.ContainsFunc(p.Parts, func(y Part) bool { return y.Name == owner && y.Kind != KindLeftOut }) {
+			ps.Settings.RequiredVars = append(ps.Settings.RequiredVars, n)
+		}
+	}
+	slices.Sort(ps.Settings.RequiredVars)
+	ps.Settings.RequiredVars = slices.Compact(ps.Settings.RequiredVars)
 	state := map[string]string{}
 	for _, v := range p.Vars {
 		state[v.Name] = v.State

@@ -108,7 +108,7 @@ func TestChangedPortMovesHealth(t *testing.T) {
 	if h := p.Parts[0].Health; h == nil || h.Port != 8080 {
 		t.Fatalf("health %+v", h)
 	}
-	q := readRepo(t, repoOf(t, map[string]string{"index.js": "x"}))
+	q := readRepo(t, repoOf(t, map[string]string{"index.js": "x", "package.json": "{}"}))
 	if err := apply(&q, []Part{{Name: "shop", Kind: KindBuild, Port: 5000, Public: true}}); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestChangedPortMovesHealth(t *testing.T) {
 
 // Finding 14: a part on the web needs a port before the app is made.
 func TestPublicPartNeedsAPort(t *testing.T) {
-	p := readRepo(t, repoOf(t, map[string]string{"index.js": "x"}))
+	p := readRepo(t, repoOf(t, map[string]string{"index.js": "x", "package.json": "{}"}))
 	if err := apply(&p, []Part{{Name: "shop", Kind: KindBuild, Public: true}}); err == nil || err.Error() != "Say which port shop answers on." {
 		t.Fatalf("err = %v", err)
 	}
@@ -587,5 +587,34 @@ func TestAddAPartReadsTheAppValues(t *testing.T) {
 	}
 	if slices.Contains(names(again["noLonger"]), "ONLY_MAILER") {
 		t.Errorf("leaving says it no longer reads ONLY_MAILER, which it keeps")
+	}
+}
+
+// #1704: a MariaDB that web links to is held while Stackstead looks on the
+// server for data an earlier run left, though it is not started on its own
+// (it is not in databaseIds). The answer names it under looking, so Add app
+// waits for the look before the app's first deploy takes it along.
+func TestLinkedMariaDBIsListedAsLooking(t *testing.T) {
+	r := repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    image: ghcr.io/example/press:1.1.2\n    ports: ['8080:8080']\n    environment:\n      WORDPRESS_DB_HOST: mariadb\n      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}\n    depends_on: [mariadb]\n  mariadb:\n    image: mariadb:11.8\n    environment:\n      MARIADB_PASSWORD: ${DB_PASSWORD}\n    volumes: ['dbdata:/var/lib/mysql']\nvolumes:\n  dbdata:\n",
+	})
+	w := newCWorld(t, r)
+	out, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(out)
+	var o struct {
+		DatabaseIDs []string          `json:"databaseIds"`
+		Looking     []string          `json:"looking"`
+		Services    map[string]string `json:"services"`
+	}
+	_ = json.Unmarshal(raw, &o)
+	db := o.Services["mariadb"]
+	if db == "" || slices.Contains(o.DatabaseIDs, db) {
+		t.Fatalf("want mariadb made and started by the app's deploy, not alone: %s", raw)
+	}
+	if !slices.Equal(o.Looking, []string{db}) {
+		t.Fatalf("looking = %v, want mariadb, held for its look: %s", o.Looking, raw)
 	}
 }

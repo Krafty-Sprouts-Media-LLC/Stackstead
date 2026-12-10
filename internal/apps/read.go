@@ -73,7 +73,11 @@ type files struct {
 	prod    []string // top-level Compose files named for production (#1094)
 	// nested are Compose files one or two folders down: offered to choose,
 	// never read unless chosen (#1622).
-	nested      []string
+	nested []string
+	// yamls are other YAML files at most two folders down, read for a
+	// top-level services block when no Compose file is named so (#1686).
+	yamls       []string
+	code        bool   // a file Railpack builds from sits at the top (#1686)
 	override    string // docker-compose.override.yml, merged by docker compose on its own (#1270)
 	composeUsed string
 	dockerfiles []string
@@ -90,6 +94,9 @@ func scan(paths []string) files {
 		f.all[p] = true
 		depth := strings.Count(p, "/")
 		base := path.Base(p)
+		if depth == 0 && codeFile(base) {
+			f.code = true
+		}
 		switch {
 		case depth == 0 && contains(composeNames, base):
 			f.compose = append(f.compose, p)
@@ -101,20 +108,17 @@ func scan(paths []string) files {
 			f.env = p
 		case (depth == 1 || depth == 2) && (contains(composeNames, base) || prodCompose.MatchString(base)) && !skippedFolder(p):
 			f.nested = append(f.nested, p)
+		case depth <= 2 && (strings.HasSuffix(base, ".yml") || strings.HasSuffix(base, ".yaml")) && !strings.HasPrefix(base, ".") &&
+			!skippedFolder(p) && !overrideCompose.MatchString(base):
+			f.yamls = append(f.yamls, p)
 		case depth < maxDepth && (base == "Dockerfile" || strings.HasPrefix(base, "Dockerfile.") || strings.HasSuffix(base, ".Dockerfile")):
 			if !strings.HasPrefix(p, "node_modules/") && !strings.Contains(p, "/node_modules/") {
 				f.dockerfiles = append(f.dockerfiles, p)
 			}
 		}
 	}
-	// The shallowest first, then by name.
-	sort.SliceStable(f.nested, func(i, j int) bool {
-		a, b := f.nested[i], f.nested[j]
-		if da, db := strings.Count(a, "/"), strings.Count(b, "/"); da != db {
-			return da < db
-		}
-		return a < b
-	})
+	sortShallow(f.nested)
+	sortShallow(f.yamls)
 	// The plainest first: shallowest, and Dockerfile before its variants.
 	sort.SliceStable(f.dockerfiles, func(i, j int) bool {
 		a, b := f.dockerfiles[i], f.dockerfiles[j]
@@ -124,6 +128,62 @@ func scan(paths []string) files {
 		return path.Base(a) == "Dockerfile" && path.Base(b) != "Dockerfile"
 	})
 	return f
+}
+
+// codeFiles are the files at a repository's top from which Railpack works
+// out how to build it: without one, and without a Dockerfile, there is no
+// app here to build (#1686).
+var codeFiles = map[string]bool{
+	"package.json": true, "deno.json": true, "deno.jsonc": true, "bun.lockb": true, "bun.lock": true,
+	"composer.json": true, "index.php": true,
+	"go.mod": true, "go.work": true, "main.go": true, "gleam.toml": true, "CMakeLists.txt": true, "meson.build": true, "uv.lock": true,
+	"requirements.txt": true, "pyproject.toml": true, "Pipfile": true, "setup.py": true, "main.py": true, "app.py": true,
+	"Gemfile": true, "config.ru": true,
+	"Cargo.toml": true, "pom.xml": true, "build.gradle": true, "build.gradle.kts": true, "mvnw": true, "gradlew": true,
+	"mix.exs": true, "index.html": true, "Staticfile": true, "Caddyfile": true, "start.sh": true,
+	"railpack.json": true, "nixpacks.toml": true, "Procfile": true,
+}
+
+func codeFile(base string) bool {
+	return codeFiles[base] || strings.HasSuffix(base, ".csproj") || strings.HasSuffix(base, ".sln") || strings.HasSuffix(base, ".fsproj")
+}
+
+// maxSniffed bounds the YAML files read for a services block.
+const maxSniffed = 12
+
+// sniffCompose adds to the nested Compose files those YAML files, whatever
+// their name, whose top level has services or an x-stackstead block (#1686).
+// Read only when no file at the top is named as a Compose file.
+func sniffCompose(f *files) {
+	if len(f.compose) > 0 || len(f.prod) > 0 || f.label == nil {
+		return
+	}
+	for i, y := range f.yamls {
+		if i == maxSniffed {
+			break
+		}
+		var top map[string]any
+		if yaml.Unmarshal(f.label(y), &top) != nil {
+			continue
+		}
+		_, svc := top["services"].(map[string]any)
+		_, ours := top["x-stackstead"]
+		if svc || ours {
+			f.nested = append(f.nested, y)
+		}
+	}
+	sortShallow(f.nested)
+}
+
+// sortShallow puts the shallowest first, then by name.
+func sortShallow(list []string) {
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if da, db := strings.Count(a, "/"), strings.Count(b, "/"); da != db {
+			return da < db
+		}
+		return a < b
+	})
 }
 
 // skippedFolder says a file sits in a folder that holds other people's
@@ -228,6 +288,7 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		}
 		return b
 	}
+	sniffCompose(&f)
 	env := parseEnvExample(readFile(f.env))
 	if readErr != nil {
 		return p, readErr
@@ -299,6 +360,9 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		}
 		p.Warnings = append(p.Warnings, w)
 	}
+	// Nothing Railpack could build and no Dockerfile: no app code here,
+	// so nothing is offered to build (#1686).
+	noCode := len(f.dockerfiles) == 0 && !f.code
 	for _, x := range failed {
 		// An amber warning with the whole reason and what was left out,
 		// never a tick (#894), naming what was read instead (#1144).
@@ -306,6 +370,8 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		switch {
 		case usedCompose:
 			instead = "`" + x[0] + "` could not be read, so `" + f.composeUsed + "` was read instead."
+		case noCode:
+			instead = "`" + x[0] + "` could not be read."
 		case len(failed) > 1:
 			instead = "`" + x[0] + "` could not be read, so the Dockerfile was used instead."
 		}
@@ -320,7 +386,13 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	}
 	// A Dockerfile used while a Compose file sits deeper down: say which,
 	// and that it can be chosen (#1622).
-	if !usedCompose && len(f.nested) > 0 {
+	switch {
+	case !usedCompose && noCode && len(f.nested) > 0:
+		p.Warnings = append(p.Warnings, "No app code here. `"+f.nested[0]+"` looks like a Compose file: choose it above to read it, or use Import a Compose file."+
+			alsoNested(f.nested[1:]))
+	case !usedCompose && noCode:
+		p.Warnings = append(p.Warnings, "No app code here: no Dockerfile, and nothing Railpack builds from. Add one to the repository, or use Import a Compose file.")
+	case !usedCompose && len(f.nested) > 0:
 		p.Warnings = append(p.Warnings, "`"+f.nested[0]+"` was found but not read: choose it above to read it instead of the Dockerfile."+
 			alsoNested(f.nested[1:]))
 	}
@@ -344,6 +416,8 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		// parts all run images, built by its CI, has it there (#1294).
 		if said := imagesOnly(p.Parts, p.Repo.FullName); said != "" {
 			p.Found = append(p.Found, said)
+		} else if !hasBuild(p.Parts) && noCode {
+			p.Found = append(p.Found, "Every part runs an image; nothing is built here.")
 		} else if !hasBuild(p.Parts) {
 			x := fromDockerfile(&p, f, readFile)
 			for taken(p.Parts, x.Name) {
@@ -361,9 +435,11 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		env = withComposeVars(env, p.Parts)
 		p.Vars = classify(env, p.Parts, composeOnly(composeFile, p.Parts))
 		markRequired(p.Vars, p.Parts)
-	} else {
+	} else if !noCode {
 		p.Parts = []Part{fromDockerfile(&p, f, readFile)}
 		p.Vars = classify(env, p.Parts, nil)
+	} else {
+		p.Vars = classify(env, nil, nil)
 	}
 	foundEnv(&p, f, env)
 	proposeRelease(&p, f.all, readFile)
@@ -762,7 +838,7 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 		case madeSecrets[e.Name] && e.Value == "":
 			v.State, v.Note = VarSet, "Made by Stackstead: 48 random characters, sealed"
 		case ownURLs[e.Name]:
-			v.State, v.Note = VarSet, "The address below"
+			v.State, v.Note = VarSet, "This app's address: its Stackstead address, or the domain you give it"
 		case isDatabaseAddress(e.Name) && !usable(e.Value):
 			// The example's address is a developer's own; Stackstead fills it
 			// when a database is linked (#899).

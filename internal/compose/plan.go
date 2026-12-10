@@ -77,6 +77,10 @@ type PlannedService struct {
 	// healthy for: dropped from WaitFor, since those are healthy first, and
 	// waited for again if one is made a plain part (#881 review).
 	WaitsForDatabases []string `json:"waitsForDatabases,omitempty"`
+	// AddressIfKept are the names it refers to that are the address of a
+	// part only in a profile, by that part: Stackstead sets one only if the
+	// part is kept, and it is to set otherwise (#1698).
+	AddressIfKept map[string]string `json:"addressIfKept,omitempty"`
 }
 
 // PlannedBuild is how a service is built from its repository: paths inside it.
@@ -154,6 +158,10 @@ type Options struct {
 	// KeepProfiled plans a service only in a profile that is not started
 	// as well, with its Profiles set, so it can be chosen (Add an app).
 	KeepProfiled bool
+	// Rename gives the name a part is made with, when it differs from its
+	// Compose name (the Dokploy importer's <stack>-<part>): the addresses
+	// Stackstead sets are named for it (#1698).
+	Rename func(string) string
 }
 
 // refLine is a report line on a value with references, written while its
@@ -179,38 +187,71 @@ func mayBeOurs(name string) bool { return variables.IsAddress(name) || name == v
 // part with a port that is not scheduled, as Part.Addressed): a
 // STACKSTEAD_URL_<PART> of one is Stackstead's, of any other part it is one
 // to set, as before. Each line then says who sets each name.
-func settleRefs(p *ImportPlan) {
+func settleRefs(p *ImportPlan, rename func(string) string) {
+	if rename == nil {
+		rename = func(n string) string { return n }
+	}
 	offered := map[string]bool{}
 	for _, d := range p.Databases {
 		offered[d.Name] = true
 	}
-	var addressed []string
+	// The parts with an address, by the names they are made with; one only
+	// in a profile has it only if it is kept (#1698).
+	var addressed, profiled []string
 	for _, s := range p.Services {
 		if s.Settings.Port > 0 && s.Settings.Schedule == "" && !offered[s.Name] {
-			addressed = append(addressed, s.Name)
+			if len(s.Profiles) > 0 {
+				profiled = append(profiled, rename(s.Name))
+			} else {
+				addressed = append(addressed, rename(s.Name))
+			}
 		}
 	}
+	// ifKept is the profiled part whose address name is for part, "" when
+	// none is.
+	ifKept := func(name, part string) (owner, whose string) {
+		for _, q := range profiled {
+			if w, ok := variables.AddressOf(name, part, append(slices.Clone(addressed), q)); ok {
+				return q, w
+			}
+		}
+		return "", ""
+	}
 	for i, l := range p.refLines {
-		var yours, ours, whose []string
+		part := rename(l.part)
+		var planned *PlannedService
+		for j := range p.Services {
+			if p.Services[j].Name == l.part {
+				planned = &p.Services[j]
+			}
+		}
+		var yours, ours, whose, kept []string
 		for _, r := range l.required {
-			if !mayBeOurs(r) {
+			if !mayBeOurs(r) || planned == nil {
 				continue
 			}
-			if _, ok := variables.AddressOf(r, l.part, addressed); !ok {
-				for j := range p.Services {
-					if s := &p.Services[j].Settings; p.Services[j].Name == l.part {
-						s.RequiredVars = append(s.RequiredVars, r)
-						slices.Sort(s.RequiredVars)
-						s.RequiredVars = slices.Compact(s.RequiredVars)
-					}
-				}
+			if _, ok := variables.AddressOf(r, part, addressed); ok {
+				continue
 			}
+			if owner, _ := ifKept(r, part); owner != "" {
+				if planned.AddressIfKept == nil {
+					planned.AddressIfKept = map[string]string{}
+				}
+				planned.AddressIfKept[r] = owner
+				continue
+			}
+			s := &planned.Settings
+			s.RequiredVars = append(s.RequiredVars, r)
+			slices.Sort(s.RequiredVars)
+			s.RequiredVars = slices.Compact(s.RequiredVars)
 		}
 		named := append(slices.Clone(l.required), l.optional...)
 		slices.Sort(named)
 		for _, n := range slices.Compact(named) {
-			if w, ok := variables.AddressOf(n, l.part, addressed); ok {
+			if w, ok := variables.AddressOf(n, part, addressed); ok {
 				ours, whose = append(ours, n), append(whose, w)
+			} else if owner, w := ifKept(n, part); owner != "" {
+				kept = append(kept, n+", which Stackstead sets if "+owner+" is kept: "+w)
 			} else {
 				yours = append(yours, n)
 			}
@@ -225,6 +266,7 @@ func settleRefs(p *ImportPlan) {
 		if len(ours) > 0 {
 			said = append(said, strings.Join(ours, ", ")+", which Stackstead sets: "+strings.Join(whose, ", "))
 		}
+		said = append(said, kept...)
 		if l.at < len(p.Report) {
 			p.Report[l.at].Text = strings.Replace(p.Report[l.at].Text, refMark(i), strings.Join(said, ", and "), 1)
 		}
@@ -552,7 +594,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	sayIfKept()
 	waitsFor(&p)
 	applyBlocks(&p, file)
-	settleRefs(&p)
+	settleRefs(&p, opt.Rename)
 	if len(profiled) > 0 {
 		todo := "Add one as its own service if you need it."
 		if opt.KeepProfiled {

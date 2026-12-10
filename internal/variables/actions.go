@@ -755,18 +755,40 @@ func readable(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, serviceID *
 // ${HOME}, or any name nothing sets, keeps the value as typed. A value whose
 // only ${ is $${ is filled in too, so $${NAME} reaches the app as ${NAME},
 // unless it is a secret: a password with $${ in it is never altered.
+//
+// A reference needs its name known, or a default that itself fills
+// (${SITE_URL:-${PUBLIC_URL}} with PUBLIC_URL known): a name only in a
+// default need not be (#1702). A default with no name in it (${HOME:-/root})
+// does not count, so a script's own default stays as typed.
 func Fills(value string, secret bool, known func(string) bool) bool {
-	required, optional := References(value)
-	names := append(required, optional...)
-	if len(names) == 0 {
+	refers, ok := false, true
+	var r Reader
+	r.At = func(name, op, arg string) string {
+		refers = true
+		switch {
+		case known(name):
+			// The other value of :+ is used when the name is set.
+			if op == ":+" || op == "+" {
+				r.Read(arg)
+			}
+		case (op == ":-" || op == "-") && hasRef(arg):
+			r.Read(arg)
+		default:
+			ok = false
+		}
+		return ""
+	}
+	r.Read(value)
+	if !refers {
 		return !secret && strings.Contains(value, "$${")
 	}
-	for _, n := range names {
-		if !known(n) {
-			return false
-		}
-	}
-	return true
+	return ok
+}
+
+// hasRef says a default refers to a name.
+func hasRef(arg string) bool {
+	required, optional := References(arg)
+	return len(required)+len(optional) > 0
 }
 
 // stacksteadNames are the names Stackstead fills in for a part: its address,
@@ -828,13 +850,17 @@ const PanelURL = "STACKSTEAD_PANEL_URL"
 // PUBLIC_URL is part's own when part is one of addressed (the parts with an
 // address of their own), else its app's; STACKSTEAD_URL_<PART> that of the
 // part of addressed it names; STACKSTEAD_PANEL_URL the panel's. ok is false
-// for any other name, and for a STACKSTEAD_URL_ that names no part with an
-// address (a worker with no port, a database, a typo): nothing sets that.
+// for any other name, for a STACKSTEAD_URL_ that names no part with an
+// address (a worker with no port, a database, a typo), and for PUBLIC_URL
+// when no part has an address (#1698): nothing sets those.
 func AddressOf(name, part string, addressed []string) (whose string, ok bool) {
 	switch name {
 	case "PUBLIC_URL":
 		if slices.Contains(addressed, part) {
 			return part + "'s address", true
+		}
+		if len(addressed) == 0 {
+			return "", false
 		}
 		return "its app's address", true
 	case PanelURL:

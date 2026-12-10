@@ -231,3 +231,96 @@ func TestOOMKillAfterADeployIsNotHiddenByItsDeaths(t *testing.T) {
 		t.Fatal("a kill after a deploy was hidden by a death during it")
 	}
 }
+
+// A deploy after the last kill replaced the copies that lost processes (the
+// owner raised the memory and deployed): the alert clears then, not 30
+// minutes later still naming the old limit; a kill after it opens it again,
+// with the new limit (#1705).
+func TestOOMKillClearsAfterADeploy(t *testing.T) {
+	w := newRWorld(t)
+	w.limit(t, 256<<20)
+	w.tick(t, time.Minute)
+	w.kill(t, &w.svc, "", "php-fpm", 2, true)
+	w.tick(t, 30*time.Second)
+	if w.open(t, alerts.KindOOMKill) != 1 {
+		t.Fatal("2 kills at its limit opened nothing")
+	}
+	w.limit(t, 512<<20)
+	w.deployed(t)
+	w.tick(t, 30*time.Second)
+	if w.open(t, alerts.KindOOMKill) != 0 {
+		what, _ := w.words(t, alerts.KindOOMKill)
+		t.Fatalf("still open after a deploy with no kill since: %q", what)
+	}
+	w.tick(t, time.Minute)
+	w.kill(t, &w.svc, "", "php-fpm", 1, true)
+	w.tick(t, 30*time.Second)
+	what, _ := w.words(t, alerts.KindOOMKill)
+	if what != "shop-web hit its 512 MB memory limit and lost 1 process to the out-of-memory killer in 5 minutes." {
+		t.Fatalf("after the deploy: %q", what)
+	}
+}
+
+// A deploy that failed or was cancelled replaced nothing: the copies that
+// lost processes still run, so the alert stays open (#1705 review).
+func TestOOMKillStaysOpenAfterAFailedDeploy(t *testing.T) {
+	for _, status := range []string{"failed", "cancelled"} {
+		w := newRWorld(t)
+		w.limit(t, 256<<20)
+		w.tick(t, time.Minute)
+		w.kill(t, &w.svc, "", "php-fpm", 2, true)
+		w.tick(t, 30*time.Second)
+		var env uuid.UUID
+		ctx := context.Background()
+		_ = w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, w.svc).Scan(&env)
+		if _, err := w.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status, finished_at)
+			values ($1, $2, $3, $4, array[$4::uuid], 'dashboard', $5, $6)`, uuid.New(), w.ws, env, w.svc, status, w.now); err != nil {
+			t.Fatal(err)
+		}
+		w.tick(t, 30*time.Second)
+		if w.open(t, alerts.KindOOMKill) != 1 {
+			t.Fatalf("a %s deploy cleared Out of memory", status)
+		}
+	}
+}
+
+// A kill after the deploy's start step began may be the new copy's, under
+// the new limit: it keeps the alert. One during the build or pull, before
+// it, is the old copies': the deploy still clears it (#1705 review).
+func TestOOMKillAroundTheDeploysStart(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		killFrom time.Duration // after the deploy began; the start step begins at 2 minutes
+		open     int
+	}{
+		{"during the build", time.Minute, 0},
+		{"after the start", 150 * time.Second, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newRWorld(t)
+			w.limit(t, 256<<20)
+			w.tick(t, time.Minute)
+			w.kill(t, &w.svc, "", "php-fpm", 2, true)
+			w.tick(t, 30*time.Second)
+			began := w.now
+			w.tick(t, c.killFrom)
+			w.kill(t, &w.svc, "", "php-fpm", 1, true)
+			w.tick(t, 3*time.Minute-c.killFrom)
+			var env uuid.UUID
+			ctx := context.Background()
+			_ = w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, w.svc).Scan(&env)
+			id := uuid.New()
+			if _, err := w.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status, started_at, finished_at)
+				values ($1, $2, $3, $4, array[$4::uuid], 'dashboard', 'succeeded', $5, $6)`, id, w.ws, env, w.svc, began, w.now); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.pool.Exec(ctx, `insert into deployment_steps (deployment_id, key, started_at) values ($1, 'start', $2)`, id, began.Add(2*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			w.tick(t, 30*time.Second)
+			if got := w.open(t, alerts.KindOOMKill); got != c.open {
+				t.Fatalf("open = %d, want %d", got, c.open)
+			}
+		})
+	}
+}

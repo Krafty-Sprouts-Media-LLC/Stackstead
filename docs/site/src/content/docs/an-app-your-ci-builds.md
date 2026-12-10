@@ -98,7 +98,7 @@ After **Deploy**, the page follows the first deploy step by step. The log shows 
 
 ```text
 Downloading ghcr.io/your-org/shop:latest
-Running the release step: python manage.py migrate
+Running the release step in web: python manage.py migrate
 Starting 1 new copy of web
 Checking web is healthy
 Switching traffic to the new version

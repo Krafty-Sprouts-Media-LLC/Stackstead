@@ -69,22 +69,24 @@ func (r Reader) Read(s string) string {
 	return b.String()
 }
 
-// closing finds the } that ends the reference whose body starts at from,
-// counting the references nested inside it; -1 when there is none.
+// closing finds the } that ends the reference whose body starts at from;
+// -1 when there is none. It counts braces as Compose does (compose-go's
+// getFirstBraceClosingIndex): every { opens a level, a reference's or a
+// plain one in a default such as {"k":1}, and the byte after it is passed
+// over; every } closes one (#1697).
 func closing(s string, from int) int {
 	depth := 0
-	for i := from; i < len(s); i++ {
-		switch {
-		case s[i] == '$' && i+1 < len(s) && s[i+1] == '$':
-			i++
-		case s[i] == '$' && i+1 < len(s) && s[i+1] == '{':
-			depth++
-			i++
-		case s[i] == '}':
+	// The { of ${ was the first level; Compose passes over the byte after it.
+	for i := from + 1; i < len(s); i++ {
+		switch s[i] {
+		case '}':
 			if depth == 0 {
 				return i
 			}
 			depth--
+		case '{':
+			depth++
+			i++
 		}
 	}
 	return -1

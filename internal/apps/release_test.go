@@ -230,3 +230,18 @@ func TestMigrateServiceKeptWhenItsStepIsNotSaved(t *testing.T) {
 		})
 	}
 }
+
+// #1710 review: Add app names the app's main part for the release step,
+// not the first built part by name: Teme's installer has an entrypoint of
+// its own and is first.
+func TestReleaseInTheMainPart(t *testing.T) {
+	compose := "services:\n" +
+		"  installer:\n    build: .\n    entrypoint: [php, artisan, 'teme:installer']\n    x-stackstead:\n      deploy-group: teme\n      release-step: php artisan teme:deploy\n" +
+		"  scheduler:\n    build: .\n    command: php artisan schedule:work\n    x-stackstead:\n      deploy-group: teme\n" +
+		"  web:\n    build: .\n    ports: ['8080:8080']\n    x-stackstead:\n      deploy-group: teme\n" +
+		"  worker:\n    build: .\n    command: php artisan queue:work\n    x-stackstead:\n      deploy-group: teme\n"
+	p := readRepo(t, repoOf(t, map[string]string{"compose.yaml": compose, "Dockerfile": "FROM php:8.4\nEXPOSE 8080\n", "composer.json": "{}"}))
+	if p.ReleaseIn != "web" {
+		t.Fatalf("release step runs in %q, want web", p.ReleaseIn)
+	}
+}

@@ -1968,9 +1968,8 @@ func (r *deployRun) steps(ctx context.Context) error {
 				if err := makeUsers(rel.plan); err != nil {
 					return err
 				}
-				rd := rel.plan.Desired
-				rd.Command = rel.cmd
-				r.log("Running the release step: %s", strings.Join(rel.cmd, " "))
+				rd := releaseSpec(rel.plan, rel.cmd)
+				r.log("Running the release step in %s: %s", rel.plan.Service.Name, strings.Join(rel.cmd, " "))
 				if _, err := job(proto.JobRelease, rd, nil, 30*time.Minute); err != nil {
 					return err
 				}
@@ -2313,15 +2312,31 @@ func (r *deployRun) runHook(ctx context.Context, job hookJob, rels []release, wh
 			if len(cmd) == 0 {
 				continue
 			}
-			rd := rel.plan.Desired
-			rd.Command = cmd
-			r.log("Running the %s command: %s", map[string]string{"before": "before-release", "after": "after-deploy"}[which], strings.Join(cmd, " "))
+			rd := releaseSpec(rel.plan, cmd)
+			r.log("Running the %s command in %s: %s", map[string]string{"before": "before-release", "after": "after-deploy"}[which], rel.plan.Service.Name, strings.Join(cmd, " "))
 			if _, err := job(proto.JobRelease, rd, nil, 10*time.Minute); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// releaseSpec is the one-off copy a release step or a group's command runs
+// in: the part's, running cmd as written. An entrypoint the part's own
+// settings set (an installer's `php artisan teme:installer`) is not put in
+// front of it; the image's own entrypoint stays (#1710).
+func releaseSpec(p Plan, cmd []string) proto.DesiredService {
+	rd := p.Desired
+	rd.Command, rd.Entrypoint = cmd, nil
+	return rd
+}
+
+// mainPart says a part is the app's main one: on the web, not run on a
+// schedule, with no entrypoint or command of its own (#1710).
+func mainPart(p Plan) bool {
+	st := p.Snapshot.Settings
+	return st.Port > 0 && st.Schedule == "" && len(st.Entrypoint) == 0 && len(st.Command) == 0
 }
 
 // releases are the release steps of the deploy's groups: the group's for a
@@ -2364,8 +2379,30 @@ func releasesOf(ctx context.Context, q db.Querier, ws uuid.UUID, group, service 
 			i = slices.IndexFunc(plans, func(p Plan) bool { return inGroup(p) && p.Service.Name == g.ReleasePart })
 		}
 		named := i >= 0
+		// Else the app's main part built from the repository, then one
+		// with no entrypoint or command of its own, never the first by
+		// name only (#1710).
+		fromGit := func(p Plan) bool { return inGroup(p) && p.Service.Source.Active == services.SourceGit }
 		if i < 0 {
-			i = slices.IndexFunc(plans, func(p Plan) bool { return inGroup(p) && p.Service.Source.Active == services.SourceGit })
+			i = slices.IndexFunc(plans, func(p Plan) bool { return fromGit(p) && mainPart(p) })
+		}
+		if i < 0 {
+			i = slices.IndexFunc(plans, func(p Plan) bool {
+				return fromGit(p) && len(p.Snapshot.Settings.Entrypoint) == 0 && len(p.Snapshot.Settings.Command) == 0
+			})
+		}
+		if i < 0 {
+			i = slices.IndexFunc(plans, fromGit)
+		}
+		// None built from the repository (an app its CI builds): the same
+		// order among the group's parts.
+		if i < 0 {
+			i = slices.IndexFunc(plans, func(p Plan) bool { return inGroup(p) && mainPart(p) })
+		}
+		if i < 0 {
+			i = slices.IndexFunc(plans, func(p Plan) bool {
+				return inGroup(p) && len(p.Snapshot.Settings.Entrypoint) == 0 && len(p.Snapshot.Settings.Command) == 0
+			})
 		}
 		if i < 0 {
 			i = slices.IndexFunc(plans, inGroup)

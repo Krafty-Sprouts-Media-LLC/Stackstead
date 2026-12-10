@@ -79,7 +79,7 @@ The release step is a command that runs once per deploy, before the new copies s
 
    and choose **Set release step**. It says *The release step is now: php artisan migrate --force*.
 
-On each deploy, the log shows `Running the release step: php artisan migrate --force`, then its output. It runs in the new image, with the app's variables, so it has `DATABASE_URL`.
+On each deploy, the log shows `Running the release step in web: php artisan migrate --force` (`web` being the part it runs in), then its output. It runs in the new image, with the app's variables, so it has `DATABASE_URL`.
 
 What the release step gets is the part's own, as one more copy of it that starts once and is removed:
 

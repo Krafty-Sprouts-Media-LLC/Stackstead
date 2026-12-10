@@ -51,6 +51,7 @@ export function PartRow({
 	suggested,
 	askPort,
 	room,
+	beside = false,
 	onChange,
 }: {
 	part: Part
@@ -60,6 +61,8 @@ export function PartRow({
 	askPort: boolean
 	/** The most memory this part may take on the chosen server, or null while none is chosen. */
 	room: number | null
+	/** A part built here beside Compose parts that all run images: it may be left out (#1686). */
+	beside?: boolean
 	onChange: (c: Partial<Part>) => void
 }) {
 	const p = part
@@ -127,10 +130,14 @@ export function PartRow({
 						onChange={(on) => onChange({ kind: on ? 'image' : 'database' })}
 					/>
 				)}
-				{p.kind === 'image' && !exception && (
+				{(p.kind === 'image' || (p.kind === 'build' && beside)) && !exception && (
 					<Choice
 						label={`Leave ${p.name} out`}
-						text="Leave it out (for parts used only in development)"
+						text={
+							p.kind === 'build'
+								? 'Leave it out: the Compose parts run images and need nothing built here'
+								: 'Leave it out (for parts used only in development)'
+						}
 						on={false}
 						onChange={(on) => on && onChange({ kind: 'left-out', what: `Left out. ${p.what}` })}
 					/>

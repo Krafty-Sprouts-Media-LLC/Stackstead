@@ -953,3 +953,62 @@ func TestCheck_ReleaseStepNamedPartGoneIsSaid(t *testing.T) {
 	}
 	t.Fatalf("problems %+v", ps)
 }
+
+// #1710: with no part named, the release step runs in the app's main part
+// (on the web, built from the repository), not the first by name; and a
+// part's own entrypoint is not put in front of the release command.
+func TestPush_ReleaseStepRunsInTheMainPartAsWritten(t *testing.T) {
+	g := setupGit(t)
+	installer := g.must(t, dev, "service.create", map[string]any{"environmentId": g.env, "name": "aaa-installer", "image": "ghcr.io/org/installer", "tag": "v1",
+		"settings": map[string]any{"entrypoint": []string{"php", "artisan", "teme:installer"}}})["id"].(uuid.UUID)
+	g.fromGit(t, installer, nil)
+	g.group(t, []string{"php", "artisan", "teme:deploy"}, installer, g.web)
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	if len(ids) != 1 {
+		t.Fatalf("queued %d deployments", len(ids))
+	}
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	var ran []proto.DesiredService
+	g.h.mu.Lock()
+	for _, j := range g.h.jobs {
+		if j.Kind == proto.JobRelease {
+			ran = append(ran, j.Service)
+		}
+	}
+	g.h.mu.Unlock()
+	if len(ran) != 1 || ran[0].ID != g.web.String() {
+		t.Fatalf("release step ran in %v, want once in web %s", ran, g.web)
+	}
+}
+
+// #1710: a named part with its own entrypoint runs the release command as
+// written, without that entrypoint.
+func TestPush_ReleaseStepDropsThePartsEntrypoint(t *testing.T) {
+	g := setupGit(t)
+	installer := g.must(t, dev, "service.create", map[string]any{"environmentId": g.env, "name": "aaa-installer", "image": "ghcr.io/org/installer", "tag": "v1",
+		"settings": map[string]any{"entrypoint": []string{"php", "artisan", "teme:installer"}}})["id"].(uuid.UUID)
+	g.fromGit(t, installer, nil)
+	gid := g.group(t, []string{"php", "artisan", "teme:deploy"}, installer, g.web)
+	if _, err := g.pool.Exec(context.Background(), `update deploy_groups set release_part = 'aaa-installer' where id = $1`, gid); err != nil {
+		t.Fatal(err)
+	}
+	ids, _ := g.onPush(t, "d-1", push(commit('a')))
+	d := g.wait(t, ids[0])
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deployment = %s at %s: %s", d.Status, d.FailedStep, d.Reason)
+	}
+	g.h.mu.Lock()
+	defer g.h.mu.Unlock()
+	for _, j := range g.h.jobs {
+		if j.Kind == proto.JobRelease {
+			if len(j.Service.Entrypoint) != 0 || strings.Join(j.Service.Command, " ") != "php artisan teme:deploy" {
+				t.Fatalf("release step entrypoint %v command %v, want the command alone", j.Service.Entrypoint, j.Service.Command)
+			}
+			return
+		}
+	}
+	t.Fatal("no release step ran")
+}
