@@ -6,6 +6,7 @@ package update_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -138,5 +139,31 @@ func TestAutoDoesNotRetryAFailedBackupInTheWindow(t *testing.T) {
 	}
 	if w.s.AutoWaiting() == "" {
 		t.Fatal("no longer says why it waits")
+	}
+}
+
+// A deploy that starts during the download and backup stops the update, but
+// the window is not tried again: that would download and back up again
+// (review of #1753).
+func TestAutoDoesNotRedoTheWorkAfterALateDeploy(t *testing.T) {
+	w := newStartWorld(t)
+	w.auto(t, true, 3, []int{1})
+	busy := 0
+	w.s.Deploying = func(context.Context) (int, error) { return busy, nil }
+	backup := w.s.Backup
+	w.s.Backup = func(ctx context.Context) error { busy = 1; return backup(ctx) }
+	if started, _ := w.s.MaybeAuto(context.Background(), inWindow, hasBackup(true)); started {
+		t.Fatal("started with a deploy running")
+	}
+	busy = 0
+	w.s.Backup = backup
+	if started, _ := w.s.MaybeAuto(context.Background(), inWindow.Add(20*time.Minute), hasBackup(true)); started {
+		t.Fatal("tried again in the same window after downloading and backing up")
+	}
+	if w.backups != 1 {
+		t.Fatalf("backed up %d times, want 1", w.backups)
+	}
+	if got := w.s.AutoWaiting(); !strings.HasPrefix(got, "The automatic update skipped this window: ") {
+		t.Fatalf("says %q", got)
 	}
 }

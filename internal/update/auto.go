@@ -57,14 +57,19 @@ func (s *Starter) MaybeAuto(ctx context.Context, now time.Time, hasBackup func(c
 		}
 		var busy deploysRunning
 		s.mu.Lock()
-		if !errors.As(err, &busy) {
+		if errors.As(err, &busy) {
+			s.autoWaiting = "The automatic update is waiting: " + err.Error()
+		} else {
 			s.autoSpent = window
+			s.autoWaiting = "The automatic update skipped this window: " + err.Error()
 		}
-		s.autoWaiting = "The automatic update is waiting: " + err.Error()
 		s.mu.Unlock()
 		return false, err.Error()
 	}
-	s.setAutoWaiting("")
+	// Started: the window is done, even if the switch is refused later.
+	s.mu.Lock()
+	s.autoSpent, s.autoWaiting = window, ""
+	s.mu.Unlock()
 	return true, ""
 }
 

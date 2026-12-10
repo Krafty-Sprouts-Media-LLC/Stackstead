@@ -250,8 +250,10 @@ func (s *Starter) Start(ctx context.Context, actor actions.Actor, version string
 	}
 	// 4. Hand over to the root one-shot. The download and backup take
 	// minutes, so a deploy may have started meanwhile: count again (#1753).
+	// Refused this late, the work is done once: the automatic window does
+	// not wait it out, which would download and back up again.
 	if err := s.noDeploys(ctx); err != nil {
-		return err
+		return sentence(err.Error())
 	}
 	if err := os.MkdirAll(reqDir, 0o770); err != nil {
 		return err
