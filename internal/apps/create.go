@@ -285,6 +285,10 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	if err := apply(&p, in.Parts); err != nil {
 		return actions.Result{}, err
 	}
+	// No part kept: an app with nothing in it is not made (#1686).
+	if !slices.ContainsFunc(p.Parts, func(x Part) bool { return x.Kind != KindLeftOut }) {
+		return actions.Result{}, actions.Invalid("There is nothing to make: " + in.Repo.FullName + " has no app code and no Compose file was read. Choose a Compose file, or use Import a Compose file.")
+	}
 	// A kept part in a profile needs what it names kept too (#1278).
 	for _, x := range p.Parts {
 		if x.KeepAs == "" || x.Kind == KindLeftOut {

@@ -734,7 +734,7 @@ function Choose({
 			// A long variable name wraps inside the button, never past it (#803).
 			className="mt-4 h-11 w-full rounded-11 py-0 text-center text-go break-words whitespace-normal"
 			variant={ready ? 'default' : 'outline'}
-			disabled={!server || go.isPending}
+			disabled={!server || go.isPending || kept.length === 0}
 			onClick={() => {
 				if (noPort) return focus(`port-${noPort.name}`)
 				if (missing) return focus(`var-${missing.name}`)
@@ -907,6 +907,11 @@ function Choose({
 							suggested={suggested(p.name)?.memoryMb}
 							askPort={!suggested(p.name)?.port}
 							room={room(p)}
+							beside={
+								!!proposal.composeFile &&
+								kept.length > 1 &&
+								kept.every((q) => q.name === p.name || q.kind !== 'build')
+							}
 							onChange={(c) =>
 								p.keepAs && c.kind === 'left-out' ? keepProfiled(p.name, false) : change(p.name, c)
 							}
@@ -927,7 +932,7 @@ function Choose({
 							part={p}
 							onKeep={(keep) =>
 								change(p.name, {
-									kind: keep ? (p.dockerfile ? 'build' : 'image') : 'left-out',
+									kind: keep ? (p.dockerfile || p.builder ? 'build' : 'image') : 'left-out',
 									what: keep ? p.what : p.what.startsWith('Left out') ? p.what : `Left out. ${p.what}`,
 								})
 							}

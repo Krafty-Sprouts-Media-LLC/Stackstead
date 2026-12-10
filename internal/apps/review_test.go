@@ -108,7 +108,7 @@ func TestChangedPortMovesHealth(t *testing.T) {
 	if h := p.Parts[0].Health; h == nil || h.Port != 8080 {
 		t.Fatalf("health %+v", h)
 	}
-	q := readRepo(t, repoOf(t, map[string]string{"index.js": "x"}))
+	q := readRepo(t, repoOf(t, map[string]string{"index.js": "x", "package.json": "{}"}))
 	if err := apply(&q, []Part{{Name: "shop", Kind: KindBuild, Port: 5000, Public: true}}); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestChangedPortMovesHealth(t *testing.T) {
 
 // Finding 14: a part on the web needs a port before the app is made.
 func TestPublicPartNeedsAPort(t *testing.T) {
-	p := readRepo(t, repoOf(t, map[string]string{"index.js": "x"}))
+	p := readRepo(t, repoOf(t, map[string]string{"index.js": "x", "package.json": "{}"}))
 	if err := apply(&p, []Part{{Name: "shop", Kind: KindBuild, Public: true}}); err == nil || err.Error() != "Say which port shop answers on." {
 		t.Fatalf("err = %v", err)
 	}

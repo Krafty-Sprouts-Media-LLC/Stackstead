@@ -593,6 +593,94 @@ describe('Add an app', () => {
 		expect(screen.getByRole('button', { name: 'Deploy Happy' })).toBeEnabled()
 	})
 
+	it('a part built beside a Compose file of images can be left out, and is built when kept again (#1686)', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						variables: [],
+						composeFile: 'compose.yml',
+						parts: [
+							{
+								name: 'web',
+								kind: 'image',
+								what: 'Runs `ghcr.io/other-owner/app:1.0`',
+								image: 'ghcr.io/other-owner/app',
+								tag: '1.0',
+								port: 8080,
+								memoryMb: 256,
+								public: true,
+							},
+							{
+								name: 'happy',
+								kind: 'build',
+								what: 'Built by Railpack, which works out how from its files',
+								builder: 'railpack',
+								context: '.',
+								port: 3000,
+								memoryMb: 256,
+								public: false,
+							},
+						],
+					},
+					servers: [test01],
+				},
+			},
+			'POST /api/v1/workspaces/w1/apps': { status: 400, body: { error: 'stop here' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('switch', { name: 'Leave happy out' }))
+		const keep = await screen.findByRole('switch', { name: 'Keep happy anyway' })
+		expect(keep).not.toBeChecked()
+		await userEvent.click(keep)
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')).toBe(true),
+		)
+		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
+		if (!made) throw new Error('the app was not created')
+		expect(
+			(made.body as { parts: { name: string; kind: string }[] }).parts.find((p) => p.name === 'happy')?.kind,
+		).toBe('build')
+	})
+
+	it('a repository with nothing to make cannot be deployed, and says why (#1686)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						variables: [],
+						parts: [],
+						warnings: [
+							'No app code here. `compose/teme.yml` looks like a Compose file: choose it above to read it, or use Import a Compose file.',
+						],
+						composeFiles: ['compose/teme.yml'],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText(/No app code here/)).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Deploy Happy' })).toBeDisabled()
+	})
+
+	it('the only part built is never offered to leave out (#1686)', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, variables: [] }, servers: [test01] },
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await screen.findByRole('button', { name: 'Deploy Happy' })
+		expect(screen.queryByRole('switch', { name: 'Leave app out' })).toBeNull()
+	})
+
 	it('a failed domain is tried again without making the app twice (review 6)', async () => {
 		let domainTries = 0
 		const calls = api({
