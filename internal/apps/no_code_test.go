@@ -135,8 +135,15 @@ func TestMoreRailpackMarkers(t *testing.T) {
 func TestOwnAddressNoteSaysWhatItIs(t *testing.T) {
 	r := repoOf(t, map[string]string{"package.json": "{}", ".env.example": "PUBLIC_URL=\nAPP_URL=http://localhost:3000\n"})
 	p := readAs(t, r, "acme/shop", "")
+	seen := 0
+	defer func() {
+		if seen == 0 {
+			t.Error("no address variable was read")
+		}
+	}()
 	for _, v := range p.Vars {
 		if v.Name == "PUBLIC_URL" || v.Name == "APP_URL" {
+			seen++
 			if v.Note != "This app's address: its Stackstead address, or the domain you give it" {
 				t.Errorf("%s note = %q", v.Name, v.Note)
 			}
