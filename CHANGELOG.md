@@ -7,6 +7,23 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-10
+
+Fixes from running 1.13.0's first apps: a new database that could not copy its changes, the proxy's errors that reached no log, and an update that cut deploys short. Update with the **Update** button; helpers update themselves.
+
+### Backups
+
+- A database whose spool folder went missing under it (it happened at a new database's first start) copies its changes again. Before, every copy failed with "No such file or directory" and **Changes piling up** stayed open until someone restarted it. The helper now notices, makes the folder again and, if PostgreSQL still cannot reach it, restarts the database once (at most once an hour). The alert says what to do from the dashboard (#1750).
+
+### Servers
+
+- The proxy's errors are on the server's **Logs** tab. A request the proxy cut off, or could not hand to an app ("connection reset", "aborting with incomplete response"), now leaves a line naming the method, the address and the answer, at most 30 a minute (#1748).
+- **Update** waits while deploys are queued, running or waiting for a choice, and says how many. Updating restarts the control server, which used to cut a running deploy short and fail it with "nothing changed". The automatic window tries again at its next check (#1741).
+
+### Apps
+
+- Undoing a switch from building from Git to a registry image builds from Git again. **Undo all** used to copy the image it built into the registry settings, so the next deploy tried to pull an image only that server had (#1752).
+
 ## [1.13.0] - 2026-12-10
 
 Servers count each part by the memory it really uses, not by its ceiling, so far more apps fit, and a new alert says when a server's memory stays nearly full. The Apps list and the sidebar say what an app's Overview says, and a database Stackstead holds stopped reads Paused. Update with the **Update** button; helpers update themselves.

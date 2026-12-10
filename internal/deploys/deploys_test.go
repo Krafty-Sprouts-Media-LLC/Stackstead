@@ -374,3 +374,42 @@ func TestStaged_BuiltFromGitLeavesNoImageChange(t *testing.T) {
 		t.Fatalf("after moving to a registry image, pending = %+v", p)
 	}
 }
+
+// #1752: a part deployed from Git, switched to a registry image and then
+// undone builds from Git again. Undo all used to copy the image it built
+// into its registry settings, while it still took its image from the
+// registry, so its next deploy pulled a name only this server has.
+func TestStaged_UndoASwitchToTheRegistryBuildsFromGitAgain(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update services set image = '', tag = '', source = '{"active":"git","git":{"installationId":42,"repoId":7,"fullName":"harbourpine/booking","branch":"main"}}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	f.deployAll(t)
+	if _, err := f.pool.Exec(ctx, `update services set live_image = 'stackstead/268885cb', live_tag = '463f27b4-09b93d5-df886d4d5' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	// What switching to a registry image does.
+	if _, err := f.pool.Exec(ctx, `update services set image = 'ghcr.io/org/web', tag = 'v2', source = source || '{"active":"registry"}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	if p := f.pending(t); len(p) != 1 || p[0].Kind != deploys.KindImage {
+		t.Fatalf("the switch is not waiting: %+v", p)
+	}
+	if _, err := deploys.Discard(ctx, f.pool, f.ws, f.env, nil); err != nil {
+		t.Fatal(err)
+	}
+	var active, image, tag string
+	if err := f.pool.QueryRow(ctx, `select source->>'active', image, tag from services where id = $1`, f.web).Scan(&active, &image, &tag); err != nil {
+		t.Fatal(err)
+	}
+	if active != "git" {
+		t.Fatalf("after Undo all the part takes its image from %q; want it to build from Git again", active)
+	}
+	if strings.HasPrefix(image, "stackstead/") {
+		t.Fatalf("Undo all wrote the built image %s:%s into the registry settings", image, tag)
+	}
+	if p := f.pending(t); len(p) != 0 {
+		t.Fatalf("after Undo all, pending = %+v", p)
+	}
+}

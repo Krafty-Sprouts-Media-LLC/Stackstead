@@ -710,7 +710,13 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Dir: filepath.Join(cfg.DataDir, "updates"), RequestDir: filepath.Join(cfg.DataDir, "update-requests"),
 		Backup:   func(ctx context.Context) error { return platform.BackUp(ctx, "update") },
 		Recent:   func(ctx context.Context) (bool, error) { return platform.BackedUpWithin(ctx, update.RecentBackup) },
-		NoBackup: func(err error) bool { return errors.Is(err, backups.ErrNoPlatformBackup) }}
+		NoBackup: func(err error) bool { return errors.Is(err, backups.ErrNoPlatformBackup) },
+		// Deploys an update would cut short (#1741).
+		Deploying: func(ctx context.Context) (int, error) {
+			var n int
+			err := pool.QueryRow(ctx, `select count(*) from deployments where status in ('queued', 'running', 'waiting')`).Scan(&n)
+			return n, err
+		}}
 	go updates.Run(runCtx, func(ctx context.Context, _ update.State) {
 		if _, why := updater.MaybeAuto(ctx, time.Now(), platform.Configured); why != "" {
 			logf("automatic update: %s", why)

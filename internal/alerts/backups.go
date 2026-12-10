@@ -263,7 +263,7 @@ func (b *Backups) WALNotCopied(ctx context.Context, ws, svc uuid.UUID, name, wor
 	a := walAlert(ws, svc, name, words, reason, servicePath(ctx, b.E.Pool, ws, svc), false)
 	a.Title = "Changes piling up in PostgreSQL: " + name
 	a.Matters = "PostgreSQL keeps every change it has not let go of in its own pg_wal folder. That fills the database's disk, and when it is full the database stops."
-	a.Todo = "Check the server's free disk and that the database's spool folder (/var/lib/stackstead/walspool) is there and writable. Ask why to read PostgreSQL's own words."
+	a.Todo = "If its spool folder went missing, the helper makes it again and restarts the database once to reach it; if this stays open, restart the database from its page, and check the server's free disk. Ask why to read PostgreSQL's own words."
 	b.raise(ctx, a)
 }
 
