@@ -2,7 +2,8 @@ package alerts_test
 
 // Server memory running short (#1619): a server whose real use stays above
 // 90% of its memory for 10 minutes says so, and names the parts using the
-// most; it clears once use falls back under 90%.
+// most; it clears once use falls back under 85%, so a server hovering at
+// 90% does not raise and clear over and over (#1728).
 
 import (
 	"context"
@@ -99,6 +100,30 @@ func TestShortClearsBelow90(t *testing.T) {
 	w.minutes(t, 5, 80)
 	if w.open(t, alerts.KindServerMemoryShort) != 0 {
 		t.Fatal("still open at 80%")
+	}
+}
+
+// A server hovering about the line keeps one alert, open, until its use
+// falls under 85% (#1728).
+func TestShortStaysOpenUntilUnder85(t *testing.T) {
+	w := shortWorld(t)
+	w.minutes(t, 11, 92)
+	w.minutes(t, 3, 88)
+	w.minutes(t, 3, 92)
+	w.minutes(t, 3, 87)
+	if w.open(t, alerts.KindServerMemoryShort) != 1 {
+		t.Fatal("cleared above 85%")
+	}
+	var n int
+	if err := w.pool.QueryRow(context.Background(), `select count(*) from alerts where kind = $1`, alerts.KindServerMemoryShort).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("%d alerts, want the one kept open", n)
+	}
+	w.minutes(t, 1, 84)
+	if w.open(t, alerts.KindServerMemoryShort) != 0 {
+		t.Fatal("still open at 84%")
 	}
 }
 
