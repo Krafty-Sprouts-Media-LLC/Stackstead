@@ -283,3 +283,29 @@ func TestOOMKillStaysOpenAfterAFailedDeploy(t *testing.T) {
 		}
 	}
 }
+
+// A kill while the deploy ran may be the new copy's, under the new limit:
+// only a deploy that started after the last kill clears the alert (#1705
+// review).
+func TestOOMKillDuringTheDeployKeepsItOpen(t *testing.T) {
+	w := newRWorld(t)
+	w.limit(t, 256<<20)
+	w.tick(t, time.Minute)
+	w.kill(t, &w.svc, "", "php-fpm", 2, true)
+	w.tick(t, 30*time.Second)
+	started := w.now
+	w.tick(t, 20*time.Second)
+	w.kill(t, &w.svc, "", "php-fpm", 1, true) // during the deploy
+	w.tick(t, 20*time.Second)
+	var env uuid.UUID
+	ctx := context.Background()
+	_ = w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, w.svc).Scan(&env)
+	if _, err := w.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status, started_at, finished_at)
+		values ($1, $2, $3, $4, array[$4::uuid], 'dashboard', 'succeeded', $5, $6)`, uuid.New(), w.ws, env, w.svc, started, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.tick(t, 30*time.Second)
+	if w.open(t, alerts.KindOOMKill) != 1 {
+		t.Fatal("a kill during the deploy was cleared with the old copies' kills")
+	}
+}
