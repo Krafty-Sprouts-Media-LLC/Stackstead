@@ -65,6 +65,10 @@ export function appState(
 	// status of its own: it never makes the app need you (#1712).
 	parts = parts.filter((s) => s.status !== 'outside')
 	if (parts.length === 0) return { tone: 'off', word: 'Nothing in it yet' }
+	// Stackstead holds a part stopped for an upgrade, a conversion (whose old
+	// part it may keep for good), an import or a Dokploy switch. Like a
+	// stopped part, one held never takes the state of the others (#1712).
+	if (parts.every((s) => s.status === 'paused')) return { tone: 'off', word: 'Held stopped by Stackstead' }
 	// Nothing has ever run, so nothing can be "Running" with parts that need you.
 	// A first deploy that went wrong is trouble, not "not yet": its parts stay new until one succeeds.
 	// Only a failed deploy says so: an open alert alone (an advisory, say) does not (#1032).
@@ -86,9 +90,6 @@ export function appState(
 		}
 	// A backup problem is a warning beside the state, never the state: the parts still run (#1637).
 	const note = backupNote(parts, backups)
-	// A database upgrade, conversion or import, or a Dokploy switch, holds its parts (#1712).
-	if (parts.some((s) => s.status === 'paused'))
-		return { tone: 'off', word: 'Paused while Stackstead works on its data', note }
 	if (parts.some((s) => tone(s) === 'run')) return { tone: 'run', word: 'Deploying', note }
 	if (unreachable) return { tone: 'warn', word: 'Running, but visitors cannot reach it', note }
 	return { tone: 'ok', word: 'Running', note }

@@ -177,15 +177,20 @@ describe('an outside part (#1712)', () => {
 	})
 })
 
-describe('a part paused while its database is upgraded (#1712)', () => {
-	it('says so, and is neither running nor trouble', () => {
+describe('a part Stackstead holds stopped (#1712)', () => {
+	// A part kept stopped after a conversion can stay so for good: like a
+	// stopped part, it never takes the app's state from the others (review).
+	it('beside running parts, the app still runs', () => {
 		const parts = [
 			{ id: 'web', status: 'paused' },
 			{ id: 'db', status: 'running' },
 		]
-		expect(appState(parts, new Map())).toEqual({
+		expect(appState(parts, new Map())).toEqual({ tone: 'ok', word: 'Running' })
+	})
+	it('all of them held, the app says so', () => {
+		expect(appState([{ id: 'web', status: 'paused' }], new Map())).toEqual({
 			tone: 'off',
-			word: 'Paused while Stackstead works on its data',
+			word: 'Held stopped by Stackstead',
 		})
 	})
 	it('a failing part still comes first', () => {
@@ -228,6 +233,11 @@ describe('the healthy line says only what is so (#1712)', () => {
 		expect(
 			healthLine([p('web', 'running', 'http'), p('api', 'running', 'tcp'), p('worker', 'stopped', 'http')]),
 		).toBe('2 of 3 parts run and answer their health checks; worker is stopped')
+	})
+	it('says a held part is held by Stackstead', () => {
+		expect(healthLine([p('web', 'running', 'http'), p('old', 'paused')])).toBe(
+			'1 of 2 parts runs and answers its health check; old is held stopped by Stackstead',
+		)
 	})
 	it('names a part that does not run, and leaves outside parts out', () => {
 		expect(

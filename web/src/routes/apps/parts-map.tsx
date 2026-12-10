@@ -85,7 +85,8 @@ function runLine(p: MapPart): string {
 			? `Last run timed out ${ago(r.at)}`
 			: r.exitCode === 0
 				? `Last run OK ${ago(r.at)}`
-				: `Last run failed${r.exitCode == null ? '' : ` (exit ${r.exitCode})`} ${ago(r.at)}`
+				: // -1: it could not start, so it has no exit code of its own.
+					`Last run failed${r.exitCode == null || r.exitCode < 0 ? '' : ` (exit ${r.exitCode})`} ${ago(r.at)}`
 	if (!p.nextRun) return last
 	// Schedules run in UTC, so the next run says so.
 	const next = new Date(p.nextRun).toLocaleString([], {
@@ -132,8 +133,8 @@ export function partState(p: MapPart): { word: string; tone: DotTone } {
 export function partUse(p: MapPart): string {
 	if (p.outside) return p.where ?? 'Off the server'
 	if (p.status === 'new') return 'Not deployed yet'
-	// A database upgrade, conversion or import, or a Dokploy switch, holds it (#1712 review).
-	if (p.status === 'paused') return 'Held stopped while Stackstead works on its data'
+	// An upgrade, a conversion (which may keep it so for good), an import or a Dokploy switch (#1712).
+	if (p.status === 'paused') return 'Held stopped by Stackstead'
 	if (waits(p)) return runLine(p)
 	if (p.cpuPct == null) return 'No numbers in the last 5 minutes'
 	// Memory adds up every copy, so say how many (#1712).

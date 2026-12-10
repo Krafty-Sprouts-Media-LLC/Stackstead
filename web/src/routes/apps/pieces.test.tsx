@@ -110,6 +110,10 @@ describe('PartsMap', () => {
 			/^Last run failed \(exit 2\) 40 min ago; next .+/,
 		)
 		expect(partUse(job({ nextRun: next }))).toMatch(/^Not run yet; next .+/)
+		// A run that could not start has no exit code of its own (review).
+		expect(partUse(job({ lastRun: { at: ran, exitCode: -1, outcome: 'failed' }, nextRun: next }))).toMatch(
+			/^Last run failed 40 min ago; next .+/,
+		)
 		expect(partState(job({ status: 'failed' })).tone).toBe('err')
 	})
 
@@ -126,11 +130,9 @@ describe('PartsMap', () => {
 		expect(partState(part({ status: 'running' })).word).toBe('Running')
 		expect(partState(part({ status: 'failed' })).tone).toBe('err')
 		expect(partState(part({ status: 'new' })).word).toBe('Not deployed yet')
-		// #1712: paused while a database it uses is upgraded
+		// #1712: held stopped by Stackstead (an upgrade, a conversion's kept part, an import, a switch)
 		expect(partState(part({ status: 'paused' }))).toEqual({ word: 'Paused', tone: 'off' })
-		expect(partUse(part({ status: 'paused', cpuPct: undefined }))).toBe(
-			'Held stopped while Stackstead works on its data',
-		)
+		expect(partUse(part({ status: 'paused', cpuPct: undefined }))).toBe('Held stopped by Stackstead')
 	})
 })
 

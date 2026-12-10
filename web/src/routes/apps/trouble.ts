@@ -113,7 +113,7 @@ const names = (xs: string[]) =>
 const NOT_RUNNING: Record<string, string> = {
 	stopped: 'stopped',
 	new: 'not deployed yet',
-	paused: 'paused',
+	paused: 'held stopped by Stackstead',
 }
 
 /**
