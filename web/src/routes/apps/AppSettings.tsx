@@ -1493,9 +1493,11 @@ export function booksText(
 	if (v.paused) return 'Books nothing while it is stopped.'
 	// A scheduled part books one copy, as the server's total counts it (#1724).
 	const line = bookedLine(s)
-	return v.schedule
-		? `${line} It books this all the time, so the memory is free whenever its schedule runs it.`
-		: line
+	if (v.schedule)
+		return `${line} It books this all the time, so the memory is free whenever its schedule runs it.`
+	// The server counts each copy (#1757).
+	const copies = Math.max(v.replicas ?? 1, 1)
+	return copies > 1 ? `${line} Each of its ${copies} copies books this.` : line
 }
 
 function bookedLine(s: Pick<Service, 'bookedBytes' | 'bookedWhy' | 'bookedPeakBytes'>): string {

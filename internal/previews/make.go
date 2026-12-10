@@ -251,7 +251,7 @@ func serverRoom(ctx context.Context, q db.Querier, server uuid.UUID, from uuid.U
 	var used int64
 	err := q.QueryRow(ctx, `select v.mem_total_bytes, `+booking.OnServer("v.id")+`,
 			(select sum(`+booking.NewPreview("s")+`) from services s
-				where s.environment_id = $2 and coalesce(s.settings ->> 'schedule', '') = ''),
+				where s.environment_id = $2 and coalesce(coalesce(s.live_settings, s.settings) ->> 'schedule', '') = ''),
 			v.disk_total_bytes,
 			(select m.disk_used_bytes from server_metrics m where m.server_id = v.id order by m.at desc limit 1)
 		from servers v where v.id = $1`, server, from).Scan(&total, &used, &need, &disk, &diskUsed)

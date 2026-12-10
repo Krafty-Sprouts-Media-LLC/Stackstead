@@ -185,7 +185,7 @@ func TestCheckRefusesWhatTheDesignRefuses(t *testing.T) {
 
 	// Room, a stopped part, a part with no user of its own, a deploy.
 	w.exec(`update servers set mem_total_bytes = 268435456 where id = $1`, w.b)
-	w.exec(`update services set settings = settings || '{"paused": true}' where id = $1`, w.db)
+	w.exec(`update services set settings = settings || '{"paused": true}', live_settings = coalesce(live_settings, settings) || '{"paused": true}' where id = $1`, w.db)
 	w.exec(`update database_users set made_at = null`)
 	w.exec(`insert into deployments (id, workspace_id, environment_id, service_id, service_ids, tag, trigger, status) values ($1, $2, $4, $3, array[$3]::uuid[], 'v1', 'dashboard', 'queued')`,
 		uuid.Must(uuid.NewV7()), w.ws, w.web, w.env)
@@ -199,6 +199,20 @@ func TestCheckRefusesWhatTheDesignRefuses(t *testing.T) {
 		if !has(r, want) {
 			t.Errorf("refusals %q lack %q", r.Refusals, want)
 		}
+	}
+}
+
+// A part counts as stopped by its deployed settings, as its booking does
+// (#1756): a pause saved and not deployed leaves it running.
+func TestCheckReadsPausedFromTheDeployedSettings(t *testing.T) {
+	w := setup(t)
+	w.exec(`update services set live_settings = coalesce(live_settings, settings), settings = settings || '{"paused": true}' where id = $1`, w.db)
+	if r := w.check(); has(r, "db is stopped") {
+		t.Fatalf("a pause only saved refuses: %q", r.Refusals)
+	}
+	w.exec(`update services set live_settings = live_settings || '{"paused": true}', settings = settings - 'paused' where id = $1`, w.db)
+	if r := w.check(); !has(r, "db is stopped") {
+		t.Fatalf("a deployed pause does not refuse: %q", r.Refusals)
 	}
 }
 
