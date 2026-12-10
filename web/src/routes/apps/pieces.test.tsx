@@ -65,6 +65,22 @@ describe('PartsMap', () => {
 		expect(screen.getAllByText('Not deployed yet').length).toBeGreaterThan(0)
 	})
 
+	// #1712: a failing part with an exception note, and an amber part, say why.
+	it('says why a failing part with an exception fails, and why an amber part needs a look', () => {
+		wrap(
+			<PartsMap
+				parts={[
+					{ ...part({ status: 'failed', exception: 'Runs its own nginx.' }), why: 'Ran out of memory' },
+					{ ...part({ id: 'worker', name: 'worker', status: 'warning' }), why: 'Uses most of its disk' },
+				]}
+				selected={null}
+				onSelect={() => {}}
+			/>,
+		)
+		expect(screen.getAllByText('Ran out of memory').length).toBeGreaterThan(0)
+		expect(screen.getAllByText('Uses most of its disk').length).toBeGreaterThan(0)
+	})
+
 	it('a node is a button that says whether it is open', async () => {
 		const pick = vi.fn()
 		wrap(<PartsMap parts={[part({})]} selected="web" onSelect={pick} />)

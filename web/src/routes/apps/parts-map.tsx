@@ -62,6 +62,16 @@ export function failNote(status: string, why?: string): string {
 	}
 }
 
+/**
+ * Why a card is red or amber, in a few words: a failing part's reason even
+ * when it carries an exception note, and an amber part's alert (#1712).
+ */
+export function troubleNote(p: ShownPart, tone: DotTone): string | undefined {
+	if (tone === 'err') return failNote(p.status, p.why)
+	if (tone === 'warn') return p.why
+	return undefined
+}
+
 /** A part's state in a word, and its tone. */
 export function partState(p: MapPart): { word: string; tone: DotTone } {
 	switch (p.status) {
@@ -366,9 +376,14 @@ export function PartsMap({
 						partUse(p)
 					)}
 				</span>
-				{p.exception == null && st.tone === 'err' && (
-					<span className="mt-0.5 block truncate text-tag font-medium text-err-ink">
-						{failNote(p.status, p.why)}
+				{troubleNote(p, st.tone) && (
+					<span
+						className={cn(
+							'mt-0.5 block truncate text-tag font-medium',
+							st.tone === 'err' ? 'text-err-ink' : 'text-warn-ink',
+						)}
+					>
+						{troubleNote(p, st.tone)}
 					</span>
 				)}
 				{p.backup && (
@@ -581,9 +596,14 @@ function ListView({
 													<b className="font-semibold">{p.name}</b>{' '}
 													<span className="text-note text-ink-3">{partUse(p)}</span>
 													<span className="block text-note text-ink-3">{reachLine(p, parts)}</span>
-													{p.exception == null && st.tone === 'err' && (
-														<span className="block text-note font-medium text-err-ink">
-															{failNote(p.status, p.why)}
+													{troubleNote(p, st.tone) && (
+														<span
+															className={cn(
+																'block text-note font-medium',
+																st.tone === 'err' ? 'text-err-ink' : 'text-warn-ink',
+															)}
+														>
+															{troubleNote(p, st.tone)}
 														</span>
 													)}
 													{p.backup && (
