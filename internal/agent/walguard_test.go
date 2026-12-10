@@ -202,6 +202,12 @@ func TestParsePGArchive(t *testing.T) {
 		t.Fatalf("got %+v %v", got, err)
 	}
 	// PostgreSQL could not be asked: the files alone.
+	if got, err := agent.ParsePGArchive("2147483648 3 400 t n:/var/lib/stackstead/walspool/0a1\n"); err != nil || !got.Failing || !got.SpoolMissing || got.SpoolDir != "/var/lib/stackstead/walspool/0a1" {
+		t.Fatalf("a missing spool folder: %+v %v", got, err)
+	}
+	if got, err := agent.ParsePGArchive("2147483648 3 400 t y:/var/lib/stackstead/walspool/0a1\n"); err != nil || got.SpoolMissing || got.SpoolDir != "/var/lib/stackstead/walspool/0a1" {
+		t.Fatalf("a spool folder that is there: %+v %v", got, err)
+	}
 	if got, err := agent.ParsePGArchive("16777216 0 0 \n"); err != nil || got.Failing || got.WALBytes != 16<<20 {
 		t.Fatalf("got %+v %v", got, err)
 	}
@@ -521,5 +527,56 @@ func TestGuardRecordKeepsATimelineBeforeTheFirstDesiredState(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "stackstead/wal/db1/0a0") {
 		t.Fatalf("an old timeline still holding changes lost its place before the first desired state: %s", b)
+	}
+}
+
+// #1750: PostgreSQL's spool folder was removed under it at its first
+// start. Each copy then failed with "No such file or directory", and the
+// running container kept the removed folder bound, so making it again on
+// the server was not enough. The guard makes the folder again and, while
+// PostgreSQL still cannot reach it, restarts the database once so it binds
+// the folder that is there now.
+func TestGuardRebindsAMissingSpoolFolder(t *testing.T) {
+	r, _, dir, _, _, _, pg := guardWorld(t)
+	w := r.Driver.(*startWatch)
+	if err := os.RemoveAll(filepath.Dir(dir)); err != nil {
+		t.Fatal(err)
+	}
+	*pg = agent.PGArchive{WALBytes: 64 << 20, Ready: 3, OldestReady: 20 * time.Minute, Failing: true, SpoolDir: proto.WALSpoolPath("0a1"), SpoolMissing: true}
+	r.GuardSpools(context.Background())
+	if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("the spool folder was not made again: %v", err)
+	}
+	restarts := func() int {
+		n := 0
+		for _, c := range w.calls {
+			if strings.HasPrefix(c, "restart ") {
+				n++
+			}
+		}
+		return n
+	}
+	if restarts() != 1 {
+		t.Fatalf("the database was not restarted to bind its folder again: %v", w.calls)
+	}
+	// Once is enough for a while: a database that still fails is not
+	// restarted again at every pass.
+	r.GuardSpools(context.Background())
+	if restarts() != 1 {
+		t.Fatalf("restarted again at once: %v", w.calls)
+	}
+}
+
+// A copy that fails while the folder is reachable (a full disk, say) is
+// not the guard's to fix by restarting the database.
+func TestGuardLeavesAReachableSpoolAlone(t *testing.T) {
+	r, _, _, _, _, _, pg := guardWorld(t)
+	w := r.Driver.(*startWatch)
+	*pg = agent.PGArchive{WALBytes: 64 << 20, Ready: 3, Failing: true, SpoolDir: proto.WALSpoolPath("0a1")}
+	r.GuardSpools(context.Background())
+	for _, c := range w.calls {
+		if strings.HasPrefix(c, "restart ") {
+			t.Fatalf("restarted a database whose folder it can reach: %v", w.calls)
+		}
 	}
 }
