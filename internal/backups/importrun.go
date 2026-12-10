@@ -19,6 +19,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -329,8 +330,8 @@ func (w *importWork) letGo(ctx context.Context, started bool) error {
 func (w *importWork) hold(ctx context.Context, reason string) string {
 	d := w.d
 	var notes []string
-	if _, err := d.Pool.Exec(ctx, `update services set settings = settings || '{"paused": true}',
-		live_settings = case when live_settings is null then null else live_settings || '{"paused": true}' end
+	if _, err := d.Pool.Exec(ctx, `update services set settings = settings || '`+services.HeldJSON+`',
+		live_settings = case when live_settings is null then null else live_settings || '`+services.HeldJSON+`' end
 		where id = any($1) and workspace_id = $2`, append([]uuid.UUID{w.det.New}, w.det.Apps...), w.ws); err != nil {
 		notes = append(notes, "it could not be held stopped: "+err.Error())
 	}

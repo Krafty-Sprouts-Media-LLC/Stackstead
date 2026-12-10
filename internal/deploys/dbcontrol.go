@@ -153,7 +153,7 @@ func (e *Engine) registerDatabaseControlActions(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			if _, err := tx.Exec(ctx, `update services set settings = settings || '{"paused": true}', live_settings = live_settings || '{"paused": true}'
+			if _, err := tx.Exec(ctx, `update services set settings = (settings - 'held') || '{"paused": true}', live_settings = (live_settings - 'held') || '{"paused": true}'
 				where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID); err != nil {
 				return actions.Result{}, err
 			}

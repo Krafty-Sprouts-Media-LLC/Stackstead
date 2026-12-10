@@ -214,6 +214,10 @@ type Settings struct {
 	// Paused holds a service stopped: it is left out of what its server
 	// runs, so its containers are removed, until it is deployed unpaused.
 	Paused bool `json:"paused,omitempty"`
+	// Held marks a pause Stackstead made (an import, a conversion's kept
+	// part, a Dokploy switch), not a person's Stop: the dashboard says
+	// "held by Stackstead", not "stopped" (#1716). A Stop clears it.
+	Held bool `json:"held,omitempty"`
 	// Database holds a database's own settings (Phase 2 Task 16).
 	Database json.RawMessage `json:"database,omitempty"`
 	// FromVars are the settings an imported Compose file wrote with a
@@ -489,3 +493,7 @@ func VarsFromEnvExample(text string) []string {
 // ValidUser reports whether u is a user a part can run as: a name or
 // number, with an optional :group (#731).
 func ValidUser(u string) bool { return userName.MatchString(u) }
+
+// HeldJSON is what a hold by Stackstead adds to a part's settings and, where
+// it runs, its live settings: paused, and marked as Stackstead's (#1716).
+const HeldJSON = `{"paused": true, "held": true}`

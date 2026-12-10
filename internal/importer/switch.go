@@ -23,6 +23,7 @@ import (
 
 	addresses "github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer/dokploy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -342,8 +343,8 @@ type runnerHere struct{ r *Runner }
 func (h runnerHere) Stop(ctx context.Context, wsID, serviceID uuid.UUID) error {
 	var server uuid.UUID
 	var running bool
-	if err := h.r.Pool.QueryRow(ctx, `update services s set settings = s.settings || '{"paused": true}',
-		live_settings = case when s.live_settings is null then null else s.live_settings || '{"paused": true}' end
+	if err := h.r.Pool.QueryRow(ctx, `update services s set settings = s.settings || '`+services.HeldJSON+`',
+		live_settings = case when s.live_settings is null then null else s.live_settings || '`+services.HeldJSON+`' end
 		from environments e where s.id = $1 and s.workspace_id = $2 and e.id = s.environment_id
 		returning e.server_id, s.live_settings is not null`, serviceID, wsID).Scan(&server, &running); err != nil {
 		return err
