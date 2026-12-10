@@ -260,3 +260,26 @@ func TestOOMKillClearsAfterADeploy(t *testing.T) {
 		t.Fatalf("after the deploy: %q", what)
 	}
 }
+
+// A deploy that failed or was cancelled replaced nothing: the copies that
+// lost processes still run, so the alert stays open (#1705 review).
+func TestOOMKillStaysOpenAfterAFailedDeploy(t *testing.T) {
+	for _, status := range []string{"failed", "cancelled"} {
+		w := newRWorld(t)
+		w.limit(t, 256<<20)
+		w.tick(t, time.Minute)
+		w.kill(t, &w.svc, "", "php-fpm", 2, true)
+		w.tick(t, 30*time.Second)
+		var env uuid.UUID
+		ctx := context.Background()
+		_ = w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, w.svc).Scan(&env)
+		if _, err := w.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status, finished_at)
+			values ($1, $2, $3, $4, array[$4::uuid], 'dashboard', $5, $6)`, uuid.New(), w.ws, env, w.svc, status, w.now); err != nil {
+			t.Fatal(err)
+		}
+		w.tick(t, 30*time.Second)
+		if w.open(t, alerts.KindOOMKill) != 1 {
+			t.Fatalf("a %s deploy cleared Out of memory", status)
+		}
+	}
+}

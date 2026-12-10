@@ -47,12 +47,12 @@ func (r *Rules) oomKillRule(ctx context.Context, s watched, now time.Time) error
 	if last == nil {
 		return r.E.Clear(ctx, &s.ws, KindOOMKill, s.id)
 	}
-	// A deploy since the last kill replaced the copies that lost processes,
+	// A deploy that succeeded since the last kill replaced the copies that lost processes,
 	// with the memory now set (raised, say): what the alert said no longer
 	// holds, so it clears; a kill after it opens it again (#1705).
 	var deployed *time.Time
 	if err := r.pool().QueryRow(ctx, `select max(finished_at) from deployments
-		where (service_id = $1 or $1 = any(service_ids)) and finished_at is not null and finished_at <= $2`, s.id, now).Scan(&deployed); err != nil {
+		where (service_id = $1 or $1 = any(service_ids)) and status = 'succeeded' and finished_at is not null and finished_at <= $2`, s.id, now).Scan(&deployed); err != nil {
 		return err
 	}
 	if deployed != nil && deployed.After(*last) {
