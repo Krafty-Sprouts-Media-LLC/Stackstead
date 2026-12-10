@@ -33,10 +33,10 @@ export function versionLabel(tag: string, commit?: string | null): string {
 
 /**
  * The words for an image update of a database part (internal/deploys
- * dbupdate.go labels it "Updated to Redis 8.12.2"), or null for any other
- * deploy. An update changes no code, so it shows these and never a commit
- * (#1638). Also reads the label "Update Redis 8.12.1 → 8.12.2" for when the
- * deploy says where it came from. state is the deploy's status or state.
+ * dbupdate.go labels it "Update Redis 8.12.1 → 8.12.2"; before 1.13.4,
+ * "Updated to Redis 8.12.2"), or null for any other deploy. An update
+ * changes no code, so it shows these and never a commit (#1638). state is
+ * the deploy's status or state.
  */
 export function updateWords(d: { label?: string | null; state?: string; status?: string }): string | null {
 	const label = d.label ?? ''
@@ -49,6 +49,12 @@ export function updateWords(d: { label?: string | null; state?: string; status?:
 	if (['succeeded', 'partial'].includes(state)) return `Updated ${name} to ${version}`
 	if (['queued', 'running', 'waiting'].includes(state)) return from ? label : `Updating ${name} to ${version}`
 	return from ? label : `Update ${name} to ${version}`
+}
+
+/** What Home says of a running image update ("is updating Redis 8.12.1 → 8.12.2"), or null for any other deploy. */
+export function isUpdatingWords(label?: string | null): string | null {
+	const words = updateWords({ label, state: 'running' })
+	return words ? `is ${words.replace(/^Updat(?:ing|e) /, 'updating ')}` : null
 }
 
 /** What a top-bar pill says of one running deploy: "Updating Redis" for an image update, else "<app> deploying". */

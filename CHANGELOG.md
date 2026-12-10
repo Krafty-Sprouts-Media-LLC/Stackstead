@@ -7,6 +7,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.13.4] - 2026-12-10
+
+A database update says what it updates from and to, and a few memory and move checks read what is deployed. Update with the **Update** button; helpers update themselves.
+
+### Apps
+
+- A database update's deploy reads "Update Redis 8.12.1 → 8.12.2" while it runs and "Updated Redis to 8.12.2" when done, on Deployments, in What happened and on Home ("is updating Redis 8.12.1 → 8.12.2"). Putting an update back from its row is coming (#1638, #1764).
+- A part's **Parts & resources** says "Each of its 3 copies books this." when it runs more than one copy, as the server counts each (#1757).
+
+### Servers
+
+- A move counts a part as stopped by what is deployed. A stop saved and not deployed no longer refuses a move (#1756).
+
 ## [1.13.3] - 2026-12-10
 
 The automatic update no longer skips its window for a deploy, an app with nothing running never reads Running, and a part counts as measured only after a real day of samples. Update with the **Update** button; helpers update themselves.

@@ -47,6 +47,11 @@ func TestUpdateWithinTheMajor(t *testing.T) {
 	if err != nil || d.Status != deploys.StatusSucceeded {
 		t.Fatalf("deploy = %+v %v", d, err)
 	}
+	// The deploy says what it is, from and to, with no commit, and only the
+	// database changes (#1638).
+	if d.Label != "Update PostgreSQL 18.1 → 18.2" || d.CommitSHA != "" || len(d.ServiceIDs) != 1 || d.ServiceIDs[0] != db {
+		t.Fatalf("deploy label %q, commit %q, parts %v", d.Label, d.CommitSHA, d.ServiceIDs)
+	}
 	steps := h.kinds()
 	snap, start := slices.Index(steps, "snapshot"), slices.Index(steps, "start")
 	if snap < 0 || start < 0 || snap > start {

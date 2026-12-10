@@ -236,7 +236,7 @@ var ErrNotFound = errors.New("not found")
 
 func (c *Checker) parts(ctx context.Context, ws, env uuid.UUID) ([]part, error) {
 	rows, err := c.Pool.Query(ctx, `select s.id, s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0),
-			coalesce((s.settings->>'paused')::boolean, false),
+			coalesce((coalesce(s.live_settings, s.settings)->>'paused')::boolean, false), -- deployed, as booking reads it (#1756)
 			`+booking.Part("s", "e")+` * `+booking.Copies("s")+`, `+booking.Ceiling("s", "e")+`,
 			s.settings->'database'
 		from services s join environments e on e.id = s.environment_id

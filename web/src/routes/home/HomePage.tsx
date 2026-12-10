@@ -37,7 +37,7 @@ import { Seg } from '@/components/seg'
 import { buttonVariants } from '@/components/ui/button'
 import { clock, day } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { deployVersion, updateWords } from '@/lib/version'
+import { deployVersion, isUpdatingWords } from '@/lib/version'
 import { AlertFix, fixOf } from '@/routes/alerts/alert-fix'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { STEP_LABEL, stepsQuery } from '@/routes/deployments/model'
@@ -98,11 +98,7 @@ function Running({ ws, d }: { ws: string; d: WorkspaceDeployment }) {
 			>
 				<span>
 					<b className="font-semibold">{d.projectName}</b>{' '}
-					<span className="text-ink-3">
-						{updateWords({ label: d.label, state: 'running' })
-							? `is ${(updateWords({ label: d.label, state: 'running' }) as string).replace(/^U/, 'u')}`
-							: `is deploying ${deployVersion(d)}`}
-					</span>
+					<span className="text-ink-3">{isUpdatingWords(d.label) ?? `is deploying ${deployVersion(d)}`}</span>
 				</span>
 				<span className="shrink-0 text-note text-ink-3 tabular-nums">
 					{secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`}
