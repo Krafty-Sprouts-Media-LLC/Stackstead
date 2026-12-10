@@ -37,7 +37,15 @@ import {
 import { HowItIsDoing } from '@/routes/apps/overview-how'
 import { PartPanel } from '@/routes/apps/part-panel'
 import { PartsMap } from '@/routes/apps/parts-map'
-import { healthLine, isBackupAlert, partBackups, partTrouble } from '@/routes/apps/trouble'
+import {
+	healthLine,
+	isBackupAlert,
+	partBackups,
+	partTrouble,
+	serverAlerts,
+	serverSilent,
+	unreachableServers,
+} from '@/routes/apps/trouble'
 import { WrongPortFix } from '@/routes/apps/wrong-port'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -77,7 +85,12 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	// A backup problem is a warning under the part, never its state: the part still runs (#1637).
 	const backups = partBackups(alerts.data ?? [])
+	// A silent server leaves what its parts do unknown, not running (#1712).
+	const serverId = m?.environment?.serverId
+	const silent = serverSilent(alerts.data ?? [], serverId)
 	const parts = (m?.parts ?? []).map((x) => {
+		if (silent && x.kind !== 'outside')
+			return { ...x, status: 'unknown', why: 'Its server is not reporting', cpuPct: null }
 		const t = trouble.get(x.id)
 		const backup = backups.get(x.id)?.why
 		// The card says why: an alert's title, or how its deploy failed (#1199).
@@ -95,15 +108,24 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const selPart = parts.find((x) => x.id === selected)
 	const set = parts.reduce((t, x) => t + (x.limitBytes || x.memBytes), 0)
 	// What needs you in the copy shown: the open alerts of its parts, as on Home.
-	const mine = (alerts.data ?? []).filter(
-		(a) => a.state === 'open' && a.serviceId && parts.some((x) => x.id === a.serviceId),
-	)
+	// Its server's own alerts are its trouble too (#1712).
+	const mine = [
+		...serverAlerts(alerts.data ?? [], serverId),
+		...(alerts.data ?? []).filter(
+			(a) => a.state === 'open' && a.serviceId && parts.some((x) => x.id === a.serviceId),
+		),
+	]
 	const todos = (notes.data ?? []).filter((n) => n.kind === 'todo')
 	const todoLeft = todos.filter((n) => !n.doneAt).length
 	const exceptions = (notes.data ?? []).filter((n) => n.kind === 'exception')
 	const freshData = parts.some((x) => x.kind === 'database' && x.status === 'new')
 	const base = `/${w.id}/apps/${p.slug ?? p.id}`
-	const st = appState(parts, trouble, false, backups)
+	const st = appState(
+		parts,
+		trouble,
+		!!serverId && unreachableServers(alerts.data ?? []).has(serverId),
+		backups,
+	)
 	const live = shown
 		? (deps.data ?? []).find(
 				(d) => d.projectId === p.id && d.environmentId === shown.id && d.status === 'succeeded',

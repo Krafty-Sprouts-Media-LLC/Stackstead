@@ -232,3 +232,12 @@ describe('the healthy line says only what is so (#1712)', () => {
 		).toBe('1 of 3 parts runs and answers its health check; pg is stopped and cron is not deployed yet')
 	})
 })
+
+describe('a part on a silent server (#1712)', () => {
+	it('is not known, never running', () => {
+		expect(appState([{ id: 'web', status: 'unknown' }], new Map())).toEqual({
+			tone: 'warn',
+			word: 'Not known: its server is not reporting',
+		})
+	})
+})

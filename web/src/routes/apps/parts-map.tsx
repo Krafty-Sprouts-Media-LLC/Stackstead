@@ -87,6 +87,8 @@ export function partState(p: MapPart): { word: string; tone: DotTone } {
 			return { word: 'Stopped', tone: 'off' }
 		case 'paused':
 			return { word: 'Paused', tone: 'off' }
+		case 'unknown':
+			return { word: 'Not known', tone: 'warn' }
 		case 'failed':
 		case 'crashed':
 		case 'unhealthy':

@@ -139,3 +139,16 @@ export function healthLine(
 	if (down.length > 0) line += `; ${names(down)}`
 	return line
 }
+
+/**
+ * Its server's own open alerts (not reporting, out of memory, disk full): they
+ * name no part, but every part on that server is in them (#1712).
+ */
+export function serverAlerts(alerts: Alert[], serverId?: string): Alert[] {
+	if (!serverId) return []
+	return alerts.filter((a) => a.state === 'open' && a.subjectKind === 'server' && a.subjectId === serverId)
+}
+
+/** Its server has stopped reporting, so what its parts do is not known (#1712). */
+export const serverSilent = (alerts: Alert[], serverId?: string) =>
+	serverAlerts(alerts, serverId).some((a) => a.kind === 'server-silent')

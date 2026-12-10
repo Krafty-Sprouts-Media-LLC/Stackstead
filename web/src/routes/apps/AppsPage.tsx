@@ -73,6 +73,9 @@ export function appState(
 			? { tone: 'err', word: 'First deploy failed' }
 			: { tone: 'off', word: 'Not deployed yet' }
 	}
+	// A silent server: what its parts do is not known (#1712).
+	if (parts.some((s) => s.status === 'unknown'))
+		return { tone: 'warn', word: 'Not known: its server is not reporting', note: backupNote(parts, backups) }
 	const tone = (s: { id: string; status: string }) => partTone(s.id, s.status, trouble)
 	const bad = parts.filter((s) => tone(s) === 'err' || tone(s) === 'warn').length
 	if (bad)
