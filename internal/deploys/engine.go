@@ -2313,7 +2313,7 @@ func (r *deployRun) runHook(ctx context.Context, job hookJob, rels []release, wh
 				continue
 			}
 			rd := releaseSpec(rel.plan, cmd)
-			r.log("Running the %s command: %s", map[string]string{"before": "before-release", "after": "after-deploy"}[which], strings.Join(cmd, " "))
+			r.log("Running the %s command in %s: %s", map[string]string{"before": "before-release", "after": "after-deploy"}[which], rel.plan.Service.Name, strings.Join(cmd, " "))
 			if _, err := job(proto.JobRelease, rd, nil, 10*time.Minute); err != nil {
 				return err
 			}
@@ -2393,6 +2393,16 @@ func releasesOf(ctx context.Context, q db.Querier, ws uuid.UUID, group, service 
 		}
 		if i < 0 {
 			i = slices.IndexFunc(plans, fromGit)
+		}
+		// None built from the repository (an app its CI builds): the same
+		// order among the group's parts.
+		if i < 0 {
+			i = slices.IndexFunc(plans, func(p Plan) bool { return inGroup(p) && mainPart(p) })
+		}
+		if i < 0 {
+			i = slices.IndexFunc(plans, func(p Plan) bool {
+				return inGroup(p) && len(p.Snapshot.Settings.Entrypoint) == 0 && len(p.Snapshot.Settings.Command) == 0
+			})
 		}
 		if i < 0 {
 			i = slices.IndexFunc(plans, inGroup)
