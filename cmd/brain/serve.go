@@ -377,7 +377,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		},
 		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck, deploys.MySQLHelperCheck(helperRunsMySQL)},
 		Automatic: automatic,
-		Routes:    domains.Routes,
+		// Every app part gets the dashboard's address as it is now, so a
+		// change of address reaches each at its next deploy (#1689).
+		PanelURL: address.PublicURL,
+		Routes:   domains.Routes,
 		Certs: func(ctx context.Context, q db.Querier, id uuid.UUID) ([]proto.CertBundle, error) {
 			return certs.Bundles(ctx, q, id)
 		},
@@ -718,7 +721,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	controlMachine := &api.ControlMachine{Facts: machine.CachedFacts(ownMachine.Facts, 10*time.Second, time.Now), Samples: &metrics.Control{}}
 	mux := api.NewRouter(api.Deps{
 		ControlMachine: controlMachine,
-		DBUsers:        dbUsers, DBUpgrades: dbUpgrades, Automatic: automatic,
+		DBUsers:        dbUsers, DBUpgrades: dbUpgrades, Automatic: engine.Automatic, // the engine's: with the panel's address (#1689)
 		Imports: moves,
 		Pool:    pool, Store: store, Sessions: auth.NewSessions(pool), TOTP: auth.NewTOTP(box, pool), Box: box,
 		Limiter: auth.NewLimiter(5, 15*time.Minute, time.Now), Setup: setup, Actions: reg, Servers: srvStore,

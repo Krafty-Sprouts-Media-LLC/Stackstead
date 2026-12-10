@@ -18,6 +18,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -147,6 +148,16 @@ func (e *Engine) Waiting(ctx context.Context, wsID, envID uuid.UUID) ([]StagedCh
 		} else if now.Env != nil {
 			now.Env = maps.Clone(now.Env)
 			delete(now.Env, "STACKSTEAD_VERSION")
+		}
+		// A part deployed before Stackstead gave the panel's address (#1689)
+		// gets it at its next deploy; that alone is not a change waiting, or
+		// an upgrade would mark every app part as changed. A change of the
+		// address it was given is one.
+		if _, had := was.Env[variables.PanelURL]; !had && now.Env != nil {
+			if _, has := now.Env[variables.PanelURL]; has {
+				now.Env = maps.Clone(now.Env)
+				delete(now.Env, variables.PanelURL)
+			}
 		}
 		if proto.SpecHash(now) == proto.SpecHash(was) {
 			continue

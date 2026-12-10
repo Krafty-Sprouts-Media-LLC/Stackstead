@@ -110,6 +110,7 @@ type ImportPlan struct {
 	// unread are each service's fields written with a variable whose
 	// default cannot be read, while it is planned (#1238).
 	unread    map[string][]string
+	refLines  []refLine                    // report lines settleRefs finishes (#1688)
 	lines     map[string]map[string]string // a command or entrypoint written as one line, by service (#1427)
 	Services  []PlannedService             `json:"services"`
 	Databases []PlannedDatabase            `json:"databases"` // offered; also listed as services until chosen
@@ -153,6 +154,82 @@ type Options struct {
 	// KeepProfiled plans a service only in a profile that is not started
 	// as well, with its Profiles set, so it can be chosen (Add an app).
 	KeepProfiled bool
+}
+
+// refLine is a report line on a value with references, written while its
+// part is planned and finished by settleRefs once every part is.
+type refLine struct {
+	part     string
+	at       int      // the line's place in Report
+	required []string // ${NAME}, ${NAME:?message}: needed
+	optional []string // in a default or other value
+	bare     []string // $NAME: never filled in at deploy, so always yours
+}
+
+// refMark stands in a report line for who sets the names of refLines[i],
+// until settleRefs writes it.
+func refMark(i int) string { return fmt.Sprintf("\x00ref%d\x00", i) }
+
+// mayBeOurs says whether name may be an address Stackstead sets, so whether
+// it is one to set waits for the whole plan.
+func mayBeOurs(name string) bool { return variables.IsAddress(name) || name == variables.PanelURL }
+
+// settleRefs finishes what planService left open for values with references,
+// now that the plan knows which parts have an address of their own (an app
+// part with a port that is not scheduled, as Part.Addressed): a
+// STACKSTEAD_URL_<PART> of one is Stackstead's, of any other part it is one
+// to set, as before. Each line then says who sets each name.
+func settleRefs(p *ImportPlan) {
+	offered := map[string]bool{}
+	for _, d := range p.Databases {
+		offered[d.Name] = true
+	}
+	var addressed []string
+	for _, s := range p.Services {
+		if s.Settings.Port > 0 && s.Settings.Schedule == "" && !offered[s.Name] {
+			addressed = append(addressed, s.Name)
+		}
+	}
+	for i, l := range p.refLines {
+		var yours, ours, whose []string
+		for _, r := range l.required {
+			if !mayBeOurs(r) {
+				continue
+			}
+			if _, ok := variables.AddressOf(r, l.part, addressed); !ok {
+				for j := range p.Services {
+					if s := &p.Services[j].Settings; p.Services[j].Name == l.part {
+						s.RequiredVars = append(s.RequiredVars, r)
+						slices.Sort(s.RequiredVars)
+						s.RequiredVars = slices.Compact(s.RequiredVars)
+					}
+				}
+			}
+		}
+		named := append(slices.Clone(l.required), l.optional...)
+		slices.Sort(named)
+		for _, n := range slices.Compact(named) {
+			if w, ok := variables.AddressOf(n, l.part, addressed); ok {
+				ours, whose = append(ours, n), append(whose, w)
+			} else {
+				yours = append(yours, n)
+			}
+		}
+		yours = append(yours, l.bare...)
+		slices.Sort(yours)
+		yours = slices.Compact(yours)
+		var said []string
+		if len(yours) > 0 {
+			said = append(said, strings.Join(yours, ", ")+", which you set in Stackstead")
+		}
+		if len(ours) > 0 {
+			said = append(said, strings.Join(ours, ", ")+", which Stackstead sets: "+strings.Join(whose, ", "))
+		}
+		if l.at < len(p.Report) {
+			p.Report[l.at].Text = strings.Replace(p.Report[l.at].Text, refMark(i), strings.Join(said, ", and "), 1)
+		}
+	}
+	p.refLines = nil
 }
 
 func (p *ImportPlan) note(level, format string, args ...any) {
@@ -475,6 +552,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 	sayIfKept()
 	waitsFor(&p)
 	applyBlocks(&p, file)
+	settleRefs(&p)
 	if len(profiled) > 0 {
 		todo := "Add one as its own service if you need it."
 		if opt.KeepProfiled {
@@ -667,17 +745,27 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			continue
 		}
 		required, optional := variables.References(*v)
+		var bare []string
 		for _, r := range refRE.FindAllStringSubmatch(*v, -1) {
-			required = append(required, r[1])
+			bare = append(bare, r[1])
 		}
-		if len(required)+len(optional) > 0 {
-			st.RequiredVars = append(st.RequiredVars, required...)
-			from := append(slices.Clone(required), optional...)
-			slices.Sort(from)
+		if len(required)+len(optional)+len(bare) > 0 {
+			// An address Stackstead may set (PUBLIC_URL, STACKSTEAD_URL_<PART>,
+			// the panel's) waits for the whole plan: settleRefs decides then,
+			// knowing which parts have an address, whether it is one to set,
+			// and says who sets each name (#1688, #1689). A bare $NAME is not
+			// filled in at deploy, so it is always one to set.
+			for _, r := range required {
+				if !mayBeOurs(r) {
+					st.RequiredVars = append(st.RequiredVars, r)
+				}
+			}
+			st.RequiredVars = append(st.RequiredVars, bare...)
 			// Kept as a reference: the value is filled in at deploy, so the
 			// app gets the variable under the name it reads.
 			ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Expand: true, Secret: variables.LooksSecret(k)})
-			p.note(Info, "%s: %s gets its value from %s, which you set in Stackstead.", n, k, strings.Join(slices.Compact(from), ", "))
+			p.refLines = append(p.refLines, refLine{part: n, at: len(p.Report), required: required, optional: optional, bare: bare})
+			p.note(Info, "%s: %s gets its value from %s.", n, k, refMark(len(p.refLines)-1))
 			continue
 		}
 		ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Secret: variables.LooksSecret(k)})

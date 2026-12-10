@@ -10,7 +10,7 @@ import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
-import { addressAtNextDeploy, keptAsText, namesFirst } from './AppVariables'
+import { addressAtNextDeploy, keptAsText, namesFirst, sourceOf } from './AppVariables'
 
 const W = '/api/v1/workspaces/w1'
 
@@ -240,6 +240,15 @@ describe('what the list says', () => {
 		// The Add form says it before it is saved.
 		await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'DATABASE_URL')
 		expect(screen.getByText(/Stackstead already sets DATABASE_URL from PostgreSQL 18/)).toBeInTheDocument()
+	})
+})
+
+describe('the panel’s address (#1689)', () => {
+	it('says Stackstead sets STACKSTEAD_PANEL_URL from the panel’s address, on any app', () => {
+		expect(sourceOf('STACKSTEAD_PANEL_URL', [])).toEqual({
+			text: 'The panel’s address',
+			follows: 'the panel’s address',
+		})
 	})
 })
 
