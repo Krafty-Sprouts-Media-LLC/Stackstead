@@ -37,7 +37,8 @@ export function InvitePage({ token }: { token: string }) {
 		onSuccess: async (res) => {
 			await qc.invalidateQueries({ queryKey: meQuery.queryKey })
 			toast.success(`You joined ${res.workspace.name}.`)
-			navigate({ to: '/$ws', params: { ws: res.workspace.id } })
+			// The dashboard addresses a workspace by its short name, as meQuery does.
+			navigate({ to: '/$ws', params: { ws: res.workspace.slug || res.workspace.id } })
 		},
 	})
 	const signOut = useMutation({

@@ -163,6 +163,54 @@ describe('invite', () => {
 		expect(await screen.findByRole('button', { name: 'Join Okafor Bakeries' })).toBeInTheDocument()
 	})
 
+	// #1721: the dashboard addresses a workspace by its short name, so after
+	// joining, the page goes there, not to the workspace's id.
+	const UUID = '0193c1a2-0000-7000-8000-0000000000aa'
+	const joined = { id: UUID, slug: 'okafor-bakeries', name: 'Okafor Bakeries', role: 'developer' }
+	const accepted = (signedIn: boolean) => ({
+		body: { signedIn, workspace: { id: UUID, name: 'Okafor Bakeries', slug: 'okafor-bakeries' } },
+	})
+
+	it('a new account lands on the workspace it joined, by its short name', async () => {
+		let signedIn = false
+		const chidi = {
+			user: { ...ME.user, email: 'chidi@example.com', instanceAdmin: false },
+			workspaces: [joined],
+		}
+		mockApi({
+			...SETUP_DONE,
+			'GET /api/v1/invites/tok': { body: info },
+			'GET /api/v1/me': () => (signedIn ? { body: chidi } : SIGNED_OUT['GET /api/v1/me']),
+			'POST /api/v1/invites/accept': () => {
+				signedIn = true
+				return accepted(true)
+			},
+		})
+		const router = renderAt('/invite/tok')
+		await userEvent.type(await screen.findByLabelText('Choose a password'), 'chidi long password')
+		await userEvent.click(screen.getByRole('button', { name: 'Join Okafor Bakeries' }))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/okafor-bakeries'))
+		expect(screen.queryByText(/Nothing lives at this address/)).not.toBeInTheDocument()
+	})
+
+	it('someone already signed in lands on the workspace they joined, by its short name', async () => {
+		let joinedIt = false
+		const me = { ...ME, user: { ...ME.user, email: 'chidi@example.com' } }
+		mockApi({
+			...SETUP_DONE,
+			'GET /api/v1/invites/tok': { body: { ...info, hasAccount: true } },
+			'GET /api/v1/me': () => ({ body: joinedIt ? { ...me, workspaces: [...me.workspaces, joined] } : me }),
+			'POST /api/v1/invites/accept': () => {
+				joinedIt = true
+				return accepted(false)
+			},
+		})
+		const router = renderAt('/invite/tok')
+		await userEvent.click(await screen.findByRole('button', { name: 'Join Okafor Bakeries' }))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/okafor-bakeries'))
+		expect(screen.queryByText(/Nothing lives at this address/)).not.toBeInTheDocument()
+	})
+
 	it('explains a used or expired link', async () => {
 		mockApi({
 			'GET /api/v1/invites/tok': apiError(
