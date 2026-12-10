@@ -150,22 +150,62 @@ export function serverAlerts(alerts: Alert[], serverId?: string): Alert[] {
 	return alerts.filter((a) => a.state === 'open' && a.subjectKind === 'server' && a.subjectId === serverId)
 }
 
+/** The servers that have stopped reporting: an open "server-silent" alert (#1712). */
+export function silentServers(alerts: Alert[]): Set<string> {
+	return new Set(
+		alerts
+			.filter((a) => a.state === 'open' && a.subjectKind === 'server' && a.kind === 'server-silent')
+			.map((a) => a.subjectId),
+	)
+}
+
 /** Its server has stopped reporting, so what its parts do is not known (#1712). */
 export const serverSilent = (alerts: Alert[], serverId?: string) =>
-	serverAlerts(alerts, serverId).some((a) => a.kind === 'server-silent')
+	!!serverId && silentServers(alerts).has(serverId)
 
 /**
- * The map's parts as the page shows them: on a silent server, what each does
- * is not known, so none reads running, in the header, the cards or the count
- * (#1712 review).
+ * The statuses a server reports. Never deployed, stopped from its Settings and
+ * held by Stackstead are the control server's own, known however silent the
+ * server is (#1716).
  */
-export function partsOnServer<T extends { kind: string; status: string; cpuPct: number | null }>(
+const REPORTED = new Set([
+	'running',
+	'deploying',
+	'restarting',
+	'starting',
+	'failed',
+	'crashed',
+	'unhealthy',
+	'warning',
+])
+
+/**
+ * Parts as the pages show them: on a silent server, what each reports is not
+ * known, so none reads running, in the header, the cards, the count, the Apps
+ * list or the sidebar (#1712 review, #1716).
+ */
+export function onSilent<T extends { status: string }>(
+	parts: T[],
+	silent: boolean,
+): (T & { why?: string })[] {
+	if (!silent) return parts
+	return parts.map((x) =>
+		REPORTED.has(x.status)
+			? {
+					...x,
+					status: 'unknown',
+					why: 'Its server is not reporting',
+					...('cpuPct' in x ? { cpuPct: null } : {}),
+				}
+			: x,
+	)
+}
+
+/** The map's parts on their server, as onSilent shows them. */
+export function partsOnServer<T extends { status: string }>(
 	parts: T[],
 	alerts: Alert[],
 	serverId?: string,
 ): (T & { why?: string })[] {
-	if (!serverSilent(alerts, serverId)) return parts
-	return parts.map((x) =>
-		x.kind === 'outside' ? x : { ...x, status: 'unknown', why: 'Its server is not reporting', cpuPct: null },
-	)
+	return onSilent(parts, serverSilent(alerts, serverId))
 }

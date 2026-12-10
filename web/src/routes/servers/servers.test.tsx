@@ -35,10 +35,10 @@ const server = (over: Partial<Server> = {}): Server => ({
 	...over,
 })
 
-function api(servers: Server[]) {
+function api(servers: Server[], me: typeof ME = ME) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
-		'GET /api/v1/me': { body: ME },
+		'GET /api/v1/me': { body: me },
 		[`GET ${W}/servers`]: { body: { servers } },
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
 		'GET /api/v1/control': { body: { name: 'control-01', running: 'v0.3.0', newerReady: true } },
@@ -124,6 +124,17 @@ describe('Servers', () => {
 	})
 
 	// V7 (redesign/v7 views/servers7.js VIEWS.servers): a number line, then one lined-up table.
+	it('shows a workspace owner who is not an instance admin the control server, not a link to it (#1742)', async () => {
+		api([server({})], { ...ME, user: { ...ME.user, instanceAdmin: false } })
+		renderAt('/w1/servers')
+		const main = await screen.findByRole('main')
+		const name = await within(main).findByText('control-01')
+		expect(name.closest('a')).toBeNull()
+		expect(within(main).queryByRole('link', { name: /control-01/ })).toBeNull()
+		// It is told an update is ready, but they could not do it.
+		expect(within(main).queryByText('Update')).toBeNull()
+	})
+
 	it('opens with a number line, then one table with the control server first', async () => {
 		api([
 			server(),

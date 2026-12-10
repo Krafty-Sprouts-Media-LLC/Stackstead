@@ -76,18 +76,27 @@ export function troubleNote(p: ShownPart, tone: DotTone): string | undefined {
 /** A scheduled job whose container is up only for a run: between runs it waits (#1712). */
 const waits = (p: MapPart) => p.role === 'job' && p.status === 'running'
 
-/** A job's last run and its next, in words: "Last run OK 40 min ago; next Thu 03:00". */
+/** A run went well: by how it ended, else by its exit code (#1716). */
+const ranOk = (r: NonNullable<MapPart['lastRun']>) =>
+	r.outcome ? r.outcome === 'succeeded' : r.exitCode === 0
+
+/**
+ * A job's runs in words: "Last run OK 40 min ago; next Thu 03:00 UTC", with a
+ * skipped run first ("Run skipped 2 min ago; last run OK 3 h ago; …"): the one
+ * before was still going, or the app was moving (#1716).
+ */
 function runLine(p: MapPart): string {
 	const r = p.lastRun
 	const last = !r
 		? 'Not run yet'
 		: r.outcome === 'timed out'
 			? `Last run timed out ${ago(r.at)}`
-			: r.exitCode === 0
+			: ranOk(r)
 				? `Last run OK ${ago(r.at)}`
 				: // -1: it could not start, so it has no exit code of its own.
 					`Last run failed${r.exitCode == null || r.exitCode < 0 ? '' : ` (exit ${r.exitCode})`} ${ago(r.at)}`
-	if (!p.nextRun) return last
+	const runs = p.lastSkip ? `Run skipped ${ago(p.lastSkip)}${r ? `; ${lowerFirst(last)}` : ''}` : last
+	if (!p.nextRun) return runs
 	// Schedules run in UTC, so the next run says so.
 	const next = new Date(p.nextRun).toLocaleString([], {
 		weekday: 'short',
@@ -95,12 +104,13 @@ function runLine(p: MapPart): string {
 		minute: '2-digit',
 		timeZone: 'UTC',
 	})
-	return `${last}; next ${next} UTC`
+	return `${runs}; next ${next} UTC`
 }
 
 /** A part's state in a word, and its tone. */
 export function partState(p: MapPart): { word: string; tone: DotTone } {
-	if (waits(p)) return { word: 'Waits', tone: 'ok' }
+	// A failed last run is amber, even with its alert snoozed (#1716).
+	if (waits(p)) return { word: 'Waits', tone: p.lastRun && !ranOk(p.lastRun) ? 'warn' : 'ok' }
 	switch (p.status) {
 		case 'running':
 			return { word: 'Running', tone: 'ok' }

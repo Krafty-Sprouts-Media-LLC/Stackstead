@@ -329,6 +329,26 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		)
 	})
 
+	// The control server's page is for instance admins (#1742): a workspace owner who is not one
+	// sees it by its name, as everyone does, but not as a link to a page that would say it is not
+	// there, and with no Update they could not do.
+	it('shows a workspace owner who is not an instance admin the control server, not a link to it', async () => {
+		api('owner', {
+			'GET /api/v1/me': {
+				body: {
+					user: { ...ME.user, instanceAdmin: false },
+					workspaces: [{ id: 'w1', name: 'Harbour & Pine', role: 'owner' }],
+				},
+			},
+			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: true } },
+		})
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		const name = await within(nav).findByText('control-01')
+		expect(name.closest('a')).toBeNull()
+		expect(within(nav).queryByText('Update')).toBeNull()
+	})
+
 	it('has you and a Settings gear at its foot', async () => {
 		api('owner')
 		renderAt('/w1')

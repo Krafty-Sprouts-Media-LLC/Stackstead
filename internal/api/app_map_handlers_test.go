@@ -236,6 +236,53 @@ func TestAppMapPausedInWhatRuns(t *testing.T) {
 	}
 }
 
+// #1716: a database Stackstead holds for an import or a switch (marked held)
+// reads paused like the apps it holds, not stopped as if a person stopped it;
+// and the Apps list says the same as the map.
+func TestHeldPartsInTheMapAndTheAppsList(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, project, envID, web := mapSetup(t, e, c, ws)
+	pg, cache := uuid.NewString(), uuid.NewString()
+	mustExec(t, e, `update services set status = 'running', live_settings = '{"paused": true}' where id = $1`, web)
+	mustExec(t, e, `insert into services (id, workspace_id, environment_id, kind, name, image, status, settings, live_settings) values ($1, $2, $3, 'database', 'pg', 'postgres', 'running', '{"paused": true, "held": true}', '{"paused": true, "held": true}')`, pg, ws, envID)
+	mustExec(t, e, `insert into services (id, workspace_id, environment_id, kind, name, image, status, settings, live_settings) values ($1, $2, $3, 'database', 'cache', 'redis', 'running', '{"paused": true}', '{"paused": true}')`, cache, ws, envID)
+	want := map[string]string{"web": "paused", "pg": "paused", "cache": "stopped"}
+
+	code, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
+	if code != 200 {
+		t.Fatalf("map = %d %v", code, out)
+	}
+	parts := mapParts(t, out)
+	for n, s := range want {
+		if parts[n]["status"] != s {
+			t.Errorf("map: %s status = %v, want %s", n, parts[n]["status"], s)
+		}
+	}
+
+	code, list := e.do(c, "GET", base+"/projects", nil)
+	if code != 200 {
+		t.Fatalf("list = %d %v", code, list)
+	}
+	seen := 0
+	for _, p := range list["projects"].([]any) {
+		for _, en := range p.(map[string]any)["environments"].([]any) {
+			for _, sv := range en.(map[string]any)["services"].([]any) {
+				m := sv.(map[string]any)
+				if s, ok := want[m["name"].(string)]; ok {
+					seen++
+					if m["status"] != s {
+						t.Errorf("Apps list: %s status = %v, want %s", m["name"], m["status"], s)
+					}
+				}
+			}
+		}
+	}
+	if seen != len(want) {
+		t.Fatalf("Apps list showed %d of the %d parts", seen, len(want))
+	}
+}
+
 // #1712: the copies a part runs come from what runs, and its sample says how
 // many copies its memory adds up, so the map can say so.
 func TestAppMapCopies(t *testing.T) {
@@ -297,6 +344,13 @@ func TestAppMapJobRuns(t *testing.T) {
 	last, _ := parts["nightly"]["lastRun"].(map[string]any)
 	if last == nil || last["exitCode"] != float64(0) || last["outcome"] != "succeeded" || last["at"] != at.Format(time.RFC3339) {
 		t.Fatalf("nightly lastRun = %v, want the newest run, exit 0, started %s", parts["nightly"]["lastRun"], at.Format(time.RFC3339))
+	}
+	// The skipped run after it says a run is still going, or the app moves (#1716).
+	if parts["nightly"]["lastSkip"] != at.Add(30*time.Minute).Format(time.RFC3339) {
+		t.Fatalf("nightly lastSkip = %v, want %s", parts["nightly"]["lastSkip"], at.Add(30*time.Minute).Format(time.RFC3339))
+	}
+	if parts["weekly"]["lastSkip"] != nil {
+		t.Fatalf("weekly lastSkip = %v, want none", parts["weekly"]["lastSkip"])
 	}
 	next, _ := parts["nightly"]["nextRun"].(string)
 	if n, err := time.Parse(time.RFC3339, next); err != nil || !n.After(time.Now()) || n.Hour() != 3 || n.Minute() != 0 {
