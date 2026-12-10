@@ -246,6 +246,19 @@ func (m *moveWorld) row(t *testing.T, id uuid.UUID) moveRow {
 }
 
 // quietOps are A's quiet-time steps so far, renewals counted once.
+// endsUndone says the quiet time ended: its last operation other than a
+// renew is an undo. A renew the lease's renewer sent just before it was
+// stopped can arrive after the undo under load; A refuses it, since the lease
+// is over (#1715).
+func endsUndone(ops []string) bool {
+	for i := len(ops) - 1; i >= 0; i-- {
+		if ops[i] != proto.MoveQuietRenew {
+			return ops[i] == proto.MoveQuietUndo
+		}
+	}
+	return false
+}
+
 func (m *moveWorld) quietOps() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -387,7 +400,7 @@ kept:
 
 	// Putting back removes B's copies and their volumes on B.
 	m.d.PutBackMove(ctx, id, "Stopped for the test.")
-	if ops := m.quietOps(); ops[len(ops)-1] != proto.MoveQuietUndo {
+	if ops := m.quietOps(); !endsUndone(ops) {
 		t.Fatalf("putting back did not end the quiet time on A: %v", ops)
 	}
 	got = m.row(t, id)
@@ -598,7 +611,7 @@ func TestMoveLastCopyThatDiffersPutsBack(t *testing.T) {
 	if got.state != "failed" || got.err != "The last copy of notes-db's database on apps-02 differs from its backup: restored, but 1 tables; its backup had 9." {
 		t.Fatalf("move = %+v", got)
 	}
-	if ops := m.quietOps(); ops[len(ops)-1] != proto.MoveQuietUndo {
+	if ops := m.quietOps(); !endsUndone(ops) {
 		t.Fatalf("quiet-time steps = %v", ops)
 	}
 	if n := m.copies(t); n != 0 {
@@ -722,7 +735,7 @@ func TestMoveStopPutsBack(t *testing.T) {
 	if got.state != "failed" || !strings.HasPrefix(got.err, "Stopped by ") {
 		t.Fatalf("move = %+v", got)
 	}
-	if ops := m.quietOps(); ops[len(ops)-1] != proto.MoveQuietUndo {
+	if ops := m.quietOps(); !endsUndone(ops) {
 		t.Fatalf("the quiet time on A was not ended: %v", ops)
 	}
 	if n := m.copies(t); n != 0 {
@@ -1037,7 +1050,7 @@ func TestMoveSwitchPutsBackWhenANoLongerQuiet(t *testing.T) {
 			if s := m.serverOf(t); s != m.server {
 				t.Fatal("the environment left A")
 			}
-			if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietCommit) || ops[len(ops)-1] != proto.MoveQuietUndo {
+			if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietCommit) || !endsUndone(ops) {
 				t.Fatalf("quiet ops = %v", ops)
 			}
 			if n := m.copies(t); n != 0 {
@@ -1377,7 +1390,7 @@ func TestMoveStoppedWhileAIsArmedUndoesTheArm(t *testing.T) {
 		t.Fatalf("A saw %v, want the undo after the arm", order)
 	}
 	ops := m.quietOps()
-	if len(ops) < 2 || ops[0] != proto.MoveQuietArm || ops[len(ops)-1] != proto.MoveQuietUndo {
+	if len(ops) < 2 || ops[0] != proto.MoveQuietArm || !endsUndone(ops) {
 		t.Fatalf("quiet ops = %v, want the arm undone last", ops)
 	}
 	n := len(m.quietOps())
@@ -1439,7 +1452,7 @@ func TestMoveStoppedDuringTheLastRestoreLeavesNothingOnB(t *testing.T) {
 			t.Fatalf("B restored again after the put back: %v", on)
 		}
 	}
-	if ops := m.quietOps(); ops[len(ops)-1] != proto.MoveQuietUndo {
+	if ops := m.quietOps(); !endsUndone(ops) {
 		t.Fatalf("quiet ops = %v", ops)
 	}
 }
@@ -1613,7 +1626,7 @@ func TestMoveSwitchRefusedWhenBStoppedTakingApps(t *testing.T) {
 	if s := m.serverOf(t); s != m.server {
 		t.Fatal("the environment left A")
 	}
-	if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietCommit) || ops[len(ops)-1] != proto.MoveQuietUndo {
+	if ops := m.quietOps(); slices.Contains(ops, proto.MoveQuietCommit) || !endsUndone(ops) {
 		t.Fatalf("quiet ops = %v", ops)
 	}
 }

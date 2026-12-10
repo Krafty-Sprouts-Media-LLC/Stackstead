@@ -25,6 +25,8 @@ export interface MapPart {
 	lastRun?: { at: string; exitCode: number | null; outcome?: 'succeeded' | 'failed' | 'timed out' }
 	/** When a scheduled job runs next. */
 	nextRun?: string
+	/** The newest run skipped since lastRun: the one before was still going, or the app was moving. */
+	lastSkip?: string
 	status: string
 	port: number
 	public: boolean

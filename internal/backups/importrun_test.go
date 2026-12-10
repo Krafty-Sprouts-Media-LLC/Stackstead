@@ -140,7 +140,8 @@ func (c *importWorld) result(t *testing.T) (state, reason string, det databases.
 func (c *importWorld) held(t *testing.T, id uuid.UUID) bool {
 	t.Helper()
 	var p bool
-	if err := c.pool.QueryRow(context.Background(), `select coalesce((settings->>'paused')::boolean, false) from services where id = $1`, id).Scan(&p); err != nil {
+	// Held by Stackstead, marked so: not stopped by a person (#1716).
+	if err := c.pool.QueryRow(context.Background(), `select coalesce((settings->>'paused')::boolean, false) and coalesce((settings->>'held')::boolean, false) from services where id = $1`, id).Scan(&p); err != nil {
 		t.Fatal(err)
 	}
 	return p

@@ -29,8 +29,10 @@ import {
 	type BackupNote,
 	backupNote,
 	mainEnv,
+	onSilent,
 	partBackups,
 	partTrouble,
+	silentServers,
 	type Trouble,
 	unreachableServers,
 } from '@/routes/apps/trouble'
@@ -91,6 +93,11 @@ export function appState(
 	// A backup problem is a warning beside the state, never the state: the parts still run (#1637).
 	const note = backupNote(parts, backups)
 	if (parts.some((s) => tone(s) === 'run')) return { tone: 'run', word: 'Deploying', note }
+	// Nothing runs: never "Running" (#1716). Parts held by Stackstead, or stopped.
+	if (!parts.some((s) => s.status === 'running'))
+		return parts.some((s) => s.status === 'paused')
+			? { tone: 'off', word: 'Held stopped by Stackstead', note }
+			: { tone: 'off', word: 'Stopped', note }
 	if (unreachable) return { tone: 'warn', word: 'Running, but visitors cannot reach it', note }
 	return { tone: 'ok', word: 'Running', note }
 }
@@ -128,9 +135,16 @@ export function AppsPage() {
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const backups = partBackups(alerts.data ?? [])
 	const cut = unreachableServers(alerts.data ?? [])
+	const silent = silentServers(alerts.data ?? [])
 	const stateOf = (p: Project) => {
 		const e = mainEnv(p)
-		return appState(e?.services ?? [], trouble, !!e && cut.has(e.serverId), backups)
+		// A silent server's parts are not known here either (#1716).
+		return appState(
+			onSilent(e?.services ?? [], !!e && silent.has(e.serverId)),
+			trouble,
+			!!e && cut.has(e.serverId),
+			backups,
+		)
 	}
 	const overview = useQuery(overviewQuery(w.id, '1h'))
 	const notes = useQueries({
