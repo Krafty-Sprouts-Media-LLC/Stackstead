@@ -74,7 +74,7 @@ export function ServersPage() {
 			control: {
 				name: control.data?.name ?? 'The control server',
 				running: updates.data?.running,
-				update: !!control.data?.newerReady,
+				update: admin && !!control.data?.newerReady,
 				updating: !!updates.data?.progress?.step,
 			},
 		},

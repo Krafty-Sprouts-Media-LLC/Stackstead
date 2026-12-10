@@ -131,6 +131,8 @@ describe('Servers', () => {
 		const name = await within(main).findByText('control-01')
 		expect(name.closest('a')).toBeNull()
 		expect(within(main).queryByRole('link', { name: /control-01/ })).toBeNull()
+		// It is told an update is ready, but they could not do it.
+		expect(within(main).queryByText('Update')).toBeNull()
 	})
 
 	it('opens with a number line, then one table with the control server first', async () => {
