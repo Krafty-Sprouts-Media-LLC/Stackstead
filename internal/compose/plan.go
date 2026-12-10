@@ -183,11 +183,6 @@ func refMark(i int) string { return fmt.Sprintf("\x00ref%d\x00", i) }
 // it is one to set waits for the whole plan.
 func mayBeOurs(name string) bool { return variables.IsAddress(name) || name == variables.PanelURL }
 
-// settleRefs finishes what planService left open for values with references,
-// now that the plan knows which parts have an address of their own (an app
-// part with a port that is not scheduled, as Part.Addressed): a
-// STACKSTEAD_URL_<PART> of one is Stackstead's, of any other part it is one
-// to set, as before. Each line then says who sets each name.
 // ownerOf is the one addressed part without which name is no address
 // for part, "" when there is no such one.
 func ownerOf(name, part string, addressed []string) string {
@@ -202,6 +197,11 @@ func ownerOf(name, part string, addressed []string) string {
 	return ""
 }
 
+// settleRefs finishes what planService left open for values with references,
+// now that the plan knows which parts have an address of their own (an app
+// part with a port that is not scheduled, as Part.Addressed): a
+// STACKSTEAD_URL_<PART> of one is Stackstead's, of any other part it is one
+// to set, as before. Each line then says who sets each name.
 func settleRefs(p *ImportPlan, rename func(string) string) {
 	if rename == nil {
 		rename = func(n string) string { return n }

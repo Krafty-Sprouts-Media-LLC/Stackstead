@@ -254,6 +254,9 @@ func TestAppMapCopies(t *testing.T) {
 		mustExec(t, e, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes)
 			values ($1, $2, $3, $4, 60, date_trunc('minute', $5::timestamptz), 300, 300, 512)`, web, server, name, now.Add(-time.Hour), now)
 	}
+	// A copy that restarted in the same minute is still one copy (review).
+	mustExec(t, e, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes)
+		values ($1, $2, 'web-a', $3, 60, date_trunc('minute', $4::timestamptz), 300, 300, 512)`, web, server, now.Add(-time.Second), now)
 	// A copy of an earlier minute is not in this sample.
 	mustExec(t, e, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes)
 		values ($1, $2, 'web-old', $3, 60, date_trunc('minute', $4::timestamptz), 300, 300, 512)`, web, server, now.Add(-time.Hour), now.Add(-3*time.Minute))
@@ -283,6 +286,8 @@ func TestAppMapJobRuns(t *testing.T) {
 	at := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 	mustExec(t, e, `insert into job_runs (id, workspace_id, service_id, started_at, finished_at, exit_code, outcome) values ($1, $2, $3, $4, $4, 1, 'failed')`, uuid.NewString(), ws, job, at.Add(-24*time.Hour))
 	mustExec(t, e, `insert into job_runs (id, workspace_id, service_id, started_at, finished_at, exit_code, outcome) values ($1, $2, $3, $4, $5, 0, 'succeeded')`, uuid.NewString(), ws, job, at, at.Add(time.Minute))
+	// A skipped run (the one before still going) is no run: it never reads as the last (review).
+	mustExec(t, e, `insert into job_runs (id, workspace_id, service_id, started_at, finished_at, exit_code, outcome) values ($1, $2, $3, $4, $4, null, 'skipped')`, uuid.NewString(), ws, job, at.Add(30*time.Minute))
 
 	code, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
 	if code != 200 {
@@ -290,7 +295,7 @@ func TestAppMapJobRuns(t *testing.T) {
 	}
 	parts := mapParts(t, out)
 	last, _ := parts["nightly"]["lastRun"].(map[string]any)
-	if last == nil || last["exitCode"] != float64(0) || last["at"] != at.Format(time.RFC3339) {
+	if last == nil || last["exitCode"] != float64(0) || last["outcome"] != "succeeded" || last["at"] != at.Format(time.RFC3339) {
 		t.Fatalf("nightly lastRun = %v, want the newest run, exit 0, started %s", parts["nightly"]["lastRun"], at.Format(time.RFC3339))
 	}
 	next, _ := parts["nightly"]["nextRun"].(string)

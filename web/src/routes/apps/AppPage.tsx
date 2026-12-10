@@ -41,9 +41,9 @@ import {
 	healthLine,
 	isBackupAlert,
 	partBackups,
+	partsOnServer,
 	partTrouble,
 	serverAlerts,
-	serverSilent,
 	unreachableServers,
 } from '@/routes/apps/trouble'
 import { WrongPortFix } from '@/routes/apps/wrong-port'
@@ -87,10 +87,9 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const backups = partBackups(alerts.data ?? [])
 	// A silent server leaves what its parts do unknown, not running (#1712).
 	const serverId = m?.environment?.serverId
-	const silent = serverSilent(alerts.data ?? [], serverId)
-	const parts = (m?.parts ?? []).map((x) => {
-		if (silent && x.kind !== 'outside')
-			return { ...x, status: 'unknown', why: 'Its server is not reporting', cpuPct: null }
+	const onServer = partsOnServer(m?.parts ?? [], alerts.data ?? [], serverId)
+	const parts = onServer.map((x) => {
+		if (x.status === 'unknown') return x
 		const t = trouble.get(x.id)
 		const backup = backups.get(x.id)?.why
 		// The card says why: an alert's title, or how its deploy failed (#1199).
@@ -133,7 +132,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 		: undefined
 	// What is running is the part's own status, as Metrics says it: an open alert or a failed deploy
 	// colours its card but does not stop it (the count read 0 of 4 while Metrics said Running on all four).
-	const up = (m?.parts ?? []).filter((x) => x.kind !== 'outside' && x.status === 'running').length
+	const up = onServer.filter((x) => x.kind !== 'outside' && x.status === 'running').length
 	const own = parts.filter((x) => x.kind !== 'outside').length
 
 	return (

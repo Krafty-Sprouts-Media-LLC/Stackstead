@@ -781,8 +781,6 @@ func plural(n int) string {
 	return "s"
 }
 
-// fromDockerfile is the one part a repository without a usable Compose file
-// makes: built from its plainest Dockerfile, or by Railpack without one.
 // railpackLeftOut is the Railpack part of a repository with no code
 // marker Stackstead knows: left out unless the person keeps it (#1707).
 func railpackLeftOut(repo string) Part {
@@ -791,6 +789,8 @@ func railpackLeftOut(repo string) Part {
 		Builder: "railpack", Context: ".", Public: true, MemoryMB: 256}
 }
 
+// fromDockerfile is the one part a repository without a usable Compose file
+// makes: built from its plainest Dockerfile, or by Railpack without one.
 func fromDockerfile(p *Proposal, f files, readFile func(string) []byte) Part {
 	x := Part{Name: partName(p.Repo.FullName), Kind: KindBuild, Public: true, MemoryMB: 256}
 	if len(f.dockerfiles) == 0 {

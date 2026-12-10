@@ -34,10 +34,12 @@ type mapEnv struct {
 	ServerName string    `json:"serverName"`
 }
 
-// mapRun is a scheduled job's run: when it started, and its exit code.
+// mapRun is a scheduled job's run: when it started, its exit code, and how
+// it ended (succeeded, failed or timed out).
 type mapRun struct {
 	At       time.Time `json:"at"`
 	ExitCode *int      `json:"exitCode"`
+	Outcome  string    `json:"outcome"`
 }
 
 // mapPart is one part of the app in the environment shown.
@@ -182,9 +184,9 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 			sv.workspace_id, e.project_id, sv.created_at,
 			coalesce(nullif(sv.live_settings->'health'->>'kind', ''), nullif(sv.settings->'health'->>'kind', ''), 'stays-up'),
 			-- the copies its newest sample adds up: two sets of them during a deploy (#1712)
-			coalesce((select count(*) from copy_memory cm where cm.service_id = sv.id and cm.step = 60
+			coalesce((select count(distinct cm.container) from copy_memory cm where cm.service_id = sv.id and cm.step = 60
 				and cm.at = date_trunc('minute', c.at)), 0),
-			lr.started_at, lr.exit_code
+			lr.started_at, lr.exit_code, lr.outcome
 		from services sv
 		join environments e on e.id = sv.environment_id
 		left join lateral (
@@ -193,7 +195,9 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 		) c on true
 		-- a scheduled job's newest run (#1712)
 		left join lateral (
-			select started_at, exit_code from job_runs jr where jr.service_id = sv.id order by jr.started_at desc limit 1
+			-- a skipped run (the one before still going) is no run (#1712 review)
+			select started_at, exit_code, outcome from job_runs jr where jr.service_id = sv.id and jr.outcome <> 'skipped'
+			order by jr.started_at desc limit 1
 		) lr on true
 		where sv.environment_id = $1
 		order by sv.kind = 'database', sv.name`, env, s.Now().Add(-5*time.Minute))
@@ -206,9 +210,10 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 		var schedule, image, engine string
 		var ranAt *time.Time
 		var exit *int
+		var outcome *string
 		if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.Status, &p.Port, &p.Replicas, &schedule, &image, &engine, &p.Exception,
 			&p.Domains, &p.MemBytes, &p.LimitBytes, &cpu, &p.Reaches,
-			&p.svc.WorkspaceID, &p.svc.ProjectID, &p.svc.CreatedAt, &p.HealthKind, &p.Copies, &ranAt, &exit); err != nil {
+			&p.svc.WorkspaceID, &p.svc.ProjectID, &p.svc.CreatedAt, &p.HealthKind, &p.Copies, &ranAt, &exit, &outcome); err != nil {
 			return p, err
 		}
 		p.svc.ID, p.svc.Name, p.svc.Kind, p.svc.EnvironmentID = p.ID, p.Name, p.Kind, env
@@ -224,7 +229,7 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 		p.Public = len(p.Domains) > 0
 		if schedule != "" {
 			if ranAt != nil {
-				p.LastRun = &mapRun{At: ranAt.UTC(), ExitCode: exit}
+				p.LastRun = &mapRun{At: ranAt.UTC(), ExitCode: exit, Outcome: *outcome}
 			}
 			if sched, err := cron.ParseStandard(schedule); err == nil {
 				if next := sched.Next(s.Now().UTC()); !next.IsZero() {

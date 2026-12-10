@@ -253,7 +253,11 @@ describe("an app's Overview, V7", () => {
 			link: '/w1/alerts/a2',
 		}
 		const other = { ...silent, id: 'a3', subjectId: 's9', title: 'other-01 stopped reporting' }
-		api({ [`GET ${W}/alerts?state=open`]: { body: { alerts: [silent, other] } } })
+		api({
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [silent, other] } },
+			// The header reads the map of the environment it names.
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+		})
 		renderAt('/w1/apps/p1')
 		const strip = await screen.findByRole('article', { name: 'main-01 stopped reporting' })
 		expect(strip).toHaveAttribute('data-tone', 'err')
@@ -262,6 +266,9 @@ describe("an app's Overview, V7", () => {
 		const parts = screen.getByRole('region', { name: 'Its parts' })
 		expect(within(parts).getAllByRole('button', { name: 'web, Not known' }).length).toBeGreaterThan(0)
 		expect(within(parts).getAllByText('Its server is not reporting').length).toBeGreaterThan(0)
+		// The header and the count say so too, never a green Running (review).
+		expect(parts).toHaveTextContent('0 of 2 running')
+		expect(screen.getAllByText('Not known: its server is not reporting').length).toBeGreaterThan(0)
 	})
 
 	it('counts a part that has an open alert as running, as Metrics does', async () => {

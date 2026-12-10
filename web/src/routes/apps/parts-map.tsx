@@ -81,16 +81,20 @@ function runLine(p: MapPart): string {
 	const r = p.lastRun
 	const last = !r
 		? 'Not run yet'
-		: r.exitCode === 0
-			? `Last run OK ${ago(r.at)}`
-			: `Last run failed${r.exitCode == null ? '' : ` (exit ${r.exitCode})`} ${ago(r.at)}`
+		: r.outcome === 'timed out'
+			? `Last run timed out ${ago(r.at)}`
+			: r.exitCode === 0
+				? `Last run OK ${ago(r.at)}`
+				: `Last run failed${r.exitCode == null ? '' : ` (exit ${r.exitCode})`} ${ago(r.at)}`
 	if (!p.nextRun) return last
+	// Schedules run in UTC, so the next run says so.
 	const next = new Date(p.nextRun).toLocaleString([], {
 		weekday: 'short',
 		hour: '2-digit',
 		minute: '2-digit',
+		timeZone: 'UTC',
 	})
-	return `${last}; next ${next}`
+	return `${last}; next ${next} UTC`
 }
 
 /** A part's state in a word, and its tone. */
@@ -128,7 +132,8 @@ export function partState(p: MapPart): { word: string; tone: DotTone } {
 export function partUse(p: MapPart): string {
 	if (p.outside) return p.where ?? 'Off the server'
 	if (p.status === 'new') return 'Not deployed yet'
-	if (p.status === 'paused') return 'Paused while its database is upgraded'
+	// A database upgrade, conversion or import, or a Dokploy switch, holds it (#1712 review).
+	if (p.status === 'paused') return 'Held stopped while Stackstead works on its data'
 	if (waits(p)) return runLine(p)
 	if (p.cpuPct == null) return 'No numbers in the last 5 minutes'
 	// Memory adds up every copy, so say how many (#1712).

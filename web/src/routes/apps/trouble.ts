@@ -130,7 +130,8 @@ export function healthLine(
 	let line = all
 		? 'Every part runs'
 		: `${up.length} of ${own.length} parts ${up.length === 1 ? 'runs' : 'run'}`
-	if (checked.length > 0 && checked.length === up.length) line += ' and answers its health check'
+	if (checked.length > 0 && checked.length === up.length)
+		line += all || up.length === 1 ? ' and answers its health check' : ' and answer their health checks'
 	else if (checked.length === 1) line += `; ${checked[0]} answers its health check`
 	else if (checked.length > 1) line += `; ${names(checked)} answer their health checks`
 	const down = own
@@ -152,3 +153,19 @@ export function serverAlerts(alerts: Alert[], serverId?: string): Alert[] {
 /** Its server has stopped reporting, so what its parts do is not known (#1712). */
 export const serverSilent = (alerts: Alert[], serverId?: string) =>
 	serverAlerts(alerts, serverId).some((a) => a.kind === 'server-silent')
+
+/**
+ * The map's parts as the page shows them: on a silent server, what each does
+ * is not known, so none reads running, in the header, the cards or the count
+ * (#1712 review).
+ */
+export function partsOnServer<T extends { kind: string; status: string; cpuPct: number | null }>(
+	parts: T[],
+	alerts: Alert[],
+	serverId?: string,
+): (T & { why?: string })[] {
+	if (!serverSilent(alerts, serverId)) return parts
+	return parts.map((x) =>
+		x.kind === 'outside' ? x : { ...x, status: 'unknown', why: 'Its server is not reporting', cpuPct: null },
+	)
+}

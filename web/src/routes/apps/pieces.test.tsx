@@ -100,8 +100,11 @@ describe('PartsMap', () => {
 		const ran = new Date(Date.now() - 40 * 60_000).toISOString()
 		const next = '2026-12-11T03:00:00Z'
 		expect(partState(job({}))).toEqual({ word: 'Waits', tone: 'ok' })
+		expect(
+			partUse(job({ lastRun: { at: ran, exitCode: null, outcome: 'timed out' }, nextRun: next })),
+		).toMatch(/^Last run timed out 40 min ago; next .+/)
 		expect(partUse(job({ lastRun: { at: ran, exitCode: 0 }, nextRun: next }))).toMatch(
-			/^Last run OK 40 min ago; next .+/,
+			/^Last run OK 40 min ago; next .+ UTC$/,
 		)
 		expect(partUse(job({ lastRun: { at: ran, exitCode: 2 }, nextRun: next }))).toMatch(
 			/^Last run failed \(exit 2\) 40 min ago; next .+/,
@@ -126,7 +129,7 @@ describe('PartsMap', () => {
 		// #1712: paused while a database it uses is upgraded
 		expect(partState(part({ status: 'paused' }))).toEqual({ word: 'Paused', tone: 'off' })
 		expect(partUse(part({ status: 'paused', cpuPct: undefined }))).toBe(
-			'Paused while its database is upgraded',
+			'Held stopped while Stackstead works on its data',
 		)
 	})
 })

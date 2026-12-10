@@ -86,9 +86,9 @@ export function appState(
 		}
 	// A backup problem is a warning beside the state, never the state: the parts still run (#1637).
 	const note = backupNote(parts, backups)
-	// A database upgrade or conversion pauses the apps that use it (#1712).
+	// A database upgrade, conversion or import, or a Dokploy switch, holds its parts (#1712).
 	if (parts.some((s) => s.status === 'paused'))
-		return { tone: 'off', word: 'Paused while its database is upgraded', note }
+		return { tone: 'off', word: 'Paused while Stackstead works on its data', note }
 	if (parts.some((s) => tone(s) === 'run')) return { tone: 'run', word: 'Deploying', note }
 	if (unreachable) return { tone: 'warn', word: 'Running, but visitors cannot reach it', note }
 	return { tone: 'ok', word: 'Running', note }

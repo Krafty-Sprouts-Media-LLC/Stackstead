@@ -11,8 +11,8 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 - An app's page shows its server's own alerts (stopped reporting, out of memory, disk full) at the top. While the server is silent, its parts read **Not known** instead of a green **Running**, and the app is not called healthy (#1712).
 - File storage outside the server no longer makes an app read "Running, 1 part needs you".
-- A part paused while a database it uses is upgraded or converted reads **Paused**, not **Running**, and is not counted as running.
-- A scheduled job between runs reads **Waits**, with its last run ("Last run OK 40 min ago", or failed with its exit code) and its next.
+- A part Stackstead holds stopped while it works on the app's data (a database upgrade, conversion or import, or a Dokploy switch) reads **Paused**, not **Running**, and is not counted as running.
+- A scheduled job between runs reads **Waits**, with its last run ("Last run OK 40 min ago", failed with its exit code, or timed out; a run skipped because the one before was still going does not count) and its next, in UTC.
 - The healthy line says what is so: which parts run, which answer a health check, and which are stopped or not deployed yet. It said "Every part answers its health check" for parts with no check.
 - A part's memory says how many copies it adds up ("900 MB of 1.5 GB across 3 copies"), which doubles for a moment while a deploy starts new copies. The copy dots read the copies that run, and show for workers as well as web parts.
 - A failing part with an exception note, and an amber part, say why on their card.

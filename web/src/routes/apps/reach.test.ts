@@ -183,7 +183,10 @@ describe('a part paused while its database is upgraded (#1712)', () => {
 			{ id: 'web', status: 'paused' },
 			{ id: 'db', status: 'running' },
 		]
-		expect(appState(parts, new Map())).toEqual({ tone: 'off', word: 'Paused while its database is upgraded' })
+		expect(appState(parts, new Map())).toEqual({
+			tone: 'off',
+			word: 'Paused while Stackstead works on its data',
+		})
 	})
 	it('a failing part still comes first', () => {
 		const parts = [
@@ -220,6 +223,11 @@ describe('the healthy line says only what is so (#1712)', () => {
 				p('worker', 'running', 'stays-up'),
 			]),
 		).toBe('Every part runs; web and api answer their health checks')
+	})
+	it('speaks of several running parts in the plural (review)', () => {
+		expect(
+			healthLine([p('web', 'running', 'http'), p('api', 'running', 'tcp'), p('worker', 'stopped', 'http')]),
+		).toBe('2 of 3 parts run and answer their health checks; worker is stopped')
 	})
 	it('names a part that does not run, and leaves outside parts out', () => {
 		expect(
