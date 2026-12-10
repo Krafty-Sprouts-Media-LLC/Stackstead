@@ -538,8 +538,17 @@ func (r *Reconciler) rebind(ctx context.Context, k, id string, now time.Time) {
 	if ask == nil {
 		ask = r.askPGArchive
 	}
-	if again, err := ask(ctx, id); err == nil && !again.SpoolMissing {
-		if r.Logf != nil {
+	again, err := ask(ctx, id)
+	r.spoolMu.Lock()
+	w.reboundAt = now // whatever follows, not again within the hour
+	if err == nil {
+		w.pg = again
+	}
+	r.spoolMu.Unlock()
+	if err != nil || !again.SpoolMissing {
+		// Restarted only on PostgreSQL's own word that the folder is
+		// still missing; a slow or unclear answer is not enough.
+		if err == nil && r.Logf != nil {
 			r.Logf("Database %s could not reach its spool folder; it was made again, and its changes are copied again.", id)
 		}
 		return
@@ -548,9 +557,6 @@ func (r *Reconciler) rebind(ctx context.Context, k, id string, now time.Time) {
 	if err != nil {
 		return
 	}
-	r.spoolMu.Lock()
-	w.reboundAt = now
-	r.spoolMu.Unlock()
 	if err := r.Driver.Restart(ctx, name, 2*time.Minute); err != nil {
 		if r.Logf != nil {
 			r.Logf("Database %s cannot reach its spool folder, and restarting it to bind the folder again failed: %v", id, err)

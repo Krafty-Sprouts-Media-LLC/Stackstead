@@ -114,4 +114,7 @@ func (r *Reconciler) followProxyOnce(ctx context.Context) {
 		written++
 		r.Logf("%s", line)
 	}
+	if left > 0 && r.Logf != nil {
+		r.Logf("Proxy: %d more errors in the last minute were not written.", left)
+	}
 }
