@@ -1,6 +1,6 @@
 // The version a person reads: the tag, then the digest shortened like a commit.
 import { describe, expect, it } from 'vitest'
-import { deployVersion, runningWords, updateWords, versionLabel } from '@/lib/version'
+import { deployVersion, isUpdatingWords, runningWords, updateWords, versionLabel } from '@/lib/version'
 
 const DIGEST = 'e831a13f71cc350cde748aa7a0e952744cf842bf0e08eba0a3c49fe61d2445e9'
 
@@ -64,5 +64,16 @@ describe('updateWords (#1638)', () => {
 		expect(deployVersion(d)).toBe('Updating Redis to 8.12.2')
 		expect(runningWords({ projectName: 'wheelsinquirer', label: d.label })).toBe('Updating Redis')
 		expect(runningWords({ projectName: 'wheelsinquirer', label: '' })).toBe('wheelsinquirer deploying')
+	})
+})
+
+describe('isUpdatingWords (#1638)', () => {
+	it('says what a running update does, in either label form', () => {
+		expect(isUpdatingWords('Update PostgreSQL 18.1 → 18.2')).toBe('is updating PostgreSQL 18.1 → 18.2')
+		expect(isUpdatingWords('Updated to Redis 8.12.2')).toBe('is updating Redis to 8.12.2')
+	})
+	it('leaves any other deploy alone', () => {
+		expect(isUpdatingWords('Rolled back to the last one')).toBeNull()
+		expect(isUpdatingWords(null)).toBeNull()
 	})
 })

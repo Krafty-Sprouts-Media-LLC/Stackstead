@@ -63,4 +63,13 @@ describe('booksText', () => {
 			'Books about 256 MB: half its ceiling, until it has run a day.',
 		)
 	})
+	it('counts the deployed copies, not ones only saved', () => {
+		expect(
+			booksText({
+				...base,
+				settings: set({ replicas: 3 }),
+				liveSettings: set({ memoryBytes: 512 * MB, replicas: 1 }),
+			}),
+		).toBe('Books about 256 MB: half its ceiling, until it has run a day.')
+	})
 })

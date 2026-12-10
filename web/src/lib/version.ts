@@ -51,6 +51,12 @@ export function updateWords(d: { label?: string | null; state?: string; status?:
 	return from ? label : `Update ${name} to ${version}`
 }
 
+/** What Home says of a running image update ("is updating Redis 8.12.1 → 8.12.2"), or null for any other deploy. */
+export function isUpdatingWords(label?: string | null): string | null {
+	const words = updateWords({ label, state: 'running' })
+	return words ? `is ${words.replace(/^Updat(?:ing|e) /, 'updating ')}` : null
+}
+
 /** What a top-bar pill says of one running deploy: "Updating Redis" for an image update, else "<app> deploying". */
 export function runningWords(d: { projectName: string; label?: string | null; status?: string }): string {
 	const words = updateWords({ label: d.label, state: 'running' })

@@ -62,9 +62,6 @@ func (e *Engine) registerDBUpdateActions(reg *actions.Registry) {
 			// What the deploy is, from and to (#1638): the dashboard reads it
 			// as "Update Redis 8.12.1 → 8.12.2", then "Updated Redis to 8.12.2".
 			label := "Update " + name + " " + running + " → " + newest
-			if strings.TrimSpace(running) == "" {
-				label = "Updated to " + name + " " + newest
-			}
 			live := ServiceSnapshot{Image: s.LiveImage, Tag: ref, Settings: *s.LiveSettings}
 			dep, err := e.Create(ctx, tx, Request{WorkspaceID: c.WorkspaceID, ServiceID: &s.ID, Trigger: TriggerDashboard, Actor: c.Actor,
 				rollback: map[uuid.UUID]ServiceSnapshot{s.ID: live}, snapshotSelf: d.Engine == databases.Postgres || databases.MySQLLike(d.Engine),
