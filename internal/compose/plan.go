@@ -77,9 +77,10 @@ type PlannedService struct {
 	// healthy for: dropped from WaitFor, since those are healthy first, and
 	// waited for again if one is made a plain part (#881 review).
 	WaitsForDatabases []string `json:"waitsForDatabases,omitempty"`
-	// AddressIfKept are the names it refers to that are the address of a
-	// part only in a profile, by that part: Stackstead sets one only if the
-	// part is kept, and it is to set otherwise (#1698).
+	// AddressIfKept are the names it refers to that are the address of
+	// another part, by that part: Stackstead sets one only if the part is
+	// kept, and it is to set otherwise. A part only in a profile (#1698), or
+	// any part, since Add app lets one be left out by hand (#1713).
 	AddressIfKept map[string]string `json:"addressIfKept,omitempty"`
 }
 
@@ -187,6 +188,20 @@ func mayBeOurs(name string) bool { return variables.IsAddress(name) || name == v
 // part with a port that is not scheduled, as Part.Addressed): a
 // STACKSTEAD_URL_<PART> of one is Stackstead's, of any other part it is one
 // to set, as before. Each line then says who sets each name.
+// ownerOf is the one addressed part without which name is no address
+// for part, "" when there is no such one.
+func ownerOf(name, part string, addressed []string) string {
+	for i, q := range addressed {
+		if q == part {
+			continue
+		}
+		if _, ok := variables.AddressOf(name, part, slices.Delete(slices.Clone(addressed), i, i+1)); !ok {
+			return q
+		}
+	}
+	return ""
+}
+
 func settleRefs(p *ImportPlan, rename func(string) string) {
 	if rename == nil {
 		rename = func(n string) string { return n }
@@ -231,6 +246,15 @@ func settleRefs(p *ImportPlan, rename func(string) string) {
 				continue
 			}
 			if _, ok := variables.AddressOf(r, part, addressed); ok {
+				// The part whose address it is: left out by hand, the name is
+				// to set (#1713). A name any addressed part answers (this
+				// part's own address) has no one owner.
+				if owner := ownerOf(r, part, addressed); owner != "" {
+					if planned.AddressIfKept == nil {
+						planned.AddressIfKept = map[string]string{}
+					}
+					planned.AddressIfKept[r] = owner
+				}
 				continue
 			}
 			if owner, _ := ifKept(r, part); owner != "" {
