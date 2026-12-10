@@ -92,20 +92,18 @@ type Part struct {
 	// (decision 0020 section 7).
 	MySQL *compose.PlannedDatabase `json:"-"`
 	// EstimateMB is what Stackstead measured for this kind of part, 0 when
-	// none; Copies is how many copies of it book their server's memory, 0
-	// for a scheduled part, which runs now and then (#1619). FillBooking
+	// none; Copies is how many copies of it book their server's memory once
+	// it is made, 0 for a scheduled part, which runs now and then (#1619). FillBooking
 	// sets both, so the page works out what a part books as its memory
 	// changes, by the same rule as booking.Book.
 	EstimateMB int `json:"estimateMb,omitempty"`
 	Copies     int `json:"copies"`
 }
 
-// copies is how many copies of x book memory: none for a part left out or
-// scheduled, else its replicas.
+// copies is how many copies of x book memory once made: none for a
+// scheduled part, else its replicas. A part left out is made of none; one
+// only in a profile still says how many it would be, for when it is kept.
 func (x Part) copies() int {
-	if x.Kind == KindLeftOut {
-		return 0
-	}
 	if x.Planned != nil {
 		if x.Planned.Settings.Schedule != "" {
 			return 0
@@ -210,7 +208,9 @@ func (p *Proposal) FillBooking() {
 func (p Proposal) BookMB() int {
 	n := 0
 	for _, x := range p.Parts {
-		n += x.copies() * x.BookMB()
+		if x.Kind != KindLeftOut {
+			n += x.copies() * x.BookMB()
+		}
 	}
 	return n
 }

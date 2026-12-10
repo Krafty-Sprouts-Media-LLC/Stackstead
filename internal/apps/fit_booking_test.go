@@ -204,4 +204,10 @@ func TestProposalBooksCopiesNotSchedules(t *testing.T) {
 	if p.Parts[0].Copies != 3 || p.Parts[1].Copies != 0 || p.Parts[0].EstimateMB != 0 {
 		t.Fatalf("parts %+v", p.Parts)
 	}
+	// A part only in a profile is left out, and says what it books once kept.
+	p.Parts = append(p.Parts, Part{Name: "extra", Kind: KindLeftOut, KeepAs: KindImage, Image: "x", MemoryMB: 512, Planned: planned(2, "")})
+	p.FillBooking()
+	if p.BookMB() != 3*256 || p.Parts[3].Copies != 2 {
+		t.Fatalf("books %d MB, extra %+v", p.BookMB(), p.Parts[3])
+	}
 }
