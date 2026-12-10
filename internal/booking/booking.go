@@ -19,6 +19,11 @@ const (
 	Window = 7 * 24 * time.Hour
 	// Learning is how long a part runs before its own use is booked.
 	Learning = 24 * time.Hour
+	// Stale is how old a part's newest hourly row may be before its
+	// samples count as stopped: the hour's row is written after the hour
+	// ends, so a live part's newest is under two hours old. A part whose
+	// samples stopped keeps its booking and may only rise.
+	Stale = 3 * time.Hour
 )
 
 // History is what a part used over the last Window.

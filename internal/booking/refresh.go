@@ -165,10 +165,10 @@ func ForService(ctx context.Context, q db.Querier, id uuid.UUID, now time.Time) 
 
 func refresh(ctx context.Context, q db.Querier, now time.Time, only *uuid.UUID) error {
 	rows, err := q.Query(ctx, `with h as (
-			select service_id, max(peak_bytes) as peak, min(at) as first from copy_memory
+			select service_id, max(peak_bytes) as peak, min(at) as first, max(at) as last from copy_memory
 			where step = 3600 and at >= $1 and ($2::uuid is null or service_id = $2)
 			group by service_id)
-		select s.id, `+Ceiling("s", "e")+`, e.pull_request is not null, s.image, coalesce(s.settings -> 'database' ->> 'engine', ''), h.peak, h.first
+		select s.id, `+Ceiling("s", "e")+`, e.pull_request is not null, s.image, coalesce(s.settings -> 'database' ->> 'engine', ''), h.peak, h.first, h.last
 		from services s join environments e on e.id = s.environment_id join h on h.service_id = s.id`, now.Add(-Window), only)
 	if err != nil {
 		return err
@@ -176,18 +176,20 @@ func refresh(ctx context.Context, q db.Querier, now time.Time, only *uuid.UUID) 
 	var ids []uuid.UUID
 	var bytes, peaks []int64
 	var whys []string
+	var fresh []bool
 	for rows.Next() {
 		var id uuid.UUID
 		var ceiling, peak int64
 		var preview bool
 		var image, engine string
-		var first time.Time
-		if err := rows.Scan(&id, &ceiling, &preview, &image, &engine, &peak, &first); err != nil {
+		var first, last time.Time
+		if err := rows.Scan(&id, &ceiling, &preview, &image, &engine, &peak, &first, &last); err != nil {
 			rows.Close()
 			return err
 		}
 		b, why := forPart(ceiling, preview, image, engine, &History{PeakBytes: peak, Span: now.Sub(first)})
 		ids, bytes, peaks, whys = append(ids, id), append(bytes, b), append(peaks, peak), append(whys, why)
+		fresh = append(fresh, now.Sub(last) <= Stale)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -197,9 +199,13 @@ func refresh(ctx context.Context, q db.Querier, now time.Time, only *uuid.UUID) 
 		return nil
 	}
 	// A part still learning (under a day) keeps a measured booking it had,
-	// rather than fall back to an estimate.
+	// rather than fall back to an estimate. A part with no fresh rows (its
+	// helper offline, or its samples stopped) may only rise: the week's
+	// window sliding past its old peak is not the part using less
+	// (Review Focus 1).
 	_, err = q.Exec(ctx, `update services s set booked_bytes = n.bytes, booked_why = n.why, booked_peak_bytes = n.peak, booked_at = $5
-		from unnest($1::uuid[], $2::bigint[], $3::text[], $4::bigint[]) as n(id, bytes, why, peak)
-		where s.id = n.id and not (n.why <> 'measured' and s.booked_why = 'measured')`, ids, bytes, whys, peaks, now)
+		from unnest($1::uuid[], $2::bigint[], $3::text[], $4::bigint[], $6::bool[]) as n(id, bytes, why, peak, fresh)
+		where s.id = n.id and not (n.why <> 'measured' and s.booked_why = 'measured')
+		and (n.fresh or s.booked_peak_bytes is null or n.peak > s.booked_peak_bytes)`, ids, bytes, whys, peaks, now, fresh)
 	return err
 }

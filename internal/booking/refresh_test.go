@@ -170,6 +170,50 @@ func TestRefreshKeepsBookingWhenSamplesStop(t *testing.T) {
 	}
 }
 
+// A helper that goes offline (Review Focus 1): no new samples come, so the
+// week's window slides past the old peak. The booking must not fall, as if
+// the part had used less, while nothing measured it.
+func TestRefreshKeepsThePeakWhileTheHelperIsOffline(t *testing.T) {
+	w := setup(t)
+	svc := w.part(w.env, "web", "app", `{"memoryBytes": 2147483648}`, false)
+	h := flat(7*24, 200*mib)
+	h[24] = 1024 * mib // six days ago
+	w.hours(svc, "c1", h...)
+	w.refresh()
+	if s := w.stored(svc); *s.bytes != 1280*mib {
+		t.Fatalf("booked %d MiB, want 1280", *s.bytes/mib)
+	}
+	w.now = w.now.Add(25 * time.Hour) // offline: no rows since
+	w.refresh()
+	if s := w.stored(svc); *s.bytes != 1280*mib || *s.peak != 1024*mib {
+		t.Fatalf("booked %d MiB after a day offline, want the 1280 it had", *s.bytes/mib)
+	}
+	if got := w.onServer(); got != 1280*mib {
+		t.Fatalf("server books %d MiB, want 1280", got/mib)
+	}
+	// Back online, using more: a higher peak from stale-free rows still counts.
+	w.hours(svc, "c1", 1536*mib)
+	w.refresh()
+	if s := w.stored(svc); *s.bytes != 1920*mib {
+		t.Fatalf("booked %d MiB back online at 1.5 GiB, want 1920", *s.bytes/mib)
+	}
+}
+
+// A helper offline with a higher peak in its last rows still raises the
+// booking: only lowering waits for fresh samples.
+func TestRefreshRaisesFromStaleRows(t *testing.T) {
+	w := setup(t)
+	svc := w.part(w.env, "web", "app", `{"memoryBytes": 2147483648}`, false)
+	w.hours(svc, "c1", flat(48, 200*mib)...)
+	w.refresh()
+	w.exec(`update copy_memory set peak_bytes = $2 where service_id = $1 and at = $3`, svc, 512*mib, w.now.Add(-time.Hour))
+	w.now = w.now.Add(5 * time.Hour)
+	w.refresh()
+	if s := w.stored(svc); *s.bytes != 640*mib {
+		t.Fatalf("booked %d MiB, want 640 from the stale 512 MiB peak", *s.bytes/mib)
+	}
+}
+
 // A deployed part with 2 copies, a queued one, a paused one and a scheduled
 // one (Review Focus 5) on one server.
 func TestServerSQLCountsQueuedAndCopies(t *testing.T) {
