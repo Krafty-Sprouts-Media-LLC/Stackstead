@@ -301,6 +301,21 @@ describe('one server', () => {
 			expect(screen.getByText('4.2 GB free to set aside')).toBeInTheDocument()
 		})
 
+		// #1731: a member sees only some apps; the server says what it books in all.
+		it("says the server's own booked total, not only the parts the viewer sees", async () => {
+			api(
+				{ ...big, bookedBytes: 8 * GB },
+				{
+					[`GET ${W}/overview?range=1h`]: {
+						body: booked([{ bookedBytes: 2 * GB, limitBytes: 4 * GB, memBytes: GB }]),
+					},
+				},
+			)
+			renderAt('/w1/servers/s1')
+			expect(await screen.findByText('Booked 8 of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
+			expect(screen.getByText('2.3 GB free to set aside')).toBeInTheDocument()
+		})
+
 		it('counts a part an older control server sends without a booking by its limit, else its use', async () => {
 			api(big, {
 				[`GET ${W}/overview?range=1h`]: {

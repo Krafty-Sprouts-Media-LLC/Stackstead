@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
@@ -138,15 +139,43 @@ func (s *server) listServers(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	booked, err := s.bookedOn(r.Context(), workspaceFrom(r), ids)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	items := make([]map[string]any, 0, len(list))
 	for _, x := range list {
 		var l *proto.Metrics
 		if m, ok := latest[x.ID]; ok {
 			l = &m
 		}
-		items = append(items, s.serverJSON(r.Context(), x, l))
+		item := s.serverJSON(r.Context(), x, l)
+		item["bookedBytes"] = booked[x.ID]
+		items = append(items, item)
 	}
 	writeJSON(w, 200, map[string]any{"servers": items})
+}
+
+// bookedOn is what each of the workspace's servers ids books of its memory
+// (#1731): every part on it, as Add app, moves and previews count it, not
+// only the parts the viewer can see.
+func (s *server) bookedOn(ctx context.Context, ws uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]int64, error) {
+	rows, err := s.Pool.Query(ctx, `select v.id, `+booking.OnServer("v.id")+` from servers v where v.workspace_id = $1 and v.id = any($2)`, ws, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[uuid.UUID]int64{}
+	for rows.Next() {
+		var id uuid.UUID
+		var b int64
+		if err := rows.Scan(&id, &b); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out[id] = b
+	}
+	return out, rows.Err()
 }
 
 // pathServer loads the {id} server inside the request's workspace.
@@ -178,8 +207,14 @@ func (s *server) getServer(w http.ResponseWriter, r *http.Request) {
 	if m, ok := latest[x.ID]; ok {
 		l = &m
 	}
+	booked, err := s.bookedOn(r.Context(), workspaceFrom(r), []uuid.UUID{x.ID})
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	out := s.serverJSON(r.Context(), x, l)
 	out["builds"] = buildsJSON(x)
+	out["bookedBytes"] = booked[x.ID]
 	writeJSON(w, 200, out)
 }
 
