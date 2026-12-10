@@ -1757,6 +1757,26 @@ describe('Add an app, memory booked beside the ceilings (#1619)', () => {
 		expect(await screen.findByRole('button', { name: /test-01/ })).toHaveAttribute('aria-pressed', 'true')
 	})
 
+	// #1720: a server with room offers more than 2 GB, and the file's own 3 GB
+	// stays chosen; one without room offers no size it can't give.
+	it("offers sizes above 2 GB that the chosen server can give, and keeps the file's", async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: { ...happy, parts: [{ ...happy.parts[0], memoryMb: 3072 }] },
+					servers: [{ ...test01, freeMb: 9000, totalMb: 8192, marginMb: 1024 }],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		const picker = await screen.findByRole('radiogroup', { name: /^Memory for / })
+		expect(within(picker).getByRole('radio', { name: '3 GB' })).toBeChecked()
+		expect(within(picker).getByRole('radio', { name: '4 GB' })).toBeInTheDocument()
+		expect(within(picker).getByRole('radio', { name: '6 GB' })).toBeInTheDocument()
+		expect(within(picker).queryByRole('radio', { name: '8 GB' })).toBeNull()
+	})
+
 	it('never fits a part whose ceiling is more than the server can give', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {

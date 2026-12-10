@@ -126,18 +126,19 @@ func NewPreview(s string) string {
 }
 
 // Copies is the SQL for how many copies of the part s book memory: 0 while
-// it is paused or scheduled (a scheduled part runs now and then; a paused
-// one does not run), else its replicas.
+// it is paused (it does not run), 1 while it is scheduled (one run at a
+// time, and it needs its memory free whenever it runs, #1724), else its
+// replicas. Like the rest of the rule it reads the deployed settings, so a
+// schedule saved and not yet deployed changes nothing.
 func Copies(s string) string {
-	return fmt.Sprintf(`(case when coalesce((coalesce(%[1]s.live_settings, %[1]s.settings) ->> 'paused')::boolean, false)
-			or coalesce(%[1]s.settings ->> 'schedule', '') <> '' then 0
+	return fmt.Sprintf(`(case when coalesce((coalesce(%[1]s.live_settings, %[1]s.settings) ->> 'paused')::boolean, false) then 0
+		when coalesce(coalesce(%[1]s.live_settings, %[1]s.settings) ->> 'schedule', '') <> '' then 1
 		else greatest(coalesce((coalesce(%[1]s.live_settings, %[1]s.settings) ->> 'replicas')::int, 1), 1) end)`, s)
 }
 
 // OnServer is the SQL for the bytes booked on the server whose id is the
 // SQL expression server: every part there that is deployed or will be, and
-// is not paused or scheduled (a scheduled part runs now and then; a paused
-// one does not run), for each of its copies.
+// is not paused, for each copy that books (see Copies).
 func OnServer(server string) string {
 	return fmt.Sprintf(`coalesce((select sum(%s * %s)
 		from services bs join environments be on be.id = bs.environment_id

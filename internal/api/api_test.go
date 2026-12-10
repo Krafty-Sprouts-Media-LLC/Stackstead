@@ -343,11 +343,17 @@ func TestAdminCreateWorkspace_AdminNotMemberAndInviteWorks(t *testing.T) {
 	if code, out := e.do(chidi, "POST", "/api/v1/invites/accept", map[string]any{"token": token, "password": "short"}); code != 422 {
 		t.Fatalf("short password accept = %d %v", code, out)
 	}
-	if code, out := e.do(chidi, "POST", "/api/v1/invites/accept", map[string]any{"token": token, "password": "chidi long password"}); code != 200 || out["signedIn"] != true {
-		t.Fatalf("accept = %d %v", code, out)
+	code, acc := e.do(chidi, "POST", "/api/v1/invites/accept", map[string]any{"token": token, "password": "chidi long password"})
+	if code != 200 || acc["signedIn"] != true {
+		t.Fatalf("accept = %d %v", code, acc)
 	}
 	_, cme := e.do(chidi, "GET", "/api/v1/me", nil)
 	w := cme["workspaces"].([]any)[0].(map[string]any)
+	// The dashboard addresses a workspace by its short name (#1721), so the
+	// accept answer carries the same one /me gives.
+	if got := acc["workspace"].(map[string]any); got["slug"] == "" || got["slug"] == nil || got["slug"] != w["slug"] {
+		t.Fatalf("accept workspace = %v, /me = %v", got, w)
+	}
 	if w["name"] != "Okafor Bakeries" || w["role"] != "owner" {
 		t.Fatalf("chidi workspaces = %v", cme)
 	}

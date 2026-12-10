@@ -39,7 +39,7 @@ export type Me = {
 export type InviteInfo = { workspace: string; role: Role; email: string; hasAccount: boolean }
 
 /** POST /api/v1/invites/accept */
-export type InviteAccepted = { signedIn: boolean; workspace: { id: string; name: string } }
+export type InviteAccepted = { signedIn: boolean; workspace: { id: string; name: string; slug?: string } }
 
 /** POST /api/v1/me/2fa/begin */
 export type TwoFactorBegin = { otpauthUrl: string }

@@ -95,3 +95,17 @@ func TestProxyUpstreamNeverMakesAStorePublic(t *testing.T) {
 		t.Fatalf("web = %+v, want it public", w)
 	}
 }
+
+// A memory size the file sets above 2 GB, written as a variable with a
+// default as biobele's worker-video does, is kept, not replaced (#1720).
+func TestTheFilesLargeMemoryIsKept(t *testing.T) {
+	for _, line := range []string{"mem_limit: 3g", "mem_limit: ${VIDEO_WORKER_MEMORY:-3g}", "deploy:\n      resources:\n        limits:\n          memory: ${M:-3g}"} {
+		p := readRepo(t, repoOf(t, map[string]string{
+			"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  worker-video:\n    build: .\n    command: node worker.js\n    " + line + "\n",
+			"Dockerfile":   "FROM node:20\nEXPOSE 3000\n",
+		}))
+		if w := part(t, p, "worker-video"); w.MemoryMB != 3072 {
+			t.Errorf("%s: worker-video memory = %d, want the file's 3072", line, w.MemoryMB)
+		}
+	}
+}
