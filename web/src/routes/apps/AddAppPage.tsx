@@ -642,7 +642,9 @@ function Choose({
 	// Left out, and kept anyway (an exception): both have a card under "Left out".
 	// A service only in a Compose profile has its own list, to keep (#1278).
 	const out = parts.filter((p) => !p.keepAs && (p.kind === 'left-out' || isException(p)))
-	const profiled = parts.filter((p) => p.keepAs)
+	const profiled = parts.filter((p) => p.keepAs && (p.profiles ?? []).length > 0)
+	// No app code found: the Railpack part, left out unless kept (#1707).
+	const maybe = parts.filter((p) => p.keepAs && (p.profiles ?? []).length === 0)
 	const kept = parts.filter((p) => p.kind !== 'left-out')
 	const dbs = parts.filter((p) => p.kind === 'database').length
 	const stillOut = parts.filter((p) => !p.keepAs && p.kind === 'left-out')
@@ -937,6 +939,17 @@ function Choose({
 								})
 							}
 						/>
+					))}
+				</Sec>
+			)}
+
+			{maybe.length > 0 && (
+				<Sec
+					title="Railpack may build it"
+					hint="No Dockerfile and none of the files Railpack usually builds from were found. Keep it to try a Railpack build."
+				>
+					{maybe.map((p) => (
+						<ProfiledCard key={p.name} part={p} onKeep={(keep) => keepProfiled(p.name, keep)} />
 					))}
 				</Sec>
 			)}

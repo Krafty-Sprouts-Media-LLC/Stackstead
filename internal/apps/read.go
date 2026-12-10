@@ -152,13 +152,25 @@ func codeFile(base string) bool {
 const maxSniffed = 12
 
 // sniffCompose adds to the nested Compose files those YAML files, whatever
-// their name, whose top level has services or an x-stackstead block (#1686).
-// Read only when no file at the top is named as a Compose file.
+// their name, whose top level has services or an x-stackstead block (#1686),
+// beside a top-level Compose file too (#1708). Files that are clearly not
+// Compose files are not read, and those whose path names a deploy are read
+// first, so the cap is spent where a Compose file is likely (#1713).
 func sniffCompose(f *files) {
-	if len(f.compose) > 0 || len(f.prod) > 0 || f.label == nil {
+	if f.label == nil {
 		return
 	}
-	for i, y := range f.yamls {
+	var likely, rest []string
+	for _, y := range f.yamls {
+		switch {
+		case notCompose(y):
+		case composeLike(y):
+			likely = append(likely, y)
+		default:
+			rest = append(rest, y)
+		}
+	}
+	for i, y := range append(likely, rest...) {
 		if i == maxSniffed {
 			break
 		}
@@ -173,6 +185,34 @@ func sniffCompose(f *files) {
 		}
 	}
 	sortShallow(f.nested)
+}
+
+// notCompose says a YAML file is clearly something else: a lock file, or
+// a translation (#1713).
+func notCompose(p string) bool {
+	base := path.Base(p)
+	if strings.HasSuffix(base, "-lock.yaml") || strings.HasSuffix(base, "-lock.yml") || strings.HasSuffix(base, ".lock.yaml") {
+		return true
+	}
+	for seg := range strings.SplitSeq(path.Dir(p), "/") {
+		switch seg {
+		case "locales", "locale", "i18n", "translations", "lang":
+			return true
+		}
+	}
+	return false
+}
+
+// composeLike says a YAML file's path names a deploy, where a Compose
+// file usually sits: it is read first (#1713).
+func composeLike(p string) bool {
+	low := strings.ToLower(p)
+	for _, w := range []string{"docker", "compose", "deploy", "stack", "swarm", "infra", "prod"} {
+		if strings.Contains(low, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // sortShallow puts the shallowest first, then by name.
@@ -391,7 +431,8 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		p.Warnings = append(p.Warnings, "No app code here. `"+f.nested[0]+"` looks like a Compose file: choose it above to read it, or use Import a Compose file."+
 			alsoNested(f.nested[1:]))
 	case !usedCompose && noCode:
-		p.Warnings = append(p.Warnings, "No app code here: no Dockerfile, and nothing Railpack builds from. Add one to the repository, or use Import a Compose file.")
+		p.Warnings = append(p.Warnings, "No app code found: no Dockerfile, and none of the files Railpack usually builds from. "+
+			"Keep "+partName(p.Repo.FullName)+" if Railpack can build this repository; otherwise add a Dockerfile, or use Import a Compose file.")
 	case !usedCompose && len(f.nested) > 0:
 		p.Warnings = append(p.Warnings, "`"+f.nested[0]+"` was found but not read: choose it above to read it instead of the Dockerfile."+
 			alsoNested(f.nested[1:]))
@@ -437,6 +478,11 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		markRequired(p.Vars, p.Parts)
 	} else if !noCode {
 		p.Parts = []Part{fromDockerfile(&p, f, readFile)}
+		p.Vars = classify(env, p.Parts, nil)
+	} else if len(f.nested) == 0 {
+		// Railpack finds more than the list knows: offer its part left
+		// out, to keep, rather than refuse the repository (#1707).
+		p.Parts = []Part{railpackLeftOut(p.Repo.FullName)}
 		p.Vars = classify(env, p.Parts, nil)
 	} else {
 		p.Vars = classify(env, nil, nil)
@@ -733,6 +779,14 @@ func plural(n int) string {
 		return ""
 	}
 	return "s"
+}
+
+// railpackLeftOut is the Railpack part of a repository with no code
+// marker Stackstead knows: left out unless the person keeps it (#1707).
+func railpackLeftOut(repo string) Part {
+	what := "Built by Railpack, which works out how from its files"
+	return Part{Name: partName(repo), Kind: KindLeftOut, KeepAs: KindBuild, KeepWhat: what, What: what,
+		Builder: "railpack", Context: ".", Public: true, MemoryMB: 256}
 }
 
 // fromDockerfile is the one part a repository without a usable Compose file

@@ -3,6 +3,7 @@ package apps
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -148,5 +149,77 @@ func TestOwnAddressNoteSaysWhatItIs(t *testing.T) {
 				t.Errorf("%s note = %q", v.Name, v.Note)
 			}
 		}
+	}
+}
+
+// A repository whose code marker is not on the list is not refused: its
+// Railpack part is offered left out, to keep (#1707).
+func TestNoCodeOffersRailpackLeftOut(t *testing.T) {
+	r := repoOf(t, map[string]string{"README.md": "# Odd\n", "build.zig": "const std = @import(\"std\");\n"})
+	p := readAs(t, r, "acme/odd", "")
+	if len(p.Parts) != 1 {
+		t.Fatalf("parts = %+v, want the Railpack part, left out", p.Parts)
+	}
+	x := p.Parts[0]
+	if x.Kind != KindLeftOut || x.KeepAs != KindBuild || x.Builder != "railpack" || x.Context != "." {
+		t.Fatalf("part = %+v, want a Railpack build left out, to keep", x)
+	}
+	w := strings.Join(p.Warnings, "\n")
+	if !strings.Contains(w, "No app code found") || !strings.Contains(w, "Keep "+x.Name+" if Railpack can build") {
+		t.Fatalf("warnings %q, want them to say no code was found and that it can be kept", w)
+	}
+}
+
+// Kept, it is made as a Railpack build; left out, nothing is made (#1707).
+func TestCreateKeepsTheRailpackPartLeftOut(t *testing.T) {
+	r := repoOf(t, map[string]string{"README.md": "# Odd\n", "build.zig": "x\n"})
+	name := readAs(t, r, "iamkingsleyf/happy", "").Parts[0].Name
+	w := newCWorld(t, r)
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server}); err == nil || !strings.Contains(err.Error(), "nothing to make") {
+		t.Fatalf("left out: err = %v, want nothing to make", err)
+	}
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server,
+		Parts: []Part{{Name: name, Kind: KindBuild, Public: true, Port: 3000, MemoryMB: 256}}}); err != nil {
+		t.Fatal(err)
+	}
+	var source []byte
+	if err := w.pool.QueryRow(context.Background(), `select source from services where name = $1`, name).Scan(&source); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(source), `"railpack"`) {
+		t.Fatalf("source %s, want a Railpack build", source)
+	}
+}
+
+// A top-level Compose file for development does not hide a production one
+// with another name further down (#1708).
+func TestSniffBesideATopLevelComposeFile(t *testing.T) {
+	r := repoOf(t, map[string]string{
+		"compose.yml":      "services:\n  app:\n    build: .\n",
+		"Dockerfile":       "FROM nginx\n",
+		"deploy/stack.yml": "services:\n  app:\n    image: ghcr.io/acme/shop:1\n",
+		"mkdocs.yml":       "site_name: Docs\n",
+	})
+	p := readAs(t, r, "acme/shop", "")
+	if p.ComposeFile != "compose.yml" || !slices.Contains(p.ComposeFiles, "deploy/stack.yml") || slices.Contains(p.ComposeFiles, "mkdocs.yml") {
+		t.Fatalf("compose %q, files %v, want compose.yml read and deploy/stack.yml offered", p.ComposeFile, p.ComposeFiles)
+	}
+}
+
+// Many YAML files that are clearly not Compose files (a Rails app's config
+// and locales) do not use up the files read before the Compose file (#1713).
+func TestSniffCapReachesTheComposeFile(t *testing.T) {
+	files := map[string]string{
+		"Gemfile":          "source 'https://rubygems.org'\n",
+		"docker/stack.yml": "services:\n  app:\n    image: ghcr.io/acme/shop:1\n",
+		"pnpm-lock.yaml":   "lockfileVersion: '9.0'\n",
+	}
+	for i := range 2 * maxSniffed {
+		files[fmt.Sprintf("config/a%02d.yml", i)] = "x: 1\n"
+		files[fmt.Sprintf("config/locales/l%02d.yml", i)] = "en:\n  hi: Hi\n"
+	}
+	p := readAs(t, repoOf(t, files), "acme/shop", "")
+	if !slices.Contains(p.ComposeFiles, "docker/stack.yml") {
+		t.Fatalf("compose files = %v, want docker/stack.yml offered", p.ComposeFiles)
 	}
 }

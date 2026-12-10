@@ -37,7 +37,15 @@ import {
 import { HowItIsDoing } from '@/routes/apps/overview-how'
 import { PartPanel } from '@/routes/apps/part-panel'
 import { PartsMap } from '@/routes/apps/parts-map'
-import { isBackupAlert, partBackups, partTrouble } from '@/routes/apps/trouble'
+import {
+	healthLine,
+	isBackupAlert,
+	partBackups,
+	partsOnServer,
+	partTrouble,
+	serverAlerts,
+	unreachableServers,
+} from '@/routes/apps/trouble'
 import { WrongPortFix } from '@/routes/apps/wrong-port'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -77,7 +85,11 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	// A backup problem is a warning under the part, never its state: the part still runs (#1637).
 	const backups = partBackups(alerts.data ?? [])
-	const parts = (m?.parts ?? []).map((x) => {
+	// A silent server leaves what its parts do unknown, not running (#1712).
+	const serverId = m?.environment?.serverId
+	const onServer = partsOnServer(m?.parts ?? [], alerts.data ?? [], serverId)
+	const parts = onServer.map((x) => {
+		if (x.status === 'unknown') return x
 		const t = trouble.get(x.id)
 		const backup = backups.get(x.id)?.why
 		// The card says why: an alert's title, or how its deploy failed (#1199).
@@ -95,15 +107,24 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const selPart = parts.find((x) => x.id === selected)
 	const set = parts.reduce((t, x) => t + (x.limitBytes || x.memBytes), 0)
 	// What needs you in the copy shown: the open alerts of its parts, as on Home.
-	const mine = (alerts.data ?? []).filter(
-		(a) => a.state === 'open' && a.serviceId && parts.some((x) => x.id === a.serviceId),
-	)
+	// Its server's own alerts are its trouble too (#1712).
+	const mine = [
+		...serverAlerts(alerts.data ?? [], serverId),
+		...(alerts.data ?? []).filter(
+			(a) => a.state === 'open' && a.serviceId && parts.some((x) => x.id === a.serviceId),
+		),
+	]
 	const todos = (notes.data ?? []).filter((n) => n.kind === 'todo')
 	const todoLeft = todos.filter((n) => !n.doneAt).length
 	const exceptions = (notes.data ?? []).filter((n) => n.kind === 'exception')
 	const freshData = parts.some((x) => x.kind === 'database' && x.status === 'new')
 	const base = `/${w.id}/apps/${p.slug ?? p.id}`
-	const st = appState(parts, trouble, false, backups)
+	const st = appState(
+		parts,
+		trouble,
+		!!serverId && unreachableServers(alerts.data ?? []).has(serverId),
+		backups,
+	)
 	const live = shown
 		? (deps.data ?? []).find(
 				(d) => d.projectId === p.id && d.environmentId === shown.id && d.status === 'succeeded',
@@ -111,7 +132,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 		: undefined
 	// What is running is the part's own status, as Metrics says it: an open alert or a failed deploy
 	// colours its card but does not stop it (the count read 0 of 4 while Metrics said Running on all four).
-	const up = (m?.parts ?? []).filter((x) => x.kind !== 'outside' && x.status === 'running').length
+	const up = onServer.filter((x) => x.kind !== 'outside' && x.status === 'running').length
 	const own = parts.filter((x) => x.kind !== 'outside').length
 
 	return (
@@ -165,7 +186,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							<Dot tone="ok" className="self-center" />
 							<b className="font-semibold">{p.name} is healthy.</b>
 							<span className="text-ink-2">
-								Every part answers its health check
+								{healthLine(parts)}
 								{live && (
 									<>
 										, live on <span className="font-mono">{deployVersion(live)}</span> since{' '}

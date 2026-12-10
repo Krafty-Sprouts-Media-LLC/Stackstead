@@ -7,6 +7,23 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.12.5] - 2026-12-10
+
+An app's Overview says what is so: a silent server, parts Stackstead holds stopped, scheduled jobs between runs, memory across copies, and why a card is red or amber. Add app offers a Railpack build it does not recognise and finds more Compose files. Update with the **Update** button; helpers update themselves.
+
+### Apps
+
+- An app's page shows its server's own alerts (stopped reporting, out of memory, disk full) at the top. While the server is silent, its parts read **Not known** instead of a green **Running**, and the app is not called healthy (#1712).
+- File storage outside the server no longer makes an app read "Running, 1 part needs you".
+- A part Stackstead holds stopped (during a database upgrade or import, the old part a conversion keeps, or a Dokploy switch) reads **Paused**, "Held stopped by Stackstead", not **Running**, and is not counted as running. Like a stopped part, it does not change the app's state unless every part is held.
+- A scheduled job between runs reads **Waits**, with its last run ("Last run OK 40 min ago", failed with its exit code when it has one, or timed out; a run skipped because the one before was still going does not count) and its next, in UTC.
+- The healthy line says what is so: which parts run, which answer a health check, and which are stopped or not deployed yet. It said "Every part answers its health check" for parts with no check.
+- A part's memory says how many copies it adds up ("900 MB of 1.5 GB across 3 copies"), which doubles for a moment while a deploy starts new copies. The copy dots read the copies that run, and show for workers as well as web parts.
+- A failing part with an exception note, and an amber part, say why on their card.
+- Add app no longer refuses a repository whose code it does not recognise. With no Dockerfile and none of the files Railpack usually builds from, it offers the Railpack part left out, under "Railpack may build it": keep it to try a Railpack build (#1707).
+- Add app finds a Compose file by what it holds beside a top-level Compose file too, so a production `deploy/stack.yml` is offered beside a development `compose.yml` (#1708). Lock files and translations are not read, and files in folders such as `docker/` or `deploy/` are read first (#1713).
+- Add app asks for a part's address variable (`STACKSTEAD_URL_TOOLS`, say) when you leave that part out by hand, as it already did for a part only in a profile (#1713).
+
 ## [1.12.4] - 2026-12-10
 
 Add app that waits for a linked database and finds a Compose file by what it holds, a release step that runs in the app's main part, references read the same everywhere, and an Out of memory alert that clears once the memory is raised. Update with the **Update** button; helpers update themselves.

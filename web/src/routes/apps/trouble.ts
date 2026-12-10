@@ -105,3 +105,67 @@ export function unreachableServers(alerts: Alert[]): Set<string> {
 export function mainEnv(p: Project) {
 	return p.environments.find((e) => e.production) ?? p.environments[0]
 }
+
+/** Names in a sentence: "web", "web and api", "web, api and worker". */
+const names = (xs: string[]) =>
+	xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`
+
+const NOT_RUNNING: Record<string, string> = {
+	stopped: 'stopped',
+	new: 'not deployed yet',
+	paused: 'held stopped by Stackstead',
+}
+
+/**
+ * The healthy line in words that are so (#1712): which parts run, which of
+ * those answer a health check (stays-up is no check), and which do not run.
+ */
+export function healthLine(
+	parts: { name: string; status: string; healthKind?: string; kind: string }[],
+): string {
+	const own = parts.filter((p) => p.kind !== 'outside' && p.status !== 'outside')
+	const up = own.filter((p) => p.status === 'running')
+	const checked = up.filter((p) => p.healthKind && p.healthKind !== 'stays-up').map((p) => p.name)
+	const all = up.length === own.length
+	let line = all
+		? 'Every part runs'
+		: `${up.length} of ${own.length} parts ${up.length === 1 ? 'runs' : 'run'}`
+	if (checked.length > 0 && checked.length === up.length)
+		line += all || up.length === 1 ? ' and answers its health check' : ' and answer their health checks'
+	else if (checked.length === 1) line += `; ${checked[0]} answers its health check`
+	else if (checked.length > 1) line += `; ${names(checked)} answer their health checks`
+	const down = own
+		.filter((p) => p.status !== 'running')
+		.map((p) => `${p.name} is ${NOT_RUNNING[p.status] ?? p.status}`)
+	if (down.length > 0) line += `; ${names(down)}`
+	return line
+}
+
+/**
+ * Its server's own open alerts (not reporting, out of memory, disk full): they
+ * name no part, but every part on that server is in them (#1712).
+ */
+export function serverAlerts(alerts: Alert[], serverId?: string): Alert[] {
+	if (!serverId) return []
+	return alerts.filter((a) => a.state === 'open' && a.subjectKind === 'server' && a.subjectId === serverId)
+}
+
+/** Its server has stopped reporting, so what its parts do is not known (#1712). */
+export const serverSilent = (alerts: Alert[], serverId?: string) =>
+	serverAlerts(alerts, serverId).some((a) => a.kind === 'server-silent')
+
+/**
+ * The map's parts as the page shows them: on a silent server, what each does
+ * is not known, so none reads running, in the header, the cards or the count
+ * (#1712 review).
+ */
+export function partsOnServer<T extends { kind: string; status: string; cpuPct: number | null }>(
+	parts: T[],
+	alerts: Alert[],
+	serverId?: string,
+): (T & { why?: string })[] {
+	if (!serverSilent(alerts, serverId)) return parts
+	return parts.map((x) =>
+		x.kind === 'outside' ? x : { ...x, status: 'unknown', why: 'Its server is not reporting', cpuPct: null },
+	)
+}

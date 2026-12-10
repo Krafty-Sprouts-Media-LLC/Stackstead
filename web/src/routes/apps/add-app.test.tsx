@@ -1229,6 +1229,33 @@ describe('Add an app', () => {
 		expect(screen.getByRole('switch', { name: 'Keep worker' })).not.toBeChecked()
 	})
 
+	it('offers the Railpack part left out when no app code was found, and keeps it when asked (#1707)', async () => {
+		const happyPart = {
+			name: 'happy',
+			kind: 'left-out' as const,
+			what: 'Built by Railpack, which works out how from its files',
+			memoryMb: 256,
+			public: true,
+			keepAs: 'build' as const,
+			keepWhat: 'Built by Railpack, which works out how from its files',
+			builder: 'railpack',
+		}
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: { ...happy, parts: [happyPart], variables: [] }, servers: [test01] },
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText('Railpack may build it')).toBeInTheDocument()
+		expect(screen.queryByText('Only in a profile')).not.toBeInTheDocument()
+		expect(screen.queryByText(/profile/)).not.toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Deploy Happy' })).toBeDisabled()
+		await userEvent.click(screen.getByRole('switch', { name: 'Keep happy' }))
+		// Kept, it is a part to make: it asks for the port Railpack's build answers on.
+		expect(screen.getByRole('button', { name: 'Say which port happy answers on' })).toBeEnabled()
+	})
+
 	it('asks for a server, then for GitHub, first', async () => {
 		api({}, { servers: [] })
 		renderAt('/w1/new/app')
