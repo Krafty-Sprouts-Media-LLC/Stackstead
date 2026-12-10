@@ -5,6 +5,7 @@ package deploys_test
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -59,5 +60,40 @@ func TestDeployGivesAppsThePanelAddress(t *testing.T) {
 	}
 	if auto, err := e.Automatic(ctx, f.pool, d); err != nil || auto[variables.PanelURL].Value != "" {
 		t.Fatalf("a database part gets the panel's address: %v %v", auto, err)
+	}
+}
+
+// Review of #1689: a part deployed before Stackstead gave the panel's
+// address (an upgrade to 1.12.3) is not shown as waiting for a deploy for
+// that alone; a change of the address it was given is.
+func TestPanelAddressAloneIsNotAChangeWaitingAfterAnUpgrade(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	h := newHelper()
+	var panel atomic.Value
+	panel.Store("") // the version before gave none
+	e, err := deploys.NewEngine(ctx, deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: h,
+		PanelURL: func() string { return panel.Load().(string) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.eng = e
+	e.RegisterActions(f.reg)
+	g := f.group(t, nil, f.web)
+	f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if web, _ := desiredHas(h.lastDesired(), f.web); web.Env[variables.PanelURL] != "" {
+		t.Fatalf("with no address, web got %q", web.Env[variables.PanelURL])
+	}
+
+	panel.Store("https://panel.example.com")
+	if w, err := e.Waiting(ctx, f.ws, f.env); err != nil || len(w) != 0 {
+		t.Fatalf("after the upgrade, waiting = %+v %v; want none", w, err)
+	}
+
+	f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	panel.Store("https://stackstead.example.org")
+	w, err := e.Waiting(ctx, f.ws, f.env)
+	if err != nil || len(w) != 1 || !strings.Contains(w[0].Target, variables.PanelURL) {
+		t.Fatalf("after the address changed, waiting = %+v %v; want web, naming %s", w, err, variables.PanelURL)
 	}
 }
