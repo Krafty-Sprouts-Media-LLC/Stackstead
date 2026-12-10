@@ -33,10 +33,10 @@ export function versionLabel(tag: string, commit?: string | null): string {
 
 /**
  * The words for an image update of a database part (internal/deploys
- * dbupdate.go labels it "Updated to Redis 8.12.2"), or null for any other
- * deploy. An update changes no code, so it shows these and never a commit
- * (#1638). Also reads the label "Update Redis 8.12.1 → 8.12.2" for when the
- * deploy says where it came from. state is the deploy's status or state.
+ * dbupdate.go labels it "Update Redis 8.12.1 → 8.12.2"; before 1.13.4,
+ * "Updated to Redis 8.12.2"), or null for any other deploy. An update
+ * changes no code, so it shows these and never a commit (#1638). state is
+ * the deploy's status or state.
  */
 export function updateWords(d: { label?: string | null; state?: string; status?: string }): string | null {
 	const label = d.label ?? ''
