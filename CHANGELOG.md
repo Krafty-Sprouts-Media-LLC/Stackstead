@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.12.4] - 2026-12-10
+
+Add app that waits for a linked database and finds a Compose file by what it holds, a release step that runs in the app's main part, references read the same everywhere, and an Out of memory alert that clears once the memory is raised. Update with the **Update** button; helpers update themselves.
+
 ### Apps
 
 - Add app waits for a linked database's look too. When your app's part links to a MariaDB or MySQL from the Compose file that only the app's deploy starts, the first deploy was refused with "mariadb waits while Stackstead looks on the server for data an earlier run of the stack left" (#1704). Add app now waits for that look before it deploys.
