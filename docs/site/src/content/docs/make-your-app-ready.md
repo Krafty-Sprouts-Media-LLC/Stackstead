@@ -40,6 +40,7 @@ Stackstead sets these at each deploy. A variable you set yourself with the same 
 | `STACKSTEAD_URL_<PART>` | The address of each part of the environment that has one, for example `STACKSTEAD_URL_WEB`, so a worker can build links to the web part |
 | `STACKSTEAD_APP`, `STACKSTEAD_PART`, `STACKSTEAD_ENVIRONMENT` | Which app, part and environment this is |
 | `STACKSTEAD_VERSION` | What the part runs: the commit it was built from, or its image tag |
+| `STACKSTEAD_PANEL_URL` | The address of the Stackstead panel that runs the app, exactly as people open it, for example `https://panel.example.com`, with no `/` at the end. An app that updates itself with a [deploy token](/deploy-from-ci/) sends its calls there. When the panel's address changes, each part gets the new one at its next deploy. It is only the address: make the deploy token yourself and give it to the app as a secret. A database part doesn't get it |
 | `MAIL_*` (Laravel) or `SMTP_*` (Node and others) | The workspace's mail, when **Use the workspace's mail** is on for the part. See [Mail](/mail/). |
 
 Read the database from `DATABASE_URL`, not from separate host, user and password settings. For mail, read the names your framework already uses: Laravel's `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`; elsewhere `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (or `SMTP_PASSWORD`), `SMTP_FROM` (or `EMAIL_FROM`, `MAIL_FROM`). An app that sends through a provider's API key (for example `ZEPTOMAIL_TOKEN`) keeps its own key; mail settings change nothing for it.
@@ -54,6 +55,7 @@ Read the database from `DATABASE_URL`, not from separate host, user and password
    - **Never write a real secret, a `localhost` address or a placeholder** (`changeme`, `your-key`, `<token>`). An example value is never kept for a name with `SECRET`, `PASSWORD`, `PASS`, `TOKEN`, `KEY` or `PRIVATE` in it. A `localhost` address or a placeholder is asked for, tagged **Needed** when your Compose file marks it required and **Optional** otherwise.
    - **Leave empty what Stackstead fills:**
      - `PORT`, `DATABASE_URL` and `REDIS_URL`.
+     - The panel's address, for an app that deploys itself: read `STACKSTEAD_PANEL_URL`, or write `STACKSTEAD_URL: ${STACKSTEAD_PANEL_URL}` in its Compose file.
      - The app's own address: `BETTER_AUTH_URL`, `NEXTAUTH_URL`, `APP_URL`, `PUBLIC_URL`, `SITE_URL`, `BASE_URL`, `NEXT_PUBLIC_APP_URL` or `NEXT_PUBLIC_SITE_URL`.
      - The secrets it makes: `BETTER_AUTH_SECRET`, `NEXTAUTH_SECRET`, `AUTH_SECRET`, `SESSION_SECRET`, `JWT_SECRET`, `APP_KEY`, `SECRET_KEY_BASE` and `SECRET_KEY`.
    - **Give optional groups one prefix.** When one `SMTP_` variable has a value, its empty siblings are left empty instead of asked for. A name your Compose file marks required (step 2) is always asked for, whatever its group holds.
