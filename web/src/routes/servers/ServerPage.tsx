@@ -393,13 +393,13 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 							/>
 						)}
 						{online && apps.length > 0 && s.memTotalBytes > 0 && (
-							<div className="mt-2.5 text-note text-ink-3">
-								<p>{bookedOf(setAside, s.memTotalBytes, used)}</p>
-								<p>
+							<p className="mt-2.5 text-note text-ink-3">
+								<span className="block">{bookedOf(setAside, s.memTotalBytes, used)}</span>
+								<span className="block">
 									{mem(margin)} kept free for the system and builds.
 									{own != null && ` Stackstead itself uses ${mem(own)}.`}
-								</p>
-							</div>
+								</span>
+							</p>
 						)}
 
 						{s.dockerBehind && (
