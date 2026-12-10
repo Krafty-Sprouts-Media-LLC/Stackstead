@@ -26,6 +26,7 @@ Servers count each part by the memory it really uses, not by its ceiling, so far
 - A scheduled job between runs reads amber when its last run failed or timed out.
 - A scheduled job whose run was skipped, because the one before was still going, says so ("Run skipped 2 min ago; last run OK 40 min ago").
 - When Add app has nothing to make and Railpack may build the repository, its message says to keep the Railpack part, choose a Compose file, or use **Import a Compose file**.
+- A part built from code no longer shows an image change waiting after every push ("Image stackstead/…:… → :"), and **Undo all** no longer writes the image it built into its registry settings (#1751).
 
 ## [1.12.5] - 2026-12-10
 
