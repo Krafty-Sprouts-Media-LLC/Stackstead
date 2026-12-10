@@ -1,6 +1,6 @@
 # Servers book memory by what parts really use (#1619)
 
-Status: written 2026-12-10, waiting for the owner's approval.
+Status: approved by the owner 2026-12-10.
 
 ## Why
 
