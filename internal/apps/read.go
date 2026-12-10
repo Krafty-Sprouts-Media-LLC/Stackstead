@@ -838,7 +838,7 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 		case madeSecrets[e.Name] && e.Value == "":
 			v.State, v.Note = VarSet, "Made by Stackstead: 48 random characters, sealed"
 		case ownURLs[e.Name]:
-			v.State, v.Note = VarSet, "The address below"
+			v.State, v.Note = VarSet, "This app's address: its Stackstead address, or the domain you give it"
 		case isDatabaseAddress(e.Name) && !usable(e.Value):
 			// The example's address is a developer's own; Stackstead fills it
 			// when a database is linked (#899).

@@ -129,3 +129,17 @@ func TestMoreRailpackMarkers(t *testing.T) {
 		}
 	}
 }
+
+// The note on an address variable says what it holds, not a place on the
+// page, which had no address below it (#1711).
+func TestOwnAddressNoteSaysWhatItIs(t *testing.T) {
+	r := repoOf(t, map[string]string{"package.json": "{}", ".env.example": "PUBLIC_URL=\nAPP_URL=http://localhost:3000\n"})
+	p := readAs(t, r, "acme/shop", "")
+	for _, v := range p.Vars {
+		if v.Name == "PUBLIC_URL" || v.Name == "APP_URL" {
+			if v.Note != "This app's address: its Stackstead address, or the domain you give it" {
+				t.Errorf("%s note = %q", v.Name, v.Note)
+			}
+		}
+	}
+}
