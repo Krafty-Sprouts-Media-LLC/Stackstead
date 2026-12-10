@@ -12,6 +12,8 @@ import { bookMb, type Part, size } from '@/routes/apps/add-app-queries'
 
 /** The memory choices a part offers, as the drawing does. */
 const MEMORY = [128, 256, 384, 512, 768, 1024, 2048]
+/** Larger choices, offered only once a server is chosen and can give them (#1720). */
+const LARGE = [3072, 4096, 6144, 8192, 12288, 16384]
 
 /** A found line's `code` as code. */
 export function plain(s: string): ReactNode[] {
@@ -74,7 +76,10 @@ export function PartRow({
 			: exception
 				? 'Exception'
 				: 'Private'
-	const sizes = MEMORY.filter((m) => room === null || room(m) || m === p.memoryMb)
+	const sizes = [
+		...MEMORY.filter((m) => room === null || room(m) || m === p.memoryMb),
+		...(room === null ? [] : LARGE.filter(room)),
+	]
 	if (!sizes.includes(p.memoryMb)) sizes.push(p.memoryMb)
 	sizes.sort((a, b) => a - b)
 	return (
