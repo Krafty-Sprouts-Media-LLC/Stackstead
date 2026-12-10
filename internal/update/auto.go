@@ -7,6 +7,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -37,10 +38,75 @@ func (s *Starter) MaybeAuto(ctx context.Context, now time.Time, hasBackup func(c
 	}
 	local := now.In(loc)
 	if local.Hour() != st.Hour || !slices.Contains(st.Days, int(local.Weekday())) {
+		s.setAutoWaiting("")
+		return false, ""
+	}
+	// The window is tried every few minutes, but only running deploys are
+	// waited out: any other failure (a backup, a download) waits for the
+	// next window rather than repeat itself.
+	window := local.Format("2006-01-02T15")
+	s.mu.Lock()
+	spent := s.autoSpent == window
+	s.mu.Unlock()
+	if spent {
 		return false, ""
 	}
 	if err := s.Start(ctx, autoActor, st.Offer.Version, false); err != nil {
+		if errors.Is(err, ErrUpdateRunning) {
+			return false, ""
+		}
+		var busy deploysRunning
+		s.mu.Lock()
+		if errors.As(err, &busy) {
+			s.autoWaiting = "The automatic update is waiting: " + err.Error()
+		} else {
+			s.autoSpent = window
+			s.autoWaiting = "The automatic update skipped this window: " + err.Error()
+		}
+		s.mu.Unlock()
 		return false, err.Error()
 	}
+	// Started: the window is done, even if the switch is refused later.
+	s.mu.Lock()
+	s.autoSpent, s.autoWaiting = window, ""
+	s.mu.Unlock()
 	return true, ""
+}
+
+// AutoWaiting is why the automatic window, open now, has not started the
+// update, for the update page (#1753); "" when nothing holds it.
+func (s *Starter) AutoWaiting() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.autoWaiting
+}
+
+func (s *Starter) setAutoWaiting(why string) {
+	s.mu.Lock()
+	s.autoWaiting = why
+	s.mu.Unlock()
+}
+
+// AutoEvery is how often the automatic window is tried while it is open,
+// so a deploy running at its first try does not skip the whole window (#1753).
+const AutoEvery = 5 * time.Minute
+
+// RunAuto tries the automatic window every AutoEvery until ctx ends,
+// saying each new reason it waits once.
+func (s *Starter) RunAuto(ctx context.Context, hasBackup func(context.Context) (bool, error), logf func(string, ...any)) {
+	t := time.NewTicker(AutoEvery)
+	defer t.Stop()
+	last := ""
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		_, why := s.MaybeAuto(ctx, time.Now(), hasBackup)
+		if why != "" && why != last && logf != nil {
+			logf("automatic update: %s", why)
+		}
+		last = why
+	}
 }

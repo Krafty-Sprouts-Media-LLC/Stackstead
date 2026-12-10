@@ -204,3 +204,20 @@ func TestStartWaitsForRunningDeploys(t *testing.T) {
 		t.Fatalf("with no deploy running: %v", err)
 	}
 }
+
+// A deploy that starts while the update downloads and backs up stops it too:
+// the count is read again just before the request is written (#1753).
+func TestStartCountsDeploysAgainBeforeTheRequest(t *testing.T) {
+	w := newStartWorld(t)
+	busy := 0
+	w.s.Deploying = func(context.Context) (int, error) { return busy, nil }
+	backup := w.s.Backup
+	w.s.Backup = func(ctx context.Context) error { busy = 1; return backup(ctx) }
+	err := w.s.Start(context.Background(), admin, "v0.3.0-rc.2", false)
+	if err == nil || !strings.Contains(err.Error(), "1 deploy is running") {
+		t.Fatalf("err = %v; want it to say 1 deploy is running", err)
+	}
+	if w.request(t) != nil {
+		t.Fatalf("wrote the request anyway: %v", w.request(t))
+	}
+}

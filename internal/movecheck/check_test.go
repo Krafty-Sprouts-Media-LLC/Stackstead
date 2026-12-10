@@ -434,7 +434,7 @@ func TestMoveRoomCountsBookings(t *testing.T) {
 	w.exec(`update services set settings = settings || '{"memoryBytes": 1073741824}', live_settings = coalesce(live_settings, settings) || '{"memoryBytes": 1073741824}' where id = $1`, w.db)
 	now := time.Now().UTC().Truncate(time.Hour)
 	for h := 1; h <= 48; h++ {
-		w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes) values ($1, $2, 'c1', $3, 3600, $4, $5, $5)`,
+		w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, samples) values ($1, $2, 'c1', $3, 3600, $4, $5, $5, 60)`,
 			w.web, w.a, now.Add(-72*time.Hour), now.Add(-time.Duration(h)*time.Hour), 336*mib)
 	}
 	// B already runs a part with a 5 GB ceiling and no history: it books half.

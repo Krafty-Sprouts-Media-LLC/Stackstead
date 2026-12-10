@@ -62,7 +62,7 @@ func (w *world) hours(svc uuid.UUID, copy string, peaks ...int64) {
 	w.t.Helper()
 	for i, p := range peaks {
 		at := w.now.Add(-time.Duration(len(peaks)-i) * time.Hour)
-		w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes) values ($1, $2, $3, $4, 3600, $5, $6, $6)`,
+		w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, samples) values ($1, $2, $3, $4, 3600, $5, $6, $6, 60)`,
 			svc, w.server, copy, w.now.Add(-30*24*time.Hour), at, p)
 	}
 }
@@ -152,7 +152,7 @@ func TestRefreshKeepsBookingWhenSamplesStop(t *testing.T) {
 	h := append(flat(48, 336*mib), flat(30, 0)...)[:48]
 	for i := range h {
 		at := w.now.Add(-time.Duration(78-i) * time.Hour) // the newest 30 hours have none
-		w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes) values ($1, $2, 'c1', $3, 3600, $4, $5, $5)`,
+		w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, samples) values ($1, $2, 'c1', $3, 3600, $4, $5, $5, 60)`,
 			svc, w.server, w.now.Add(-30*24*time.Hour), at, h[i])
 	}
 	w.refresh()
@@ -324,5 +324,43 @@ func TestOfSaysWhyAndFollowsTheCeiling(t *testing.T) {
 	w.exec(`update services set live_settings = live_settings || '{"memoryBytes": 402653184}' where id = $1`, web)
 	if b, _ := booking.Of(ctx, w.pool, web); b.Bytes != 384*mib || b.Why != "measured" {
 		t.Fatalf("after the ceiling was lowered to 384 MiB: %+v", b)
+	}
+}
+
+// A part counts as measured after a day of samples, not after its first
+// and last hour rows are a day apart (#1723): two hours a day apart (paused,
+// then resumed) are two hours, and a first hour sampled for 5 minutes is
+// 5 minutes.
+func TestRefreshMeasuresByTheHoursSampled(t *testing.T) {
+	w := setup(t)
+	row := func(svc uuid.UUID, copy string, ago time.Duration, minutes int) {
+		w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, samples) values ($1, $2, $3, $4, 3600, $5, $6, $6, $7)`,
+			svc, w.server, copy, w.now.Add(-30*24*time.Hour), w.now.Add(-ago), 300*mib, minutes)
+	}
+	resumed := w.part(w.env, "resumed", "app", `{"memoryBytes": 1073741824}`, false)
+	row(resumed, "c1", 30*time.Hour, 60)
+	row(resumed, "c1", time.Hour, 60)
+	early := w.part(w.env, "early", "app", `{"memoryBytes": 1073741824}`, false)
+	row(early, "c1", 24*time.Hour, 5) // its first hour: 5 minutes of it
+	for h := 23; h >= 1; h-- {
+		row(early, "c1", time.Duration(h)*time.Hour, 60)
+	}
+	// Two copies sampled over the same 24 hours are a day, not two.
+	day := w.part(w.env, "day", "app", `{"memoryBytes": 1073741824, "replicas": 2}`, false)
+	for h := 24; h >= 1; h-- {
+		row(day, "c1", time.Duration(h)*time.Hour, 60)
+		row(day, "c2", time.Duration(h)*time.Hour, 60)
+	}
+	w.refresh()
+	// A part still learning stores nothing: it books its starting estimate.
+	for _, x := range []struct {
+		svc      uuid.UUID
+		name     string
+		measured bool
+	}{{resumed, "resumed", false}, {early, "early", false}, {day, "day", true}} {
+		s := w.stored(x.svc)
+		if got := s.why != nil && *s.why == "measured"; got != x.measured {
+			t.Errorf("%s measured = %v, want %v (%+v)", x.name, got, x.measured, s)
+		}
 	}
 }

@@ -25,7 +25,7 @@ func TestServiceSaysWhatItBooks(t *testing.T) {
 	}
 	now := time.Now().UTC().Truncate(time.Hour)
 	for h := 1; h <= 48; h++ {
-		if _, err := e.deps.Pool.Exec(ctx, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes) values ($1, $2, 'c1', $3, 3600, $4, $5, $5)`,
+		if _, err := e.deps.Pool.Exec(ctx, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, samples) values ($1, $2, 'c1', $3, 3600, $4, $5, $5, 60)`,
 			svc, server, now.Add(-72*time.Hour), now.Add(-time.Duration(h)*time.Hour), int64(336)<<20); err != nil {
 			t.Fatal(err)
 		}

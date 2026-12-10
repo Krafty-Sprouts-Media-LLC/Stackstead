@@ -47,6 +47,9 @@ export function statusTone(status: string): DotTone {
 	return 'warn'
 }
 
+/** The statuses of a part whose container runs, well or not. */
+const RUNS = new Set(['running', 'deploying', 'starting', 'restarting', 'unhealthy', 'crashed'])
+
 /** A part's tone: its trouble when it has any, else its status. */
 export function partTone(id: string, status: string, trouble: Map<string, Trouble>): DotTone {
 	return trouble.get(id)?.tone ?? statusTone(status)
@@ -84,12 +87,19 @@ export function appState(
 		return { tone: 'warn', word: 'Not known: its server is not reporting', note: backupNote(parts, backups) }
 	const tone = (s: { id: string; status: string }) => partTone(s.id, s.status, trouble)
 	const bad = parts.filter((s) => tone(s) === 'err' || tone(s) === 'warn').length
-	if (bad)
+	if (bad) {
+		// Nothing runs: never "Running", even with parts that need you (#1744).
+		const state = parts.some((s) => RUNS.has(s.status))
+			? 'Running'
+			: parts.some((s) => s.status === 'paused')
+				? 'Held stopped by Stackstead'
+				: 'Stopped'
 		return {
 			tone: parts.some((s) => tone(s) === 'err') ? 'err' : 'warn',
-			word: bad === 1 ? 'Running, 1 part needs you' : `Running, ${bad} parts need you`,
+			word: bad === 1 ? `${state}, 1 part needs you` : `${state}, ${bad} parts need you`,
 			note: backupNote(parts, backups),
 		}
+	}
 	// A backup problem is a warning beside the state, never the state: the parts still run (#1637).
 	const note = backupNote(parts, backups)
 	if (parts.some((s) => tone(s) === 'run')) return { tone: 'run', word: 'Deploying', note }

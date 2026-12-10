@@ -165,11 +165,15 @@ func ForService(ctx context.Context, q db.Querier, id uuid.UUID, now time.Time) 
 }
 
 func refresh(ctx context.Context, q db.Querier, now time.Time, only *uuid.UUID) error {
-	rows, err := q.Query(ctx, `with h as (
-			select service_id, max(peak_bytes) as peak, min(at) as first, max(at) as last from copy_memory
+	// A part's time sampled is the minutes its hour rows cover (#1723): each
+	// hour counts the most minutes any one copy was sampled in it, so two
+	// hours a day apart are two hours, and copies side by side count once.
+	rows, err := q.Query(ctx, `with c as (
+			select service_id, at, max(peak_bytes) as peak, max(samples) as minutes from copy_memory
 			where step = 3600 and at >= $1 and ($2::uuid is null or service_id = $2)
-			group by service_id)
-		select s.id, `+Ceiling("s", "e")+`, e.pull_request is not null, s.image, coalesce(s.settings -> 'database' ->> 'engine', ''), h.peak, h.first, h.last
+			group by service_id, at),
+		h as (select service_id, max(peak) as peak, sum(minutes)::bigint as minutes, max(at) as last from c group by service_id)
+		select s.id, `+Ceiling("s", "e")+`, e.pull_request is not null, s.image, coalesce(s.settings -> 'database' ->> 'engine', ''), h.peak, h.minutes, h.last
 		from services s join environments e on e.id = s.environment_id join h on h.service_id = s.id`, now.Add(-Window), only)
 	if err != nil {
 		return err
@@ -183,12 +187,13 @@ func refresh(ctx context.Context, q db.Querier, now time.Time, only *uuid.UUID) 
 		var ceiling, peak int64
 		var preview bool
 		var image, engine string
-		var first, last time.Time
-		if err := rows.Scan(&id, &ceiling, &preview, &image, &engine, &peak, &first, &last); err != nil {
+		var minutes int64
+		var last time.Time
+		if err := rows.Scan(&id, &ceiling, &preview, &image, &engine, &peak, &minutes, &last); err != nil {
 			rows.Close()
 			return err
 		}
-		b, why := forPart(ceiling, preview, image, engine, &History{PeakBytes: peak, Span: now.Sub(first)})
+		b, why := forPart(ceiling, preview, image, engine, &History{PeakBytes: peak, Span: time.Duration(minutes) * time.Minute})
 		ids, bytes, peaks, whys = append(ids, id), append(bytes, b), append(peaks, peak), append(whys, why)
 		fresh = append(fresh, now.Sub(last) <= Stale)
 	}

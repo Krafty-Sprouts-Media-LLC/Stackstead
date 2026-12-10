@@ -722,6 +722,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			logf("automatic update: %s", why)
 		}
 	})
+	// The window is tried again every few minutes while it is open, so
+	// deploys running at the hourly check do not skip it (#1753).
+	go updater.RunAuto(runCtx, platform.Configured, logf)
 	// The control server measures its own machine like a helper measures a server (#827).
 	ownMachine := machine.NewSampler("")
 	// Facts are read at most once in 10 s, however many pages ask.
