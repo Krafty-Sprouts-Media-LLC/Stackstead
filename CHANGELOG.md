@@ -7,6 +7,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.13.5] - 2026-12-10
+
+A server's memory figures are right during a move and for every viewer, and the memory alert no longer flaps. Update with the **Update** button; helpers update themselves.
+
+### Servers
+
+- While an app moves, the copies it makes on the new server count there, not on the server it leaves. They used to make the old server look fuller and the new one emptier than they were (#1725).
+- A server's **Booked** figure, on its page and on **Servers**, counts every part on it. A member who sees only some apps used to see only their parts' share (#1731).
+
+### Alerts
+
+- **Memory nearly full** clears once the server's memory falls to 85% or under, not as soon as it dips under 90%, so a server hovering at the line keeps one alert instead of raising and clearing it over and over (#1728).
+
 ## [1.13.4] - 2026-12-10
 
 A database update says what it updates from and to, and a few memory and move checks read what is deployed. Update with the **Update** button; helpers update themselves.

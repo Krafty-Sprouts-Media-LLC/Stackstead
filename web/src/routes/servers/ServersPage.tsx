@@ -59,10 +59,12 @@ export function ServersPage() {
 	const setAside = list.reduce(
 		(n, s) =>
 			n +
-			(appsOn(s.id) ?? []).reduce(
-				(m, a) => m + a.parts.reduce((k, p) => k + (p.bookedBytes ?? p.limitBytes), 0),
-				0,
-			),
+			// The server's own total, every part (#1731); else the parts shown.
+			(s.bookedBytes ??
+				(appsOn(s.id) ?? []).reduce(
+					(m, a) => m + a.parts.reduce((k, p) => k + (p.bookedBytes ?? p.limitBytes), 0),
+					0,
+				)),
 		0,
 	)
 	const memory = list.reduce((n, s) => n + s.memTotalBytes, 0)

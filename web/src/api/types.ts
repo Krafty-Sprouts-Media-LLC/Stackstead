@@ -97,6 +97,8 @@ export type Server = {
 	/** Who last switched terminals, and when. */
 	terminalsChangedBy?: string
 	terminalsChangedAt?: string
+	/** What every part on it books of its memory (#1731); an older control server sends none. */
+	bookedBytes?: number
 }
 
 /** POST /api/v1/workspaces/{ws}/servers/join-codes */

@@ -75,11 +75,14 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const d = m.data
 	const online = s.status === 'online'
 	// What the parts book (#1619): each its busiest moment this week plus a quarter, as the control
-	// server stores it; an older control server sends none, and then a part's limit counts, else its use.
-	const setAside = apps.reduce(
-		(t, a) => t + a.parts.reduce((v, p) => v + (p.bookedBytes ?? (p.limitBytes || p.memBytes)), 0),
-		0,
-	)
+	// server stores it. The server's own total counts every part, not only those the viewer sees (#1731);
+	// an older control server sends none, and then the parts shown count, by limit, else by use.
+	const setAside =
+		s.bookedBytes ??
+		apps.reduce(
+			(t, a) => t + a.parts.reduce((v, p) => v + (p.bookedBytes ?? (p.limitBytes || p.memBytes)), 0),
+			0,
+		)
 	// Kept free for the system and builds, as Add app, moves and previews keep it: 1 GB, or a tenth.
 	const margin = Math.max(GiB, s.memTotalBytes / 10)
 	// What Stackstead itself uses (#781); an older helper does not say.

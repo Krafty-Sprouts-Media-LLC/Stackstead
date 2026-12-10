@@ -139,10 +139,17 @@ func Copies(s string) string {
 // OnServer is the SQL for the bytes booked on the server whose id is the
 // SQL expression server: every part there that is deployed or will be, and
 // is not paused, for each copy that books (see Copies).
+//
+// A move's or restore's copy (restore_of) sits in its part's environment but
+// runs on its restore's server when the restore names one (a move to B), so
+// it books there and not on the environment's server (#1725).
 func OnServer(server string) string {
-	return fmt.Sprintf(`coalesce((select sum(%s * %s)
+	return fmt.Sprintf(`coalesce((select sum(%[1]s * %[2]s)
 		from services bs join environments be on be.id = bs.environment_id
-		where be.server_id = %s), 0)::bigint`, Part("bs", "be"), Copies("bs"), server)
+		where (bs.restore_of is null and be.server_id = %[3]s)
+			or (bs.restore_of is not null and coalesce((select (r.detail ->> 'server')::uuid from restores r
+				where r.workspace_id = bs.workspace_id and r.copies ->> bs.restore_of::text = bs.id::text
+				and r.detail ->> 'server' <> '' limit 1), be.server_id) = %[3]s)), 0)::bigint`, Part("bs", "be"), Copies("bs"), server)
 }
 
 // Refresh works out every part's booking from the hour peaks of its copies

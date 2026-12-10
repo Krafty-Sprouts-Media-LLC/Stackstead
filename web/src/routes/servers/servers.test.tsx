@@ -135,6 +135,14 @@ describe('Servers', () => {
 		expect(within(main).queryByText('Update')).toBeNull()
 	})
 
+	// #1731: each server's own booked total, not only the parts the viewer sees.
+	it('sums what each server says it books', async () => {
+		api([server({ bookedBytes: 3 * GB }), server({ id: 's2', name: 'edge-02', bookedBytes: GB })])
+		renderAt('/w1/servers')
+		const line = await screen.findByLabelText('The servers in numbers')
+		await waitFor(() => expect(line.textContent).toContain('4 GB of 16 GB'))
+	})
+
 	it('opens with a number line, then one table with the control server first', async () => {
 		api([
 			server(),
