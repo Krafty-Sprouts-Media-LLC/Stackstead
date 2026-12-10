@@ -127,6 +127,15 @@ func TestShortStaysOpenUntilUnder85(t *testing.T) {
 	}
 }
 
+// Between the lines with no alert open, nothing is raised (#1728).
+func TestShortRaisesNothingBetween85And90(t *testing.T) {
+	w := shortWorld(t)
+	w.minutes(t, 11, 88)
+	if w.open(t, alerts.KindServerMemoryShort) != 0 {
+		t.Fatal("11 minutes at 88% opened it")
+	}
+}
+
 func TestShortIsNotServerOOM(t *testing.T) {
 	w := shortWorld(t)
 	w.minutes(t, 11, 97)
