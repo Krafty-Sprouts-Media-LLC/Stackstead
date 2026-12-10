@@ -33,7 +33,7 @@ export type Part = {
 	needs?: string[]
 	/** What Stackstead measured for this kind of part, in MB; none when never measured (#1619). */
 	estimateMb?: number
-	/** How many copies of it book memory once made: 0 for a scheduled part, which runs now and then. */
+	/** How many copies of it book memory once made: 1 for a scheduled part, which needs its memory whenever it runs (#1724). */
 	copies?: number
 }
 

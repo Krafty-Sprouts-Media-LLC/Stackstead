@@ -1490,8 +1490,13 @@ export function booksText(
 	s: Pick<Service, 'bookedBytes' | 'bookedWhy' | 'bookedPeakBytes' | 'settings' | 'liveSettings'>,
 ): string {
 	const v = s.liveSettings ?? s.settings
-	if (v.schedule) return 'Books nothing: it runs on its schedule, now and then.'
 	if (v.paused) return 'Books nothing while it is stopped.'
+	// A scheduled part books one copy, as the server's total counts it (#1724).
+	const line = bookedLine(s)
+	return v.schedule ? `${line} A scheduled part books this for its runs.` : line
+}
+
+function bookedLine(s: Pick<Service, 'bookedBytes' | 'bookedWhy' | 'bookedPeakBytes'>): string {
 	const b = fmtMb(Math.round((s.bookedBytes ?? 0) / MB))
 	switch (s.bookedWhy) {
 		case 'measured': {

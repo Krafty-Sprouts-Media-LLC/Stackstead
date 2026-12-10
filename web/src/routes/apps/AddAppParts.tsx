@@ -297,7 +297,6 @@ export function ProfiledCard({ part, onKeep }: { part: Part; onKeep: (keep: bool
 
 /** What a new part books of its server's memory, and why (#1619): the ceiling above is only its most. */
 export function booksLine(p: Part): string {
-	if (p.copies === 0) return 'Books nothing: it runs on its schedule, now and then.'
 	const b = bookMb(p)
 	const why =
 		b.why === 'kind'

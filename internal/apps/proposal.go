@@ -93,7 +93,8 @@ type Part struct {
 	MySQL *compose.PlannedDatabase `json:"-"`
 	// EstimateMB is what Stackstead measured for this kind of part, 0 when
 	// none; Copies is how many copies of it book their server's memory once
-	// it is made, 0 for a scheduled part, which runs now and then (#1619). FillBooking
+	// it is made, 1 for a scheduled part, which needs its memory whenever
+	// it runs (#1724). FillBooking
 	// sets both, so the page works out what a part books as its memory
 	// changes, by the same rule as booking.Book.
 	EstimateMB int `json:"estimateMb,omitempty"`
