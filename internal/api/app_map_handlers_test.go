@@ -209,6 +209,33 @@ func TestAppMapRolesExceptionsAndOutside(t *testing.T) {
 	}
 }
 
+// #1712: a database upgrade or conversion pauses the apps that use it in what
+// runs (live_settings) only, so the map says paused, not running.
+func TestAppMapPausedInWhatRuns(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, project, envID, web := mapSetup(t, e, c, ws)
+	worker, db := uuid.NewString(), uuid.NewString()
+	mustExec(t, e, `update services set status = 'running', live_settings = '{"paused": true}' where id = $1`, web)
+	mustExec(t, e, `insert into services (id, workspace_id, environment_id, kind, name, image, status, live_settings) values ($1, $2, $3, 'app', 'worker', 'worker', 'running', '{"paused": false}')`, worker, ws, envID)
+	mustExec(t, e, `insert into services (id, workspace_id, environment_id, kind, name, image, status, settings) values ($1, $2, $3, 'database', 'pg', 'postgres', 'running', '{"paused": true}')`, db, ws, envID)
+
+	code, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
+	if code != 200 {
+		t.Fatalf("map = %d %v", code, out)
+	}
+	parts := mapParts(t, out)
+	if s := parts["web"]["status"]; s != "paused" {
+		t.Fatalf("web status = %v, want paused", s)
+	}
+	if s := parts["worker"]["status"]; s != "running" {
+		t.Fatalf("worker status = %v, want running", s)
+	}
+	if s := parts["pg"]["status"]; s != "stopped" {
+		t.Fatalf("pg status = %v, want stopped: a database held stopped on its Settings", s)
+	}
+}
+
 // #814: a part with a port and no domain of its own is reached by its
 // temporary address, so the map says so and the Overview shows it.
 func TestAppMapTemporaryAddress(t *testing.T) {

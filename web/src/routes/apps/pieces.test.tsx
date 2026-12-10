@@ -7,7 +7,7 @@ import type { MapPart } from '@/api/app-map'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { AppTabs } from '@/routes/apps/app-header'
 import { PartPanel } from '@/routes/apps/part-panel'
-import { PartsMap, partState } from '@/routes/apps/parts-map'
+import { PartsMap, partState, partUse } from '@/routes/apps/parts-map'
 
 vi.mock('@tanstack/react-router', async (orig) => ({
 	...(await orig<typeof import('@tanstack/react-router')>()),
@@ -78,6 +78,11 @@ describe('PartsMap', () => {
 		expect(partState(part({ status: 'running' })).word).toBe('Running')
 		expect(partState(part({ status: 'failed' })).tone).toBe('err')
 		expect(partState(part({ status: 'new' })).word).toBe('Not deployed yet')
+		// #1712: paused while a database it uses is upgraded
+		expect(partState(part({ status: 'paused' }))).toEqual({ word: 'Paused', tone: 'off' })
+		expect(partUse(part({ status: 'paused', cpuPct: undefined }))).toBe(
+			'Paused while its database is upgraded',
+		)
 	})
 })
 

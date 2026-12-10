@@ -39,7 +39,7 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 /** A part's dot from its status. */
 export function statusTone(status: string): DotTone {
 	if (status === 'running') return 'ok'
-	if (status === 'new' || status === 'stopped') return 'off'
+	if (status === 'new' || status === 'stopped' || status === 'paused') return 'off'
 	if (status === 'deploying' || status === 'starting' || status === 'restarting') return 'run'
 	if (status === 'failed' || status === 'crashed' || status === 'unhealthy') return 'err'
 	return 'warn'
@@ -83,6 +83,9 @@ export function appState(
 		}
 	// A backup problem is a warning beside the state, never the state: the parts still run (#1637).
 	const note = backupNote(parts, backups)
+	// A database upgrade or conversion pauses the apps that use it (#1712).
+	if (parts.some((s) => s.status === 'paused'))
+		return { tone: 'off', word: 'Paused while its database is upgraded', note }
 	if (parts.some((s) => tone(s) === 'run')) return { tone: 'run', word: 'Deploying', note }
 	if (unreachable) return { tone: 'warn', word: 'Running, but visitors cannot reach it', note }
 	return { tone: 'ok', word: 'Running', note }

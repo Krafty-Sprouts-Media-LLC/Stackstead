@@ -148,8 +148,11 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 	ctx := r.Context()
 	rows, err := s.Pool.Query(ctx, `
 		select sv.id, sv.name, sv.kind,
-			-- a database held stopped on its Settings (#1034)
-			case when sv.kind = 'database' and coalesce((sv.settings->>'paused')::boolean, false) then 'stopped' else sv.status end,
+			-- a database held stopped on its Settings (#1034); a part paused in
+			-- what runs, while a database it uses is upgraded or converted (#1712)
+			case when sv.kind = 'database' and coalesce((sv.settings->>'paused')::boolean, false) then 'stopped'
+				when coalesce((sv.live_settings->>'paused')::boolean, false) then 'paused'
+				else sv.status end,
 			coalesce((sv.live_settings->>'port')::int, (sv.settings->>'port')::int, 0),
 			coalesce((sv.settings->>'replicas')::int, 1),
 			coalesce(sv.live_settings->>'schedule', sv.settings->>'schedule', ''),

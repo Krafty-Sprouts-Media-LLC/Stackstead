@@ -75,6 +75,8 @@ export function partState(p: MapPart): { word: string; tone: DotTone } {
 			return { word: 'Deploying', tone: 'run' }
 		case 'stopped':
 			return { word: 'Stopped', tone: 'off' }
+		case 'paused':
+			return { word: 'Paused', tone: 'off' }
 		case 'failed':
 		case 'crashed':
 		case 'unhealthy':
@@ -92,6 +94,7 @@ export function partState(p: MapPart): { word: string; tone: DotTone } {
 export function partUse(p: MapPart): string {
 	if (p.outside) return p.where ?? 'Off the server'
 	if (p.status === 'new') return 'Not deployed yet'
+	if (p.status === 'paused') return 'Paused while its database is upgraded'
 	if (p.cpuPct == null) return 'No numbers in the last 5 minutes'
 	return `${fmt(p.memBytes)}${p.limitBytes ? ` of ${fmt(p.limitBytes)}` : ''}, ${Math.round(p.cpuPct)}% CPU`
 }

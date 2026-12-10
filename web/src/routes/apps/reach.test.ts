@@ -176,3 +176,20 @@ describe('an outside part (#1712)', () => {
 		})
 	})
 })
+
+describe('a part paused while its database is upgraded (#1712)', () => {
+	it('says so, and is neither running nor trouble', () => {
+		const parts = [
+			{ id: 'web', status: 'paused' },
+			{ id: 'db', status: 'running' },
+		]
+		expect(appState(parts, new Map())).toEqual({ tone: 'off', word: 'Paused while its database is upgraded' })
+	})
+	it('a failing part still comes first', () => {
+		const parts = [
+			{ id: 'web', status: 'paused' },
+			{ id: 'worker', status: 'failed' },
+		]
+		expect(appState(parts, new Map()).tone).toBe('err')
+	})
+})
