@@ -237,16 +237,28 @@ function Host({
 /** The control server's line in Where everything runs (v6 home.js): Stackstead itself, on its own machine. */
 function ControlHost({ ws }: { ws: string }) {
 	const info = useQuery(controlInfoQuery)
+	const admin = !!useMe().data?.user.instanceAdmin
 	if (!info.data) return null
+	const look = 'flex min-w-0 items-center gap-2.5 md:w-42.5 md:shrink-0'
+	const name = (
+		<>
+			<StacksteadTile />
+			<span className="min-w-0 text-xs">
+				<b className="block truncate leading-name font-semibold">{info.data.name}</b>
+				<span className="block leading-normal text-ink-3">Runs Stackstead</span>
+			</span>
+		</>
+	)
 	return (
 		<div className="grid gap-x-5.5 gap-y-2 py-4 md:flex md:items-start">
-			<Go href={`/${ws}/control`} className="flex min-w-0 items-center gap-2.5 md:w-42.5 md:shrink-0">
-				<StacksteadTile />
-				<span className="min-w-0 text-xs">
-					<b className="block truncate leading-name font-semibold">{info.data.name}</b>
-					<span className="block leading-normal text-ink-3">Runs Stackstead</span>
-				</span>
-			</Go>
+			{/* The control server's page is for instance admins (#1742): to anyone else, its name alone. */}
+			{admin ? (
+				<Go href={`/${ws}/control`} className={look}>
+					{name}
+				</Go>
+			) : (
+				<div className={look}>{name}</div>
+			)}
 			<div className="min-w-0 flex-1">
 				<div className="h-3.5 rounded-md bg-fill p-0.5" aria-hidden="true">
 					<span className="block h-full w-1/3 rounded-sm bg-fill-2" />

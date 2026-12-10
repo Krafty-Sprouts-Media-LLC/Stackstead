@@ -239,7 +239,9 @@ export function ServerList({ ws }: { ws: string }) {
 				Servers <Num n={servers.data ? list.length + (info.data ? 1 : 0) : undefined} />
 			</Head>
 			{info.data && (
-				<HrefLink href={`/${ws}/control`} current={area === 'control'} className={ROW}>
+				// The control server's page is for instance admins (#1742): everyone else
+				// sees it by its name, not as a link, and with no Update they could not do.
+				<ControlRow admin={admin} href={`/${ws}/control`} current={area === 'control'}>
 					<ServerIcon className="size-3.75 shrink-0 text-ink-3" aria-hidden="true" />
 					<span className="min-w-0 flex-1 truncate">
 						{info.data.name}
@@ -249,7 +251,7 @@ export function ServerList({ ws }: { ws: string }) {
 						<span className={cn(MARK, 'text-brand')} data-tip="Updating">
 							{share}%
 						</span>
-					) : info.data.newerReady && runsUpdates ? (
+					) : info.data.newerReady && runsUpdates && admin ? (
 						<span className="ml-auto inline-flex h-4.5 shrink-0 items-center rounded-md bg-brand-soft px-1.5 text-tag font-medium text-brand">
 							Update
 						</span>
@@ -258,7 +260,7 @@ export function ServerList({ ws }: { ws: string }) {
 							<Dot tone="ok" className="mx-1" />
 						</span>
 					)}
-				</HrefLink>
+				</ControlRow>
 			)}
 			{list.map((s) => {
 				const mem = memShare(s)
@@ -289,5 +291,26 @@ export function ServerList({ ws }: { ws: string }) {
 				)
 			})}
 		</>
+	)
+}
+
+/** The control server's row: a link for instance admins, its name alone for everyone else (#1742). */
+function ControlRow({
+	admin,
+	href,
+	current,
+	children,
+}: {
+	admin: boolean
+	href: string
+	current: boolean
+	children: React.ReactNode
+}) {
+	return admin ? (
+		<HrefLink href={href} current={current} className={ROW}>
+			{children}
+		</HrefLink>
+	) : (
+		<div className={ROW}>{children}</div>
 	)
 }

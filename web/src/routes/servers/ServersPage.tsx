@@ -8,6 +8,7 @@ import { PlusIcon, ServerIcon } from 'lucide-react'
 import { overviewQuery } from '@/api/overview'
 import type { Server } from '@/api/types'
 import { controlInfoQuery, updatesQuery } from '@/api/updates'
+import { useMe } from '@/auth/session'
 import { LinedTable } from '@/components/lined-table'
 import { Go } from '@/components/link'
 import { ListHead } from '@/components/list-head'
@@ -45,6 +46,7 @@ export function ServersPage() {
 	const ov = useQuery(overviewQuery(w.id, '1h'))
 	const updates = useQuery(updatesQuery)
 	const control = useQuery(controlInfoQuery)
+	const admin = !!useMe().data?.user.instanceAdmin
 	const appsOn = (id: string) => ov.data?.servers.find((x) => x.id === id)?.apps
 	const add = canAdd && (
 		<Go href={`/${w.id}/new/server`} className={buttonVariants()}>
@@ -145,32 +147,39 @@ export function ServersPage() {
 						role: 'name',
 						h: 'Server',
 						w: 'minmax(200px, 1.4fr)',
-						cell: ({ s, control: c }) => (
-							<Go
-								href={c ? `/${w.id}/control` : `/${w.id}/servers/${s?.name}`}
-								className="group flex min-w-0 items-center gap-2.5 text-ink"
-							>
-								{c ? (
-									<StacksteadTile className="size-5.5 rounded-chip" iconClassName="size-4.5" />
-								) : (
-									<IconSlot>
-										<ServerIcon />
-									</IconSlot>
-								)}
-								<span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-									<b className="font-semibold group-hover:text-brand">{c ? c.name : s?.name}</b>
-									<small className="block w-full text-xs leading-normal text-ink-3">
-										{c ? `Control, Stackstead${c.running ? ` ${c.running}` : ''}` : s && sizeWords(s)}
-										{s && (s as Server & Software).dockerBehind && (
-											<>
-												. <span className="text-warn-ink">Docker Engine is behind</span>
-											</>
-										)}
-										{s && s.status !== 'online' && `. ${s.statusSentence}`}
-									</small>
-								</span>
-							</Go>
-						),
+						cell: ({ s, control: c }) => {
+							const body = (
+								<>
+									{c ? (
+										<StacksteadTile className="size-5.5 rounded-chip" iconClassName="size-4.5" />
+									) : (
+										<IconSlot>
+											<ServerIcon />
+										</IconSlot>
+									)}
+									<span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+										<b className="font-semibold group-hover:text-brand">{c ? c.name : s?.name}</b>
+										<small className="block w-full text-xs leading-normal text-ink-3">
+											{c ? `Control, Stackstead${c.running ? ` ${c.running}` : ''}` : s && sizeWords(s)}
+											{s && (s as Server & Software).dockerBehind && (
+												<>
+													. <span className="text-warn-ink">Docker Engine is behind</span>
+												</>
+											)}
+											{s && s.status !== 'online' && `. ${s.statusSentence}`}
+										</small>
+									</span>
+								</>
+							)
+							const look = 'group flex min-w-0 items-center gap-2.5 text-ink'
+							// The control server's page is for instance admins (#1742): to anyone else, its name alone.
+							if (c && !admin) return <div className={look}>{body}</div>
+							return (
+								<Go href={c ? `/${w.id}/control` : `/${w.id}/servers/${s?.name}`} className={look}>
+									{body}
+								</Go>
+							)
+						},
 					},
 					{
 						id: 'state',
@@ -231,12 +240,13 @@ export function ServersPage() {
 						h: '',
 						hLabel: 'Open',
 						w: '40px',
-						cell: ({ s, control: c }) => (
-							<RowArrow
-								href={c ? `/${w.id}/control` : `/${w.id}/servers/${s?.name}`}
-								label={`Open ${c ? c.name : s?.name}`}
-							/>
-						),
+						cell: ({ s, control: c }) =>
+							c && !admin ? null : (
+								<RowArrow
+									href={c ? `/${w.id}/control` : `/${w.id}/servers/${s?.name}`}
+									label={`Open ${c ? c.name : s?.name}`}
+								/>
+							),
 					},
 				]}
 			/>

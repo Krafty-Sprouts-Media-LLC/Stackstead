@@ -15,6 +15,7 @@ Servers count each part by the memory it really uses, not by its ceiling, so far
 
 - Servers now count each part by what it really uses (its busiest moment this week, plus a quarter), not by its memory ceiling, so far more apps fit (#1619). A new part counts Stackstead's measured figure for its kind, else half its ceiling, until it has run a day. Add app, moves and previews all count the same way, and each keeps 1 GB (or a tenth of a larger server) free for the system and builds. Add app, a part's **Parts & resources** and a server's page show what each part books beside its ceiling.
 - A new alert says when a server's memory stays more than 90% full for 10 minutes, naming the parts using the most, before the kernel has to stop anything (#1619).
+- A workspace owner or member who is not an instance admin sees the control server by its name, but no longer as a link to a page that said "Nothing lives at this address", and with no **Update** tag: the control server's page is for instance admins (#1742).
 
 ### Apps
 
