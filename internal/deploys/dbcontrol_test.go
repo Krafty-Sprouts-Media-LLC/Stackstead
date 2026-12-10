@@ -124,12 +124,19 @@ func TestDatabaseStopAndStart(t *testing.T) {
 	if _, err := f.pool.Exec(ctx, `update deployments set status = 'cancelled' where id = $1`, queued); err != nil {
 		t.Fatal(err)
 	}
+	// A mark left by an earlier hold (an import, a switch) is not this stop (#1716).
+	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"held": true}' where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.call(admin, "database.stop", map[string]any{"databaseId": db}); err != nil {
 		t.Fatal(err)
 	}
 	set, live := f.settingsOf(t, db)
 	if set["paused"] != true || live["paused"] != true {
 		t.Fatalf("paused = %v / %v, want held stopped in both, so a deploy keeps it stopped", set["paused"], live["paused"])
+	}
+	if set["held"] != nil || live["held"] != nil {
+		t.Fatalf("held = %v / %v: stopped by a person, not held by Stackstead", set["held"], live["held"])
 	}
 	if _, ok := desiredHas(h.lastDesired(), db); ok {
 		t.Fatal("the server was still told to run it")

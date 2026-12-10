@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -30,6 +31,8 @@ type overviewPart struct {
 	Status     string    `json:"status"`
 	MemBytes   int64     `json:"memBytes"`
 	LimitBytes int64     `json:"limitBytes"`
+	// BookedBytes is what its copies book of the server's memory (#1619).
+	BookedBytes int64 `json:"bookedBytes"`
 }
 
 // overviewApp is one project's parts on one server.
@@ -142,7 +145,7 @@ func (s *server) overviewServices(ctx context.Context, ws uuid.UUID, all bool, i
 	rows, err := s.Pool.Query(ctx, `
 		select sv.id, sv.name, sv.kind, sv.status, e.server_id, p.id, p.name,
 			coalesce((sv.live_settings->>'port')::int, (sv.settings->>'port')::int, 0) > 0,
-			coalesce(c.mem_bytes, 0), coalesce(c.mem_limit_bytes, 0)
+			coalesce(c.mem_bytes, 0), coalesce(c.mem_limit_bytes, 0), `+booking.Part("sv", "e")+` * `+booking.Copies("sv")+`
 		from services sv
 		join environments e on e.id = sv.environment_id
 		join projects p on p.id = e.project_id
@@ -160,7 +163,7 @@ func (s *server) overviewServices(ctx context.Context, ws uuid.UUID, all bool, i
 	for rows.Next() {
 		var x overviewService
 		if err := rows.Scan(&x.id, &x.part.Name, &x.part.Kind, &x.part.Status, &x.server, &x.project, &x.projectName,
-			&x.site, &x.part.MemBytes, &x.part.LimitBytes); err != nil {
+			&x.site, &x.part.MemBytes, &x.part.LimitBytes, &x.part.BookedBytes); err != nil {
 			return nil, err
 		}
 		x.part.ServiceID = x.id

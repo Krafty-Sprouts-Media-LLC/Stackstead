@@ -68,6 +68,21 @@ func MigrateTo(ctx context.Context, pool *pgxpool.Pool, version int64) error {
 	return nil
 }
 
+// MigrateDownTo rolls migrations back until version is the newest
+// applied. Tests use it to check that a migration goes back down cleanly.
+func MigrateDownTo(ctx context.Context, pool *pgxpool.Pool, version int64) error {
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = sqlDB.Close() }()
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, mustSub(migrations, "migrations"))
+	if err != nil {
+		return fmt.Errorf("load migrations: %w", err)
+	}
+	if _, err := provider.DownTo(ctx, version); err != nil {
+		return fmt.Errorf("roll back migrations: %w", err)
+	}
+	return nil
+}
+
 func migrateSQL(ctx context.Context, sqlDB *sql.DB) error {
 	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, mustSub(migrations, "migrations"))
 	if err != nil {

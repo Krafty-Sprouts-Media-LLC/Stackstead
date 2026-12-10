@@ -175,8 +175,13 @@ func TestCreateKeepsTheRailpackPartLeftOut(t *testing.T) {
 	r := repoOf(t, map[string]string{"README.md": "# Odd\n", "build.zig": "x\n"})
 	name := readAs(t, r, "iamkingsleyf/happy", "").Parts[0].Name
 	w := newCWorld(t, r)
-	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server}); err == nil || !strings.Contains(err.Error(), "nothing to make") {
+	_, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server})
+	if err == nil || !strings.Contains(err.Error(), "nothing to make") {
 		t.Fatalf("left out: err = %v, want nothing to make", err)
+	}
+	// The refusal names the way to go on: keep the Railpack part (#1716).
+	if !strings.Contains(err.Error(), "keep "+name+" to try a Railpack build") {
+		t.Fatalf("left out: err = %v, want it to say keep %s", err, name)
 	}
 	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server,
 		Parts: []Part{{Name: name, Kind: KindBuild, Public: true, Port: 3000, MemoryMB: 256}}}); err != nil {

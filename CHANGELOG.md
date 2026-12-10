@@ -7,6 +7,27 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-10
+
+Servers count each part by the memory it really uses, not by its ceiling, so far more apps fit, and a new alert says when a server's memory stays nearly full. The Apps list and the sidebar say what an app's Overview says, and a database Stackstead holds stopped reads Paused. Update with the **Update** button; helpers update themselves.
+
+### Servers
+
+- Servers now count each part by what it really uses (its busiest moment this week, plus a quarter), not by its memory ceiling, so far more apps fit (#1619). A new part counts Stackstead's measured figure for its kind, else half its ceiling, until it has run a day. Add app, moves and previews all count the same way, and each keeps 1 GB (or a tenth of a larger server) free for the system and builds. Add app, a part's **Parts & resources** and a server's page show what each part books beside its ceiling.
+- A new alert says when a server's memory stays more than 90% full for 10 minutes, naming the parts using the most, before the kernel has to stop anything (#1619).
+- A workspace owner or member who is not an instance admin sees the control server by its name, but no longer as a link to a page that said "Nothing lives at this address", and with no **Update** tag: the control server's page is for instance admins (#1742).
+
+### Apps
+
+- An app with no part running no longer reads **Running**. It reads **Stopped**, or "Held stopped by Stackstead" when Stackstead holds a part stopped.
+- A database Stackstead holds stopped, during an import, a conversion or a Dokploy switch, reads **Paused**, "Held stopped by Stackstead", not **Stopped**. A database you stop from its Settings still reads **Stopped** (#1716).
+- While a server is silent, only the parts it last said were running (or starting, failing, and the like) read **Not known**. A stopped part, one not deployed yet, or one Stackstead holds keeps its state.
+- The Apps list and the sidebar say the same as the app's Overview: a silent server and parts held stopped no longer read **Running** there.
+- A scheduled job between runs reads amber when its last run failed or timed out.
+- A scheduled job whose run was skipped, because the one before was still going, says so ("Run skipped 2 min ago; last run OK 40 min ago").
+- When Add app has nothing to make and Railpack may build the repository, its message says to keep the Railpack part, choose a Compose file, or use **Import a Compose file**.
+- A part built from code no longer shows an image change waiting after every push ("Image stackstead/…:… → :"), and **Undo all** no longer writes the image it built into its registry settings (#1751).
+
 ## [1.12.5] - 2026-12-10
 
 An app's Overview says what is so: a silent server, parts Stackstead holds stopped, scheduled jobs between runs, memory across copies, and why a card is red or amber. Add app offers a Railpack build it does not recognise and finds more Compose files. Update with the **Update** button; helpers update themselves.

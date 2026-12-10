@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -70,8 +71,13 @@ func (s *server) runWithPath(w http.ResponseWriter, r *http.Request, name string
 
 func serviceSummary(x services.Service) map[string]any {
 	status := x.Status
-	if x.Kind == services.KindDatabase && x.Settings.Paused {
-		status = "stopped" // held stopped on its Settings (#1034)
+	switch {
+	case x.Kind == services.KindDatabase && x.Settings.Paused && !x.Settings.Held:
+		status = "stopped" // stopped from its Settings (#1034)
+	case x.Settings.Paused && x.Settings.Held, x.LiveSettings != nil && x.LiveSettings.Paused:
+		// Held by Stackstead (an upgrade, an import, a conversion, a
+		// switch), as the app's map says (#1716).
+		status = "paused"
 	}
 	return map[string]any{"id": x.ID, "name": x.Name, "kind": x.Kind, "status": status, "image": x.Image, "tag": x.Tag, "groupId": x.GroupID}
 }
@@ -144,6 +150,16 @@ func (s *server) getService(w http.ResponseWriter, r *http.Request) {
 	out := serviceSummary(x)
 	maps.Copy(out, map[string]any{"environmentId": x.EnvironmentID, "projectId": x.ProjectID, "settings": x.Settings, "liveSettings": x.LiveSettings, "protected": x.Protected, "createdAt": x.CreatedAt,
 		"source": x.Source, "sourceAccessLost": x.SourceAccessLostAt != nil})
+	// What one copy books of its server's memory, and why (#1619).
+	b, err := booking.Of(r.Context(), s.Pool, x.ID)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	out["bookedBytes"], out["bookedWhy"] = b.Bytes, b.Why
+	if b.PeakBytes != nil {
+		out["bookedPeakBytes"] = *b.PeakBytes
+	}
 	if x.Kind == services.KindDatabase {
 		// The least memory limit the server takes, for the picker (#1034).
 		if d, err := databases.Of(x); err == nil {

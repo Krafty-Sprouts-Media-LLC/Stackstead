@@ -76,6 +76,10 @@ type mapPart struct {
 	// by its schedule in UTC as the helper runs it: between runs it waits (#1712).
 	LastRun *mapRun    `json:"lastRun,omitempty"`
 	NextRun *time.Time `json:"nextRun,omitempty"`
+	// LastSkip is the newest run skipped since LastRun: the run before was
+	// still going, or the app was moving to another server (#1716). A job
+	// stuck past the runs kept has no LastRun, only this.
+	LastSkip *time.Time `json:"lastSkip,omitempty"`
 	// Outside marks a part off the server that the app's own parts reach,
 	// found from their variables (outsideParts); Where says what it is, for
 	// example "Cloudflare R2, off the server". Its kind is "outside".
@@ -164,9 +168,12 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 	ctx := r.Context()
 	rows, err := s.Pool.Query(ctx, `
 		select sv.id, sv.name, sv.kind,
-			-- a database held stopped on its Settings (#1034); a part paused in
-			-- what runs, while a database it uses is upgraded or converted (#1712)
-			case when sv.kind = 'database' and coalesce((sv.settings->>'paused')::boolean, false) then 'stopped'
+			-- a database stopped from its Settings (#1034) is stopped; a part
+			-- Stackstead holds (marked held, or paused only in what runs: an
+			-- upgrade, an import, a conversion, a switch) is paused (#1712, #1716)
+			case when sv.kind = 'database' and coalesce((sv.settings->>'paused')::boolean, false)
+					and not coalesce((sv.settings->>'held')::boolean, false) then 'stopped'
+				when coalesce((sv.settings->>'paused')::boolean, false) and coalesce((sv.settings->>'held')::boolean, false) then 'paused'
 				when coalesce((sv.live_settings->>'paused')::boolean, false) then 'paused'
 				else sv.status end,
 			coalesce((sv.live_settings->>'port')::int, (sv.settings->>'port')::int, 0),
@@ -186,7 +193,10 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 			-- the copies its newest sample adds up: two sets of them during a deploy (#1712)
 			coalesce((select count(distinct cm.container) from copy_memory cm where cm.service_id = sv.id and cm.step = 60
 				and cm.at = date_trunc('minute', c.at)), 0),
-			lr.started_at, lr.exit_code, lr.outcome
+			lr.started_at, lr.exit_code, lr.outcome,
+			-- a skip after it: a run still going, or the app moving (#1716)
+			(select max(js.started_at) from job_runs js where js.service_id = sv.id and js.outcome = 'skipped'
+				and js.started_at > coalesce(lr.started_at, '-infinity'))
 		from services sv
 		join environments e on e.id = sv.environment_id
 		left join lateral (
@@ -211,9 +221,10 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 		var ranAt *time.Time
 		var exit *int
 		var outcome *string
+		var skipped *time.Time
 		if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.Status, &p.Port, &p.Replicas, &schedule, &image, &engine, &p.Exception,
 			&p.Domains, &p.MemBytes, &p.LimitBytes, &cpu, &p.Reaches,
-			&p.svc.WorkspaceID, &p.svc.ProjectID, &p.svc.CreatedAt, &p.HealthKind, &p.Copies, &ranAt, &exit, &outcome); err != nil {
+			&p.svc.WorkspaceID, &p.svc.ProjectID, &p.svc.CreatedAt, &p.HealthKind, &p.Copies, &ranAt, &exit, &outcome, &skipped); err != nil {
 			return p, err
 		}
 		p.svc.ID, p.svc.Name, p.svc.Kind, p.svc.EnvironmentID = p.ID, p.Name, p.Kind, env
@@ -230,6 +241,10 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 		if schedule != "" {
 			if ranAt != nil {
 				p.LastRun = &mapRun{At: ranAt.UTC(), ExitCode: exit, Outcome: *outcome}
+			}
+			if skipped != nil {
+				at := skipped.UTC()
+				p.LastSkip = &at
 			}
 			if sched, err := cron.ParseStandard(schedule); err == nil {
 				if next := sched.Next(s.Now().UTC()); !next.IsZero() {

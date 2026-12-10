@@ -387,8 +387,8 @@ func (w *convertWork) switchApps(ctx context.Context) error {
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `update services set settings = settings || '{"paused": true}',
-		live_settings = case when live_settings is null then null else live_settings || '{"paused": true}' end where id = $1`, w.det.Part); err != nil {
+	if _, err := tx.Exec(ctx, `update services set settings = settings || '`+services.HeldJSON+`',
+		live_settings = case when live_settings is null then null else live_settings || '`+services.HeldJSON+`' end where id = $1`, w.det.Part); err != nil {
 		return err
 	}
 	w.det.Switched = true

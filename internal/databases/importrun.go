@@ -30,6 +30,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
@@ -139,8 +140,8 @@ func queueImport(ctx context.Context, tx pgx.Tx, ws uuid.UUID, det ImportDetail,
 
 // holdPaused holds parts stopped, staged and, where they run, live.
 func holdPaused(ctx context.Context, q db.Querier, ids []uuid.UUID) error {
-	_, err := q.Exec(ctx, `update services set settings = settings || '{"paused": true}',
-		live_settings = case when live_settings is null then null else live_settings || '{"paused": true}' end where id = any($1)`, ids)
+	_, err := q.Exec(ctx, `update services set settings = settings || '`+services.HeldJSON+`',
+		live_settings = case when live_settings is null then null else live_settings || '`+services.HeldJSON+`' end where id = any($1)`, ids)
 	return err
 }
 

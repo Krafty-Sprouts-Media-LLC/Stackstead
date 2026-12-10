@@ -243,7 +243,7 @@ func TestMoveLapseBeforeTheCommitEndsWithAChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.d.WaitRestores()
-	if ops := m.quietOps(); ops[len(ops)-1] != proto.MoveQuietUndo {
+	if ops := m.quietOps(); !endsUndone(ops) {
 		t.Fatalf("Keep B did not end A's lease: %v", ops)
 	}
 	if r := m.row(t, id); r.state != "done" || r.err != "" || !m.detailFlag(t, id, "undone") {

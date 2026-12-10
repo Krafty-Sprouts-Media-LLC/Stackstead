@@ -597,3 +597,16 @@ describe('Home, review fixes', () => {
 		expect(within(rest).queryByText('Certificates')).not.toBeInTheDocument()
 	})
 })
+
+describe('the control server (#1742)', () => {
+	it('shows a workspace owner who is not an instance admin the control server, not a link to it (#1742)', async () => {
+		api({
+			'GET /api/v1/me': { body: { ...ME, user: { ...ME.user, instanceAdmin: false } } },
+			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: true } },
+		})
+		renderAt('/w1')
+		const name = await screen.findByText('control-01', { selector: 'b' })
+		expect(name.closest('a')).toBeNull()
+		expect(screen.getByText('Runs Stackstead')).toBeInTheDocument()
+	})
+})

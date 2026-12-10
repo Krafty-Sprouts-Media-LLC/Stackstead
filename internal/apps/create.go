@@ -287,7 +287,14 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	}
 	// No part kept: an app with nothing in it is not made (#1686).
 	if !slices.ContainsFunc(p.Parts, func(x Part) bool { return x.Kind != KindLeftOut }) {
-		return actions.Result{}, actions.Invalid("There is nothing to make: " + in.Repo.FullName + " has no app code and no Compose file was read. Choose a Compose file, or use Import a Compose file.")
+		msg := "There is nothing to make: " + in.Repo.FullName + " has no app code and no Compose file was read. Choose a Compose file, or use Import a Compose file."
+		// The Railpack part offered left out: keeping it is a way on (#1716).
+		for _, x := range p.Parts {
+			if x.Kind == KindLeftOut && x.KeepAs == KindBuild && x.Builder == "railpack" && len(x.Profiles) == 0 {
+				msg = "There is nothing to make: " + in.Repo.FullName + " has no app code Stackstead knows. Choose a Compose file, keep " + x.Name + " to try a Railpack build, or use Import a Compose file."
+			}
+		}
+		return actions.Result{}, actions.Invalid(msg)
 	}
 	// A kept part in a profile needs what it names kept too (#1278).
 	for _, x := range p.Parts {

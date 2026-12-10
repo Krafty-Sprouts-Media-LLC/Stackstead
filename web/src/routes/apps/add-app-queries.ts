@@ -31,6 +31,10 @@ export type Part = {
 	keepWhat?: string
 	/** The services it needs to run, kept with it. */
 	needs?: string[]
+	/** What Stackstead measured for this kind of part, in MB; none when never measured (#1619). */
+	estimateMb?: number
+	/** How many copies of it book memory once made: 0 for a scheduled part, which runs now and then. */
+	copies?: number
 }
 
 /** A variable and who fills it (internal/apps Var). */
@@ -93,6 +97,13 @@ export type ServerFit = {
 	buildsOff?: boolean
 	/** What follows the part's name in its Stackstead address on this server (#1005). */
 	addressDomain?: string
+	/** The server's memory, 0 while it has not said; and what it keeps free for the system, the helper and builds (#1619). */
+	totalMb?: number
+	marginMb?: number
+	/** What its parts book now. */
+	bookedMb?: number
+	/** The new app's memory ceilings together. */
+	ceilingMb?: number
 }
 
 /** Reads a list the control server sent as null as an empty one (#897). */
@@ -138,7 +149,41 @@ export function size(mb: number): string {
 	return Number.isInteger(g) ? `${g} GB` : `${g.toFixed(1)} GB`
 }
 
-/** The memory the kept parts need together. */
+/** Why a new part books what it does (internal/booking Book, #1619). */
+export type BookWhy = 'kind' | 'half' | 'no-ceiling'
+
+/**
+ * What one copy of a new part books of its server's memory: booking.Book with
+ * no history. Its kind's measured figure, else half its ceiling (at least
+ * 128 MB), never more than its ceiling; 256 MB with no ceiling.
+ */
+export function bookMb(p: Pick<Part, 'memoryMb' | 'estimateMb'>): { mb: number; why: BookWhy } {
+	const c = p.memoryMb
+	const cap = (mb: number) => (c > 0 ? Math.min(mb, c) : mb)
+	if (p.estimateMb) return { mb: cap(p.estimateMb), why: 'kind' }
+	if (c > 0) return { mb: cap(Math.max(Math.floor(c / 2), 128)), why: 'half' }
+	return { mb: 256, why: 'no-ceiling' }
+}
+
+const kept = (parts: Part[]) => parts.filter((p) => p.kind !== 'left-out')
+
+/** What the kept parts book together: each copy's booking (#1619). */
 export function needMb(parts: Part[]): number {
-	return parts.filter((p) => p.kind !== 'left-out').reduce((a, p) => a + p.memoryMb, 0)
+	return kept(parts).reduce((a, p) => a + (p.copies ?? 1) * bookMb(p).mb, 0)
+}
+
+/** The kept parts' memory ceilings together, for each copy. */
+export function ceilingMb(parts: Part[]): number {
+	return kept(parts).reduce((a, p) => a + Math.max(p.copies ?? 1, 1) * p.memoryMb, 0)
+}
+
+/** The kept part with the largest ceiling: it must fit in a server's memory less its margin. */
+export function largestCeiling(parts: Part[]): Part | undefined {
+	return kept(parts).reduce<Part | undefined>((a, p) => (!a || p.memoryMb > a.memoryMb ? p : a), undefined)
+}
+
+/** Whether a server can give a ceiling of mb at all: its memory less its margin. Unknown memory gives none. */
+export function canGive(s: ServerFit, mb: number): boolean {
+	if (s.totalMb === undefined) return true // an older control server: what it sent decides
+	return s.totalMb > 0 && mb <= s.totalMb - (s.marginMb ?? 0)
 }

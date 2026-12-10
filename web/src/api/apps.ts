@@ -121,6 +121,10 @@ export type Service = ServiceSummary & {
 	protected?: boolean
 	/** A database's least memory limit, as the server takes it (#1034). */
 	minMemoryBytes?: number
+	/** What one copy books of its server's memory, and why; the busiest moment it came from when measured (#1619). */
+	bookedBytes?: number
+	bookedWhy?: 'measured' | 'kind' | 'half' | 'no-ceiling'
+	bookedPeakBytes?: number
 }
 
 /** A repository to build (internal/services GitSource). */

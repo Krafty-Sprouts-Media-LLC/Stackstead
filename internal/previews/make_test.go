@@ -212,7 +212,7 @@ func TestMake_WaitsForRoomOnTheServer(t *testing.T) {
 	}
 	fl.gh.prs[12] = open(12, "aaaaaaa1")
 	fl.deliver(t, 12)
-	if s, why := fl.preview(t, 12); s != previews.StateWaiting || !strings.Contains(why, "the server's memory is taken") {
+	if s, why := fl.preview(t, 12); s != previews.StateWaiting || !strings.Contains(why, "the server's memory is booked") {
 		t.Fatalf("state %q %q", s, why)
 	}
 	if _, err := fl.pool.Exec(ctx, `update servers set mem_total_bytes = 8::bigint << 30 where id = $1`, fl.srv); err != nil {
@@ -458,6 +458,39 @@ func TestMake_CopyNeverLeftOff(t *testing.T) {
 	}
 	fl.eng.CopiesDue(ctx)
 	if s, why := fl.preview(t, 12); s != previews.StateClosed {
+		t.Fatalf("state %q %q", s, why)
+	}
+}
+
+// #1619: a server's room for a preview is counted by what its parts book,
+// with its margin kept: a part whose ceiling alone is more than the server
+// books half of it while new, which leaves room; when what it books leaves
+// less than the preview books, the preview waits.
+func TestServerRoomCountsBookings(t *testing.T) {
+	fl := following(t)
+	ctx := context.Background()
+	if _, err := fl.pool.Exec(ctx, `update servers set mem_total_bytes = 8::bigint << 30 where id = $1`, fl.srv); err != nil {
+		t.Fatal(err)
+	}
+	other := fl.must(t, as(tenancy.RoleOwner), "project.create", map[string]any{"name": "Big"})
+	env := fl.must(t, as(tenancy.RoleOwner), "environment.create", map[string]any{"projectId": other["id"], "name": "production", "serverId": fl.srv})["id"]
+	big := fl.must(t, as(tenancy.RoleOwner), "service.create", map[string]any{"environmentId": env, "name": "big", "image": "x"})["id"]
+	// A 12 GiB ceiling on an 8 GiB server books 6 GiB while new.
+	if _, err := fl.pool.Exec(ctx, `update services set settings = settings || '{"memoryBytes": 12884901888}', live_settings = settings || '{"memoryBytes": 12884901888}' where id = $1`, big); err != nil {
+		t.Fatal(err)
+	}
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	if s, why := fl.preview(t, 12); s != previews.StateReady {
+		t.Fatalf("state %q %q: ceilings counted, not bookings", s, why)
+	}
+	// 13.8 GiB books 6.9 GiB, which leaves under 128 MB past the 1 GiB margin.
+	if _, err := fl.pool.Exec(ctx, `update services set settings = settings || '{"memoryBytes": 14817828864}', live_settings = settings || '{"memoryBytes": 14817828864}' where id = $1`, big); err != nil {
+		t.Fatal(err)
+	}
+	fl.gh.prs[13] = open(13, "aaaaaaa3")
+	fl.deliver(t, 13)
+	if s, why := fl.preview(t, 13); s != previews.StateWaiting || !strings.Contains(why, "kept free for the system and builds") {
 		t.Fatalf("state %q %q", s, why)
 	}
 }
