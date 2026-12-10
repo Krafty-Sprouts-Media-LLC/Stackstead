@@ -61,6 +61,9 @@ export function appState(
 	unreachable = false,
 	backups?: Map<string, BackupNote>,
 ): { tone: DotTone; word: string; note?: string } {
+	// A part outside the server (object storage the variables name) has no
+	// status of its own: it never makes the app need you (#1712).
+	parts = parts.filter((s) => s.status !== 'outside')
 	if (parts.length === 0) return { tone: 'off', word: 'Nothing in it yet' }
 	// Nothing has ever run, so nothing can be "Running" with parts that need you.
 	// A first deploy that went wrong is trouble, not "not yet": its parts stay new until one succeeds.

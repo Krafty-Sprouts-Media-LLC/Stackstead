@@ -160,3 +160,19 @@ describe('restore-test problems are amber, never a part failing (#1651)', () => 
 		expect(appState(parts, new Map(), false, partBackups(alerts)).note).toBe('backups failing')
 	})
 })
+
+describe('an outside part (#1712)', () => {
+	it('never makes the app need you: it is not on a server', () => {
+		const parts = [
+			{ id: 'web', status: 'running' },
+			{ id: 'files', status: 'outside' },
+		]
+		expect(appState(parts, new Map())).toEqual({ tone: 'ok', word: 'Running' })
+	})
+	it('alone, the app has nothing on a server yet', () => {
+		expect(appState([{ id: 'files', status: 'outside' }], new Map())).toEqual({
+			tone: 'off',
+			word: 'Nothing in it yet',
+		})
+	})
+})
