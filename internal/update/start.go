@@ -41,6 +41,15 @@ var (
 	ErrNotOffered    error = sentence("That version is not the one on offer; check for updates first.")
 )
 
+// DeploysRunning is the refusal while n deploys are queued or running:
+// updating restarts the control server, which would fail them (#1741).
+func DeploysRunning(n int) error {
+	if n == 1 {
+		return sentence("1 deploy is running or waiting for a choice. Update once it ends: updating restarts the control server, which would cut it short.")
+	}
+	return sentence(fmt.Sprintf("%d deploys are running or waiting for a choice. Update once they end: updating restarts the control server, which would cut them short.", n))
+}
+
 // Default places, on a control server.
 const (
 	DefaultDir        = "/var/lib/stackstead/updates"
@@ -79,6 +88,9 @@ type Starter struct {
 	NoBackup func(err error) bool
 	// Free is the free disk at a path (FreeBytes when nil).
 	Free func(path string) (int64, error)
+	// Deploying counts the deploys queued, running or waiting: an update
+	// restarts this server, which would cut them short (#1741). Nil counts none.
+	Deploying func(ctx context.Context) (int, error)
 
 	mu         sync.Mutex
 	running    bool
@@ -151,6 +163,15 @@ func (s *Starter) Start(ctx context.Context, actor actions.Actor, version string
 	}
 	if st.Offer == nil || st.Offer.Version != version {
 		return ErrNotOffered
+	}
+	if s.Deploying != nil {
+		n, err := s.Deploying(ctx)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return DeploysRunning(n)
+		}
 	}
 	// 1. Download, and check every file against a manifest read again now.
 	s.step(version, "downloading", "")

@@ -72,6 +72,9 @@ type walSend struct {
 
 	pg   PGArchive
 	pgAt time.Time
+	// reboundAt is when the guard last restarted the database to bind its
+	// spool folder again (#1750).
+	reboundAt time.Time
 }
 
 // PGArchive is what PostgreSQL says about copying its changes into the
@@ -82,6 +85,11 @@ type PGArchive struct {
 	Ready       int
 	OldestReady time.Duration
 	Failing     bool
+	// SpoolDir is the folder archive_command copies into, as the running
+	// PostgreSQL has it, and SpoolMissing is set when that folder is not
+	// there inside its container (#1750).
+	SpoolDir     string
+	SpoolMissing bool
 }
 
 // send is the record of spool key k, made when missing. Call with spoolMu.
@@ -289,6 +297,7 @@ func (r *Reconciler) GuardSpools(ctx context.Context) {
 		// What PostgreSQL says is read even with nothing spooled: a copy
 		// that fails leaves the spool empty.
 		r.pgState(ctx, k, id, now)
+		r.rebind(ctx, k, id, now)
 		n, size, oldest := spoolWaiting(s.dir)
 		if n == 0 {
 			continue
@@ -346,8 +355,9 @@ func (r *Reconciler) pgState(ctx context.Context, k, id string, now time.Time) {
 
 // pgArchiveScript prints pg_wal's size, how many WAL files wait to be
 // copied and the oldest one's age in seconds (both on the container's own
-// clock), and whether the last copy failed: "t", "f", or nothing when
-// PostgreSQL could not be asked.
+// clock), whether the last copy failed ("t", "f", or "-" when PostgreSQL
+// could not be asked), and the folder archive_command copies into, with
+// "y:" when it is there inside the container and "n:" when it is not.
 const pgArchiveScript = `D="${PGDATA:-/var/lib/postgresql/data}"
 w=$(du -sb "$D/pg_wal" | cut -f1)
 n=0; old=0; now=$(date +%s)
@@ -356,7 +366,10 @@ for f in "$D"/pg_wal/archive_status/*.ready; do
   n=$((n+1)); a=$((now-$(stat -c %Y "$f"))); [ "$a" -gt "$old" ] && old=$a
 done
 f=$(psql -X -U "${POSTGRES_USER:-postgres}" -d postgres -tAc "select coalesce(last_failed_time > coalesce(last_archived_time, '-infinity'), false) from pg_stat_archiver" 2>/dev/null || true)
-echo "$w $n $old $f"`
+a=$(psql -X -U "${POSTGRES_USER:-postgres}" -d postgres -tAc "show archive_command" 2>/dev/null || true)
+s=$(printf '%s' "$a" | sed -n 's#^cp -p %p \(/[^ ]*\)/\.%f\.part.*#\1#p')
+if [ -n "$s" ]; then if [ -d "$s" ]; then s="y:$s"; else s="n:$s"; fi; fi
+echo "$w $n $old ${f:--} $s"`
 
 // askPGArchive asks inside the database's running container, over its own
 // socket, which needs no password.
@@ -398,6 +411,12 @@ func parsePGArchive(out string) (PGArchive, error) {
 	}
 	st.OldestReady = time.Duration(max(secs, 0)) * time.Second
 	st.Failing = len(f) > 3 && f[3] == "t"
+	if len(f) > 4 {
+		seen, dir, ok := strings.Cut(f[4], ":")
+		if ok && strings.HasPrefix(dir, "/") {
+			st.SpoolDir, st.SpoolMissing = dir, seen == "n"
+		}
+	}
 	return st, nil
 }
 
@@ -484,4 +503,67 @@ func (r *Reconciler) listedAgain(key string) {
 	}
 	w.UnlistedAt, w.GoneAt = time.Time{}, time.Time{}
 	r.saveGuardLocked()
+}
+
+// rebindEvery is how long the guard waits before restarting a database
+// again to bind its spool folder.
+const rebindEvery = time.Hour
+
+// rebind repairs a database that cannot copy its changes because its spool
+// folder is gone from inside its container (#1750): the folder is made
+// again on the server, and if PostgreSQL still cannot reach it (its
+// container holds the folder that was removed), the database is restarted
+// once, so it binds the folder that is there now. A copy that fails with
+// the folder in place is left alone.
+func (r *Reconciler) rebind(ctx context.Context, k, id string, now time.Time) {
+	r.spoolMu.Lock()
+	w := r.send(k)
+	st, last := w.pg, w.reboundAt
+	r.spoolMu.Unlock()
+	if !st.Failing || !st.SpoolMissing || (!last.IsZero() && now.Sub(last) < rebindEvery) {
+		return
+	}
+	tl, ok := strings.CutPrefix(st.SpoolDir, proto.WALSpoolDir+"/")
+	if !ok || !proto.ValidTimeline(tl) || strings.ContainsAny(id, `/\.`) {
+		return
+	}
+	root := r.spoolRoot()
+	if err := MakeSpoolDir(filepath.Join(root, id)); err != nil {
+		return
+	}
+	if err := MakeSpoolDir(filepath.Join(root, id, tl)); err != nil {
+		return
+	}
+	ask := r.PGArchive
+	if ask == nil {
+		ask = r.askPGArchive
+	}
+	again, err := ask(ctx, id)
+	r.spoolMu.Lock()
+	w.reboundAt = now // whatever follows, not again within the hour
+	if err == nil {
+		w.pg = again
+	}
+	r.spoolMu.Unlock()
+	if err != nil || !again.SpoolMissing {
+		// Restarted only on PostgreSQL's own word that the folder is
+		// still missing; a slow or unclear answer is not enough.
+		if err == nil && r.Logf != nil {
+			r.Logf("Database %s could not reach its spool folder; it was made again, and its changes are copied again.", id)
+		}
+		return
+	}
+	name, err := r.runningContainer(ctx, id)
+	if err != nil {
+		return
+	}
+	if err := r.Driver.Restart(ctx, name, 2*time.Minute); err != nil {
+		if r.Logf != nil {
+			r.Logf("Database %s cannot reach its spool folder, and restarting it to bind the folder again failed: %v", id, err)
+		}
+		return
+	}
+	if r.Logf != nil {
+		r.Logf("Database %s could not reach its spool folder (it was removed under it), so it was restarted to bind the folder again; its waiting changes are copied now.", id)
+	}
 }
