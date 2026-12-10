@@ -3,7 +3,16 @@
 import { describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
 import { appState } from '@/routes/apps/AppsPage'
-import { healthLine, partBackups, partTrouble, type Trouble, unreachableServers } from '@/routes/apps/trouble'
+import {
+	healthLine,
+	partBackups,
+	partsOnServer,
+	partTrouble,
+	silentServers,
+	type Trouble,
+	unreachableServers,
+} from '@/routes/apps/trouble'
+import { sideApps } from '@/shell/side-lists'
 
 const alert = (over: Partial<Alert>): Alert => ({
 	id: 'a1',
@@ -257,5 +266,71 @@ describe('a part on a silent server (#1712)', () => {
 			tone: 'warn',
 			word: 'Not known: its server is not reporting',
 		})
+	})
+})
+
+describe('nothing runs: never "Running" (#1716)', () => {
+	it('held by Stackstead, the rest stopped', () => {
+		expect(
+			appState(
+				[
+					{ id: 'web', status: 'paused' },
+					{ id: 'db', status: 'stopped' },
+				],
+				new Map(),
+			),
+		).toEqual({ tone: 'off', word: 'Held stopped by Stackstead' })
+	})
+	it('every part stopped', () => {
+		expect(
+			appState(
+				[
+					{ id: 'web', status: 'stopped' },
+					{ id: 'db', status: 'new' },
+				],
+				new Map(),
+			),
+		).toEqual({ tone: 'off', word: 'Stopped' })
+	})
+})
+
+describe('a silent server leaves known states as they are (#1716)', () => {
+	const silent = [alert({ kind: 'server-silent', subjectId: 'sv1' })]
+	it('only what the server reports turns unknown', () => {
+		const parts = [
+			{ kind: 'app', status: 'running' },
+			{ kind: 'app', status: 'new' },
+			{ kind: 'database', status: 'stopped' },
+			{ kind: 'app', status: 'paused' },
+			{ kind: 'outside', status: 'outside' },
+		]
+		expect(partsOnServer(parts, silent, 'sv1').map((x) => x.status)).toEqual([
+			'unknown',
+			'new',
+			'stopped',
+			'paused',
+			'outside',
+		])
+		expect(partsOnServer(parts, silent, 'sv2').map((x) => x.status)).toEqual(parts.map((x) => x.status))
+	})
+	it('the Apps list and the sidebar say so too', () => {
+		expect(silentServers(silent).has('sv1')).toBe(true)
+		const project = {
+			id: 'p1',
+			name: 'Shop',
+			createdAt: '2026-11-01T10:00:00Z',
+			environments: [
+				{
+					id: 'e1',
+					name: 'production',
+					production: true,
+					serverId: 'sv1',
+					serverName: 'ss1',
+					services: [{ id: 'web', name: 'web', kind: 'app', status: 'running', image: 'x', groupId: null }],
+				},
+			],
+		}
+		const [side] = sideApps([project] as never, new Map(), [], new Set(), new Map(), silentServers(silent))
+		expect(side.word).toBe('Not known: its server is not reporting')
 	})
 })

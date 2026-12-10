@@ -71,8 +71,13 @@ func (s *server) runWithPath(w http.ResponseWriter, r *http.Request, name string
 
 func serviceSummary(x services.Service) map[string]any {
 	status := x.Status
-	if x.Kind == services.KindDatabase && x.Settings.Paused {
-		status = "stopped" // held stopped on its Settings (#1034)
+	switch {
+	case x.Kind == services.KindDatabase && x.Settings.Paused && !x.Settings.Held:
+		status = "stopped" // stopped from its Settings (#1034)
+	case x.Settings.Paused && x.Settings.Held, x.LiveSettings != nil && x.LiveSettings.Paused:
+		// Held by Stackstead (an upgrade, an import, a conversion, a
+		// switch), as the app's map says (#1716).
+		status = "paused"
 	}
 	return map[string]any{"id": x.ID, "name": x.Name, "kind": x.Kind, "status": status, "image": x.Image, "tag": x.Tag, "groupId": x.GroupID}
 }

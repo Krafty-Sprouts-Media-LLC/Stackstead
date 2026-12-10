@@ -117,6 +117,27 @@ describe('PartsMap', () => {
 		expect(partState(job({ status: 'failed' })).tone).toBe('err')
 	})
 
+	// #1716: a failed last run makes the card amber, and a skipped run says a run is still going.
+	it('a job whose last run failed is amber; a skipped run is said', () => {
+		const job = (over: Partial<MapPart>) => part({ role: 'job', port: 0, cpuPct: null, ...over })
+		const ran = new Date(Date.now() - 3 * 3600_000).toISOString()
+		const skip = new Date(Date.now() - 2 * 60_000).toISOString()
+		const next = '2026-12-11T03:00:00Z'
+		expect(partState(job({ lastRun: { at: ran, exitCode: 1, outcome: 'failed' } }))).toEqual({
+			word: 'Waits',
+			tone: 'warn',
+		})
+		expect(partState(job({ lastRun: { at: ran, exitCode: null, outcome: 'timed out' } })).tone).toBe('warn')
+		expect(partState(job({ lastRun: { at: ran, exitCode: 0, outcome: 'succeeded' } })).tone).toBe('ok')
+		expect(
+			partUse(
+				job({ lastRun: { at: ran, exitCode: 0, outcome: 'succeeded' }, lastSkip: skip, nextRun: next }),
+			),
+		).toMatch(/^Run skipped 2 min ago; last run OK 3 h ago; next .+ UTC$/)
+		// Stuck past the runs kept: only skips are left.
+		expect(partUse(job({ lastSkip: skip, nextRun: next }))).toMatch(/^Run skipped 2 min ago; next .+ UTC$/)
+	})
+
 	it('a node is a button that says whether it is open', async () => {
 		const pick = vi.fn()
 		wrap(<PartsMap parts={[part({})]} selected="web" onSelect={pick} />)

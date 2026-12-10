@@ -19,8 +19,10 @@ import { AppTile } from '@/routes/apps/app-header'
 import {
 	type BackupNote,
 	mainEnv,
+	onSilent,
 	partBackups,
 	partTrouble,
+	silentServers,
 	type Trouble,
 	unreachableServers,
 } from '@/routes/apps/trouble'
@@ -49,12 +51,19 @@ export function sideApps(
 	running: WorkspaceDeployment[],
 	cut: Set<string> = new Set(),
 	backups: Map<string, BackupNote> = new Map(),
+	silent: Set<string> = new Set(),
 ): SideApp[] {
 	return projects
 		.map((p) => {
 			const e = mainEnv(p)
 			const parts = e?.services ?? []
-			const st = appState(parts, trouble, !!e && cut.has(e.serverId), backups)
+			// A silent server's parts are not known (#1716).
+			const st = appState(
+				onSilent(parts, !!e && silent.has(e.serverId)),
+				trouble,
+				!!e && cut.has(e.serverId),
+				backups,
+			)
 			return {
 				p,
 				need: parts.filter((s) => trouble.has(s.id)).length,
@@ -127,6 +136,7 @@ export function AppList({ ws }: { ws: string }) {
 		running.data ?? [],
 		unreachableServers(alerts.data ?? []),
 		partBackups(alerts.data ?? []),
+		silentServers(alerts.data ?? []),
 	)
 	const shown = all ? list : list.slice(0, APPS_SHOWN)
 	const [, , area, id] = path.split('/')
