@@ -105,3 +105,37 @@ export function unreachableServers(alerts: Alert[]): Set<string> {
 export function mainEnv(p: Project) {
 	return p.environments.find((e) => e.production) ?? p.environments[0]
 }
+
+/** Names in a sentence: "web", "web and api", "web, api and worker". */
+const names = (xs: string[]) =>
+	xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`
+
+const NOT_RUNNING: Record<string, string> = {
+	stopped: 'stopped',
+	new: 'not deployed yet',
+	paused: 'paused',
+}
+
+/**
+ * The healthy line in words that are so (#1712): which parts run, which of
+ * those answer a health check (stays-up is no check), and which do not run.
+ */
+export function healthLine(
+	parts: { name: string; status: string; healthKind?: string; kind: string }[],
+): string {
+	const own = parts.filter((p) => p.kind !== 'outside' && p.status !== 'outside')
+	const up = own.filter((p) => p.status === 'running')
+	const checked = up.filter((p) => p.healthKind && p.healthKind !== 'stays-up').map((p) => p.name)
+	const all = up.length === own.length
+	let line = all
+		? 'Every part runs'
+		: `${up.length} of ${own.length} parts ${up.length === 1 ? 'runs' : 'run'}`
+	if (checked.length > 0 && checked.length === up.length) line += ' and answers its health check'
+	else if (checked.length === 1) line += `; ${checked[0]} answers its health check`
+	else if (checked.length > 1) line += `; ${names(checked)} answer their health checks`
+	const down = own
+		.filter((p) => p.status !== 'running')
+		.map((p) => `${p.name} is ${NOT_RUNNING[p.status] ?? p.status}`)
+	if (down.length > 0) line += `; ${names(down)}`
+	return line
+}

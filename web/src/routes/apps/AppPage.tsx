@@ -37,7 +37,7 @@ import {
 import { HowItIsDoing } from '@/routes/apps/overview-how'
 import { PartPanel } from '@/routes/apps/part-panel'
 import { PartsMap } from '@/routes/apps/parts-map'
-import { isBackupAlert, partBackups, partTrouble } from '@/routes/apps/trouble'
+import { healthLine, isBackupAlert, partBackups, partTrouble } from '@/routes/apps/trouble'
 import { WrongPortFix } from '@/routes/apps/wrong-port'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -165,7 +165,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							<Dot tone="ok" className="self-center" />
 							<b className="font-semibold">{p.name} is healthy.</b>
 							<span className="text-ink-2">
-								Every part answers its health check
+								{healthLine(parts)}
 								{live && (
 									<>
 										, live on <span className="font-mono">{deployVersion(live)}</span> since{' '}

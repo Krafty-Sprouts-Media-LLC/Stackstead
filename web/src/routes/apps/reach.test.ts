@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
 import { appState } from '@/routes/apps/AppsPage'
-import { partBackups, partTrouble, type Trouble, unreachableServers } from '@/routes/apps/trouble'
+import { healthLine, partBackups, partTrouble, type Trouble, unreachableServers } from '@/routes/apps/trouble'
 
 const alert = (over: Partial<Alert>): Alert => ({
 	id: 'a1',
@@ -191,5 +191,44 @@ describe('a part paused while its database is upgraded (#1712)', () => {
 			{ id: 'worker', status: 'failed' },
 		]
 		expect(appState(parts, new Map()).tone).toBe('err')
+	})
+})
+
+describe('the healthy line says only what is so (#1712)', () => {
+	const p = (name: string, status: string, healthKind?: string, kind = 'app') => ({
+		name,
+		status,
+		healthKind,
+		kind,
+	})
+	it('every part runs and has a check', () => {
+		expect(healthLine([p('web', 'running', 'http'), p('pg', 'running', 'exec', 'database')])).toBe(
+			'Every part runs and answers its health check',
+		)
+	})
+	it('no part has a check: it only says they run', () => {
+		expect(healthLine([p('web', 'running', 'stays-up'), p('worker', 'running')])).toBe('Every part runs')
+	})
+	it('names the parts that answer a check when only some have one', () => {
+		expect(healthLine([p('web', 'running', 'http'), p('worker', 'running', 'stays-up')])).toBe(
+			'Every part runs; web answers its health check',
+		)
+		expect(
+			healthLine([
+				p('web', 'running', 'http'),
+				p('api', 'running', 'tcp'),
+				p('worker', 'running', 'stays-up'),
+			]),
+		).toBe('Every part runs; web and api answer their health checks')
+	})
+	it('names a part that does not run, and leaves outside parts out', () => {
+		expect(
+			healthLine([
+				p('web', 'running', 'http'),
+				p('pg', 'stopped', 'exec', 'database'),
+				p('cron', 'new'),
+				p('Files', 'outside', undefined, 'outside'),
+			]),
+		).toBe('1 of 3 parts runs and answers its health check; pg is stopped and cron is not deployed yet')
 	})
 })

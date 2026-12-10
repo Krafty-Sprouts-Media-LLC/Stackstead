@@ -250,7 +250,7 @@ describe("an app's Overview, V7", () => {
 		api()
 		renderAt('/w1/apps/p1')
 		expect(await screen.findByText('Booking is healthy.')).toBeInTheDocument()
-		expect(screen.getByText(/Every part answers its health check, live on/)).toHaveTextContent('aaaaaaa')
+		expect(screen.getByText(/Every part runs, live on/)).toHaveTextContent('aaaaaaa')
 	})
 
 	it('says in one line when a copy runs another version than production', async () => {
