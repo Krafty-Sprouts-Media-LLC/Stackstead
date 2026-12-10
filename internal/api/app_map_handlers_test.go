@@ -271,6 +271,40 @@ func TestAppMapCopies(t *testing.T) {
 	}
 }
 
+// #1712: a scheduled job says its last run (when, how it ended) and its next,
+// so the map can say it waits between runs.
+func TestAppMapJobRuns(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, project, envID, _ := mapSetup(t, e, c, ws)
+	job, idle := uuid.NewString(), uuid.NewString()
+	mustExec(t, e, `insert into services (id, workspace_id, environment_id, kind, name, image, status, settings) values ($1, $2, $3, 'app', 'nightly', 'nightly', 'running', '{"schedule": "0 3 * * *"}')`, job, ws, envID)
+	mustExec(t, e, `insert into services (id, workspace_id, environment_id, kind, name, image, status, settings) values ($1, $2, $3, 'app', 'weekly', 'weekly', 'running', '{"schedule": "0 4 * * 1"}')`, idle, ws, envID)
+	at := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	mustExec(t, e, `insert into job_runs (id, workspace_id, service_id, started_at, finished_at, exit_code, outcome) values ($1, $2, $3, $4, $4, 1, 'failed')`, uuid.NewString(), ws, job, at.Add(-24*time.Hour))
+	mustExec(t, e, `insert into job_runs (id, workspace_id, service_id, started_at, finished_at, exit_code, outcome) values ($1, $2, $3, $4, $5, 0, 'succeeded')`, uuid.NewString(), ws, job, at, at.Add(time.Minute))
+
+	code, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
+	if code != 200 {
+		t.Fatalf("map = %d %v", code, out)
+	}
+	parts := mapParts(t, out)
+	last, _ := parts["nightly"]["lastRun"].(map[string]any)
+	if last == nil || last["exitCode"] != float64(0) || last["at"] != at.Format(time.RFC3339) {
+		t.Fatalf("nightly lastRun = %v, want the newest run, exit 0, started %s", parts["nightly"]["lastRun"], at.Format(time.RFC3339))
+	}
+	next, _ := parts["nightly"]["nextRun"].(string)
+	if n, err := time.Parse(time.RFC3339, next); err != nil || !n.After(time.Now()) || n.Hour() != 3 || n.Minute() != 0 {
+		t.Fatalf("nightly nextRun = %q, want the next 03:00", next)
+	}
+	if parts["weekly"]["lastRun"] != nil || parts["weekly"]["nextRun"] == nil {
+		t.Fatalf("weekly = %v, want no last run and a next one", parts["weekly"])
+	}
+	if parts["web"]["lastRun"] != nil || parts["web"]["nextRun"] != nil {
+		t.Fatalf("web = %v, want no runs: it is not scheduled", parts["web"])
+	}
+}
+
 // #814: a part with a port and no domain of its own is reached by its
 // temporary address, so the map says so and the Overview shows it.
 func TestAppMapTemporaryAddress(t *testing.T) {

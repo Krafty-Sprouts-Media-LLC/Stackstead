@@ -94,6 +94,22 @@ describe('PartsMap', () => {
 		expect(screen.getAllByRole('img', { name: '2 copies' }).length).toBeGreaterThan(0)
 	})
 
+	// #1712: a scheduled job between runs waits; its card says its last run and its next.
+	it('a job between runs waits, and says how its last run went and when the next is', () => {
+		const job = (over: Partial<MapPart>) => part({ role: 'job', port: 0, cpuPct: null, ...over })
+		const ran = new Date(Date.now() - 40 * 60_000).toISOString()
+		const next = '2026-12-11T03:00:00Z'
+		expect(partState(job({}))).toEqual({ word: 'Waits', tone: 'ok' })
+		expect(partUse(job({ lastRun: { at: ran, exitCode: 0 }, nextRun: next }))).toMatch(
+			/^Last run OK 40 min ago; next .+/,
+		)
+		expect(partUse(job({ lastRun: { at: ran, exitCode: 2 }, nextRun: next }))).toMatch(
+			/^Last run failed \(exit 2\) 40 min ago; next .+/,
+		)
+		expect(partUse(job({ nextRun: next }))).toMatch(/^Not run yet; next .+/)
+		expect(partState(job({ status: 'failed' })).tone).toBe('err')
+	})
+
 	it('a node is a button that says whether it is open', async () => {
 		const pick = vi.fn()
 		wrap(<PartsMap parts={[part({})]} selected="web" onSelect={pick} />)

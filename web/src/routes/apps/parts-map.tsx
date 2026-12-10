@@ -23,6 +23,7 @@ import { Dot, type DotTone } from '@/components/dot'
 import { Glyph } from '@/components/glyph'
 import { appHue, hueStyle } from '@/components/lane'
 import { Seg } from '@/components/seg'
+import { ago } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const MB = 1024 ** 2
@@ -72,8 +73,29 @@ export function troubleNote(p: ShownPart, tone: DotTone): string | undefined {
 	return undefined
 }
 
+/** A scheduled job whose container is up only for a run: between runs it waits (#1712). */
+const waits = (p: MapPart) => p.role === 'job' && p.status === 'running'
+
+/** A job's last run and its next, in words: "Last run OK 40 min ago; next Thu 03:00". */
+function runLine(p: MapPart): string {
+	const r = p.lastRun
+	const last = !r
+		? 'Not run yet'
+		: r.exitCode === 0
+			? `Last run OK ${ago(r.at)}`
+			: `Last run failed${r.exitCode == null ? '' : ` (exit ${r.exitCode})`} ${ago(r.at)}`
+	if (!p.nextRun) return last
+	const next = new Date(p.nextRun).toLocaleString([], {
+		weekday: 'short',
+		hour: '2-digit',
+		minute: '2-digit',
+	})
+	return `${last}; next ${next}`
+}
+
 /** A part's state in a word, and its tone. */
 export function partState(p: MapPart): { word: string; tone: DotTone } {
+	if (waits(p)) return { word: 'Waits', tone: 'ok' }
 	switch (p.status) {
 		case 'running':
 			return { word: 'Running', tone: 'ok' }
@@ -107,6 +129,7 @@ export function partUse(p: MapPart): string {
 	if (p.outside) return p.where ?? 'Off the server'
 	if (p.status === 'new') return 'Not deployed yet'
 	if (p.status === 'paused') return 'Paused while its database is upgraded'
+	if (waits(p)) return runLine(p)
 	if (p.cpuPct == null) return 'No numbers in the last 5 minutes'
 	// Memory adds up every copy, so say how many (#1712).
 	const copies = (p.copies ?? 0) > 1 ? ` across ${p.copies} copies` : ''
@@ -371,7 +394,7 @@ export function PartsMap({
 				)}
 				<span className="mt-0.5 block truncate text-tag text-ink-3">
 					{/* v6 .nd b: the memory used stands out. */}
-					{p.status !== 'new' && p.cpuPct != null ? (
+					{p.status !== 'new' && !waits(p) && p.cpuPct != null ? (
 						<>
 							<b className="font-medium text-ink-2">{fmt(p.memBytes)}</b>
 							{partUse(p).slice(fmt(p.memBytes).length)}
