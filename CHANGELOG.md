@@ -13,6 +13,8 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - Add app finds a Compose file by what it holds, not only by its name: a YAML file up to two folders down whose top level has `services:` or an `x-stackstead` block is offered to choose (#1686).
 - Add app no longer offers to build a repository with no app code. With no Dockerfile and nothing Railpack builds from, a Compose file whose parts all run images says "Every part runs an image; nothing is built here.", and a repository with no Compose file read says there is no app code and names any Compose file it found. Deploy is off when there is nothing to make.
 - A part built beside Compose parts that all run images can be left out, and is built again if you keep it.
+- The release step runs in the app's main part, the one on the web built from the repository, when the app names none, and runs its command as written. It ran in the first part by name, with that part's own entrypoint in front of it: Teme CMS's first deploy failed with `No arguments expected for "teme:installer" command, got "php"` (#1710). The deploy log now names the part the step runs in.
+- Add app says what an address variable holds ("This app's address: its Stackstead address, or the domain you give it") instead of "The address below", which pointed at nothing (#1711).
 
 ### Variables
 
