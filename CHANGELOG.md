@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-10
+
+Servers count each part by the memory it really uses, not by its ceiling, so far more apps fit, and a new alert says when a server's memory stays nearly full. Update with the **Update** button; helpers update themselves.
+
 ### Servers
 
 - Servers now count each part by what it really uses (its busiest moment this week, plus a quarter), not by its memory ceiling, so far more apps fit (#1619). A new part counts Stackstead's measured figure for its kind, else half its ceiling, until it has run a day. Add app, moves and previews all count the same way, and each keeps 1 GB (or a tenth of a larger server) free for the system and builds. Add app, a part's **Parts & resources** and a server's page show what each part books beside its ceiling.
