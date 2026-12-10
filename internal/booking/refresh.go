@@ -31,9 +31,10 @@ func ForNew(ceiling int64, preview bool, image, engine string, h *History) int64
 	return b
 }
 
-// ceilingSQL is a part's ceiling as it runs, or as it will once deployed
-// (spec call 1), 0 for none; a preview's is capped as ForNew caps it.
-func ceilingSQL(s, e string) string {
+// Ceiling is the SQL for the memory ceiling of the part s in environment e:
+// as it runs, or as it will once deployed (spec call 1), 0 for none; a
+// preview's is capped as ForNew caps it.
+func Ceiling(s, e string) string {
 	c := fmt.Sprintf(`coalesce(nullif((coalesce(%[1]s.live_settings, %[1]s.settings) ->> 'memoryBytes')::bigint, 0), 0)`, s)
 	return fmt.Sprintf(`(case when %[2]s.pull_request is not null then least(coalesce(nullif(%[1]s, 0), %[3]d), %[3]d) else %[1]s end)`, c, e, proto.PreviewMemoryBytes)
 }
@@ -68,7 +69,7 @@ func sortedKeys(m map[string]int64) []string {
 // now, so a ceiling changed since the last refresh counts at once; a part
 // without a day of history books its starting estimate.
 func Part(s, e string) string {
-	c := ceilingSQL(s, e)
+	c := Ceiling(s, e)
 	capped := func(x string) string {
 		return fmt.Sprintf(`(case when %[1]s > 0 then least(%[2]s, %[1]s) else %[2]s end)`, c, x)
 	}
@@ -80,16 +81,31 @@ func Part(s, e string) string {
 		else %[7]d end)::bigint`, s, measured, est, capped(est), c, capped(fmt.Sprintf(`greatest(%s / 2, %d)`, c, NewMinBytes)), NoCeilingBytes)
 }
 
+// NewPreview is the SQL for what a preview copy of the part s books when
+// it is made: ForNew for a preview with no history, so half its preview
+// ceiling (decision 0014), at least 128 MB.
+func NewPreview(s string) string {
+	pc := fmt.Sprintf(`least(coalesce(nullif((coalesce(%[1]s.live_settings, %[1]s.settings) ->> 'memoryBytes')::bigint, 0), %[2]d), %[2]d)`, s, proto.PreviewMemoryBytes)
+	return fmt.Sprintf(`least(greatest(%[1]s / 2, %[2]d), %[1]s)::bigint`, pc, NewMinBytes)
+}
+
+// Copies is the SQL for how many copies of the part s book memory: 0 while
+// it is paused or scheduled (a scheduled part runs now and then; a paused
+// one does not run), else its replicas.
+func Copies(s string) string {
+	return fmt.Sprintf(`(case when coalesce((coalesce(%[1]s.live_settings, %[1]s.settings) ->> 'paused')::boolean, false)
+			or coalesce(%[1]s.settings ->> 'schedule', '') <> '' then 0
+		else greatest(coalesce((coalesce(%[1]s.live_settings, %[1]s.settings) ->> 'replicas')::int, 1), 1) end)`, s)
+}
+
 // OnServer is the SQL for the bytes booked on the server whose id is the
 // SQL expression server: every part there that is deployed or will be, and
 // is not paused or scheduled (a scheduled part runs now and then; a paused
 // one does not run), for each of its copies.
 func OnServer(server string) string {
-	return fmt.Sprintf(`coalesce((select sum(%s * greatest(coalesce((coalesce(bs.live_settings, bs.settings) ->> 'replicas')::int, 1), 1))
+	return fmt.Sprintf(`coalesce((select sum(%s * %s)
 		from services bs join environments be on be.id = bs.environment_id
-		where be.server_id = %s
-			and coalesce((coalesce(bs.live_settings, bs.settings) ->> 'paused')::boolean, false) = false
-			and coalesce(bs.settings ->> 'schedule', '') = ''), 0)::bigint`, Part("bs", "be"), server)
+		where be.server_id = %s), 0)::bigint`, Part("bs", "be"), Copies("bs"), server)
 }
 
 // Refresh works out every part's booking from the hour peaks of its copies
@@ -116,7 +132,7 @@ func refresh(ctx context.Context, q db.Querier, now time.Time, only *uuid.UUID) 
 			select service_id, max(peak_bytes) as peak, min(at) as first from copy_memory
 			where step = 3600 and at >= $1 and ($2::uuid is null or service_id = $2)
 			group by service_id)
-		select s.id, `+ceilingSQL("s", "e")+`, e.pull_request is not null, s.image, coalesce(s.settings -> 'database' ->> 'engine', ''), h.peak, h.first
+		select s.id, `+Ceiling("s", "e")+`, e.pull_request is not null, s.image, coalesce(s.settings -> 'database' ->> 'engine', ''), h.peak, h.first
 		from services s join environments e on e.id = s.environment_id join h on h.service_id = s.id`, now.Add(-Window), only)
 	if err != nil {
 		return err

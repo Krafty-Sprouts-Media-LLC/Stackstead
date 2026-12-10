@@ -283,6 +283,7 @@ func Read(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	if p.Shared, _ = sharedVars(p); p.Shared == nil {
 		p.Shared = []SharedVar{}
 	}
+	p.FillBooking()
 	return p, err
 }
 

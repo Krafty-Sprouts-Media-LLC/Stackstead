@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/movecheck"
@@ -190,7 +191,7 @@ func TestCheckRefusesWhatTheDesignRefuses(t *testing.T) {
 		uuid.Must(uuid.NewV7()), w.ws, w.web, w.env)
 	r := w.check()
 	for _, want := range []string{
-		"apps-02 needs 512 MB of memory and has 256 MB free.",
+		"apps-02 needs 256 MB of memory and has 0 MB free, after 1 GB kept free for the system and builds.",
 		"db is stopped. Start it again first",
 		"web connects as the database's main user. Give it its own user first.",
 		"web is being deployed. Wait for the deploy to end.",
@@ -419,5 +420,62 @@ func TestCheckDiskFromWhatTheBackupsRead(t *testing.T) {
 	w.exec(`update backup_runs set source_bytes = 107374182400`)
 	if r = w.check(); r.Fits || !has(r, "of disk and has") {
 		t.Fatalf("100 GB of data on 90 GB free: report = %+v", r)
+	}
+}
+
+// #1619: B's room is counted by what parts book, not their ceilings, with
+// its margin kept: the moving app books what its own week says, and what
+// already runs on B books the same.
+func TestMoveRoomCountsBookings(t *testing.T) {
+	w := setup(t)
+	ctx := context.Background()
+	const mib = int64(1 << 20)
+	w.exec(`update services set settings = settings || '{"memoryBytes": 2147483648}', live_settings = coalesce(live_settings, settings) || '{"memoryBytes": 2147483648}' where id = $1`, w.web)
+	w.exec(`update services set settings = settings || '{"memoryBytes": 1073741824}', live_settings = coalesce(live_settings, settings) || '{"memoryBytes": 1073741824}' where id = $1`, w.db)
+	now := time.Now().UTC().Truncate(time.Hour)
+	for h := 1; h <= 48; h++ {
+		w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes) values ($1, $2, 'c1', $3, 3600, $4, $5, $5)`,
+			w.web, w.a, now.Add(-72*time.Hour), now.Add(-time.Duration(h)*time.Hour), 336*mib)
+	}
+	// B already runs a part with a 5 GB ceiling and no history: it books half.
+	p := w.must("project.create", map[string]any{"name": "Other"})
+	other := w.must("environment.create", map[string]any{"projectId": p["id"], "name": "production", "serverId": w.b})["id"].(uuid.UUID)
+	svc := w.must("service.create", map[string]any{"environmentId": other, "name": "big", "image": "app"})["id"].(uuid.UUID)
+	w.exec(`update services set settings = settings || '{"memoryBytes": 5368709120}' where id = $1`, svc)
+	if err := booking.Refresh(ctx, w.pool, now); err != nil {
+		t.Fatal(err)
+	}
+	r := w.check()
+	// web 336 MiB × 1.25 up to 448; the database its measured kind (170).
+	if r.NeedMemory != 448*mib+170*mib {
+		t.Fatalf("need %d MiB", r.NeedMemory/mib)
+	}
+	if want := int64(8<<30) - booking.Margin(8<<30) - 2560*mib; r.FreeMemory != want || !r.Fits {
+		t.Fatalf("free %d MiB, want %d; report %+v", r.FreeMemory/mib, want/mib, r)
+	}
+	// The margin is kept: B's part grows to book all but 100 MiB of what is free.
+	w.exec(`update services set settings = settings || '{"memoryBytes": 13790871552}' where id = $1`, svc) // half is 6.4 GiB + 100 MiB less
+	r = w.check()
+	if r.Fits || !has(r, "kept free for the system and builds") {
+		t.Fatalf("report = %+v", r)
+	}
+}
+
+// #1619: a part whose ceiling is more than B can give never moves there,
+// whatever it books.
+func TestMoveRefusesACeilingLargerThanTheServer(t *testing.T) {
+	w := setup(t)
+	w.exec(`update services set settings = settings || '{"memoryBytes": 8589934592}', live_settings = coalesce(live_settings, settings) || '{"memoryBytes": 8589934592}' where id = $1`, w.web)
+	if r := w.check(); r.Fits || !has(r, "web may use up to 8 GB, more than apps-02 can give") {
+		t.Fatalf("report = %+v", r)
+	}
+}
+
+// A server that never said its memory: the move waits, never fits on 0.
+func TestMoveWaitsForAServerThatNeverSaidItsMemory(t *testing.T) {
+	w := setup(t)
+	w.exec(`update servers set mem_total_bytes = null where id = $1`, w.b)
+	if r := w.check(); r.Fits || !has(r, "apps-02 has not said yet how much memory it has") {
+		t.Fatalf("report = %+v", r)
 	}
 }
