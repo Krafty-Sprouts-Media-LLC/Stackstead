@@ -7,6 +7,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.13.3] - 2026-12-10
+
+The automatic update no longer skips its window for a deploy, an app with nothing running never reads Running, and a part counts as measured only after a real day of samples. Update with the **Update** button; helpers update themselves.
+
+### Servers
+
+- The automatic update is tried every 5 minutes while its window is open, so a deploy running at the start no longer skips the whole window. Deploys are counted again just before the update hands over, as the download and backup take minutes. Why the window waits, or why it was skipped, shows on **Settings**, **Control server**, **Updates**, beside **New versions**. A failed backup or download is not repeated until the next window (#1753). An alert for a deploy left waiting for a choice is coming (#1760).
+- A part counts as measured, and books its own busiest moment, only after a day of samples. Before, a part paused and resumed a day later counted from two hours of samples, and every part counted about an hour early (#1723).
+
+### Apps
+
+- An app with nothing running and a part that needs you reads "Stopped, 1 part needs you" (or "Held stopped by Stackstead, …"), not "Running, 1 part needs you", in the Apps list and the sidebar (#1744).
+
 ## [1.13.2] - 2026-12-10
 
 Fixes for joining a workspace, large memory sizes in Add app, and scheduled jobs' memory. Update with the **Update** button; helpers update themselves.

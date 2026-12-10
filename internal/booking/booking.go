@@ -30,7 +30,7 @@ const (
 type History struct {
 	// PeakBytes is one copy's highest memory in the window.
 	PeakBytes int64
-	// Span is the time since the window's first sample.
+	// Span is how long the part was sampled in the window (#1723).
 	Span time.Duration
 }
 

@@ -166,7 +166,7 @@ func TestFixMemoryCountsBookings(t *testing.T) {
 		select $2, workspace_id, environment_id, 'app', 'render', 'x', '{"memoryBytes": 3221225472}', '{"memoryBytes": 3221225472}', 'running' from services where id = $1`, w.svc, other)
 	now := time.Now().UTC().Truncate(time.Hour)
 	for h := 1; h <= 48; h++ {
-		exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes) values ($1, $2, 'c1', $3, 3600, $4, $5, $5)`,
+		exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, samples) values ($1, $2, 'c1', $3, 3600, $4, $5, $5, 60)`,
 			other, w.server, now.Add(-72*time.Hour), now.Add(-time.Duration(h)*time.Hour), int64(100)<<20)
 	}
 	if err := booking.Refresh(ctx, w.pool, now); err != nil {
