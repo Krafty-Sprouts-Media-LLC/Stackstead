@@ -404,14 +404,71 @@ function Need({
 /** What the server says of a saved value's references (#1197, #1216). */
 type Saved = { expand?: boolean; kept?: 'secret' | 'file' | 'before' | 'unknown' | 'asked' | '' }
 
-/** The ${NAME} references in a value, as the server reads them; $${ is text. */
-const refNames = (value: string) => [
-	...new Set(
-		[...value.replaceAll('$${', '').matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::?[-?][^}]*)?\}/g)].map(
-			(m) => m[1],
-		),
-	),
-]
+/** Compose's operators after a reference's name, longest first. */
+const refOps = [':-', ':?', ':+', '-', '?', '+']
+
+/**
+ * The } that ends the reference whose body starts at from, -1 when none:
+ * braces counted as Compose counts them, every { a level and the byte after
+ * it passed over (variables.closing on the server, #1697).
+ */
+function closingBrace(s: string, from: number): number {
+	let depth = 0
+	for (let i = from + 1; i < s.length; i++) {
+		if (s[i] === '}') {
+			if (depth === 0) return i
+			depth--
+		} else if (s[i] === '{') {
+			depth++
+			i++
+		}
+	}
+	return -1
+}
+
+/**
+ * The names a value refers to, as a deploy reads it (variables.References on
+ * the server, #1699): every ${...} form, and the names in a default or other
+ * value, outside in and left to right. $${ is text, a bare $NAME is kept as
+ * typed, and a message (after :? or ?) is not read.
+ */
+export function refNames(value: string): string[] {
+	const out: string[] = []
+	const read = (s: string) => {
+		let i = 0
+		while (i < s.length) {
+			if (s[i] !== '$' || i + 1 === s.length) {
+				i++
+				continue
+			}
+			const c = s[i + 1]
+			if (c === '$') {
+				i += s[i + 2] === '{' ? 3 : 2
+				continue
+			}
+			if (c !== '{') {
+				i++
+				continue
+			}
+			const end = closingBrace(s, i + 2)
+			if (end < 0) return
+			reference(s.slice(i + 2, end))
+			i = end + 1
+		}
+	}
+	const reference = (body: string) => {
+		const name = /^[A-Za-z0-9_]*/.exec(body)?.[0] ?? ''
+		if (!/^[A-Za-z_]/.test(name)) return
+		let rest = body.slice(name.length)
+		const op = refOps.find((o) => rest.startsWith(o)) ?? ''
+		if (op === '' && rest !== '') return
+		rest = rest.slice(op.length)
+		if (!out.includes(name)) out.push(name)
+		if (op !== ':?' && op !== '?') read(rest)
+	}
+	read(value)
+	return out
+}
 
 /**
  * The words for a value saved with a ${NAME} in it: filled in at deploy, and
@@ -447,10 +504,7 @@ export function keptAsText(name: string, value: string, r?: Saved, secret?: bool
  */
 export function namesFirst<T extends { name: string; value: string }>(lines: T[]): T[] {
 	const byName = new Map(lines.map((l) => [l.name, l]))
-	const refs = (l: T) =>
-		[...l.value.replaceAll('$${', '').matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*)/g)]
-			.map((m) => m[1])
-			.filter((n) => n !== l.name && byName.has(n))
+	const refs = (l: T) => refNames(l.value).filter((n) => n !== l.name && byName.has(n))
 	const out: T[] = []
 	const seen = new Set<T>()
 	// Each line after the lines it refers to, however deep; a loop keeps its order.

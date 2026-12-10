@@ -47,6 +47,23 @@ func (r *Rules) oomKillRule(ctx context.Context, s watched, now time.Time) error
 	if last == nil {
 		return r.E.Clear(ctx, &s.ws, KindOOMKill, s.id)
 	}
+	// A deploy that succeeded, whose new copies started after the last
+	// kill, replaced the copies that lost processes, with the memory now set
+	// (raised, say): what the alert said no longer holds, so it clears; a
+	// kill after it opens it again (#1705). A kill while the build or pull
+	// ran is the old copies'; one after its start step began may be the new
+	// copy's, under the new limit, so it keeps the alert.
+	var deployed *time.Time
+	if err := r.pool().QueryRow(ctx, `select max(coalesce(
+			(select st.started_at from deployment_steps st where st.deployment_id = d.id and st.key = 'start'), d.finished_at))
+		from deployments d
+		where d.workspace_id = $3 and (d.service_id = $1 or $1 = any(d.service_ids)) and d.status = 'succeeded'
+			and d.finished_at is not null and d.finished_at <= $2`, s.id, now, s.ws).Scan(&deployed); err != nil {
+		return err
+	}
+	if deployed != nil && deployed.After(*last) {
+		return r.E.Clear(ctx, &s.ws, KindOOMKill, s.id)
+	}
 	// A copy that died of memory is Crashing's to tell, as it always was:
 	// its kill is not told again here. For a sample held while the control
 	// server was away, deaths are looked for back to its first kill, less a

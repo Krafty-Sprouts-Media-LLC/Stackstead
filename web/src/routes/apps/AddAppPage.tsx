@@ -49,6 +49,12 @@ type Made = {
 	projectId: string
 	groupId: string
 	databaseIds: string[]
+	/**
+	 * The databases held while Stackstead looks on the server for data an
+	 * earlier run left, linked or not (#1704): databaseIds leaves out those an
+	 * app part links to, which the group deploy starts.
+	 */
+	looking?: string[]
 	services: Record<string, string>
 }
 
@@ -603,8 +609,9 @@ function Choose({
 			// A database made from a Compose file is held stopped while Stackstead
 			// looks for data an earlier run of the stack left: deploy after the look,
 			// not into a refusal (#1683).
-			if (m.databaseIds.length > 0) {
-				const dbs = m.databaseIds.map((id) => ({
+			const looked = m.looking ?? m.databaseIds
+			if (looked.length > 0) {
+				const dbs = looked.map((id) => ({
 					id,
 					name: Object.entries(m.services).find(([, sid]) => sid === id)?.[0] ?? 'the database',
 				}))
@@ -727,7 +734,7 @@ function Choose({
 			// A long variable name wraps inside the button, never past it (#803).
 			className="mt-4 h-11 w-full rounded-11 py-0 text-center text-go break-words whitespace-normal"
 			variant={ready ? 'default' : 'outline'}
-			disabled={!server || go.isPending}
+			disabled={!server || go.isPending || kept.length === 0}
 			onClick={() => {
 				if (noPort) return focus(`port-${noPort.name}`)
 				if (missing) return focus(`var-${missing.name}`)
@@ -900,6 +907,11 @@ function Choose({
 							suggested={suggested(p.name)?.memoryMb}
 							askPort={!suggested(p.name)?.port}
 							room={room(p)}
+							beside={
+								!!proposal.composeFile &&
+								kept.length > 1 &&
+								kept.every((q) => q.name === p.name || q.kind !== 'build')
+							}
 							onChange={(c) =>
 								p.keepAs && c.kind === 'left-out' ? keepProfiled(p.name, false) : change(p.name, c)
 							}
@@ -920,7 +932,7 @@ function Choose({
 							part={p}
 							onKeep={(keep) =>
 								change(p.name, {
-									kind: keep ? (p.dockerfile ? 'build' : 'image') : 'left-out',
+									kind: keep ? (p.dockerfile || p.builder ? 'build' : 'image') : 'left-out',
 									what: keep ? p.what : p.what.startsWith('Left out') ? p.what : `Left out. ${p.what}`,
 								})
 							}

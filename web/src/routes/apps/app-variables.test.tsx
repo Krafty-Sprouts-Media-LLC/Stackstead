@@ -554,6 +554,36 @@ describe('References', () => {
 		expect(keptAsText('T', 'host=${DB}', { expand: false, kept: 'asked' })).toBe('')
 	})
 
+	it('reads references as the server does: nested names and every Compose form (#1699)', () => {
+		expect(keptAsText('APP_URL', '${SITE_URL:-${PUBLIC_URL}}', { expand: true })).toBe(
+			'APP_URL is filled in at deploy from SITE_URL, PUBLIC_URL.',
+		)
+		expect(keptAsText('X', '${A:+x}', { expand: true })).toBe('X is filled in at deploy from A.')
+		expect(keptAsText('X', '${A+${B}}', { expand: true })).toBe('X is filled in at deploy from A, B.')
+		expect(keptAsText('X', '${A:-${B:-${C}}}/api', { expand: true })).toBe(
+			'X is filled in at deploy from A, B, C.',
+		)
+		// A JSON default is text, read to its own closing brace (#1697).
+		expect(keptAsText('X', '${CFG:-{"k":1}}', { expand: true })).toBe('X is filled in at deploy from CFG.')
+		// A message is not read; $${ is text.
+		expect(keptAsText('X', '${A:?${B}}', { expand: true })).toBe('X is filled in at deploy from A.')
+		expect(keptAsText('X', '${A:-$${B}}', { expand: true })).toBe(
+			'X is filled in at deploy from A, and $${ becomes ${.',
+		)
+		// A bare $NAME is kept as typed by a deploy.
+		expect(keptAsText('X', '$HOME', { expand: false })).toBe('')
+	})
+
+	it('a line that refers to a name only in a default is saved after it (#1699)', () => {
+		const lines = [
+			{ name: 'APP_URL', value: '${SITE_URL:-${HOST_URL}}' },
+			{ name: 'HOST_URL', value: 'https://x' },
+			{ name: 'ON', value: '${FLAG:+${HOST_URL}}' },
+			{ name: 'JSON', value: '${CFG:-{"u":"${HOST_URL}"}}' },
+		]
+		expect(namesFirst(lines).map((l) => l.name)).toEqual(['HOST_URL', 'APP_URL', 'ON', 'JSON'])
+	})
+
 	it('a pasted line that refers to a name set further down is saved after it', () => {
 		const lines = [
 			{ name: 'DATABASE_URL', value: 'postgres://app:${DB_PASSWORD}@db/app' },
