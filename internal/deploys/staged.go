@@ -168,7 +168,14 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 		}
 		// As in Pending: a part built from code has no image change to undo.
 		if s.Source.Active != services.SourceGit && s.LiveTag != "" && want("image:"+s.ID.String()) && (s.Tag != s.LiveTag || s.Image != s.LiveImage) {
-			if _, err := q.Exec(ctx, `update services set image = live_image, tag = live_tag where workspace_id = $1 and id = $2`, wsID, s.ID); err != nil {
+			q1 := `update services set image = live_image, tag = live_tag where workspace_id = $1 and id = $2`
+			if strings.HasPrefix(s.LiveImage, builtPrefix) && s.Source.Git.RepoID != 0 {
+				// It runs an image built from Git and was switched to a
+				// registry: undoing that builds from Git again, and the
+				// built image is never taken for a registry's (#1752).
+				q1 = `update services set source = jsonb_set(source, '{active}', '"git"') where workspace_id = $1 and id = $2`
+			}
+			if _, err := q.Exec(ctx, q1, wsID, s.ID); err != nil {
 				return n, err
 			}
 			n++

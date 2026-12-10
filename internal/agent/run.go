@@ -262,6 +262,8 @@ func Run(ctx context.Context, o RunOptions) error {
 		rec.Logs = logs
 		go rec.KeepLogs(ctx, logs, HealEvery)
 		go keepFlushing(ctx, logs, o.Logf)
+		// The proxy's errors, in the helper's own log (#1748).
+		go rec.FollowProxyErrors(ctx, HealEvery)
 	}
 	var interval atomic.Int64
 	interval.Store(int64(15 * time.Second))

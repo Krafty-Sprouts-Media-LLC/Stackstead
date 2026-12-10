@@ -12,6 +12,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
@@ -181,5 +182,25 @@ func TestStartWhileUpdatingRefused(t *testing.T) {
 	_ = os.Remove(filepath.Join(w.s.RequestDir, "request.json")) // the one-shot took it
 	if err := w.s.Start(context.Background(), admin, "v0.3.0-rc.2", false); !errors.Is(err, update.ErrUpdateRunning) {
 		t.Fatalf("second start during the switch = %v", err)
+	}
+}
+
+// #1741: an update restarts the control server, which cuts a running deploy
+// short and fails it. While deploys are queued or running, Update says how
+// many and waits for them, with nothing downloaded or backed up.
+func TestStartWaitsForRunningDeploys(t *testing.T) {
+	w := newStartWorld(t)
+	busy := 2
+	w.s.Deploying = func(context.Context) (int, error) { return busy, nil }
+	err := w.s.Start(context.Background(), admin, "v0.3.0-rc.2", false)
+	if err == nil || !strings.Contains(err.Error(), "2 deploys are running") {
+		t.Fatalf("err = %v; want it to say 2 deploys are running", err)
+	}
+	if w.backups != 0 || w.request(t) != nil {
+		t.Fatalf("started anyway: backups %d, request %v", w.backups, w.request(t))
+	}
+	busy = 0
+	if err := w.s.Start(context.Background(), admin, "v0.3.0-rc.2", false); err != nil {
+		t.Fatalf("with no deploy running: %v", err)
 	}
 }
