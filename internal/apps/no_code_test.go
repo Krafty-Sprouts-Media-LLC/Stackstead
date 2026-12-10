@@ -150,3 +150,42 @@ func TestOwnAddressNoteSaysWhatItIs(t *testing.T) {
 		}
 	}
 }
+
+// A repository whose code marker is not on the list is not refused: its
+// Railpack part is offered left out, to keep (#1707).
+func TestNoCodeOffersRailpackLeftOut(t *testing.T) {
+	r := repoOf(t, map[string]string{"README.md": "# Odd\n", "build.zig": "const std = @import(\"std\");\n"})
+	p := readAs(t, r, "acme/odd", "")
+	if len(p.Parts) != 1 {
+		t.Fatalf("parts = %+v, want the Railpack part, left out", p.Parts)
+	}
+	x := p.Parts[0]
+	if x.Kind != KindLeftOut || x.KeepAs != KindBuild || x.Builder != "railpack" || x.Context != "." {
+		t.Fatalf("part = %+v, want a Railpack build left out, to keep", x)
+	}
+	w := strings.Join(p.Warnings, "\n")
+	if !strings.Contains(w, "No app code found") || !strings.Contains(w, "Keep "+x.Name+" if Railpack can build") {
+		t.Fatalf("warnings %q, want them to say no code was found and that it can be kept", w)
+	}
+}
+
+// Kept, it is made as a Railpack build; left out, nothing is made (#1707).
+func TestCreateKeepsTheRailpackPartLeftOut(t *testing.T) {
+	r := repoOf(t, map[string]string{"README.md": "# Odd\n", "build.zig": "x\n"})
+	name := readAs(t, r, "iamkingsleyf/happy", "").Parts[0].Name
+	w := newCWorld(t, r)
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server}); err == nil || !strings.Contains(err.Error(), "nothing to make") {
+		t.Fatalf("left out: err = %v, want nothing to make", err)
+	}
+	if _, err := w.create(CreateInput{Repo: Repo{InstallationID: 1, ID: 2}, ServerID: w.server,
+		Parts: []Part{{Name: name, Kind: KindBuild, Public: true, Port: 3000, MemoryMB: 256}}}); err != nil {
+		t.Fatal(err)
+	}
+	var source []byte
+	if err := w.pool.QueryRow(context.Background(), `select source from services where name = $1`, name).Scan(&source); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(source), `"railpack"`) {
+		t.Fatalf("source %s, want a Railpack build", source)
+	}
+}

@@ -267,7 +267,10 @@ export function ProfiledCard({ part, onKeep }: { part: Part; onKeep: (keep: bool
 					<p>
 						<b className="font-bold">{part.name}</b>{' '}
 						<span className="text-ink-3">
-							{kept ? 'kept' : 'left out'}, in the {(part.profiles ?? []).join(', ')} profile
+							{kept ? 'kept' : 'left out'}
+							{(part.profiles ?? []).length > 0
+								? `, in the ${(part.profiles ?? []).join(', ')} profile`
+								: ': no app code was found'}
 						</span>
 					</p>
 					<span className="flex flex-wrap items-center gap-2 text-note">

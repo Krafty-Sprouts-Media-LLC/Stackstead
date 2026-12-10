@@ -391,7 +391,8 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		p.Warnings = append(p.Warnings, "No app code here. `"+f.nested[0]+"` looks like a Compose file: choose it above to read it, or use Import a Compose file."+
 			alsoNested(f.nested[1:]))
 	case !usedCompose && noCode:
-		p.Warnings = append(p.Warnings, "No app code here: no Dockerfile, and nothing Railpack builds from. Add one to the repository, or use Import a Compose file.")
+		p.Warnings = append(p.Warnings, "No app code found: no Dockerfile, and none of the files Railpack usually builds from. "+
+			"Keep "+partName(p.Repo.FullName)+" if Railpack can build this repository; otherwise add a Dockerfile, or use Import a Compose file.")
 	case !usedCompose && len(f.nested) > 0:
 		p.Warnings = append(p.Warnings, "`"+f.nested[0]+"` was found but not read: choose it above to read it instead of the Dockerfile."+
 			alsoNested(f.nested[1:]))
@@ -437,6 +438,11 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		markRequired(p.Vars, p.Parts)
 	} else if !noCode {
 		p.Parts = []Part{fromDockerfile(&p, f, readFile)}
+		p.Vars = classify(env, p.Parts, nil)
+	} else if len(f.nested) == 0 {
+		// Railpack finds more than the list knows: offer its part left
+		// out, to keep, rather than refuse the repository (#1707).
+		p.Parts = []Part{railpackLeftOut(p.Repo.FullName)}
 		p.Vars = classify(env, p.Parts, nil)
 	} else {
 		p.Vars = classify(env, nil, nil)
@@ -737,6 +743,14 @@ func plural(n int) string {
 
 // fromDockerfile is the one part a repository without a usable Compose file
 // makes: built from its plainest Dockerfile, or by Railpack without one.
+// railpackLeftOut is the Railpack part of a repository with no code
+// marker Stackstead knows: left out unless the person keeps it (#1707).
+func railpackLeftOut(repo string) Part {
+	what := "Built by Railpack, which works out how from its files"
+	return Part{Name: partName(repo), Kind: KindLeftOut, KeepAs: KindBuild, KeepWhat: what, What: what,
+		Builder: "railpack", Context: ".", Public: true, MemoryMB: 256}
+}
+
 func fromDockerfile(p *Proposal, f files, readFile func(string) []byte) Part {
 	x := Part{Name: partName(p.Repo.FullName), Kind: KindBuild, Public: true, MemoryMB: 256}
 	if len(f.dockerfiles) == 0 {
