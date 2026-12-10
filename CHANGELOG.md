@@ -7,6 +7,22 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.13.2] - 2026-12-10
+
+Fixes for joining a workspace, large memory sizes in Add app, and scheduled jobs' memory. Update with the **Update** button; helpers update themselves.
+
+### People
+
+- Accepting an invite lands on the workspace's Home. It used to land on "Nothing lives at this address", because it went to the workspace's id while the dashboard's addresses use its short name (#1721).
+
+### Apps
+
+- Add app offers memory sizes above 2 GB (3, 4, 6, 8, 12 and 16 GB) once a server is chosen, where that server can give them. A size the Compose file sets stays chosen (#1720).
+
+### Servers
+
+- A scheduled job books one copy of its memory, so the server keeps it free for its runs. Before, it booked nothing and a heavy job could find the server full when it ran. A schedule saved and not yet deployed no longer stops a running part from booking. The part's **Parts & resources** says what it books (#1724).
+
 ## [1.13.1] - 2026-12-10
 
 Fixes from running 1.13.0's first apps: a new database that could not copy its changes, the proxy's errors that reached no log, and an update that cut deploys short. Update with the **Update** button; helpers update themselves.

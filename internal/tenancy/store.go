@@ -294,7 +294,7 @@ func (s *Store) AcceptInvite(ctx context.Context, q db.Querier, token, passwordH
 		return User{}, Workspace{}, false, err
 	}
 	var w Workspace
-	if err := qq.QueryRow(ctx, `select id, name from workspaces where id = $1`, wsID).Scan(&w.ID, &w.Name); err != nil {
+	if err := qq.QueryRow(ctx, `select id, name, slug from workspaces where id = $1`, wsID).Scan(&w.ID, &w.Name, &w.Slug); err != nil {
 		return User{}, Workspace{}, false, err
 	}
 	return u, w, created, nil

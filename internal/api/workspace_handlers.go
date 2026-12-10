@@ -333,7 +333,7 @@ func (s *server) acceptInvite(w http.ResponseWriter, r *http.Request) {
 		s.setCookie(w, tok)
 		signedIn = true
 	}
-	writeJSON(w, 200, map[string]any{"signedIn": signedIn, "workspace": map[string]any{"id": ws.ID, "name": ws.Name}})
+	writeJSON(w, 200, map[string]any{"signedIn": signedIn, "workspace": map[string]any{"id": ws.ID, "name": ws.Name, "slug": ws.Slug}})
 }
 
 // callFor builds an action call for the request's actor (and workspace, if any).
