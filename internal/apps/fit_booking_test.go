@@ -59,7 +59,7 @@ func (w *fitWorld) deployed(name string, ceilingMB, peakMB int64) {
 		id, w.ws, w.env, name, s)
 	now := time.Now().UTC().Truncate(time.Hour)
 	for h := 1; h <= 7*24-2; h++ {
-		w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes) values ($1, $2, 'c1', $3, 3600, $4, $5, $5)`,
+		w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, samples) values ($1, $2, 'c1', $3, 3600, $4, $5, $5, 60)`,
 			id, w.srv, now.Add(-8*24*time.Hour), now.Add(-time.Duration(h)*time.Hour), peakMB*mb)
 	}
 }
