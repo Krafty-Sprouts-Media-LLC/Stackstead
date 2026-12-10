@@ -166,7 +166,8 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 			fresh[s.ID] = true
 			continue
 		}
-		if s.LiveTag != "" && want("image:"+s.ID.String()) && (s.Tag != s.LiveTag || s.Image != s.LiveImage) {
+		// As in Pending: a part built from code has no image change to undo.
+		if s.Source.Active != services.SourceGit && s.LiveTag != "" && want("image:"+s.ID.String()) && (s.Tag != s.LiveTag || s.Image != s.LiveImage) {
 			if _, err := q.Exec(ctx, `update services set image = live_image, tag = live_tag where workspace_id = $1 and id = $2`, wsID, s.ID); err != nil {
 				return n, err
 			}

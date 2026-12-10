@@ -353,6 +353,19 @@ func TestStaged_BuiltFromGitLeavesNoImageChange(t *testing.T) {
 	if p := f.pending(t); len(p) != 0 {
 		t.Fatalf("after a deploy from Git, pending = %+v; want nothing", p)
 	}
+	// Undo all leaves the registry fields alone too: they are not a change,
+	// and copying the built image into them would make "switch to registry"
+	// take a locally built name for a registry's.
+	if _, err := deploys.Discard(ctx, f.pool, f.ws, f.env, nil); err != nil {
+		t.Fatal(err)
+	}
+	var image, tag string
+	if err := f.pool.QueryRow(ctx, `select image, tag from services where id = $1`, f.web).Scan(&image, &tag); err != nil {
+		t.Fatal(err)
+	}
+	if image != "" || tag != "" {
+		t.Fatalf("Undo all set the registry image to %q:%q; want it left empty", image, tag)
+	}
 	// Moving the part back to a registry image is a change, as before.
 	if _, err := f.pool.Exec(ctx, `update services set image = 'ghcr.io/org/web', tag = 'v2', source = source || '{"active":"registry"}' where id = $1`, f.web); err != nil {
 		t.Fatal(err)
