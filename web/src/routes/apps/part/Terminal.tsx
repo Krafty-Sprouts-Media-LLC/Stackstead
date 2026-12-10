@@ -46,7 +46,7 @@ export function partGlyph(p: Pick<MapPart, 'role' | 'outside'>): GlyphName {
 }
 
 /** A part a shell can open in: it has run, and it is not stopped. */
-const canOpen = (p: MapPart) => p.status !== 'stopped' && p.status !== 'new'
+const canOpen = (p: MapPart) => p.status !== 'stopped' && p.status !== 'paused' && p.status !== 'new'
 
 /**
  * The commands to try for a part (redesign/v7 T7_TRY): a database's tables,

@@ -39,7 +39,7 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 /** A part's dot from its status. */
 export function statusTone(status: string): DotTone {
 	if (status === 'running') return 'ok'
-	if (status === 'new' || status === 'stopped') return 'off'
+	if (status === 'new' || status === 'stopped' || status === 'paused') return 'off'
 	if (status === 'deploying' || status === 'starting' || status === 'restarting') return 'run'
 	if (status === 'failed' || status === 'crashed' || status === 'unhealthy') return 'err'
 	return 'warn'
@@ -61,7 +61,14 @@ export function appState(
 	unreachable = false,
 	backups?: Map<string, BackupNote>,
 ): { tone: DotTone; word: string; note?: string } {
+	// A part outside the server (object storage the variables name) has no
+	// status of its own: it never makes the app need you (#1712).
+	parts = parts.filter((s) => s.status !== 'outside')
 	if (parts.length === 0) return { tone: 'off', word: 'Nothing in it yet' }
+	// Stackstead holds a part stopped for an upgrade, a conversion (whose old
+	// part it may keep for good), an import or a Dokploy switch. Like a
+	// stopped part, one held never takes the state of the others (#1712).
+	if (parts.every((s) => s.status === 'paused')) return { tone: 'off', word: 'Held stopped by Stackstead' }
 	// Nothing has ever run, so nothing can be "Running" with parts that need you.
 	// A first deploy that went wrong is trouble, not "not yet": its parts stay new until one succeeds.
 	// Only a failed deploy says so: an open alert alone (an advisory, say) does not (#1032).
@@ -70,6 +77,9 @@ export function appState(
 			? { tone: 'err', word: 'First deploy failed' }
 			: { tone: 'off', word: 'Not deployed yet' }
 	}
+	// A silent server: what its parts do is not known (#1712).
+	if (parts.some((s) => s.status === 'unknown'))
+		return { tone: 'warn', word: 'Not known: its server is not reporting', note: backupNote(parts, backups) }
 	const tone = (s: { id: string; status: string }) => partTone(s.id, s.status, trouble)
 	const bad = parts.filter((s) => tone(s) === 'err' || tone(s) === 'warn').length
 	if (bad)

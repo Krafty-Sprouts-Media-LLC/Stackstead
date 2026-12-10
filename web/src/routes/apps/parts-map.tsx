@@ -23,6 +23,7 @@ import { Dot, type DotTone } from '@/components/dot'
 import { Glyph } from '@/components/glyph'
 import { appHue, hueStyle } from '@/components/lane'
 import { Seg } from '@/components/seg'
+import { ago } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const MB = 1024 ** 2
@@ -62,8 +63,44 @@ export function failNote(status: string, why?: string): string {
 	}
 }
 
+/**
+ * Why a card is red or amber, in a few words: a failing part's reason even
+ * when it carries an exception note, and an amber part's alert (#1712).
+ */
+export function troubleNote(p: ShownPart, tone: DotTone): string | undefined {
+	if (tone === 'err') return failNote(p.status, p.why)
+	if (tone === 'warn') return p.why
+	return undefined
+}
+
+/** A scheduled job whose container is up only for a run: between runs it waits (#1712). */
+const waits = (p: MapPart) => p.role === 'job' && p.status === 'running'
+
+/** A job's last run and its next, in words: "Last run OK 40 min ago; next Thu 03:00". */
+function runLine(p: MapPart): string {
+	const r = p.lastRun
+	const last = !r
+		? 'Not run yet'
+		: r.outcome === 'timed out'
+			? `Last run timed out ${ago(r.at)}`
+			: r.exitCode === 0
+				? `Last run OK ${ago(r.at)}`
+				: // -1: it could not start, so it has no exit code of its own.
+					`Last run failed${r.exitCode == null || r.exitCode < 0 ? '' : ` (exit ${r.exitCode})`} ${ago(r.at)}`
+	if (!p.nextRun) return last
+	// Schedules run in UTC, so the next run says so.
+	const next = new Date(p.nextRun).toLocaleString([], {
+		weekday: 'short',
+		hour: '2-digit',
+		minute: '2-digit',
+		timeZone: 'UTC',
+	})
+	return `${last}; next ${next} UTC`
+}
+
 /** A part's state in a word, and its tone. */
 export function partState(p: MapPart): { word: string; tone: DotTone } {
+	if (waits(p)) return { word: 'Waits', tone: 'ok' }
 	switch (p.status) {
 		case 'running':
 			return { word: 'Running', tone: 'ok' }
@@ -75,6 +112,10 @@ export function partState(p: MapPart): { word: string; tone: DotTone } {
 			return { word: 'Deploying', tone: 'run' }
 		case 'stopped':
 			return { word: 'Stopped', tone: 'off' }
+		case 'paused':
+			return { word: 'Paused', tone: 'off' }
+		case 'unknown':
+			return { word: 'Not known', tone: 'warn' }
 		case 'failed':
 		case 'crashed':
 		case 'unhealthy':
@@ -92,8 +133,13 @@ export function partState(p: MapPart): { word: string; tone: DotTone } {
 export function partUse(p: MapPart): string {
 	if (p.outside) return p.where ?? 'Off the server'
 	if (p.status === 'new') return 'Not deployed yet'
+	// An upgrade, a conversion (which may keep it so for good), an import or a Dokploy switch (#1712).
+	if (p.status === 'paused') return 'Held stopped by Stackstead'
+	if (waits(p)) return runLine(p)
 	if (p.cpuPct == null) return 'No numbers in the last 5 minutes'
-	return `${fmt(p.memBytes)}${p.limitBytes ? ` of ${fmt(p.limitBytes)}` : ''}, ${Math.round(p.cpuPct)}% CPU`
+	// Memory adds up every copy, so say how many (#1712).
+	const copies = (p.copies ?? 0) > 1 ? ` across ${p.copies} copies` : ''
+	return `${fmt(p.memBytes)}${p.limitBytes ? ` of ${fmt(p.limitBytes)}` : ''}${copies}, ${Math.round(p.cpuPct)}% CPU`
 }
 
 /** The icon for what a part does (v6 partIcon): one per role. */
@@ -344,7 +390,7 @@ export function PartsMap({
 					)}
 					{!p.outside && <Dot tone={st.tone} className="ml-auto" />}
 				</span>
-				{p.role === 'web' && p.replicas > 1 && (
+				{!p.outside && p.replicas > 1 && (
 					<span className="mt-1 flex gap-1" role="img" aria-label={`${p.replicas} copies`}>
 						{Array.from({ length: p.replicas }, (_, i) => (
 							// biome-ignore lint/suspicious/noArrayIndexKey: copies are a fixed count that never reorders
@@ -354,7 +400,7 @@ export function PartsMap({
 				)}
 				<span className="mt-0.5 block truncate text-tag text-ink-3">
 					{/* v6 .nd b: the memory used stands out. */}
-					{p.status !== 'new' && p.cpuPct != null ? (
+					{p.status !== 'new' && !waits(p) && p.cpuPct != null ? (
 						<>
 							<b className="font-medium text-ink-2">{fmt(p.memBytes)}</b>
 							{partUse(p).slice(fmt(p.memBytes).length)}
@@ -363,9 +409,14 @@ export function PartsMap({
 						partUse(p)
 					)}
 				</span>
-				{p.exception == null && st.tone === 'err' && (
-					<span className="mt-0.5 block truncate text-tag font-medium text-err-ink">
-						{failNote(p.status, p.why)}
+				{troubleNote(p, st.tone) && (
+					<span
+						className={cn(
+							'mt-0.5 block truncate text-tag font-medium',
+							st.tone === 'err' ? 'text-err-ink' : 'text-warn-ink',
+						)}
+					>
+						{troubleNote(p, st.tone)}
 					</span>
 				)}
 				{p.backup && (
@@ -578,9 +629,14 @@ function ListView({
 													<b className="font-semibold">{p.name}</b>{' '}
 													<span className="text-note text-ink-3">{partUse(p)}</span>
 													<span className="block text-note text-ink-3">{reachLine(p, parts)}</span>
-													{p.exception == null && st.tone === 'err' && (
-														<span className="block text-note font-medium text-err-ink">
-															{failNote(p.status, p.why)}
+													{troubleNote(p, st.tone) && (
+														<span
+															className={cn(
+																'block text-note font-medium',
+																st.tone === 'err' ? 'text-err-ink' : 'text-warn-ink',
+															)}
+														>
+															{troubleNote(p, st.tone)}
 														</span>
 													)}
 													{p.backup && (

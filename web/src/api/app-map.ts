@@ -17,8 +17,14 @@ export interface MapPart {
 	role: 'web' | 'worker' | 'job' | 'database' | 'cache' | 'search' | 'files' | 'proxy'
 	/** A database Stackstead runs: its engine (postgres, mariadb, mysql, redis, valkey). */
 	engine?: string
-	/** How many copies it is set to run. */
+	/** How many copies it runs. */
 	replicas: number
+	/** How many copies its memory and CPU add up in its newest sample: more while a deploy starts new ones. */
+	copies?: number
+	/** A scheduled job's newest run: when it started, and its exit code. */
+	lastRun?: { at: string; exitCode: number | null; outcome?: 'succeeded' | 'failed' | 'timed out' }
+	/** When a scheduled job runs next. */
+	nextRun?: string
 	status: string
 	port: number
 	public: boolean

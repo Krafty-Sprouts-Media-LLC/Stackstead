@@ -239,6 +239,38 @@ describe("an app's Overview, V7", () => {
 		expect(strip.compareDocumentPosition(how) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 	})
 
+	// #1712: a server's own alerts have no part, but they are the app's trouble too.
+	it("shows its server's alerts, and calls its parts unknown while the server is silent", async () => {
+		const silent = {
+			...alert,
+			id: 'a2',
+			kind: 'server-silent',
+			subjectKind: 'server',
+			subjectId: 's1',
+			serviceId: null,
+			name: 'main-01',
+			title: 'main-01 stopped reporting',
+			link: '/w1/alerts/a2',
+		}
+		const other = { ...silent, id: 'a3', subjectId: 's9', title: 'other-01 stopped reporting' }
+		api({
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [silent, other] } },
+			// The header reads the map of the environment it names.
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+		})
+		renderAt('/w1/apps/p1')
+		const strip = await screen.findByRole('article', { name: 'main-01 stopped reporting' })
+		expect(strip).toHaveAttribute('data-tone', 'err')
+		expect(screen.queryByRole('article', { name: 'other-01 stopped reporting' })).not.toBeInTheDocument()
+		expect(screen.queryByText('Booking is healthy.')).not.toBeInTheDocument()
+		const parts = screen.getByRole('region', { name: 'Its parts' })
+		expect(within(parts).getAllByRole('button', { name: 'web, Not known' }).length).toBeGreaterThan(0)
+		expect(within(parts).getAllByText('Its server is not reporting').length).toBeGreaterThan(0)
+		// The header and the count say so too, never a green Running (review).
+		expect(parts).toHaveTextContent('0 of 2 running')
+		expect(screen.getAllByText('Not known: its server is not reporting').length).toBeGreaterThan(0)
+	})
+
 	it('counts a part that has an open alert as running, as Metrics does', async () => {
 		api({ [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert] } } })
 		renderAt('/w1/apps/p1')
@@ -250,7 +282,7 @@ describe("an app's Overview, V7", () => {
 		api()
 		renderAt('/w1/apps/p1')
 		expect(await screen.findByText('Booking is healthy.')).toBeInTheDocument()
-		expect(screen.getByText(/Every part answers its health check, live on/)).toHaveTextContent('aaaaaaa')
+		expect(screen.getByText(/Every part runs, live on/)).toHaveTextContent('aaaaaaa')
 	})
 
 	it('says in one line when a copy runs another version than production', async () => {

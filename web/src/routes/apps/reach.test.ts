@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
 import { appState } from '@/routes/apps/AppsPage'
-import { partBackups, partTrouble, type Trouble, unreachableServers } from '@/routes/apps/trouble'
+import { healthLine, partBackups, partTrouble, type Trouble, unreachableServers } from '@/routes/apps/trouble'
 
 const alert = (over: Partial<Alert>): Alert => ({
 	id: 'a1',
@@ -158,5 +158,104 @@ describe('restore-test problems are amber, never a part failing (#1651)', () => 
 	it('still says backups failing when a backup also fails', () => {
 		const alerts = [test('mariadb', 'restore-test-failed'), test('mariadb', 'backup-failing')]
 		expect(appState(parts, new Map(), false, partBackups(alerts)).note).toBe('backups failing')
+	})
+})
+
+describe('an outside part (#1712)', () => {
+	it('never makes the app need you: it is not on a server', () => {
+		const parts = [
+			{ id: 'web', status: 'running' },
+			{ id: 'files', status: 'outside' },
+		]
+		expect(appState(parts, new Map())).toEqual({ tone: 'ok', word: 'Running' })
+	})
+	it('alone, the app has nothing on a server yet', () => {
+		expect(appState([{ id: 'files', status: 'outside' }], new Map())).toEqual({
+			tone: 'off',
+			word: 'Nothing in it yet',
+		})
+	})
+})
+
+describe('a part Stackstead holds stopped (#1712)', () => {
+	// A part kept stopped after a conversion can stay so for good: like a
+	// stopped part, it never takes the app's state from the others (review).
+	it('beside running parts, the app still runs', () => {
+		const parts = [
+			{ id: 'web', status: 'paused' },
+			{ id: 'db', status: 'running' },
+		]
+		expect(appState(parts, new Map())).toEqual({ tone: 'ok', word: 'Running' })
+	})
+	it('all of them held, the app says so', () => {
+		expect(appState([{ id: 'web', status: 'paused' }], new Map())).toEqual({
+			tone: 'off',
+			word: 'Held stopped by Stackstead',
+		})
+	})
+	it('a failing part still comes first', () => {
+		const parts = [
+			{ id: 'web', status: 'paused' },
+			{ id: 'worker', status: 'failed' },
+		]
+		expect(appState(parts, new Map()).tone).toBe('err')
+	})
+})
+
+describe('the healthy line says only what is so (#1712)', () => {
+	const p = (name: string, status: string, healthKind?: string, kind = 'app') => ({
+		name,
+		status,
+		healthKind,
+		kind,
+	})
+	it('every part runs and has a check', () => {
+		expect(healthLine([p('web', 'running', 'http'), p('pg', 'running', 'exec', 'database')])).toBe(
+			'Every part runs and answers its health check',
+		)
+	})
+	it('no part has a check: it only says they run', () => {
+		expect(healthLine([p('web', 'running', 'stays-up'), p('worker', 'running')])).toBe('Every part runs')
+	})
+	it('names the parts that answer a check when only some have one', () => {
+		expect(healthLine([p('web', 'running', 'http'), p('worker', 'running', 'stays-up')])).toBe(
+			'Every part runs; web answers its health check',
+		)
+		expect(
+			healthLine([
+				p('web', 'running', 'http'),
+				p('api', 'running', 'tcp'),
+				p('worker', 'running', 'stays-up'),
+			]),
+		).toBe('Every part runs; web and api answer their health checks')
+	})
+	it('speaks of several running parts in the plural (review)', () => {
+		expect(
+			healthLine([p('web', 'running', 'http'), p('api', 'running', 'tcp'), p('worker', 'stopped', 'http')]),
+		).toBe('2 of 3 parts run and answer their health checks; worker is stopped')
+	})
+	it('says a held part is held by Stackstead', () => {
+		expect(healthLine([p('web', 'running', 'http'), p('old', 'paused')])).toBe(
+			'1 of 2 parts runs and answers its health check; old is held stopped by Stackstead',
+		)
+	})
+	it('names a part that does not run, and leaves outside parts out', () => {
+		expect(
+			healthLine([
+				p('web', 'running', 'http'),
+				p('pg', 'stopped', 'exec', 'database'),
+				p('cron', 'new'),
+				p('Files', 'outside', undefined, 'outside'),
+			]),
+		).toBe('1 of 3 parts runs and answers its health check; pg is stopped and cron is not deployed yet')
+	})
+})
+
+describe('a part on a silent server (#1712)', () => {
+	it('is not known, never running', () => {
+		expect(appState([{ id: 'web', status: 'unknown' }], new Map())).toEqual({
+			tone: 'warn',
+			word: 'Not known: its server is not reporting',
+		})
 	})
 })
