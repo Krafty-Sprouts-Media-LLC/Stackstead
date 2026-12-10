@@ -17,8 +17,10 @@ export interface MapPart {
 	role: 'web' | 'worker' | 'job' | 'database' | 'cache' | 'search' | 'files' | 'proxy'
 	/** A database Stackstead runs: its engine (postgres, mariadb, mysql, redis, valkey). */
 	engine?: string
-	/** How many copies it is set to run. */
+	/** How many copies it runs. */
 	replicas: number
+	/** How many copies its memory and CPU add up in its newest sample: more while a deploy starts new ones. */
+	copies?: number
 	status: string
 	port: number
 	public: boolean

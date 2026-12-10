@@ -236,6 +236,41 @@ func TestAppMapPausedInWhatRuns(t *testing.T) {
 	}
 }
 
+// #1712: the copies a part runs come from what runs, and its sample says how
+// many copies its memory adds up, so the map can say so.
+func TestAppMapCopies(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, project, envID, web := mapSetup(t, e, c, ws)
+	ctx := context.Background()
+	mustExec(t, e, `update services set settings = jsonb_set(settings, '{replicas}', '3'), live_settings = '{"replicas": 2}' where id = $1`, web)
+	var server string
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id::text from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	mustExec(t, e, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes) values ($1, $2, $3, 7, 600, 1024)`, web, server, now)
+	for _, name := range []string{"web-a", "web-b"} {
+		mustExec(t, e, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes)
+			values ($1, $2, $3, $4, 60, date_trunc('minute', $5::timestamptz), 300, 300, 512)`, web, server, name, now.Add(-time.Hour), now)
+	}
+	// A copy of an earlier minute is not in this sample.
+	mustExec(t, e, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes)
+		values ($1, $2, 'web-old', $3, 60, date_trunc('minute', $4::timestamptz), 300, 300, 512)`, web, server, now.Add(-time.Hour), now.Add(-3*time.Minute))
+
+	code, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
+	if code != 200 {
+		t.Fatalf("map = %d %v", code, out)
+	}
+	p := mapParts(t, out)["web"]
+	if p["replicas"] != float64(2) {
+		t.Fatalf("replicas = %v, want 2: what runs, not what is staged", p["replicas"])
+	}
+	if p["copies"] != float64(2) {
+		t.Fatalf("copies = %v, want 2 in the newest sample", p["copies"])
+	}
+}
+
 // #814: a part with a port and no domain of its own is reached by its
 // temporary address, so the map says so and the Overview shows it.
 func TestAppMapTemporaryAddress(t *testing.T) {

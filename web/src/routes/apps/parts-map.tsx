@@ -106,7 +106,9 @@ export function partUse(p: MapPart): string {
 	if (p.status === 'new') return 'Not deployed yet'
 	if (p.status === 'paused') return 'Paused while its database is upgraded'
 	if (p.cpuPct == null) return 'No numbers in the last 5 minutes'
-	return `${fmt(p.memBytes)}${p.limitBytes ? ` of ${fmt(p.limitBytes)}` : ''}, ${Math.round(p.cpuPct)}% CPU`
+	// Memory adds up every copy, so say how many (#1712).
+	const copies = (p.copies ?? 0) > 1 ? ` across ${p.copies} copies` : ''
+	return `${fmt(p.memBytes)}${p.limitBytes ? ` of ${fmt(p.limitBytes)}` : ''}${copies}, ${Math.round(p.cpuPct)}% CPU`
 }
 
 /** The icon for what a part does (v6 partIcon): one per role. */
@@ -357,7 +359,7 @@ export function PartsMap({
 					)}
 					{!p.outside && <Dot tone={st.tone} className="ml-auto" />}
 				</span>
-				{p.role === 'web' && p.replicas > 1 && (
+				{!p.outside && p.replicas > 1 && (
 					<span className="mt-1 flex gap-1" role="img" aria-label={`${p.replicas} copies`}>
 						{Array.from({ length: p.replicas }, (_, i) => (
 							// biome-ignore lint/suspicious/noArrayIndexKey: copies are a fixed count that never reorders

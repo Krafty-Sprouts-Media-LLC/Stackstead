@@ -81,6 +81,19 @@ describe('PartsMap', () => {
 		expect(screen.getAllByText('Uses most of its disk').length).toBeGreaterThan(0)
 	})
 
+	// #1712: memory adds up every copy, so the card says how many.
+	it('says how many copies its memory adds up', () => {
+		expect(partUse(part({ copies: 3, memBytes: 900 * 1024 ** 2, limitBytes: 1536 * 1024 ** 2 }))).toBe(
+			'900 MB of 1.5 GB across 3 copies, 7% CPU',
+		)
+		expect(partUse(part({ copies: 1 }))).toBe('412 MB of 512 MB, 7% CPU')
+	})
+
+	it('shows copies for a worker as well as for web', () => {
+		wrap(<PartsMap parts={[part({ role: 'worker', replicas: 2 })]} selected={null} onSelect={() => {}} />)
+		expect(screen.getAllByRole('img', { name: '2 copies' }).length).toBeGreaterThan(0)
+	})
+
 	it('a node is a button that says whether it is open', async () => {
 		const pick = vi.fn()
 		wrap(<PartsMap parts={[part({})]} selected="web" onSelect={pick} />)

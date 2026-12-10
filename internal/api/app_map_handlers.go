@@ -60,6 +60,9 @@ type mapPart struct {
 	// HealthKind is how its new copies show they are ready: http, tcp, exec,
 	// image or stays-up. Stays-up means no check: only running is known (#905).
 	HealthKind string `json:"healthKind"`
+	// Copies is how many copies its memory and CPU add up, in its newest
+	// sample: more than its replicas while a deploy starts new ones (#1712).
+	Copies int `json:"copies"`
 	// Outside marks a part off the server that the app's own parts reach,
 	// found from their variables (outsideParts); Where says what it is, for
 	// example "Cloudflare R2, off the server". Its kind is "outside".
@@ -154,7 +157,7 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 				when coalesce((sv.live_settings->>'paused')::boolean, false) then 'paused'
 				else sv.status end,
 			coalesce((sv.live_settings->>'port')::int, (sv.settings->>'port')::int, 0),
-			coalesce((sv.settings->>'replicas')::int, 1),
+			coalesce((sv.live_settings->>'replicas')::int, (sv.settings->>'replicas')::int, 1),
 			coalesce(sv.live_settings->>'schedule', sv.settings->>'schedule', ''),
 			sv.image, coalesce(sv.settings->'database'->>'engine', ''),
 			coalesce((select n.text from project_notes n join environments e on e.project_id = n.project_id
@@ -166,11 +169,14 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 				join services db on db.id = l.database_id
 				where l.service_id = sv.id and db.environment_id = sv.environment_id), '{}'),
 			sv.workspace_id, e.project_id, sv.created_at,
-			coalesce(nullif(sv.live_settings->'health'->>'kind', ''), nullif(sv.settings->'health'->>'kind', ''), 'stays-up')
+			coalesce(nullif(sv.live_settings->'health'->>'kind', ''), nullif(sv.settings->'health'->>'kind', ''), 'stays-up'),
+			-- the copies its newest sample adds up: two sets of them during a deploy (#1712)
+			coalesce((select count(*) from copy_memory cm where cm.service_id = sv.id and cm.step = 60
+				and cm.at = date_trunc('minute', c.at)), 0)
 		from services sv
 		join environments e on e.id = sv.environment_id
 		left join lateral (
-			select mem_bytes, mem_limit_bytes, cpu_pct from container_samples cs
+			select mem_bytes, mem_limit_bytes, cpu_pct, cs.at from container_samples cs
 			where cs.service_id = sv.id and cs.at >= $2 order by cs.at desc limit 1
 		) c on true
 		where sv.environment_id = $1
@@ -184,7 +190,7 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 		var schedule, image, engine string
 		if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.Status, &p.Port, &p.Replicas, &schedule, &image, &engine, &p.Exception,
 			&p.Domains, &p.MemBytes, &p.LimitBytes, &cpu, &p.Reaches,
-			&p.svc.WorkspaceID, &p.svc.ProjectID, &p.svc.CreatedAt, &p.HealthKind); err != nil {
+			&p.svc.WorkspaceID, &p.svc.ProjectID, &p.svc.CreatedAt, &p.HealthKind, &p.Copies); err != nil {
 			return p, err
 		}
 		p.svc.ID, p.svc.Name, p.svc.Kind, p.svc.EnvironmentID = p.ID, p.Name, p.Kind, env
