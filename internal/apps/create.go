@@ -587,6 +587,15 @@ func partService(x Part, p Proposal) compose.PlannedService {
 		keep = append(keep, v)
 	}
 	ps.Vars = keep
+	// The address of a part only in a profile is set only if it is kept;
+	// left out, the name is to set (#1698).
+	for n, owner := range ps.AddressIfKept {
+		if !slices.ContainsFunc(p.Parts, func(y Part) bool { return y.Name == owner && y.Kind != KindLeftOut }) {
+			ps.Settings.RequiredVars = append(ps.Settings.RequiredVars, n)
+		}
+	}
+	slices.Sort(ps.Settings.RequiredVars)
+	ps.Settings.RequiredVars = slices.Compact(ps.Settings.RequiredVars)
 	state := map[string]string{}
 	for _, v := range p.Vars {
 		state[v.Name] = v.State

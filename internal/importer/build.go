@@ -308,7 +308,9 @@ func build(ctx context.Context, tx pgx.Tx, d Deps, c actions.Call, m Move, rep R
 			case "compose":
 				var plan compose.ImportPlan
 				plan, err = compose.PlanWith(ctx, []byte(b.ComposeFile), nil, compose.Options{
-					BuiltImages: builtImages(b.Alias, b.ComposeFile), BindToVolume: true, StripDokploy: true})
+					BuiltImages: builtImages(b.Alias, b.ComposeFile), BindToVolume: true, StripDokploy: true,
+					// The parts are made as <stack>-<part>: the addresses Stackstead sets are named so (#1698).
+					Rename: func(n string) string { return stacksteadName(b.Name+"-"+n, 40) }})
 				for _, ps := range plan.Services {
 					if err != nil {
 						break
