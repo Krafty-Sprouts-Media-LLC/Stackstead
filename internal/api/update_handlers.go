@@ -38,6 +38,10 @@ func (s *server) updatesState(ctx context.Context) (map[string]any, error) {
 	out["autoWaiting"] = ""
 	if st.Auto && !backupSet {
 		out["autoWaiting"] = "Set up Stackstead's backup to update automatically."
+	} else if st.Auto && s.Updater != nil {
+		// Why the window, open now, has not started it: deploys running,
+		// say, or one waiting for a choice nobody made (#1753).
+		out["autoWaiting"] = s.Updater.AutoWaiting()
 	}
 	if s.Updater != nil {
 		out["progress"] = s.Updater.Progress()

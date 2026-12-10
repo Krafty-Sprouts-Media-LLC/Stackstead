@@ -5,6 +5,7 @@ package update_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -80,5 +81,62 @@ func TestAutoOffByDefault(t *testing.T) {
 	w := newStartWorld(t)
 	if started, _ := w.s.MaybeAuto(context.Background(), inWindow, hasBackup(true)); started {
 		t.Fatal("started with automatic updates off")
+	}
+}
+
+// The window tries again once the deploys end, not an hour later, and says
+// on the update page why it waits meanwhile (#1753).
+func TestAutoTriesAgainInTheWindowAndSaysWhy(t *testing.T) {
+	w := newStartWorld(t)
+	w.auto(t, true, 3, []int{1})
+	busy := 1
+	w.s.Deploying = func(context.Context) (int, error) { return busy, nil }
+	if started, why := w.s.MaybeAuto(context.Background(), inWindow, hasBackup(true)); started || why == "" {
+		t.Fatalf("started %v, why %q; want it to wait for the deploy", started, why)
+	}
+	if got := w.s.AutoWaiting(); got == "" {
+		t.Fatal("the update page is not told why the window waits")
+	}
+	busy = 0
+	if started, why := w.s.MaybeAuto(context.Background(), inWindow.Add(5*time.Minute), hasBackup(true)); !started {
+		t.Fatalf("did not start once the deploy ended: %q", why)
+	}
+	if got := w.s.AutoWaiting(); got != "" {
+		t.Fatalf("still says it waits: %q", got)
+	}
+}
+
+// Outside the window there is nothing to say: an earlier window's reason
+// does not linger.
+func TestAutoWaitingClearsOutsideTheWindow(t *testing.T) {
+	w := newStartWorld(t)
+	w.auto(t, true, 3, []int{1})
+	w.s.Deploying = func(context.Context) (int, error) { return 1, nil }
+	w.s.MaybeAuto(context.Background(), inWindow, hasBackup(true))
+	w.s.MaybeAuto(context.Background(), inWindow.Add(time.Hour), hasBackup(true))
+	if got := w.s.AutoWaiting(); got != "" {
+		t.Fatalf("says %q outside the window", got)
+	}
+}
+
+// Only running deploys are waited out within the window: a backup that
+// failed is not tried again every few minutes, which would back up or
+// download over and over (#1753).
+func TestAutoDoesNotRetryAFailedBackupInTheWindow(t *testing.T) {
+	w := newStartWorld(t)
+	w.auto(t, true, 3, []int{1})
+	w.backErr = errors.New("disk full")
+	if started, why := w.s.MaybeAuto(context.Background(), inWindow, hasBackup(true)); started || why == "" {
+		t.Fatalf("started %v, why %q", started, why)
+	}
+	w.backErr = nil
+	if started, _ := w.s.MaybeAuto(context.Background(), inWindow.Add(5*time.Minute), hasBackup(true)); started {
+		t.Fatal("tried again within the window after a failed backup")
+	}
+	if w.backups != 1 {
+		t.Fatalf("backed up %d times, want 1", w.backups)
+	}
+	if w.s.AutoWaiting() == "" {
+		t.Fatal("no longer says why it waits")
 	}
 }

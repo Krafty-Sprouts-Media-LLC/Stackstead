@@ -45,10 +45,16 @@ var (
 // updating restarts the control server, which would fail them (#1741).
 func DeploysRunning(n int) error {
 	if n == 1 {
-		return sentence("1 deploy is running or waiting for a choice. Update once it ends: updating restarts the control server, which would cut it short.")
+		return deploysRunning("1 deploy is running or waiting for a choice. Update once it ends: updating restarts the control server, which would cut it short.")
 	}
-	return sentence(fmt.Sprintf("%d deploys are running or waiting for a choice. Update once they end: updating restarts the control server, which would cut them short.", n))
+	return deploysRunning(fmt.Sprintf("%d deploys are running or waiting for a choice. Update once they end: updating restarts the control server, which would cut them short.", n))
 }
+
+// deploysRunning is DeploysRunning's refusal, told apart so the automatic
+// window waits it out (#1753).
+type deploysRunning string
+
+func (s deploysRunning) Error() string { return string(s) }
 
 // Default places, on a control server.
 const (
@@ -96,6 +102,11 @@ type Starter struct {
 	running    bool
 	progress   Progress
 	switchedAt time.Time
+	// autoWaiting is why the automatic window, open now, has not started
+	// the update (#1753); "" when it has nothing to wait for. autoSpent
+	// names the window (its date and hour) that failed for another reason
+	// than running deploys, so it is not tried again until the next.
+	autoWaiting, autoSpent string
 }
 
 // Progress reports where the current or last start is.
@@ -164,14 +175,8 @@ func (s *Starter) Start(ctx context.Context, actor actions.Actor, version string
 	if st.Offer == nil || st.Offer.Version != version {
 		return ErrNotOffered
 	}
-	if s.Deploying != nil {
-		n, err := s.Deploying(ctx)
-		if err != nil {
-			return err
-		}
-		if n > 0 {
-			return DeploysRunning(n)
-		}
+	if err := s.noDeploys(ctx); err != nil {
+		return err
 	}
 	// 1. Download, and check every file against a manifest read again now.
 	s.step(version, "downloading", "")
@@ -243,7 +248,11 @@ func (s *Starter) Start(ctx context.Context, actor actions.Actor, version string
 			}
 		}
 	}
-	// 4. Hand over to the root one-shot.
+	// 4. Hand over to the root one-shot. The download and backup take
+	// minutes, so a deploy may have started meanwhile: count again (#1753).
+	if err := s.noDeploys(ctx); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(reqDir, 0o770); err != nil {
 		return err
 	}
@@ -262,6 +271,21 @@ func (s *Starter) Start(ctx context.Context, actor actions.Actor, version string
 	raw, _ := json.Marshal(map[string]string{"from": s.Checker.Running, "to": version})
 	_, err = s.Registry.Execute(context.WithoutCancel(ctx), "platform.update", actions.Call{Actor: actor, Input: raw})
 	return err
+}
+
+// noDeploys refuses while deploys are queued, running or waiting (#1741).
+func (s *Starter) noDeploys(ctx context.Context) error {
+	if s.Deploying == nil {
+		return nil
+	}
+	n, err := s.Deploying(ctx)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return DeploysRunning(n)
+	}
+	return nil
 }
 
 // registerStart adds platform.update, which records an update in Activity
