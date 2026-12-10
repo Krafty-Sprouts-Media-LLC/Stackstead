@@ -560,8 +560,8 @@ func (r *Rules) missedRule(ctx context.Context, s watched, now time.Time) error 
 	})
 }
 
-// serverRules are Server not reporting, Server out of memory and the two
-// disk rules.
+// serverRules are Server not reporting, Server out of memory, Server
+// memory running short and the two disk rules.
 func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 	type server struct {
 		id, ws   uuid.UUID
@@ -589,6 +589,7 @@ func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 		if !r.Gate.Open(s.ws) {
 			continue
 		}
+		errs = append(errs, r.serverShortRule(ctx, s.ws, s.id, s.name, now))
 		// After a restart of the control server, helpers get silentFor to
 		// reconnect before their old last report counts against them.
 		seen := s.lastSeen
