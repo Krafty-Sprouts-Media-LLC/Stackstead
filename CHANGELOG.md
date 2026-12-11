@@ -10,6 +10,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ### Fixes
 
 - Logs: the lines saying where a copy stopped now follow Live, a copy replaced by a deploy that wrote nothing is marked too, a search far back still shows its stops, several stops close together show as several lines, and a search's counts leave out stop lines without the text (#1786).
+- Times in a server's "not reporting" sentence, in a deploy group's "slow down" request line and in the Activity line of a named moment no longer use the control server's own time zone. They are UTC, and the dashboard shows the first two in your time (#1806).
 
 ## [1.14.0] - 2026-12-11
 
