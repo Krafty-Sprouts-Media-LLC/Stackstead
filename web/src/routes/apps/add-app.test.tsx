@@ -1803,7 +1803,7 @@ describe('Add an app, the build log of the first deploy (#1796)', () => {
 		finishedAt: null,
 	})
 	const names = ['web', 'api', 'worker-graphics', 'worker-mail', 'cron']
-	async function deploy(round: () => number) {
+	async function deploy(round: () => number, parts = 5) {
 		const lines = (n: number) => Array.from({ length: n }, (_, i) => `step line ${i + 1}`).join('\n')
 		api({
 			'POST /api/v1/workspaces/w1/apps': {
@@ -1828,14 +1828,17 @@ describe('Add an app, the build log of the first deploy (#1796)', () => {
 			},
 			'GET /api/v1/workspaces/w1/deployments/d1/steps': {
 				body: {
-					steps: [
-						at('clone', 'succeeded', 0),
-						at('build:v0', 'succeeded', 1),
-						at('build:v1', 'succeeded', 2),
-						at('build:v2', 'running', 3),
-						at('build:v3', 'waiting', 4),
-						at('build:v4', 'waiting', 5),
-					],
+					steps:
+						parts === 1
+							? [at('clone', 'succeeded', 0), at('build:v2', 'running', 3)]
+							: [
+									at('clone', 'succeeded', 0),
+									at('build:v0', 'succeeded', 1),
+									at('build:v1', 'succeeded', 2),
+									at('build:v2', 'running', 3),
+									at('build:v3', 'waiting', 4),
+									at('build:v4', 'waiting', 5),
+								],
 				},
 			},
 			'GET /api/v1/workspaces/w1/deployments/d1/steps/build:v2/log': () => ({ text: lines(round()) }),
@@ -1849,6 +1852,23 @@ describe('Add an app, the build log of the first deploy (#1796)', () => {
 	it('names the part that builds and how many there are', async () => {
 		await deploy(() => 3)
 		expect(await screen.findByText('Build · worker-graphics (3 of 5)')).toBeInTheDocument()
+	})
+
+	it('a one-part app has no part line, and the box keeps its usual top margin', async () => {
+		await deploy(() => 3, 1)
+		const box = (await screen.findByText('step line 3')).closest('[data-v7="term"]')
+		expect(screen.queryByText(/Build ·/)).not.toBeInTheDocument()
+		expect(box?.className).toContain('mt-3.5')
+		expect(box).toHaveAttribute('aria-label', 'Deploy log')
+		expect(box).toHaveAttribute('role', 'log')
+		expect(box).toHaveAttribute('tabindex', '0')
+	})
+
+	it('the box is a log named by the part line', async () => {
+		await deploy(() => 3)
+		const part = await screen.findByText('Build · worker-graphics (3 of 5)')
+		expect(screen.getByRole('log')).toHaveAccessibleName('Build · worker-graphics (3 of 5)')
+		expect(part.id).toBeTruthy()
 	})
 
 	it('keeps its height and the earlier lines when the log is read again', async () => {

@@ -243,7 +243,7 @@ function addDeployView() {
 		<p class="lead">${isLive ? `In ${dur((Date.now() - D.at) / 1000)}, on ${esc(S.add.server)}.` : 'On ' + esc(S.add.server) + '. You can leave this page; it carries on.'}</p></header>
 	<div style="max-width:720px;margin-top:26px">
 		<div class="dsteps" style="margin-left:0">${rows}</div>
-		<div class="term" style="margin-top:14px;max-height:220px">${D.log.slice(-8).map((l) => `<div class="ln"><span>${esc(l)}</span></div>`).join('')}</div>
+		<div class="term" style="margin-top:14px;height:220px">${D.log.slice(-8).map((l) => `<div class="ln"><span>${esc(l)}</span></div>`).join('')}</div>
 		${isLive ? `<div class="sec" style="margin-top:30px">
 			<div class="row-flex" style="gap:10px">
 				<a class="btn primary" href="#/app/${id}">${ic('arrow')}Open ${esc(name)}</a>
