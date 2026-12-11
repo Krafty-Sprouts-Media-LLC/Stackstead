@@ -219,6 +219,7 @@ func (g *gitFixture) firstRunFailedAtRelease(t *testing.T, project uuid.UUID, ta
 	t.Helper()
 	g.h.failFor["web/release"] = "the migration could not run"
 	g.h.failFor["worker/release"] = "the migration could not run"
+	g.h.failFor["cache/release"] = "the migration could not run"
 	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
 	for _, id := range out["deploymentIds"].([]uuid.UUID) {
 		g.wait(t, id)
@@ -238,6 +239,7 @@ func (g *gitFixture) firstRunFailedAtRelease(t *testing.T, project uuid.UUID, ta
 	}
 	delete(g.h.failFor, "web/release")
 	delete(g.h.failFor, "worker/release")
+	delete(g.h.failFor, "cache/release")
 	return failed
 }
 
@@ -267,7 +269,7 @@ func TestAppDeploy_RetryFromTheReleaseStepStartsTheNeverStartedDatabase(t *testi
 		t.Fatal("the release step did not run again")
 	}
 	if a := g.activity(t); len(a) == 0 || !strings.HasPrefix(a[0], "Retried the deploy of ") ||
-		!strings.Contains(a[0], " from its release step, and it also starts web-db first, which never ran before") || strings.HasSuffix(a[0], ".") {
+		!strings.Contains(a[0], " from its release step, and started web-db first, which never ran before") || strings.HasSuffix(a[0], ".") {
 		t.Fatalf("activity = %q", a)
 	}
 	var live bool
@@ -362,7 +364,10 @@ func TestAppDeploy_RetryAfterTheDatabasesOwnDeploymentFailedStartsItWithTheBuilt
 	if names := startedNames(g.h, proto.JobStart)[before:]; !slices.Contains(names, "web-db") || !slices.Contains(names, "web") {
 		t.Fatalf("the retry started %v, want the database and the built parts", names)
 	}
-	_ = database
+	var live bool
+	if err := g.pool.QueryRow(context.Background(), `select live_settings is not null from services where id = $1`, database).Scan(&live); err != nil || !live {
+		t.Fatalf("the database is live = %v, %v", live, err)
+	}
 }
 
 // The retry takes a database along only for an app's first deploy from
@@ -405,5 +410,126 @@ func TestAppDeploy_RetryOnALiveAppLeavesANewlyLinkedDatabaseAlone(t *testing.T) 
 	}
 	if a := g.activity(t); len(a) == 0 || strings.Contains(a[0], "It also starts") {
 		t.Fatalf("activity = %q", a)
+	}
+}
+
+// A group's never-run built parts and a ready-made member that already runs
+// (a Redis started from the dashboard): the deploy is still the built parts'
+// first, so its retry takes the never-started database along (#1845).
+func TestAppDeploy_RetryTakesTheDatabaseAlongWhenAReadyMadeGroupMemberAlreadyRuns(t *testing.T) {
+	g := setupGit(t)
+	project, tag, database := g.twoBuiltAndADatabase(t)
+	cache := g.service(t, g.env, "cache")
+	if _, err := g.pool.Exec(context.Background(), `update services set group_id = (select group_id from services where id = $2),
+		live_image = 'redis', live_tag = '7', live_settings = settings where id = $1`, cache, g.web); err != nil {
+		t.Fatal(err)
+	}
+	failed := g.firstRunFailedAtRelease(t, project, tag, database, true)
+	if d := g.get(t, failed); !slices.Contains(d.ServiceIDs, cache) {
+		t.Fatalf("the deployment covers %v, want the cache in it", d.ServiceIDs)
+	}
+	before := len(startedNames(g.h, proto.JobStart))
+	g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": failed})
+	if d := g.wait(t, failed); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the retry = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+	}
+	if names := startedNames(g.h, proto.JobStart)[before:]; !slices.Contains(names, "web-db") {
+		t.Fatalf("the retry started %v, want the database too", names)
+	}
+}
+
+// A new built part added to a live app, linked to a new database: the part's
+// deploy is its first, so its retry takes that database along, and the
+// parts that already run are not touched.
+func TestAppDeploy_RetryOfANewBuiltPartTakesItsNewDatabaseAlong(t *testing.T) {
+	g := setupGit(t)
+	project, tag, _ := g.twoBuiltAndADatabase(t)
+	first := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range first["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); d.Status != deploys.StatusSucceeded {
+			t.Fatalf("first run: %s (%s)", d.Status, d.Reason)
+		}
+	}
+	ctx := context.Background()
+	api := g.service(t, g.env, "api")
+	g.fromGit(t, api, nil)
+	if _, err := g.pool.Exec(ctx, `update services set image = 'ghcr.io/harbourpine/booking/api', tag = 'latest', source = jsonb_set(source, '{active}', '"registry"') where id = $1`, api); err != nil {
+		t.Fatal(err)
+	}
+	apiDB := g.must(t, dev, "service.create", map[string]any{"environmentId": g.env, "name": "api-db", "image": "postgres", "tag": "18", "settings": map[string]any{"port": 5432}})["id"].(uuid.UUID)
+	if _, err := g.pool.Exec(ctx, `update services set kind = 'database' where id = $1`, apiDB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, apiDB, api); err != nil {
+		t.Fatal(err)
+	}
+	apiGroup := g.must(t, dev, "group.create", map[string]any{"environmentId": g.env, "name": "api", "imageRepo": "ghcr.io/harbourpine/booking/api"})["id"].(uuid.UUID)
+	g.must(t, dev, "group.set_release", map[string]any{"groupId": apiGroup, "command": []string{"npx", "prisma", "migrate", "deploy"}})
+	g.must(t, dev, "service.set_group", map[string]any{"serviceId": api, "groupId": apiGroup})
+
+	g.h.failFor["api/release"] = "the migration could not run"
+	call := ciCall(project, tag)
+	call["digests"] = map[string]string{"web": goodDigest, "worker": workerDigest, "api": workerDigest}
+	out := g.must(t, dev, "deploy.request", call)
+	var failed uuid.UUID
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); slices.Contains(d.ServiceIDs, api) {
+			failed = id
+		}
+	}
+	if d := g.get(t, failed); d.Status != deploys.StatusFailed || d.FailedStep != "release" {
+		t.Fatalf("the new part's deploy = %s at %q, want failed at release", d.Status, d.FailedStep)
+	}
+	delete(g.h.failFor, "api/release")
+	before := len(startedNames(g.h, proto.JobStart))
+	g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": failed})
+	if d := g.wait(t, failed); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the retry = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+	}
+	names := startedNames(g.h, proto.JobStart)[before:]
+	if !slices.Contains(names, "api-db") || slices.Contains(names, "web") || slices.Contains(names, "web-db") {
+		t.Fatalf("the retry started %v, want api-db and api only", names)
+	}
+}
+
+// The 1.14.0 shape with no deploy group: each built part had a deployment of
+// its own and the database none. The retry of one takes the database along.
+func TestAppDeploy_RetryTakesTheDatabaseAlongWithoutADeployGroup(t *testing.T) {
+	g := setupGit(t)
+	project := g.onGitHub(t)
+	worker := g.service(t, g.env, "worker")
+	g.fromGit(t, worker, nil)
+	if _, err := g.pool.Exec(context.Background(), `update services set image = 'ghcr.io/harbourpine/booking/worker', tag = 'latest', source = jsonb_set(source, '{active}', '"registry"') where id = $1`, worker); err != nil {
+		t.Fatal(err)
+	}
+	database := g.addLinkedDB(t, "web-db")
+	tag := commit('a')
+	g.onBranch("main", tag, "identical")
+	g.h.failFor["web/start"] = "web could not start"
+	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	var failed uuid.UUID
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); slices.Contains(d.ServiceIDs, g.web) {
+			failed = id
+		}
+	}
+	if d := g.get(t, failed); d.Status != deploys.StatusFailed {
+		t.Fatalf("web's deployment = %s, want failed", d.Status)
+	}
+	// What 1.14.0 left: the database never started, and no deployment of it.
+	if _, err := g.pool.Exec(context.Background(), `update services set live_settings = null, live_image = null, live_tag = null where id = $1`, database); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.Exec(context.Background(), `delete from deployments where service_ids = array[$1::uuid]`, database); err != nil {
+		t.Fatal(err)
+	}
+	delete(g.h.failFor, "web/start")
+	before := len(startedNames(g.h, proto.JobStart))
+	g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": failed})
+	if d := g.wait(t, failed); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the retry = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+	}
+	if names := startedNames(g.h, proto.JobStart)[before:]; !slices.Contains(names, "web-db") {
+		t.Fatalf("the retry started %v, want the database too", names)
 	}
 }
