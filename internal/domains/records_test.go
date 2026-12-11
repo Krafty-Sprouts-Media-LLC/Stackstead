@@ -288,3 +288,31 @@ func TestDomainRecordMoveRetriesAFailedDelete(t *testing.T) {
 		t.Fatalf("tracking ip %q (%v)", ip, err)
 	}
 }
+
+// #1376: a part with no name it may answer at (every form held) has no
+// record, and it no longer stops the workspace's stale records going.
+func TestNamelessPartDoesNotStopTheSweep(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "workspace.set_app_domain", map[string]any{"domain": "apps.example.com"})
+	certs.SyncAppRecords(ctx)
+	if recs := z.find("web.apps.example.com"); len(recs) != 1 {
+		t.Fatalf("records = %v", recs)
+	}
+	// Blog's api can have no name: web holds every form of it.
+	blog, _, api := f.app(t, "Blog", "production", "api")
+	id := api.String()
+	for _, l := range []string{"api", "api-" + short(blog), "api-" + id[len(id)-8:]} {
+		if _, err := f.pool.Exec(ctx, `insert into address_labels (workspace_id, label, service_id, kept) values ($1, $2, $3, true)`, f.ws, l, f.web); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// web stops having an address: its record is stale.
+	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"port":0}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	certs.SyncAppRecords(ctx)
+	if recs := z.find("web.apps.example.com"); len(recs) != 0 {
+		t.Fatalf("a nameless part kept a stale record: %v", recs)
+	}
+}
