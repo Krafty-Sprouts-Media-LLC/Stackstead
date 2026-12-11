@@ -13,6 +13,10 @@ permissions:
   contents: read
   packages: write
 
+concurrency:
+  group: stackstead-biobele-v3-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build ${{ matrix.part }}
@@ -22,31 +26,31 @@ jobs:
       matrix:
         include:
           - part: "web"
-            image: "ghcr.io/acme-org/biobele-v3-web"
+            image: "ghcr.io/acme-org/biobele-v3/web"
             context: "."
             file: "apps/web/Dockerfile"
             target: ""
             args: "NEXT_PUBLIC_SITE=https://biobele.example.com\nNODE_ENV=production"
           - part: "worker-audio"
-            image: "ghcr.io/acme-org/biobele-v3-worker-audio"
+            image: "ghcr.io/acme-org/biobele-v3/worker-audio"
             context: "."
             file: "apps/workers/Dockerfile"
             target: "audio"
             args: ""
           - part: "worker-graphics"
-            image: "ghcr.io/acme-org/biobele-v3-worker-graphics"
+            image: "ghcr.io/acme-org/biobele-v3/worker-graphics"
             context: "."
             file: "apps/workers/Dockerfile"
             target: "graphics"
             args: ""
           - part: "worker-light"
-            image: "ghcr.io/acme-org/biobele-v3-worker-light"
+            image: "ghcr.io/acme-org/biobele-v3/worker-light"
             context: "."
             file: "apps/workers/Dockerfile"
             target: "light"
             args: ""
           - part: "worker-video"
-            image: "ghcr.io/acme-org/biobele-v3-worker-video"
+            image: "ghcr.io/acme-org/biobele-v3/worker-video"
             context: "."
             file: "apps/workers/Dockerfile"
             target: "video"
@@ -65,7 +69,9 @@ jobs:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           target: ${{ matrix.target }}
-          build-args: ${{ matrix.args }}
+          build-args: |
+            ${{ matrix.args }}
+            STACKSTEAD_COMMIT=${{ github.sha }}
           push: true
           provenance: false
           tags: ${{ matrix.image }}:${{ github.sha }}
@@ -80,15 +86,33 @@ jobs:
     timeout-minutes: 35
     permissions: {}
     concurrency:
-      group: stackstead-deploy
+      group: stackstead-biobele-v3
       cancel-in-progress: false
     steps:
       - name: Deploy every part
         env:
-          STACKSTEAD_TOKEN: ${{ secrets.STACKSTEAD_TOKEN }}
+          STACKSTEAD_TOKEN: ${{ secrets.STACKSTEAD_TOKEN_BIOBELE_V3 }}
+          STACKSTEAD_TAG: ${{ github.sha }}
+          STACKSTEAD_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          curl --fail-with-body --silent --show-error --max-time 1900 \
-            -X POST "https://panel.example.com/api/v1/deploy" \
-            -H "Authorization: Bearer $STACKSTEAD_TOKEN" \
-            -H "Content-Type: application/json" \
-            -d '{"tag": "${{ github.sha }}", "run": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"}'
+          body=$(jq -n --arg tag "$STACKSTEAD_TAG" --arg run "$STACKSTEAD_RUN" '{tag: $tag, run: $run}')
+          # Another deploy of the app may be running: wait for it, a few times.
+          for attempt in 1 2 3 4 5 6; do
+            code=$(curl --silent --show-error --max-time 1900 --output response.json --write-out '%{http_code}' \
+              -X POST "https://panel.example.com/api/v1/deploy" \
+              -H "Authorization: Bearer $STACKSTEAD_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "$body")
+            if [ "$code" = 409 ] && [ "$(jq -r '.error.code // empty' response.json)" = deploy_running ]; then
+              echo "Another deploy is running (attempt $attempt of 6). Waiting a minute."
+              sleep 60
+              continue
+            fi
+            break
+          done
+          cat response.json; echo
+          status=$(jq -r '.status // empty' response.json)
+          if [ "$status" != "succeeded" ]; then
+            echo "::error::The deploy did not finish as succeeded (HTTP $code, status: ${status:-none}). A deploy that is still running or was refused is not a success. Open the deployment in Stackstead."
+            exit 1
+          fi

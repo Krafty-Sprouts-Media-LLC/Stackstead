@@ -91,7 +91,7 @@ func TestSwitchingToGitHubMovesTheBuiltPartsToTheirImages(t *testing.T) {
 		t.Fatalf("where = %q", got)
 	}
 	// Each built part pulls its own image now; the git source is kept.
-	for id, want := range map[uuid.UUID]string{w.web: "ghcr.io/acme/telema-web", w.worker: "ghcr.io/acme/telema-worker"} {
+	for id, want := range map[uuid.UUID]string{w.web: "ghcr.io/acme/telema/web", w.worker: "ghcr.io/acme/telema/worker"} {
 		active, image, _ := w.source(t, id)
 		if active != "registry" || image != want {
 			t.Fatalf("part = %s %s, want registry %s", active, image, want)

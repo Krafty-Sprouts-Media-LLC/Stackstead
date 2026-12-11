@@ -268,5 +268,5 @@ func (s *server) buildWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"path": wf.Path, "content": wf.Content, "repo": wf.Repo, "branch": wf.Branch, "platform": wf.Platform,
-		"parts": wf.Parts, "secretName": apps.SecretName, "buildWhere": p.BuildWhere, "setUp": p.BuildTokenID != nil, "pullRequestUrl": p.BuildPRURL})
+		"parts": wf.Parts, "secretName": apps.SecretFor(p.Slug), "buildWhere": p.BuildWhere, "setUp": p.BuildTokenID != nil, "pullRequestUrl": p.BuildPRURL})
 }

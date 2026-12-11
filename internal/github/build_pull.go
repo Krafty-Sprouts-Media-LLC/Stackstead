@@ -14,19 +14,25 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"golang.org/x/crypto/nacl/box"
 )
 
-// BuildBranch is the branch the workflow is committed to.
-const BuildBranch = "stackstead/build-on-github"
+var notAlnum = regexp.MustCompile(`[^a-z0-9]+`)
+
+// BuildBranchFor is the branch an app's workflow is committed to. Each app
+// has its own, so two apps in one repository do not share a pull request.
+func BuildBranchFor(app string) string {
+	return "stackstead/build-on-github-" + strings.Trim(notAlnum.ReplaceAllString(strings.ToLower(app), "-"), "-")
+}
 
 // WorkflowPull is what goes to a repository.
 type WorkflowPull struct {
 	// Base is the branch the pull request is opened against.
 	Base string
-	// Head is the branch the workflow is committed to; BuildBranch if empty.
+	// Head is the branch the workflow is committed to (BuildBranchFor).
 	Head string
 	// Path and Content are the workflow file.
 	Path    string
@@ -87,7 +93,7 @@ func step(what string, err error) error {
 func (c *Client) PublishWorkflow(ctx context.Context, tok, repo string, in WorkflowPull) (WorkflowPullResult, error) {
 	head := in.Head
 	if head == "" {
-		head = BuildBranch
+		return WorkflowPullResult{}, errors.New("there is no branch to put the workflow on")
 	}
 	if in.Secret != "" {
 		if err := step("set the repository's secret "+in.SecretName, c.setSecret(ctx, tok, repo, in.SecretName, in.Secret)); err != nil {

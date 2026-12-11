@@ -173,7 +173,7 @@ func (f *fakeRepo) did(call string) int {
 }
 
 func pull(secret string) github.WorkflowPull {
-	return github.WorkflowPull{Base: "main", Path: ".github/workflows/stackstead.yml", Content: workflowText,
+	return github.WorkflowPull{Base: "main", Head: "stackstead/build-on-github-shop", Path: ".github/workflows/stackstead.yml", Content: workflowText,
 		SecretName: "STACKSTEAD_TOKEN", Secret: secret, Title: "Build on GitHub", Body: "Stackstead builds this app on GitHub."}
 }
 
@@ -188,16 +188,16 @@ func TestPublishWorkflow_SecretBranchFileAndPullRequest(t *testing.T) {
 		t.Fatalf("secrets = %v", f.secrets)
 	}
 	// The branch starts where main is, and holds the workflow.
-	if f.heads["stackstead/build-on-github"] != f.heads["main"] {
+	if f.heads["stackstead/build-on-github-shop"] != f.heads["main"] {
 		t.Fatalf("heads = %v", f.heads)
 	}
-	if f.files["stackstead/build-on-github:.github/workflows/stackstead.yml"] != workflowText {
+	if f.files["stackstead/build-on-github-shop:.github/workflows/stackstead.yml"] != workflowText {
 		t.Fatalf("files = %v", f.files)
 	}
 	if _, onMain := f.files["main:.github/workflows/stackstead.yml"]; onMain {
 		t.Fatal("the workflow was put on main itself")
 	}
-	if len(f.pulls) != 1 || f.pulls[0]["head"] != "stackstead/build-on-github" || f.pulls[0]["base"] != "main" || got.Number != 1 || !strings.HasSuffix(got.URL, "/pull/1") || got.Unchanged {
+	if len(f.pulls) != 1 || f.pulls[0]["head"] != "stackstead/build-on-github-shop" || f.pulls[0]["base"] != "main" || got.Number != 1 || !strings.HasSuffix(got.URL, "/pull/1") || got.Unchanged {
 		t.Fatalf("pulls = %v, result = %+v", f.pulls, got)
 	}
 	// The token went only to the secret: not into the pull request or any commit.
@@ -237,7 +237,7 @@ func TestPublishWorkflow_TwiceChangesNothingTwice(t *testing.T) {
 	if err != nil || third.Number != first.Number || f.commits != 2 || len(f.pulls) != 1 {
 		t.Fatalf("third = %+v %v, commits %d, pulls %d", third, err, f.commits, len(f.pulls))
 	}
-	if f.files["stackstead/build-on-github:.github/workflows/stackstead.yml"] != changed.Content {
+	if f.files["stackstead/build-on-github-shop:.github/workflows/stackstead.yml"] != changed.Content {
 		t.Fatal("the branch does not hold the changed workflow")
 	}
 }

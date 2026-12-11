@@ -10,17 +10,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"regexp"
 	"sort"
 	"strings"
 )
 
-// WorkflowPath is where the workflow lives in the repository.
-const WorkflowPath = ".github/workflows/stackstead.yml"
+// WorkflowFile is where an app's workflow lives in the repository. Each app
+// has its own, so two apps in one repository never write over each other.
+func WorkflowFile(app string) string {
+	return ".github/workflows/stackstead-" + slug(app) + ".yml"
+}
 
-// SecretName is the repository secret that holds the app's deploy token.
-const SecretName = "STACKSTEAD_TOKEN"
+// SecretFor is the repository secret that holds an app's deploy token:
+// STACKSTEAD_TOKEN_<APP>, the app's name in capitals with underscores.
+func SecretFor(app string) string {
+	return "STACKSTEAD_TOKEN_" + strings.ToUpper(strings.ReplaceAll(slug(app), "-", "_"))
+}
 
 // Registry is the one registry the workflow pushes to: GitHub's own, which
 // the workflow signs in to with the run's token and the GitHub App can read
@@ -45,6 +52,9 @@ type BuildPart struct {
 
 // WorkflowInput is what the workflow is made from.
 type WorkflowInput struct {
+	// App is the app's short name (its slug). It names the workflow's secret
+	// and concurrency groups.
+	App string
 	// Branch is the branch a push to deploys: the production environment's.
 	Branch string
 	// ControlURL is the control server's public address, no path.
@@ -71,9 +81,11 @@ func slug(s string) string {
 	return strings.Trim(notAlnum.ReplaceAllString(strings.ToLower(s), "-"), "-")
 }
 
-// ImageName is ghcr.io/<owner>/<app>-<part>, lowercase and valid, without a
-// tag. GitHub owners are already letters, digits and dashes; the app and
-// part names are cleaned the same way.
+// ImageName is ghcr.io/<owner>/<app>/<part>, lowercase and valid, without a
+// tag. The app and the part are separate path segments, so foo with
+// bar-baz and foo-bar with baz never name one image. GitHub owners are
+// already letters, digits and dashes; the app and part names are cleaned the
+// same way.
 func ImageName(owner, app, part string) (string, error) {
 	o, a, p := strings.ToLower(strings.TrimSpace(owner)), slug(app), slug(part)
 	if !imageSegment.MatchString(o) {
@@ -82,11 +94,21 @@ func ImageName(owner, app, part string) (string, error) {
 	if a == "" || p == "" {
 		return "", errors.New("an image name needs the app's and the part's names")
 	}
-	name := a + "-" + p
-	if !imageSegment.MatchString(name) || len(name) > 120 {
+	name := a + "/" + p
+	if !imageSegment.MatchString(a) || !imageSegment.MatchString(p) || len(name) > 120 {
 		return "", fmt.Errorf("%q cannot be made into an image name", name)
 	}
 	return Registry + "/" + o + "/" + name, nil
+}
+
+// loopback reports whether host is this machine: the one place the deploy
+// token may be sent without TLS.
+func loopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // quote writes s as a YAML double-quoted scalar: JSON strings are exactly
@@ -104,8 +126,15 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	if !branchName.MatchString(in.Branch) || strings.Contains(in.Branch, "..") {
 		return "", fmt.Errorf("the branch %q cannot be written into a workflow", in.Branch)
 	}
+	app := slug(in.App)
+	if app == "" {
+		return "", errors.New("the workflow needs the app's name")
+	}
 	u, err := url.Parse(in.ControlURL)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" ||
+	// The deploy token travels to this address: https, except for a control
+	// server on the same machine.
+	plainOK := u != nil && u.Scheme == "http" && loopback(u.Hostname())
+	if err != nil || (u.Scheme != "https" && !plainOK) || u.Host == "" || u.RawQuery != "" || u.Fragment != "" ||
 		strings.ContainsAny(in.ControlURL, " \t\r\n\"'`$\\;&|<>(){}") {
 		return "", fmt.Errorf("the control server's address %q cannot be written into a workflow", in.ControlURL)
 	}
@@ -150,6 +179,11 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	w("  contents: read")
 	w("  packages: write")
 	w("")
+	// A newer push to the branch replaces a run that is still going.
+	w("concurrency:")
+	w("  group: stackstead-%s-${{ github.ref }}", app)
+	w("  cancel-in-progress: true")
+	w("")
 	w("jobs:")
 	w("  build:")
 	w("    name: Build ${{ matrix.part }}")
@@ -182,7 +216,7 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	w("    steps:")
 	w("      - uses: actions/checkout@v7")
 	if qemu {
-		w("      - uses: docker/setup-qemu-action@v3")
+		w("      - uses: docker/setup-qemu-action@v4")
 	}
 	w("      - uses: docker/setup-buildx-action@v4")
 	w("      - uses: docker/login-action@v4")
@@ -196,7 +230,9 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	w("          context: ${{ matrix.context }}")
 	w("          file: ${{ matrix.file }}")
 	w("          target: ${{ matrix.target }}")
-	w("          build-args: ${{ matrix.args }}")
+	w("          build-args: |")
+	w("            ${{ matrix.args }}")
+	w("            STACKSTEAD_COMMIT=${{ github.sha }}")
 	if in.Platform != "" {
 		w("          platforms: %s", quote(in.Platform))
 	}
@@ -214,17 +250,35 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	w("    timeout-minutes: 35")
 	w("    permissions: {}")
 	w("    concurrency:")
-	w("      group: stackstead-deploy")
+	w("      group: stackstead-%s", app)
 	w("      cancel-in-progress: false")
 	w("    steps:")
 	w("      - name: Deploy every part")
 	w("        env:")
-	w("          STACKSTEAD_TOKEN: ${{ secrets.%s }}", SecretName)
+	w("          STACKSTEAD_TOKEN: ${{ secrets.%s }}", SecretFor(app))
+	w("          STACKSTEAD_TAG: ${{ github.sha }}")
+	w("          STACKSTEAD_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}")
 	w("        run: |")
-	w("          curl --fail-with-body --silent --show-error --max-time 1900 \\")
-	w("            -X POST %q \\", control+"/api/v1/deploy")
-	w("            -H \"Authorization: Bearer $STACKSTEAD_TOKEN\" \\")
-	w("            -H \"Content-Type: application/json\" \\")
-	w("            -d '{\"tag\": \"${{ github.sha }}\", \"run\": \"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}'")
+	w("          body=$(jq -n --arg tag \"$STACKSTEAD_TAG\" --arg run \"$STACKSTEAD_RUN\" '{tag: $tag, run: $run}')")
+	w("          # Another deploy of the app may be running: wait for it, a few times.")
+	w("          for attempt in 1 2 3 4 5 6; do")
+	w("            code=$(curl --silent --show-error --max-time 1900 --output response.json --write-out '%%{http_code}' \\")
+	w("              -X POST %q \\", control+"/api/v1/deploy")
+	w("              -H \"Authorization: Bearer $STACKSTEAD_TOKEN\" \\")
+	w("              -H \"Content-Type: application/json\" \\")
+	w("              -d \"$body\")")
+	w("            if [ \"$code\" = 409 ] && [ \"$(jq -r '.error.code // empty' response.json)\" = deploy_running ]; then")
+	w("              echo \"Another deploy is running (attempt $attempt of 6). Waiting a minute.\"")
+	w("              sleep 60")
+	w("              continue")
+	w("            fi")
+	w("            break")
+	w("          done")
+	w("          cat response.json; echo")
+	w("          status=$(jq -r '.status // empty' response.json)")
+	w("          if [ \"$status\" != \"succeeded\" ]; then")
+	w("            echo \"::error::The deploy did not finish as succeeded (HTTP $code, status: ${status:-none}). A deploy that is still running or was refused is not a success. Open the deployment in Stackstead.\"")
+	w("            exit 1")
+	w("          fi")
 	return b.String(), nil
 }

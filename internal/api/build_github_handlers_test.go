@@ -98,7 +98,7 @@ func TestAppTokenDeploysEveryBuiltPartWithItsOwnImage(t *testing.T) {
 	if code != 200 || out["status"] != "succeeded" || len(ids) != 2 {
 		t.Fatalf("deploy = %d %v, want two deployments (web and worker) that succeeded", code, out)
 	}
-	for id, name := range map[string]string{a.web: "booking-web", a.worker: "booking-worker"} {
+	for id, name := range map[string]string{a.web: "booking/web", a.worker: "booking/worker"} {
 		if image, tag := a.live(t, e, id); image != "ghcr.io/acme/"+name || tag != sha {
 			t.Fatalf("%s runs %s:%s, want ghcr.io/acme/%s:%s", name, image, tag, name, sha)
 		}
@@ -220,8 +220,8 @@ func TestBuildWorkflowIsShownAndSetUpIsAnEndpoint(t *testing.T) {
 	// The workflow can be read before it is added, whichever way the app builds.
 	code, wf := e.do(a.owner, "GET", url+"/build/workflow", nil)
 	content, _ := wf["content"].(string)
-	if code != 200 || wf["path"] != ".github/workflows/stackstead.yml" || wf["repo"] != "Acme/booking" || wf["setUp"] != false ||
-		!strings.Contains(content, "ghcr.io/acme/booking-web") || !strings.Contains(content, "ghcr.io/acme/booking-worker") || strings.Contains(content, "booking-cache") {
+	if code != 200 || wf["path"] != ".github/workflows/stackstead-booking.yml" || wf["repo"] != "Acme/booking" || wf["setUp"] != false ||
+		!strings.Contains(content, "ghcr.io/acme/booking/web") || !strings.Contains(content, "ghcr.io/acme/booking/worker") || strings.Contains(content, "booking/cache") {
 		t.Fatalf("workflow = %d %v", code, wf)
 	}
 	// It cannot be set up while the app builds on its server.
@@ -230,7 +230,7 @@ func TestBuildWorkflowIsShownAndSetUpIsAnEndpoint(t *testing.T) {
 	}
 	e.do(a.owner, "PUT", url+"/build-where", map[string]any{"where": "github"})
 	code, out := e.do(a.owner, "POST", url+"/build/github", map[string]any{})
-	if code != 200 || out["pullRequestUrl"] != "https://github.com/Acme/booking/pull/3" || out["secretName"] != "STACKSTEAD_TOKEN" || out["branch"] != "stackstead/build-on-github" {
+	if code != 200 || out["pullRequestUrl"] != "https://github.com/Acme/booking/pull/3" || out["secretName"] != "STACKSTEAD_TOKEN_BOOKING" || out["branch"] != "stackstead/build-on-github-booking" {
 		t.Fatalf("set-up = %d %v", code, out)
 	}
 	if len(gh.calls) != 1 || !strings.HasPrefix(gh.calls[0].Secret, "ss_d_") {

@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 )
 
 // biobeleLike is biobele's Compose in shape: a web part and four workers,
@@ -96,7 +98,7 @@ func TestBuildWorkflowForABiobeleLikeApp(t *testing.T) {
 	if targets["worker-video"] != "video" || targets["worker-audio"] != "audio" || targets["web"] != "" {
 		t.Fatalf("targets = %v", targets)
 	}
-	got, err := BuildWorkflow(WorkflowInput{Branch: "main", ControlURL: "https://panel.example.com/", Parts: parts})
+	got, err := BuildWorkflow(WorkflowInput{App: "biobele-v3", Branch: "main", ControlURL: "https://panel.example.com/", Parts: parts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,9 +125,11 @@ func TestBuildWorkflowForABiobeleLikeApp(t *testing.T) {
 		t.Fatalf("args = %q", doc.Jobs["build"].Strategy.Matrix.Include[0]["args"])
 	}
 	for _, want := range []string{
-		"ghcr.io/acme-org/biobele-v3-worker-video", "target: ${{ matrix.target }}", "type=gha,mode=max,scope=${{ matrix.part }}",
-		"packages: write", "needs: build", "${{ secrets.STACKSTEAD_TOKEN }}", `"https://panel.example.com/api/v1/deploy"`,
-		`"tag": "${{ github.sha }}"`, "actions/runs/${{ github.run_id }}", "--fail-with-body",
+		"ghcr.io/acme-org/biobele-v3/worker-video", "target: ${{ matrix.target }}", "type=gha,mode=max,scope=${{ matrix.part }}",
+		"packages: write", "needs: build", "${{ secrets.STACKSTEAD_TOKEN_BIOBELE_V3 }}", `"https://panel.example.com/api/v1/deploy"`,
+		"STACKSTEAD_TAG: ${{ github.sha }}", "actions/runs/${{ github.run_id }}",
+		"group: stackstead-biobele-v3-${{ github.ref }}", "cancel-in-progress: true", "group: stackstead-biobele-v3\n",
+		"STACKSTEAD_COMMIT=${{ github.sha }}", "deploy_running", `!= "succeeded"`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("workflow lacks %q", want)
@@ -138,8 +142,8 @@ func TestBuildWorkflowForABiobeleLikeApp(t *testing.T) {
 }
 
 func TestBuildWorkflowSmallAppOnAnotherBranchAndProcessor(t *testing.T) {
-	got, err := BuildWorkflow(WorkflowInput{Branch: "release/2.x", ControlURL: "http://10.0.0.5:8080", Platform: "linux/arm64",
-		Parts: []BuildPart{{Name: "api", Image: "ghcr.io/acme/shop-api", Dockerfile: "docker/Dockerfile.api", Context: "services/api"}}})
+	got, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "release/2.x", ControlURL: "https://10.0.0.5:8080", Platform: "linux/arm64",
+		Parts: []BuildPart{{Name: "api", Image: "ghcr.io/acme/shop/api", Dockerfile: "docker/Dockerfile.api", Context: "services/api"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,14 +155,20 @@ func TestBuildWorkflowSmallAppOnAnotherBranchAndProcessor(t *testing.T) {
 
 func TestImageNameIsLowercaseAndValid(t *testing.T) {
 	for _, c := range []struct{ owner, app, part, want string }{
-		{"Acme", "Biobele V3", "Worker_Light", "ghcr.io/acme/biobele-v3-worker-light"},
-		{"krafty-sprouts", "shop", "web", "ghcr.io/krafty-sprouts/shop-web"},
-		{"acme", "  My  App!! ", "api.v2", "ghcr.io/acme/my-app-api-v2"},
+		{"Acme", "Biobele V3", "Worker_Light", "ghcr.io/acme/biobele-v3/worker-light"},
+		{"krafty-sprouts", "shop", "web", "ghcr.io/krafty-sprouts/shop/web"},
+		{"acme", "  My  App!! ", "api.v2", "ghcr.io/acme/my-app/api-v2"},
 	} {
 		got, err := ImageName(c.owner, c.app, c.part)
 		if err != nil || got != c.want {
 			t.Errorf("ImageName(%q, %q, %q) = %q, %v; want %q", c.owner, c.app, c.part, got, err, c.want)
 		}
+	}
+	// foo with bar-baz and foo-bar with baz never share an image.
+	a, _ := ImageName("acme", "foo", "bar-baz")
+	b, _ := ImageName("acme", "foo-bar", "baz")
+	if a == "" || a == b {
+		t.Errorf("foo/bar-baz = %q and foo-bar/baz = %q collide", a, b)
 	}
 	for _, c := range [][3]string{{"", "a", "b"}, {"acme", "", "b"}, {"acme", "a", "!!!"}, {"-bad-", "a", "b"}} {
 		if got, err := ImageName(c[0], c[1], c[2]); err == nil {
@@ -169,7 +179,7 @@ func TestImageNameIsLowercaseAndValid(t *testing.T) {
 
 func TestBuildWorkflowRefusesWhatCouldBreakTheFile(t *testing.T) {
 	ok := BuildPart{Name: "web", Image: "ghcr.io/a/b-web", Dockerfile: "Dockerfile", Context: "."}
-	base := WorkflowInput{Branch: "main", ControlURL: "https://panel.example.com", Parts: []BuildPart{ok}}
+	base := WorkflowInput{App: "shop", Branch: "main", ControlURL: "https://panel.example.com", Parts: []BuildPart{ok}}
 	if _, err := BuildWorkflow(base); err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +189,9 @@ func TestBuildWorkflowRefusesWhatCouldBreakTheFile(t *testing.T) {
 		"branch with dots":     func(in *WorkflowInput) { in.Branch = "a/../b" },
 		"address with a quote": func(in *WorkflowInput) { in.ControlURL = `https://x.example.com"; curl evil` },
 		"address not http":     func(in *WorkflowInput) { in.ControlURL = "ftp://x.example.com" },
+		"plain http address":   func(in *WorkflowInput) { in.ControlURL = "http://panel.example.com" },
+		"plain http by ip":     func(in *WorkflowInput) { in.ControlURL = "http://10.0.0.5:8080" },
+		"no app":               func(in *WorkflowInput) { in.App = "" },
 		"odd platform":         func(in *WorkflowInput) { in.Platform = "linux/amd64, windows" },
 		"expression in an arg": func(in *WorkflowInput) {
 			in.Parts = []BuildPart{{Name: "web", Image: ok.Image, Dockerfile: "Dockerfile", Args: map[string]string{"X": "${{ secrets.GITHUB_TOKEN }}"}}}
@@ -193,5 +206,39 @@ func TestBuildWorkflowRefusesWhatCouldBreakTheFile(t *testing.T) {
 		if got, err := BuildWorkflow(in); err == nil {
 			t.Errorf("%s: wrote a workflow:\n%s", name, got)
 		}
+	}
+}
+
+func TestBuildWorkflowAllowsPlainHTTPOnlyOnLoopback(t *testing.T) {
+	part := BuildPart{Name: "web", Image: "ghcr.io/a/b/web", Dockerfile: "Dockerfile"}
+	for _, u := range []string{"http://localhost:8080", "http://127.0.0.1:3000", "http://[::1]:3000", "https://panel.example.com"} {
+		if _, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "main", ControlURL: u, Parts: []BuildPart{part}}); err != nil {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+}
+
+// Two apps in one repository each get their own file, secret, branch and
+// concurrency group, so neither writes over the other.
+func TestTwoAppsInOneRepositoryShareNothing(t *testing.T) {
+	a, b := "shop", "Blog Engine"
+	if WorkflowFile(a) == WorkflowFile(b) || SecretFor(a) == SecretFor(b) || github.BuildBranchFor(a) == github.BuildBranchFor(b) {
+		t.Fatalf("shared names: %s %s %s", WorkflowFile(b), SecretFor(b), github.BuildBranchFor(b))
+	}
+	if WorkflowFile(b) != ".github/workflows/stackstead-blog-engine.yml" || SecretFor(b) != "STACKSTEAD_TOKEN_BLOG_ENGINE" || github.BuildBranchFor(b) != "stackstead/build-on-github-blog-engine" {
+		t.Fatalf("names = %s %s %s", WorkflowFile(b), SecretFor(b), github.BuildBranchFor(b))
+	}
+	part := BuildPart{Name: "web", Image: "ghcr.io/a/b/web", Dockerfile: "Dockerfile"}
+	wa, err := BuildWorkflow(WorkflowInput{App: a, Branch: "main", ControlURL: "https://p.example.com", Parts: []BuildPart{part}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wb, err := BuildWorkflow(WorkflowInput{App: b, Branch: "main", ControlURL: "https://p.example.com", Parts: []BuildPart{part}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(wa, "BLOG") || !strings.Contains(wa, "secrets.STACKSTEAD_TOKEN_SHOP") || !strings.Contains(wb, "secrets.STACKSTEAD_TOKEN_BLOG_ENGINE") ||
+		strings.Contains(wb, "stackstead-shop") || !strings.Contains(wb, "group: stackstead-blog-engine") {
+		t.Fatalf("one workflow names the other app:\n%s\n%s", wa, wb)
 	}
 }

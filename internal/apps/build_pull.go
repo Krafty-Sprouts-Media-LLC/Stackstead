@@ -52,11 +52,11 @@ func RenderWorkflow(ctx context.Context, q db.Querier, a actions.Actor, ws, proj
 	}
 	var arch string
 	_ = q.QueryRow(ctx, `select coalesce(arch, '') from servers where id = $1`, plan.Environment.ServerID).Scan(&arch)
-	in := WorkflowInput{Branch: plan.Environment.GitBranch, ControlURL: controlURL}
+	in := WorkflowInput{App: plan.Project.Slug, Branch: plan.Environment.GitBranch, ControlURL: controlURL}
 	if arch == "arm64" {
 		in.Platform = "linux/arm64"
 	}
-	wf := Workflow{Path: WorkflowPath, Repo: plan.Repo, Branch: in.Branch, Platform: in.Platform, Parts: []string{}}
+	wf := Workflow{Path: WorkflowFile(plan.Project.Slug), Repo: plan.Repo, Branch: in.Branch, Platform: in.Platform, Parts: []string{}}
 	for _, s := range plan.Parts {
 		g := s.Source.Git
 		in.Parts = append(in.Parts, BuildPart{Name: s.Name, Image: plan.Images[s.ID], Dockerfile: g.Dockerfile, Context: g.Context, Target: g.Target, Args: g.BuildArgs})
@@ -114,13 +114,13 @@ func (d BuildDeps) setUp(ctx context.Context, tx pgx.Tx, c actions.Call) (action
 		return actions.Result{}, err
 	}
 	res, err := d.GitHub.PublishWorkflow(ctx, plan.InstallationID, plan.Repo, github.WorkflowPull{
-		Base: wf.Branch, Path: wf.Path, Content: wf.Content, SecretName: SecretName, Secret: secret,
+		Base: wf.Branch, Path: wf.Path, Content: wf.Content, Head: github.BuildBranchFor(p.Slug), SecretName: SecretFor(p.Slug), Secret: secret,
 		Title:   "Build " + p.Name + " on GitHub with Stackstead",
 		Message: "Build on GitHub: the workflow Stackstead writes",
 		Body: "Stackstead builds " + p.Name + " here, on GitHub, instead of on its server.\n\n" +
 			"This adds `" + wf.Path + "`. On each push to `" + wf.Branch + "` it builds " + strings.Join(wf.Parts, ", ") +
 			" in parallel, pushes the images to GitHub's registry, then asks Stackstead once to deploy them.\n\n" +
-			"Stackstead has already set the repository secret `" + SecretName + "`, which the workflow uses to ask for the deploy. " +
+			"Stackstead has already set the repository secret `" + SecretFor(p.Slug) + "`, which the workflow uses to ask for the deploy. " +
 			"Nothing builds here until you merge this pull request.\n\n" +
 			"If you change where " + p.Name + " builds in Stackstead, or add a part, Stackstead can write this file again as a new pull request.",
 	})
@@ -136,15 +136,15 @@ func (d BuildDeps) setUp(ctx context.Context, tx pgx.Tx, c actions.Call) (action
 		c.WorkspaceID, p.ID, tokenID, res.URL); err != nil {
 		return actions.Result{}, err
 	}
-	summary := "Set up Build on GitHub for " + p.Name + ": the secret " + SecretName + " is set in " + plan.Repo
+	summary := "Set up Build on GitHub for " + p.Name + ": the secret " + SecretFor(p.Slug) + " is set in " + plan.Repo
 	if res.Unchanged {
 		summary += ", and the workflow is on " + wf.Branch + " already, so no pull request was opened."
 	} else {
 		summary += ", and the workflow is a pull request: " + res.URL + ". Nothing builds on GitHub until it is merged."
 	}
 	return actions.Result{
-		Output: map[string]any{"pullRequestUrl": res.URL, "pullRequestNumber": res.Number, "unchanged": res.Unchanged, "branch": github.BuildBranch,
-			"baseBranch": wf.Branch, "workflowPath": wf.Path, "secretName": SecretName, "parts": wf.Parts},
+		Output: map[string]any{"pullRequestUrl": res.URL, "pullRequestNumber": res.Number, "unchanged": res.Unchanged, "branch": github.BuildBranchFor(p.Slug),
+			"baseBranch": wf.Branch, "workflowPath": wf.Path, "secretName": SecretFor(p.Slug), "parts": wf.Parts},
 		Activity: activity.Entry{Summary: summary, TargetKind: "project", TargetID: p.ID.String()},
 	}, nil
 }

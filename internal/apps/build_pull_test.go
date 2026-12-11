@@ -75,11 +75,11 @@ func TestSetUpOpensThePullRequestWithAFreshAppToken(t *testing.T) {
 		t.Fatalf("GitHub was called %d times", len(pub.calls))
 	}
 	c := pub.calls[0]
-	if c.installation != 7 || c.repo != "Acme/shop" || c.in.Base != "main" || c.in.Path != ".github/workflows/stackstead.yml" || c.in.SecretName != "STACKSTEAD_TOKEN" {
+	if c.installation != 7 || c.repo != "Acme/shop" || c.in.Base != "main" || c.in.Path != ".github/workflows/stackstead-telema.yml" || c.in.SecretName != "STACKSTEAD_TOKEN_TELEMA" || c.in.Head != "stackstead/build-on-github-telema" {
 		t.Fatalf("call = %+v", c)
 	}
-	for _, want := range []string{"ghcr.io/acme/telema-web", "ghcr.io/acme/telema-worker", `target: "light"`, `file: "apps/web/Dockerfile"`,
-		`SITE=https://x.example.com`, "https://panel.example.com/api/v1/deploy", "STACKSTEAD_TOKEN"} {
+	for _, want := range []string{"ghcr.io/acme/telema/web", "ghcr.io/acme/telema/worker", `target: "light"`, `file: "apps/web/Dockerfile"`,
+		`SITE=https://x.example.com`, "https://panel.example.com/api/v1/deploy", "STACKSTEAD_TOKEN_TELEMA"} {
 		if !strings.Contains(c.in.Content, want) {
 			t.Errorf("the workflow lacks %q:\n%s", want, c.in.Content)
 		}
@@ -92,7 +92,7 @@ func TestSetUpOpensThePullRequestWithAFreshAppToken(t *testing.T) {
 	if err != nil || tok.Scope != tokens.ScopeDeploy || tok.TargetID == nil || *tok.TargetID != w.project || tok.WorkspaceID != w.ws {
 		t.Fatalf("the secret is %+v, %v: want a deploy token for the app", tok, err)
 	}
-	if out["pullRequestUrl"] != "https://github.com/Acme/shop/pull/12" || out["pullRequestNumber"] != 12 || out["secretName"] != "STACKSTEAD_TOKEN" {
+	if out["pullRequestUrl"] != "https://github.com/Acme/shop/pull/12" || out["pullRequestNumber"] != 12 || out["secretName"] != "STACKSTEAD_TOKEN_TELEMA" {
 		t.Fatalf("out = %v", out)
 	}
 	// The token is nowhere else: not in the answer, Activity or the app.
@@ -200,7 +200,7 @@ func TestWorkflowTextCanBeShownBeforeItIsAdded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wf.Path != ".github/workflows/stackstead.yml" || wf.Branch != "main" || wf.Repo != "Acme/shop" || len(wf.Parts) != 2 || !strings.Contains(wf.Content, "ghcr.io/acme/telema-worker") {
+	if wf.Path != ".github/workflows/stackstead-telema.yml" || wf.Branch != "main" || wf.Repo != "Acme/shop" || len(wf.Parts) != 2 || !strings.Contains(wf.Content, "ghcr.io/acme/telema/worker") {
 		t.Fatalf("workflow = %+v", wf)
 	}
 	if _, err := apps.RenderWorkflow(context.Background(), w.pool, dev, w.ws, uuid.New(), "https://panel.example.com"); err == nil {
