@@ -7,6 +7,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -251,14 +252,19 @@ func TestRunLinkIsKeptAsALinkOnly(t *testing.T) {
 type fakeGitHub struct {
 	missing string
 	err     error
-	calls   []github.WorkflowPull
+	// secretSet: the secret was changed before err happened.
+	secretSet bool
+	calls     []github.WorkflowPull
 }
 
 func (f *fakeGitHub) Missing(context.Context, int64) (string, error) { return f.missing, nil }
 
 func (f *fakeGitHub) PublishWorkflow(_ context.Context, _ int64, _ string, in github.WorkflowPull) (github.WorkflowPullResult, error) {
 	f.calls = append(f.calls, in)
-	return github.WorkflowPullResult{URL: "https://github.com/Acme/booking/pull/3", Number: 3}, f.err
+	if f.err != nil {
+		return github.WorkflowPullResult{SecretSet: f.secretSet}, f.err
+	}
+	return github.WorkflowPullResult{URL: "https://github.com/Acme/booking/pull/3", Number: 3}, nil
 }
 
 func TestBuildWorkflowIsShownAndSetUpIsAnEndpoint(t *testing.T) {
@@ -397,5 +403,19 @@ func TestAppDeployRefusesACommitFromAnotherBranch(t *testing.T) {
 	var n int
 	if err := e.deps.Pool.QueryRow(context.Background(), `select count(*) from deployments`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("%d deployments, %v", n, err)
+	}
+}
+
+// Set-up that changed the secret and then failed answers 422 with what to do,
+// not a 200.
+func TestBuildSetUpHalfDoneIsAnErrorAnswer(t *testing.T) {
+	gh := &fakeGitHub{err: errors.New("could not commit the workflow: GitHub answered 403"), secretSet: true}
+	e := newBuildEnv(t, nil, func(d *api.Deps) { d.BuildPublisher = gh })
+	a := e.buildApp(t)
+	url := a.base + "/projects/" + a.project
+	e.do(a.owner, "PUT", url+"/build-where", map[string]any{"where": "github"})
+	code, out := e.do(a.owner, "POST", url+"/build/github", map[string]any{})
+	if code != 422 || !strings.Contains(errMessage(out), "Run set-up again") {
+		t.Fatalf("half set-up = %d %v", code, out)
 	}
 }

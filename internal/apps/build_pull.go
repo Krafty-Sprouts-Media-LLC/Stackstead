@@ -124,8 +124,18 @@ func (d BuildDeps) setUp(ctx context.Context, tx pgx.Tx, c actions.Call) (action
 			"Nothing builds here until you merge this pull request.\n\n" +
 			"If you change where " + p.Name + " builds in Stackstead, or add a part, Stackstead can write this file again as a new pull request.",
 	})
+	if err != nil && !res.SecretSet {
+		// The repository's secret is as it was: nothing changed anywhere.
+		return actions.Result{}, actions.Invalid("GitHub did not take it: " + err.Error() + ". Nothing was changed; setting up again tries again.")
+	}
+	// From here the repository's secret holds the new token, so the new
+	// token is kept and the old one taken back, even if a later step failed:
+	// otherwise the workflow already in the repository would hold a token
+	// that no longer exists.
+	failed := ""
 	if err != nil {
-		return actions.Result{}, actions.Invalid("GitHub did not take it: " + err.Error() + ". Nothing was changed in Stackstead; the pull request or secret may be partly there, and setting up again finishes it.")
+		failed = "GitHub set the repository secret " + SecretFor(p.Slug) + " but then did not take the workflow: " + err.Error() +
+			". The secret now holds a new token, and the workflow was not added. Run set-up again to finish it."
 	}
 	if p.BuildTokenID != nil {
 		if err := tokens.Revoke(ctx, tx, c.WorkspaceID, *p.BuildTokenID); err != nil {
@@ -135,6 +145,12 @@ func (d BuildDeps) setUp(ctx context.Context, tx pgx.Tx, c actions.Call) (action
 	if _, err := tx.Exec(ctx, `update projects set build_token_id = $3, build_pr_url = nullif($4, '') where workspace_id = $1 and id = $2`,
 		c.WorkspaceID, p.ID, tokenID, res.URL); err != nil {
 		return actions.Result{}, err
+	}
+	if failed != "" {
+		return actions.Result{
+			Output:   map[string]any{"setUpError": failed},
+			Activity: activity.Entry{Summary: "Build on GitHub for " + p.Name + " is half set up: " + failed, TargetKind: "project", TargetID: p.ID.String()},
+		}, nil
 	}
 	summary := "Set up Build on GitHub for " + p.Name + ": the secret " + SecretFor(p.Slug) + " is set in " + plan.Repo
 	if res.Unchanged {

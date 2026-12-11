@@ -20,8 +20,10 @@ import (
 
 // fakePublisher is GitHub as the action sees it.
 type fakePublisher struct {
-	missing   string
-	err       error
+	missing string
+	err     error
+	// secretSet: the repository's secret was changed before err happened.
+	secretSet bool
 	unchanged bool
 	calls     []publishCall
 }
@@ -37,7 +39,7 @@ func (f *fakePublisher) Missing(context.Context, int64) (string, error) { return
 func (f *fakePublisher) PublishWorkflow(_ context.Context, installation int64, repo string, in github.WorkflowPull) (github.WorkflowPullResult, error) {
 	f.calls = append(f.calls, publishCall{installation, repo, in})
 	if f.err != nil {
-		return github.WorkflowPullResult{}, f.err
+		return github.WorkflowPullResult{SecretSet: f.secretSet}, f.err
 	}
 	if f.unchanged {
 		return github.WorkflowPullResult{Unchanged: true}, nil
@@ -251,5 +253,38 @@ func TestSwitchingBackRevokesTheTokenAndRestoresTheImages(t *testing.T) {
 	var revoked bool
 	if err := w.pool.QueryRow(context.Background(), `select revoked_at is not null from api_tokens where id = $1`, tokenID).Scan(&revoked); err != nil || !revoked {
 		t.Fatalf("the app's deploy token was not revoked (%v, %v)", revoked, err)
+	}
+}
+
+// A failure after the repository's secret was changed keeps the new token
+// (the secret holds it) and takes the old one back, and says that set-up must
+// run again; before that, nothing changes anywhere.
+func TestSetUpFailingAfterTheSecretWasSetKeepsTheTokenTheSecretHolds(t *testing.T) {
+	pub := &fakePublisher{}
+	w, person := setupWorld(t, pub)
+	w.do(t, person, "app.build_github_setup", map[string]any{"projectId": w.project})
+	first := pub.calls[0].in.Secret
+	firstID, _ := w.token(t)
+
+	pub.err, pub.secretSet = errors.New("could not commit the workflow: GitHub answered 403"), true
+	out := w.do(t, person, "app.build_github_setup", map[string]any{"projectId": w.project})
+	msg, _ := out["setUpError"].(string)
+	if !strings.Contains(msg, "secret") || !strings.Contains(msg, "set-up again") && !strings.Contains(msg, "set-up") || !strings.Contains(msg, "403") {
+		t.Fatalf("out = %v, want a message that the secret changed and set-up must run again", out)
+	}
+	second := pub.calls[1].in.Secret
+	if _, err := tokens.Lookup(context.Background(), w.pool, second); err != nil {
+		t.Fatalf("the token the secret holds does not work: %v", err)
+	}
+	if _, err := tokens.Lookup(context.Background(), w.pool, first); err == nil {
+		t.Fatal("the token the secret no longer holds still works")
+	}
+	if id, _ := w.token(t); id == nil || *id == *firstID {
+		t.Fatalf("build_token_id = %v, want the new token", id)
+	}
+	// Run again: it finishes.
+	pub.err, pub.secretSet = nil, false
+	if out := w.do(t, person, "app.build_github_setup", map[string]any{"projectId": w.project}); out["pullRequestUrl"] == "" {
+		t.Fatalf("out = %v", out)
 	}
 }

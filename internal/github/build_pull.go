@@ -52,6 +52,10 @@ type WorkflowPullResult struct {
 	// Unchanged: the base branch already holds this exact workflow, so no
 	// branch or pull request was made (the secret was still set).
 	Unchanged bool
+	// SecretSet: the repository's secret was changed. It is true even when a
+	// later step failed, so the caller knows the secret no longer holds
+	// what it held before.
+	SecretSet bool
 }
 
 // SealSecret seals value with a repository's public key (base64, as GitHub's
@@ -90,7 +94,12 @@ func step(what string, err error) error {
 // PublishWorkflow sets the repository secret, then adds the workflow on its
 // branch and opens (or finds) the pull request. The secret comes first, so a
 // workflow that is merged finds it.
-func (c *Client) PublishWorkflow(ctx context.Context, tok, repo string, in WorkflowPull) (WorkflowPullResult, error) {
+func (c *Client) PublishWorkflow(ctx context.Context, tok, repo string, in WorkflowPull) (res WorkflowPullResult, err error) {
+	defer func() {
+		if err != nil {
+			res.URL, res.Number, res.Unchanged = "", 0, false
+		}
+	}()
 	head := in.Head
 	if head == "" {
 		return WorkflowPullResult{}, errors.New("there is no branch to put the workflow on")
@@ -99,23 +108,25 @@ func (c *Client) PublishWorkflow(ctx context.Context, tok, repo string, in Workf
 		if err := step("set the repository's secret "+in.SecretName, c.setSecret(ctx, tok, repo, in.SecretName, in.Secret)); err != nil {
 			return WorkflowPullResult{}, err
 		}
+		res.SecretSet = true
 	}
 	// The base branch already has this workflow: nothing to propose.
 	if _, content, found, err := c.fileAt(ctx, tok, repo, in.Base, in.Path); err != nil {
-		return WorkflowPullResult{}, step("read the workflow on "+in.Base, err)
+		return res, step("read the workflow on "+in.Base, err)
 	} else if found && content == in.Content {
-		return WorkflowPullResult{Unchanged: true}, nil
+		res.Unchanged = true
+		return res, nil
 	}
 	baseHead, err := c.BranchHead(ctx, tok, repo, in.Base)
 	if err != nil {
-		return WorkflowPullResult{}, step("read the branch "+in.Base, err)
+		return res, step("read the branch "+in.Base, err)
 	}
 	if err := c.ensureBranch(ctx, tok, repo, head, baseHead); err != nil {
-		return WorkflowPullResult{}, step("make the branch "+head, err)
+		return res, step("make the branch "+head, err)
 	}
 	sha, content, found, err := c.fileAt(ctx, tok, repo, head, in.Path)
 	if err != nil {
-		return WorkflowPullResult{}, step("read the workflow on "+head, err)
+		return res, step("read the workflow on "+head, err)
 	}
 	if !found || content != in.Content {
 		msg := in.Message
@@ -127,10 +138,11 @@ func (c *Client) PublishWorkflow(ctx context.Context, tok, repo string, in Workf
 			put["sha"] = sha
 		}
 		if err := c.do(ctx, http.MethodPut, repoPath(repo)+"/contents/"+escapeSegments(in.Path), token(tok), put, nil); err != nil {
-			return WorkflowPullResult{}, step("commit the workflow", err)
+			return res, step("commit the workflow", err)
 		}
 	}
 	pr, err := c.openPull(ctx, tok, repo, head, in)
+	pr.SecretSet = res.SecretSet
 	return pr, step("open the pull request", err)
 }
 

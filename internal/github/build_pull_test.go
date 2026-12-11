@@ -354,3 +354,22 @@ func TestAccess_PublishWorkflowUsesATokenForThisRepositoryAndNothingElse(t *test
 		t.Fatalf("token asks = %v", f.tokenAsks)
 	}
 }
+
+// A step after the secret fails: the result still says the secret was
+// changed, and one before it says it was not.
+func TestPublishWorkflow_SaysWhetherTheSecretWasChangedWhenAStepFails(t *testing.T) {
+	f := newFakeRepo(t)
+	f.refuse["POST /repos/acme/shop/pulls"] = http.StatusForbidden
+	in := pull("ss_d_tok")
+	in.Head = "stackstead/build-on-github-shop"
+	got, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", in)
+	if err == nil || !got.SecretSet || got.URL != "" {
+		t.Fatalf("got %+v, %v: want an error with SecretSet", got, err)
+	}
+	g := newFakeRepo(t)
+	g.refuse["PUT /repos/acme/shop/actions/secrets/STACKSTEAD_TOKEN"] = http.StatusForbidden
+	got, err = g.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", in)
+	if err == nil || got.SecretSet {
+		t.Fatalf("got %+v, %v: want an error and the secret untouched", got, err)
+	}
+}
