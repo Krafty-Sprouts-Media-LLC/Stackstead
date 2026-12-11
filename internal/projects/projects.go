@@ -36,11 +36,11 @@ type Project struct {
 	// BuildWhere is where the app's images are built: BuildServer (its own
 	// server, from Git) or BuildGitHub (its GitHub workflow, #1800).
 	BuildWhere string
-	// BuildTokenID is the deploy token kept in the repository's secrets for
-	// the workflow's call, and BuildPRURL the pull request that added the
-	// workflow; both nil or empty until Build on GitHub is set up.
-	BuildTokenID *uuid.UUID
-	BuildPRURL   string
+	// BuildRepoID is the id of the GitHub repository the workflow was set up
+	// in, and BuildPRURL the pull request that added it; both nil or empty
+	// until Build on GitHub is set up.
+	BuildRepoID *int64
+	BuildPRURL  string
 }
 
 // Where an app's images are built (#1800).
@@ -49,7 +49,7 @@ const (
 	BuildGitHub = "github"
 )
 
-const projectCols = `id, workspace_id, name, slug, created_at, description, build_where, build_token_id, coalesce(build_pr_url, '')`
+const projectCols = `id, workspace_id, name, slug, created_at, description, build_where, build_repo_id, coalesce(build_pr_url, '')`
 
 // ProductionEnvSQL is the SQL expression for the id of the production
 // environment of the project aliased p: ProductionEnvironment's rule, for a
@@ -154,7 +154,7 @@ func Can(ctx context.Context, q db.Querier, a actions.Actor, wsID, projectID uui
 
 func scanProject(r pgx.Row) (Project, error) {
 	var p Project
-	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Slug, &p.CreatedAt, &p.Description, &p.BuildWhere, &p.BuildTokenID, &p.BuildPRURL)
+	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Slug, &p.CreatedAt, &p.Description, &p.BuildWhere, &p.BuildRepoID, &p.BuildPRURL)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Project{}, ErrNotFound
 	}
