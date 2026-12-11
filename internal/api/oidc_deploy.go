@@ -60,11 +60,7 @@ func (s *server) oidcDeploy(w http.ResponseWriter, r *http.Request, raw string) 
 		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "GitHub's sign-in for this run was not accepted: " + err.Error() + "."}, s.Logf)
 		return
 	}
-	ref := claims.JobWorkflowRef
-	if ref == "" {
-		ref = claims.WorkflowRef
-	}
-	m := workflowRef.FindStringSubmatch(ref)
+	m := workflowRef.FindStringSubmatch(claims.JobWorkflowRef)
 	if m == nil || !strings.EqualFold(m[1], claims.Repository) {
 		WriteError(w, refused("This run is not one of Stackstead's workflows (.github/workflows/stackstead-<app>.yml), so it cannot deploy."), s.Logf)
 		return
