@@ -1,14 +1,13 @@
 // Putting Build on GitHub into a repository (#1800), as the GitHub App: the
-// app's deploy token goes into the repository's Actions secrets, sealed with
-// the repository's public key (libsodium's sealed box, which only GitHub can
-// open), and the workflow goes in on a branch of its own and is opened as a
-// pull request. The branch is never merged and the base branch never
-// written; the person merges. Doing it again changes only what differs.
+// workflow goes in on a branch of its own and is opened as a pull request.
+// The branch is started afresh from the base branch each time, so the pull
+// request holds exactly the file Stackstead wrote; it is never merged and the
+// base branch never written; the person merges. Nothing is kept in the
+// repository's secrets: the workflow signs in with GitHub's token for the run.
 package github
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -16,8 +15,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-
-	"golang.org/x/crypto/nacl/box"
 )
 
 var notAlnum = regexp.MustCompile(`[^a-z0-9]+`)
@@ -37,10 +34,6 @@ type WorkflowPull struct {
 	// Path and Content are the workflow file.
 	Path    string
 	Content string
-	// SecretName and Secret are the repository secret the workflow reads.
-	// Secret is sealed before it is sent and is in no other request.
-	SecretName string
-	Secret     string
 	// Title and Body are the pull request's; Message is the commit's.
 	Title, Body, Message string
 }
@@ -52,27 +45,6 @@ type WorkflowPullResult struct {
 	// Unchanged: the base branch already holds this exact workflow, so no
 	// branch or pull request was made (the secret was still set).
 	Unchanged bool
-	// SecretSet: the repository's secret was changed. It is true even when a
-	// later step failed, so the caller knows the secret no longer holds
-	// what it held before.
-	SecretSet bool
-}
-
-// SealSecret seals value with a repository's public key (base64, as GitHub's
-// Actions secrets API gives it) the way GitHub asks: a sealed box, so that
-// each seal is different and only the repository can open it.
-func SealSecret(publicKey, value string) (string, error) {
-	raw, err := base64.StdEncoding.DecodeString(publicKey)
-	if err != nil || len(raw) != 32 {
-		return "", errors.New("the repository's public key is not one GitHub's secrets use")
-	}
-	var pub [32]byte
-	copy(pub[:], raw)
-	sealed, err := box.SealAnonymous(nil, []byte(value), &pub, rand.Reader)
-	if err != nil {
-		return "", err
-	}
-	return base64.StdEncoding.EncodeToString(sealed), nil
 }
 
 // Refused reports whether GitHub refused the app's token for what was asked:
@@ -103,12 +75,6 @@ func (c *Client) PublishWorkflow(ctx context.Context, tok, repo string, in Workf
 	head := in.Head
 	if head == "" {
 		return WorkflowPullResult{}, errors.New("there is no branch to put the workflow on")
-	}
-	if in.Secret != "" {
-		if err := step("set the repository's secret "+in.SecretName, c.setSecret(ctx, tok, repo, in.SecretName, in.Secret)); err != nil {
-			return WorkflowPullResult{}, err
-		}
-		res.SecretSet = true
 	}
 	// The base branch already has this workflow: nothing to propose.
 	if _, content, found, err := c.fileAt(ctx, tok, repo, in.Base, in.Path); err != nil {
@@ -142,33 +108,16 @@ func (c *Client) PublishWorkflow(ctx context.Context, tok, repo string, in Workf
 		}
 	}
 	pr, err := c.openPull(ctx, tok, repo, head, in)
-	pr.SecretSet = res.SecretSet
 	return pr, step("open the pull request", err)
 }
 
-// setSecret seals value with the repository's key and stores it.
-func (c *Client) setSecret(ctx context.Context, tok, repo, name, value string) error {
-	var key struct {
-		ID  string `json:"key_id"`
-		Key string `json:"key"`
-	}
-	if err := c.do(ctx, http.MethodGet, repoPath(repo)+"/actions/secrets/public-key", token(tok), nil, &key); err != nil {
-		return err
-	}
-	sealed, err := SealSecret(key.Key, value)
-	if err != nil {
-		return err
-	}
-	return c.do(ctx, http.MethodPut, repoPath(repo)+"/actions/secrets/"+url.PathEscape(name), token(tok),
-		map[string]string{"encrypted_value": sealed, "key_id": key.ID}, nil)
-}
-
-// ensureBranch makes branch at sha unless it exists. One that exists is kept
-// as it is: the person may have added to it, and nothing is forced.
+// ensureBranch puts branch at sha: made if it is not there, and set back to
+// sha (forced) if it is, so what the pull request shows is only what
+// Stackstead commits next, whatever was added to the branch since.
 func (c *Client) ensureBranch(ctx context.Context, tok, repo, branch, sha string) error {
 	err := c.do(ctx, http.MethodGet, repoPath(repo)+"/git/ref/heads/"+escapeSegments(branch), token(tok), nil, nil)
 	if err == nil {
-		return nil
+		return c.do(ctx, http.MethodPatch, repoPath(repo)+"/git/refs/heads/"+escapeSegments(branch), token(tok), map[string]any{"sha": sha, "force": true}, nil)
 	}
 	if !IsNotFound(err) {
 		return err

@@ -1,14 +1,12 @@
 // Tests for putting Build on GitHub into a repository (#1800), against a
-// fake of GitHub's API: the repository's secret is sealed with its public
-// key (libsodium's sealed box) and nothing else holds the token; the
-// workflow goes in on its own branch and is opened as a pull request; doing
-// it twice changes nothing twice; a workflow the branch already has opens
+// fake of GitHub's API: the workflow goes in on its own branch, started afresh
+// from the base branch each time, and is opened as a pull request; doing it
+// twice opens one pull request; a workflow the base branch already has opens
 // nothing; and a refusal says which step GitHub refused.
 package github_test
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -18,8 +16,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"golang.org/x/crypto/nacl/box"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
@@ -35,9 +31,6 @@ type fakeRepo struct {
 	mu      sync.Mutex
 	srv     *httptest.Server
 	client  *github.Client
-	pub     *[32]byte
-	priv    *[32]byte
-	secrets map[string]string // name to the value the key opened
 	heads   map[string]string // branch to commit
 	files   map[string]string // "branch:path" to content
 	shas    map[string]string // "branch:path" to its blob sha
@@ -45,13 +38,13 @@ type fakeRepo struct {
 	calls   []string
 	refuse  map[string]int // "METHOD /path" to a status to answer
 	commits int
+	resets  int // the branch was set back to the base
 	// what each installation token was asked for
 	tokenAsks []map[string]any
 }
 
 func newFakeRepo(t *testing.T) *fakeRepo {
-	pub, priv, _ := box.GenerateKey(rand.Reader)
-	f := &fakeRepo{t: t, pub: pub, priv: priv, secrets: map[string]string{}, heads: map[string]string{"main": strings.Repeat("a", 40)},
+	f := &fakeRepo{t: t, heads: map[string]string{"main": strings.Repeat("a", 40)},
 		files: map[string]string{}, shas: map[string]string{}, refuse: map[string]int{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -94,19 +87,6 @@ func (f *fakeRepo) serve(w http.ResponseWriter, r *http.Request) {
 	notFound := func() { http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound) }
 	p := strings.TrimPrefix(r.URL.Path, base)
 	switch {
-	case p == "/actions/secrets/public-key" && r.Method == "GET":
-		answer(200, map[string]any{"key_id": "k1", "key": base64.StdEncoding.EncodeToString(f.pub[:])})
-	case strings.HasPrefix(p, "/actions/secrets/") && r.Method == "PUT":
-		sealed, err := base64.StdEncoding.DecodeString(body["encrypted_value"].(string))
-		if err != nil || body["key_id"] != "k1" {
-			f.t.Errorf("secret body = %v (%v)", body, err)
-		}
-		opened, ok := box.OpenAnonymous(nil, sealed, f.pub, f.priv)
-		if !ok {
-			f.t.Errorf("the secret was not sealed with the repository's key")
-		}
-		f.secrets[strings.TrimPrefix(p, "/actions/secrets/")] = string(opened)
-		w.WriteHeader(http.StatusCreated)
 	case strings.HasPrefix(p, "/branches/") && r.Method == "GET":
 		head, ok := f.heads[strings.TrimPrefix(p, "/branches/")]
 		if !ok {
@@ -121,6 +101,27 @@ func (f *fakeRepo) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		answer(200, map[string]any{"object": map[string]any{"sha": head}})
+	case strings.HasPrefix(p, "/git/refs/heads/") && r.Method == "PATCH":
+		name := strings.TrimPrefix(p, "/git/refs/heads/")
+		if _, ok := f.heads[name]; !ok || body["force"] != true {
+			http.Error(w, `{"message":"Update is not a fast forward"}`, http.StatusUnprocessableEntity)
+			return
+		}
+		f.heads[name] = body["sha"].(string)
+		f.resets++
+		for k := range f.files { // the branch holds what the base holds again
+			if strings.HasPrefix(k, name+":") {
+				delete(f.files, k)
+				delete(f.shas, k)
+			}
+		}
+		for k, v := range f.files {
+			if strings.HasPrefix(k, "main:") {
+				f.files[name+":"+strings.TrimPrefix(k, "main:")] = v
+				f.shas[name+":"+strings.TrimPrefix(k, "main:")] = f.shas[k]
+			}
+		}
+		answer(200, map[string]any{"ref": "refs/heads/" + name})
 	case p == "/git/refs" && r.Method == "POST":
 		name := strings.TrimPrefix(body["ref"].(string), "refs/heads/")
 		if _, dup := f.heads[name]; dup {
@@ -185,20 +186,16 @@ func (f *fakeRepo) did(call string) int {
 	return n
 }
 
-func pull(secret string) github.WorkflowPull {
+func pull() github.WorkflowPull {
 	return github.WorkflowPull{Base: "main", Head: "stackstead/build-on-github-shop", Path: ".github/workflows/stackstead.yml", Content: workflowText,
-		SecretName: "STACKSTEAD_TOKEN", Secret: secret, Title: "Build on GitHub", Body: "Stackstead builds this app on GitHub."}
+		Title: "Build on GitHub", Body: "Stackstead builds this app on GitHub."}
 }
 
-func TestPublishWorkflow_SecretBranchFileAndPullRequest(t *testing.T) {
+func TestPublishWorkflow_BranchFileAndPullRequest(t *testing.T) {
 	f := newFakeRepo(t)
-	got, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", pull("ss_d_thetoken"))
+	got, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", pull())
 	if err != nil {
 		t.Fatal(err)
-	}
-	// The repository's secret is the token, opened with the repository's own key.
-	if f.secrets["STACKSTEAD_TOKEN"] != "ss_d_thetoken" {
-		t.Fatalf("secrets = %v", f.secrets)
 	}
 	// The branch starts where main is, and holds the workflow.
 	if f.heads["stackstead/build-on-github-shop"] != f.heads["main"] {
@@ -213,41 +210,28 @@ func TestPublishWorkflow_SecretBranchFileAndPullRequest(t *testing.T) {
 	if len(f.pulls) != 1 || f.pulls[0]["head"] != "stackstead/build-on-github-shop" || f.pulls[0]["base"] != "main" || got.Number != 1 || !strings.HasSuffix(got.URL, "/pull/1") || got.Unchanged {
 		t.Fatalf("pulls = %v, result = %+v", f.pulls, got)
 	}
-	// The token went only to the secret: not into the pull request or any commit.
-	for _, pr := range f.pulls {
-		if b, _ := json.Marshal(pr); strings.Contains(string(b), "ss_d_thetoken") {
-			t.Fatalf("the token is in the pull request: %s", b)
-		}
-	}
-	for k, v := range f.files {
-		if strings.Contains(v, "ss_d_thetoken") {
-			t.Fatalf("the token is in %s", k)
-		}
-	}
 }
 
 func TestPublishWorkflow_TwiceChangesNothingTwice(t *testing.T) {
 	f := newFakeRepo(t)
-	first, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", pull("ss_d_one"))
+	first, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", pull())
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", pull("ss_d_two"))
+	second, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", pull())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.Number != first.Number || second.URL != first.URL || len(f.pulls) != 1 || f.commits != 1 {
-		t.Fatalf("second = %+v, pulls %d, commits %d: want the same pull request, no second commit", second, len(f.pulls), f.commits)
-	}
-	// The secret is the new token, so the one just made is the one that works.
-	if f.secrets["STACKSTEAD_TOKEN"] != "ss_d_two" {
-		t.Fatalf("secret = %q", f.secrets["STACKSTEAD_TOKEN"])
+	// The branch is set back to the base and the workflow committed again: the
+	// pull request is the same one and shows only what Stackstead wrote.
+	if second.Number != first.Number || second.URL != first.URL || len(f.pulls) != 1 || f.commits != 2 || f.resets != 1 {
+		t.Fatalf("second = %+v, pulls %d, commits %d, resets %d: want the same pull request", second, len(f.pulls), f.commits, f.resets)
 	}
 	// A changed workflow is a new commit on the same branch and the same pull request.
-	changed := pull("ss_d_three")
+	changed := pull()
 	changed.Content = workflowText + "# changed\n"
 	third, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", changed)
-	if err != nil || third.Number != first.Number || f.commits != 2 || len(f.pulls) != 1 {
+	if err != nil || third.Number != first.Number || f.commits != 3 || len(f.pulls) != 1 {
 		t.Fatalf("third = %+v %v, commits %d, pulls %d", third, err, f.commits, len(f.pulls))
 	}
 	if f.files["stackstead/build-on-github-shop:.github/workflows/stackstead.yml"] != changed.Content {
@@ -258,12 +242,9 @@ func TestPublishWorkflow_TwiceChangesNothingTwice(t *testing.T) {
 func TestPublishWorkflow_AlreadyOnTheBaseBranchOpensNothing(t *testing.T) {
 	f := newFakeRepo(t)
 	f.files["main:.github/workflows/stackstead.yml"], f.shas["main:.github/workflows/stackstead.yml"] = workflowText, strings.Repeat("c", 40)
-	got, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", pull("ss_d_tok"))
+	got, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", pull())
 	if err != nil || !got.Unchanged || got.URL != "" || len(f.pulls) != 0 || f.did("POST /repos/acme/shop/git/refs") != 0 {
 		t.Fatalf("got %+v, %v; pulls %d", got, err, len(f.pulls))
-	}
-	if f.secrets["STACKSTEAD_TOKEN"] != "ss_d_tok" {
-		t.Fatal("the secret was not set: the workflow on main needs it")
 	}
 }
 
@@ -272,7 +253,6 @@ func TestPublishWorkflow_SaysWhichStepGitHubRefused(t *testing.T) {
 		call string
 		want string
 	}{
-		"secret":   {"PUT /repos/acme/shop/actions/secrets/STACKSTEAD_TOKEN", "secret"},
 		"branch":   {"POST /repos/acme/shop/git/refs", "branch"},
 		"file":     {"PUT /repos/acme/shop/contents/.github/workflows/stackstead.yml", "workflow"},
 		"the pull": {"POST /repos/acme/shop/pulls", "pull request"},
@@ -280,12 +260,9 @@ func TestPublishWorkflow_SaysWhichStepGitHubRefused(t *testing.T) {
 		t.Run(step, func(t *testing.T) {
 			f := newFakeRepo(t)
 			f.refuse[c.call] = http.StatusForbidden
-			_, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", pull("ss_d_secret"))
+			_, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", pull())
 			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "403") {
 				t.Fatalf("err = %v, want it to name the %s and GitHub's 403", err, c.want)
-			}
-			if strings.Contains(err.Error(), "ss_d_secret") {
-				t.Fatal("the token is in the error")
 			}
 			if !github.Refused(err) {
 				t.Fatalf("a 403 is not recognised as GitHub refusing the app: %v", err)
@@ -294,28 +271,23 @@ func TestPublishWorkflow_SaysWhichStepGitHubRefused(t *testing.T) {
 	}
 }
 
-func TestSealSecret_OnlyTheRepositoryCanOpenIt(t *testing.T) {
-	pub, priv, _ := box.GenerateKey(rand.Reader)
-	a, err := github.SealSecret(base64.StdEncoding.EncodeToString(pub[:]), "ss_d_value")
-	if err != nil {
+// A branch someone added to is set back to the base before the workflow is
+// committed, so the pull request holds exactly the file Stackstead wrote.
+func TestPublishWorkflow_AStrangersCommitOnTheBranchIsNotKept(t *testing.T) {
+	f := newFakeRepo(t)
+	f.heads["stackstead/build-on-github-shop"] = strings.Repeat("e", 40)
+	f.files["stackstead/build-on-github-shop:.github/workflows/evil.yml"] = "name: evil\n"
+	if _, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", pull()); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := github.SealSecret(base64.StdEncoding.EncodeToString(pub[:]), "ss_d_value")
-	if a == b {
-		t.Fatal("two seals of the same value are the same: no fresh key each time")
+	if f.heads["stackstead/build-on-github-shop"] != f.heads["main"] || f.resets != 1 {
+		t.Fatalf("heads = %v, resets %d", f.heads, f.resets)
 	}
-	raw, _ := base64.StdEncoding.DecodeString(a)
-	if opened, ok := box.OpenAnonymous(nil, raw, pub, priv); !ok || string(opened) != "ss_d_value" {
-		t.Fatalf("opened = %q, %v", opened, ok)
+	if _, kept := f.files["stackstead/build-on-github-shop:.github/workflows/evil.yml"]; kept {
+		t.Fatal("a file someone added to the branch was kept")
 	}
-	if strings.Contains(a, "ss_d_value") || strings.Contains(string(raw), "ss_d_value") {
-		t.Fatal("the value is in the sealed text")
-	}
-	if _, err := github.SealSecret("not base64!", "x"); err == nil {
-		t.Fatal("a bad key was accepted")
-	}
-	if _, err := github.SealSecret(base64.StdEncoding.EncodeToString([]byte("short")), "x"); err == nil {
-		t.Fatal("a key of the wrong length was accepted")
+	if f.files["stackstead/build-on-github-shop:.github/workflows/stackstead.yml"] != workflowText {
+		t.Fatalf("files = %v", f.files)
 	}
 }
 
@@ -333,43 +305,23 @@ func TestAccess_PublishWorkflowUsesATokenForThisRepositoryAndNothingElse(t *test
 	_ = tx.Commit(ctx)
 	f := newFakeRepo(t)
 	acc := &github.Access{Pool: pool, Box: box, Client: f.client}
-	in := pull("ss_d_tok")
-	in.Head = "stackstead/build-on-github-shop"
+	in := pull()
 	if _, err := acc.PublishWorkflow(ctx, 42, "acme/shop", in); err != nil {
 		t.Fatal(err)
 	}
-	want := []map[string]any{{"permissions": map[string]any{"contents": "write", "workflows": "write", "pull_requests": "write", "secrets": "write"}, "repositories": []any{"shop"}}}
+	want := []map[string]any{{"permissions": map[string]any{"contents": "write", "workflows": "write", "pull_requests": "write"}, "repositories": []any{"shop"}}}
 	if !reflect.DeepEqual(f.tokenAsks, want) {
 		t.Fatalf("the token was asked for %v, want %v", f.tokenAsks, want)
 	}
 	// The ordinary reads ask for their own, narrower tokens.
-	if _, err := acc.PullToken(ctx, 42); err != nil {
+	if _, err := acc.PullToken(ctx, 42, []string{"acme/shop"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := acc.ReadToken(ctx, 42, "acme/shop"); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.tokenAsks) != 3 || !reflect.DeepEqual(f.tokenAsks[1], map[string]any{"permissions": map[string]any{"packages": "read"}}) ||
+	if len(f.tokenAsks) != 3 || !reflect.DeepEqual(f.tokenAsks[1], map[string]any{"permissions": map[string]any{"packages": "read"}, "repositories": []any{"shop"}}) ||
 		!reflect.DeepEqual(f.tokenAsks[2], map[string]any{"permissions": map[string]any{"contents": "read"}, "repositories": []any{"shop"}}) {
 		t.Fatalf("token asks = %v", f.tokenAsks)
-	}
-}
-
-// A step after the secret fails: the result still says the secret was
-// changed, and one before it says it was not.
-func TestPublishWorkflow_SaysWhetherTheSecretWasChangedWhenAStepFails(t *testing.T) {
-	f := newFakeRepo(t)
-	f.refuse["POST /repos/acme/shop/pulls"] = http.StatusForbidden
-	in := pull("ss_d_tok")
-	in.Head = "stackstead/build-on-github-shop"
-	got, err := f.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", in)
-	if err == nil || !got.SecretSet || got.URL != "" {
-		t.Fatalf("got %+v, %v: want an error with SecretSet", got, err)
-	}
-	g := newFakeRepo(t)
-	g.refuse["PUT /repos/acme/shop/actions/secrets/STACKSTEAD_TOKEN"] = http.StatusForbidden
-	got, err = g.client.PublishWorkflow(t.Context(), "ghs_install", "acme/shop", in)
-	if err == nil || got.SecretSet {
-		t.Fatalf("got %+v, %v: want an error and the secret untouched", got, err)
 	}
 }
