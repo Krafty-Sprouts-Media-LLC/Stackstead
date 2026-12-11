@@ -80,6 +80,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			name + " has not run out of memory for 30 minutes, back after " + after + ".",
 			"Its apps have the memory they need again.",
 			"Nothing to do."
+	case KindDeployWaiting:
+		return "No longer waiting: " + name,
+			"The deploy of " + name + " that waited for your choice went on or ended, after " + after + ".",
+			"Deploys of " + name + " and the automatic update can run again.",
+			"Nothing to do."
 	case KindServerMemoryShort:
 		return "Memory enough again: " + name,
 			name + "'s memory is back under 90% in use, after " + after + ".",
