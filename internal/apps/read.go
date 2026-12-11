@@ -890,6 +890,8 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 			v.State, v.Note = VarSet, "Points at the PostgreSQL above"
 		case isDatabaseURL(e.Name, "redis") && db["redis"] != "":
 			v.State, v.Note = VarSet, "Points at the "+engineName(db["redis"])+" above"
+		case madeSecrets[e.Name] && e.Value == "" && e.Name == "APP_KEY":
+			v.State, v.Note = VarSet, "Made by Stackstead as Laravel expects: base64: and 32 random bytes, sealed"
 		case madeSecrets[e.Name] && e.Value == "":
 			v.State, v.Note = VarSet, "Made by Stackstead: 48 random characters, sealed"
 		case ownURLs[e.Name]:

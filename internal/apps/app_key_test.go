@@ -3,6 +3,8 @@ package apps
 import (
 	"context"
 	"encoding/base64"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -22,7 +24,9 @@ func TestAddAppMakesALaravelAppKey(t *testing.T) {
 	}{
 		{name: "one part", file: "services:\n  web:\n    build: .\n    ports: ['8080:8080']\n    environment:\n      APP_KEY: ${APP_KEY}\n"},
 		{
-			name: "shared by two parts",
+			// A self-reference is never a shared value (sharedVars), so Share
+			// changes nothing: each part's ${APP_KEY} reads the one made key.
+			name: "read by two parts",
 			file: "services:\n  web:\n    build: .\n    ports: ['8080:8080']\n    environment:\n      APP_KEY: ${APP_KEY}\n" +
 				"  worker:\n    build: .\n    command: ['php', 'artisan', 'queue:work']\n    environment:\n      APP_KEY: ${APP_KEY}\n",
 			share: []string{"APP_KEY"},
@@ -56,5 +60,29 @@ func TestAddAppMakesALaravelAppKey(t *testing.T) {
 				t.Error("APP_KEY is not kept as a secret")
 			}
 		})
+	}
+}
+
+// #1821: the review says how APP_KEY is made, not "48 random characters".
+func TestReviewSaysHowAppKeyIsMade(t *testing.T) {
+	root := t.TempDir()
+	for name, body := range map[string]string{
+		"Dockerfile":   "FROM php:8.4\nEXPOSE 8080\n",
+		".env.example": "APP_KEY=\nJWT_SECRET=\n",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := Read(context.Background(), dirReader{root: root}, Repo{InstallationID: 1, ID: 2, FullName: "o/laravel", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := vars(p)
+	if got := v["APP_KEY"]; got.State != VarSet || !strings.Contains(got.Note, "base64:") {
+		t.Errorf("APP_KEY = %s, %q; want made, saying base64:", got.State, got.Note)
+	}
+	if got := v["JWT_SECRET"]; got.State != VarSet || !strings.Contains(got.Note, "48 random characters") {
+		t.Errorf("JWT_SECRET = %s, %q; want made, 48 random characters", got.State, got.Note)
 	}
 }
