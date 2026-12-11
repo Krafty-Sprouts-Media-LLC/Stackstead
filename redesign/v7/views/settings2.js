@@ -81,6 +81,7 @@ SETTINGS.app2 = [
 		{ k: 'kept', label: 'Versions kept to roll back to', type: 'pick', def: 5, apply: 'now', opts: () => [[3, '3'], [5, '5'], [10, '10']] },
 		{ k: 'replace', label: 'A newer push replaces an older one', type: 'switch', def: true, apply: 'now' },
 		{ k: 'hold', label: 'Hold deploys', type: 'pick', def: 'no', apply: 'now', opts: () => [['no', 'Not held'], ['1h', 'For 1 hour'], ['9', 'Until 09:00'], ['me', 'Until I say']], tip: 'Pushes wait instead of deploying. Times are yours (' + tzOffset() + ').' },
+		{ k: 'group', label: 'Deploy group', type: 'action', cta: 'Change', hint: 'In telema', run: () => ACT.gpOpen(), tip: 'Parts built from one image deploy together, with one release step (migrations) and, if you like, watching the registry for new tags.' },
 	] },
 	// Backups (owner, 2026-11-29): plans are the workspace's, made on Backups;
 	// each app follows one, with the parts it includes. Here: which, and a link.

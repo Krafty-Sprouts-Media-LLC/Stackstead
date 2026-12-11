@@ -68,6 +68,8 @@ const DATA = {
 	pitr: 'the seed has no backup yet, so going back to any second starts after tonight’s',
 	nwhere:
 		'the seed has no channel on, so the sentence says nobody hears; the drawing’s workspace has Telegram on',
+	group:
+		'the seed’s app is in no deploy group; the drawing’s Telema is in one (#1805). The panel it opens is drawn in redesign/v7/views/group7.js and is not compared by this page',
 	memory: 'the seed’s Web has no limit; the drawing’s shows its use now',
 	domains: 'the seed’s Web has no address yet',
 	bk: 'the seed’s plan and its point-in-time window are its own',
@@ -91,6 +93,7 @@ const APP = [
 	// so only the switch shows here; the state 'previews on' compares the rest.
 	['previews', 'pv.on', 'copies', 'pv.on', 'pvOff'],
 	['deploys', 'release', 'deploys', 'release'],
+	['deploys', 'group', 'deploys', 'group', 'group'],
 	['deploys', 'zero', 'deploys', 'zero'],
 	['backups', 'plan', 'backups', 'plan', 'plan'],
 	['backups', 'incl', 'backups', 'incl', 'incl'],
@@ -161,7 +164,7 @@ export const NOT_BUILT = {
 }
 /** Built lines the drawing does not have. */
 export const EXTRA = {
-	app: 'code: image, tag, login (an image’s); deploys: group; backups: now, last-<part> (#1096, backups inside the app); notify: nAddLimit, nPeople, nProd',
+	app: 'code: image, tag, login (an image’s); backups: now, last-<part> (#1096, backups inside the app); notify: nAddLimit, nPeople, nProd',
 	web: 'run: partName, user, schedule; health: check; size: shm, books, volumes; visitors: ports, private (a short value with its words as a note, #1808)',
 	db: 'engine: engine, exact-version, version, pgvector; users: tunnel; size: Memory & CPU (#1034); danger: deletePart',
 }
