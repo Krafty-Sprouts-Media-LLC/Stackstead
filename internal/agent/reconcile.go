@@ -128,6 +128,7 @@ type Reconciler struct {
 	// spoolsSet: the spools were set by a desired state since this helper
 	// started; until then a missing spool says nothing (#1024 review).
 	spoolsSet bool
+	finals    []proto.PeakFinal // runs' last peaks, until a sample sends them (#1795)
 	// OOM finds out-of-memory kills for each sample (#306); nil: none.
 	OOM *OOMWatch
 	// DiskFree is the free space where Docker keeps volumes; nil measures

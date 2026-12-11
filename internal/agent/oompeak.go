@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // PeakEvery is how often RunPeaks reads each running copy's memory: two small
@@ -27,15 +29,6 @@ const PeakEvery = 2 * time.Second
 
 // maxFinals bounds the list of ended runs' peaks, in case no sample takes them.
 const maxFinals = 200
-
-// PeakFinal is the last peak of a run that ended: its copy's name and start
-// (which together name the run) and its part.
-type PeakFinal struct {
-	Name      string
-	ServiceID string
-	StartedAt time.Time
-	PeakBytes int64
-}
 
 // RunPeaks reads the tracked copies' memory every PeakEvery until ctx ends.
 func (w *OOMWatch) RunPeaks(ctx context.Context) {
@@ -59,12 +52,13 @@ func (w *OOMWatch) PollPeaks() {
 		dir     string
 		pid     int
 		started time.Time
+		pstart  uint64
 	}
 	w.mu.Lock()
 	var jobs []job
 	for _, t := range w.tracked {
 		if !t.v1 {
-			jobs = append(jobs, job{t, filepath.Join(w.cgroupRoot(), t.path), t.pid, t.started})
+			jobs = append(jobs, job{t, filepath.Join(w.cgroupRoot(), t.path), t.pid, t.started, t.pstart})
 		}
 	}
 	w.mu.Unlock()
@@ -75,8 +69,9 @@ func (w *OOMWatch) PollPeaks() {
 	var read []got
 	for _, j := range jobs {
 		// A run whose process is gone is over: its cgroup, if it is made again
-		// by a restart, holds the next run's memory, not this one's.
-		if _, err := os.Stat(filepath.Join(w.procRoot(), strconv.Itoa(j.pid))); err != nil {
+		// by a restart, holds the next run's memory, not this one's. A pid the
+		// system gave to another process since is not it either.
+		if !w.processIs(j.pid, j.pstart) {
 			continue
 		}
 		if ws, ok := workingSet(j.dir, false); ok {
@@ -130,7 +125,7 @@ func inactiveFile(file string) int64 {
 // endRun moves a run's peak to the finals (parts' own copies only). The lock is held.
 func (w *OOMWatch) endRun(t *oomTarget) {
 	if t.peak > 0 && t.job == "" && t.service != "" && !t.started.IsZero() {
-		w.finals = append(w.finals, PeakFinal{Name: t.name, ServiceID: t.service, StartedAt: t.started, PeakBytes: t.peak})
+		w.finals = append(w.finals, proto.PeakFinal{Name: t.name, ServiceID: t.service, StartedAt: t.started, PeakBytes: t.peak})
 		if len(w.finals) > maxFinals {
 			w.finals = w.finals[len(w.finals)-maxFinals:]
 		}
@@ -167,7 +162,7 @@ func (w *OOMWatch) TakePeak(name string, started time.Time) int64 {
 
 // TakeFinals returns the last peaks of runs that ended since the last call.
 // Safe on a nil watch.
-func (w *OOMWatch) TakeFinals() []PeakFinal {
+func (w *OOMWatch) TakeFinals() []proto.PeakFinal {
 	if w == nil {
 		return nil
 	}
@@ -176,4 +171,38 @@ func (w *OOMWatch) TakeFinals() []PeakFinal {
 	f := w.finals
 	w.finals = nil
 	return f
+}
+
+// processIs reports whether pid is still the process that began at ticks
+// (/proc/<pid>/stat's start time, field 22). With no start noted, or the stat file
+// unreadable though the process is there, it cannot tell and says yes.
+func (w *OOMWatch) processIs(pid int, ticks uint64) bool {
+	dir := filepath.Join(w.procRoot(), strconv.Itoa(pid))
+	if _, err := os.Stat(dir); err != nil {
+		return false
+	}
+	if ticks == 0 {
+		return true
+	}
+	now, ok := procStart(w.procRoot(), pid)
+	return !ok || now == ticks
+}
+
+// procStart reads a process's start time in clock ticks since boot: field 22 of
+// /proc/<pid>/stat, counted after the command name, which may hold spaces and brackets.
+func procStart(procRoot string, pid int) (uint64, bool) {
+	b, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "stat"))
+	if err != nil {
+		return 0, false
+	}
+	i := strings.LastIndexByte(string(b), ')')
+	if i < 0 {
+		return 0, false
+	}
+	f := strings.Fields(string(b)[i+1:]) // field 3 first
+	if len(f) < 20 {
+		return 0, false
+	}
+	n, err := strconv.ParseUint(f[19], 10, 64)
+	return n, err == nil
 }

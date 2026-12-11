@@ -350,8 +350,7 @@ func TestStoppedAnswerSaysAFinalPeak(t *testing.T) {
 	if err := metrics.InsertContainers(ctx, e.deps.Pool, server, now.Add(-2*time.Minute), []proto.ContainerSample{{ServiceID: svc, MemBytes: 200 << 20, Copies: cs}}); err != nil {
 		t.Fatal(err)
 	}
-	final := []proto.CopyMem{{Name: "ss-1-aaaaaaaa-1", StartedAt: started, MemBytes: -1, PeakBytes: 740 << 20}}
-	if err := metrics.InsertContainers(ctx, e.deps.Pool, server, now, []proto.ContainerSample{{ServiceID: svc, MemBytes: -1, Copies: final}}); err != nil {
+	if err := metrics.InsertPeakFinals(ctx, e.deps.Pool, server, []proto.PeakFinal{{ServiceID: svc, Name: "ss-1-aaaaaaaa-1", StartedAt: started, PeakBytes: 740 << 20}}); err != nil {
 		t.Fatal(err)
 	}
 	_, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/projects/"+proj+"/logs/stopped?env=production", nil)

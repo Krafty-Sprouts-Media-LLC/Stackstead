@@ -191,6 +191,11 @@ type Metrics struct {
 	Sites []SiteSample `json:"sites,omitempty"`
 	// Deaths lists the copies that stopped or were restarted since the last sample.
 	Deaths []Death `json:"deaths,omitempty"`
+	// PeakFinals are the last peaks of runs that ended since the last sample (#1795),
+	// each under its own run: a copy that restarts in place keeps its name and gets
+	// a new start. They are sent whether or not the part still runs a copy. An older
+	// helper sends none.
+	PeakFinals []PeakFinal `json:"peakFinals,omitempty"`
 	// LogCounts is each service's errors and warnings per minute.
 	LogCounts []LogCount `json:"logCounts,omitempty"`
 	// StoppedCopies are the last lines of copies that stopped or were
@@ -266,6 +271,15 @@ type StatementRow struct {
 	TotalMs    float64 `json:"totalMs"`
 	Rows       int64   `json:"rows"`
 	WholeTable bool    `json:"wholeTable,omitempty"`
+}
+
+// PeakFinal is the highest working set of one run of a copy (its name and
+// start name the run), the last the helper measured before it ended (#1795).
+type PeakFinal struct {
+	ServiceID string    `json:"serviceId"`
+	Name      string    `json:"name"`
+	StartedAt time.Time `json:"startedAt"`
+	PeakBytes int64     `json:"peakBytes"`
 }
 
 // ContainerSample is one service's resource use on one server: its copies

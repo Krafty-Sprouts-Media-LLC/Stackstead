@@ -169,6 +169,9 @@ func TestPeak_AFailedStatsReadStillTakesThePeak(t *testing.T) {
 	f.fail = true
 	r.Containers(context.Background()) // the read fails; the 690 MB belongs to that interval
 	f.fail = false
+	if fs := r.PeakFinals(); len(fs) != 1 || fs[0].PeakBytes != 690*mb || fs[0].Name != c.Name || fs[0].ServiceID != w.ID {
+		t.Fatalf("finals = %+v, want the unread interval's 690 MB, sent rather than lost", fs)
+	}
 	f.mu.Lock()
 	f.stats = map[string]agent.ContainerStats{c.Name: {MemBytes: 100 * mb, MemLimitBytes: 768 * mb}}
 	f.mu.Unlock()
@@ -238,8 +241,8 @@ func TestPeak_ACopyThatNeverReturnsKeepsItsFinalPeak(t *testing.T) {
 	}
 }
 
-// A final peak goes out in the sample as a copy with no memory now (-1), and a
-// part with no other copy gets a sample of its own that says only that.
+// A final peak does not ride on a sample: it goes in its own list, so it is sent
+// whether or not the part still has a copy running.
 func TestSampleShipsAFinalPeak(t *testing.T) {
 	h := newOOMHost(t)
 	f := newFakeDocker()
@@ -252,14 +255,77 @@ func TestSampleShipsAFinalPeak(t *testing.T) {
 	h.w.PollPeaks()
 	h.remove(c.ID)
 	h.sample()
+	if got := r.Containers(context.Background()); len(got) != 0 {
+		t.Fatalf("sample = %+v, want none: a final is no sample", got)
+	}
+	fs := r.PeakFinals()
+	if len(fs) != 1 || fs[0].PeakBytes != 740*mb || fs[0].Name != c.Name || fs[0].ServiceID != svcWeb || !fs[0].StartedAt.Equal(c.StartedAt) {
+		t.Fatalf("finals = %+v, want its 740 MB", fs)
+	}
+	if again := r.PeakFinals(); len(again) != 0 {
+		t.Fatalf("finals again = %+v, want none", again)
+	}
+}
+
+// A part restarted in place still has a copy running in the same sample: the run
+// before still ships its peak, and the new run's copy does not take it.
+func TestSampleShipsTheFinalPeakOfARestartInPlace(t *testing.T) {
+	h := newOOMHost(t)
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	r.OOM = h.w
+	w := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, w)); err != nil {
+		t.Fatal(err)
+	}
+	name := proto.ContainerName(w, 1)
+	c := run(101, h.now)
+	c.Name, c.ServiceID = name, w.ID
+	f.mu.Lock()
+	c.StartedAt = f.containers[name].StartedAt
+	f.mu.Unlock()
+	first := c.StartedAt
+	h.add(c, false)
+	h.sample()
+	h.memory(c.ID, 740*mb, 0)
+	h.w.PollPeaks() // the run that crashes
+	second := first.Add(time.Minute)
+	f.mu.Lock()
+	f.containers[name].StartedAt = second
+	f.stats = map[string]agent.ContainerStats{name: {MemBytes: 50 * mb, MemLimitBytes: 768 * mb}}
+	f.mu.Unlock()
+	h.restart(&c, 202, second)
+	h.memory(c.ID, 50*mb, 0)
 	got := r.Containers(context.Background())
-	if len(got) != 1 || got[0].ServiceID != svcWeb || got[0].MemBytes >= 0 || len(got[0].Copies) != 1 {
-		t.Fatalf("sample = %+v, want one entry for the part with no memory now", got)
+	if len(got) != 1 || len(got[0].Copies) != 1 || !got[0].Copies[0].StartedAt.Equal(second) || got[0].Copies[0].PeakBytes != 0 {
+		t.Fatalf("sample = %+v, want the new run's copy with no peak of the run before", got)
 	}
-	if cp := got[0].Copies[0]; cp.MemBytes != -1 || cp.PeakBytes != 740*mb || cp.Name != c.Name || !cp.StartedAt.Equal(c.StartedAt) {
-		t.Fatalf("copy = %+v", cp)
+	fs := r.PeakFinals()
+	if len(fs) != 1 || fs[0].PeakBytes != 740*mb || !fs[0].StartedAt.Equal(first) || fs[0].ServiceID != w.ID {
+		t.Fatalf("finals = %+v, want the first run's 740 MB under its own start", fs)
 	}
-	if again := r.Containers(context.Background()); len(again) != 0 {
-		t.Fatalf("next sample = %+v, want none", again)
+}
+
+// stat writes /proc/<pid>/stat with that start time (field 22, in ticks), as the kernel does.
+func (h *oomHost) stat(pid int, start int64) {
+	h.t.Helper()
+	h.file(filepath.Join(h.pr, fmt.Sprint(pid), "stat"), fmt.Sprintf("%d (web (1)) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %d 0 0\n", pid, start))
+}
+
+// A pid the system gave to another process after the copy's died is not the copy.
+func TestPeak_AReusedPidIsNotCounted(t *testing.T) {
+	h := newOOMHost(t)
+	c := run(101, h.now)
+	h.add(c, false)
+	h.stat(101, 5000)
+	h.sample() // the watch notes the process's start
+	h.memory(c.ID, 300*mb, 0)
+	h.w.PollPeaks()
+	h.stat(101, 9000) // the same pid, another process
+	h.memory(c.ID, 600*mb, 0)
+	h.w.PollPeaks()
+	h.w.OnOOM(docker.OOM{ID: c.ID, At: h.now})
+	if got := h.w.TakePeak(c.Name, c.StartedAt); got != 300*mb {
+		t.Fatalf("peak = %d MB, want 300: the reused pid's 600 is not this copy's", got>>20)
 	}
 }

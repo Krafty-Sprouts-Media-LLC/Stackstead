@@ -154,7 +154,11 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 		}
 		st, err := r.Driver.Stats(ctx, c.Name)
 		if err != nil {
-			r.OOM.TakePeak(c.Name, c.StartedAt) // not read: this interval's peak ends with it
+			// Not read: its interval's peak is still a measured peak of this run; it is
+			// sent as a final rather than lost, and the next interval starts fresh.
+			if p := r.OOM.TakePeak(c.Name, c.StartedAt); p > 0 {
+				r.addFinals([]proto.PeakFinal{{ServiceID: c.ServiceID, Name: c.Name, StartedAt: c.StartedAt, PeakBytes: p}})
+			}
 			continue
 		}
 		if isProxy(c.ServiceID) || c.ServiceID == BuilderName {
@@ -193,17 +197,7 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 			s.DiskWriteBps += rate(prev.write, m.write, secs)
 		}
 	}
-	// The last peaks of runs that ended since the last sample, sent as copies with
-	// no memory now (-1) so the control server only raises that run's peak.
-	for _, f := range r.OOM.TakeFinals() {
-		s := byService[f.ServiceID]
-		if s == nil {
-			s = &proto.ContainerSample{ServiceID: f.ServiceID, MemBytes: -1}
-			byService[f.ServiceID] = s
-			order = append(order, f.ServiceID)
-		}
-		s.Copies = append(s.Copies, proto.CopyMem{Name: f.Name, StartedAt: f.StartedAt, MemBytes: -1, PeakBytes: f.PeakBytes})
-	}
+	r.addFinals(r.OOM.TakeFinals()) // runs that ended since the last sample (#1795)
 	r.mu.Lock()
 	r.io = marks
 	r.ownContainers = own
@@ -224,4 +218,26 @@ func rate(from, to uint64, secs float64) uint64 {
 		return 0
 	}
 	return uint64(float64(to-from) / secs)
+}
+
+// addFinals keeps the last peaks of runs that ended until the next sample sends them.
+func (r *Reconciler) addFinals(fs []proto.PeakFinal) {
+	if len(fs) == 0 {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.finals = append(r.finals, fs...)
+	if len(r.finals) > 200 {
+		r.finals = r.finals[len(r.finals)-200:]
+	}
+}
+
+// PeakFinals returns the last peaks of runs that ended since the last call (#1795).
+func (r *Reconciler) PeakFinals() []proto.PeakFinal {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f := r.finals
+	r.finals = nil
+	return f
 }

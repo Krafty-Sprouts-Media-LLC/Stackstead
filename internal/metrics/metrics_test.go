@@ -529,9 +529,10 @@ func TestInsertContainers_KeepsTheCopyPeakBetweenSamples(t *testing.T) {
 	}
 }
 
-// #1795: the last peak of a run that ended (memory now -1) only raises the
-// peak of that run's newest minute: no row, no sample, no average moves.
-func TestInsertContainers_AFinalPeakRaisesOnlyItsRunsLatestMinute(t *testing.T) {
+// #1795: the last peak of a run that ended comes in its own list and only raises
+// the peak of that run's newest minute, whether or not the part has a live copy:
+// no row, no sample, no average moves.
+func TestInsertPeakFinals_RaiseOnlyTheirRunsLatestMinute(t *testing.T) {
 	ctx := context.Background()
 	pool, server := newServer(t)
 	svc := partOn(t, pool, server)
@@ -546,34 +547,33 @@ func TestInsertContainers_AFinalPeakRaisesOnlyItsRunsLatestMinute(t *testing.T) 
 	}
 	send(at.Add(-time.Minute), first, 100<<20)
 	send(at, first, 120<<20)
-	send(at, second, 30<<20) // the run after it, same container name
-	final := func(started time.Time, peak int64) {
+	send(at.Add(time.Minute), second, 30<<20) // the run after it, same container name, live in this sample
+	final := func(started time.Time, peak int64, serviceID string) {
 		t.Helper()
-		cs := []proto.CopyMem{{Name: "c-1", StartedAt: started, MemBytes: -1, PeakBytes: peak}}
-		if err := metrics.InsertContainers(ctx, pool, server, at.Add(15*time.Second), []proto.ContainerSample{{ServiceID: svc.String(), MemBytes: -1, Copies: cs}}); err != nil {
+		if err := metrics.InsertPeakFinals(ctx, pool, server, []proto.PeakFinal{{ServiceID: serviceID, Name: "c-1", StartedAt: started, PeakBytes: peak}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	final(first, 740<<20)
-	final(first, 10<<20)                 // never lowers
-	final(at.Add(-2*time.Hour), 999<<20) // a run with no row: nothing is made
-	rows, err := pool.Query(ctx, `select started_at, at, peak_bytes, avg_bytes, samples from copy_memory where service_id = $1 order by started_at, at`, svc)
+	final(first, 740<<20, svc.String())
+	final(first, 10<<20, svc.String())                 // never lowers
+	final(at.Add(-2*time.Hour), 999<<20, svc.String()) // a run with no row: nothing is made
+	final(first, 999<<20, uuid.NewString())            // a part this server does not run
+	rows, err := pool.Query(ctx, `select started_at, peak_bytes, avg_bytes, samples from copy_memory where service_id = $1 order by started_at, at`, svc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer rows.Close()
 	type row struct {
-		started, at        time.Time
-		peak, avg, samples int64
+		started   time.Time
+		peak, avg int64
+		samples   int32
 	}
 	var got []row
 	for rows.Next() {
 		var r row
-		var n int32
-		if err := rows.Scan(&r.started, &r.at, &r.peak, &r.avg, &n); err != nil {
+		if err := rows.Scan(&r.started, &r.peak, &r.avg, &r.samples); err != nil {
 			t.Fatal(err)
 		}
-		r.samples = int64(n)
 		got = append(got, r)
 	}
 	if len(got) != 3 {
@@ -583,13 +583,13 @@ func TestInsertContainers_AFinalPeakRaisesOnlyItsRunsLatestMinute(t *testing.T) 
 		t.Fatalf("first run's rows = %+v, want only its newest minute raised to 740 MB", got[:2])
 	}
 	if got[2].peak != 30<<20 {
-		t.Fatalf("the next run's peak = %d MB, want 30: it is not the first run's", got[2].peak>>20)
+		t.Fatalf("the live run's peak = %d MB, want 30: it is not the first run's", got[2].peak>>20)
 	}
 	var samples int
 	if err := pool.QueryRow(ctx, `select count(*) from container_samples where service_id = $1`, svc).Scan(&samples); err != nil {
 		t.Fatal(err)
 	}
-	if samples != 2 {
-		t.Fatalf("%d container samples, want 2: a final peak is no sample", samples)
+	if samples != 3 {
+		t.Fatalf("%d container samples, want 3: a final peak is no sample", samples)
 	}
 }

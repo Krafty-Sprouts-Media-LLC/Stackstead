@@ -69,7 +69,7 @@ type OOMWatch struct {
 	Logf   func(string, ...any)
 
 	mu      sync.Mutex
-	finals  []PeakFinal           // the last peaks of runs that ended (#1795)
+	finals  []proto.PeakFinal     // the last peaks of runs that ended (#1795)
 	tracked map[string]*oomTarget // by container id
 	recent  []*oomTarget          // removed in the last oomRecent
 	open    oomRound              // kills seen since the last sample
@@ -103,6 +103,7 @@ type oomTarget struct {
 	peak             int64     // its highest working set since TakePeak (#1795)
 	name             string    // its container name, which the samples go by
 	started          time.Time // when this run started: a restart in place keeps the id
+	pstart           uint64    // its process's start time (/proc/<pid>/stat), to tell a reused pid
 }
 
 // oomCount is kills found in one container's counters.
@@ -172,6 +173,9 @@ func (w *OOMWatch) OnOOM(e docker.OOM) {
 	w.readKmsg()
 	if t := w.tracked[e.ID]; t != nil {
 		w.readCounters(t, e.At)
+		if !w.processIs(t.pid, t.pstart) {
+			return
+		}
 		if ws, ok := workingSet(filepath.Join(w.cgroupRoot(), t.path), t.v1); ok {
 			t.peak = max(t.peak, ws) // its memory at the end: the cgroup goes with its exit (#1795)
 		}
@@ -326,6 +330,7 @@ func (w *OOMWatch) follow(running []docker.Running, now time.Time) {
 		}
 		nt := &oomTarget{id: r.ID, service: r.ServiceID, job: oomJob(r.ServiceID, r.Job), capped: r.Memory > 0, pid: r.Pid, path: path, v1: v1,
 			name: r.Name, started: r.StartedAt}
+		nt.pstart, _ = procStart(w.procRoot(), r.Pid)
 		if t != nil {
 			w.endRun(t) // a restart in place: the run before keeps its peak
 		}

@@ -52,14 +52,6 @@ func InsertContainers(ctx context.Context, q db.Querier, serverID uuid.UUID, at 
 		if err != nil || !ours[svc] {
 			continue
 		}
-		// Memory -1 is no sample: the helper sends the last peaks of runs that ended
-		// between samples this way (#1795), and only those are used below.
-		if c.MemBytes < 0 {
-			if err := insertFinalPeaks(ctx, q, svc, serverID, c.Copies); err != nil {
-				return err
-			}
-			continue
-		}
 		if _, err := q.Exec(ctx, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes,
 			net_rx_bps, net_tx_bps, disk_read_bps, disk_write_bps)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict do nothing`,
@@ -74,19 +66,25 @@ func InsertContainers(ctx context.Context, q db.Querier, serverID uuid.UUID, at 
 	return nil
 }
 
-// insertFinalPeaks raises the peak of each ended run's newest minute (#1795): the
-// run is its container and start. It never adds a row and never touches the
-// average, the count or the limit; a run with no row is left alone.
-func insertFinalPeaks(ctx context.Context, q db.Querier, svc, serverID uuid.UUID, cs []proto.CopyMem) error {
-	for _, c := range cs {
-		if c.Name == "" || c.StartedAt.IsZero() || c.PeakBytes <= 0 || len(c.Name) > 255 {
+// InsertPeakFinals raises the peak of each ended run's newest minute (#1795): a
+// run is its container and start, and its part is this server's. It never adds a
+// row and never touches the average, the count or the limit; a run with no row is
+// left alone. It does not depend on the part having a copy in the sample.
+func InsertPeakFinals(ctx context.Context, q db.Querier, serverID uuid.UUID, fs []proto.PeakFinal) error {
+	ours, err := ownParts(ctx, q, serverID, ids(fs, func(f proto.PeakFinal) string { return f.ServiceID }))
+	if err != nil {
+		return err
+	}
+	for _, f := range fs {
+		svc, err := uuid.Parse(f.ServiceID)
+		if err != nil || !ours[svc] || f.Name == "" || len(f.Name) > 255 || f.StartedAt.IsZero() || f.PeakBytes <= 0 {
 			continue
 		}
 		if _, err := q.Exec(ctx, `update copy_memory set peak_bytes = greatest(peak_bytes, $5)
 			where service_id = $1 and server_id = $2 and container = $3 and started_at = $4 and step = 60
 				and at = (select max(m.at) from copy_memory m
-					where m.service_id = $1 and m.container = $3 and m.started_at = $4 and m.step = 60)`,
-			svc, serverID, c.Name, c.StartedAt, c.PeakBytes); err != nil {
+					where m.service_id = $1 and m.server_id = $2 and m.container = $3 and m.started_at = $4 and m.step = 60)`,
+			svc, serverID, f.Name, f.StartedAt, f.PeakBytes); err != nil {
 			return err
 		}
 	}
