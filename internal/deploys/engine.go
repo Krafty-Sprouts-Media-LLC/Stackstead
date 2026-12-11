@@ -1959,7 +1959,43 @@ func (r *deployRun) steps(ctx context.Context) error {
 	// any other failure is left to the minute's loop, as a database not
 	// running yet.
 	usersMade := map[uuid.UUID]bool{}
-	makeUsers := func(p Plan) error {
+	var rels []release // set below, from the plans
+	// refreshAddress reads a part's variables again once its users are made,
+	// into the plans and release steps that hold it, so its release step and
+	// start sign in as its own user (#1825). Only the variables change.
+	refreshAddress := func(p Plan, step string) error {
+		fresh, err := e.plan(databases.TrustMadeSince(ctx, d.CreatedAt), e.d.Pool, r.req, []services.Service{p.Service}, tag, built)
+		if err == nil && len(fresh) != 1 {
+			err = fmt.Errorf("%d plans for %s", len(fresh), p.Service.Name)
+		}
+		if err != nil {
+			e.d.Logf("deployment %s: reading %s's variables again: %v", d.ID, p.Service.Name, err)
+			return stepError{step, "Stackstead could not read " + p.Service.Name + "'s variables again after making its database user. Nothing live changed; deploy again."}
+		}
+		r.secret = append(r.secret, fresh[0].Resolved.SecretValues()...)
+		apply := func(q *Plan) {
+			if q.Service.ID == p.Service.ID {
+				q.Desired.Env, q.Desired.Files, q.Resolved = fresh[0].Desired.Env, fresh[0].Desired.Files, fresh[0].Resolved
+			}
+		}
+		for i := range plans {
+			apply(&plans[i])
+		}
+		for i := range rels {
+			apply(&rels[i].plan)
+		}
+		return nil
+	}
+	// current is p as the plans hold it now, after refreshAddress.
+	current := func(p Plan) Plan {
+		for _, q := range plans {
+			if q.Service.ID == p.Service.ID {
+				return q
+			}
+		}
+		return p
+	}
+	makeUsers := func(p Plan, step string) error {
 		if e.d.DBUsers == nil || p.Service.Kind == services.KindDatabase || usersMade[p.Service.ID] {
 			return nil
 		}
@@ -1968,6 +2004,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 		var named *databases.NamedAgainError
 		switch {
 		case err == nil:
+			// The plan read the app's address before its new database was
+			// there to make a user in, so it holds the owner's login (#1825).
+			return refreshAddress(p, step)
 		case errors.As(err, &named):
 			return stepError{"start", named.Words}
 		default:
@@ -1977,12 +2016,15 @@ func (r *deployRun) steps(ctx context.Context) error {
 	}
 	startOne := func(p Plan) error {
 		return sub(p, func() error {
+			// A scheduled part gets its own user and the address naming it as
+			// well: what is stored as running is what its runs read (#1825).
+			if err := makeUsers(p, "start"); err != nil {
+				return err
+			}
+			p = current(p)
 			if p.Desired.Schedule != "" {
 				r.log("%s runs on its schedule, so no copy starts now", p.Service.Name)
 				return nil // scheduled jobs run on their schedule, not all the time
-			}
-			if err := makeUsers(p); err != nil {
-				return err
 			}
 			r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
 			res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
@@ -1993,7 +2035,7 @@ func (r *deployRun) steps(ctx context.Context) error {
 
 	// 4. A snapshot of each linked PostgreSQL database, then the release
 	// step, once per deploy group, while the old version keeps serving.
-	rels := r.releases(bg, plans)
+	rels = r.releases(bg, plans)
 	for _, rel := range rels {
 		if rel.note != "" {
 			r.log("Warning: %s", rel.note)
@@ -2041,10 +2083,10 @@ func (r *deployRun) steps(ctx context.Context) error {
 				if len(rel.cmd) == 0 {
 					continue
 				}
-				if err := makeUsers(rel.plan); err != nil {
+				if err := makeUsers(rel.plan, "release"); err != nil {
 					return err
 				}
-				rd := releaseSpec(rel.plan, rel.cmd)
+				rd := releaseSpec(current(rel.plan), rel.cmd)
 				r.log("Running the release step in %s: %s", rel.plan.Service.Name, strings.Join(rel.cmd, " "))
 				if _, err := job(proto.JobRelease, rd, nil, 30*time.Minute); err != nil {
 					return err
