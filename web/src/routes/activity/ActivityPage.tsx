@@ -143,15 +143,24 @@ export function ActivityPage() {
 						label="Activity"
 						className="mt-3.5"
 						hideHead
+						narrowCols="34px minmax(0, 1fr)"
 						rows={shown}
 						rowKey={(a) => String(a.id)}
 						empty="Nothing here from them yet."
 						cols={[
-							{ id: 'who', h: 'Who', w: '34px', cell: (a) => <Who a={a} /> },
+							{
+								id: 'who',
+								h: 'Who',
+								w: '34px',
+								// On a phone the face stays beside what happened, the time under it (#1779).
+								className: '@max-row:col-1 @max-row:row-span-2 @max-row:self-start',
+								cell: (a) => <Who a={a} />,
+							},
 							{
 								id: 'what',
 								h: 'What',
 								w: 'minmax(0, 1fr)',
+								className: '@max-row:col-2',
 								cell: (a) => (
 									<span className="grid min-w-0 gap-0.5 text-ink-2">
 										<span>
@@ -166,7 +175,8 @@ export function ActivityPage() {
 								id: 'when',
 								h: 'When',
 								w: '150px',
-								className: 'text-right tabular-nums',
+								className:
+									'text-right tabular-nums @max-row:col-2 @max-row:text-left @max-row:text-note @max-row:text-ink-3',
 								cell: (a) => (
 									<time dateTime={a.at} title={whenExact(a.at)}>
 										{when(a.at)}

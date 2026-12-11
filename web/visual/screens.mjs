@@ -899,7 +899,7 @@ SCREENS.servers7 = {
 		['add button', 'main header a', '.row-flex .btn.primary', { text: true }],
 		['server name', 'main tbody tr b', '.tb7-n b'],
 		['server line', 'main tbody tr small', '.tb7-n small'],
-		['state word', 'main tbody tr:nth-child(2) td:nth-child(2) span', '.tb7-r:nth-child(3) .state'],
+		['state word', 'main tbody tr:nth-child(2) td:nth-child(2) > div span', '.tb7-r:nth-child(3) .state'],
 		['figure', 'main tbody tr:nth-child(2) td:nth-child(4) span span', '.tb7-r:nth-child(3) .tb7-bar .num'],
 		['bar', 'main tbody tr:nth-child(2) [role="meter"]', '.tb7-r:nth-child(3) .tb7-bar .meter'],
 		['arrow', 'main tbody tr:nth-child(2) td:last-child a', '.tb7-r:nth-child(3) .tb7-a'],
@@ -926,7 +926,11 @@ SCREENS.apps7 = {
 		['app tile', 'main tbody tr:first-child td:first-child span.hue-tile', '.tb7-r:nth-child(2) .mono-tile'],
 		['app name', 'main tbody tr:first-child b', '.tb7-r:nth-child(2) .tb7-n b'],
 		['parts line', 'main tbody tr:first-child small', '.tb7-r:nth-child(2) .tb7-n small'],
-		['state word', 'main tbody tr:first-child td:nth-child(2) > span > span', '.tb7-r:nth-child(2) .state'],
+		[
+			'state word',
+			'main tbody tr:first-child td:nth-child(2) > div > span > span',
+			'.tb7-r:nth-child(2) .state',
+		],
 		['figure', 'main tbody tr:first-child td:nth-child(5) span span', '.tb7-r:nth-child(2) .tb7-bar .num'],
 		['bar', 'main tbody tr:first-child [role="meter"]', '.tb7-r:nth-child(2) .tb7-bar .meter'],
 		['arrow', 'main tbody tr:first-child td:last-child a', '.tb7-r:nth-child(2) .tb7-a'],
@@ -955,7 +959,7 @@ SCREENS.deployments7 = {
 		['app name', 'main tbody tr:first-child td:nth-child(2) b', '.tb7-r:nth-child(2) .tb7-n b'],
 		['version', 'main tbody tr:first-child td:nth-child(3)', '.tb7-r:nth-child(2) > span:nth-child(3)'],
 		// The sample has one deploy, a live one: compared with the drawing's first live row (its green word).
-		['state word', 'main tbody tr:first-child td:nth-child(4) > span', '.tb7-r > span.ok-t'],
+		['state word', 'main tbody tr:first-child td:nth-child(4) > div > span', '.tb7-r > span.ok-t'],
 		['when', 'main tbody tr:first-child td:last-child', '.tb7-r:nth-child(2) > span:last-child'],
 	],
 	// Kept on purpose: the sample workspaces differ (how many deploys, which is running, an app's name),
@@ -1580,7 +1584,7 @@ const ROWS7 = { people: 2, workspaces: 2, ai: 2 }
 // The names a row has that the drawing's line has not (data or beyond the drawing), one string each.
 const ROWNAMES7 = {
 	backup: ['State'],
-	people: ['kingsley@example.comYou', 'ada@temecms.com'],
+	people: ['kingsley@example.comYouInstance admin', 'ada@temecms.com'],
 	workspaces: ['Harbour & Pine', 'New workspace'],
 	ai: ['AI clients may connect', 'The assistant for workspaces'],
 }

@@ -99,6 +99,19 @@ describe('Activity', () => {
 		expect(table.querySelector('svg[data-glyph="github"]')).not.toBeNull()
 	})
 
+	it('on a phone keeps the face beside what happened and puts the time under it (#1779)', async () => {
+		api({ [`GET ${W}/activity?limit=50`]: { body: { items: [item(1)] } } })
+		renderAt('/w1/activity')
+		const table = await screen.findByRole('table', { name: 'Activity' })
+		const row = within(table).getAllByRole('row').at(-1) as HTMLElement
+		expect(row.style.getPropertyValue('--cols-narrow')).toBe('34px minmax(0, 1fr)')
+		const [who, what, at] = within(row).getAllByRole('cell')
+		expect(who).toHaveClass('@max-row:col-1', '@max-row:row-span-2')
+		expect(what).toHaveClass('@max-row:col-2')
+		expect(at).toHaveClass('@max-row:col-2', '@max-row:text-left')
+		expect(what).not.toHaveClass('@max-row:col-1')
+	})
+
 	it('lists every change with who made it', async () => {
 		api({ [`GET ${W}/activity?limit=50`]: { body: { items: [item(2, { tag: 'by hand' }), item(1)] } } })
 		renderAt('/w1/activity')

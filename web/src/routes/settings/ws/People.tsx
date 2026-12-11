@@ -9,6 +9,7 @@ import { api } from '@/api/client'
 import type { Member, PendingInvite, Role } from '@/api/types'
 import { meQuery, useMe } from '@/auth/session'
 import { Confirm, Pick, useLast } from '@/components/confirm'
+import { Go } from '@/components/link'
 import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -229,6 +230,22 @@ export function People() {
 			<p className="py-2.5 pb-3.5 text-note text-ink-3">
 				Owners can do everything. Admins everything but delete the workspace. Developers deploy and read logs.
 				Viewers only look.
+			</p>
+			{/* Instance admins, who run the whole installation, are made elsewhere (#1779). Its own line, so the
+			    roles sentence stays the drawing's one line. */}
+			<p className="-mt-2 pb-3.5 text-note text-ink-3">
+				These roles are for {w.name} only; instance admins run the whole installation and its control server.{' '}
+				{me.data?.user.instanceAdmin ? (
+					<>
+						Make one under{' '}
+						<Go href={`/${w.id}/control/settings?sec=people`} className="text-brand">
+							People on this installation
+						</Go>{' '}
+						on the control server's page.
+					</>
+				) : (
+					'An instance admin makes another, from the control server’s page.'
+				)}
 			</p>
 			<div className="pb-3.5">
 				<LeavePanel w={w} />

@@ -9,10 +9,14 @@
 // Opens at #/app/<app>/logs. The second version stays at logs-2, the first at logs-1.
 
 function tabLogs7(a) {
-	const u = l2ui(), all = l2Lines(a)
+	// Stackstead's stop lines go by the time chosen, as live: Live reads the last 15 minutes
+	// (to 21:25 here), so the two stops of the 8:42 PM deploy are not in it (#1785). The
+	// sample's own lines stay, as the test serves them whatever the time.
+	const u = l2ui(), all = l2Lines(a).filter((l) => !(l.mark && u.time === 'live' && l.t < '21:10'))
 	const parts = partsOf2(a)
 	const name = (id) => parts.find((p) => p.id === id)?.name || id
-	const byQ = (ls) => ls.filter((l) => !u.q || l.m.toLowerCase().includes(u.q.toLowerCase()))
+	// A stop line stays whatever the text found: a stop explains the lines around it (#1785).
+	const byQ = (ls) => ls.filter((l) => l.mark || !u.q || l.m.toLowerCase().includes(u.q.toLowerCase()))
 	const inPart = byQ(all.filter((l) => u.part === 'all' || l.p === u.part))
 	let shown = inPart.filter((l) => u.level === 'all' || l.lv === u.level)
 	let ctxNote = ''
@@ -38,7 +42,7 @@ function tabLogs7(a) {
 			<span class="t num">${esc(l.t)}</span>
 			<span class="p"><i style="background:${L2_HUE[l.p] || '#999'}"></i>${esc(name(l.p))}</span>
 			<span class="m">${l.lv ? `<b class="lv">${l.lv === 'error' ? 'Error' : 'Warn'}</b>` : ''}${esc(l.m)}</span>
-			<span class="a"><button data-act="l2Ctx" data-a="${i}" title="The lines just before and after, from the same part">Around</button><button data-act="l2Link" data-a="${i}" title="Copy a link to this line">Link</button></span>
+			<span class="a">${l.mark ? '' : `<button data-act="l2Ctx" data-a="${i}" title="The lines just before and after, from the same part">Around</button><button data-act="l2Link" data-a="${i}" title="Copy a link to this line">Link</button>`}</span>
 		</div>`)
 	}
 

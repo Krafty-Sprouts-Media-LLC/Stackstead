@@ -429,6 +429,11 @@
 	.grid > * {
 		min-width: 0;
 	}
+	/* Monospace text is addresses, paths, commands and ids, with no spaces to break at: it may break
+	   anywhere, so a long one wraps inside its box and a button beside it stays beside it (#1779). */
+	.font-mono {
+		overflow-wrap: anywhere;
+	}
 }
 
 .scroll-thin {
