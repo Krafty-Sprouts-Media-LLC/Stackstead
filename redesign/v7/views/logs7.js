@@ -38,7 +38,7 @@ function tabLogs7(a) {
 			<span class="t num">${esc(l.t)}</span>
 			<span class="p"><i style="background:${L2_HUE[l.p] || '#999'}"></i>${esc(name(l.p))}</span>
 			<span class="m">${l.lv ? `<b class="lv">${l.lv === 'error' ? 'Error' : 'Warn'}</b>` : ''}${esc(l.m)}</span>
-			<span class="a"><button data-act="l2Ctx" data-a="${i}" title="The lines just before and after, from the same part">Around</button><button data-act="l2Link" data-a="${i}" title="Copy a link to this line">Link</button></span>
+			<span class="a">${l.mark ? '' : `<button data-act="l2Ctx" data-a="${i}" title="The lines just before and after, from the same part">Around</button><button data-act="l2Link" data-a="${i}" title="Copy a link to this line">Link</button>`}</span>
 		</div>`)
 	}
 

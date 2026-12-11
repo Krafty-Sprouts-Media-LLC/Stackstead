@@ -79,6 +79,8 @@ function l2Lines(a) {
 	add('20:43:09', 'web', '', '[telema] entrypoint: web path, migrate then Next.js', fail842)
 	add('20:43:12', 'web', 'error', 'Error: P1001: Can’t reach database server at localhost:5432', fail842)
 	add('20:43:13', 'web', 'error', '[telema] migrate failed, exiting', fail842)
+	// Stackstead's own line where a copy stopped (#1785, the owner's OK 2026-12-11): no Around or Link.
+	L.push({ t: '20:43:13', p: 'web', lv: 'error', m: 'Stackstead: Web\'s copy stopped on its own (exit code 1).', copy: fail842, mark: true })
 	for (const [s, q] of [['20:43:33', 'task-trash-purge'], ['20:43:33', 'notification-email'], ['20:43:49', 'wp-status-sync'], ['20:44:05', 'notification-email']]) {
 		add(s, 'worker', 'error', `[worker] error queue=${q}: Error: connect ECONNREFUSED 127.0.0.1:6379`, 'From Worker’s copy of the 8:42 PM deploy, replaced at 21:06')
 	}
@@ -89,6 +91,7 @@ function l2Lines(a) {
 	add('20:46:52', 'pg', 'error', 'cp: cannot create regular file ‘/var/lib/stackstead/walspool/01a2239b…/.000000010000000000000001.part’: No such file or directory')
 	add('20:46:52', 'pg', 'warn', 'archive command failed with exit code 1')
 	add('20:46:53', 'pg', '', 'database system is ready to accept connections')
+	L.push({ t: '21:06:00', p: 'worker', lv: '', m: 'Stackstead: Worker\'s copy was stopped by Stackstead to be replaced.', mark: true })
 	add('21:06:35', 'worker', '', '[telema] entrypoint: starting (TELEMA_PROCESS=worker)')
 	add('21:06:35', 'worker', '', '[telema] entrypoint: starting BullMQ worker (no migrate)')
 	add('21:06:36', 'web', '', '[telema] entrypoint: web path, migrate then Next.js')
@@ -144,7 +147,7 @@ function tabLogs2(a) {
 			<span class="p"><i style="background:${L2_HUE[l.p] || '#999'}"></i>${esc(name(l.p))}</span>
 			<span class="lv ${l.lv}">${l.lv === 'error' ? 'error' : l.lv === 'warn' ? 'warn' : ''}</span>
 			<span class="m">${esc(l.m)}</span>
-			<span class="a"><button data-act="l2Ctx" data-a="${i}" title="The lines just before and after, from the same part">Around</button><button data-act="l2Link" data-a="${i}" title="Copy a link to this line">Link</button></span>
+			<span class="a">${l.mark ? '' : `<button data-act="l2Ctx" data-a="${i}" title="The lines just before and after, from the same part">Around</button><button data-act="l2Link" data-a="${i}" title="Copy a link to this line">Link</button>`}</span>
 		</div>`)
 	}
 	return `<div class="l2bar">
