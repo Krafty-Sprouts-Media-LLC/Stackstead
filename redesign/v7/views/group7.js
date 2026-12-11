@@ -54,9 +54,9 @@ const gpState = () => (S.ui.gp ??= { open: false, mode: 'image', repo: GP_REPO, 
 function gpNow(g) {
 	const p = g.pat.trim()
 	if (!g.repo.trim() || !p) return 'Nothing deploys by itself. New images wait for a deploy from here.'
-	const kind = /^(v?\d+)\.\*$/.exec(p)
-	const what = kind ? `New ${kind[1].replace(/^v/, 'v')}.x images of` : p === 'latest' ? 'A new image behind the tag latest of' : `New images matching ${p} of`
-	return `${what} ${g.repo.trim()} deploy by themselves, checked every ${gpEveryWord(g.every)}.`
+	const major = /^(v?\d+)\.\*$/.exec(p)
+	const what = major ? `New ${major[1]}.x images of ${g.repo.trim()}` : `New images of ${g.repo.trim()} matching ${p}`
+	return `${what} deploy by themselves, checked every ${gpEveryWord(g.every) === '1 minute' ? 'minute' : gpEveryWord(g.every)}.`
 }
 
 function gpHTML() {
@@ -81,11 +81,11 @@ function gpHTML() {
 							<div class="row"><input class="input mono" id="gp-pat" style="width:150px" data-in="gpPat" value="${esc(g.pat)}" placeholder="1.*"><span class="muted">check every</span>
 							<select class="select" data-ch="gpEvery" aria-label="Check every">${GP_EVERY.map((e) => `<option value="${e[0]}" ${e[0] === g.every ? 'selected' : ''}>${e[1]}</option>`).join('')}</select></div>
 							<span class="small muted">The running tag is <span class="mono">${GP_LIVE_TAG}</span>, so ${g.pat.trim() === sug ? `<span class="mono">${esc(sug)}</span> follows every ${esc(sug.replace('.*', ''))}.x release` : `<button class="link" data-act="gpSuggest">use <span class="mono">${esc(sug)}</span></button> to follow every ${esc(sug.replace('.*', ''))}.x release`}. A tag such as <span class="mono">latest</span> follows what it points at.</span>
-							<span class="small muted">A new major version (2.0.0) is skipped, not deployed, and listed in the trigger log on Deployments. Pre-releases such as 1.3.0-rc.1 are skipped too.</span></div>
+							<span class="small muted">A new major version is skipped and listed in the trigger log on the Deployments tab.</span></div>
 						<p class="gp-now" role="status" id="gp-now">${esc(gpNow(g))}</p>
 						<p class="small muted">Last checked 9:24 PM. Only the image changes; staged changes wait for a deploy from here.</p>
 						<div class="row"><button class="btn sm primary" data-act="gpSaveArrive">Save how new versions arrive</button><button class="btn sm ghost" data-act="gpStopWatch">Stop watching</button></div>`)}
-					${opt('ci', 'When my CI says so', `<p>Your CI asks Stackstead to deploy the tag it just pushed, with a deploy token for this group. The step waits for the deploy, so a failed deploy fails the CI run.</p><p><a class="link" href="#/settings/tokens">Make a deploy token in Settings, API tokens</a>, then follow <a class="link" href="https://stackstead.dev/docs/deploy-from-ci">Deploy from CI</a>.</p>`)}
+					${opt('ci', 'When my CI says so', `<p>Your CI asks Stackstead to deploy the tag it just pushed, with a deploy token for this group. The step waits for the deploy, so a failed deploy fails the CI run.</p><p><a class="link" href="#/settings/tokens">Make a deploy token in Settings, API tokens</a>.</p>`)}
 				</div>
 			</section>
 			<section class="gp-sec" id="gp-together">
