@@ -935,8 +935,12 @@ type deployRun struct {
 	tail    []string             // the last lines a copy wrote before it failed its health check (#896)
 }
 
+// stepStamp is a step line's clock. It is always UTC, whatever zone the control server is in,
+// because the dashboard reads it as UTC and moves it to the viewer's zone (#1792).
+func stepStamp(t time.Time) string { return t.UTC().Format("15:04:05") }
+
 func (r *deployRun) log(format string, args ...any) {
-	line := r.e.d.Now().Format("15:04:05") + "  " + fmt.Sprintf(format, args...)
+	line := stepStamp(r.e.d.Now()) + "  " + fmt.Sprintf(format, args...)
 	line = variables.MaskValues(r.secret, line)
 	if !strings.HasSuffix(line, "\n") {
 		line += "\n"
