@@ -46,6 +46,14 @@ export type Strip = {
 	alerts: Alert[]
 }
 
+/** What a group says when its parts share no sentence: late backups in their own words. */
+function together(kind: string, words: string, names: string[]) {
+	if (kind !== 'backup-late') return `${words} for ${names.join(', ')}.`
+	return names.length === 2
+		? 'Neither part has been backed up on time.'
+		: `None of these ${names.length} parts has been backed up on time.`
+}
+
 /**
  * The strips an app's open alerts make, in their order. Backup alerts of one
  * kind with the same reason are one strip naming the parts, so a single cause
@@ -60,14 +68,15 @@ export function groupStrips(alerts: Alert[]): Strip[] {
 		const words = GROUP_WORDS[a.kind]
 		// The app is in the link (a part's backups: ?app=…&part=…); parts of two apps never fold together.
 		const app = a.link.replace(/[?&]part=[^&]*/, '').replace(/&$/, '')
-		const key = `${a.kind}\u0000${a.detail}\u0000${app}`
+		// The reason: a failure's detail, else the cause's few words (a skipped restore test keeps it there).
+		const key = `${a.kind}\u0000${a.detail || a.cause?.short || ''}\u0000${app}`
 		const had = words && a.serviceId ? groups.get(key) : undefined
 		if (had) {
 			had.alerts.push(a)
 			const names = had.alerts.map((x) => x.name)
 			had.title = `${words} for ${names.length} parts: ${names.join(', ')}`
 			const same = had.alerts.every((x) => x.what === a.what)
-			had.cause = a.detail || (same ? a.what : `${words} for ${names.join(', ')}.`)
+			had.cause = a.detail || a.cause?.text || (same ? a.what : together(a.kind, words, names))
 			had.link = app
 			continue
 		}

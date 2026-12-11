@@ -110,6 +110,34 @@ describe('one strip per backup cause (#1637)', () => {
 		expect(groupStrips([al('a', 'backup-failing', 'web'), other])).toHaveLength(2)
 	})
 
+	it('keeps apart skipped restore tests whose reasons differ, saying each (#1637 review)', () => {
+		const skipped = (id: string, name: string, short: string) =>
+			({
+				...al(id, 'restore-test-skipped', name, ''),
+				what: `The restore test of ${name} was skipped: ${short}.`,
+				cause: { strength: 'known', text: `${short}.`, short },
+			}) as Alert
+		const apart = groupStrips([
+			skipped('a', 'db', 'not enough disk'),
+			skipped('b', 'cache', 'a restore was running'),
+		])
+		expect(apart.map((s) => s.cause)).toEqual([
+			'The restore test of db was skipped: not enough disk.',
+			'The restore test of cache was skipped: a restore was running.',
+		])
+		const together = groupStrips([
+			skipped('a', 'db', 'not enough disk'),
+			skipped('b', 'cache', 'not enough disk'),
+		])
+		expect(together).toHaveLength(1)
+		expect(together[0].cause).toBe('not enough disk.')
+	})
+
+	it('says late backups in one sentence, not the title again', () => {
+		const got = groupStrips([al('d', 'backup-late', 'db', ''), al('e', 'backup-late', 'cache', '')])
+		expect(got[0].cause).toBe('Neither part has been backed up on time.')
+	})
+
 	it('names restore tests in their own words', () => {
 		const got = groupStrips([al('a', 'restore-test-failed', 'db'), al('b', 'restore-test-failed', 'db2')])
 		expect(got[0].title).toBe('Restore tests failed for 2 parts: db, db2')
