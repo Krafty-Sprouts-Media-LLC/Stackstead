@@ -851,8 +851,16 @@ SCREENS.control7updating = {
 					},
 				}
 			: undefined,
+	// The drawing's update moves on a half-second timer, so the shot could land
+	// past its first step (#1772): stop its timers and hold it there, as live is.
 	v6Steps: async (page) => {
 		await page.click('[data-act="updateNow"]')
+		await page.evaluate(() => {
+			const last = setTimeout(() => {}, 0)
+			for (let id = 1; id <= last; id++) clearInterval(id)
+			S.updating = 5
+			render()
+		})
 		await page.waitForTimeout(400)
 	},
 	pairs: [
