@@ -184,3 +184,20 @@ describe('Meter and Section', () => {
 		expect(screen.getByRole('button', { name: 'Add an app' })).toBeInTheDocument()
 	})
 })
+
+describe('Seg that fits a phone (#1779)', () => {
+	it('sets its choices two to a row, each as wide, only when asked', () => {
+		const opts: [string, string][] = [
+			['512', '512 MB'],
+			['768', '768 MB'],
+			['1024', '1 GB'],
+			['2048', '2 GB'],
+		]
+		const { rerender } = render(<Seg label="Memory" value="1024" options={opts} onChange={() => {}} fit />)
+		const group = screen.getByRole('radiogroup', { name: 'Memory' })
+		expect(group).toHaveClass('max-sm:grid', 'max-sm:grid-cols-2', 'max-sm:w-full')
+		for (const b of within(group).getAllByRole('radio')) expect(b).toHaveClass('justify-center')
+		rerender(<Seg label="Memory" value="1024" options={opts} onChange={() => {}} />)
+		expect(screen.getByRole('radiogroup', { name: 'Memory' })).not.toHaveClass('max-sm:grid')
+	})
+})

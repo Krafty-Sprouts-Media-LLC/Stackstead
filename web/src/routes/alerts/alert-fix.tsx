@@ -145,6 +145,7 @@ export function AlertFix({ ws, alert, fix }: { ws: string; alert: Alert; fix: Fi
 				<Seg
 					small
 					tint
+					fit
 					label={`Memory for ${fix.service}`}
 					value={pick}
 					current={String(sizes.find((s) => s.current)?.mb ?? '')}
