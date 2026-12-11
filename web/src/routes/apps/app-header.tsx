@@ -105,6 +105,7 @@ export function AppTabs({
 	// edge with more tabs past it fades, so the row reads as one that goes on.
 	const bar = useRef<HTMLElement>(null)
 	const [more, setMore] = useState({ before: false, after: false })
+	// biome-ignore lint/correctness/useExhaustiveDependencies: rerun when the open tab or the tabs shown change, read through the DOM.
 	useEffect(() => {
 		const el = bar.current
 		if (!el) return
@@ -121,12 +122,16 @@ export function AppTabs({
 			})
 		look()
 		el.addEventListener('scroll', look, { passive: true })
+		// The bar's width or its tabs can change without the window's: watch the bar itself.
+		const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(look)
+		seen?.observe(el)
 		window.addEventListener('resize', look)
 		return () => {
 			el.removeEventListener('scroll', look)
 			window.removeEventListener('resize', look)
+			seen?.disconnect()
 		}
-	}, [current])
+	}, [current, tabs.length])
 	return (
 		<nav
 			ref={bar}
