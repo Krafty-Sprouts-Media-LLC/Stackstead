@@ -10,10 +10,10 @@ describe('logsAsText', () => {
 	})
 	it('writes local times with their offset under the note', () => {
 		process.env.TZ = 'Africa/Lagos'
-		const rows = [
+		const rows: { at: string; part: string; partId: string; level?: string; text: string }[] = [
 			{ at: '2026-12-11T05:03:02.123Z', part: 'Web', partId: 'w', level: 'info', text: 'started' },
 			{ at: '2026-12-11T05:03:03.000Z', part: 'Web', partId: 'w', text: 'ready' },
-		] as Parameters<typeof logsAsText>[0]
+		]
 		const out = logsAsText(rows, (r) => r.part).split('\n')
 		expect(out[0]).toMatch(/^# Times are in your local time \(UTC\+1\)\.$/)
 		expect(out[1]).toBe('2026-12-11 06:03:02.123+01:00 Web info started')

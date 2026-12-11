@@ -208,7 +208,7 @@ export function ServersPage() {
 										)}
 									</span>
 								)
-							const st = serverState(s as Server, 'row', diskForecast(alerts.data, s.id))
+							const st = serverState(s as Server, 'row', diskForecast(alerts.data, (s as Server).id))
 							return <StateWord tone={st.tone}>{st.word}</StateWord>
 						},
 					},

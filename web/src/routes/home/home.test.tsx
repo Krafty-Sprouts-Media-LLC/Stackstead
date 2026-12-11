@@ -202,7 +202,7 @@ const overview = (over: Record<string, unknown> = {}) => ({
 	...over,
 })
 
-function api(extra: Record<string, Reply> = {}) {
+function api(extra: Parameters<typeof mockApi>[0] = {}) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: ME },
@@ -487,7 +487,7 @@ describe('Home', () => {
 
 	it('ticks no step while the servers are being read (#1801)', async () => {
 		api({
-			[`GET ${W}/servers`]: () => new Promise(() => {}),
+			[`GET ${W}/servers`]: (): Promise<Reply> => new Promise(() => {}),
 			[`GET ${W}/projects`]: { body: { projects: [] } },
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		})
