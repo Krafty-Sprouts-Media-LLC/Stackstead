@@ -321,6 +321,55 @@ func TestAppMapCopies(t *testing.T) {
 	}
 }
 
+// #1795: a part's peak over the last five minutes: its copies' peaks added up
+// in the worst minute, and when that minute was.
+func TestAppMapPeak(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, project, envID, web := mapSetup(t, e, c, ws)
+	var server string
+	if err := e.deps.Pool.QueryRow(context.Background(), `select server_id::text from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	mustExec(t, e, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes) values ($1, $2, $3, 7, 146, 768)`, web, server, now)
+	row := func(container string, ago time.Duration, peak int) {
+		mustExec(t, e, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes)
+			values ($1, $2, $3, $4, 60, date_trunc('minute', $5::timestamptz), 100, $6, 768)`, web, server, container, now.Add(-time.Hour), now.Add(-ago), peak)
+	}
+	row("web-a", 3*time.Minute, 400)
+	row("web-b", 3*time.Minute, 290) // the same minute: 690 together
+	row("web-a", time.Minute, 500)
+	row("web-a", 8*time.Minute, 9999) // older than five minutes: not "recent"
+	mustExec(t, e, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes)
+		values ($1, $2, 'web-a', $3, 3600, date_trunc('hour', $4::timestamptz), 100, 9999, 768)`, web, server, now.Add(-time.Hour), now.Add(-time.Minute))
+
+	code, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
+	if code != 200 {
+		t.Fatalf("map = %d %v", code, out)
+	}
+	p := mapParts(t, out)["web"]
+	if p["peakBytes"] != float64(690) {
+		t.Fatalf("peakBytes = %v, want 690 (two copies in the worst minute)", p["peakBytes"])
+	}
+	at, err := time.Parse(time.RFC3339, p["peakAt"].(string))
+	if err != nil || !at.Equal(now.Add(-3*time.Minute).Truncate(time.Minute)) {
+		t.Fatalf("peakAt = %v (%v), want the minute 3 minutes ago", p["peakAt"], err)
+	}
+}
+
+// No copy figures in the last five minutes: no peak is sent, not a zero one.
+func TestAppMapNoPeakWithoutSamples(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, project, _, _ := mapSetup(t, e, c, ws)
+	_, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
+	p := mapParts(t, out)["web"]
+	if _, ok := p["peakBytes"]; ok {
+		t.Fatalf("peakBytes = %v, want none", p["peakBytes"])
+	}
+}
+
 // #1712: a scheduled job says its last run (when, how it ended) and its next,
 // so the map can say it waits between runs.
 func TestAppMapJobRuns(t *testing.T) {
