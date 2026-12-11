@@ -445,7 +445,7 @@ type TokenEntry struct {
 }
 
 // ForToken lists target's newest deployments for a deploy token, newest
-// first: those made for the target itself (its deploy group or service, or, for an app, its production environment),
+// first: those made for the target itself (its deploy group or service),
 // the same ones the token reads one by one.
 func ForToken(ctx context.Context, q db.Querier, ws, target, token uuid.UUID, limit int) ([]TokenEntry, error) {
 	rows, err := q.Query(ctx, `select id, status, tag, created_at, finished_at,
@@ -453,8 +453,7 @@ func ForToken(ctx context.Context, q db.Querier, ws, target, token uuid.UUID, li
 				when started_by_token is not null or trigger = 'ci' then 'anotherToken'
 				when trigger in ('git', 'registry', 'restore', 'refresh', 'preview') then 'automatic'
 				else 'person' end
-		from deployments where workspace_id = $1 and (group_id = $2 or service_id = $2
-			or environment_id = (select `+projects.ProductionEnvSQL+` from projects p where p.workspace_id = $1 and p.id = $2))
+		from deployments where workspace_id = $1 and (group_id = $2 or service_id = $2)
 		order by created_at desc, id desc limit $4`, ws, target, token, limit)
 	if err != nil {
 		return nil, err
