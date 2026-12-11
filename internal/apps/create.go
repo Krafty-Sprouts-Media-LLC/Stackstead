@@ -3,7 +3,6 @@ package apps
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -83,17 +82,14 @@ func RefreshRepo(ctx context.Context, q db.Querier, rr RepoReader, installationI
 		where installation_id = $1 and repo_id = $2 and removed_at is null`, installationID, repoID, r.FullName, r.DefaultBranch, r.Private)
 }
 
-// madeSecretLen is how long a secret Stackstead makes is.
-const madeSecretLen = 48
-
-func randomSecret() string {
-	const letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-	b := make([]byte, madeSecretLen)
-	_, _ = rand.Read(b)
-	for i := range b {
-		b[i] = letters[int(b[i])%len(letters)]
+// madeSecret makes the value of a secret the app asks for, as Import a Compose
+// file makes it (compose.MakeSecret): APP_KEY as Laravel reads it, "base64:"
+// and 32 random bytes (#1821), any other as 48 random letters and digits.
+func madeSecret(name string) (string, error) {
+	if name == "APP_KEY" {
+		return compose.MakeSecret(compose.KindAppKey)
 	}
-	return string(b)
+	return compose.MakeSecret(compose.KindPassword)
 }
 
 // unreadable is the refusal when the repository can no longer be read.
@@ -725,7 +721,11 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 		case v.State == VarSet && v.Name == "PORT" && port > 0:
 			value = fmt.Sprint(port)
 		case v.State == VarSet && madeSecrets[v.Name]:
-			value, meta.Secret = randomSecret(), true
+			made, err := madeSecret(v.Name)
+			if err != nil {
+				return err
+			}
+			value, meta.Secret = made, true
 		case v.State == VarSet && ownURLs[v.Name]:
 			value, meta.Expand = "${PUBLIC_URL}", true
 		default:

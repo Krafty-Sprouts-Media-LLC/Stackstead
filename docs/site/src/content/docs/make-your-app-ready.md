@@ -57,7 +57,7 @@ Read the database from `DATABASE_URL`, not from separate host, user and password
      - `PORT`, `DATABASE_URL` and `REDIS_URL`.
      - The panel's address, for an app that deploys itself: read `STACKSTEAD_PANEL_URL`, or write `STACKSTEAD_URL: ${STACKSTEAD_PANEL_URL}` in its Compose file.
      - The app's own address: `BETTER_AUTH_URL`, `NEXTAUTH_URL`, `APP_URL`, `PUBLIC_URL`, `SITE_URL`, `BASE_URL`, `NEXT_PUBLIC_APP_URL` or `NEXT_PUBLIC_SITE_URL`.
-     - The secrets it makes: `BETTER_AUTH_SECRET`, `NEXTAUTH_SECRET`, `AUTH_SECRET`, `SESSION_SECRET`, `JWT_SECRET`, `APP_KEY`, `SECRET_KEY_BASE` and `SECRET_KEY`.
+     - The secrets it makes: `BETTER_AUTH_SECRET`, `NEXTAUTH_SECRET`, `AUTH_SECRET`, `SESSION_SECRET`, `JWT_SECRET`, `APP_KEY`, `SECRET_KEY_BASE` and `SECRET_KEY`. `APP_KEY` is made as Laravel expects, `base64:` and 32 random bytes; the others are 48 random letters and digits.
    - **Give optional groups one prefix.** When one `SMTP_` variable has a value, its empty siblings are left empty instead of asked for. A name your Compose file marks required (step 2) is always asked for, whatever its group holds.
 2. **Mark what the app can't start without as required, in its Compose file.** Only a required variable holds the deploy until it has a value. The rest of `.env.example` is asked for, but does not hold it.
    - `${NAME}`, or `${NAME:?why it is needed}`: required. The message after `:?` is shown beside the field.
