@@ -154,6 +154,11 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 		}
 		st, err := r.Driver.Stats(ctx, c.Name)
 		if err != nil {
+			// Not read: its interval's peak is still a measured peak of this run; it is
+			// sent as a final rather than lost, and the next interval starts fresh.
+			if p := r.OOM.TakePeak(c.Name, c.StartedAt); p > 0 {
+				r.addFinals([]proto.PeakFinal{{ServiceID: c.ServiceID, Name: c.Name, StartedAt: c.StartedAt, PeakBytes: p}})
+			}
 			continue
 		}
 		if isProxy(c.ServiceID) || c.ServiceID == BuilderName {
@@ -175,7 +180,9 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 		s.CPUPct += st.CPUPct
 		s.MemBytes += st.MemBytes
 		if st.MemBytes >= 0 && !c.StartedAt.IsZero() {
-			s.Copies = append(s.Copies, proto.CopyMem{Name: c.Name, StartedAt: c.StartedAt, MemBytes: st.MemBytes, MemLimitBytes: st.MemLimitBytes})
+			// Its highest working set since the last sample, where the watch could read it (#1795).
+			s.Copies = append(s.Copies, proto.CopyMem{Name: c.Name, StartedAt: c.StartedAt, MemBytes: st.MemBytes, MemLimitBytes: st.MemLimitBytes,
+				PeakBytes: r.OOM.TakePeak(c.Name, c.StartedAt)})
 		}
 		s.MemLimitBytes += st.MemLimitBytes
 		m := ioMark{at: now, rx: st.NetRxBytes, tx: st.NetTxBytes, read: st.DiskReadBytes, write: st.DiskWriteBytes}
@@ -190,6 +197,7 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 			s.DiskWriteBps += rate(prev.write, m.write, secs)
 		}
 	}
+	r.addFinals(r.OOM.TakeFinals()) // runs that ended since the last sample (#1795)
 	r.mu.Lock()
 	r.io = marks
 	r.ownContainers = own
@@ -210,4 +218,26 @@ func rate(from, to uint64, secs float64) uint64 {
 		return 0
 	}
 	return uint64(float64(to-from) / secs)
+}
+
+// addFinals keeps the last peaks of runs that ended until the next sample sends them.
+func (r *Reconciler) addFinals(fs []proto.PeakFinal) {
+	if len(fs) == 0 {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.finals = append(r.finals, fs...)
+	if len(r.finals) > 200 {
+		r.finals = r.finals[len(r.finals)-200:]
+	}
+}
+
+// PeakFinals returns the last peaks of runs that ended since the last call (#1795).
+func (r *Reconciler) PeakFinals() []proto.PeakFinal {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f := r.finals
+	r.finals = nil
+	return f
 }

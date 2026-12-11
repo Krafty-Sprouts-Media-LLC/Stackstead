@@ -1325,6 +1325,70 @@ describe('review fixes', () => {
 		expect(within(panel).queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
 	})
 
+	it('reads the map every 5 seconds, and only while the page is visible (#1795)', () => {
+		const q = appMapQuery('w1', 'p1')
+		expect(q.refetchInterval).toBe(5_000)
+		expect(q.refetchIntervalInBackground).toBe(false)
+	})
+
+	it('says how old the newest sample is, not when the map was fetched (#1795)', async () => {
+		const sampledAt = new Date(Date.now() - 2 * 60_000).toISOString()
+		const map = {
+			...prodMap,
+			now: new Date().toISOString(),
+			parts: prodMap.parts.map((x) => ({ ...x, sampledAt })),
+		}
+		api('owner', [booking], {
+			[`GET ${W}/projects/p1/map`]: { body: map },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByText('as of 2 min ago')).toBeInTheDocument()
+		expect(screen.getByRole('heading', { name: /^Its parts/ }).textContent).not.toContain('as of')
+	})
+
+	it('the part panel says the memory now and the peak on one line (#1795)', async () => {
+		const at = new Date()
+		at.setHours(5, 31, 0, 0)
+		const map = {
+			...prodMap,
+			parts: prodMap.parts.map((x) =>
+				x.name === 'web' ? { ...x, peakBytes: 450 * 1024 ** 2, peakAt: at.toISOString() } : x,
+			),
+		}
+		api('owner', [booking], {
+			[`GET ${W}/projects/p1/map`]: { body: map },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+		})
+		renderAt('/w1/apps/p1')
+		const group = await screen.findByRole('group', { name: /parts and what reaches what/ })
+		await userEvent.click(within(group).getByRole('button', { name: /^web/ }))
+		const panel = screen.getByRole('region', { name: 'web' })
+		expect(within(panel).getByText('300 MB now · peaked 450 MB at 05:31')).toBeInTheDocument()
+	})
+
+	it('counts a sample’s age on the server’s clock, whatever the browser’s says (#1795)', async () => {
+		// A sample 2 minutes before the server's now, years before this browser's clock.
+		const map = {
+			...prodMap,
+			now: '2020-01-01T10:02:00Z',
+			parts: prodMap.parts.map((x) => ({ ...x, sampledAt: '2020-01-01T10:00:00Z' })),
+		}
+		api('owner', [booking], {
+			[`GET ${W}/projects/p1/map`]: { body: map },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByText('as of 2 min ago')).toBeInTheDocument()
+	})
+
+	it('says nothing of age when no part has a sample', async () => {
+		api('owner', [booking])
+		renderAt('/w1/apps/p1')
+		await screen.findByRole('heading', { name: /^Its parts/ })
+		expect(screen.queryByText(/^as of /)).not.toBeInTheDocument()
+	})
+
 	it('switching environment keeps the last map on screen while the next one loads', () => {
 		expect(appMapQuery('w1', 'p1', 'e2').placeholderData).toBeDefined()
 	})

@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import {
 	agoShort,
+	asOf,
 	LOCAL_TIMES_NOTE,
 	localLogLine,
 	localLogLines,
@@ -161,5 +162,20 @@ describe('localStamp', () => {
 		process.env.TZ = 'Europe/London'
 		expect(localStamp('2026-07-01T12:00:00Z')).toBe('2026-07-01 13:00:00+01:00')
 		expect(localStamp('2026-12-01T12:00:00Z')).toBe('2026-12-01 12:00:00+00:00')
+	})
+})
+
+describe('asOf (#1795)', () => {
+	it('says how old a figure is, in seconds while it is fresh', () => {
+		const now = 1_000_000_000
+		expect(asOf(now - 12_000, now)).toBe('as of 12 s ago')
+		expect(asOf(now - 1_000, now)).toBe('as of just now')
+		expect(asOf(now - 59_400, now)).toBe('as of 59 s ago')
+		expect(asOf(now - 150_000, now)).toBe('as of 3 min ago')
+		expect(asOf(now - 2 * 3600_000, now)).toBe('as of 2 h ago')
+	})
+
+	it('says nothing before there is a figure', () => {
+		expect(asOf(0, 1_000_000)).toBe('')
 	})
 })
