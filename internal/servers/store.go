@@ -234,9 +234,26 @@ func (st *Store) Touch(ctx context.Context, id uuid.UUID, now time.Time) (bool, 
 // SaveCacheUsed records how big a server's build cache is, as its helper last
 // reported it, and keeps it as an hourly figure beside the disk's (#1798), so the disk
 // forecast can leave the cache out of every day, not only of now. A 0 does not wipe
-// the hour's real figure: a helper that has just restarted says 0 before it has looked.
+// the figure, nor starts an hour: a helper that has just restarted says 0 before it has looked.
+// Clearing the cache says 0 through ForgetCacheUsed.
 func (st *Store) SaveCacheUsed(ctx context.Context, id uuid.UUID, bytes int64) error {
 	bytes = max(bytes, 0)
+	if bytes == 0 {
+		var cur int64
+		if err := st.pool.QueryRow(ctx, `select build_cache_bytes from servers where id = $1`, id).Scan(&cur); err == nil && cur > 0 {
+			return nil // no new hour starts at 0, and the figure stays, until clearing says so
+		}
+	}
+	return st.putCacheUsed(ctx, id, bytes)
+}
+
+// ForgetCacheUsed records that the build cache was cleared: the one time a 0 is believed at once.
+func (st *Store) ForgetCacheUsed(ctx context.Context, id uuid.UUID) error {
+	return st.putCacheUsed(ctx, id, 0)
+}
+
+// putCacheUsed stores the figure on the server and in the hour's row.
+func (st *Store) putCacheUsed(ctx context.Context, id uuid.UUID, bytes int64) error {
 	if _, err := st.pool.Exec(ctx, `update servers set build_cache_bytes = $2 where id = $1 and build_cache_bytes <> $2`, id, bytes); err != nil {
 		return err
 	}
@@ -244,8 +261,7 @@ func (st *Store) SaveCacheUsed(ctx context.Context, id uuid.UUID, bytes int64) e
 		values (3600, 'server', $1::text, 'cache', $3, $2::float8, $2::float8, $2::float8)
 		on conflict (step, kind, subject, name, at) do update
 		set avg = excluded.avg, peak = excluded.peak, sum = excluded.sum
-		where metric_rollups.avg is distinct from excluded.avg
-		  and not (excluded.avg = 0 and metric_rollups.avg > 0)`, id.String(), float64(bytes), time.Now().UTC().Truncate(time.Hour))
+		where metric_rollups.avg is distinct from excluded.avg`, id.String(), float64(bytes), time.Now().UTC().Truncate(time.Hour))
 	return err
 }
 

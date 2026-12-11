@@ -179,8 +179,36 @@ func TestSaveCacheUsed_ZeroDoesNotOverwriteTheHour(t *testing.T) {
 	if want := time.Now().UTC().Truncate(time.Hour); !at.Equal(want) && !at.Equal(want.Add(-time.Hour)) {
 		t.Fatalf("hour row at %v, want %v", at, want)
 	}
-	// The server's own figure still follows the helper: it really is 0 now.
+}
+
+// #1798: a helper that has just restarted says 0 before it has looked: that does not replace the
+// server's figure either, nor start a new hour at 0. Clearing the cache does say 0.
+func TestSaveCacheUsed_ZeroKeepsTheFigureUntilCleared(t *testing.T) {
+	f := newFixture(t)
+	id := f.sized(t, f.wsA, "edge-01", 8, 16*gib, 200*gib)
+	ctx := context.Background()
+	if err := f.store.SaveCacheUsed(ctx, id, 7*gib); err != nil {
+		t.Fatal(err)
+	}
+	// A new hour: no row yet, and the helper's first word is 0.
+	if _, err := f.pool.Exec(ctx, `delete from metric_rollups where name = 'cache'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.SaveCacheUsed(ctx, id, 0); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := f.store.Get(ctx, f.wsA, id); s.BuildCacheBytes != 7*gib {
+		t.Fatalf("a 0 replaced the figure: %d", s.BuildCacheBytes)
+	}
+	var n int
+	_ = f.pool.QueryRow(ctx, `select count(*) from metric_rollups where name = 'cache'`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("a 0 began a new hour: %d rows", n)
+	}
+	if err := f.store.ForgetCacheUsed(ctx, id); err != nil {
+		t.Fatal(err)
+	}
 	if s, _ := f.store.Get(ctx, f.wsA, id); s.BuildCacheBytes != 0 {
-		t.Fatalf("server says %d", s.BuildCacheBytes)
+		t.Fatalf("cleared, and still %d", s.BuildCacheBytes)
 	}
 }
