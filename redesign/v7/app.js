@@ -201,6 +201,7 @@ function render(opts = {}) {
 	const page = $('#page')
 	const active = document.activeElement
 	const keep = active && active.id && page.contains(active) ? { id: active.id, s: active.selectionStart, e: active.selectionEnd, v: active.value } : null
+	if (typeof emptyWorkspace === 'function') emptyWorkspace()
 	const v = VIEWS[R.name] || VIEWS.notfound
 	let html
 	try { html = v(R) } catch (err) { console.error(err); html = `<div class="empty"><p>This screen could not be drawn.</p><p class="small">${esc(err.message)}</p><p style="margin-top:12px"><a class="link" href="#/">Back to Home</a></p></div>` }

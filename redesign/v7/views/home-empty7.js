@@ -3,18 +3,45 @@
 // joined, an app was added, its first deploy is live), drawn in v7's cards.
 // The sample is the owner's case, a second workspace (Tecky Planet) with one
 // server and no app: step 1 is ticked, step 2 is the one to do, step 3 waits.
-// Opens at #/home-empty. ?empty=none draws the same page with no server yet.
+// Opens at #/home-empty; with ?empty=none before the # (index.html?empty=none#/home-empty)
+// it draws the workspace before any server has joined.
 
 const FIRST_RUN = {
 	workspace: 'Tecky Planet',
-	server: { name: 'tecky-01' },
+	// The one server that has joined; ?empty=none draws the workspace before it.
+	server: { id: 'tecky-01', name: 'tecky-01' },
 	apps: 0,
 	deploys: 0,
 }
 
+/**
+ * Makes the whole drawing (sidebar, counts, search) show this route's empty
+ * workspace: Tecky Planet with no app and one server (none with ?empty=none),
+ * and puts the sample installation back when the route is left. app.js calls
+ * it before each render.
+ */
+let SAVED = null
+function emptyWorkspace() {
+	const none = location.search.includes('empty=none')
+	const key = R.name === 'home-empty' ? (none ? 'none' : 'one') : null
+	if (SAVED && SAVED.key === key) return
+	if (SAVED) {
+		Object.assign(S, SAVED.keep)
+		S.workspace = SAVED.workspace
+		SAVED = null
+	}
+	if (!key) return
+	const keep = { apps: S.apps, servers: S.servers, deployments: S.deployments, problems: S.problems, suggestions: S.suggestions, activity: S.activity }
+	SAVED = { key, keep, workspace: S.workspace }
+	const joined = { ...srvOf('test-01'), id: FIRST_RUN.server.id, name: FIRST_RUN.server.name, since: Date.now() - 6 * MIN }
+	S.apps = []; S.deployments = []; S.problems = []; S.suggestions = []; S.activity = []
+	S.servers = [S.servers[0], ...(key === 'one' ? [joined] : [])]
+	S.workspace = { ...S.workspace, name: FIRST_RUN.workspace, short: 'TP' }
+}
+
 VIEWS['home-empty'] = () => {
 	const none = location.search.includes('empty=none')
-	const hasServer = !none && !!FIRST_RUN.server
+	const hasServer = !none
 	const hasApp = FIRST_RUN.apps > 0
 	const hasDeploy = FIRST_RUN.deploys > 0
 	const steps = [
