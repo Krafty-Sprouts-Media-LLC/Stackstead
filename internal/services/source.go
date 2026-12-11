@@ -341,6 +341,11 @@ func RegisterSourceActions(reg *actions.Registry, repos Repos) {
 				}
 				return actions.Result{}, actions.Invalid(s.Name + " already uses an image from a registry.")
 			}
+			if to == SourceGit {
+				if err := refuseWhileOnGitHub(ctx, tx, s); err != nil {
+					return actions.Result{}, err
+				}
+			}
 			src.Active = to
 			summary := "Switched " + s.Name + " to an image from a registry (" + s.Image + ":" + s.Tag + ")."
 			if to == SourceGit {

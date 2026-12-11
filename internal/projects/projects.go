@@ -33,6 +33,41 @@ type Project struct {
 	// Description is the app's "what" line, one short sentence; empty when
 	// not given (migration 00052).
 	Description string
+	// BuildWhere is where the app's images are built: BuildServer (its own
+	// server, from Git) or BuildGitHub (its GitHub workflow, #1800).
+	BuildWhere string
+	// BuildTokenID is the deploy token kept in the repository's secrets for
+	// the workflow's call, and BuildPRURL the pull request that added the
+	// workflow; both nil or empty until Build on GitHub is set up.
+	BuildTokenID *uuid.UUID
+	BuildPRURL   string
+}
+
+// Where an app's images are built (#1800).
+const (
+	BuildServer = "server"
+	BuildGitHub = "github"
+)
+
+const projectCols = `id, workspace_id, name, slug, created_at, description, build_where, build_token_id, coalesce(build_pr_url, '')`
+
+// ProductionEnvironment is the id of the app's production copy: the stored
+// mark, or, for an app made before there was one, the environment named
+// production, else the first made (the order migration 00039 used). The
+// ids are checked against workspace wsID.
+func ProductionEnvironment(ctx context.Context, q db.Querier, wsID, projectID uuid.UUID) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := q.QueryRow(ctx, `select coalesce(p.production_env_id, (
+			select e.id from environments e where e.project_id = p.id and e.pull_request is null
+			order by lower(e.name) = 'production' desc, e.created_at, e.id limit 1))
+		from projects p where p.workspace_id = $1 and p.id = $2`, wsID, projectID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, ErrNotFound
+	}
+	if err == nil && id == uuid.Nil {
+		return uuid.Nil, ErrNotFound // an app with no environment yet
+	}
+	return id, err
 }
 
 // Environment is one copy of a project (production, staging) on one server.
@@ -113,7 +148,7 @@ func Can(ctx context.Context, q db.Querier, a actions.Actor, wsID, projectID uui
 
 func scanProject(r pgx.Row) (Project, error) {
 	var p Project
-	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Slug, &p.CreatedAt, &p.Description)
+	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Slug, &p.CreatedAt, &p.Description, &p.BuildWhere, &p.BuildTokenID, &p.BuildPRURL)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Project{}, ErrNotFound
 	}
@@ -122,7 +157,7 @@ func scanProject(r pgx.Row) (Project, error) {
 
 // Get returns one project the person may see.
 func Get(ctx context.Context, q db.Querier, a actions.Actor, wsID, id uuid.UUID) (Project, error) {
-	p, err := scanProject(q.QueryRow(ctx, `select id, workspace_id, name, slug, created_at, description from projects where workspace_id = $1 and id = $2`, wsID, id))
+	p, err := scanProject(q.QueryRow(ctx, `select `+projectCols+` from projects where workspace_id = $1 and id = $2`, wsID, id))
 	if err != nil {
 		return Project{}, err
 	}
@@ -142,7 +177,7 @@ func List(ctx context.Context, q db.Querier, a actions.Actor, wsID uuid.UUID) ([
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `select id, workspace_id, name, slug, created_at, description from projects
+	rows, err := q.Query(ctx, `select `+projectCols+` from projects
 		where workspace_id = $1 and ($2 or id = any($3)) order by lower(name)`, wsID, all, ids)
 	if err != nil {
 		return nil, err
