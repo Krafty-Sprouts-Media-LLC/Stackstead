@@ -338,9 +338,18 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 		} else if label, ok := temporaryLabel(ctx, c.Pool, r.svc, r.env); ok {
 			host = appHost(label, r.env, r.domain)
 		} else {
-			// No name it may answer at (every form held, or not stored
-			// yet): no record, and nothing else is removed this run.
-			complete = false
+			// No name it may answer at (every form held): no record, and it
+			// holds nothing else back (#1376). A label it still has stored
+			// (a renamed part) keeps only that record; unread, nothing goes.
+			var own string
+			err := c.Pool.QueryRow(ctx, `select label from address_labels where workspace_id = $1 and service_id = $2 and not kept`,
+				r.svc.WorkspaceID, r.svc.ID).Scan(&own)
+			switch {
+			case err == nil:
+				wanted[recordKey(r.svc.WorkspaceID, appHost(strings.TrimSuffix(own, suffix(r.env)), r.env, r.domain))] = true
+			case !errors.Is(err, pgx.ErrNoRows):
+				complete = false
+			}
 			continue
 		}
 		wanted[recordKey(r.svc.WorkspaceID, host)] = true

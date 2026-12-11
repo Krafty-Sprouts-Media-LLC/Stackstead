@@ -69,7 +69,7 @@ func (r *Rules) serverShortRule(ctx context.Context, ws, server uuid.UUID, name 
 	rows, err := r.pool().Query(ctx, `select s.name, c.mem_bytes from (
 			select distinct on (service_id) service_id, mem_bytes from container_samples
 			where server_id = $1 and at > $2 and mem_bytes is not null order by service_id, at desc) c
-		join services s on s.id = c.service_id order by c.mem_bytes desc, s.name limit 3`, server, now.Add(-shortLook))
+		join services s on s.id = c.service_id and s.workspace_id = $3 order by c.mem_bytes desc, s.name limit 3`, server, now.Add(-shortLook), ws)
 	if err != nil {
 		return err
 	}

@@ -7,6 +7,17 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.13.7] - 2026-12-11
+
+Stale app addresses are cleaned up again, and memory figures only ever count a workspace's own servers. Update with the **Update** button; helpers update themselves.
+
+### Domains
+
+- A part that can have no address name (every form of its name taken) no longer stops Stackstead removing the workspace's DNS records for addresses that are gone. A renamed part in that state keeps only its own old record (#1376).
+
+### Servers
+
+- A part's booked memory, and the parts **Memory nearly full** names, only count memory reported by the workspace's own servers (#1727).
 ## [1.13.6] - 2026-12-11
 
 A deploy left waiting for your choice now says so, and a second linked MariaDB or MySQL's address name is known. Update with the **Update** button; helpers update themselves.
