@@ -44,6 +44,7 @@ Apps can build on GitHub instead of on their server, Deployments speaks plainly,
 
 ### Fixes
 
+- **Add an app** makes `APP_KEY` as Laravel expects, `base64:` and 32 random bytes, as Import a Compose file already did (#1821). It made 48 plain letters, which Laravel and Teme refuse, so their release step stopped. An app added before keeps its key: set `APP_KEY` on its **Variables** to the output of `echo "base64:$(openssl rand -base64 32)"`, then deploy.
 - Times in a deploy step's lines are right on servers off UTC, and copied or downloaded logs give your local time and say so (#1792).
 - The terminal has no empty scrollbars around it (#1799).
 - **Add a registry login** shows its example as an example, so **Save** is not stuck grey (#1802).
