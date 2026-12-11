@@ -390,3 +390,40 @@ func TestRollbackApp_PointsAtTheDeployItBroughtBack(t *testing.T) {
 		t.Fatal("a rollback to a deploy that does not exist went ahead")
 	}
 }
+
+// #1794: a part's version carries its size (memory, CPU, copies), so the page can
+// say what a settings deploy changed: "memory 384 MB → 512 MB".
+func TestEntries_VersionsCarryTheirSizeSoAChangeCanBeSaid(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	f.must(t, dev, "service.update_settings", map[string]any{"serviceId": f.web, "settings": map[string]any{"memoryBytes": 384 << 20, "cpu": 0.5}})
+	f.deployApp(t, e, "deploy.start_app", map[string]any{"environmentId": f.env})
+	f.must(t, dev, "service.update_settings", map[string]any{"serviceId": f.web, "settings": map[string]any{"memoryBytes": 512 << 20, "cpu": 1}})
+	f.deployApp(t, e, "deploy.start_app", map[string]any{"environmentId": f.env})
+	l := f.entries(t, deploys.EntryFilter{})
+	p := partOf(l.Deploys[0], f.web)
+	if p.Version == nil || p.Version.MemoryBytes != 512<<20 || p.Version.CPU != 1 {
+		t.Fatalf("this deploy's version %+v, want 512 MB and 1 CPU", p.Version)
+	}
+	if p.Before == nil || p.Before.Version == nil || p.Before.Version.MemoryBytes != 384<<20 || p.Before.Version.CPU != 0.5 {
+		t.Fatalf("the version before %+v, want 384 MB and 0.5 CPU", p.Before)
+	}
+}
+
+// #1794: one deployment's page reads its deploy as the list does.
+func TestEntryOf_IsTheDeployOfADeployment(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	f.worker(t)
+	id, deps := f.deployApp(t, e, "deploy.start_app", map[string]any{"environmentId": f.env})
+	en, err := deploys.EntryOf(context.Background(), f.pool, f.ws, deps[1].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if en.ID != id || len(en.Parts) != 2 || en.State != "succeeded" {
+		t.Fatalf("entry %+v", en)
+	}
+	if _, err := deploys.EntryOf(context.Background(), f.pool, f.ws, uuid.New()); err == nil {
+		t.Fatal("an unknown deployment gave an entry")
+	}
+}
