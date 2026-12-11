@@ -115,7 +115,6 @@ describe('integrations', () => {
 		const dialog = await screen.findByRole('dialog')
 		const box = within(dialog).getByLabelText('Registry')
 		expect(box).toHaveAttribute('placeholder', 'e.g. ghcr.io')
-		expect(box).toHaveClass('placeholder:text-ink-3')
 	})
 
 	it('Save says what is missing until the login is complete (#1802)', async () => {
@@ -145,6 +144,40 @@ describe('integrations', () => {
 		expect(within(dialog).queryByText(hint, { exact: false })).not.toBeInTheDocument()
 		await userEvent.type(within(dialog).getByLabelText('Registry'), 'ghcr.io')
 		expect(within(dialog).getByText(hint, { exact: false })).toBeInTheDocument()
+	})
+
+	it('knows ghcr.io however it is typed, and asks for write:packages when pushing (#1802)', async () => {
+		api('owner', () => [])
+		await connections()
+		await userEvent.click(await screen.findByRole('button', { name: 'Add registry login' }))
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.type(within(dialog).getByLabelText('Registry'), ' https://GHCR.io/ ')
+		expect(
+			within(dialog).getByText('A GitHub token (classic) with read:packages.', { exact: false }),
+		).toBeInTheDocument()
+		expect(
+			within(dialog).queryByText('read:packages and write:packages', { exact: false }),
+		).not.toBeInTheDocument()
+		await userEvent.type(within(dialog).getByLabelText('Push every build to (optional)'), 'ghcr.io/acme/s')
+		expect(
+			within(dialog).getByText('A GitHub token (classic) with read:packages and write:packages.', {
+				exact: false,
+			}),
+		).toBeInTheDocument()
+	})
+
+	it('the missing-fields note is announced and describes Save (#1802)', async () => {
+		api('owner', () => [])
+		await connections()
+		await userEvent.click(await screen.findByRole('button', { name: 'Add registry login' }))
+		const dialog = await screen.findByRole('dialog')
+		const save = within(dialog).getByRole('button', { name: 'Save' })
+		expect(save).toHaveAccessibleDescription('To save, add the registry, the username and the token.')
+		expect(within(dialog).getByText(/^To save, add/)).toHaveAttribute('aria-live', 'polite')
+		await userEvent.type(within(dialog).getByLabelText('Registry'), 'ghcr.io')
+		await userEvent.type(within(dialog).getByLabelText('Username'), 'u')
+		await userEvent.type(within(dialog).getByLabelText('Token or password'), 't')
+		expect(save).not.toHaveAccessibleDescription()
 	})
 
 	it('says Push every build to is not how you build on GitHub (#1802)', async () => {

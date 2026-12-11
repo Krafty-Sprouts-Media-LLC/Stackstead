@@ -500,7 +500,12 @@ function AddRegistry({
 		onOpenChange(o)
 	}
 	const ok = !!server.trim() && !!username.trim() && !!token
-	const isGhcr = server.trim().toLowerCase() === 'ghcr.io'
+	const isGhcr =
+		server
+			.trim()
+			.toLowerCase()
+			.replace(/^https?:\/\//, '')
+			.replace(/\/$/, '') === 'ghcr.io'
 	const missing = [
 		!server.trim() && 'the registry',
 		!username.trim() && 'the username',
@@ -548,7 +553,7 @@ function AddRegistry({
 						'Registry',
 						server,
 						setServer,
-						{ placeholder: 'e.g. ghcr.io', className: 'placeholder:text-ink-3' },
+						{ placeholder: 'e.g. ghcr.io' },
 						'For example ghcr.io, docker.io or registry.gitlab.com. A second login for the same registry replaces the first.',
 					)}
 					{field('reg-user', 'Username', username, setUsername, { placeholder: 'your-github-user' })}
@@ -559,7 +564,7 @@ function AddRegistry({
 						setToken,
 						{ secret: true, placeholder: 'Paste a token with pull access' },
 						isGhcr
-							? 'A GitHub token (classic) with read:packages. Stored encrypted and never shown again after saving.'
+							? `A GitHub token (classic) with ${repo.trim() ? 'read:packages and write:packages' : 'read:packages'}. Stored encrypted and never shown again after saving.`
 							: 'Stored encrypted and never shown again after saving.',
 					)}
 					{field(
@@ -586,12 +591,22 @@ function AddRegistry({
 					)}
 					<DialogFooter>
 						{!ok && (
-							<p className="text-note text-ink-3 sm:mr-auto sm:self-center">To save, add {missingText}.</p>
+							<p
+								id="reg-missing"
+								aria-live="polite"
+								className="text-note text-ink-3 sm:mr-auto sm:self-center"
+							>
+								To save, add {missingText}.
+							</p>
 						)}
 						<Button type="button" variant="outline" onClick={() => close(false)}>
 							Cancel
 						</Button>
-						<Button type="submit" disabled={!ok || save.isPending}>
+						<Button
+							type="submit"
+							disabled={!ok || save.isPending}
+							aria-describedby={ok ? undefined : 'reg-missing'}
+						>
 							{save.isPending && <Spinner data-icon="inline-start" />}
 							{save.isPending ? 'Signing in' : image.trim() ? 'Test and save' : 'Save'}
 						</Button>
