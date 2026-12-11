@@ -1793,3 +1793,98 @@ describe('Add an app, memory booked beside the ceilings (#1619)', () => {
 		expect(screen.getByText(/app may use up to 2 GB, more than test-01 can give/)).toBeInTheDocument()
 	})
 })
+
+describe('Add an app, the build log of the first deploy (#1796)', () => {
+	const at = (key: string, state: string, n: number) => ({
+		key,
+		state,
+		startedAt: `2026-12-11T08:00:0${n}Z`,
+		runAt: `2026-12-11T08:00:0${n}Z`,
+		finishedAt: null,
+	})
+	const names = ['web', 'api', 'worker-graphics', 'worker-mail', 'cron']
+	async function deploy(round: () => number) {
+		const lines = (n: number) => Array.from({ length: n }, (_, i) => `step line ${i + 1}`).join('\n')
+		api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1'],
+					databaseIds: [],
+					services: { app: 'v1' },
+				},
+			},
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+			'GET /api/v1/workspaces/w1/deployments/d1': {
+				body: {
+					id: 'd1',
+					status: 'running',
+					log: '',
+					services: names.map((n, i) => ({ id: `v${i}`, name: n })),
+					images: {},
+				},
+			},
+			'GET /api/v1/workspaces/w1/deployments/d1/steps': {
+				body: {
+					steps: [
+						at('clone', 'succeeded', 0),
+						at('build:v0', 'succeeded', 1),
+						at('build:v1', 'succeeded', 2),
+						at('build:v2', 'running', 3),
+						at('build:v3', 'waiting', 4),
+						at('build:v4', 'waiting', 5),
+					],
+				},
+			},
+			'GET /api/v1/workspaces/w1/deployments/d1/steps/build:v2/log': () => ({ text: lines(round()) }),
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await userEvent.type(await screen.findByLabelText(/FAL_KEY/), 'k')
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+	}
+
+	it('names the part that builds and how many there are', async () => {
+		await deploy(() => 3)
+		expect(await screen.findByText('Build · worker-graphics (3 of 5)')).toBeInTheDocument()
+	})
+
+	it('keeps its height and the earlier lines when the log is read again', async () => {
+		let n = 12
+		await deploy(() => n)
+		const box = async () => (await screen.findByText('step line 12')).closest('[data-v7="term"]')
+		const first = await box()
+		const height = first?.className.match(/(?:^|\s)h-\S+/)?.[0]
+		expect(height).toBeTruthy()
+		expect(first?.className).not.toMatch(/max-h-/)
+		n = 20
+		expect(await screen.findByText('step line 20', {}, { timeout: 5000 })).toBeInTheDocument()
+		const after = await box()
+		expect(after).toBe(first)
+		expect(after?.className).toContain(height)
+		expect(screen.getByText('step line 1')).toBeInTheDocument()
+		expect(screen.getByText('step line 12')).toBeInTheDocument()
+	}, 10000)
+
+	it('follows the newest line, and stops following when the viewer scrolls up', async () => {
+		let n = 12
+		await deploy(() => n)
+		const el = (await screen.findByText('step line 12')).closest('[data-v7="term"]') as HTMLElement
+		Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 1000 })
+		Object.defineProperty(el, 'clientHeight', { configurable: true, value: 220 })
+		// Up from the bottom: the next refresh leaves the place alone.
+		el.scrollTop = 100
+		el.dispatchEvent(new Event('scroll'))
+		n = 13
+		await screen.findByText('step line 13', {}, { timeout: 5000 })
+		expect(el.scrollTop).toBe(100)
+		// Back at the bottom: it follows again.
+		el.scrollTop = 780
+		el.dispatchEvent(new Event('scroll'))
+		n = 14
+		await screen.findByText('step line 14', {}, { timeout: 5000 })
+		expect(el.scrollTop).toBe(1000)
+	}, 15000)
+})

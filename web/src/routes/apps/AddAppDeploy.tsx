@@ -8,12 +8,14 @@ import { api } from '@/api/client'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { useFollowBottom } from '@/hooks/use-follow-bottom'
 import { cn } from '@/lib/utils'
 import {
 	logFocus,
 	pipelineQuery,
 	type Row,
 	rows,
+	STEP_LABEL,
 	secs,
 	stepLog,
 	stepsQuery,
@@ -74,8 +76,19 @@ export function Deploying({
 		placeholderData: keepPreviousData,
 	})
 	const text = stepText.data?.trim() ? stepText.data : (d?.log ?? '')
-	const lines = useMemo(() => text.trimEnd().split('\n').slice(-8), [text])
+	const lines = useMemo(() => text.trimEnd().split('\n'), [text])
+	const { box, onScroll } = useFollowBottom<HTMLDivElement>(text)
 	const list: Row[] = useMemo(() => (d?.services && steps ? rows(d, steps) : []), [d, steps])
+	// Which part the log is of: "Build · worker-graphics (3 of 5)" (#1796).
+	const part = useMemo(() => {
+		const row = list.find((r) => r.key === focus?.key && r.parent)
+		if (!row?.parent) return ''
+		const all = list.filter((r) => r.parent === row.parent)
+		const head = STEP_LABEL[row.parent] ?? row.parent
+		return all.length > 1
+			? `${head} · ${row.label} (${all.indexOf(row) + 1} of ${all.length})`
+			: `${head} · ${row.label}`
+	}, [list, focus?.key])
 	// Once asked, Cancel stays off: the deploy's status says the rest.
 	const [cancelling, setCancelling] = useState(false)
 	const [cancelError, setCancelError] = useState('')
@@ -162,9 +175,19 @@ export function Deploying({
 				</ul>
 			)}
 			{failed && <p className="mt-3 text-err-ink">{d?.reason}</p>}
+			{part && (
+				<p data-v7="term-part" className="mt-3.5 text-more font-medium text-ink-2">
+					{part}
+				</p>
+			)}
 			<div
+				ref={box}
+				onScroll={onScroll}
 				data-v7="term"
-				className="mt-3.5 max-h-55 overflow-auto rounded-13 bg-term px-4 py-3 font-mono text-log leading-add-term text-term-ink"
+				className={cn(
+					part ? 'mt-1.5' : 'mt-3.5',
+					'h-55 overflow-auto rounded-13 bg-term px-4 py-3 font-mono text-log leading-add-term text-term-ink',
+				)}
 			>
 				{lines.map((l, i) => (
 					// biome-ignore lint/suspicious/noArrayIndexKey: the last lines of a log, in order; the same line can come twice.
