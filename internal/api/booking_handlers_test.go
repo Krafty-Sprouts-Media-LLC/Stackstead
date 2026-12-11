@@ -42,4 +42,13 @@ func TestServiceSaysWhatItBooks(t *testing.T) {
 	if p := part(t, ov); p["bookedBytes"] != float64(2*448<<20) {
 		t.Fatalf("overview part = %v", p)
 	}
+	// The server says its own booked total, whatever the viewer can see (#1731).
+	_, one := e.do(c, "GET", base+"/servers/"+server, nil)
+	if one["bookedBytes"] != float64(2*448<<20) {
+		t.Fatalf("server booked = %v", one["bookedBytes"])
+	}
+	_, list := e.do(c, "GET", base+"/servers", nil)
+	if got := list["servers"].([]any)[0].(map[string]any)["bookedBytes"]; got != float64(2*448<<20) {
+		t.Fatalf("servers list booked = %v", got)
+	}
 }

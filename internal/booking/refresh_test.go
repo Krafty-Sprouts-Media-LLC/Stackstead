@@ -364,3 +364,34 @@ func TestRefreshMeasuresByTheHoursSampled(t *testing.T) {
 		}
 	}
 }
+
+// A move's or restore's copy books on the server it runs on, its restore's
+// server, not on the server of the environment it sits in (#1725); a copy
+// whose restore names no server runs beside its part.
+func TestServerSQLBooksACopyWhereItRuns(t *testing.T) {
+	w := setup(t)
+	b := uuid.New()
+	w.exec(`insert into servers (id, workspace_id, name, mem_total_bytes) values ($1, $2, 'apps-02', 12240000000)`, b, w.ws)
+	storage := uuid.New()
+	w.exec(`insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed) values ($1, $2, 'r2', 'https://x.example', 'b', 'k', '\x00')`, storage, w.ws)
+	live := w.part(w.env, "db", "postgres:18", `{"memoryBytes": 536870912}`, false)
+	onB := uuid.New()
+	w.exec(`insert into services (id, workspace_id, environment_id, kind, name, image, settings, restore_of) values ($1, $2, $3, 'app', 'db-restore-ab', 'postgres:18', '{"memoryBytes": 536870912}', $4)`, onB, w.ws, w.env, live)
+	w.exec(`insert into restores (id, workspace_id, service_id, storage_id, point_at, parts, state, copies, detail) values ($1, $2, $3, $4, now(), '{database}', 'preparing', jsonb_build_object($5::text, $6::text), jsonb_build_object('server', $7::text))`,
+		uuid.New(), w.ws, live, storage, live.String(), onB.String(), b.String())
+	beside := uuid.New()
+	w.exec(`insert into services (id, workspace_id, environment_id, kind, name, image, settings, restore_of) values ($1, $2, $3, 'app', 'db-restore-cd', 'postgres:18', '{"memoryBytes": 536870912}', $4)`, beside, w.ws, w.env, live)
+	w.exec(`insert into restores (id, workspace_id, service_id, storage_id, point_at, parts, state, copies, detail) values ($1, $2, $3, $4, now(), '{database}', 'preparing', jsonb_build_object($5::text, $6::text), '{}')`,
+		uuid.New(), w.ws, live, storage, live.String(), beside.String())
+	var onA, onBBytes, one int64
+	ctx := context.Background()
+	if err := w.pool.QueryRow(ctx, `select `+booking.Part("s", "e")+` from services s join environments e on e.id = s.environment_id where s.id = $1`, live).Scan(&one); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.pool.QueryRow(ctx, `select `+booking.OnServer("$1::uuid")+`, `+booking.OnServer("$2::uuid"), w.server, b).Scan(&onA, &onBBytes); err != nil {
+		t.Fatal(err)
+	}
+	if onA != 2*one || onBBytes != one {
+		t.Fatalf("apps-01 books %d MiB, apps-02 %d MiB; want the part and the copy beside it (%d each) on apps-01, the moved copy on apps-02", onA/mib, onBBytes/mib, one/mib)
+	}
+}

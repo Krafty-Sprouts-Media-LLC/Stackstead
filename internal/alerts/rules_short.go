@@ -20,6 +20,9 @@ const KindServerMemoryShort = "server-memory-short"
 const (
 	// shortShare is the share of a server's memory past which it is short.
 	shortShare = 0.9
+	// shortClear is the share under which an open alert clears: lower than
+	// shortShare, so a server hovering at the line keeps one alert (#1728).
+	shortClear = 0.85
 	// shortFor is how long its use stays above shortShare before it is said.
 	shortFor = 10 * time.Minute
 	// shortLook is how far back the samples are read: enough for shortFor
@@ -32,7 +35,7 @@ const (
 
 // serverShortRule raises KindServerMemoryShort when every sample of the
 // server's memory for the last shortFor was above shortShare of its total,
-// and clears it once the newest one is not.
+// and clears it once the newest one is at or under shortClear.
 func (r *Rules) serverShortRule(ctx context.Context, ws, server uuid.UUID, name string, now time.Time) error {
 	var total int64
 	var newest, start *time.Time
@@ -53,8 +56,11 @@ func (r *Rules) serverShortRule(ctx context.Context, ws, server uuid.UUID, name 
 	if total <= 0 || newest == nil || now.Sub(*newest) > shortFresh {
 		return nil // not known, or not reporting: it stays as it is
 	}
-	if float64(*newestUsed) <= float64(total)*shortShare {
+	if float64(*newestUsed) <= float64(total)*shortClear {
 		return r.E.Clear(ctx, &ws, KindServerMemoryShort, server)
+	}
+	if float64(*newestUsed) <= float64(total)*shortShare {
+		return nil // between the lines: an open alert stays, none is raised
 	}
 	if start == nil || newest.Sub(*start) < shortFor {
 		return nil
