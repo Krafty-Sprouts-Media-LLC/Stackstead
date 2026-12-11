@@ -789,7 +789,7 @@ function Choose({
 			`${kept.length}${dbs ? `, ${dbs} run by Stackstead` : ''}${stillOut.length ? `, ${stillOut.map((p) => p.name).join(', ')} left out` : ''}`,
 		],
 		['Server', chosen ? `${chosen.name} · ${size(chosen.freeMb - need)} left after` : 'None fits'],
-		['Memory', `${size(ceilingMb(parts))} ceilings · sets aside about ${size(need)}`],
+		['Memory', `${size(ceilingMb(parts))} limits · sets aside about ${size(need)}`],
 		['Release step', release.trim() || 'None'],
 		[
 			'Address',

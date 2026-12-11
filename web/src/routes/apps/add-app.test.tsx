@@ -1744,7 +1744,7 @@ describe('Add an app, memory booked beside the ceilings (#1619)', () => {
 			),
 		).toBeInTheDocument()
 		const sum = screen.getByRole('complementary', { name: 'Summary' })
-		expect(within(sum).getByText('1.5 GB ceilings · sets aside about 700 MB')).toBeInTheDocument()
+		expect(within(sum).getByText('1.5 GB limits · sets aside about 700 MB')).toBeInTheDocument()
 		expect(within(sum).getByText('biokposerver · 7.2 GB left after')).toBeInTheDocument()
 	})
 

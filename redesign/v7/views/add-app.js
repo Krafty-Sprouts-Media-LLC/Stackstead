@@ -77,7 +77,7 @@ function summaryHTML() {
 	const rows = [
 		['Parts', parts.length + (managed ? ', ' + managed + ' run by Stackstead' : '') + (rd.leftOut.length && !exc ? ', ' + rd.leftOut.map((l) => l.name).join(', ') + ' left out' : '')],
 		['Server', srv ? srv.name + ' · ' + fmtMb(freeMb(srv) - addBooked()) + ' left after' : 'None fits'],
-		['Memory', fmtMb(addTotal()) + ' ceilings · sets aside about ' + fmtMb(addBooked())],
+		['Memory', fmtMb(addTotal()) + ' limits · sets aside about ' + fmtMb(addBooked())],
 		['Address', addr],
 		['Variables', miss.length ? miss.length + ' still need you' : 'All set'],
 	]
