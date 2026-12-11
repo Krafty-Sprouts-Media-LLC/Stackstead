@@ -182,7 +182,7 @@ export const RULES: Record<string, string> = {
 	'server-oom':
 		'Server out of memory. The kernel kills a process because a whole server ran out of memory, in 5 minutes; a kill at any memory limit does not count. It ends after 30 minutes without one.',
 	'server-memory-short':
-		'Server memory nearly full. A server uses more than 90% of its memory for 10 minutes. It names the three parts using the most, and ends when use falls back under 90%.',
+		'Server memory nearly full. A server uses more than 90% of its memory for 10 minutes. It names the three parts using the most, and ends when use falls back to 85% or under.',
 	'memory-growing':
 		'Memory keeps growing. One copy of an app part rises steadily for 6 hours, past its first hour, without levelling off and without repeating an earlier day, a week or a month before, and at that pace reaches its memory limit (or, with none, its server runs out) within 48 hours; checked every 10 minutes, twice an hour apart. It waits during a deploy and while Crashing or Out of memory is open, and ends when the copy restarts, or after a day without a pass once the last 3 hours stop growing.',
 	'wal-stopped':

@@ -143,3 +143,11 @@ func TestShortIsNotServerOOM(t *testing.T) {
 		t.Fatalf("short %d, server-oom %d", w.open(t, alerts.KindServerMemoryShort), w.ever(t, alerts.KindServerOOM))
 	}
 }
+
+// The recovery says the line it clears at (#1728).
+func TestShortRecoverySaysUnder85(t *testing.T) {
+	_, what, _, _ := alerts.Recovery(alerts.KindServerMemoryShort, "edge-01", 3*time.Hour)
+	if !strings.HasPrefix(what, "edge-01's memory is back at or under 85% in use") {
+		t.Fatalf("what = %q", what)
+	}
+}
