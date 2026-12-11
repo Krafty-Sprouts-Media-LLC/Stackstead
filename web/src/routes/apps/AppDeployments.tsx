@@ -6,6 +6,7 @@
 // opens beside the list (its steps, a failed part's last lines, Explain, Roll
 // back with what changes, Every step and log), or under its row when the page
 // is narrower than the split.
+
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
@@ -25,6 +26,7 @@ import { useWidth } from '@/hooks/use-width'
 import { when, whenIn, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { updateWords, versionLabel } from '@/lib/version'
+import { BuiltOnGitHub } from '@/routes/apps/build-where'
 import {
 	appDeploysQuery,
 	appTriggersQuery,
@@ -352,6 +354,12 @@ function Line({
 				className="truncate text-more text-ink-2 @max-fold:hidden"
 			>
 				{byWho(e, me)}
+				{e.builtOn === 'github' && (
+					<>
+						{' · '}
+						<BuiltOnGitHub builtOn={e.builtOn} ciRun={e.ciRun} plain />
+					</>
+				)}
 			</span>
 			<span
 				data-v7="d7-at"
@@ -448,6 +456,12 @@ function Detail({
 					<span className={d.className}>{d.text}</span>
 				</span>
 			))}
+			{e.builtOn === 'github' && (
+				<>
+					{' · '}
+					<BuiltOnGitHub builtOn={e.builtOn} ciRun={e.ciRun} />
+				</>
+			)}
 		</p>
 	)
 	const steps = drawnSteps(e, names)

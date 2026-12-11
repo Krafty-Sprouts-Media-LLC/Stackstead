@@ -161,6 +161,24 @@ const going = entry(
 )
 
 describe('Deployments tab', () => {
+	it('a deploy built on GitHub says so on its row, and links to the run beside it (#1800)', async () => {
+		const gh = entry('d5', 'succeeded', [part('web1', 'Web', 'live', 'dep-web-5')], {
+			label: 'On GitHub one',
+			builtOn: 'github',
+			ciRun: 'https://github.com/acme/telema/actions/runs/1234',
+		})
+		room.width = 1400
+		api('developer', [gh, older])
+		renderAt('/w1/apps/telema/deployments')
+		const rows = await screen.findAllByRole('button', { name: /On GitHub one|Older one/ })
+		expect(within(rows[0]).getByText(/Built on GitHub, run 1234/)).toBeInTheDocument()
+		expect(within(rows[1]).queryByText(/Built on GitHub/)).not.toBeInTheDocument()
+		expect(await screen.findByRole('link', { name: 'Built on GitHub, run 1234' })).toHaveAttribute(
+			'href',
+			'https://github.com/acme/telema/actions/runs/1234',
+		)
+	})
+
 	it('shows the live deploy once when a filter is on', async () => {
 		api('developer', [live, older], {
 			[`GET ${W}/environments/e1/deploys?state=failed`]: { body: [live, older] },

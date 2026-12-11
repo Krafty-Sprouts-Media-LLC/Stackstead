@@ -70,6 +70,7 @@ import { versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { LastBackup, Moments } from '@/routes/apps/app-backups'
 import { AppTile } from '@/routes/apps/app-header'
+import { WhereItBuilds } from '@/routes/apps/build-where'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
@@ -324,6 +325,21 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 					text={c.branch ?? 'main'}
 					label="Branch"
 					onChange={() => navigate({ href: `${base}/environments` })}
+				/>
+			),
+		},
+		{
+			k: 'where',
+			label: 'Where it builds',
+			type: 'custom',
+			tip: 'On GitHub, the images are built there and this server only runs them. On this server, it builds them itself on every push.',
+			render: () => (
+				<WhereItBuilds
+					ws={w.id}
+					projectId={c.p.id}
+					where={c.p.buildWhere ?? 'server'}
+					pullRequestUrl={c.p.buildPullRequestUrl}
+					can={dev}
 				/>
 			),
 		},

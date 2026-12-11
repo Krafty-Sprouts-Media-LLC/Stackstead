@@ -51,6 +51,9 @@ export type Entry = {
 	/** The branch a push came from, kept when it was made; empty for older ones and for anything not a push. */
 	branch?: string
 	label: string
+	/** "github" when GitHub built the images (#1800), and the link to the run that asked for the deploy. */
+	builtOn?: string
+	ciRun?: string
 	rollbackOf: { deployId: string; deploymentId: string; at: string } | null
 	live: boolean
 	versionLive: boolean

@@ -44,6 +44,10 @@ export type Project = {
 	description?: string
 	createdAt: string
 	environments: Environment[]
+	/** Where its images are built (#1800): on GitHub or on its server. Older answers have none: the server. */
+	buildWhere?: 'github' | 'server'
+	/** The workflow's pull request, while there is one. */
+	buildPullRequestUrl?: string | null
 }
 
 /** Health check kinds; "stays-up" is the weak fallback. */

@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { when } from '@/lib/format'
 import { deployVersion, updateWords } from '@/lib/version'
+import { BuiltOnGitHub } from '@/routes/apps/build-where'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { Banner, useDeployAction } from '@/routes/deployments/Banners'
 import {
@@ -178,6 +179,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 						</span>
 						<span>{live ? `${elapsed} so far` : `took ${elapsed}`}</span>
 						<span>on {d.serverName || 'its server'}</span>
+						<BuiltOnGitHub builtOn={d.builtOn} ciRun={d.ciRun} />
 						{d.label && !updateWords(d) && <span>{d.label}</span>}
 					</p>
 				</div>
