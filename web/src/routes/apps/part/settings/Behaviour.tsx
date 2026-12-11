@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { clockWhen } from '@/lib/format'
 import { couldWords, type GroupValues, readsWords, shareWith, stopsWords } from '@/routes/apps/app-values'
+import { useAppKey } from '@/routes/apps/PartChoice'
 import { Labelled } from '@/routes/apps/part/settings/words'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
@@ -115,6 +116,22 @@ export function arrivalWords(repo: string, pattern: string, everyKey: string): s
 	return `${what} deploy by themselves, checked every ${every === '1 minute' ? 'minute' : every}.`
 }
 
+/** Why the server would refuse a watch pattern (group.set_watch), or '' when it would take it: no space, slash, colon or at sign, and a glob that is whole. */
+export function patternProblem(pattern: string): string {
+	const p = pattern.trim()
+	if (!p) return ''
+	let open = false
+	for (let i = 0; i < p.length; i++) {
+		if (p[i] === '\\') {
+			if (i === p.length - 1) open = true
+			i++
+		} else if (p[i] === '[') open = true
+		else if (p[i] === ']') open = false
+	}
+	if (open || /[ /:@]/.test(p)) return 'Follow a tag (latest) or a version pattern such as v* or v2.*.'
+	return ''
+}
+
 /** Words joined as a sentence: "web", "web and worker", "web, worker and cron". */
 export function joinWords(words: string[]): string {
 	if (words.length < 2) return words[0] ?? ''
@@ -147,7 +164,7 @@ function ArriveOption({
 				/>
 				<span
 					aria-hidden="true"
-					className={`size-3.5 shrink-0 rounded-full border ${on ? 'border-brand bg-brand' : 'border-line-strong'}`}
+					className={`size-3.5 shrink-0 rounded-full border peer-focus-visible:ring-2 peer-focus-visible:ring-brand ${on ? 'border-brand bg-brand' : 'border-line-strong'}`}
 				/>
 				{title}
 			</label>
@@ -167,11 +184,12 @@ const EVERY: [string, string][] = [
 	['1h', '1 hour'],
 ]
 
-/** The deploy group panel (#891), one column so nothing is cut off: the group's name, image repository and parts; its release step and before and after commands; registry watching. */
-export function DeployBehaviour({ s }: { s: Service }) {
+/** The deploy group panel (#891, #1805): three sections, how new versions arrive (a push, a new image or CI), what deploys together (the parts, the name, leaving), and the commands around a deploy. Each section has one Save that sends only what it owns. `onClose` shuts the sheet when a link inside it leaves for another page. */
+export function DeployBehaviour({ s, onClose }: { s: Service; onClose?: () => void }) {
 	const w = useCurrentWorkspace()
 	const projects = useQuery(projectsQuery(w.id))
 	const refresh = useRefreshService()
+	const appKey = useAppKey()
 	const env = projects.data?.flatMap((p) => p.environments).find((e) => e.id === s.environmentId)
 	const peers = env?.services ?? []
 	const members = s.groupId ? peers.filter((x) => x.groupId === s.groupId) : []
@@ -203,13 +221,48 @@ export function DeployBehaviour({ s }: { s: Service }) {
 	const [every, setEvery] = useState(goEvery(s.group?.watchEvery))
 	const arrive = useCall()
 	// Commands around a deploy are folded away until the group has one.
-	const [foldOpen, setFoldOpen] = useState(
-		!!(s.group?.releaseCommand?.length || s.group?.beforeRelease?.length || s.group?.afterDeploy?.length),
+	const hasCommands = !!(
+		s.group?.releaseCommand?.length ||
+		s.group?.beforeRelease?.length ||
+		s.group?.afterDeploy?.length
 	)
+	const [foldOpen, setFoldOpen] = useState(hasCommands)
 	const [picked2, setMode] = useState<'push' | 'image' | 'ci' | ''>('')
 	// What the data says: a watch means a new image; else a build from Git means a push; else an image.
 	const mode = picked2 || (s.group?.watchPattern ? 'image' : s.source?.active === 'git' ? 'push' : 'image')
 	const suggested = suggestPattern(s.tag)
+	const savedRepo = s.group?.imageRepo ?? ''
+	const savedPattern = s.group?.watchPattern ?? ''
+	const watching = !!savedPattern
+	const repoChanged = editRepo.trim() !== savedRepo
+	// The sentence is a promise only once saved, so it says so while the form differs.
+	const differs = repoChanged || pattern.trim() !== savedPattern || every !== goEvery(s.group?.watchEvery)
+	const problem = patternProblem(pattern)
+	const tokensHref = `/${w.id}/settings/account`
+	const codeHref = `/${w.id}/apps/${appKey(s.projectId)}/settings?part=${encodeURIComponent(s.name)}&sec=code`
+	const stopWatching = (
+		<Button
+			size="sm"
+			variant="ghost"
+			disabled={watch.busy || arrive.busy || !watching}
+			onClick={() =>
+				watch.run(async () => {
+					await api(`${wsPath(w.id)}/groups/${s.groupId}/watch`, { method: 'PUT', body: { pattern: '' } })
+					await done()
+				}, 'Stopped watching the registry.')
+			}
+		>
+			Stop watching
+		</Button>
+	)
+	// Under the push and CI cards while a watch is set: watching goes on until it is stopped.
+	const stillWatching = watching && (
+		<div className="grid gap-2">
+			<p>Registry watching is still on (Watching {savedPattern}). New images still deploy by themselves.</p>
+			<div>{stopWatching}</div>
+			<FormError>{watch.error}</FormError>
+		</div>
+	)
 	const done = () => refresh(w.id, s.id, s.environmentId)
 	// A part that joins an app's group reads the app's shared values; one that
 	// leaves stops. A value limited to other parts by hand is only offered (#1244).
@@ -275,11 +328,12 @@ export function DeployBehaviour({ s }: { s: Service }) {
 									{s.source?.active === 'git'
 										? `${s.name} is built from its repository, and a push to its branch deploys by itself. Change the branch or turn it off under `
 										: `Stackstead builds from Git when ${s.name} comes from a repository, and a push to its branch deploys by itself. Choose where it comes from under `}
-									<Go href={`/${w.id}/apps/${s.projectId}/settings?sec=code`} className="text-brand">
+									<Go href={codeHref} onClick={onClose} className="text-brand">
 										Code &amp; build
 									</Go>
 									.
 								</p>
+								{stillWatching}
 							</ArriveOption>
 							<ArriveOption
 								value="image"
@@ -328,16 +382,25 @@ export function DeployBehaviour({ s }: { s: Service }) {
 										/>
 									</div>
 								</Labelled>
-								{suggested && pattern.trim() !== suggested && (
+								{suggested && (
 									<p className="text-note text-ink-3">
 										It runs {s.tag} now.{' '}
-										<Button size="xs" variant="outline" onClick={() => setPattern(suggested)}>
-											Use {suggested}
-										</Button>{' '}
-										to follow every {suggested.replace('.*', '')}.x release.
+										{pattern.trim() === suggested ? (
+											<>
+												{suggested} follows every {suggested.replace('.*', '')}.x release.
+											</>
+										) : (
+											<>
+												<Button size="xs" variant="outline" onClick={() => setPattern(suggested)}>
+													Use {suggested}
+												</Button>{' '}
+												to follow every {suggested.replace('.*', '')}.x release.
+											</>
+										)}
 									</p>
 								)}
-								<p className="rounded-md bg-fill px-3 py-2 text-ui" aria-live="polite">
+								<p className="rounded-md bg-fill px-3 py-2 text-ui">
+									{differs ? 'After you save: ' : ''}
 									{arrivalWords(editRepo, pattern, every)}
 								</p>
 								{s.group?.watchPattern ? (
@@ -353,21 +416,33 @@ export function DeployBehaviour({ s }: { s: Service }) {
 								<div className="flex flex-wrap gap-2">
 									<Button
 										size="sm"
-										variant="outline"
-										disabled={arrive.busy || !pattern.trim() || !editRepo.trim()}
+										disabled={arrive.busy || watch.busy || (pattern.trim() ? !editRepo.trim() : !repoChanged)}
 										onClick={() =>
 											arrive.run(
 												async () => {
-													// The repository is saved first: watching looks there.
-													if (editRepo.trim() !== (s.group?.imageRepo ?? ''))
-														await api(`${wsPath(w.id)}/groups/${s.groupId}`, {
-															method: 'PATCH',
-															body: { name: s.group?.name ?? '', imageRepo: editRepo.trim() },
-														})
-													await api(`${wsPath(w.id)}/groups/${s.groupId}/watch`, {
-														method: 'PUT',
-														body: { pattern: pattern.trim(), every },
-													})
+													if (problem) throw new Error(problem)
+													let repoSaved = false
+													try {
+														// The repository is saved first, on its own: watching looks there.
+														if (repoChanged) {
+															await api(`${wsPath(w.id)}/groups/${s.groupId}`, {
+																method: 'PATCH',
+																body: { imageRepo: editRepo.trim() },
+															})
+															repoSaved = true
+														}
+														if (pattern.trim())
+															await api(`${wsPath(w.id)}/groups/${s.groupId}/watch`, {
+																method: 'PUT',
+																body: { pattern: pattern.trim(), every },
+															})
+													} catch (e) {
+														if (!repoSaved) throw e
+														await done()
+														throw new Error(
+															`Saved the image repository, but not the watch: ${e instanceof Error ? e.message : 'try again.'}`,
+														)
+													}
 													await done()
 												},
 												`Saved how new versions arrive. ${arrivalWords(editRepo, pattern, every)}`,
@@ -377,22 +452,7 @@ export function DeployBehaviour({ s }: { s: Service }) {
 										{arrive.busy && <Spinner data-icon="inline-start" />}
 										Save how new versions arrive
 									</Button>
-									<Button
-										size="sm"
-										variant="ghost"
-										disabled={watch.busy || !s.group?.watchPattern}
-										onClick={() =>
-											watch.run(async () => {
-												await api(`${wsPath(w.id)}/groups/${s.groupId}/watch`, {
-													method: 'PUT',
-													body: { pattern: '' },
-												})
-												await done()
-											}, 'Stopped watching the registry.')
-										}
-									>
-										Stop watching
-									</Button>
+									{stopWatching}
 								</div>
 								<FormError>{arrive.error || watch.error}</FormError>
 							</ArriveOption>
@@ -403,11 +463,12 @@ export function DeployBehaviour({ s }: { s: Service }) {
 								</p>
 								<p>
 									Make the token in{' '}
-									<Go href={`/${w.id}/settings`} className="text-brand">
+									<Go href={tokensHref} onClick={onClose} className="text-brand">
 										Settings, API tokens
 									</Go>
 									.
 								</p>
+								{stillWatching}
 							</ArriveOption>
 						</div>
 					</Section>
@@ -440,13 +501,12 @@ export function DeployBehaviour({ s }: { s: Service }) {
 							<div className="flex flex-wrap gap-2">
 								<Button
 									size="sm"
-									variant="outline"
 									disabled={edit.busy || !editName.trim() || editName.trim() === (s.group?.name ?? '')}
 									onClick={() =>
 										edit.run(async () => {
 											await api(`${wsPath(w.id)}/groups/${s.groupId}`, {
 												method: 'PATCH',
-												body: { name: editName.trim(), imageRepo: s.group?.imageRepo ?? '' },
+												body: { name: editName.trim() },
 											})
 											await done()
 										}, `Saved the name: the deploy group is now ${editName.trim()}.`)
@@ -455,7 +515,7 @@ export function DeployBehaviour({ s }: { s: Service }) {
 									{edit.busy && <Spinner data-icon="inline-start" />}
 									Save the name
 								</Button>
-								<Button size="sm" variant="outline" disabled={group.busy} onClick={() => setLeaving(true)}>
+								<Button size="sm" variant="ghost" disabled={group.busy} onClick={() => setLeaving(true)}>
 									Leave the group
 								</Button>
 							</div>
@@ -474,9 +534,7 @@ export function DeployBehaviour({ s }: { s: Service }) {
 							className="flex cursor-pointer items-center justify-between gap-3 text-h2 font-semibold tracking-h2"
 						>
 							<span>Commands around a deploy</span>
-							<span className="text-ui font-normal text-ink-3">
-								{cmd || before || after ? 'Set' : 'None set'}
-							</span>
+							<span className="text-ui font-normal text-ink-3">{hasCommands ? 'Set' : 'None set'}</span>
 						</summary>
 						<div className="mt-3 grid gap-3">
 							<p className="text-note text-ink-3">
@@ -541,7 +599,6 @@ export function DeployBehaviour({ s }: { s: Service }) {
 							<div>
 								<Button
 									size="sm"
-									variant="outline"
 									disabled={hooks.busy}
 									onClick={() =>
 										hooks.run(async () => {

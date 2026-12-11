@@ -5,7 +5,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+import { arrivalWords, joinWords, suggestPattern } from '@/routes/apps/part/settings/Behaviour'
+import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => {
 	localStorage.clear()
@@ -175,7 +176,7 @@ describe('Deploy group panel', () => {
 		await userEvent.click(within(panel).getByRole('radio', { name: 'When my CI says so' }))
 		expect(within(panel).getByRole('link', { name: 'Settings, API tokens' })).toHaveAttribute(
 			'href',
-			'/w1/settings',
+			'/w1/settings/account',
 		)
 		expect(within(panel).queryByRole('textbox', { name: 'Watch for' })).not.toBeInTheDocument()
 	})
@@ -229,7 +230,6 @@ describe('Deploy group panel', () => {
 		await userEvent.click(within(panel).getByRole('button', { name: 'Save how new versions arrive' }))
 		await waitFor(() =>
 			expect(calls.find((c) => c.method === 'PATCH' && c.path.endsWith('/groups/g1'))?.body).toEqual({
-				name: 'sisetest',
 				imageRepo: 'ghcr.io/krafty-sprouts-media-llc/sise',
 			}),
 		)
@@ -258,7 +258,7 @@ describe('Deploy group panel', () => {
 	})
 
 	// #947: the group's name is edited in the panel, its own save.
-	it('saves the group name on its own, keeping the saved image repository', async () => {
+	it('saves the group name on its own, sending nothing else', async () => {
 		const calls = api(true, { [`PATCH ${W}/groups/g1`]: { body: { ok: true } } })
 		const spy = vi.spyOn(toast, 'success')
 		const panel = await openPanel()
@@ -269,12 +269,152 @@ describe('Deploy group panel', () => {
 		await waitFor(() =>
 			expect(calls.find((c) => c.method === 'PATCH' && c.path.endsWith('/groups/g1'))?.body).toEqual({
 				name: 'sise',
-				imageRepo: 'ghcr.io/krafty-sprouts-media-llc/sise-app',
 			}),
 		)
 		await waitFor(() =>
 			expect(spy.mock.calls.at(-1)?.[0]).toBe('Saved the name: the deploy group is now sise.'),
 		)
+	})
+
+	it('saving the repository and then the name never sends the old repository back', async () => {
+		const calls = api(true, {
+			[`PATCH ${W}/groups/g1`]: { body: { ok: true } },
+			[`PUT ${W}/groups/g1/watch`]: { body: { ok: true } },
+		})
+		const panel = await openPanel()
+		const repo = within(panel).getByRole('textbox', { name: 'Image repository' })
+		await userEvent.clear(repo)
+		await userEvent.type(repo, 'ghcr.io/krafty-sprouts-media-llc/sise')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save how new versions arrive' }))
+		await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1))
+		const name = within(panel).getByRole('textbox', { name: 'Name' })
+		await userEvent.clear(name)
+		await userEvent.type(name, 'sise')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save the name' }))
+		await waitFor(() => expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(2))
+		expect(calls.filter((c) => c.method === 'PATCH')[1].body).toEqual({ name: 'sise' })
+	})
+
+	it('sends no PATCH when the repository is unchanged', async () => {
+		const calls = api(true, { [`PUT ${W}/groups/g1/watch`]: { body: { ok: true } } })
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save how new versions arrive' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'PUT' && c.path.endsWith('/watch'))).toBe(true))
+		expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
+	})
+
+	it('says so when the repository was saved but the watch was refused', async () => {
+		api(true, {
+			[`PATCH ${W}/groups/g1`]: { body: { ok: true } },
+			[`PUT ${W}/groups/g1/watch`]: apiError(422, 'invalid', 'The registry said no.'),
+		})
+		const panel = await openPanel()
+		const repo = within(panel).getByRole('textbox', { name: 'Image repository' })
+		await userEvent.clear(repo)
+		await userEvent.type(repo, 'ghcr.io/x/y')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save how new versions arrive' }))
+		expect(
+			await within(panel).findByText('Saved the image repository, but not the watch: The registry said no.'),
+		).toBeInTheDocument()
+	})
+
+	it('refuses a pattern the server would refuse, before saving anything', async () => {
+		const calls = api(true, { [`PATCH ${W}/groups/g1`]: { body: { ok: true } } })
+		const panel = await openPanel()
+		const repo = within(panel).getByRole('textbox', { name: 'Image repository' })
+		await userEvent.clear(repo)
+		await userEvent.type(repo, 'ghcr.io/x/y')
+		const pat = within(panel).getByRole('textbox', { name: 'Watch for' })
+		await userEvent.clear(pat)
+		await userEvent.type(pat, 'v2 x')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save how new versions arrive' }))
+		expect(
+			await within(panel).findByText('Follow a tag (latest) or a version pattern such as v* or v2.*.'),
+		).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'PATCH' || c.method === 'PUT')).toBe(false)
+	})
+
+	it('saves the repository alone when the pattern is empty', async () => {
+		const calls = api(true, {
+			[`GET ${W}/services/s1`]: { body: { ...service(true), group: { ...group, watchPattern: '' } } },
+			[`PATCH ${W}/groups/g1`]: { body: { ok: true } },
+		})
+		const panel = await openPanel()
+		const repo = within(panel).getByRole('textbox', { name: 'Image repository' })
+		await userEvent.clear(repo)
+		await userEvent.type(repo, 'ghcr.io/x/y')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save how new versions arrive' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ imageRepo: 'ghcr.io/x/y' }),
+		)
+		expect(calls.some((c) => c.method === 'PUT' && c.path.endsWith('/watch'))).toBe(false)
+	})
+
+	it('the push and CI cards say registry watching is still on, and stop it', async () => {
+		const calls = api(true, {
+			[`GET ${W}/services/s1`]: { body: { ...service(true), group: { ...group, watchPattern: '1.*' } } },
+			[`PUT ${W}/groups/g1/watch`]: { body: { ok: true } },
+		})
+		const panel = await openPanel()
+		for (const card of ['When I push to GitHub', 'When my CI says so']) {
+			await userEvent.click(within(panel).getByRole('radio', { name: card }))
+			expect(
+				within(panel).getByText(
+					'Registry watching is still on (Watching 1.*). New images still deploy by themselves.',
+				),
+			).toBeInTheDocument()
+		}
+		await userEvent.click(within(panel).getByRole('button', { name: 'Stop watching' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/watch'))?.body).toEqual({
+				pattern: '',
+			}),
+		)
+	})
+
+	it('says "After you save:" while the form differs from what is saved', async () => {
+		api(true, {
+			[`GET ${W}/services/s1`]: { body: { ...service(true), group: { ...group, watchPattern: '1.*' } } },
+		})
+		const panel = await openPanel()
+		const saved =
+			'New 1.x images of ghcr.io/krafty-sprouts-media-llc/sise-app deploy by themselves, checked every minute.'
+		expect(within(panel).getByText(saved)).toBeInTheDocument()
+		const pat = within(panel).getByRole('textbox', { name: 'Watch for' })
+		await userEvent.clear(pat)
+		await userEvent.type(pat, '2.*')
+		expect(
+			within(panel).getByText(
+				'After you save: New 2.x images of ghcr.io/krafty-sprouts-media-llc/sise-app deploy by themselves, checked every minute.',
+			),
+		).toBeInTheDocument()
+	})
+
+	it('links to Code & build and API tokens by their real addresses, and closes the panel', async () => {
+		api(true, {
+			[`GET ${W}/services/s1`]: { body: { ...service(true), source: { active: 'git', git: {} } } },
+		})
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByRole('radio', { name: 'When I push to GitHub' }))
+		expect(within(panel).getByRole('link', { name: 'Code & build' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/settings?part=sise&sec=code',
+		)
+		await userEvent.click(within(panel).getByRole('radio', { name: 'When my CI says so' }))
+		const tokens = within(panel).getByRole('link', { name: 'Settings, API tokens' })
+		expect(tokens).toHaveAttribute('href', '/w1/settings/account')
+		await userEvent.click(tokens)
+		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+	})
+
+	it('the fold says Set only for saved commands, not for what is typed', async () => {
+		api(true)
+		const panel = await openPanel()
+		const fold = within(panel).getByText('Commands around a deploy').closest('summary') as HTMLElement
+		expect(within(fold).getByText('None set')).toBeInTheDocument()
+		await userEvent.click(fold)
+		await userEvent.type(within(panel).getByRole('textbox', { name: 'Release step' }), 'x')
+		expect(within(fold).getByText('None set')).toBeInTheDocument()
 	})
 
 	// #1337 for later: importing the Compose file again matches groups by name.
@@ -531,5 +671,40 @@ describe('Joining a deploy group', () => {
 				'sise left sisetest. Its release step no longer runs for it. It stops reading APP_KEY from its next deploy.',
 			),
 		)
+	})
+})
+
+describe('the panel words', () => {
+	it('suggestPattern follows the major version of a version tag only', () => {
+		expect(suggestPattern('1.2.0')).toBe('1.*')
+		expect(suggestPattern('v1.2.0')).toBe('v1.*')
+		expect(suggestPattern('latest')).toBe('')
+		expect(suggestPattern('sha-abc')).toBe('')
+		expect(suggestPattern('')).toBe('')
+	})
+
+	it('arrivalWords says what happens now', () => {
+		expect(arrivalWords('ghcr.io/a/b', '1.*', '1m')).toBe(
+			'New 1.x images of ghcr.io/a/b deploy by themselves, checked every minute.',
+		)
+		expect(arrivalWords('ghcr.io/a/b', 'v2.*', '5m')).toBe(
+			'New v2.x images of ghcr.io/a/b deploy by themselves, checked every 5 minutes.',
+		)
+		expect(arrivalWords('ghcr.io/a/b', 'latest', '1h')).toBe(
+			'New images of ghcr.io/a/b matching latest deploy by themselves, checked every 1 hour.',
+		)
+		expect(arrivalWords('', '1.*', '1m')).toBe(
+			'Nothing deploys by itself. New images wait for a deploy from here.',
+		)
+		expect(arrivalWords('ghcr.io/a/b', ' ', '1m')).toBe(
+			'Nothing deploys by itself. New images wait for a deploy from here.',
+		)
+	})
+
+	it('joinWords reads as a sentence', () => {
+		expect(joinWords([])).toBe('')
+		expect(joinWords(['web'])).toBe('web')
+		expect(joinWords(['web', 'worker'])).toBe('web and worker')
+		expect(joinWords(['web', 'worker', 'cron'])).toBe('web, worker and cron')
 	})
 })
