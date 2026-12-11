@@ -160,4 +160,4 @@ Known mismatch: the workspace Addresses sample data still has www.telema.app sen
 
 ## Deploy group panel (#1805)
 
-App Settings, Deploy behaviour, Deploy group, Change opens a side panel ordered by what the person wants: How new versions arrive (a push to GitHub, a new image with repository and Watch for together, or my CI), Deploys together, Commands around a deploy (folded when empty). One Save for each section. Open `/v7/index.html#/app/telema/settings/deploys`, then Change on the Deploy group line. Code: `views/group7.js`. Awaiting the owner's OK.
+App Settings, Deploy behaviour, Deploy group, Change opens a side panel ordered by what the person wants: How new versions arrive (a push to GitHub, a new image with repository and Watch for together, or my CI), Deploys together, Commands around a deploy (folded when empty). One Save for each section. Open `/v7/index.html#/app/telema/settings/deploys`, then Change on the Deploy group line. Code: `views/group7.js`. Approved by the owner, 2026-12-11. The Watch-for suggestion (`1.*` for a running `1.2.0`) comes from the running tag, not from a list of the registry's tags: no API lists a repository's tags.
