@@ -91,24 +91,28 @@ func UsersOf(ctx context.Context, q db.Querier, wsID, databaseID uuid.UUID) ([]A
 }
 
 // ownUser is the user an app's address carries for a database, with its
-// password: the app's own once made and proved (or, in the deploy ctx
-// marks with TrustMadeSince, made in it or for a part never deployed), else ok is false and the
+// password: the app's own once made and proved, else ok is false and the
 // owner user is used.
+//
+// A deploy (ctx marks it with TrustMadeSince) also takes a user that is made
+// but not proved, as the proof cannot pass before the app's first switch
+// (#1825), unless its proof failed for a real reason: the owner would have
+// worked where such a user fails (#1868). What it takes:
+//   - a user never tried, or whose only proof error is that the app was not
+//     on the server yet: the proof could not test it, and it is not broken.
+//     That holds for every deploy until the minute's loop proves it, so a
+//     redeploy in that window keeps the app's own user too (#1867);
+//   - for a part never deployed, any unproved user: the minute's loop made
+//     it while the app was not on the server, so no proof could pass.
 func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, databaseID, appID uuid.UUID) (name, password string, ok bool, err error) {
 	var id uuid.UUID
 	var sealed []byte
-	// A deploy also takes a user made since it began, not proved yet (#1825).
-	var since *time.Time
-	if t, ok := TrustsMadeSince(ctx); ok {
-		since = &t
-	}
+	_, inDeploy := TrustsMadeSince(ctx)
 	err = q.QueryRow(ctx, `select id, name, password_sealed from database_users where workspace_id = $1 and database_id = $2
 		and service_id = $3 and active and made_at is not null and unlinked_at is null
-		and (proved_at is not null or ($4::timestamptz is not null and (made_at >= $4
-			-- a part never deployed: the minute's loop made its user while the
-			-- app was not on the server, so no proof could pass yet
+		and (proved_at is not null or ($4 and (proof_error = '' or proof_error like $5 || '%'
 			or exists (select 1 from services a where a.id = $3 and a.live_settings is null))))`,
-		wsID, databaseID, appID, since).Scan(&id, &name, &sealed)
+		wsID, databaseID, appID, inDeploy, strings.TrimSuffix(proto.DBUserAppNotOnServer, ".")).Scan(&id, &name, &sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", false, nil
 	}
@@ -125,8 +129,8 @@ func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, database
 type trustKey struct{}
 
 // TrustMadeSince marks ctx as a deploy that began at since: for it, an app's
-// PostgreSQL user made since then counts as the app's own though no proof
-// has passed. The agent proves from the app's network, which exists only
+// PostgreSQL user that is made but not proved counts as the app's own, unless
+// its proof failed for a real reason (see ownUser). The agent proves from the app's network, which exists only
 // once the app is in the server's desired list, at its first switch; the
 // deploy's release step and start come before (#1825). The minute's loop
 // proves the user after the switch.

@@ -69,7 +69,7 @@ func (h *helper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(prot
 	case u.Op == proto.DBUserMake && h.made != nil:
 		h.made[u.User] = true
 	case u.Op == proto.DBUserProve && h.needsDeploy:
-		res.OK, res.DBUser.Error = false, "The app is not on this server yet, so it could not sign in. It is tried again after its deploy."
+		res.OK, res.DBUser.Error = false, proto.DBUserAppNotOnServer
 	case u.Op == proto.DBUserProve && h.signInErr != "":
 		res.OK, res.DBUser.Error = false, h.signInErr
 	case u.Op == proto.DBUserDrop && h.dropErr != "":
@@ -518,8 +518,10 @@ func TestMakeForAppMakesAUserThatIsTrustedForTheDeploy(t *testing.T) {
 	if u := trusted(ctx); !strings.HasPrefix(u, "postgresql://app:") {
 		t.Fatalf("outside the deploy, until proved = %s", u)
 	}
-	// A part that has run before does not take a user made before the deploy.
+	// A part that has run before does not take a user whose proof failed for
+	// a real reason, made before the deploy or in it (#1868).
 	_, _ = w.pool.Exec(ctx, `update services set live_settings = '{}', live_tag = 'v1' where id = $1`, w.web)
+	_, _ = w.pool.Exec(ctx, `update database_users set proof_error = 'password authentication failed' where service_id = $1`, w.web)
 	if u := trusted(databases.TrustMadeSince(ctx, time.Now().Add(time.Hour))); !strings.HasPrefix(u, "postgresql://app:") {
 		t.Fatalf("a user made before the deploy, never proved = %s", u)
 	}
@@ -533,18 +535,18 @@ func TestMakeForAppMakesAUserThatIsTrustedForTheDeploy(t *testing.T) {
 	}
 }
 
-// A user that exists but never proved is left as it is for a part that has
-// run before: the deploy gives the owner's address, as before, and sends no
-// job. A part never deployed (a new part linked to a running database, whose
-// user the minute's loop made while the app was not on the server) gets the
-// user for its first deploy, whoever made it and whenever (#1825).
+// A user that exists but never proved is taken by the deploy when the only
+// thing against it is that the app was not on the server to prove it from
+// (#1825, #1867): no job is sent. A part never deployed (a new part linked to
+// a running database, whose user the minute's loop made while the app was not
+// on the server) gets the user for its first deploy, whoever made it.
 func TestMakeForAppUnprovedUser(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		deployed bool
 		want     string
 	}{
-		{name: "a part that has run before keeps the owner", deployed: true, want: "postgresql://app:"},
+		{name: "a part that has run before gets it too", deployed: true, want: "postgresql://shop_web:"},
 		{name: "a part never deployed gets its own user", want: "postgresql://shop_web:"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -611,5 +613,52 @@ func TestMakeForAppLeavesAnOwnPostgresAddressAlone(t *testing.T) {
 	}
 	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
 		t.Fatalf("own address: %v, jobs %q", err, w.h.ops())
+	}
+}
+
+// Which made but unproved users a deploy trusts (#1867, #1868). Only a user
+// the proof could not test, or has not tried, counts; one whose proof failed
+// for a real reason does not, however late it was made, for a part that has
+// run before: the owner would have worked where it fails.
+func TestOwnUserTrustForADeploy(t *testing.T) {
+	notOnServer := strings.TrimSuffix(proto.DBUserAppNotOnServer, ".")
+	for _, c := range []struct {
+		name     string
+		deployed bool
+		sql      string
+		own      bool
+	}{
+		{name: "never tried", deployed: true, sql: `proof_error = ''`, own: true},
+		{name: "the app was not on the server", deployed: true, sql: `proof_error = '` + notOnServer + `'`, own: true},
+		{name: "a real failure", deployed: true, sql: `proof_error = 'password authentication failed'`},
+		{name: "a real failure of a user made during the deploy", deployed: true,
+			sql: `proof_error = 'password authentication failed', made_at = now() + interval '1 hour'`},
+		{name: "proved once, failing now", deployed: true, sql: `proof_error = 'timed out', proved_at = now()`, own: true},
+		{name: "a part never deployed takes it whatever the error", sql: `proof_error = 'password authentication failed'`, own: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newUsersWorld(t)
+			ctx := context.Background()
+			w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+			w.h.needsDeploy = true
+			w.tick(t)
+			if c.deployed {
+				_, _ = w.pool.Exec(ctx, `update services set live_settings = '{}', live_tag = 'v1' where id = $1`, w.web)
+			} else {
+				_, _ = w.pool.Exec(ctx, `update services set live_settings = null, live_tag = '' where id = $1`, w.web)
+			}
+			if _, err := w.pool.Exec(ctx, `update database_users set `+c.sql+` where service_id = $1`, w.web); err != nil {
+				t.Fatal(err)
+			}
+			web, _ := services.Get(ctx, w.pool, admin, w.ws, w.web)
+			auto, err := databases.Automatic(w.box)(databases.TrustMadeSince(ctx, time.Now().Add(-time.Minute)), w.pool, web)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := strings.HasPrefix(auto["DATABASE_URL"].Value, "postgresql://shop_web:")
+			if got != c.own {
+				t.Fatalf("own user trusted = %v, want %v (%s)", got, c.own, auto["DATABASE_URL"].Value[:25])
+			}
+		})
 	}
 }

@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- A deploy made soon after an app's first deploy, before Stackstead had checked the app's own PostgreSQL user, signed in as the database's owner again, so an app that refuses the owner (such as TemeCMS) stopped at its release step again (#1867). Every deploy now uses the app's own user. A user whose sign-in check failed for a real reason, such as a wrong password, is not used for a deploy and the owner's login stays (#1868). Nothing for you to do.
+
 ## [1.14.2] - 2026-12-11
 
 A new app's first deploy signs in to its PostgreSQL as its own user, staged shared variables stay staged, and alert fixes. Update with the **Update** button; helpers update themselves.
