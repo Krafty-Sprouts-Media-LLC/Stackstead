@@ -39,12 +39,12 @@ func ownerUntilMade(t *testing.T, f *fixture, makeErr error) (*deploys.Engine, *
 			mu.Lock()
 			defer mu.Unlock()
 			user := "app"
-			if since, ok := databases.TrustsMadeSince(ctx); ok && !madeAt.IsZero() && !madeAt.Before(since) {
+			if databases.TrustsForDeploy(ctx) && !madeAt.IsZero() {
 				user = "shop_web"
 			}
-			return map[string]variables.Automatic{"DATABASE_URL": {Value: "postgresql://" + user + ":pw@web-db:5432/app", Secret: true}}, nil
+			return map[string]variables.Automatic{"DATABASE_URL": {Value: "postgresql://" + user + ":pw@web-db:5432/app", Secret: true, OwnUser: true}}, nil
 		},
-		DBUsers: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
+		DBUsers: func(context.Context, uuid.UUID, uuid.UUID, []uuid.UUID) (bool, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			if makeErr == nil {

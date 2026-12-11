@@ -44,6 +44,8 @@ type helper struct {
 	// dbs, when set, are the server's databases: a make on databases not
 	// kept finds one already there taken (SCHEMATA), as the helper does.
 	dbs map[string]bool
+	// ensureErr makes an ensure fail with it.
+	ensureErr string
 }
 
 func (h *helper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
@@ -68,6 +70,8 @@ func (h *helper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(prot
 		res.OK, res.DBUser.Taken, res.Message = false, true, "a database of that name already exists"
 	case u.Op == proto.DBUserMake && h.made != nil:
 		h.made[u.User] = true
+	case u.Op == proto.DBUserEnsure && h.ensureErr != "":
+		res.OK, res.DBUser.Error = false, h.ensureErr
 	case u.Op == proto.DBUserProve && h.needsDeploy:
 		res.OK, res.DBUser.Error = false, proto.DBUserAppNotOnServer
 	case u.Op == proto.DBUserProve && h.signInErr != "":
@@ -492,12 +496,11 @@ func TestUserNameClashPicksAgain(t *testing.T) {
 func TestMakeForAppMakesAUserThatIsTrustedForTheDeploy(t *testing.T) {
 	w := newUsersWorld(t)
 	ctx := context.Background()
-	_, _ = w.pool.Exec(ctx, `update services set status = 'stopped' where id = $1`, w.db) // a new database
+	_, _ = w.pool.Exec(ctx, `update services set status = 'new' where id = $1`, w.db) // a new database
 	if _, err := w.pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, w.db, w.web); err != nil {
 		t.Fatal(err)
 	}
 	w.h.needsDeploy = true
-	began := time.Now().Add(-time.Minute)
 	if _, err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil {
 		t.Fatal(err)
 	}
@@ -512,7 +515,7 @@ func TestMakeForAppMakesAUserThatIsTrustedForTheDeploy(t *testing.T) {
 		}
 		return auto["DATABASE_URL"].Value
 	}
-	if u := trusted(databases.TrustMadeSince(ctx, began)); !strings.HasPrefix(u, "postgresql://shop_web:") {
+	if u := trusted(databases.TrustForDeploy(ctx)); !strings.HasPrefix(u, "postgresql://shop_web:") {
 		t.Fatalf("the deploy's address = %s", u)
 	}
 	if u := trusted(ctx); !strings.HasPrefix(u, "postgresql://app:") {
@@ -522,7 +525,7 @@ func TestMakeForAppMakesAUserThatIsTrustedForTheDeploy(t *testing.T) {
 	// a real reason, made before the deploy or in it (#1868).
 	_, _ = w.pool.Exec(ctx, `update services set live_settings = '{}', live_tag = 'v1' where id = $1`, w.web)
 	_, _ = w.pool.Exec(ctx, `update database_users set proof_error = 'password authentication failed' where service_id = $1`, w.web)
-	if u := trusted(databases.TrustMadeSince(ctx, time.Now().Add(time.Hour))); !strings.HasPrefix(u, "postgresql://app:") {
+	if u := trusted(databases.TrustForDeploy(ctx)); !strings.HasPrefix(u, "postgresql://app:") {
 		t.Fatalf("a user made before the deploy, never proved = %s", u)
 	}
 	// Once the app is on the server the minute's loop proves it.
@@ -568,7 +571,7 @@ func TestMakeForAppUnprovedUser(t *testing.T) {
 				t.Fatalf("err %v, jobs %q", err, w.h.ops())
 			}
 			web, _ := services.Get(ctx, w.pool, admin, w.ws, w.web)
-			dctx := databases.TrustMadeSince(ctx, time.Now().Add(time.Minute))
+			dctx := databases.TrustForDeploy(ctx)
 			auto, _ := databases.Automatic(w.box)(dctx, w.pool, web)
 			if u := auto["DATABASE_URL"].Value; !strings.HasPrefix(u, c.want) {
 				t.Fatalf("address = %s, want %s", u, c.want)
@@ -596,7 +599,7 @@ func TestMakeForAppFailureFallsBackToTheOwner(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	web, _ := services.Get(ctx, w.pool, admin, w.ws, w.web)
-	auto, _ := databases.Automatic(w.box)(databases.TrustMadeSince(ctx, time.Now().Add(-time.Minute)), w.pool, web)
+	auto, _ := databases.Automatic(w.box)(databases.TrustForDeploy(ctx), w.pool, web)
 	if u := auto["DATABASE_URL"].Value; !strings.HasPrefix(u, "postgresql://app:") {
 		t.Fatalf("address = %s", u)
 	}
@@ -651,7 +654,7 @@ func TestOwnUserTrustForADeploy(t *testing.T) {
 				t.Fatal(err)
 			}
 			web, _ := services.Get(ctx, w.pool, admin, w.ws, w.web)
-			auto, err := databases.Automatic(w.box)(databases.TrustMadeSince(ctx, time.Now().Add(-time.Minute)), w.pool, web)
+			auto, err := databases.Automatic(w.box)(databases.TrustForDeploy(ctx), w.pool, web)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -663,19 +666,22 @@ func TestOwnUserTrustForADeploy(t *testing.T) {
 	}
 }
 
-// An app linked to a PostgreSQL that is stopped or paused is not warned of
-// at every deploy that its own user is not made yet (#1872): that database
-// is not running, so there is nothing to make it in. A database never
-// deployed is not skipped: a new one deploys with the app (#1825).
-func TestMakeForAppSkipsAPostgresThatIsNotRunning(t *testing.T) {
+// An app linked to a PostgreSQL that is paused is not warned of at every
+// deploy that its own user is not made yet (#1872): a paused database is left
+// out of what its server runs, so there is nothing to make it in. A database
+// never deployed is not skipped (a new one deploys with the app, #1825), and
+// neither is one the deploy itself starts again.
+func TestMakeForAppSkipsAPausedPostgres(t *testing.T) {
 	for _, c := range []struct {
-		name string
-		sql  string
-		skip bool
+		name      string
+		sql       string
+		deploying bool
+		skip      bool
 	}{
-		{name: "stopped", sql: `status = 'stopped', live_settings = '{}'`, skip: true},
-		{name: "paused", sql: `status = 'running', live_settings = '{"paused": true}'::jsonb, settings = jsonb_set(settings, '{paused}', 'true')`, skip: true},
-		{name: "new, deploying with the app", sql: `status = 'stopped', live_settings = null`},
+		{name: "paused", sql: `status = 'running', live_settings = '{"paused": true}'::jsonb`, skip: true},
+		{name: "new, deploying with the app", sql: `status = 'new', live_settings = null`, deploying: true},
+		{name: "new, not in this deploy", sql: `status = 'new', live_settings = null`},
+		{name: "paused, started again by this deploy", sql: `status = 'running', live_settings = '{"paused": true}'::jsonb`, deploying: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newUsersWorld(t)
@@ -686,15 +692,43 @@ func TestMakeForAppSkipsAPostgresThatIsNotRunning(t *testing.T) {
 			if _, err := w.pool.Exec(ctx, `update services set `+c.sql+` where id = $1`, w.db); err != nil {
 				t.Fatal(err)
 			}
-			w.h.starting = true // a stopped database answers that it is not up
-			_, err := w.u.MakeForApp(ctx, w.ws, w.web)
+			w.h.starting = true // a database that is not up answers that it is starting
+			var also []uuid.UUID
+			if c.deploying {
+				also = []uuid.UUID{w.db}
+			}
+			_, err := w.u.MakeForApp(ctx, w.ws, w.web, also...)
 			if c.skip && (err != nil || w.h.ops() != "") {
-				t.Fatalf("err %v, jobs %q: a database that is not running was tried", err, w.h.ops())
+				t.Fatalf("err %v, jobs %q: a paused database was tried", err, w.h.ops())
 			}
 			if !c.skip && (err == nil || !strings.Contains(err.Error(), "starting up")) {
-				t.Fatalf("err = %v, want the new database's own start-up wait", err)
+				t.Fatalf("err = %v, want the database's own start-up wait", err)
 			}
 		})
+	}
+}
+
+// A proof that cannot say more than "the app is not on this server" never
+// replaces what a user's proof said before, and the real reason Ensure fails
+// with is kept, not the not-on-server words (#1867 review).
+func TestProofKeepsTheRealReason(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	w.h.needsDeploy = true
+	w.h.ensureErr = "could not set the password"
+	w.tick(t)
+	us := w.users(t)
+	if len(us) != 1 || !strings.Contains(us[0].ProofError, "could not set the password") {
+		t.Fatalf("users = %+v: the real reason Ensure failed was dropped", us)
+	}
+	// Later proofs that only find the app absent leave a real failure alone.
+	w.h.ensureErr = ""
+	_, _ = w.pool.Exec(ctx, `update database_users set proof_error = 'password authentication failed' where service_id = $1`, w.web)
+	w.now = w.now.Add(10 * time.Minute)
+	w.tick(t)
+	if us := w.users(t); !strings.Contains(us[0].ProofError, "password authentication failed") {
+		t.Fatalf("the real failure was overwritten with %q", us[0].ProofError)
 	}
 }
 
@@ -736,9 +770,10 @@ func TestMakeForAppSaysWhenTheAddressChanged(t *testing.T) {
 	if refresh() {
 		t.Fatal("a user whose proof failed wants the address read again")
 	}
-	// Proved: the plan read it already.
+	// Proved, maybe after the plan was made (the loop proves it any minute): the
+	// address is read again, and swapped only where it differs.
 	_, _ = w.pool.Exec(ctx, `update database_users set proof_error = '', proved_at = now() where service_id = $1`, w.web)
-	if refresh() {
-		t.Fatal("a proved user wants the address read again")
+	if !refresh() {
+		t.Fatal("a proved user was left as planned, though the plan may hold the owner")
 	}
 }

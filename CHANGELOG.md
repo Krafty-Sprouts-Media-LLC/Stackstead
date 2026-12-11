@@ -9,9 +9,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Fixes
 
-- A deploy made soon after an app's first deploy, before Stackstead had checked the app's own PostgreSQL user, signed in as the database's owner again, so an app that refuses the owner (such as TemeCMS) stopped at its release step again (#1867). Every deploy now uses the app's own user. A user whose sign-in check failed for a real reason, such as a wrong password, is not used for a deploy and the owner's login stays (#1868). Nothing for you to do.
-- A deploy of an app linked to a PostgreSQL database that is stopped or paused no longer writes "own database user is not made yet" into its log every time (#1872). The app's user is made when the database runs again.
-- A deploy no longer reads every part's variables a second time after making the app's database user (#1871, #1873). Only a part whose address now names its own user is touched, and only that address changes, so a variable you stage while a deploy is running waits for the next deploy instead of slipping into this one, and a part with no database can no longer fail a deploy at that point.
+- A deploy made soon after an app's first deploy, before Stackstead had checked the app's own PostgreSQL user, signed in as the database's owner again, so an app that refuses the owner (such as TemeCMS) stopped at its release step again (#1867). A deploy now uses the app's own user until Stackstead has checked it, unless that check failed for a real reason, such as a wrong password: then the owner's login stays (#1868). A paused app no longer has its check recorded as failed, and a real failure is no longer overwritten by "the app is not on this server yet". Nothing for you to do.
+- A deploy of an app linked to a paused PostgreSQL database no longer writes "own database user is not made yet" into its log every time (#1872). The app's user is made when the database runs again; a deploy that starts the database again still makes it.
+- A deploy no longer reads every part's variables a second time after making the app's database user (#1871, #1873). Only a part whose address now names its own user is touched, and only its PostgreSQL address changes, so a variable you stage while a deploy is running waits for the next deploy instead of slipping into this one, and a part with no database can no longer fail a deploy at that point.
 
 ## [1.14.2] - 2026-12-11
 

@@ -157,8 +157,10 @@ type EngineDeps struct {
 	// that are not made yet (databases.Users.MakeForApp), before the app's
 	// release step and start: the app's address names its user from the
 	// start (#96). Nil makes none. refresh says the app's address now names
-	// a user the plan did not read, so it is read again (#1871).
-	DBUsers func(ctx context.Context, ws, appID uuid.UUID) (refresh bool, err error)
+	// a user the plan did not read, so it is read again (#1871). deploying
+	// are the services this deploy takes live, so a paused database it starts
+	// again is not left out.
+	DBUsers func(ctx context.Context, ws, appID uuid.UUID, deploying []uuid.UUID) (refresh bool, err error)
 	// RestartPart replaces Engine.RestartPart in tests.
 	RestartPart func(ctx context.Context, serverID, serviceID uuid.UUID) error
 }
@@ -1976,15 +1978,16 @@ func (r *deployRun) steps(ctx context.Context) error {
 	// made again, so a variable staged since the deploy began does not enter
 	// it (#1873).
 	refreshAddress := func(p Plan, step string) error {
-		auto, err := e.automatic(variables.ForDeploy(databases.TrustMadeSince(ctx, d.CreatedAt), p.Reads), e.d.Pool, p.Service)
+		auto, err := e.automatic(variables.ForDeploy(databases.TrustForDeploy(ctx), p.Reads), e.d.Pool, p.Service)
 		if err != nil {
 			e.d.Logf("deployment %s: reading %s's database address again: %v", d.ID, p.Service.Name, err)
 			return stepError{step, "Stackstead could not read " + p.Service.Name + "'s database address again after making its database user. Nothing live changed; deploy again."}
 		}
 		res := current(p).Resolved
 		for _, name := range slices.Sorted(maps.Keys(auto)) {
-			// Only an address Stackstead filled: one the app set itself stays.
-			if old := res.Env[name]; res.Sources[name] == variables.FromAutomatic && old != "" && old != auto[name].Value {
+			// Only a PostgreSQL address Stackstead filled: one the app set itself
+			// stays, and so does every other value, whatever changed under it.
+			if old := res.Env[name]; auto[name].OwnUser && res.Sources[name] == variables.FromAutomatic && old != "" && old != auto[name].Value {
 				res = res.Swapped(old, auto[name].Value)
 			}
 		}
@@ -2007,7 +2010,7 @@ func (r *deployRun) steps(ctx context.Context) error {
 			return nil
 		}
 		usersMade[p.Service.ID] = true
-		refresh, err := e.d.DBUsers(ctx, d.WorkspaceID, p.Service.ID)
+		refresh, err := e.d.DBUsers(ctx, d.WorkspaceID, p.Service.ID, d.ServiceIDs)
 		var named *databases.NamedAgainError
 		switch {
 		case err == nil:

@@ -74,6 +74,10 @@ const (
 type Automatic struct {
 	Value  string
 	Secret bool
+	// OwnUser says the value is a PostgreSQL address that names the app's own
+	// user or the owner's, which a deploy reads again once that user is made
+	// (#1873). Nothing else about the value changes in that step.
+	OwnUser bool
 }
 
 // Meta is a variable's attributes; it never holds the value.

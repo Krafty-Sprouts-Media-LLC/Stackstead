@@ -13,9 +13,10 @@
 //   - removes the user of a link that went away, once the app no longer
 //     runs with it (its next deploy, or it stopped or was deleted).
 //
-// An app's address carries its own user only once that user was made and
-// proved; until then, and for its running copies until their next deploy,
-// the shared owner user keeps working. Stackstead's own work (backups,
+// An app's address carries its own user once that user was made and proved,
+// and, for a deploy, once it was made unless its proof failed for a real
+// reason (see ownUser); until then, and for its running copies until their
+// next deploy, the shared owner user keeps working. Stackstead's own work (backups,
 // snapshots, restores, the tunnel, Look inside) keeps the owner user.
 package databases
 
@@ -94,7 +95,7 @@ func UsersOf(ctx context.Context, q db.Querier, wsID, databaseID uuid.UUID) ([]A
 // password: the app's own once made and proved, else ok is false and the
 // owner user is used.
 //
-// A deploy (ctx marks it with TrustMadeSince) also takes a user that is made
+// A deploy (ctx marks it with TrustForDeploy) also takes a user that is made
 // but not proved, as the proof cannot pass before the app's first switch
 // (#1825), unless its proof failed for a real reason: the owner would have
 // worked where such a user fails (#1868). What it takes:
@@ -107,7 +108,7 @@ func UsersOf(ctx context.Context, q db.Querier, wsID, databaseID uuid.UUID) ([]A
 func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, databaseID, appID uuid.UUID) (name, password string, ok bool, err error) {
 	var id uuid.UUID
 	var sealed []byte
-	_, inDeploy := TrustsMadeSince(ctx)
+	inDeploy := TrustsForDeploy(ctx)
 	err = q.QueryRow(ctx, `select id, name, password_sealed from database_users where workspace_id = $1 and database_id = $2
 		and service_id = $3 and active and made_at is not null and unlinked_at is null
 		and (proved_at is not null or ($4 and (proof_error = '' or proof_error like $5 || '%'
@@ -128,20 +129,20 @@ func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, database
 
 type trustKey struct{}
 
-// TrustMadeSince marks ctx as a deploy that began at since: for it, an app's
-// PostgreSQL user that is made but not proved counts as the app's own, unless
-// its proof failed for a real reason (see ownUser). The agent proves from the app's network, which exists only
-// once the app is in the server's desired list, at its first switch; the
-// deploy's release step and start come before (#1825). The minute's loop
-// proves the user after the switch.
-func TrustMadeSince(ctx context.Context, since time.Time) context.Context {
-	return context.WithValue(ctx, trustKey{}, since)
+// TrustForDeploy marks ctx as a deploy's: for it, an app's PostgreSQL user
+// that is made but not proved counts as the app's own, unless its proof
+// failed for a real reason (see ownUser). The agent proves from the app's
+// network, which exists only once the app is in the server's desired list, at
+// its first switch; the deploy's release step and start come before (#1825).
+// The minute's loop proves the user after the switch.
+func TrustForDeploy(ctx context.Context) context.Context {
+	return context.WithValue(ctx, trustKey{}, true)
 }
 
-// TrustsMadeSince is the time TrustMadeSince set on ctx, if it did.
-func TrustsMadeSince(ctx context.Context) (time.Time, bool) {
-	t, ok := ctx.Value(trustKey{}).(time.Time)
-	return t, ok
+// TrustsForDeploy says whether TrustForDeploy marked ctx.
+func TrustsForDeploy(ctx context.Context) bool {
+	v, _ := ctx.Value(trustKey{}).(bool)
+	return v
 }
 
 // SetsOwnAddress reports whether an app set the variable key itself (for
@@ -572,7 +573,7 @@ func (e *NamedAgainError) Error() string { return e.Words }
 // if it has none made (#1825). It is not proved: the agent proves from the
 // app's network, which exists only once the app is in the server's desired
 // list, at its first switch. The deploy trusts the user it made for its
-// release step and start (TrustMadeSince); the minute's loop proves it after
+// release step and start (TrustForDeploy); the minute's loop proves it after
 // the switch. A make that fails is an error the deploy warns about: the app
 // then keeps the owner's address, as before.
 //
@@ -580,7 +581,7 @@ func (e *NamedAgainError) Error() string { return e.Words }
 // planned it: a PostgreSQL user a deploy trusts (see ownUser) that a plan made
 // without the deploy's trust does not take. Only then does the deploy read the
 // address again (#1871).
-func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID) (refresh bool, err error) {
+func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID, deploying ...uuid.UUID) (refresh bool, err error) {
 	rows, err := u.Pool.Query(ctx, `select x.database_id, d.name, x.name from database_users x
 		join services d on d.id = x.database_id
 		join database_links l on l.database_id = x.database_id and l.service_id = x.service_id
@@ -618,7 +619,7 @@ func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID) (refresh bo
 			errs = append(errs, &NamedAgainError{p.part + " already had a user named " + p.user + " that Stackstead did not make, so the app's user there is named " + to + ". Deploy again so the app's address names it."})
 		}
 	}
-	if err := u.makePostgresForApp(ctx, ws, appID); err != nil {
+	if err := u.makePostgresForApp(ctx, ws, appID, deploying); err != nil {
 		errs = append(errs, err)
 	}
 	refresh, err = u.postgresTrusted(ctx, ws, appID)
@@ -629,8 +630,11 @@ func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID) (refresh bo
 }
 
 // postgresTrusted says whether a deploy of app takes the app's own user in
-// some linked PostgreSQL that a plan made without a deploy's trust does not:
-// a made user that is not proved yet.
+// some linked PostgreSQL. The plan was made without the deploy's trust, and
+// the minute's loop may have proved the user since, so whether the plan holds
+// the owner or the user is not known here: the address is read again for any
+// such part and swapped only where it differs (#1871). A part with no
+// PostgreSQL link, or none with a user to take, is left as planned.
 func (u *Users) postgresTrusted(ctx context.Context, ws, appID uuid.UUID) (bool, error) {
 	rows, err := u.Pool.Query(ctx, `select l.database_id from database_links l join services d on d.id = l.database_id
 		where l.service_id = $2 and d.workspace_id = $1 and d.settings->'database'->>'engine' = 'postgres'`, ws, appID)
@@ -641,14 +645,8 @@ func (u *Users) postgresTrusted(ctx context.Context, ws, appID uuid.UUID) (bool,
 	if err != nil {
 		return false, err
 	}
-	deploy := TrustMadeSince(ctx, u.now())
+	deploy := TrustForDeploy(ctx)
 	for _, id := range ids {
-		if _, _, ok, err := ownUser(ctx, u.Pool, u.Box, ws, id, appID); err != nil || ok {
-			if err != nil {
-				return false, err
-			}
-			continue // proved: the plan has it already
-		}
 		if _, _, ok, err := ownUser(deploy, u.Pool, u.Box, ws, id, appID); err != nil {
 			return false, err
 		} else if ok {
@@ -660,21 +658,22 @@ func (u *Users) postgresTrusted(ctx context.Context, ws, appID uuid.UUID) (bool,
 
 // makePostgresForApp makes app's own user in each linked PostgreSQL part
 // that has none made, without proving it (#1825). An app that sets its own
-// address is left alone, as everywhere, and so is a database that is stopped
-// or paused. A part whose user could not be made
+// address is left alone, as everywhere, and so is a paused database that this
+// deploy does not start again (deploying). A part whose user could not be made
 // (still starting up after the helper's wait) is an error.
-func (u *Users) makePostgresForApp(ctx context.Context, ws, appID uuid.UUID) error {
+func (u *Users) makePostgresForApp(ctx context.Context, ws, appID uuid.UUID, deploying []uuid.UUID) error {
 	rows, err := u.Pool.Query(ctx, `select l.database_id, d.name from database_links l
 		join services d on d.id = l.database_id
 		where l.service_id = $2 and d.workspace_id = $1 and d.settings->'database'->>'engine' = 'postgres'
-		-- A database that ran and is stopped or paused has nothing to make a
-		-- user in; the minute's loop makes it once the database runs (#1872).
-		-- One never deployed is not skipped: it deploys with the app (#1825).
-		and (d.live_settings is null or (d.status = 'running' and not coalesce((d.live_settings->>'paused')::boolean, false)))
+		-- A paused database is left out of what its server runs, so there is
+		-- nothing to make a user in; the minute's loop makes it once the
+		-- database runs (#1872). Not skipped: one never deployed (it deploys
+		-- with the app, #1825) and one this deploy itself starts again.
+		and (d.live_settings is null or d.id = any($3) or (d.status = 'running' and not coalesce((d.live_settings->>'paused')::boolean, false)))
 		and not exists (select 1 from database_users x where x.database_id = l.database_id and x.service_id = l.service_id
 			and x.active and x.made_at is not null and x.unlinked_at is null)
 		and `+moves.NotMovingSQL("d.environment_id")+`
-		order by l.created_at, d.name`, ws, appID)
+		order by l.created_at, d.name`, ws, appID, deploying)
 	if err != nil {
 		return err
 	}
@@ -835,6 +834,9 @@ func (u *Users) proveDue(ctx context.Context) error {
 	rows, err := u.Pool.Query(ctx, `select x.workspace_id, x.database_id, x.service_id, x.id, x.name from database_users x
 		join services d on d.id = x.database_id join services s on s.id = x.service_id
 		where x.active and x.made_at is not null and x.unlinked_at is null and d.status = 'running' and s.status = 'running'
+		-- A paused app is left out of what its server runs: a proof could only say
+		-- it is not there.
+		and not coalesce((s.live_settings->>'paused')::boolean, false)
 		and (x.proof_at is null or x.proof_at < $1 or (x.proof_error <> '' and x.proof_at < $2))
 		-- A failed proof sends DBUserEnsure, which would give a part back the
 		-- writes a move's quiet time took (#546): none while it is open.
@@ -896,8 +898,12 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 	}
 	if err != nil && !strings.Contains(err.Error(), "not connected") {
 		// A restored or moved database may have lost the user: make it again.
-		if _, eerr := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserEnsure, User: name, Password: pw}); eerr == nil {
+		_, eerr := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserEnsure, User: name, Password: pw})
+		switch {
+		case eerr == nil:
 			_, err = u.job(ctx, t, j)
+		case notOnServer(err) && !errors.Is(eerr, errStarting) && !strings.Contains(eerr.Error(), "not connected"):
+			err = eerr // the real reason, not that the app is absent
 		}
 	}
 	if errors.Is(err, errStarting) {
@@ -912,6 +918,11 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 		var before string
 		if xerr := u.Pool.QueryRow(ctx, `select proof_error from database_users where id = $1`, id).Scan(&before); xerr != nil {
 			return xerr
+		}
+		if notOnServer(err) && before != "" && !notOnServer(errors.New(before)) {
+			// The app being absent says nothing new: keep the real failure a
+			// deploy must not trust (#1867 review).
+			msg = before
 		}
 		if _, xerr := u.Pool.Exec(ctx, `update database_users set proof_at = $2, proof_error = $3 where id = $1`, id, at, msg); xerr != nil {
 			return xerr
@@ -932,6 +943,12 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 		}
 	}
 	return nil
+}
+
+// notOnServer says a proof could not be tried because the app is not in its
+// server's desired list.
+func notOnServer(err error) bool {
+	return err != nil && strings.HasPrefix(err.Error(), strings.TrimSuffix(proto.DBUserAppNotOnServer, "."))
 }
 
 // signInAlert says an app cannot sign in to its database: an outage, as

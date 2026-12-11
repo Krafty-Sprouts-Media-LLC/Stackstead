@@ -29,13 +29,16 @@ import (
 type userHelper struct {
 	mu          sync.Mutex
 	notOnServer bool
+	signInErr   string // a real reason a proof fails
 }
 
 func (h *userHelper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(proto.JobLog)) (proto.JobResult, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	res := proto.JobResult{ID: j.ID, OK: true, DBUser: &proto.DBUserResult{}}
-	if j.DBUser.Op == proto.DBUserProve && h.notOnServer {
+	if j.DBUser.Op == proto.DBUserProve && h.signInErr != "" {
+		res.OK, res.DBUser.Error = false, h.signInErr
+	} else if j.DBUser.Op == proto.DBUserProve && h.notOnServer {
 		res.OK, res.DBUser.Error = false, proto.DBUserAppNotOnServer
 	}
 	return res, nil
@@ -54,8 +57,8 @@ type realUsers struct {
 	// trust (what the address refresh does), by part name.
 	mu         sync.Mutex
 	trustReads map[string]int
-	// afterMake runs after the hook, inside the deploy.
-	afterMake func()
+	// beforeMake and afterMake run around the hook, inside the deploy.
+	beforeMake, afterMake func()
 }
 
 func newRealUsers(t *testing.T, f *fixture, withDB bool) *realUsers {
@@ -67,15 +70,18 @@ func newRealUsers(t *testing.T, f *fixture, withDB bool) *realUsers {
 	auto := databases.Automatic(f.box)
 	e, err := deploys.NewEngine(ctx, deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: r.h,
 		Automatic: func(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
-			if _, ok := databases.TrustsMadeSince(ctx); ok {
+			if databases.TrustsForDeploy(ctx) {
 				r.mu.Lock()
 				r.trustReads[s.Name]++
 				r.mu.Unlock()
 			}
 			return auto(ctx, q, s)
 		},
-		DBUsers: func(ctx context.Context, ws, app uuid.UUID) (bool, error) {
-			refresh, err := r.users.MakeForApp(ctx, ws, app)
+		DBUsers: func(ctx context.Context, ws, app uuid.UUID, deploying []uuid.UUID) (bool, error) {
+			if r.beforeMake != nil {
+				r.beforeMake()
+			}
+			refresh, err := r.users.MakeForApp(ctx, ws, app, deploying...)
 			if r.afterMake != nil {
 				r.afterMake()
 			}
@@ -163,18 +169,113 @@ func TestDeploy_ARedeployBeforeTheProofKeepsTheAppsOwnUser(t *testing.T) {
 	}
 }
 
-// A user whose proof failed for a real reason is not the app's own: the
-// deploy keeps the owner's address, as it did before the user was made.
-func TestDeploy_AUserWhoseProofFailedKeepsTheOwner(t *testing.T) {
+// A user the minute's loop makes during a deploy, for a part that has run,
+// whose proof fails for a real reason, is not the app's own: the deploy keeps
+// the owner's address (#1868).
+func TestDeploy_AUserMadeDuringTheDeployWhoseProofFailedKeepsTheOwner(t *testing.T) {
 	f := setup(t)
 	r := newRealUsers(t, f, true)
 	r.deploy(t)
-	if _, err := f.pool.Exec(context.Background(), `update database_users set proof_error = 'password authentication failed', proof_at = now() where service_id = $1`, f.web); err != nil {
+	if _, err := f.pool.Exec(context.Background(), `delete from database_users where service_id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	r.jobs.signInErr = "password authentication failed"
+	r.beforeMake = func() {
+		// The minute's loop makes the user now and its proof fails.
+		if err := r.users.Tick(context.Background()); err != nil {
+			t.Error(err)
+		}
+		r.beforeMake = nil
+	}
+	r.deploy(t)
+	var perr string
+	_ = f.pool.QueryRow(context.Background(), `select proof_error from database_users where service_id = $1`, f.web).Scan(&perr)
+	if !strings.Contains(perr, "password authentication failed") {
+		t.Fatalf("the loop did not make a failing user (proof error %q): the test does not cover the case", perr)
+	}
+	if got := r.releaseUser(t, 1); got != "app" {
+		t.Fatalf("the release step signed in as %q, want the owner app", got)
+	}
+}
+
+// The minute's loop proved the user between the deploy's plan and the moment
+// its user is made: the plan holds the owner, so the address is read again
+// (#1867).
+func TestDeploy_AUserProvedAfterThePlanIsStillTaken(t *testing.T) {
+	f := setup(t)
+	r := newRealUsers(t, f, true)
+	r.deploy(t)
+	first := r.releaseUser(t, 0)
+	r.beforeMake = func() {
+		if _, err := f.pool.Exec(context.Background(), `update database_users set proof_at = now(), proved_at = now(), proof_error = '' where service_id = $1`, f.web); err != nil {
+			t.Error(err)
+		}
+		r.beforeMake = nil
+	}
+	r.deploy(t)
+	if got := r.releaseUser(t, 1); got != first {
+		t.Fatalf("the release step signed in as %q, want the app's own %q", got, first)
+	}
+}
+
+// A paused app is left out of what its server runs, so a proof of its user
+// can only say "not on this server". That must not wipe a real failure the
+// user had, or the next deploy trusts a broken user (#1867 review).
+func TestDeploy_APausedAppDoesNotHideARealProofFailure(t *testing.T) {
+	f := setup(t)
+	r := newRealUsers(t, f, true)
+	r.deploy(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update database_users set proof_error = 'password authentication failed', proof_at = now() - interval '1 hour', proved_at = null where service_id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update services set live_settings = jsonb_set(live_settings, '{paused}', 'true') where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	r.jobs.notOnServer = true
+	if err := r.users.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var perr string
+	_ = f.pool.QueryRow(ctx, `select proof_error from database_users where service_id = $1`, f.web).Scan(&perr)
+	if !strings.Contains(perr, "password authentication failed") {
+		t.Fatalf("the real failure was overwritten with %q", perr)
+	}
+	if _, err := f.pool.Exec(ctx, `update services set live_settings = jsonb_set(live_settings, '{paused}', 'false') where id = $1`, f.web); err != nil {
 		t.Fatal(err)
 	}
 	r.deploy(t)
 	if got := r.releaseUser(t, 1); got != "app" {
-		t.Fatalf("the release step signed in as %q, want the owner app", got)
+		t.Fatalf("the deploy signed in as %q, want the owner app", got)
+	}
+}
+
+// Only the PostgreSQL addresses change after a user is made: a linked
+// Redis whose password is staged during the deploy keeps what the deploy
+// planned (#1873).
+func TestDeploy_OnlyThePostgresAddressIsRefreshed(t *testing.T) {
+	f := setup(t)
+	r := newRealUsers(t, f, true)
+	owner := dev
+	owner.Role = tenancy.RoleOwner
+	cache := f.must(t, owner, "database.create", map[string]any{"environmentId": f.env, "name": "web-cache", "engine": "redis", "version": "8"})["id"].(uuid.UUID)
+	f.must(t, owner, "database.link", map[string]any{"databaseId": cache, "serviceIds": []uuid.UUID{f.web}})
+	r.beforeMake = func() {
+		if err := variables.ReplaceNext(context.Background(), f.pool, f.box, f.ws, cache, "REDIS_CONFIG", "requirepass stagedmiddeploy\n"); err != nil {
+			t.Error(err)
+		}
+		r.beforeMake = nil
+	}
+	r.deploy(t)
+	for _, j := range r.h.jobs {
+		if (j.Kind == proto.JobStart || j.Kind == proto.JobRelease) && j.Service.Name == "web" {
+			if strings.Contains(j.Service.Env["REDIS_URL"], "stagedmiddeploy") {
+				t.Fatalf("%s carried a Redis password staged during the deploy", j.Kind)
+			}
+		}
+	}
+	if got := r.releaseUser(t, 0); got == "app" {
+		t.Fatal("the release step did not sign in as the app's own user")
 	}
 }
 
