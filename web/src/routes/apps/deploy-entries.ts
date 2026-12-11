@@ -18,7 +18,16 @@ export type PartState =
 	| 'notStarted'
 	| 'cancelled'
 
-export type PartVersion = { image: string; tag: string; digest?: string; commit?: string }
+export type PartVersion = {
+	image: string
+	tag: string
+	digest?: string
+	commit?: string
+	/** The size it was deployed at (0 or absent: none set), so a settings deploy can say what changed (#1794). */
+	memoryBytes?: number
+	cpu?: number
+	replicas?: number
+}
 
 export type PartResult = {
 	serviceId: string
