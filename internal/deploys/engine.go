@@ -1228,12 +1228,21 @@ func failedParts(ctx context.Context, q db.Querier, d Deployment) []uuid.UUID {
 // (#1653).
 func readsOf(req Request, s services.Service) variables.Which {
 	switch {
+	case keepsSharedStaged(req, s):
+		return variables.FirstDeploy
 	case req.IncludeStaged:
 		return variables.Next
-	case s.LiveSettings == nil:
-		return variables.FirstDeploy
 	}
 	return variables.Live
+}
+
+// keepsSharedStaged says whether this deploy of s is its first and leaves the
+// environment's shared variable changes staged (#1653): any first deploy
+// that is not a dashboard one, a restore's or a conversion's new part
+// included (it is deployed with the staged changes included, but nobody chose
+// to deploy the shared ones with it).
+func keepsSharedStaged(req Request, s services.Service) bool {
+	return s.LiveSettings == nil && (!req.IncludeStaged || req.Trigger == TriggerRestore)
 }
 
 // plan works out what each service runs after the deploy. built names the
@@ -2216,7 +2225,21 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 			}
 		}
 	case r.req.IncludeStaged:
-		if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, snaps); err != nil {
+		all, first := map[uuid.UUID]ServiceSnapshot{}, map[uuid.UUID]ServiceSnapshot{}
+		for _, p := range plans {
+			if keepsSharedStaged(r.req, p.Service) {
+				first[p.Service.ID] = snaps[p.Service.ID]
+			}
+		}
+		for id, snap := range snaps {
+			if _, ok := first[id]; !ok {
+				all[id] = snap
+			}
+		}
+		if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, all); err != nil {
+			return err
+		}
+		if err := ApplyFirstDeploy(ctx, tx, d.WorkspaceID, d.EnvironmentID, first); err != nil {
 			return err
 		}
 		if tag != "" && !r.req.keepTag {

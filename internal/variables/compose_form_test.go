@@ -22,6 +22,10 @@ func TestComposeToDeploy(t *testing.T) {
 		{"${A:-$B$$}", "${A:-${B}$}", true, true},
 		{"cost$", "cost$", false, true},
 		{"$$$A", "$$$A", true, false},
+		{"$$${A}", "", true, false},
+		{"${A:-$$$B}", "", true, false},
+		{"$$$$", "$$", false, true},
+		{"${A?err $$x}", "${A?err $$x}", true, true},
 	} {
 		out, refs, ok := variables.ComposeToDeploy(c.in)
 		if ok != c.ok || (ok && (out != c.out || refs != c.refs)) {

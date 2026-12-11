@@ -33,6 +33,7 @@ func TestPlan_DollarFormsAreRequiredAsComposeReadsThem(t *testing.T) {
 		t.Fatal("web not imported")
 	}
 	if !slices.Contains(web.Settings.RequiredVars, "SITE_URL") {
+		t.Errorf("required = %v, want SITE_URL", web.Settings.RequiredVars)
 	}
 	if slices.Contains(web.Settings.RequiredVars, "y") || slices.Contains(web.Settings.RequiredVars, "word") {
 		t.Errorf("required = %v, want no name found inside $$", web.Settings.RequiredVars)

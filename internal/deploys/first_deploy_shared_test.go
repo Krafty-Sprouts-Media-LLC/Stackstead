@@ -13,6 +13,22 @@ import (
 )
 
 func TestFirstDeploy_DoesNotMakeSharedChangesLive(t *testing.T) {
+	firstDeployKeepsSharedStaged(t, func(worker uuid.UUID) deploys.Request {
+		return deploys.Request{ServiceID: &worker, Tag: "v1", Trigger: deploys.TriggerCI, Source: "https://github.com/org/web/actions/runs/1"}
+	})
+}
+
+// A conversion's or a restore's new part is deployed with the staged
+// changes included (serve.go's Deploy hook); as its first deploy it leaves
+// the shared ones staged all the same (#1653).
+func TestFirstDeploy_OfARestoreLeavesSharedChangesStaged(t *testing.T) {
+	firstDeployKeepsSharedStaged(t, func(worker uuid.UUID) deploys.Request {
+		return deploys.Request{ServiceIDs: []uuid.UUID{worker}, IncludeStaged: true, Trigger: deploys.TriggerRestore, Actor: dev}
+	})
+}
+
+func firstDeployKeepsSharedStaged(t *testing.T, req func(worker uuid.UUID) deploys.Request) {
+	t.Helper()
 	f := setup(t)
 	ctx := context.Background()
 	e, h := newEngine(t, f)
@@ -28,7 +44,7 @@ func TestFirstDeploy_DoesNotMakeSharedChangesLive(t *testing.T) {
 	worker := f.must(t, dev, "service.create", map[string]any{"environmentId": f.env, "name": "worker", "image": "ghcr.io/org/web", "tag": "v1"})["id"].(uuid.UUID)
 	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": worker, "name": "MINE", "value": "m"})
 
-	d := f.deploy(t, e, deploys.Request{ServiceID: &worker, Tag: "v1", Trigger: deploys.TriggerCI, Source: "https://github.com/org/web/actions/runs/1"})
+	d := f.deploy(t, e, req(worker))
 	if d.Status != deploys.StatusSucceeded {
 		t.Fatalf("first deploy = %s %s", d.Status, d.Reason)
 	}

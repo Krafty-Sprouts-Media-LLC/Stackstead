@@ -300,8 +300,6 @@ func (p *ImportPlan) note(level, format string, args ...any) {
 	p.Report = append(p.Report, ReportLine{Level: level, Text: fmt.Sprintf(format, args...)})
 }
 
-var ()
-
 // splitImage splits "ghcr.io/org/app:v2" into image and tag (latest when none).
 func splitImage(ref string) (string, string) {
 	// A digest pins the exact image (#744): name:tag@sha256:… or name@sha256:…
