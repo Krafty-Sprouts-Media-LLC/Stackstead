@@ -263,6 +263,12 @@ func (w *Watcher) Run(ctx context.Context) {
 	}
 }
 
+// slowDownReason is the trigger log's line for a rate-limited check. Its clock is UTC and says so:
+// the line is read far from the control server, whatever zone that is in (#1806).
+func slowDownReason(next time.Time) string {
+	return "registry asked us to slow down; next check at " + next.UTC().Format("15:04") + " UTC"
+}
+
 // slowDown backs a group off after a rate limit: twice the wait, up to an hour.
 func (w *Watcher) slowDown(id uuid.UUID, every time.Duration) time.Time {
 	w.mu.Lock()
@@ -327,7 +333,7 @@ func (w *Watcher) CheckGroup(ctx context.Context, groupID uuid.UUID) {
 		}
 		if errors.Is(err, ErrRateLimited) {
 			at := w.slowDown(g.ID, g.WatchEvery)
-			log(deploys.OutcomeFailed, "registry asked us to slow down; next check at "+at.Format("15:04"), nil)
+			log(deploys.OutcomeFailed, slowDownReason(at), nil)
 			return
 		}
 		var p *Problem

@@ -128,7 +128,7 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.Pool.Query(ctx, `select p.service_id, p.name, p.container, p.stopped_at, p.exit_code, p.replaced, p.lines, pk.peak, pk.lim from (
 			select c.service_id, x.name, c.container, c.stopped_at, c.exit_code, c.replaced, c.lines,
-				row_number() over (partition by c.service_id order by c.stopped_at desc, c.container) as n
+				row_number() over (partition by c.service_id, c.lines = '[]'::jsonb order by c.stopped_at desc, c.container) as n
 			from stopped_copies c
 			join services x on x.id = c.service_id
 			where x.workspace_id = $1 and x.environment_id = $2 and c.stopped_at >= $3) p
@@ -191,7 +191,16 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	deaths, err := s.copyDeaths(r.Context(), ws, envID, since)
+	// The deaths are asked for by time (#1786): a part that restarts every minute fills
+	// its newest 60 within the hour, so a search further back names its own time.
+	from, until := since, time.Time{}
+	if t, err := time.Parse(time.RFC3339, r.URL.Query().Get("from")); err == nil && t.After(from) {
+		from = t
+	}
+	if t, err := time.Parse(time.RFC3339, r.URL.Query().Get("to")); err == nil {
+		until = t
+	}
+	deaths, err := s.copyDeaths(r.Context(), ws, envID, from, until)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -199,18 +208,19 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"copies": out, "truncated": len(out) < total, "deaths": deaths})
 }
 
-// copyDeaths returns the deaths of the environment's parts since since, newest first.
-func (s *server) copyDeaths(ctx context.Context, ws, envID uuid.UUID, since time.Time) ([]copyDeath, error) {
+// copyDeaths returns the deaths of the environment's parts since since, and before
+// until when it is set, newest first.
+func (s *server) copyDeaths(ctx context.Context, ws, envID uuid.UUID, since, until time.Time) ([]copyDeath, error) {
 	rows, err := s.Pool.Query(ctx, `select p.service_id, p.name, p.container, p.at, p.exit_code, p.oom_killed, pk.peak, pk.lim from (
 			select d.service_id, x.name, d.container, d.at, d.exit_code, d.oom_killed,
 				row_number() over (partition by d.service_id order by d.at desc, d.container) as n
 			from service_deaths d
 			join services x on x.id = d.service_id
-			where x.workspace_id = $1 and x.environment_id = $2 and d.at >= $3) p
+			where x.workspace_id = $1 and x.environment_id = $2 and d.at >= $3 and ($6::timestamptz is null or d.at < $6)) p
 		`+fmt.Sprintf(lastPeakSQL, "p", "at")+`
 		where p.n <= $5
 		order by p.at desc, p.container
-		limit $4`, ws, envID, since, maxStoppedDeaths, maxStoppedDeathsPerPart)
+		limit $4`, ws, envID, since, maxStoppedDeaths, maxStoppedDeathsPerPart, nullTime(until))
 	if err != nil {
 		return nil, err
 	}
@@ -239,4 +249,12 @@ func positive(n *int64) int64 {
 		return 0
 	}
 	return *n
+}
+
+// nullTime is t, or nil (SQL null) when it is not set.
+func nullTime(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t
 }

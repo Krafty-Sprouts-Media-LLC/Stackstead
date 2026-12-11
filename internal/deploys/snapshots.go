@@ -347,7 +347,7 @@ func (e *Engine) registerSnapshotActions(reg *actions.Registry) {
 					return actions.Result{}, err
 				}
 			}
-			summary := "Started restoring " + db.Name + " to the snapshot taken " + snap.TakenAt.Format("2 Jan 15:04")
+			summary := "Started restoring " + db.Name + " to the snapshot taken " + utcWhen(snap.TakenAt)
 			if len(names) > 0 {
 				summary += "; " + strings.Join(names, ", ") + " stop" + plural(len(names), "s", "") + " while it restores"
 			}
@@ -386,7 +386,7 @@ func (e *Engine) restore(ws uuid.UUID, actor actions.Actor, snap databases.Snaps
 	}
 	// The helper says how the tables' owners came back, when there is
 	// something to say (#1268).
-	note(strings.TrimSpace("Restored " + db.Name + " to the snapshot taken " + snap.TakenAt.Format("2 Jan 15:04") + ". " + res.Detail))
+	note(strings.TrimSpace("Restored " + db.Name + " to the snapshot taken " + utcWhen(snap.TakenAt) + ". " + res.Detail))
 	if prev == nil {
 		return
 	}

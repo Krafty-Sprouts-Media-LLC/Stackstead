@@ -7,6 +7,7 @@ import {
 	localLogLine,
 	localLogLines,
 	localStamp,
+	localUtcClocks,
 	mem,
 	when,
 	whenExact,
@@ -177,5 +178,41 @@ describe('asOf (#1795)', () => {
 
 	it('says nothing before there is a figure', () => {
 		expect(asOf(0, 1_000_000)).toBe('')
+	})
+})
+
+describe('localUtcClocks (#1806)', () => {
+	const was = process.env.TZ
+	afterEach(() => {
+		if (was === undefined) delete process.env.TZ
+		else process.env.TZ = was
+	})
+	it('shows each "HH:MM UTC" the control server wrote as the viewer’s own clock', () => {
+		process.env.TZ = 'Africa/Lagos'
+		expect(
+			localUtcClocks(
+				'Not reporting since 14:02 UTC (4 minutes). Turned away at 14:04 UTC: why.',
+				'2026-11-05T14:02:00Z',
+			),
+		).toBe('Not reporting since 15:02 (4 minutes). Turned away at 15:04: why.')
+	})
+	it('takes the offset of the moment given, daylight saving included', () => {
+		process.env.TZ = 'Europe/London'
+		expect(localUtcClocks('next check at 12:30 UTC', '2026-07-01T12:00:00Z')).toBe('next check at 13:30')
+		expect(localUtcClocks('next check at 12:30 UTC', '2026-12-01T12:00:00Z')).toBe('next check at 12:30')
+	})
+	it('leaves a dated time and a zone with an offset alone', () => {
+		expect(localUtcClocks('Named at 2 Jan 15:04 UTC and 11 December 09:30 UTC', '2026-01-02T15:04:00Z')).toBe(
+			'Named at 2 Jan 15:04 UTC and 11 December 09:30 UTC',
+		)
+		expect(localUtcClocks('at 14:02 UTC+1 and 14:02 UTC-5', '2026-01-02T15:04:00Z')).toBe(
+			'at 14:02 UTC+1 and 14:02 UTC-5',
+		)
+	})
+	it('leaves text without a UTC clock as it is', () => {
+		expect(localUtcClocks('Online. The helper checked in 3 s ago.', null)).toBe(
+			'Online. The helper checked in 3 s ago.',
+		)
+		expect(localUtcClocks('on 2 Jan 15:04:05 UTC', '2026-01-02T15:04:05Z')).toBe('on 2 Jan 15:04:05 UTC')
 	})
 })

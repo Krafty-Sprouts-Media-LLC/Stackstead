@@ -256,6 +256,12 @@ func (s *Scheduler) dropOldMoments(ctx context.Context, now time.Time) error {
 	return err
 }
 
+// momentNamedSummary is the Activity line for a named moment. The time is converted to UTC before
+// it says "UTC": the database hands a time back in the control server's own zone (#1806).
+func momentNamedSummary(moment, service string, at time.Time) string {
+	return fmt.Sprintf("Named the moment “%s” of %s, at %s", moment, service, at.UTC().Format("2 Jan 15:04:05 UTC"))
+}
+
 // registerMomentActions adds database.moment.name.
 func registerMomentActions(reg *actions.Registry, d *Deps) {
 	reg.Register(actions.Definition{
@@ -274,7 +280,7 @@ func registerMomentActions(reg *actions.Registry, d *Deps) {
 			}
 			name, _, _ := serviceOf(ctx, tx, c, in.DatabaseID)
 			return actions.Result{Output: m,
-				Activity: activity.Entry{Summary: fmt.Sprintf("Named the moment “%s” of %s, at %s", m.Name, name, m.At.Format("2 Jan 15:04:05 UTC")),
+				Activity: activity.Entry{Summary: momentNamedSummary(m.Name, name, m.At),
 					TargetKind: "service", TargetID: in.DatabaseID.String()}}, nil
 		},
 	})

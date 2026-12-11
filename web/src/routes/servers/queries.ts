@@ -2,12 +2,20 @@
 import { queryOptions } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import type { MetricsRange, Server, ServerMetrics } from '@/api/types'
+import { localUtcClocks } from '@/lib/format'
+
+/** A server with the times in its sentence in the viewer's own time (#1806). */
+const inMyTime = (s: Server): Server => ({
+	...s,
+	statusSentence: localUtcClocks(s.statusSentence ?? '', s.lastSeenAt),
+})
 
 /** GET /workspaces/{ws}/servers, refreshed often so status stays live. */
 export const serversQuery = (ws: string) =>
 	queryOptions({
 		queryKey: ['servers', ws],
-		queryFn: () => api<{ servers: Server[] }>(`/api/v1/workspaces/${ws}/servers`).then((r) => r.servers),
+		queryFn: () =>
+			api<{ servers: Server[] }>(`/api/v1/workspaces/${ws}/servers`).then((r) => r.servers.map(inMyTime)),
 		refetchInterval: 15_000,
 	})
 
@@ -15,7 +23,7 @@ export const serversQuery = (ws: string) =>
 export const serverQuery = (ws: string, id: string) =>
 	queryOptions({
 		queryKey: ['servers', ws, id],
-		queryFn: () => api<Server>(`/api/v1/workspaces/${ws}/servers/${id}`),
+		queryFn: () => api<Server>(`/api/v1/workspaces/${ws}/servers/${id}`).then(inMyTime),
 		refetchInterval: 15_000,
 	})
 

@@ -247,12 +247,26 @@ export function AppLogs({
 	})
 
 	// The last lines of copies that stopped, kept by the control server for 7 days (#960).
-	const stoppedQ = useQuery({
-		...stoppedCopiesQuery(w.id, project.id, env?.name ?? ''),
-		enabled: !!env,
-	})
-	const from0 = page.data?.from
+	// Asked for the time searched (#1786); Live has no end and reads it again as it runs. Live's
+	// start is pinned to when Live began, so a page read again does not move it and drop older stops.
 	const to0 = page.data?.to
+	const [liveStart, setLiveStart] = useState<string | null>(null)
+	useEffect(() => {
+		setLiveStart(live ? new Date(Date.now() - LIVE_MS).toISOString() : null)
+	}, [live])
+	const from0 = live ? (liveStart ?? page.data?.from) : page.data?.from
+	// Live reads this every few times its own interval: the answer is not cheap (secrets are opened
+	// for each part), and a stop shows within 20 s.
+	const stoppedQ = useQuery({
+		...stoppedCopiesQuery(w.id, project.id, env?.name ?? '', { from: from0, to: live ? undefined : to0 }),
+		enabled: !!env && !!from0,
+		refetchInterval: live ? LIVE_EVERY_MS * 5 : false,
+		// The last answer stays on screen while the next is read, for the same app and environment.
+		placeholderData: (prev, prevQuery) =>
+			prevQuery?.queryKey[2] === project.id && prevQuery?.queryKey[4] === (env?.name ?? '')
+				? prev
+				: undefined,
+	})
 	const kept = useCallback(
 		(found: Row[], serviceId?: string): Row[] =>
 			from0 && to0
@@ -260,7 +274,7 @@ export function AppLogs({
 						...withStopped(
 							found,
 							stoppedQ.data?.copies ?? [],
-							{ from: from0, to: to0, text: query, serviceId },
+							{ from: from0, to: live ? undefined : to0, text: query, serviceId },
 							(l, c) => ({
 								...l,
 								part: byName(c.serviceId),
@@ -271,12 +285,12 @@ export function AppLogs({
 						// a stop is what explains the lines around it (#1785).
 						...stopMarks(stoppedQ.data?.copies ?? [], stoppedQ.data?.deaths ?? [], {
 							from: from0,
-							to: to0,
+							to: live ? undefined : to0,
 							serviceId,
 						}).map((m) => ({ ...m, part: byName(m.serviceId), partId: m.serviceId })),
 					]
 				: [],
-		[from0, to0, stoppedQ.data, query, byName],
+		[from0, to0, live, stoppedQ.data, query, byName],
 	)
 	const streamed = useLiveLines(
 		w.id,
@@ -311,8 +325,14 @@ export function AppLogs({
 	// Lines only the control server kept (a stopped copy's) count on the rail too.
 	const keptOnly = useMemo(() => {
 		const found = new Set((page.data?.lines ?? []).map((l) => `${l.at}|${l.text}`))
-		return kept([], undefined).filter((r) => !found.has(`${r.at}|${r.text}`))
-	}, [kept, page.data?.lines])
+		const q = query.toLowerCase()
+		// A stop line shows whatever the text searched, but is no match unless it holds the text (#1786).
+		return kept([], undefined).filter(
+			(r) =>
+				!found.has(`${r.at}|${r.text}`) &&
+				(r.stream !== 'stackstead' || !q || r.text.toLowerCase().includes(q)),
+		)
+	}, [kept, page.data?.lines, query])
 	const partCount = (id: string) => {
 		const c = counted.find((x) => x.serviceId === id)
 		const extra = keptOnly.filter((r) => r.partId === id)
