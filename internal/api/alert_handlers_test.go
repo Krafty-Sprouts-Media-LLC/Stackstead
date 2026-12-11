@@ -13,7 +13,9 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 func newAlertEnv(t *testing.T) *env {
@@ -232,5 +234,44 @@ func TestAlertAPIReturnsItsFix(t *testing.T) {
 	sizes, _ := f["sizes"].([]any)
 	if f == nil || f["kind"] != "memory" || f["currentMb"] != float64(512) || len(sizes) != 4 {
 		t.Fatalf("fix = %v", f)
+	}
+}
+
+// #1798: an open Disk filling alert carries how many days are left, worked out when the list is
+// read, so the header says "Disk full in about 2 days" without reading the alert's words.
+func TestAlertAPIReturnsDiskFullInDays(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	id := e.addServer(t, ws, "edge-01", nil)
+	ctx := context.Background()
+	if _, err := e.deps.Pool.Exec(ctx, `update servers set disk_total_bytes = 100e9 where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	day := time.Now().UTC().Truncate(24 * time.Hour)
+	for i := range 8 {
+		if _, err := e.deps.Pool.Exec(ctx, `insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum)
+			values (3600, 'server', $1, 'disk', $2, $3, $3, $3)`, id.String(), day.Add(time.Duration(i-7)*24*time.Hour), float64(10e9+i*10e9)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = metrics.Insert(ctx, e.deps.Pool, id, proto.Metrics{At: time.Now(), DiskUsedBytes: 50e9})
+	e.raise(t, ws, alerts.KindDiskFilling, "server", id.String(), "edge-01")
+	e.raise(t, ws, alerts.KindServerSilent, "server", id.String(), "edge-01")
+	_, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/alerts?state=open", nil)
+	var seen int
+	for _, a := range out["alerts"].([]any) {
+		a := a.(map[string]any)
+		days, has := a["fullInDays"].(float64)
+		if a["kind"] == alerts.KindDiskFilling {
+			seen++
+			if !has || days < 4.99 || days > 5.01 {
+				t.Fatalf("disk alert fullInDays = %v", a["fullInDays"])
+			}
+		} else if has {
+			t.Fatalf("%v carries fullInDays", a["kind"])
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("saw %d disk alerts", seen)
 	}
 }

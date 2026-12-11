@@ -146,7 +146,8 @@ describe('one server', () => {
 							state: 'open',
 							severity: 'outage',
 							name: 'main-01',
-							what: "main-01's disk will be full in about 2 days at its pace (28% now).",
+							fullInDays: 2.2,
+							what: 'x',
 							link: '/w1/servers/s1',
 						},
 					],
@@ -156,6 +157,32 @@ describe('one server', () => {
 		renderAt('/w1/servers/s1')
 		expect(await screen.findByText('Disk full in about 2 days')).toHaveClass('text-err')
 		expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
+	})
+
+	// The percentage never turns a red forecast amber; and no figure still says it is fast.
+	it('stays red at 85% full, and says Disk filling fast when the alert carries no days', async () => {
+		api(server(), {
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						{
+							id: 'a1',
+							kind: 'disk-filling',
+							subjectKind: 'server',
+							subjectId: 's1',
+							state: 'open',
+							severity: 'outage',
+							name: 'main-01',
+							what: 'x',
+							link: '/w1/servers/s1',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText('Disk filling fast')).toHaveClass('text-err')
+		expect(screen.queryByText('Running, disk 85% full')).not.toBeInTheDocument()
 	})
 
 	it('words each card as drawn: CPUs, steady, free to set aside, MB/s in and out', async () => {

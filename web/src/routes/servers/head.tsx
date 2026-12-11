@@ -29,25 +29,31 @@ export type ServerTab = 'overview' | 'logs' | 'terminal' | 'settings'
 export function serverState(
 	s: Server,
 	where: 'head' | 'row' = 'row',
-	forecast?: Pick<Alert, 'severity' | 'what'>,
+	forecast?: Pick<Alert, 'severity' | 'fullInDays'>,
 ): { tone: DotTone; word: string } {
 	const head = where === 'head'
-	if (s.status === 'online' && unreachable(s as Server & Software))
+	const online = s.status === 'online'
+	if (online && unreachable(s as Server & Software))
 		return { tone: 'warn', word: head ? 'Running, but visitors cannot reach it' : 'Visitors cannot reach it' }
+	// A forecast within days is red whatever the percentage says; one weeks away is amber (#1798).
+	if (online && forecast?.severity === 'outage')
+		return {
+			tone: 'err',
+			word:
+				forecast.fullInDays == null ? 'Disk filling fast' : `Disk full in ${daysLeft(forecast.fullInDays)}`,
+		}
 	const u = usage(s)
 	if (u && u.disk >= 80)
 		return { tone: 'warn', word: head ? `Running, disk ${u.disk}% full` : `Disk ${u.disk}% full` }
 	const [tone, word] = CONN[s.status]
-	// One story (#1798): never Healthy beside an open disk forecast. Within days it is red and says when.
-	if (s.status === 'online' && forecast) {
-		if (forecast.severity === 'outage') {
-			const when = /will be full in (about \d+ days?|less than a day)/.exec(forecast.what)?.[1]
-			return { tone: 'err', word: when ? `Disk full in ${when}` : 'Disk filling fast' }
-		}
-		return { tone: 'warn', word: 'Healthy · disk filling' }
-	}
-	return s.status === 'online' ? { tone, word: 'Healthy' } : { tone, word }
+	// One story (#1798): never Healthy beside an open disk forecast.
+	if (online && forecast) return { tone: 'warn', word: 'Healthy · disk filling' }
+	return online ? { tone, word: 'Healthy' } : { tone, word }
 }
+
+/** Days left as people say it: "about 2 days", "about 1 day", "less than a day". */
+const daysLeft = (days: number) =>
+	days < 1 ? 'less than a day' : Math.round(days) === 1 ? 'about 1 day' : `about ${Math.round(days)} days`
 
 /** The open disk forecast of one server among the open alerts, if there is one (#1798). */
 export const diskForecast = (alerts: Alert[] | undefined, serverId: string): Alert | undefined =>

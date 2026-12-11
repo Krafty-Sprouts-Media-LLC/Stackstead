@@ -27,6 +27,8 @@ export interface Alert {
 	link: string
 	/** Why it happened, as far as Stackstead can tell; absent for kinds that take none. */
 	cause?: AlertCause | null
+	/** An open Disk filling alert: days until the disk is full at its pace, worked out when the list is read (#1798). */
+	fullInDays?: number
 	/** The one-click cure an open alert offers (#850), worked out when the list is read. */
 	fix?: AlertFix | null
 }
@@ -141,7 +143,7 @@ export const RULES: Record<string, string> = {
 		'Stopped. An app that should run has no running copy for 3 minutes, outside a deploy. It ends when it runs.',
 	'server-silent': 'Not reporting. A server sends nothing for 5 minutes. It ends when it reports again.',
 	'disk-filling':
-		'A disk will be full soon. Within 14 days at its pace over the last 7 days, once the server has 7 full days of history and the disk grew on most of them; build cache, which Stackstead gives back, is left out. At once within 3 days. It ends when that is more than 21 days away and the disk is under 90%.',
+		'A disk will be full soon. Within 14 days at its pace over the last 7 days, once the server has 4 full days of history. The biggest daily jumps (a build, a new app) and the build cache, which Stackstead gives back, are left out of the pace. At once within 3 days. It ends when that is more than 21 days away and the disk is under 90%.',
 	'disk-full': 'Disk nearly full. A disk is over 95% full. It ends under 90%.',
 	'deploy-failed': 'Deploy failed. A deploy does not finish. It ends when the next one succeeds.',
 	'run-failed':

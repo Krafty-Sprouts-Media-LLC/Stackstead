@@ -109,6 +109,12 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 			if fix := alerts.FixFor(r.Context(), s.Pool, s.Servers, workspaceFrom(r), kind, subject, short); fix != nil {
 				item["fix"] = fix
 			}
+			// How long a filling disk has, worked out now: the header says it without reading the alert's words (#1798).
+			if kind == alerts.KindDiskFilling && subjectKind == "server" {
+				if days, growing, err := alerts.DiskFullIn(r.Context(), s.Pool, subject, s.Now()); err == nil && growing {
+					item["fullInDays"] = days
+				}
+			}
 		}
 		list = append(list, item)
 	}
