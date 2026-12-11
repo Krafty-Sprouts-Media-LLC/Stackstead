@@ -4,7 +4,7 @@
 // variables. One Deploy, which streams on the same page, then "Open it".
 
 function resetAdd() {
-	S.add = { q: '', repo: null, shown: 0, reading: false, server: null, from: null, keep: {}, managed: {}, mem: {}, vals: {}, addr: 'stackstead', own: '', auto: true, gate: true, backup: null, showAll: false, phase: 'pick', dep: null }
+	S.add = { q: '', repo: null, shown: 0, reading: false, server: null, from: null, keep: {}, managed: {}, mem: {}, vals: {}, addr: 'stackstead', own: '', auto: true, gate: true, where: 'github', backup: null, showAll: false, phase: 'pick', dep: null }
 }
 resetAdd()
 INPUT.addQ = (v) => { S.add.q = v; render() }
@@ -57,6 +57,7 @@ ACT.addServer = (id) => { if (freeMb(srvOf(id)) < addBooked()) return; S.add.ser
 ACT.addAddr = (v) => { S.add.addr = v; render() }
 ACT.addMem = (v) => { const [pid, mb] = v.split(':'); S.add.mem[pid] = +mb; render() }
 ACT.addFlag = (k) => { S.add[k] = !S.add[k]; render() }
+ACT.addWhere = (v) => { S.add.where = v; render() }
 ACT.addShowAll = () => { S.add.showAll = !S.add.showAll; render() }
 ACT.addFocusNeed = () => { const el = $$('[data-in="addVal"]').find((x) => !x.value.trim()); if (el) { el.focus(); el.scrollIntoView({ block: 'center', behavior: 'smooth' }) } }
 
@@ -86,7 +87,7 @@ function summaryHTML() {
 	const ready = !miss.length && srv && !(S.add.addr === 'own' && !S.add.own.trim())
 	return `<h2 class="h2">Summary</h2>
 		<div style="margin-top:6px">${rows.map(([k, v]) => `<div class="kv" style="border-top:1px solid var(--line)"><span>${k}</span><span>${esc(v)}</span></div>`).join('')}</div>
-		${ready ? `<button class="btn primary go-btn" data-act="addDeploy">${ic('rocket')}Deploy ${esc(name)}</button><p class="small muted" style="text-align:center;margin-top:8px">Everything else is ready.</p>`
+		${ready ? `<button class="btn primary go-btn" data-act="addDeploy">${ic('rocket')}${S.add.where === 'github' ? 'Add' : 'Deploy'} ${esc(name)}</button><p class="small muted" style="text-align:center;margin-top:8px">Everything else is ready.</p>`
 			: `<button class="btn go-btn" data-act="addFocusNeed">${!srv ? 'No server has room' : miss.length ? esc(miss[0].k) + ' still needs a value' : 'Type your domain'}</button><p class="small muted" style="text-align:center;margin-top:8px">${!srv ? 'Add a server, or leave out a part.' : 'Everything else is ready.'}</p>`}`
 }
 
@@ -165,6 +166,10 @@ function addAppView() {
 				<div class="vgroup">${rd.vars.filter((v) => v.to === 'need').map((v) => `<div class="vrow"><div><span class="mono" style="font-weight:500">${esc(v.k)}</span><span class="tiny muted" style="display:block">${esc(v.note)}</span></div><input class="input mono ${(S.add.vals[v.k] || '').trim() ? '' : 'need'}" id="v-${v.k}" data-in="addVal" data-k="${v.k}" value="${esc(S.add.vals[v.k] || '')}" placeholder="Paste it here" autocomplete="off"></div>`).join('')}</div>
 				${S.add.showAll ? `<div class="vgroup">${rd.vars.filter((v) => v.to !== 'need').map((v) => `<div class="vrow"><span class="mono small">${esc(v.k)}</span><span class="small"><span class="tag ${v.to === 'set' ? 'ok' : v.to === 'out' ? 'warn' : ''}">${toWord[v.to]}</span> <span class="muted">${esc(v.note)}</span></span></div>`).join('')}</div>` : ''}
 				<p style="margin-top:10px"><button class="ulink small" data-act="addShowAll">${S.add.showAll ? 'Show only what needs you' : 'Show all ' + rd.vars.length}</button></p>
+			</section>
+
+			<section class="sec"><h2 class="h2">Where it builds <span class="sub">Settings, Code &amp; build changes it later.</span></h2>
+				<div class="where-pick" role="radiogroup" aria-label="Where it builds" style="display:grid;gap:8px;margin-top:12px">${[['github', 'On GitHub', 'GitHub builds it and your server only runs it. No building on the server.'], ['server', 'On this server', 'Stackstead builds it here on every push.']].map(([v, t, n]) => `<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="radio" name="build-where" aria-label="${t}" ${S.add.where === v ? 'checked' : ''} data-act="addWhere" data-a="${v}" style="margin-top:4px"><span><b style="font-weight:500">${t}</b><span class="small muted" style="display:block">${n}</span></span></label>`).join('')}</div>
 			</section>
 
 			<section class="sec"><h2 class="h2">Decided for you</h2>

@@ -42,6 +42,7 @@ import {
 	size,
 	type Var,
 } from '@/routes/apps/add-app-queries'
+import { BuildSetUp } from '@/routes/apps/build-where'
 import { waitForImports } from '@/routes/apps/import-wait'
 import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { secs } from '@/routes/deployments/model'
@@ -582,6 +583,12 @@ function Choose({
 	const [domainDone, setDomainDone] = useState(false)
 	// While Stackstead looks on the server for data an earlier run left (#1683).
 	const [looking, setLooking] = useState(false)
+	// Where it builds (#1800): On GitHub unless the person says otherwise; only
+	// an app with a part built from its repository has the choice.
+	const [where, setWhere] = useState<'github' | 'server'>('github')
+	const onGitHub = where === 'github' && builds
+	// On GitHub it is made and switched, and the set-up is offered; nothing is deployed yet.
+	const [whereDone, setWhereDone] = useState(false)
 	const go = useMutation({
 		mutationFn: async () => {
 			let m = made
@@ -615,6 +622,16 @@ function Choose({
 			// worker parts start at the switch, so no job runs twice.
 			if (fromDokploy) {
 				navigate({ href: `/${w.id}/imports?into=${m.projectId}` })
+				return
+			}
+			// Built on GitHub, its parts have no image until the workflow has run:
+			// the set-up is offered instead of a first deploy.
+			if (onGitHub) {
+				await api(`/api/v1/workspaces/${w.id}/projects/${m.projectId}/build-where`, {
+					method: 'PUT',
+					body: { where: 'github' },
+				})
+				setWhereDone(true)
 				return
 			}
 			// A database made from a Compose file is held stopped while Stackstead
@@ -697,6 +714,26 @@ function Choose({
 			: ''
 	const liveAt = !web ? '' : ownDomain ? domain.trim() : host
 	const progress = useFirstDeploy(deploymentId ?? '')
+	if (whereDone && projectId)
+		return (
+			<Page
+				body="mt-6.5 max-w-180"
+				title={
+					<>
+						<Glyph name="okc" size="lg" className="text-ok-ink" />
+						{name} is made
+					</>
+				}
+				lead="It builds on GitHub. Add the workflow to the repository and merge it, and the next push builds and deploys it."
+			>
+				<BuildSetUp ws={w.id} projectId={projectId} can />
+				<p className="mt-5">
+					<Go href={`/${w.id}/apps/${projectId}`} className={LINK_BUTTON}>
+						Open {name}
+					</Go>
+				</p>
+			</Page>
+		)
 	if (deploymentId)
 		return (
 			<Page
@@ -777,7 +814,7 @@ function Choose({
 			) : (
 				<>
 					<Glyph name="rocket" />
-					Deploy {name}
+					{onGitHub ? `Add ${name}` : `Deploy ${name}`}
 				</>
 			)}
 		</Button>
@@ -1245,6 +1282,38 @@ function Choose({
 					</button>
 				</p>
 			</Sec>
+
+			{builds && (
+				<Sec title="Where it builds" v7="where" sub="Settings, Code & build changes it later.">
+					<div role="radiogroup" aria-label="Where it builds" className="mt-3 grid gap-2">
+						{(
+							[
+								[
+									'github',
+									'On GitHub',
+									'GitHub builds it and your server only runs it. No building on the server.',
+								],
+								['server', 'On this server', 'Stackstead builds it here on every push.'],
+							] as const
+						).map(([v, label, note]) => (
+							<label key={v} className="flex cursor-pointer items-start gap-2.5 text-ui">
+								<input
+									type="radio"
+									name="build-where"
+									aria-label={label}
+									className="mt-1"
+									checked={where === v}
+									onChange={() => setWhere(v)}
+								/>
+								<span>
+									<span className="font-medium">{label}</span>
+									<span className="block text-note text-ink-3">{note}</span>
+								</span>
+							</label>
+						))}
+					</div>
+				</Sec>
+			)}
 
 			<Sec title="Decided for you" v7="decided">
 				<ul className="mt-1">

@@ -124,7 +124,44 @@ describe('joinCommand', () => {
 	})
 })
 
+/** The apps below build on this server: On GitHub is the default, so they say so first. */
+async function deployHere() {
+	await userEvent.click(await screen.findByRole('radio', { name: 'On this server' }))
+	await userEvent.click(await screen.findByRole('button', { name: 'Deploy Happy' }))
+}
+
 describe('Add an app', () => {
+	it('builds on GitHub by default: makes the app, switches it, deploys nothing and offers the set-up (#1800)', async () => {
+		const calls = api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: { projectId: 'p1', groupId: 'g1', databaseIds: [], services: { app: 'v1' } },
+			},
+			'PUT /api/v1/workspaces/w1/projects/p1/build-where': { body: { where: 'github' } },
+			'GET /api/v1/workspaces/w1/projects/p1/build/workflow': {
+				body: { path: '.github/workflows/stackstead-happy.yml', content: 'name: Stackstead happy' },
+			},
+			'POST /api/v1/workspaces/w1/projects/p1/build/github': {
+				body: { pullRequestUrl: 'https://github.com/iamkingsleyf/Happy/pull/3', pullRequestNumber: 3 },
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		expect(await screen.findByRole('radio', { name: 'On GitHub' })).toBeChecked()
+		expect(screen.getByRole('radio', { name: 'On this server' })).not.toBeChecked()
+		// FAL_KEY is only optional here.
+		await userEvent.click(screen.getByRole('button', { name: 'Add Happy' }))
+		expect(await screen.findByText('Happy is made')).toBeInTheDocument()
+		expect(calls.some((c) => c.method === 'PUT' && c.path.endsWith('/projects/p1/build-where'))).toBe(true)
+		expect(calls.some((c) => c.path.endsWith('/groups/g1/deploy'))).toBe(false)
+		await userEvent.click(screen.getByRole('button', { name: 'Show the file' }))
+		expect(await screen.findByText('name: Stackstead happy')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Open the pull request' }))
+		expect(
+			await screen.findByRole('link', { name: 'Pull request #3 waiting to be merged' }),
+		).toBeInTheDocument()
+	})
+
 	it('reads Happy and deploys it once FAL_KEY, which it requires, has a value', async () => {
 		const calls = api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
@@ -165,7 +202,7 @@ describe('Add an app', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'FAL_KEY still needs a value' }))
 		expect(screen.getByLabelText(/FAL_KEY/)).toHaveFocus()
 		await userEvent.type(screen.getByLabelText(/FAL_KEY/), 'fal-123')
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Open Happy' })).toHaveAttribute('href', '/w1/apps/p1')
 		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
@@ -207,7 +244,7 @@ describe('Add an app', () => {
 		renderAt('/w1/new/app')
 		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
 		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
-		await userEvent.click(await screen.findByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
 		const order = calls
 			.map((c) => `${c.method} ${c.path.replace('/api/v1/workspaces/w1/', '')}`)
@@ -257,7 +294,7 @@ describe('Add an app', () => {
 		renderAt('/w1/new/app')
 		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
 		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
-		await userEvent.click(await screen.findByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
 		const order = calls
 			.map((c) => `${c.method} ${c.path.replace('/api/v1/workspaces/w1/', '')}`)
@@ -288,7 +325,7 @@ describe('Add an app', () => {
 		renderAt('/w1/new/app')
 		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
 		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
-		await userEvent.click(await screen.findByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		expect(
 			await screen.findByText(/mariadb is held: importing its data failed\. Two volumes held its data/),
 		).toBeInTheDocument()
@@ -333,7 +370,7 @@ describe('Add an app', () => {
 		// FAL_KEY is optional: said so, left empty, and Deploy is already there.
 		expect(await screen.findByText('Optional')).toBeInTheDocument()
 		expect(screen.getByText('All set, 1 left empty')).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		await waitFor(() =>
 			expect(
 				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
@@ -361,7 +398,7 @@ describe('Add an app', () => {
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		await userEvent.type(await screen.findByLabelText(/FAL_KEY/), 'fal-123')
 		expect(screen.getByText('All set')).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		await waitFor(() =>
 			expect(
 				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
@@ -399,7 +436,7 @@ describe('Add an app', () => {
 		expect(input).toHaveValue('npx prisma migrate deploy')
 		expect(screen.getByText('prisma/migrations')).toBeInTheDocument()
 		expect(screen.getAllByText('npx prisma migrate deploy').length).toBeGreaterThan(0)
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		await waitFor(() =>
 			expect(
 				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
@@ -487,7 +524,7 @@ describe('Add an app', () => {
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		await userEvent.clear(await screen.findByLabelText('Release step command'))
 		expect(screen.getByText('None')).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		await waitFor(() =>
 			expect(
 				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
@@ -566,7 +603,7 @@ describe('Add an app', () => {
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		await userEvent.click(await screen.findByRole('radio', { name: 'None, keep it private' }))
 		expect(screen.getByText('None, kept private')).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		await waitFor(() => {
 			const body = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
 				?.body as {
@@ -590,7 +627,7 @@ describe('Add an app', () => {
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		expect(await screen.findByRole('button', { name: 'Say which port app answers on' })).toBeEnabled()
 		await userEvent.type(screen.getByLabelText('Port'), '3000')
-		expect(screen.getByRole('button', { name: 'Deploy Happy' })).toBeEnabled()
+		expect(screen.getByRole('button', { name: /(Deploy|Add) Happy/ })).toBeEnabled()
 	})
 
 	it('a part built beside a Compose file of images can be left out, and is built when kept again (#1686)', async () => {
@@ -635,7 +672,7 @@ describe('Add an app', () => {
 		const keep = await screen.findByRole('switch', { name: 'Keep happy anyway' })
 		expect(keep).not.toBeChecked()
 		await userEvent.click(keep)
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		await waitFor(() =>
 			expect(calls.some((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')).toBe(true),
 		)
@@ -677,7 +714,7 @@ describe('Add an app', () => {
 		})
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
-		await screen.findByRole('button', { name: 'Deploy Happy' })
+		await screen.findByRole('button', { name: /(Deploy|Add) Happy/ })
 		expect(screen.queryByRole('switch', { name: 'Leave app out' })).toBeNull()
 	})
 
@@ -710,9 +747,9 @@ describe('Add an app', () => {
 		await userEvent.type(await screen.findByLabelText(/FAL_KEY/), 'k')
 		await userEvent.click(screen.getByRole('radio', { name: 'My own domain' }))
 		await userEvent.type(screen.getByPlaceholderText('happy.example.com'), 'happy.example.com')
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		expect(await screen.findByText(/choose Deploy again to carry on/)).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		expect(await screen.findByText('Deploying Happy')).toBeInTheDocument()
 		expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')).toHaveLength(
 			1,
@@ -770,7 +807,7 @@ describe('Add an app', () => {
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		await userEvent.type(await screen.findByLabelText(/FAL_KEY/), 'k')
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		expect(await screen.findByText(/sending tarball done/)).toBeInTheDocument()
 	})
 
@@ -887,10 +924,10 @@ describe('Add an app', () => {
 		expect(screen.getAllByText('Optional')).toHaveLength(1)
 		await userEvent.type(document.getElementById('var-POSTGRES_PASSWORD') as HTMLElement, 'hunter2hunter2')
 		// JWT_SECRET is still empty, so there is no Deploy yet.
-		expect(screen.queryByRole('button', { name: /^Deploy Happy/ })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /^(Deploy|Add) Happy/ })).not.toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'JWT_SECRET still needs a value' })).toBeInTheDocument()
 		await userEvent.type(document.getElementById('var-JWT_SECRET') as HTMLElement, 'jwt-secret-value')
-		expect(screen.getByRole('button', { name: /^Deploy Happy/ })).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /^(Deploy|Add) Happy/ })).toBeInTheDocument()
 	})
 
 	it('with its data from Dokploy, starts nothing and opens the move', async () => {
@@ -940,7 +977,7 @@ describe('Add an app', () => {
 		await userEvent.click(await screen.findByRole('switch', { name: 'Leave minio out' }))
 		await userEvent.click(screen.getByRole('radio', { name: 'Bring it from Dokploy' }))
 		await userEvent.type(screen.getByLabelText(/FAL_KEY/), 'k')
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		await waitFor(() => expect(router.state.location.href).toBe('/w1/imports?into=p1'))
 		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
 		if (!made) throw new Error('the app was not created')
@@ -966,7 +1003,7 @@ describe('Add an app', () => {
 		})
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
-		await screen.findByRole('button', { name: 'Deploy Happy' })
+		await screen.findByRole('button', { name: /(Deploy|Add) Happy/ })
 		expect(screen.queryByText(/does not build images/)).not.toBeInTheDocument()
 	})
 
@@ -1534,7 +1571,7 @@ describe('Add an app, the rest of the drawing (#1005)', () => {
 			'POST /api/v1/workspaces/w1/deploys/d1/cancel': { body: {} },
 		})
 		await open()
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		expect(await screen.findByText('Deploying Happy')).toBeInTheDocument()
 		expect(screen.queryByRole('link', { name: 'Open Happy' })).not.toBeInTheDocument()
 		expect(screen.queryByRole('link', { name: 'The whole deploy, step by step' })).not.toBeInTheDocument()
@@ -1577,7 +1614,7 @@ describe('Add an app, the rest of the drawing (#1005)', () => {
 				'POST /api/v1/workspaces/w1/apps/p1/cancel': { body: { removed } },
 			})
 			await open()
-			await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+			await deployHere()
 			await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
 			await waitFor(() =>
 				expect(
@@ -1623,7 +1660,7 @@ describe('Add an app, the rest of the drawing (#1005)', () => {
 			},
 		})
 		await open()
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
 		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
 		expect(calls.some((c) => c.path === '/api/v1/workspaces/w1/apps/p1/cancel')).toBe(false)
@@ -1639,7 +1676,7 @@ describe('Add an app, the rest of the drawing (#1005)', () => {
 			...deployment('succeeded'),
 		})
 		await open()
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		expect(await screen.findByText('Happy is live')).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Open Happy' })).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'app.203-0-113-7.sslip.io' })).toHaveAttribute(
@@ -1680,7 +1717,7 @@ describe('Add an app, a variable every part sets the same (#1088)', () => {
 			screen.getAllByText('web and worker set it the same. Shared, it is one value they all read.'),
 		).toHaveLength(2)
 		await userEvent.click(share)
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 		await waitFor(() =>
 			expect(
 				calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')?.body,
