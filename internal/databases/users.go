@@ -573,10 +573,14 @@ func (e *NamedAgainError) Error() string { return e.Words }
 // app's network, which exists only once the app is in the server's desired
 // list, at its first switch. The deploy trusts the user it made for its
 // release step and start (TrustMadeSince); the minute's loop proves it after
-// the switch. A user that was made before and never proved is left alone, and
-// a make that fails is an error the deploy warns about: the app then keeps
-// the owner's address, as before.
-func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID) error {
+// the switch. A make that fails is an error the deploy warns about: the app
+// then keeps the owner's address, as before.
+//
+// refresh says the app's address now names a user it did not when the deploy
+// planned it: a PostgreSQL user a deploy trusts (see ownUser) that a plan made
+// without the deploy's trust does not take. Only then does the deploy read the
+// address again (#1871).
+func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID) (refresh bool, err error) {
 	rows, err := u.Pool.Query(ctx, `select x.database_id, d.name, x.name from database_users x
 		join services d on d.id = x.database_id
 		join database_links l on l.database_id = x.database_id and l.service_id = x.service_id
@@ -585,7 +589,7 @@ func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID) error {
 		and `+moves.NotMovingSQL("d.environment_id")+`
 		order by d.name`, ws, appID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	type pend struct {
 		db         uuid.UUID
@@ -596,13 +600,13 @@ func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID) error {
 		var p pend
 		if err := rows.Scan(&p.db, &p.part, &p.user); err != nil {
 			rows.Close()
-			return err
+			return false, err
 		}
 		all = append(all, p)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return false, err
 	}
 	var errs []error
 	for _, p := range all {
@@ -617,7 +621,41 @@ func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID) error {
 	if err := u.makePostgresForApp(ctx, ws, appID); err != nil {
 		errs = append(errs, err)
 	}
-	return errors.Join(errs...)
+	refresh, err = u.postgresTrusted(ctx, ws, appID)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	return refresh, errors.Join(errs...)
+}
+
+// postgresTrusted says whether a deploy of app takes the app's own user in
+// some linked PostgreSQL that a plan made without a deploy's trust does not:
+// a made user that is not proved yet.
+func (u *Users) postgresTrusted(ctx context.Context, ws, appID uuid.UUID) (bool, error) {
+	rows, err := u.Pool.Query(ctx, `select l.database_id from database_links l join services d on d.id = l.database_id
+		where l.service_id = $2 and d.workspace_id = $1 and d.settings->'database'->>'engine' = 'postgres'`, ws, appID)
+	if err != nil {
+		return false, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return false, err
+	}
+	deploy := TrustMadeSince(ctx, u.now())
+	for _, id := range ids {
+		if _, _, ok, err := ownUser(ctx, u.Pool, u.Box, ws, id, appID); err != nil || ok {
+			if err != nil {
+				return false, err
+			}
+			continue // proved: the plan has it already
+		}
+		if _, _, ok, err := ownUser(deploy, u.Pool, u.Box, ws, id, appID); err != nil {
+			return false, err
+		} else if ok {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // makePostgresForApp makes app's own user in each linked PostgreSQL part

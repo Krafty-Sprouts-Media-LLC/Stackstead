@@ -257,7 +257,7 @@ func TestPasswordChangeMySQLLike(t *testing.T) {
 	w.h.mu.Unlock()
 	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
 	_ = w.url(t)
-	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil {
+	if _, err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil {
 		t.Fatal(err)
 	}
 	if !w.h.dbs["shop_web"] {

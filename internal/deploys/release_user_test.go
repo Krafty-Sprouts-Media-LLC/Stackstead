@@ -44,13 +44,13 @@ func ownerUntilMade(t *testing.T, f *fixture, makeErr error) (*deploys.Engine, *
 			}
 			return map[string]variables.Automatic{"DATABASE_URL": {Value: "postgresql://" + user + ":pw@web-db:5432/app", Secret: true}}, nil
 		},
-		DBUsers: func(context.Context, uuid.UUID, uuid.UUID) error {
+		DBUsers: func(context.Context, uuid.UUID, uuid.UUID) (bool, error) {
 			mu.Lock()
 			defer mu.Unlock()
 			if makeErr == nil {
 				madeAt = time.Now()
 			}
-			return makeErr
+			return makeErr == nil, makeErr
 		}})
 	if err != nil {
 		t.Fatal(err)

@@ -38,7 +38,7 @@ func TestDeployMakesTheAppsMySQLUsersFirst(t *testing.T) {
 			var calls []uuid.UUID
 			var jobsBefore []string
 			e, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: h,
-				DBUsers: func(_ context.Context, ws, app uuid.UUID) error {
+				DBUsers: func(_ context.Context, ws, app uuid.UUID) (bool, error) {
 					mu.Lock()
 					defer mu.Unlock()
 					if ws != f.ws {
@@ -48,7 +48,7 @@ func TestDeployMakesTheAppsMySQLUsersFirst(t *testing.T) {
 					h.mu.Lock()
 					jobsBefore = append([]string(nil), h.steps...)
 					h.mu.Unlock()
-					return c.err
+					return false, c.err
 				}})
 			if err != nil {
 				t.Fatal(err)

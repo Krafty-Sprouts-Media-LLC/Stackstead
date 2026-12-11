@@ -327,9 +327,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// before the app starts (#96).
 	var dbUsers *databases.Users
 	engine, err = deploys.NewEngine(ctx, deploys.EngineDeps{Pool: pool, Box: box, Hub: hub, Logf: logf, Connected: hub.Connected, ControlMachine: onControlMachine, Dashboard: behind.route,
-		DBUsers: func(ctx context.Context, ws, app uuid.UUID) error {
+		DBUsers: func(ctx context.Context, ws, app uuid.UUID) (bool, error) {
 			if dbUsers == nil {
-				return nil
+				return false, nil
 			}
 			return dbUsers.MakeForApp(ctx, ws, app)
 		},

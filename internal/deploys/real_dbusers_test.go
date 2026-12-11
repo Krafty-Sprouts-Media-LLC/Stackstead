@@ -7,6 +7,7 @@ package deploys_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -73,12 +74,12 @@ func newRealUsers(t *testing.T, f *fixture, withDB bool) *realUsers {
 			}
 			return auto(ctx, q, s)
 		},
-		DBUsers: func(ctx context.Context, ws, app uuid.UUID) error {
-			err := r.users.MakeForApp(ctx, ws, app)
+		DBUsers: func(ctx context.Context, ws, app uuid.UUID) (bool, error) {
+			refresh, err := r.users.MakeForApp(ctx, ws, app)
 			if r.afterMake != nil {
 				r.afterMake()
 			}
-			return err
+			return refresh, err
 		}})
 	if err != nil {
 		t.Fatal(err)
@@ -174,5 +175,40 @@ func TestDeploy_AUserWhoseProofFailedKeepsTheOwner(t *testing.T) {
 	r.deploy(t)
 	if got := r.releaseUser(t, 1); got != "app" {
 		t.Fatalf("the release step signed in as %q, want the owner app", got)
+	}
+}
+
+// Parts with no linked database are not planned a second time (#1871): the
+// deploy reads no address with its trust for them.
+func TestDeploy_APartWithNoDatabaseIsNotPlannedAgain(t *testing.T) {
+	f := setup(t)
+	r := newRealUsers(t, f, false)
+	r.deploy(t)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if n := r.trustReads["web"]; n != 0 {
+		t.Fatalf("web's address was read again %d time(s) for a part with no database", n)
+	}
+}
+
+// Variables staged while a deploy runs do not enter it through the address
+// refresh (#1873).
+func TestDeploy_AVariableStagedDuringTheDeployDoesNotEnterIt(t *testing.T) {
+	f := setup(t)
+	r := newRealUsers(t, f, true)
+	r.afterMake = func() {
+		f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "LATE", "value": "staged-mid-deploy"})
+		r.afterMake = nil
+	}
+	r.deploy(t)
+	for _, j := range r.h.jobs {
+		if j.Kind == proto.JobStart || j.Kind == proto.JobRelease {
+			if v, ok := j.Service.Env["LATE"]; ok {
+				t.Fatalf("%s of %s carried LATE=%s, staged after the deploy began", j.Kind, j.Service.Name, v)
+			}
+		}
+	}
+	if !slices.ContainsFunc(r.h.jobs, func(j proto.Job) bool { return j.Kind == proto.JobStart && j.Service.Name == "web" }) {
+		t.Fatal("web never started")
 	}
 }

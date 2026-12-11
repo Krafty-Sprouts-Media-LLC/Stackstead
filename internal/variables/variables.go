@@ -6,6 +6,7 @@
 package variables
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -142,6 +143,34 @@ func IsAddress(name string) bool {
 
 // SecretValues returns the secret values (for masking elsewhere).
 func (r Resolved) SecretValues() []string { return slices.Clone(r.secrets) }
+
+// Swapped returns r with the text from replaced by to in every value and
+// file, and what holds to masked as a secret wherever it was masked with from. A deploy uses it to put
+// a changed address into what it planned without reading any variable
+// again, so nothing staged since the plan enters it (#1873). Values derived
+// from the address through a reference hold it verbatim, so they follow.
+func (r Resolved) Swapped(from, to string) Resolved {
+	if from == "" || from == to {
+		return r
+	}
+	out := r
+	out.Env = make(map[string]string, len(r.Env))
+	for k, v := range r.Env {
+		out.Env[k] = strings.ReplaceAll(v, from, to)
+	}
+	out.Files = make([]proto.File, len(r.Files))
+	for i, f := range r.Files {
+		f.Content = bytes.ReplaceAll(f.Content, []byte(from), []byte(to))
+		out.Files[i] = f
+	}
+	out.secrets = slices.Clone(r.secrets)
+	for _, v := range r.secrets {
+		if strings.Contains(v, from) {
+			out.secrets = append(out.secrets, strings.ReplaceAll(v, from, to))
+		}
+	}
+	return out
+}
 
 func aad(id uuid.UUID) string { return "variables:" + id.String() }
 

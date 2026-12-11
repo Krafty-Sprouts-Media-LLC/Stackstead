@@ -498,7 +498,7 @@ func TestMakeForAppMakesAUserThatIsTrustedForTheDeploy(t *testing.T) {
 	}
 	w.h.needsDeploy = true
 	began := time.Now().Add(-time.Minute)
-	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil {
+	if _, err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.h.ops(); got != "make shop_web" {
@@ -564,7 +564,7 @@ func TestMakeForAppUnprovedUser(t *testing.T) {
 				_, _ = w.pool.Exec(ctx, `update services set live_settings = null, live_tag = '' where id = $1`, w.web)
 			}
 			w.h.reset()
-			if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
+			if _, err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
 				t.Fatalf("err %v, jobs %q", err, w.h.ops())
 			}
 			web, _ := services.Get(ctx, w.pool, admin, w.ws, w.web)
@@ -592,7 +592,7 @@ func TestMakeForAppFailureFallsBackToTheOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.h.starting = true
-	if err := w.u.MakeForApp(ctx, w.ws, w.web); err == nil || !strings.Contains(err.Error(), "starting up") {
+	if _, err := w.u.MakeForApp(ctx, w.ws, w.web); err == nil || !strings.Contains(err.Error(), "starting up") {
 		t.Fatalf("err = %v", err)
 	}
 	web, _ := services.Get(ctx, w.pool, admin, w.ws, w.web)
@@ -611,7 +611,7 @@ func TestMakeForAppLeavesAnOwnPostgresAddressAlone(t *testing.T) {
 	if err := variables.Insert(ctx, w.pool, w.box, w.ws, w.env, &w.web, "DATABASE_URL", "postgresql://me:pw@elsewhere/db", variables.Meta{Secret: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
+	if _, err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
 		t.Fatalf("own address: %v, jobs %q", err, w.h.ops())
 	}
 }
@@ -687,7 +687,7 @@ func TestMakeForAppSkipsAPostgresThatIsNotRunning(t *testing.T) {
 				t.Fatal(err)
 			}
 			w.h.starting = true // a stopped database answers that it is not up
-			err := w.u.MakeForApp(ctx, w.ws, w.web)
+			_, err := w.u.MakeForApp(ctx, w.ws, w.web)
 			if c.skip && (err != nil || w.h.ops() != "") {
 				t.Fatalf("err %v, jobs %q: a database that is not running was tried", err, w.h.ops())
 			}
@@ -695,5 +695,50 @@ func TestMakeForAppSkipsAPostgresThatIsNotRunning(t *testing.T) {
 				t.Fatalf("err = %v, want the new database's own start-up wait", err)
 			}
 		})
+	}
+}
+
+// makeForApp is MakeForApp without its answer about the address.
+func makeForApp(u *databases.Users, ctx context.Context, ws, app uuid.UUID) error {
+	_, err := u.MakeForApp(ctx, ws, app)
+	return err
+}
+
+// A deploy reads an app's address again only when it now names a user the
+// plan did not (#1871): one made or trusted without a proof.
+func TestMakeForAppSaysWhenTheAddressChanged(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	refresh := func() bool {
+		t.Helper()
+		r, err := w.u.MakeForApp(ctx, w.ws, w.web)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if refresh() {
+		t.Fatal("an app with no database wants its address read again")
+	}
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	w.h.needsDeploy = true
+	if !refresh() {
+		t.Fatal("a user made here, trusted for the deploy, did not say so")
+	}
+	// Made before and not proved yet: a plan made without the deploy's trust
+	// still holds the owner, so it is read again.
+	if !refresh() {
+		t.Fatal("a user made before and trusted for the deploy did not say so")
+	}
+	// A real failure is not trusted: the address stays the owner's.
+	_, _ = w.pool.Exec(ctx, `update services set live_settings = '{}', live_tag = 'v1' where id = $1`, w.web)
+	_, _ = w.pool.Exec(ctx, `update database_users set proof_error = 'password authentication failed' where service_id = $1`, w.web)
+	if refresh() {
+		t.Fatal("a user whose proof failed wants the address read again")
+	}
+	// Proved: the plan read it already.
+	_, _ = w.pool.Exec(ctx, `update database_users set proof_error = '', proved_at = now() where service_id = $1`, w.web)
+	if refresh() {
+		t.Fatal("a proved user wants the address read again")
 	}
 }
