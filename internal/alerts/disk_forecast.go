@@ -5,6 +5,12 @@ package alerts
 // that shrank (a cleanup) is left out of the pace rather than cancelling the
 // growth around it, so a cleanup does not make a filling disk look "not
 // filling" for a week.
+//
+// A server's first days are not a pace (#1798): its first builds leave images
+// kept for rollback and build cache, which read as steady growth for a week.
+// So a pace needs 7 full days of history and growth on most of them, and the
+// build cache the helper last reported, which Stackstead gives back itself,
+// is left out of what the disk holds when working out the room that is left.
 
 import (
 	"context"
@@ -24,20 +30,24 @@ const (
 	diskUrgentDays  = 3  // Wake me
 	diskClearDays   = 21 // clears beyond this, under diskClearPct
 	diskClearPct    = 90
-	diskMinDays     = 3 // daily averages needed for a pace
-	diskMinGrowDays = 2 // of which days that grew
+	diskMinDays     = 8 // daily averages needed for a pace: 7 full days and today
+	diskMinGrowDays = 4 // of which days that grew: most of the week, not two builds
 )
 
 // DiskFullIn is how many days until server's disk is full at its pace over
 // the last 7 days. growing is false when it is not filling, or there is not
 // yet enough history to say (then days is 0).
 func DiskFullIn(ctx context.Context, q db.Querier, server uuid.UUID, now time.Time) (days float64, growing bool, err error) {
-	var total int64
+	var total, cache int64
 	var used *float64
-	if err := q.QueryRow(ctx, `select v.disk_total_bytes, (select m.disk_used_bytes::float8 from server_metrics m
+	if err := q.QueryRow(ctx, `select v.disk_total_bytes, v.build_cache_bytes, (select m.disk_used_bytes::float8 from server_metrics m
 			where m.server_id = v.id and m.disk_used_bytes is not null order by m.at desc limit 1)
-		from servers v where v.id = $1`, server).Scan(&total, &used); err != nil {
+		from servers v where v.id = $1`, server).Scan(&total, &cache, &used); err != nil {
 		return 0, false, err
+	}
+	if used != nil && cache > 0 {
+		u := math.Max(*used-float64(cache), 0)
+		used = &u
 	}
 	return fullIn(ctx, q, "server", server.String(), total, used, now)
 }
@@ -78,14 +88,17 @@ func fullIn(ctx context.Context, q db.Querier, kind, subject string, total int64
 		return 0, false, nil
 	}
 	var grew float64
-	var n int
+	var n, up int
 	for i := 1; i < len(daily); i++ {
 		if d := daily[i] - daily[i-1]; d >= 0 {
 			grew += d
 			n++
+			if d > 0 {
+				up++
+			}
 		}
 	}
-	if n < diskMinGrowDays || grew <= 0 {
+	if up < diskMinGrowDays || grew <= 0 {
 		return 0, false, nil
 	}
 	perDay := grew / float64(n)
@@ -108,6 +121,16 @@ func daysWords(days float64) string {
 	}
 }
 
+// diskCacheLine says how much of a disk is build cache, the way out the strip
+// offers (#1798): it is rebuilt by the next build, so clearing it loses nothing.
+// Under 100 MB it is not worth a line.
+func diskCacheLine(bytes int64) string {
+	if bytes < 100<<20 {
+		return ""
+	}
+	return " " + sizeWords(bytes) + " of it is build cache, safe to clear."
+}
+
 // diskForecastRule raises Disk filling when the disk will be full within 14
 // days at its pace (Tell me today), within 3 days (Wake me), and clears when
 // the forecast is beyond 21 days, or it is not filling, and it is under 90%.
@@ -115,6 +138,10 @@ func daysWords(days float64) string {
 func (r *Rules) diskForecastRule(ctx context.Context, ws, server uuid.UUID, name string, pct float64, now time.Time) error {
 	days, growing, err := DiskFullIn(ctx, r.pool(), server, now)
 	if err != nil {
+		return err
+	}
+	var cache int64
+	if err := r.pool().QueryRow(ctx, `select build_cache_bytes from servers where id = $1`, server).Scan(&cache); err != nil {
 		return err
 	}
 	switch {
@@ -128,7 +155,7 @@ func (r *Rules) diskForecastRule(ctx context.Context, ws, server uuid.UUID, name
 		}
 		return r.E.Raise(ctx, Alert{WorkspaceID: &ws, Kind: KindDiskFilling, SubjectKind: "server", SubjectID: server, Name: name, Severity: sev,
 			Title:   "Disk filling: " + name,
-			What:    fmt.Sprintf("%s will be full in %s at its pace (%.0f%% now).", name, daysWords(days), pct),
+			What:    fmt.Sprintf("%s's disk will be full in %s at its pace (%.0f%% now).", name, daysWords(days), pct) + diskCacheLine(cache),
 			Matters: "When it is full, apps on it cannot write and may stop.",
 			Todo:    "Remove old images and build cache from the server's page, or give it a bigger disk.",
 			Link:    "/w/" + ws.String() + "/servers/" + server.String(),
