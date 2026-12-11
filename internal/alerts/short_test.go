@@ -151,3 +151,34 @@ func TestShortRecoverySaysUnder85(t *testing.T) {
 		t.Fatalf("what = %q", what)
 	}
 }
+
+// #1727: a part of another workspace never shows among the server's top users,
+// even with samples recorded against this server.
+func TestShortNamesOnlyThisWorkspacesParts(t *testing.T) {
+	w := shortWorld(t)
+	ctx := context.Background()
+	other, oserver, oproj, oenv, osvc := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into workspaces (id, name) values ($1, 'Other')`, []any{other}},
+		{`insert into servers (id, workspace_id, name) values ($1, $2, 'theirs')`, []any{oserver, other}},
+		{`insert into projects (id, workspace_id, name) values ($1, $2, 'Theirs')`, []any{oproj, other}},
+		{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, []any{oenv, other, oproj, oserver}},
+		{`insert into services (id, workspace_id, environment_id, kind, name, image, settings, live_settings, status) values ($1, $2, $3, 'app', 'their-app', 'x', '{}', '{}', 'running')`, []any{osvc, other, oenv}},
+		{`insert into container_samples (service_id, server_id, at, mem_bytes) values ($1, $2, $3, $4)`, []any{osvc, w.server, w.now.Add(-30 * time.Second), int64(5) << 30}},
+	} {
+		if _, err := w.pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatalf("%s: %v", q.sql, err)
+		}
+	}
+	w.minutes(t, 10, 92)
+	var what string
+	if err := w.pool.QueryRow(ctx, `select what from alerts where kind = $1 and state = 'open'`, alerts.KindServerMemoryShort).Scan(&what); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(what, "their-app") || !strings.Contains(what, "shop-worker (1.2 GB)") {
+		t.Fatalf("what: %q", what)
+	}
+}
