@@ -1,0 +1,49 @@
+// A lined table on a narrow screen (#1779): its header row goes, so each
+// stacked cell says what it is by its column's name; the row's name and its
+// end need none, and a table drawn without a header adds none.
+import { render, screen, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { LinedTable } from './lined-table'
+
+type Row = { name: string; cpu: string }
+const cols = [
+	{ id: 'name', h: 'Server', w: '1fr', role: 'name' as const, cell: (r: Row) => r.name },
+	{ id: 'cpu', h: 'CPU', w: '80px', cell: (r: Row) => r.cpu },
+	{ id: 'open', h: '', hLabel: 'Open', w: '40px', role: 'end' as const, cell: () => '→' },
+]
+
+describe('LinedTable on a narrow screen', () => {
+	it('labels each stacked cell with its column, for the eye only', () => {
+		render(
+			<LinedTable
+				label="Servers"
+				cols={cols}
+				rows={[{ name: 'apps-01', cpu: '23%' }]}
+				rowKey={(r) => r.name}
+				empty="None"
+			/>,
+		)
+		const row = screen.getAllByRole('row')[1]
+		const [name, cpu, end] = within(row).getAllByRole('cell')
+		const label = cpu.querySelector('[data-narrow-label]')
+		expect(label?.textContent).toBe('CPU')
+		expect(label).toHaveAttribute('aria-hidden', 'true')
+		expect(label?.className).toContain('@max-row:')
+		expect(name.querySelector('[data-narrow-label]')).toBeNull()
+		expect(end.querySelector('[data-narrow-label]')).toBeNull()
+	})
+
+	it('adds no labels to a table drawn without a header', () => {
+		render(
+			<LinedTable
+				label="Activity"
+				hideHead
+				cols={cols}
+				rows={[{ name: 'apps-01', cpu: '23%' }]}
+				rowKey={(r) => r.name}
+				empty="None"
+			/>,
+		)
+		expect(document.querySelector('[data-narrow-label]')).toBeNull()
+	})
+})
