@@ -120,16 +120,17 @@ export function ControlSettings() {
 			<div>
 				<Row label="Its address">
 					<div className="grid min-w-0 gap-1">
-						<div className="flex flex-wrap items-center gap-2">
+						<div className="flex items-center gap-2">
 							<a
 								href={c.publicUrl}
-								className="font-mono break-words underline decoration-line-strong underline-offset-2 hover:decoration-ink"
+								className="min-w-0 font-mono underline decoration-line-strong underline-offset-2 hover:decoration-ink"
 							>
 								{c.publicUrl}
 							</a>
 							<Button
 								size="icon-xs"
 								variant="ghost"
+								className="shrink-0"
 								aria-label="Copy the dashboard address"
 								onClick={() => copy(c.publicUrl)}
 							>
@@ -142,7 +143,7 @@ export function ControlSettings() {
 								{others.map((h, i) => (
 									<span key={h}>
 										{i > 0 && ', '}
-										<span className="font-mono break-words">{h}</span>
+										<span className="font-mono">{h}</span>
 									</span>
 								))}{' '}
 								{others.length === 1 ? 'keeps' : 'keep'} working and redirect{others.length === 1 ? 's' : ''}{' '}
@@ -157,11 +158,12 @@ export function ControlSettings() {
 						help="Where the helper on each server connects to Stackstead, on its own port. It follows the dashboard address when you move to your own domain, and each server is told the new one."
 					>
 						<div className="grid min-w-0 gap-1">
-							<div className="flex flex-wrap items-center gap-2">
-								<span className="font-mono break-words">{c.helperUrl}</span>
+							<div className="flex items-center gap-2">
+								<span className="min-w-0 font-mono">{c.helperUrl}</span>
 								<Button
 									size="icon-xs"
 									variant="ghost"
+									className="shrink-0"
 									aria-label="Copy the helper address"
 									onClick={() => copy(c.helperUrl ?? '')}
 								>
@@ -174,7 +176,7 @@ export function ControlSettings() {
 									{c.helperOlderUrls.map((u, i) => (
 										<span key={u}>
 											{i > 0 && ', '}
-											<span className="font-mono break-words">{u}</span>
+											<span className="font-mono">{u}</span>
 										</span>
 									))}{' '}
 									{c.helperOlderUrls.length === 1 ? 'keeps' : 'keep'} working for servers that joined through{' '}
@@ -232,7 +234,7 @@ function OwnDomain({ c }: { c: ControlInfo }) {
 		<div className="min-w-0 space-y-3">
 			{ownDomain && (
 				<div className="flex flex-wrap items-center gap-2">
-					<span className="min-w-0 font-mono break-words">{c.primary}</span>
+					<span className="min-w-0 font-mono">{c.primary}</span>
 					{!changing && (
 						<>
 							<Button
