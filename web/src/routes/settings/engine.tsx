@@ -297,7 +297,7 @@ function Control({ l }: { l: Line }) {
 				</Button>
 			)
 		case 'info':
-			return <span className="text-right">{l.text}</span>
+			return <span className="text-right max-page:text-left">{l.text}</span>
 		case 'custom':
 			return <>{l.render?.()}</>
 	}
