@@ -202,7 +202,7 @@ Webhooks made before signed deliveries carry the deploy token in their address, 
 
 Stackstead can check your registry and deploy new images by itself, with nothing in CI. Watching belongs to a deploy group.
 
-1. Open the app, **Settings**, and under **Deploy behaviour** choose **Change** on the **Deploy group** line. In the **Deploy group** panel, under **How new versions arrive**, choose **When a new image is published**, and give the group an image repository (for example `ghcr.io/your-org/booking-api`). A part that is already in a group skips making one. The panel's other two choices only explain: **When I push to GitHub** (an app built from Git) and **When my CI says so** (a deploy token, above).
+1. Open the app, **Settings**, and under **Deploy behaviour** choose **Change** on the **Deploy group** line. In the **Deploy group** panel, under **How new versions arrive**, choose **When a new image is published**, and give the group an image repository (for example `ghcr.io/your-org/booking-api`). If the part is in no group yet, choose **Make a group** first, with its image repository, then reopen the panel's **How new versions arrive**. A part that is already in a group skips this. The panel's other two choices only explain: **When I push to GitHub** (an app built from Git) and **When my CI says so** (a deploy token, above).
 2. Write what to follow under **Watch for**. Stackstead suggests a pattern from the running tag: `1.*` when it runs `1.2.0`, `v2.*` when it runs `v2.4.0`:
    - a tag, such as `latest`: a new image is deployed whenever the tag points at a new one;
    - a version pattern, such as `v*` or `v2.*`: the newest release version that matches and is newer than the running one is deployed. Pre-releases (`v2.4.0-rc.1`) are skipped.
