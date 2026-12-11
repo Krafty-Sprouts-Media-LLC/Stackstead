@@ -1222,6 +1222,20 @@ func failedParts(ctx context.Context, q db.Querier, d Deployment) []uuid.UUID {
 	return out
 }
 
+// readsOf is the variable set a deploy of s reads when it takes what is
+// staged: all of it for a dashboard deploy, and for a first deploy from CI,
+// the registry or Git the part's own, with the shared ones as they run now
+// (#1653).
+func readsOf(req Request, s services.Service) variables.Which {
+	switch {
+	case req.IncludeStaged:
+		return variables.Next
+	case s.LiveSettings == nil:
+		return variables.FirstDeploy
+	}
+	return variables.Live
+}
+
 // plan works out what each service runs after the deploy. built names the
 // images built from Git, which run instead of a registry image.
 func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []services.Service, tag string, built map[uuid.UUID]BuiltImage) ([]Plan, error) {
@@ -1244,16 +1258,16 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		case req.fixed[s.ID].Image != "":
 			// A retry: what the attempt before planned.
 			snap = req.fixed[s.ID]
-			if req.IncludeStaged || s.LiveSettings == nil {
-				which = variables.Next
-			}
+			which = readsOf(req, s)
 		case req.IncludeStaged || s.LiveSettings == nil:
-			// A dashboard deploy, or the first deploy of a service: everything staged goes.
+			// A dashboard deploy, or the first deploy of a service: everything
+			// staged goes, except that a first deploy that is not a dashboard
+			// one leaves the shared variables' changes staged (#1653).
 			var err error
 			if snap, err = Snapshot(ctx, q, s.WorkspaceID, s.ID); err != nil {
 				return nil, err
 			}
-			which = variables.Next
+			which = readsOf(req, s)
 		default:
 			snap = ServiceSnapshot{Image: s.LiveImage, Tag: s.LiveTag, Settings: *s.LiveSettings}
 			if req.limits != nil && !req.retry {
@@ -2229,7 +2243,7 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 				}
 			}
 			if p.Service.LiveSettings == nil {
-				if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, map[uuid.UUID]ServiceSnapshot{p.Service.ID: p.Snapshot}); err != nil {
+				if err := ApplyFirstDeploy(ctx, tx, d.WorkspaceID, d.EnvironmentID, map[uuid.UUID]ServiceSnapshot{p.Service.ID: p.Snapshot}); err != nil {
 					return err
 				}
 			}

@@ -175,7 +175,7 @@ func setVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, 
 		}
 	}
 	for _, x := range list {
-		if deploy && which == variables.Next {
+		if deploy && which != variables.Live {
 			x.live = x.next
 		} else if deploy {
 			x.next = x.live

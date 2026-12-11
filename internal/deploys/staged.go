@@ -281,6 +281,19 @@ func Snapshot(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID) (Ser
 // deploy gave its moving tag ("8" becomes "8@sha256:…"), so no change is
 // left waiting that nobody made (#1102).
 func ApplyStaged(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, snaps map[uuid.UUID]ServiceSnapshot) error {
+	return applyStaged(ctx, q, wsID, envID, snaps, variables.ApplyVersions)
+}
+
+// ApplyFirstDeploy is ApplyStaged for a part's first deploy from CI, the
+// registry or Git: the part's own staged settings and variables go live, but
+// not the environment's shared variable changes, which every other part
+// shares (#1653).
+func ApplyFirstDeploy(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, snaps map[uuid.UUID]ServiceSnapshot) error {
+	return applyStaged(ctx, q, wsID, envID, snaps, variables.ApplyFirstDeploy)
+}
+
+func applyStaged(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, snaps map[uuid.UUID]ServiceSnapshot,
+	apply func(context.Context, db.Querier, uuid.UUID, []variables.Ref, []uuid.UUID) error) error {
 	for id, snap := range snaps {
 		b, err := json.Marshal(snap.Settings)
 		if err != nil {
@@ -291,7 +304,7 @@ func ApplyStaged(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, snaps
 			where workspace_id = $1 and environment_id = $2 and id = $3`, wsID, envID, id, b, snap.Image, snap.Tag); err != nil {
 			return err
 		}
-		if err := variables.ApplyVersions(ctx, q, wsID, snap.Variables, snap.Deleted); err != nil {
+		if err := apply(ctx, q, wsID, snap.Variables, snap.Deleted); err != nil {
 			return err
 		}
 	}
