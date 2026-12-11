@@ -149,7 +149,7 @@ func TestInsertDeathsStoresOOM(t *testing.T) {
 func TestDatabaseEngineLatestAndGrowthThisWeek(t *testing.T) {
 	ctx := context.Background()
 	pool, server := newServer(t)
-	svc := uuid.Must(uuid.NewV7())
+	svc := partOn(t, pool, server)
 	now := time.Date(2026, 11, 26, 10, 30, 0, 0, time.UTC)
 	// A week ago it held 100 MB; it was rolled up into hour rows then.
 	weekAgo := now.Add(-7*24*time.Hour + 2*time.Hour)
@@ -181,7 +181,7 @@ func TestDatabaseEngineLatestAndGrowthThisWeek(t *testing.T) {
 func TestDatabaseEngineNoneWhileStarting(t *testing.T) {
 	ctx := context.Background()
 	pool, server := newServer(t)
-	svc := uuid.Must(uuid.NewV7())
+	svc := partOn(t, pool, server)
 	now := time.Date(2026, 11, 26, 10, 30, 0, 0, time.UTC)
 	// The last reading is 20 minutes old: it stopped, or is starting again.
 	_ = metrics.InsertDatabases(ctx, pool, server, now.Add(-20*time.Minute), []proto.DatabaseSample{{ServiceID: svc.String(), Values: map[string]float64{"connections": 3}}})
@@ -194,7 +194,7 @@ func TestDatabaseEngineNoneWhileStarting(t *testing.T) {
 func TestDatabaseEngineRedisPushedOutToday(t *testing.T) {
 	ctx := context.Background()
 	pool, server := newServer(t)
-	svc := uuid.Must(uuid.NewV7())
+	svc := partOn(t, pool, server)
 	now := time.Date(2026, 11, 26, 10, 30, 0, 0, time.UTC)
 	for i, ev := range []float64{4, 0, 6} {
 		_ = metrics.InsertDatabases(ctx, pool, server, now.Add(-time.Duration(3-i)*time.Minute), []proto.DatabaseSample{{ServiceID: svc.String(),
@@ -444,5 +444,56 @@ func TestInsertOOMKills(t *testing.T) {
 	_ = pool.QueryRow(ctx, `select count(*) from oom_kills`).Scan(&left)
 	if left != 0 {
 		t.Fatalf("%d kills kept past 30 days", left)
+	}
+}
+
+// A helper's samples are kept only for parts of its server's workspace: one
+// naming another workspace's part is dropped, never mixed into its figures.
+// A part of the same workspace on another server (a move's or restore's
+// copy) still counts.
+func TestSamplesOnlyForTheServersWorkspace(t *testing.T) {
+	ctx := context.Background()
+	pool, server := newServer(t)
+	mine := partOn(t, pool, server)
+	var ws uuid.UUID
+	_ = pool.QueryRow(ctx, `select workspace_id from servers where id = $1`, server).Scan(&ws)
+	second := uuid.Must(uuid.NewV7())
+	if _, err := pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'b')`, second, ws); err != nil {
+		t.Fatal(err)
+	}
+	ws2, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "Other")
+	otherServer := uuid.Must(uuid.NewV7())
+	if _, err := pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'o')`, otherServer, ws2.ID); err != nil {
+		t.Fatal(err)
+	}
+	theirs := partOn(t, pool, otherServer)
+	at := time.Now().UTC().Truncate(time.Second)
+	copyMem := []proto.CopyMem{{Name: "c-1", StartedAt: at.Add(-time.Hour), MemBytes: 1 << 20}}
+	// The same workspace's second server reports mine (a move's copy); the
+	// first server reports theirs, which it must not.
+	for _, x := range []struct {
+		server, svc uuid.UUID
+	}{{second, mine}, {server, theirs}} {
+		if err := metrics.InsertContainers(ctx, pool, x.server, at, []proto.ContainerSample{{ServiceID: x.svc.String(), MemBytes: 1 << 20, Copies: copyMem}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := metrics.InsertSites(ctx, pool, x.server, at, []proto.SiteSample{{ServiceID: x.svc.String(), Host: "a.example.com", Requests: 5}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := metrics.InsertLogCounts(ctx, pool, x.server, []proto.LogCount{{ServiceID: x.svc.String(), Minute: at, Errors: 3}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := metrics.InsertDatabases(ctx, pool, x.server, at, []proto.DatabaseSample{{ServiceID: x.svc.String(), Values: map[string]float64{"connections": 3}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, table := range []string{"container_samples", "copy_memory", "site_samples", "log_counts", "database_samples"} {
+		var n, foreign int
+		if err := pool.QueryRow(ctx, `select count(*), count(*) filter (where service_id = $1) from `+table, theirs).Scan(&n, &foreign); err != nil {
+			t.Fatal(err)
+		}
+		if n != 1 || foreign != 0 {
+			t.Errorf("%s: %d rows, %d for another workspace's part; want only mine", table, n, foreign)
+		}
 	}
 }
