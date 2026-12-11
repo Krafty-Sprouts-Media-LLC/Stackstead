@@ -183,6 +183,7 @@ window.SETTINGS = {
 			{ k: 'mail', label: 'Mail service', type: 'action', cta: 'Change', tip: 'smtp.zeptomail.com, from Stackstead <alerts@kraftysprouts.com> · Tested. Sends alerts to people and to Other addresses.', run: () => toast('The mail form opens beside the page', 'Saving sends you a test.', 'brand') },
 			{ k: 'others', label: 'Other addresses', type: 'text', def: '', apply: 'now', tip: 'A shared inbox, for example. A change sends a test.' },
 			{ k: 'who', label: 'Who gets email', type: 'info', value: 'Owners and admins: Everything. Developers and viewers: Only what is mine.', tip: 'Each person can change their own under Your account.' },
+			{ k: 'myMail', label: 'Your own alerts by email', type: 'action', cta: 'Choose', run: () => ACT.s7Go('account'), tip: 'Only you can change this. Choose None to stop alert email to you in this workspace.' },
 			{ k: 'slack', label: 'Slack', type: 'switch', def: false, apply: 'now', tip: 'Connect a channel to turn it on.' },
 			{ k: 'quiet', label: 'Quiet hours', type: 'pick', def: '23', apply: 'now', opts: () => [['off', 'None'], ['23', '23:00 to 07:00'], ['22', '22:00 to 08:00']], tip: 'Starts at 23:00. In ' + tzName() + '. Tell me today waits for one morning message; Wake me still comes.' },
 		] },

@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- **Settings, Your account** shows **Alerts by email** again, so you can choose **None** (#1826). It was hidden because the dashboard looked for your choice under the workspace's short name instead of its id. If your choice cannot be read, the line now says so and offers **Try again**. **Settings, Where alerts go** has a new line, **Your own alerts by email**, that shows your choice and leads to it.
+
 ## [1.14.0] - 2026-12-11
 
 Apps can build on GitHub instead of on their server, Deployments speaks plainly, and the deploy group panel is organised by what you want to happen. Update with the **Update** button; helpers update themselves.

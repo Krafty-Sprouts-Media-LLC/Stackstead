@@ -332,4 +332,53 @@ describe('Where alerts go: who hears about which alert', () => {
 		await userEvent.selectOptions(pick, 'wake')
 		await waitFor(() => expect(chose).toEqual({ choice: 'wake' }))
 	})
+
+	// The dashboard knows a workspace by its short name; /me/notifications rows carry its id (#1826).
+	const UUID = '3f0c6d52-8a41-4c57-9a55-0e6b1f2d7a10'
+	const slugged = (role: string) => ({
+		...ME,
+		workspaces: [{ id: UUID, slug: 'w1', name: 'W', role }],
+	})
+
+	it('Your account shows Alerts by email when the workspace has a short name (#1826)', async () => {
+		api('owner', {
+			'GET /api/v1/me': { body: slugged('owner') },
+			'GET /api/v1/me/notifications': {
+				body: {
+					workspaces: [{ workspaceId: UUID, name: 'W', role: 'owner', choice: 'wake', default: 'all' }],
+				},
+			},
+			[`GET ${W}/tokens`]: { body: { tokens: [] } },
+		})
+		renderAt('/w1/settings/account')
+		const pick = await screen.findByRole('combobox', { name: 'Alerts by email' })
+		await waitFor(() => expect(pick).toHaveValue('wake'))
+	})
+
+	it('Your account says so when it cannot read your choice, instead of hiding the line (#1826)', async () => {
+		api('owner', {
+			'GET /api/v1/me': { body: slugged('owner') },
+			'GET /api/v1/me/notifications': { status: 500, body: { error: 'broken' } },
+			[`GET ${W}/tokens`]: { body: { tokens: [] } },
+		})
+		renderAt('/w1/settings/account')
+		expect((await screen.findAllByText(/Could not read your choice/)).length).toBeGreaterThan(0)
+		expect(screen.getAllByText('Alerts by email').length).toBeGreaterThan(0)
+	})
+
+	it('Where alerts go has a line for your own email choice that leads to Your account (#1826)', async () => {
+		api('developer', {
+			[`GET ${W}/notifications`]: {
+				body: {
+					outage: { nobody: false, sentence: 'x' },
+					quiet: { on: false, from: '23:00', until: '07:00', zone: 'UTC', now: false, next: null, says: '' },
+					roleDefaults: { owner: 'all', developer: 'mine' },
+					admin: false,
+				},
+			},
+		})
+		renderAt('/w1/settings/alerts')
+		const go = await screen.findByRole('link', { name: 'Choose: Alerts by email' })
+		expect(go).toHaveAttribute('href', '/w1/settings/account')
+	})
 })
