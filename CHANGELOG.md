@@ -9,7 +9,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Fixed
 
-- A part's first deploy from CI, the registry or Git, and the new part of a MariaDB or MySQL conversion or a restore, no longer make the environment's staged shared variable changes live for every part (#1653). The new part reads the shared variables as they run now, as the other parts do, plus its own staged ones; a shared change or deletion you staged stays staged until you deploy it. A shared variable nothing has live yet still goes live with that first deploy, so the new part keeps it when it restarts.
+- A part's first deploy from CI, the registry or Git, and the new part of a MariaDB or MySQL conversion or a restore, no longer make the environment's staged shared variable changes live for every part (#1653). The new part reads the shared variables as they run now, as the other parts do, plus its own staged ones; a shared change or deletion you staged stays staged until you deploy it, and so do the apps' own staged changes when a Compose import starts them again. A shared variable nothing has live yet still goes live with that first deploy, so the new part keeps it when it restarts.
 - A bare `$NAME` or a `$$` in a value of an imported Compose file now deploys with what Compose gives (#1691). The import writes `$NAME` as `${NAME}` and `$$` as `$`, so the app gets the variable's value and `pa$$word` arrives as `pa$word`. It no longer asks for a variable named after the text behind a `$$`. Values you type in Stackstead are kept as typed. Files already imported keep the values they have; re-enter a value if it was affected.
 
 ## [1.14.0] - 2026-12-11

@@ -5,6 +5,7 @@ package backups_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -301,6 +303,63 @@ func TestImportLeftoverAfterLetGoIsFinished(t *testing.T) {
 	for _, k := range c.kinds {
 		if k == proto.JobVolumeRemove {
 			t.Fatal("the part's volume was removed after the let go")
+		}
+	}
+}
+
+// The apps already live are started again after an import with what runs
+// now, not with what is staged (#1653): a shared change waiting for the
+// owner's deploy stays waiting, as after a conversion (#1649).
+func TestImportRestartsLiveAppsWithWhatRunsNow(t *testing.T) {
+	c := newImportWorld(t, "11.4", false)
+	ctx := context.Background()
+	c.withData("11.4.5")
+	// The site was live before the import; REGION is a shared variable the
+	// owner staged and has not deployed.
+	if _, err := c.pool.Exec(ctx, `update services set live_settings = settings, live_image = image, live_tag = tag, status = 'running' where id = $1`, c.site); err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.Insert(ctx, c.pool, c.d.Box, c.ws, c.env, nil, "REGION", "new", variables.Meta{Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	// A deploy with the staged changes included puts every one live for a part
+	// that already ran; a part's first deploy leaves shared ones staged
+	// (#1653). The live one changes nothing staged.
+	c.d.Deploy = func(ctx context.Context, ws uuid.UUID, _ actions.Actor, ids []uuid.UUID) error {
+		c.mu.Lock()
+		c.deploys = append(c.deploys, ids)
+		c.mu.Unlock()
+		var ran bool
+		if err := c.pool.QueryRow(ctx, `select bool_or(live_settings is not null) from services where id = any($1)`, ids).Scan(&ran); err != nil {
+			return err
+		}
+		if _, err := c.pool.Exec(ctx, `update services set live_image = image, live_tag = tag, live_settings = settings, status = 'running' where id = any($1)`, ids); err != nil {
+			return err
+		}
+		if ran {
+			return variables.ApplyNext(ctx, c.pool, ws, c.env)
+		}
+		return nil
+	}
+	var liveDeploys [][]uuid.UUID
+	c.d.DeployLive = func(ctx context.Context, ws uuid.UUID, _ actions.Actor, ids []uuid.UUID) error {
+		liveDeploys = append(liveDeploys, ids)
+		return nil
+	}
+	c.d.StartImports(ctx)
+	if state, reason, _ := c.result(t); state != "passed" {
+		t.Fatalf("%s: %s", state, reason)
+	}
+	if len(liveDeploys) != 1 || !slices.Contains(liveDeploys[0], c.site) {
+		t.Fatalf("the live site was not started again with what runs now: %v", liveDeploys)
+	}
+	live, err := variables.EnvValuesOf(ctx, c.pool, c.d.Box, c.ws, c.env, variables.Live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range live {
+		if v.Name == "REGION" {
+			t.Errorf("the shared REGION, staged and never deployed, runs as %q after the import", v.Value)
 		}
 	}
 }
