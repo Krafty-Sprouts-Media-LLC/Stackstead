@@ -7,18 +7,21 @@
 package github_test
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 
 	"golang.org/x/crypto/nacl/box"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 )
 
@@ -42,6 +45,8 @@ type fakeRepo struct {
 	calls   []string
 	refuse  map[string]int // "METHOD /path" to a status to answer
 	commits int
+	// what each installation token was asked for
+	tokenAsks []map[string]any
 }
 
 func newFakeRepo(t *testing.T) *fakeRepo {
@@ -59,6 +64,14 @@ func (f *fakeRepo) serve(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	const base = "/repos/acme/shop"
 	key := r.Method + " " + r.URL.Path
+	// The installation's token, as Access asks for it: kept, not checked.
+	if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/access_tokens") {
+		var ask map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&ask)
+		f.tokenAsks = append(f.tokenAsks, ask)
+		_, _ = w.Write([]byte(`{"token":"ghs_install","expires_at":"2099-01-01T00:00:00Z"}`))
+		return
+	}
 	f.calls = append(f.calls, key)
 	if r.Header.Get("Authorization") != "token ghs_install" {
 		http.Error(w, `{"message":"Bad credentials"}`, http.StatusUnauthorized)
@@ -303,5 +316,41 @@ func TestSealSecret_OnlyTheRepositoryCanOpenIt(t *testing.T) {
 	}
 	if _, err := github.SealSecret(base64.StdEncoding.EncodeToString([]byte("short")), "x"); err == nil {
 		t.Fatal("a key of the wrong length was accepted")
+	}
+}
+
+// Putting Build on GitHub in holds the write permissions on this one
+// repository for this one flow: the token it uses is made for exactly that.
+func TestAccess_PublishWorkflowUsesATokenForThisRepositoryAndNothingElse(t *testing.T) {
+	ctx := context.Background()
+	pool, box := dbtest.New(t), newBox(t)
+	gh := newFakeGitHub(t, "")
+	conv, _ := (&github.Client{API: gh.srv.URL, Web: gh.srv.URL, HTTP: gh.srv.Client()}).ConvertManifest(ctx, "code")
+	tx, _ := pool.Begin(ctx)
+	if _, err := github.SaveApp(ctx, tx, box, conv, "https://github.com"); err != nil {
+		t.Fatal(err)
+	}
+	_ = tx.Commit(ctx)
+	f := newFakeRepo(t)
+	acc := &github.Access{Pool: pool, Box: box, Client: f.client}
+	in := pull("ss_d_tok")
+	in.Head = "stackstead/build-on-github-shop"
+	if _, err := acc.PublishWorkflow(ctx, 42, "acme/shop", in); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{{"permissions": map[string]any{"contents": "write", "workflows": "write", "pull_requests": "write", "secrets": "write"}, "repositories": []any{"shop"}}}
+	if !reflect.DeepEqual(f.tokenAsks, want) {
+		t.Fatalf("the token was asked for %v, want %v", f.tokenAsks, want)
+	}
+	// The ordinary reads ask for their own, narrower tokens.
+	if _, err := acc.PullToken(ctx, 42); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := acc.ReadToken(ctx, 42, "acme/shop"); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.tokenAsks) != 3 || !reflect.DeepEqual(f.tokenAsks[1], map[string]any{"permissions": map[string]any{"packages": "read"}}) ||
+		!reflect.DeepEqual(f.tokenAsks[2], map[string]any{"permissions": map[string]any{"contents": "read"}, "repositories": []any{"shop"}}) {
+		t.Fatalf("token asks = %v", f.tokenAsks)
 	}
 }

@@ -10,7 +10,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -35,13 +38,75 @@ func (a *App) JWT() (string, error) {
 	return signing + "." + base64.RawURLEncoding.EncodeToString(sig), nil
 }
 
-// Token is an installation token for installationID, made or reused.
+// Scope is what an installation token may do: the permissions it has (by
+// GitHub's names, "contents": "read") and the repositories it reaches (by
+// name, without the owner). The zero Scope is everything the installation has.
+type Scope struct {
+	Permissions  map[string]string
+	Repositories []string
+}
+
+// PullScope is for pulling images from GitHub's registry and nothing else.
+var PullScope = Scope{Permissions: map[string]string{"packages": "read"}}
+
+// repoName is the repository's name without its owner, as GitHub's token
+// request wants it.
+func repoName(repo string) string {
+	_, name, ok := strings.Cut(repo, "/")
+	if !ok {
+		return repo
+	}
+	return name
+}
+
+// ReadScope is for reading one repository's code: cloning it, and asking
+// which commits are in a branch.
+func ReadScope(repo string) Scope {
+	return Scope{Permissions: map[string]string{"contents": "read"}, Repositories: []string{repoName(repo)}}
+}
+
+// PublishScope is for putting Build on GitHub into one repository: the
+// workflow file, its branch and pull request, and its secret. Nothing else
+// holds these write permissions.
+func PublishScope(repo string) Scope {
+	return Scope{Permissions: map[string]string{"contents": "write", "workflows": "write", "pull_requests": "write", "secrets": "write"},
+		Repositories: []string{repoName(repo)}}
+}
+
+// tokenKey is what a kept token is for: one installation, and one scope.
+type tokenKey struct {
+	installation int64
+	scope        string
+}
+
+func keyOf(id int64, s Scope) tokenKey {
+	perms := make([]string, 0, len(s.Permissions))
+	for k, v := range s.Permissions {
+		perms = append(perms, k+"="+v)
+	}
+	sort.Strings(perms)
+	repos := slices.Clone(s.Repositories)
+	sort.Strings(repos)
+	return tokenKey{id, strings.Join(perms, ",") + "|" + strings.Join(repos, ",")}
+}
+
+// Token is an installation token for installationID, made or reused. It has
+// every permission the installation has: use ScopedToken for anything that
+// leaves Stackstead or writes.
 func (a *App) Token(ctx context.Context, installationID int64) (string, error) {
+	return a.ScopedToken(ctx, installationID, Scope{})
+}
+
+// ScopedToken is an installation token that can do only what scope says,
+// made or reused: a kept token serves the same installation, permissions and
+// repositories only.
+func (a *App) ScopedToken(ctx context.Context, installationID int64, scope Scope) (string, error) {
+	key := keyOf(installationID, scope)
 	a.mu.Lock()
 	if a.tokens == nil {
-		a.tokens = map[int64]cachedToken{}
+		a.tokens = map[tokenKey]cachedToken{}
 	}
-	c, ok := a.tokens[installationID]
+	c, ok := a.tokens[key]
 	a.mu.Unlock()
 	if ok && a.Now().Before(c.expires.Add(-TokenMargin)) {
 		return c.token, nil
@@ -50,20 +115,24 @@ func (a *App) Token(ctx context.Context, installationID int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tok, exp, err := a.Client.AccessToken(ctx, jwt, installationID)
+	tok, exp, err := a.Client.AccessToken(ctx, jwt, installationID, scope)
 	if err != nil {
 		return "", err
 	}
 	a.mu.Lock()
-	a.tokens[installationID] = cachedToken{token: tok, expires: exp}
+	a.tokens[key] = cachedToken{token: tok, expires: exp}
 	a.mu.Unlock()
 	return tok, nil
 }
 
-// forget drops the kept token for installationID, so the next ask makes a
+// forget drops every kept token for installationID, so the next ask makes a
 // new one. GitHub refusing a token means it is no longer good.
 func (a *App) forget(installationID int64) {
 	a.mu.Lock()
-	delete(a.tokens, installationID)
+	for k := range a.tokens {
+		if k.installation == installationID {
+			delete(a.tokens, k)
+		}
+	}
 	a.mu.Unlock()
 }

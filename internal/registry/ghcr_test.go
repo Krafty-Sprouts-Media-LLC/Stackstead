@@ -22,7 +22,7 @@ type fakeTokens struct {
 	asked []int64
 }
 
-func (f *fakeTokens) Token(_ context.Context, installationID int64) (string, error) {
+func (f *fakeTokens) PullToken(_ context.Context, installationID int64) (string, error) {
 	f.asked = append(f.asked, installationID)
 	return f.token, f.err
 }

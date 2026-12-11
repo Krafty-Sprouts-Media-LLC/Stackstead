@@ -94,7 +94,7 @@ func TestPipeline_BuildsSideBySideWithinSlots(t *testing.T) {
 
 	for _, j := range g.h.jobsOf(proto.JobBuild) {
 		b := j.Build
-		if b == nil || b.Commit != commit('a') || b.Token != "ghs_test" || b.RepoURL != g.gh.srv.URL+"/harbourpine/booking.git" ||
+		if b == nil || b.Commit != commit('a') || b.Token != "ghs_read:harbourpine/booking" || b.RepoURL != g.gh.srv.URL+"/harbourpine/booking.git" ||
 			!strings.HasPrefix(b.Tag, "stackstead/") || !strings.Contains(b.Tag, "-aaaaaaa-d") || strings.Contains(b.Tag, "latest") || b.Dockerfile != "Dockerfile" || !strings.HasPrefix(b.StepKey, "build:") || j.Timeout <= 0 {
 			t.Fatalf("build job %+v (%+v)", j, b)
 		}

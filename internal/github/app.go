@@ -280,7 +280,7 @@ type App struct {
 	webhook      string
 	clientSecret string
 	mu           sync.Mutex
-	tokens       map[int64]cachedToken
+	tokens       map[tokenKey]cachedToken
 }
 
 type cachedToken struct {
@@ -293,7 +293,7 @@ func (a *App) WebhookSecret() string { return a.webhook }
 
 // LoadApp reads the connected app; c talks to its GitHub (nil: from its base address).
 func LoadApp(ctx context.Context, q db.Querier, box *secrets.Box, c *Client) (*App, error) {
-	a := &App{Now: time.Now, tokens: map[int64]cachedToken{}}
+	a := &App{Now: time.Now, tokens: map[tokenKey]cachedToken{}}
 	var key, hook, secret []byte
 	err := q.QueryRow(ctx, `select id, app_id, slug, client_id, owner_login, base_url, private_key, webhook_secret, client_secret from github_apps`).
 		Scan(&a.ID, &a.AppID, &a.Slug, &a.ClientID, &a.OwnerLogin, &a.BaseURL, &key, &hook, &secret)

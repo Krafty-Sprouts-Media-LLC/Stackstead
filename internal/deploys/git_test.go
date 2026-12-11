@@ -155,6 +155,15 @@ func (t *testTokens) Token(context.Context, int64) (string, error) {
 	return "ghs_test", nil
 }
 
+// ReadToken is the narrow token a builder clones with: it can read one
+// repository, and it says which.
+func (t *testTokens) ReadToken(ctx context.Context, id int64, repo string) (string, error) {
+	if _, err := t.Token(ctx, id); err != nil {
+		return "", err
+	}
+	return "ghs_read:" + repo, nil
+}
+
 type gitFixture struct {
 	*fixture
 	e   *deploys.Engine

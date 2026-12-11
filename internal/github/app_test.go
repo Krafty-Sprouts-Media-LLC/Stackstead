@@ -113,6 +113,8 @@ type fakeGitHub struct {
 	expiresIn time.Duration
 	known     map[int64]bool
 	paths     []string
+	// what each installation token was asked for (a nil entry: no body)
+	tokenAsks []map[string]any
 	// what the code exchange and the person's installation list received
 	exchange map[string]string
 	userAuth string
@@ -203,6 +205,9 @@ func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
 	})
 	mux.HandleFunc("POST "+prefix+"/app/installations/{id}/access_tokens", func(w http.ResponseWriter, r *http.Request) {
 		n := f.tokens.Add(1)
+		var ask map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&ask)
+		f.tokenAsks = append(f.tokenAsks, ask)
 		_ = json.NewEncoder(w).Encode(map[string]any{"token": "ghs_token" + string(rune('0'+n)), "expires_at": time.Now().Add(f.expiresIn).UTC().Format(time.RFC3339)})
 	})
 	mux.HandleFunc("GET "+prefix+"/installation/repositories", func(w http.ResponseWriter, r *http.Request) {

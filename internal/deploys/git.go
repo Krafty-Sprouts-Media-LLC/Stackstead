@@ -37,6 +37,22 @@ type GitHub struct {
 	Wait github.WaitOptions
 }
 
+// readTokens is a token source that can narrow a token to reading one
+// repository (the github package's Access does).
+type readTokens interface {
+	ReadToken(ctx context.Context, installationID int64, repo string) (string, error)
+}
+
+// cloneToken is the token a builder, or a read of a repository's history,
+// uses: one that can read repo's code and nothing else, because it leaves
+// this server. A source that cannot narrow gives its own token.
+func (g *GitHub) cloneToken(ctx context.Context, installationID int64, repo string) (string, error) {
+	if rt, ok := g.Tokens.(readTokens); ok {
+		return rt.ReadToken(ctx, installationID, repo)
+	}
+	return g.Tokens.Token(ctx, installationID)
+}
+
 // triggerGitHub is how pushes appear in a trigger log.
 const triggerGitHub = "GitHub"
 

@@ -215,7 +215,12 @@ func (c *Client) openPull(ctx context.Context, tok, repo, head string, in Workfl
 // PublishWorkflow does it as the installation. ErrAccessRemoved when GitHub
 // no longer lets the app in.
 func (a *Access) PublishWorkflow(ctx context.Context, installationID int64, repo string, in WorkflowPull) (WorkflowPullResult, error) {
-	app, tok, err := a.as(ctx, installationID)
+	app, err := a.App(ctx)
+	if err != nil {
+		return WorkflowPullResult{}, err
+	}
+	// The write permissions are held by this token alone, for this repository.
+	tok, err := a.ScopedToken(ctx, installationID, PublishScope(repo))
 	if err != nil {
 		return WorkflowPullResult{}, err
 	}

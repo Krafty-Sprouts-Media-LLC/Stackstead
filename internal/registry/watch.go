@@ -50,10 +50,11 @@ func AuthFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID
 	return &proto.RegistryAuth{Server: server, Username: username, Password: string(pw)}, nil
 }
 
-// InstallationTokens makes the GitHub App's installation tokens (the
-// github package's Access does).
+// InstallationTokens makes the GitHub App's installation tokens for pulling
+// images: tokens that can read packages and do nothing else, because the
+// token is sent to the server that pulls (the github package's Access does).
 type InstallationTokens interface {
-	Token(ctx context.Context, installationID int64) (string, error)
+	PullToken(ctx context.Context, installationID int64) (string, error)
 }
 
 // GHCR is GitHub's container registry.
@@ -96,7 +97,7 @@ func (l Logins) For(ctx context.Context, q db.Querier, wsID uuid.UUID, image str
 	if err != nil {
 		return nil, err
 	}
-	tok, err := l.GitHub.Token(ctx, installation)
+	tok, err := l.GitHub.PullToken(ctx, installation)
 	if err != nil || tok == "" {
 		return nil, nil
 	}
