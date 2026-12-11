@@ -1,75 +1,131 @@
-// What a part's settings say it books (#1724): a scheduled part books one
-// copy, as the server's total counts it; a paused part books nothing, even
-// with a schedule.
+// What a part's settings say it sets aside on its server (#1724, #1808): a scheduled part
+// counts one copy, as the server's total counts it; a paused part sets nothing aside, even
+// with a schedule. The value is short; the explanation is a note in plain words.
 import { describe, expect, it } from 'vitest'
-import { booksText } from './AppSettings'
+import { booksLine, volumesLine } from './AppSettings'
 
 const MB = 2 ** 20
-type Settings = Parameters<typeof booksText>[0]['settings']
+type Settings = Parameters<typeof booksLine>[0]['settings']
 const set = (x: Partial<Settings>) => x as Settings
 const base = { bookedBytes: 256 * MB, bookedWhy: 'half' as const, bookedPeakBytes: 0, liveSettings: null }
+const KEEPS = "Stackstead keeps this much of biokpo's memory free for it, so other apps can't take it."
+const HALF = `${KEEPS} Until it has run for a day, that's half of its 512 MB limit; then it follows what it really uses.`
+const SCHEDULE = " It's kept free even between runs, so the memory is there when its schedule starts it."
 
-describe('booksText', () => {
-	it('a scheduled part books what one run needs', () => {
-		expect(booksText({ ...base, settings: set({ memoryBytes: 512 * MB, schedule: '0 * * * *' }) })).toBe(
-			'Books about 256 MB: half its ceiling, until it has run a day. It books this all the time, so the memory is free whenever its schedule runs it.',
+describe('booksLine', () => {
+	it('half: the text is short, the note names the server and the limit', () => {
+		expect(booksLine({ ...base, settings: set({ memoryBytes: 512 * MB }) }, 'biokpo')).toEqual({
+			text: 'about 256 MB',
+			note: HALF,
+		})
+	})
+	it('measured: its busiest moment this week, plus a quarter', () => {
+		expect(
+			booksLine(
+				{
+					bookedBytes: 448 * MB,
+					bookedWhy: 'measured',
+					bookedPeakBytes: 336 * MB,
+					liveSettings: null,
+					settings: set({ memoryBytes: 1024 * MB }),
+				},
+				'biokpo',
+			),
+		).toEqual({
+			text: '448 MB',
+			note: `${KEEPS} It follows what the part really uses: its busiest moment this week was 336 MB, and it keeps a quarter more for room.`,
+		})
+	})
+	it('measured, held down by its limit', () => {
+		const r = booksLine(
+			{
+				bookedBytes: 384 * MB,
+				bookedWhy: 'measured',
+				bookedPeakBytes: 336 * MB,
+				liveSettings: null,
+				settings: set({ memoryBytes: 384 * MB }),
+			},
+			'biokpo',
+		)
+		expect(r.text).toBe('384 MB')
+		expect(r.note).toBe(
+			`${KEEPS} It follows what the part really uses: its busiest moment this week was 336 MB, but a quarter more would pass its 384 MB limit, so the limit is what it keeps.`,
 		)
 	})
-	it('a paused part books nothing, schedule or not', () => {
-		expect(booksText({ ...base, settings: set({ paused: true, schedule: '0 * * * *' }) })).toBe(
-			'Books nothing while it is stopped.',
+	it('kind: the usual figure for this kind of part', () => {
+		expect(booksLine({ ...base, bookedWhy: 'kind', settings: set({}) }, 'biokpo').note).toBe(
+			`${KEEPS} Until it has run for a day, that's the usual figure for this kind of part; then it follows what it really uses.`,
 		)
+	})
+	it('none: no limit to halve', () => {
+		expect(booksLine({ ...base, bookedWhy: 'none', settings: set({}) }, 'biokpo').note).toBe(
+			`${KEEPS} It has no memory limit, so until it has run for a day this is a starting guess; then it follows what it really uses.`,
+		)
+	})
+	it('a paused part sets nothing aside, schedule or not', () => {
+		expect(booksLine({ ...base, settings: set({ paused: true, schedule: '0 * * * *' }) }, 'biokpo')).toEqual({
+			text: 'Nothing',
+			note: "It's stopped, so nothing is set aside for it on biokpo.",
+		})
+	})
+	it('a scheduled part says it is kept free between runs', () => {
+		const r = booksLine(
+			{ ...base, settings: set({ memoryBytes: 512 * MB, schedule: '0 * * * *' }) },
+			'biokpo',
+		)
+		expect(r.note).toBe(HALF + SCHEDULE)
 	})
 	it('reads the deployed schedule, not one only saved', () => {
-		expect(
-			booksText({
-				...base,
-				settings: set({ schedule: '0 * * * *' }),
-				liveSettings: set({ memoryBytes: 512 * MB }),
-			}),
-		).toBe('Books about 256 MB: half its ceiling, until it has run a day.')
+		const r = booksLine(
+			{ ...base, settings: set({ schedule: '0 * * * *' }), liveSettings: set({ memoryBytes: 512 * MB }) },
+			'biokpo',
+		)
+		expect(r.note).toBe(HALF)
 	})
 	it('a deployed schedule counts until the change is deployed', () => {
-		expect(booksText({ ...base, settings: set({}), liveSettings: set({ schedule: '0 * * * *' }) })).toMatch(
-			/whenever its schedule runs it\.$/,
-		)
-	})
-	it('a pause only saved still books', () => {
-		expect(booksText({ ...base, settings: set({ paused: true }), liveSettings: set({}) })).toBe(
-			'Books about 256 MB: half its ceiling, until it has run a day.',
-		)
-	})
-	it('a measured scheduled part says its peak, then the schedule', () => {
 		expect(
-			booksText({
-				bookedBytes: 640 * MB,
-				bookedWhy: 'measured',
-				bookedPeakBytes: 512 * MB,
-				liveSettings: null,
-				settings: set({ memoryBytes: 1024 * MB, schedule: '0 * * * *' }),
-			}),
-		).toBe(
-			'Books 640 MB: its busiest moment this week, 512 MB, plus 25%. It books this all the time, so the memory is free whenever its schedule runs it.',
-		)
+			booksLine({ ...base, settings: set({}), liveSettings: set({ schedule: '0 * * * *' }) }, 'biokpo').note,
+		).toMatch(/when its schedule starts it\.$/)
 	})
-	// #1757: the server counts each copy, so the page says the figure is per copy.
-	it('a part with several copies says each books this', () => {
-		expect(booksText({ ...base, settings: set({ memoryBytes: 512 * MB, replicas: 3 }) })).toBe(
-			'Books about 256 MB: half its ceiling, until it has run a day. Each of its 3 copies books this.',
-		)
+	it('a pause only saved still sets memory aside', () => {
+		expect(
+			booksLine(
+				{ ...base, settings: set({ paused: true }), liveSettings: set({ memoryBytes: 512 * MB }) },
+				'biokpo',
+			).text,
+		).toBe('about 256 MB')
 	})
-	it('one copy says nothing more', () => {
-		expect(booksText({ ...base, settings: set({ memoryBytes: 512 * MB, replicas: 1 }) })).toBe(
-			'Books about 256 MB: half its ceiling, until it has run a day.',
-		)
+	// #1757: the server counts each copy, so the note says the figure is per copy.
+	it('a part with several copies says each has this much', () => {
+		const r = booksLine({ ...base, settings: set({ memoryBytes: 512 * MB, replicas: 3 }) }, 'biokpo')
+		expect(r.note).toBe(`${HALF} Each of its 3 copies has this much set aside.`)
 	})
 	it('counts the deployed copies, not ones only saved', () => {
+		const r = booksLine(
+			{ ...base, settings: set({ replicas: 3 }), liveSettings: set({ memoryBytes: 512 * MB, replicas: 1 }) },
+			'biokpo',
+		)
+		expect(r.note).toBe(HALF)
+	})
+	it('without a server name it says "its server"', () => {
+		expect(booksLine({ ...base, settings: set({ memoryBytes: 512 * MB }) }).note).toContain(
+			"of its server's memory",
+		)
+	})
+})
+
+describe('volumesLine (#1808)', () => {
+	it('keeps the value short and puts where each is kept in the note', () => {
 		expect(
-			booksText({
-				...base,
-				settings: set({ replicas: 3 }),
-				liveSettings: set({ memoryBytes: 512 * MB, replicas: 1 }),
-			}),
-		).toBe('Books about 256 MB: half its ceiling, until it has run a day.')
+			volumesLine([
+				{ name: 'data', path: '/var/lib/data' },
+				{ name: 'logs', path: '/logs', readOnly: true },
+			]),
+		).toEqual({
+			text: '2 volumes',
+			note: 'data at /var/lib/data, logs at /logs (read-only)',
+		})
+		expect(volumesLine([{ name: 'data', path: '/d' }]).text).toBe('1 volume')
+		expect(volumesLine([])).toEqual({ text: 'None' })
 	})
 })

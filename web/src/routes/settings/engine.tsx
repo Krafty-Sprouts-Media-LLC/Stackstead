@@ -46,8 +46,10 @@ export interface Line {
 	/** For action: the button's word. */
 	cta?: string
 	danger?: boolean
-	/** For info: what it says. */
+	/** For info: what it says. Keep it short, a figure or a few words (#1808); an explanation goes in `note`. */
 	text?: ReactNode
+	/** An explanation, drawn under the label at the row's full width, so it never shares the label's line or the value's (#1808). */
+	note?: ReactNode
 	/** A second line under its name (V7 .sline .sh), such as where a value comes from. */
 	hint?: ReactNode
 	/** Move the value down when it needs more room than the label can spare. */
@@ -367,7 +369,7 @@ export function SettingLine({ l }: { l: Line }) {
 			data-line=""
 			className={cn(
 				'flex min-h-13 items-center justify-between gap-4.5 max-page:gap-y-1.5 border-line py-2 not-first:border-t max-page:flex-wrap',
-				l.wrapValue && 'flex-wrap',
+				(l.wrapValue || l.note) && 'flex-wrap',
 				l.soon && 'opacity-60',
 			)}
 		>
@@ -403,6 +405,14 @@ export function SettingLine({ l }: { l: Line }) {
 				<Control l={l} />
 				{l.after?.()}
 			</span>
+			{l.note && (
+				<span
+					data-v7="s7-note"
+					className="order-last block w-full basis-full text-note leading-sh text-ink-3"
+				>
+					{l.note}
+				</span>
+			)}
 		</div>
 	)
 }

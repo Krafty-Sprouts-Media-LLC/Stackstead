@@ -22,6 +22,19 @@ function pane(lines: Line[], more: SettingsSection[] = []) {
 }
 
 describe('the settings engine', () => {
+	it('an info line keeps its value short and puts the explanation under the label, never in the label or value slot (#1808)', () => {
+		const long =
+			'Stackstead keeps this much of the server free for it, so other apps cannot take it. '.repeat(3)
+		pane([{ k: 'books', label: 'Set aside on the server', type: 'info', text: 'about 128 MB', note: long }])
+		const row = document.querySelector('[data-line]') as HTMLElement
+		const note = within(row).getByText(long.trim())
+		const labelSlot = within(row).getByText('Set aside on the server').parentElement as HTMLElement
+		const valueSlot = within(row).getByText('about 128 MB').parentElement as HTMLElement
+		expect(labelSlot.contains(note)).toBe(false)
+		expect(valueSlot.contains(note)).toBe(false)
+		expect(note.className).toContain('basis-full')
+		expect(within(row).getByText('about 128 MB')).toBeInTheDocument()
+	})
 	it('the section list stays in its column when a changed dot shows (no sideways scrollbar)', () => {
 		// jsdom has no layout, so this pins the classes that stop the list from widening:
 		// one track as wide as the column, and a label that gives way instead of pushing the dot out.

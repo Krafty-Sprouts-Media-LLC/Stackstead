@@ -515,17 +515,20 @@ describe('service page', () => {
 		})
 		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
 		const parts = await screen.findByRole('region', { name: 'Memory, CPU & copies' })
+		expect(within(parts).getByText('Set aside on the server')).toBeInTheDocument()
+		expect(within(parts).getByText('448 MB')).toBeInTheDocument()
 		expect(
-			within(parts).getByText('Books 448 MB: its busiest moment this week, 336 MB, plus 25%.'),
+			within(parts).getByText(
+				/its busiest moment this week was 336 MB, and it keeps a quarter more for room\./,
+			),
 		).toBeInTheDocument()
 		cleanup()
 		api('developer', {
 			[`GET ${W}/services/s1`]: { body: { ...service, bookedBytes: 512 * 2 ** 20, bookedWhy: 'half' } },
 		})
 		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
-		expect(
-			await screen.findByText('Books about 512 MB: half its ceiling, until it has run a day.'),
-		).toBeInTheDocument()
+		expect(await screen.findByText('about 512 MB')).toBeInTheDocument()
+		expect(screen.getByText(/that's half of its .+ limit/)).toBeInTheDocument()
 	})
 
 	it('a service never deployed does not connect to its output', async () => {
