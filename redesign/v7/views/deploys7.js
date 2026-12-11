@@ -56,7 +56,14 @@ const d7Find = (id) => D7_DEPLOYS.find((d) => d.id === id)
 
 ACT.d7Filter = (f) => { S.ui.d7Filter = f; render() }
 ACT.d7Watch = () => { S.ui.d7Step = (S.ui.d7Step || 4) >= D7_STEPS.length ? 1 : (S.ui.d7Step || 4) + 1; render() }
+ACT.d7Req = () => { S.ui.d7Req = !S.ui.d7Req; render() }
 ACT.d7Cancel = () => toast('Cancelling', 'What is live now keeps running.')
+
+// The trigger log (documented in deploy-from-ci): every request to deploy, closed until asked for.
+const D7_REQ = [
+	['Registry', 'Ignored', 'ignored: tag v3.0.0 does not match v2.*', 'Nov 6 at 09:00', null],
+	['CI', 'Deployed', 'deployed v2.3.1', 'Nov 6 at 10:00', 'x4'],
+]
 
 function d7Row(d) {
 	const [tone, word] = D7_STATE[d.state]
@@ -114,6 +121,14 @@ function tabDeploys7(a) {
 				${days.map(([name, l]) => `<p class="d7-day">${name}</p>${l.map(d7Row).join('')}`).join('') || '<p class="d7-empty">No deploys of this kind yet.</p>'}
 			</div>
 			<p class="d7-foot">Replaced means a newer deploy took its place; you can roll back to it. Times are in your time (${tzOffset()}). Checks of GitHub that found nothing new are not listed.</p>
+		</section>
+
+		<section aria-label="Deploy requests">
+			<div class="d7-hh d7-req-h">
+				<h2 class="h2">Deploy requests</h2>
+				<button class="btn ghost sm" aria-expanded="${!!S.ui.d7Req}" data-act="d7Req">${S.ui.d7Req ? 'Hide' : 'Show'} deploy requests</button>
+			</div>
+			${S.ui.d7Req ? `<ul class="d7-list">${D7_REQ.map(([from, out, why, at, dep]) => `<li class="d7-req-row"><span class="d7-req-from">${from}</span><span class="d7-req-out">${out}</span><span class="d7-req-why">${esc(why)}</span><span class="d7-req-at">${at}</span>${dep ? `<a href="#/deploy/${dep}">See the deployment</a>` : ''}</li>`).join('')}</ul><p class="d7-foot">Every request to deploy, from you, CI or the registry, and what happened. Checks that found nothing new are not listed. The last 500 are kept.</p>` : ''}
 		</section>
 	</div>`
 }

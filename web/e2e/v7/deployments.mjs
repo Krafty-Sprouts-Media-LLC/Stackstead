@@ -88,7 +88,7 @@ const top = [
 	{ name: 'd7-gm', draw: '.d7-gm' },
 	{ name: 'd7-prog', draw: '.d7-prog' },
 	{ name: 'd7-gn', draw: '.d7-gn' },
-	{ name: 'd7-hh', draw: '.d7-hh' },
+	{ name: 'd7-hh', draw: '.d7-hh:not(.d7-req-h)' },
 	{ name: 'seg', draw: '.d7-hh .seg' },
 	{ name: 'seg-on', draw: '.d7-hh .seg button.on' },
 	{ name: 'seg-btn', draw: '.d7-hh .seg button:not(.on)' },
@@ -109,6 +109,8 @@ const top = [
 		noOrder: true,
 	},
 	{ name: 'd7-foot', draw: '.d7-foot' },
+	{ name: 'd7-req', draw: '[aria-label="Deploy requests"]' },
+	{ name: 'd7-req-h', draw: '.d7-req-h' },
 ]
 
 export const deployments = {
@@ -125,7 +127,7 @@ export const deployments = {
 			name: 'settings',
 			...FILTER('settings', 'Settings'),
 			elements: [
-				{ name: 'd7-hh', draw: '.d7-hh' },
+				{ name: 'd7-hh', draw: '.d7-hh:not(.d7-req-h)' },
 				{ name: 'seg-on', draw: '.d7-hh .seg button.on' },
 				{ name: 'd7-list', draw: '.d7-list' },
 				{ name: 'd7-day', draw: '.d7-day' },

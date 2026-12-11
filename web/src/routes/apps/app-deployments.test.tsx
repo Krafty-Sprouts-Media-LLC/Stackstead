@@ -334,7 +334,7 @@ describe('Deployments tab, Earlier deploys', () => {
 		expect(within(list).queryByText('New memory for Web')).toBeNull()
 	})
 
-	it('has one footnote on Replaced and the time zone, and no table of what asked for a deploy', async () => {
+	it('has one footnote on Replaced and the time zone, and the deploy requests collapsed', async () => {
 		api('developer', [code, settings])
 		renderAt('/w1/apps/telema/deployments')
 		await screen.findByRole('region', { name: 'Earlier deploys' })
@@ -344,6 +344,7 @@ describe('Deployments tab, Earlier deploys', () => {
 			),
 		).toBeTruthy()
 		expect(screen.queryByText('What asked for a deploy')).toBeNull()
+		expect(screen.queryByText('ignored: tag v3.0.0 does not match v2.*')).toBeNull()
 		expect(screen.queryByText(/sha256/)).toBeNull()
 	})
 
@@ -352,5 +353,54 @@ describe('Deployments tab, Earlier deploys', () => {
 		renderAt('/w1/apps/telema/deployments')
 		fireEvent.click(await screen.findByRole('radio', { name: 'Settings' }))
 		expect(await screen.findByText('No deploys of this kind yet.')).toBeTruthy()
+	})
+})
+
+describe('Deployments tab, Deploy requests', () => {
+	const triggers = {
+		triggers: [
+			{
+				id: 't1',
+				at: '2026-11-06T09:00:00Z',
+				source: 'registry',
+				outcome: 'ignored',
+				reason: 'ignored: tag v3.0.0 does not match v2.*',
+				deployId: null,
+				parts: [{ id: 'web1', name: 'Web' }],
+				startedBy: '',
+			},
+			{
+				id: 't2',
+				at: '2026-11-06T10:00:00Z',
+				source: 'ci',
+				outcome: 'deployed',
+				reason: 'deployed v2.3.1',
+				deployId: 'd2',
+				parts: [],
+				startedBy: '',
+			},
+		],
+		registry: [],
+	}
+
+	it('is a quiet section below Earlier deploys, collapsed behind Show deploy requests', async () => {
+		api('developer', [code], { [`GET ${W}/environments/e1/triggers`]: { body: triggers } })
+		renderAt('/w1/apps/telema/deployments')
+		const sec = await screen.findByRole('region', { name: 'Deploy requests' })
+		expect(within(sec).getByRole('heading', { name: 'Deploy requests' })).toBeTruthy()
+		expect(within(sec).queryByText('ignored: tag v3.0.0 does not match v2.*')).toBeNull()
+		fireEvent.click(within(sec).getByRole('button', { name: 'Show deploy requests' }))
+		expect(await within(sec).findByText('ignored: tag v3.0.0 does not match v2.*')).toBeTruthy()
+		const row = within(sec).getByText('ignored: tag v3.0.0 does not match v2.*').closest('li') as HTMLElement
+		expect(within(row).getByText('Registry')).toBeTruthy()
+		expect(within(row).getByText('Ignored')).toBeTruthy()
+		expect(within(row).queryByRole('link', { name: 'See the deployment' })).toBeNull()
+		const done = within(sec).getByText('deployed v2.3.1').closest('li') as HTMLElement
+		expect(within(done).getByText('CI')).toBeTruthy()
+		expect(within(done).getByRole('link', { name: 'See the deployment' }).getAttribute('href')).toBe(
+			'/w1/deployments/dep-web-2',
+		)
+		fireEvent.click(within(sec).getByRole('button', { name: 'Hide deploy requests' }))
+		expect(within(sec).queryByText('deployed v2.3.1')).toBeNull()
 	})
 })

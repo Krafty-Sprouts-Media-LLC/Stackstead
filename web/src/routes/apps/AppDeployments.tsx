@@ -21,6 +21,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { clock, whenIn, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import {
+	type AppTrigger,
 	appDeploysQuery,
 	appTriggersQuery,
 	canRollBack,
@@ -38,6 +39,7 @@ import {
 	runsRows,
 	startedWords,
 	titleOf,
+	whenAt,
 } from '@/routes/apps/deploy-words'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
@@ -208,6 +210,104 @@ function Row({
 				{word.text}
 			</span>
 		</div>
+	)
+}
+
+/** Who or what asked for a deploy, as the trigger log names it. */
+const FROM: Record<string, string> = {
+	dashboard: 'Dashboard',
+	ci: 'CI',
+	registry: 'Registry',
+	watch: 'Registry',
+	rollback: 'Rollback',
+	promote: 'Promote',
+}
+
+const OUTCOME: Record<string, string> = {
+	deployed: 'Deployed',
+	failed: 'Failed',
+	ignored: 'Ignored',
+	queued: 'Queued',
+}
+
+/**
+ * The trigger log: every request to deploy, with what happened and why,
+ * including the ones that changed nothing. Quiet and closed until asked for.
+ */
+function Requests({
+	triggers,
+	names,
+	deploymentOf,
+}: {
+	triggers: AppTrigger[]
+	names: Map<string, string>
+	deploymentOf: (deployId: string) => string | undefined
+}) {
+	const w = useCurrentWorkspace()
+	const [open, setOpen] = useState(false)
+	return (
+		<section aria-label="Deploy requests" data-v7="d7-req">
+			<div data-v7="d7-req-h" className="mb-3 flex flex-wrap items-center justify-between gap-3">
+				<h2 className="text-h2 font-semibold tracking-h2">Deploy requests</h2>
+				<Button
+					variant="ghost"
+					size="sm"
+					aria-expanded={open}
+					data-v7="d7-req-btn"
+					onClick={() => setOpen(!open)}
+				>
+					{open ? 'Hide deploy requests' : 'Show deploy requests'}
+				</Button>
+			</div>
+			{open && (
+				<>
+					<ul data-v7="d7-req-list" className="overflow-hidden rounded-14 shadow-line">
+						{triggers.length === 0 && (
+							<li className="py-9 text-center text-ink-3">Nothing has asked for a deploy yet.</li>
+						)}
+						{triggers.map((t) => {
+							const dep = t.deployId ? deploymentOf(t.deployId) : undefined
+							return (
+								<li
+									key={t.id}
+									data-v7="d7-req-row"
+									className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line px-5 py-3.5 first:border-t-0"
+								>
+									<span className="w-24 shrink-0 text-more font-medium text-ink">
+										{t.startedBy || FROM[t.source] || t.source}
+									</span>
+									<span className="w-20 shrink-0 text-more text-ink-2">
+										{OUTCOME[t.outcome] ?? t.outcome}
+									</span>
+									<span className="min-w-0 flex-deploy-words text-more text-ink-2 wrap-anywhere">
+										{t.reason}
+										{t.parts.length > 0 && (
+											<span className="text-ink-3">
+												{' '}
+												· {t.parts.map((x) => names.get(x.id) ?? x.name).join(', ')}
+											</span>
+										)}
+									</span>
+									<span className="w-32 shrink-0 text-more text-ink-3 tabular-nums">{whenAt(t.at)}</span>
+									{dep && (
+										<Go
+											href={`/${w.id}/deployments/${dep}`}
+											className="text-more text-ink hover:underline hover:underline-offset-3"
+										>
+											See the deployment
+										</Go>
+									)}
+								</li>
+							)
+						})}
+					</ul>
+					<p className="mt-2.5 text-note text-ink-3">
+						Every request to deploy, from you, CI or the registry, and what happened. Checks that found
+						nothing new are not listed. The last 500 are kept.
+					</p>
+				</>
+			)}
+		</section>
 	)
 }
 
@@ -567,6 +667,12 @@ export function AppDeployments({
 					{zoneName()}). Checks of GitHub that found nothing new are not listed.
 				</p>
 			</section>
+
+			<Requests
+				triggers={trig.data?.triggers ?? []}
+				names={names}
+				deploymentOf={(id) => everything.find((e) => e.id === id)?.deploymentIds[0]}
+			/>
 		</div>
 	)
 }

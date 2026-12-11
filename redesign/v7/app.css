@@ -934,6 +934,13 @@ a.line:hover, .line.hit:hover { background: var(--fill); }
 .d7-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 200px; }
 .d7-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 99px; background: var(--fill); font-size: 12.5px; color: var(--ink-2); }
 .d7-at { flex: 0 0 120px; font-size: 13px; color: var(--ink-2); }
+.d7-req-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 14px 20px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-2); }
+.d7-req-row:first-child { border-top: 0; }
+.d7-req-from { width: 96px; flex-shrink: 0; font-weight: 500; color: var(--ink); }
+.d7-req-out { width: 80px; flex-shrink: 0; }
+.d7-req-why { flex: 999 1 380px; min-width: 0; overflow-wrap: anywhere; }
+.d7-req-at { width: 128px; flex-shrink: 0; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.d7-req-row a { color: var(--ink); }
 .d7-foot { margin-top: 10px; font-size: 12.5px; color: var(--ink-3); }
 .d7-empty { padding: 36px 0; text-align: center; color: var(--ink-3); }
 

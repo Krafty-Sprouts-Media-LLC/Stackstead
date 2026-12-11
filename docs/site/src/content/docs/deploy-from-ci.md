@@ -51,7 +51,7 @@ After the step that pushes the image, add:
 - `STACKSTEAD_URL` is your dashboard's address.
 - `tag` is the image tag your CI pushed, for example `v2.3.1`. The image name is the one the service already has.
 - `Content-Type: application/json` is required; without it the call is refused.
-- `X-Stackstead-CI-Run` is optional. Set to the run's address, it is added to the reason in the trigger log, so you can find the run that asked for a deploy.
+- `X-Stackstead-CI-Run` is optional. Set to the run's address, it is added to the reason in the deploy requests, so you can find the run that asked for a deploy.
 
 ## What you should see
 
@@ -143,7 +143,7 @@ What it cannot read or do:
 
 ## What a CI deploy changes
 
-A deploy from CI changes only the image tag. Settings and variables staged in the dashboard stay staged and wait for a deploy from the dashboard. The trigger log says how many were left out, for example *deployed v2.3.1; 1 staged change was not included*. The tag deployed from CI becomes the tag later dashboard deploys use.
+A deploy from CI changes only the image tag. Settings and variables staged in the dashboard stay staged and wait for a deploy from the dashboard. The deploy requests list says how many were left out, for example *deployed v2.3.1; 1 staged change was not included*. The tag deployed from CI becomes the tag later dashboard deploys use.
 
 ## Other ways to call it
 
@@ -212,7 +212,7 @@ It says *Watching for v2.\*. New images deploy by themselves.* Like a CI deploy,
 
 ## The trigger log
 
-Every request to deploy is listed in the **Trigger log** in the service's **Deployments** section, with what happened and why, including requests that changed nothing. The last 500 are kept.
+Every request to deploy is listed under **Deploy requests**, below **Earlier deploys** in the app's **Deployments** tab (press **Show deploy requests**), with what happened and why, including requests that changed nothing. The last 500 are kept.
 
 - **Source**: Dashboard, CI, Registry, Rollback or Promote.
 - **Outcome**:

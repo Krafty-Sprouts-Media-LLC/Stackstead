@@ -99,6 +99,7 @@ export function changesOf(e: Entry): Change[] {
 				what: 'copies',
 				from: String(was.replicas),
 				to: String(now.replicas),
+				up: now.replicas > was.replicas,
 			})
 	}
 	return out
@@ -267,17 +268,19 @@ export type RunsRow =
 	| { label: string; kind: 'code'; code: string }
 	| { label: string; kind: 'software'; text: string; image: string | null }
 
+type RunsBody = { kind: 'code'; code: string } | { kind: 'software'; text: string; image: string | null }
+
 /** What each part runs now, in words, parts that run the same together ("web and worker run your code, 6045517"). */
 export function runsRows(
 	parts: { id: string; name: string; kind: string; image: string; tag: string; git: boolean }[],
 	entries: Entry[],
 ): RunsRow[] {
-	const rows = new Map<string, { names: string[]; row: Omit<RunsRow, 'label'> }>()
+	const rows = new Map<string, { names: string[]; row: RunsBody }>()
 	for (const s of parts) {
 		const live = entries
 			.flatMap((e) => e.parts)
 			.find((p) => p.serviceId === s.id && p.state === 'live' && p.version)?.version
-		let row: Omit<RunsRow, 'label'>
+		let row: RunsBody
 		if (s.git) {
 			const code =
 				live?.commit ??
