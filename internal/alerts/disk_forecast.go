@@ -213,13 +213,20 @@ func (r *Rules) diskForecastRule(ctx context.Context, ws, server uuid.UUID, name
 				return err
 			}
 		}
-		return r.E.Raise(ctx, Alert{WorkspaceID: &ws, Kind: KindDiskFilling, SubjectKind: "server", SubjectID: server, Name: name, Severity: sev,
+		what := fmt.Sprintf("%s's disk will be full in %s at its pace (%.0f%% now).", name, daysWords(days), pct) + diskCacheLine(cache)
+		a := Alert{WorkspaceID: &ws, Kind: KindDiskFilling, SubjectKind: "server", SubjectID: server, Name: name, Severity: sev,
 			Title:   "Disk filling: " + name,
-			What:    fmt.Sprintf("%s's disk will be full in %s at its pace (%.0f%% now).", name, daysWords(days), pct) + diskCacheLine(cache),
+			What:    what,
 			Matters: "When it is full, apps on it cannot write and may stop.",
 			Todo:    "Clear the build cache in the server's Settings, Builds, or give it a bigger disk.",
 			Link:    "/w/" + ws.String() + "/servers/" + server.String(),
-		})
+		}
+		if diskCacheLine(cache) != "" {
+			// The way out is a field, so the dashboard offers it without matching words.
+			a.Cause = &Cause{Strength: Known, Text: what, Short: "Build cache",
+				Action: &CauseAction{Label: "Clear the build cache", Link: a.Link + "/settings?sec=builds"}}
+		}
+		return r.E.Raise(ctx, a)
 	case (!growing || days > diskClearDays) && pct < diskClearPct:
 		return r.E.Clear(ctx, &ws, KindDiskFilling, server)
 	}

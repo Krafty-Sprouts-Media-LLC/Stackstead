@@ -3,6 +3,7 @@ package alerts_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -235,5 +236,33 @@ func TestDiskForecastHoldsThroughMidnightAndAMissingDay(t *testing.T) {
 	w.step(t)
 	if w.open(t, alerts.KindDiskFilling) != 1 {
 		t.Fatal("cleared for want of history")
+	}
+}
+
+// #1798: when part of the disk is build cache, the alert says so and its cause offers the way out
+// (the server's Settings, Builds), as a field the dashboard reads rather than words it matches.
+func TestDiskForecastOffersToClearTheBuildCache(t *testing.T) {
+	w := newRWorld(t)
+	const gib = 1 << 30
+	if _, err := w.pool.Exec(context.Background(), `update servers set disk_total_bytes = $2 where id = $1`, w.server, int64(100*gib)); err != nil {
+		t.Fatal(err)
+	}
+	used := []float64{40 * gib, 45 * gib, 50 * gib, 55 * gib, 60 * gib, 65 * gib, 70 * gib, 75 * gib}
+	cache := make([]float64, len(used))
+	for i := range cache {
+		cache[i] = 8.6 * gib
+	}
+	w.diskDaysCache(t, used, cache)
+	w.step(t)
+	var what, label, link string
+	if err := w.pool.QueryRow(context.Background(), `select what, coalesce(cause_action->>'label', ''), coalesce(cause_action->>'link', '')
+		from alerts where kind = $1 and state = 'open'`, alerts.KindDiskFilling).Scan(&what, &label, &link); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(what, "8.6 GB of it is build cache, safe to clear.") {
+		t.Fatalf("what = %q", what)
+	}
+	if label != "Clear the build cache" || !strings.HasSuffix(link, "/servers/edge-01/settings?sec=builds") {
+		t.Fatalf("action = %q %q", label, link)
 	}
 }
