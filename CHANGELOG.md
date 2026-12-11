@@ -7,6 +7,29 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.13.9] - 2026-12-11
+
+The dashboard is laid out for a phone, not squeezed from the desktop, and Logs says where each copy of a part stopped and why. Update with the **Update** button; helpers update themselves.
+
+### Dashboard on a phone
+
+- Tables stack each row into a card that names every value (State, CPU, Memory set aside…), each taking the full width (#1779).
+- A page's figures sit two by two.
+- A long address wraps inside its card, and its copy button stays beside it.
+- Settings lines keep a value close under its name. **People on this installation** keeps each person's menu, with **Make instance admin**, beside them.
+- An alert's memory sizes sit two to a row.
+- An app's tabs bring the open one into view and fade where more tabs go on.
+- **Activity** reads as a feed: the face beside each line, the time under it.
+
+### Settings
+
+- Workspace **People** says where instance admins are made: under **People on this installation**, on the control server's page (#1779).
+- An update's release day reads as a day ("Dec 10"), not as raw text.
+
+### Logs
+
+- Logs, and what you copy or download from it, has a line from Stackstead where each copy of a part stopped. It says whether the copy stopped on its own, was killed for using all of its memory (with its exit code), or was replaced by Stackstead. A crash that wrote nothing used to leave no trace there (#1785).
+
 ## [1.13.8] - 2026-12-11
 
 A new app's memory estimate follows how each part will be made, and members who aren't instance admins see the control server's real state. Update with the **Update** button; helpers update themselves.
