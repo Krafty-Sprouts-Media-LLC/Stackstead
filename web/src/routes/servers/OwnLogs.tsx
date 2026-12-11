@@ -23,6 +23,7 @@ import {
 	LogFind,
 	LogFoot,
 	LogRow,
+	logsAsText,
 	SPAN_MS,
 	TIMES,
 	type Time,
@@ -112,7 +113,7 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 	})()
 	const manyDays = rows.length > 1 && dayOf(rows[0].at) !== dayOf(rows[rows.length - 1].at)
 	const fresh = frozen ? Math.max(0, all.length - frozen.length) : 0
-	const asText = () => rows.map((r) => `${r.at} ${who} ${r.level ?? ''} ${r.text}`).join('\n')
+	const asText = () => logsAsText(rows, () => who)
 
 	const submit = (e: FormEvent) => {
 		e.preventDefault()

@@ -4,6 +4,7 @@
 // chart of lines over time, one line in the dark box, and the foot with its
 // toggles. Moved here from the app's Logs unchanged, so both read the same.
 import { Glyph } from '@/components/glyph'
+import { LOCAL_TIMES_NOTE, localStamp } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 /** The time choices, as the drawing has them. Live is one of them. */
@@ -62,6 +63,15 @@ export function toCsv(rows: { at: string; part: string; level?: string; text: st
 		'time,part,level,message',
 		...rows.map((r) => [cell(r.at), cell(r.part), cell(r.level ?? ''), cell(r.text)].join(',')),
 	].join('\n')
+}
+
+/** Lines as copied or downloaded: the viewer's own time with its offset, and a first line that says so (#1792). */
+export function logsAsText<R extends { at: string; level?: string | null; text: string }>(
+	rows: R[],
+	who: (r: R) => string,
+): string {
+	const lines = rows.map((r) => `${localStamp(r.at)} ${who(r)} ${r.level ?? ''} ${r.text}`)
+	return `${LOCAL_TIMES_NOTE()}\n${lines.join('\n')}`
 }
 
 /** Saves text as a file the browser downloads. */

@@ -34,6 +34,7 @@ import {
 	LogFind,
 	LogFoot,
 	LogRow,
+	logsAsText,
 	SPAN_MS,
 	TIMES,
 	type Time,
@@ -43,7 +44,6 @@ import {
 } from '@/components/logs7'
 import { EVERY_PART } from '@/components/part-pick'
 import { buttonVariants } from '@/components/ui/button'
-import { LOCAL_TIMES_NOTE, localStamp } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { FailedDeployOutput } from '@/routes/apps/part/Logs'
 import { bannerText, stopMarks, withStopped } from '@/routes/apps/part/stopped'
@@ -54,12 +54,6 @@ type Level = 'all' | 'error' | 'warn'
 
 /** One line as the stream shows it: which part wrote it, and its level. */
 type Row = KeptLine & { part: string; partId: string; copy?: StoppedCopy }
-
-/** Lines as copied or downloaded: the viewer's own time with its offset, and a first line that says so (#1792). */
-export function logsAsText(rows: Row[], partName: (r: Row) => string): string {
-	const lines = rows.map((r) => `${localStamp(r.at)} ${partName(r)} ${r.level ?? ''} ${r.text}`)
-	return `${LOCAL_TIMES_NOTE()}\n${lines.join('\n')}`
-}
 
 const STREAM_KEEP = 5000
 

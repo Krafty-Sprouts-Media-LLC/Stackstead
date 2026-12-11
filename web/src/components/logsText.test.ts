@@ -1,8 +1,13 @@
 // An app's logs taken out of the page give the viewer's own time, and say so (#1792).
-import { describe, expect, it } from 'vitest'
-import { logsAsText } from './AppLogs'
+import { afterEach, describe, expect, it } from 'vitest'
+import { logsAsText } from './logs7'
 
 describe('logsAsText', () => {
+	const was = process.env.TZ
+	afterEach(() => {
+		if (was === undefined) delete process.env.TZ
+		else process.env.TZ = was
+	})
 	it('writes local times with their offset under the note', () => {
 		process.env.TZ = 'Africa/Lagos'
 		const rows = [

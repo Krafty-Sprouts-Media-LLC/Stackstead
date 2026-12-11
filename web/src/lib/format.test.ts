@@ -144,6 +144,11 @@ describe('whenIn', () => {
 })
 
 describe('localStamp', () => {
+	const was = process.env.TZ
+	afterEach(() => {
+		if (was === undefined) delete process.env.TZ
+		else process.env.TZ = was
+	})
 	it("gives the viewer's date, time and offset for a moment in UTC", () => {
 		process.env.TZ = 'Africa/Lagos'
 		expect(localStamp('2026-12-11T05:03:02.123Z')).toBe('2026-12-11 06:03:02.123+01:00')
@@ -151,5 +156,10 @@ describe('localStamp', () => {
 	it('says +00:00 on a UTC clock', () => {
 		process.env.TZ = 'UTC'
 		expect(localStamp('2026-12-11T05:03:02Z')).toBe('2026-12-11 05:03:02+00:00')
+	})
+	it('takes the offset at that moment, summer time included', () => {
+		process.env.TZ = 'Europe/London'
+		expect(localStamp('2026-07-01T12:00:00Z')).toBe('2026-07-01 13:00:00+01:00')
+		expect(localStamp('2026-12-01T12:00:00Z')).toBe('2026-12-01 12:00:00+00:00')
 	})
 })
