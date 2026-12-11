@@ -321,8 +321,8 @@ func TestAppMapCopies(t *testing.T) {
 	}
 }
 
-// #1795: a part's peak over the last five minutes: its copies' peaks added up
-// in the worst minute, and when that minute was.
+// #1795: a part's peak over the last five minutes: the highest one copy
+// reached (what runs out of memory is a copy, against its own limit), and when.
 func TestAppMapPeak(t *testing.T) {
 	e := newServerEnv(t)
 	c, ws := e.admin()
@@ -338,7 +338,7 @@ func TestAppMapPeak(t *testing.T) {
 			values ($1, $2, $3, $4, 60, date_trunc('minute', $5::timestamptz), 100, $6, 768)`, web, server, container, now.Add(-time.Hour), now.Add(-ago), peak)
 	}
 	row("web-a", 3*time.Minute, 400)
-	row("web-b", 3*time.Minute, 290) // the same minute: 690 together
+	row("web-b", 3*time.Minute, 290) // another copy: not added to web-a's
 	row("web-a", time.Minute, 500)
 	row("web-a", 8*time.Minute, 9999) // older than five minutes: not "recent"
 	mustExec(t, e, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes)
@@ -349,12 +349,35 @@ func TestAppMapPeak(t *testing.T) {
 		t.Fatalf("map = %d %v", code, out)
 	}
 	p := mapParts(t, out)["web"]
-	if p["peakBytes"] != float64(690) {
-		t.Fatalf("peakBytes = %v, want 690 (two copies in the worst minute)", p["peakBytes"])
+	if p["peakBytes"] != float64(500) {
+		t.Fatalf("peakBytes = %v, want 500 (the highest one copy reached)", p["peakBytes"])
 	}
 	at, err := time.Parse(time.RFC3339, p["peakAt"].(string))
-	if err != nil || !at.Equal(now.Add(-3*time.Minute).Truncate(time.Minute)) {
-		t.Fatalf("peakAt = %v (%v), want the minute 3 minutes ago", p["peakAt"], err)
+	if err != nil || !at.Equal(now.Add(-time.Minute).Truncate(time.Minute)) {
+		t.Fatalf("peakAt = %v (%v), want the minute 1 minute ago", p["peakAt"], err)
+	}
+	// When the newest sample was taken, so the dashboard can say how old the figures are.
+	sampled, err := time.Parse(time.RFC3339Nano, p["sampledAt"].(string))
+	if err != nil || sampled.Sub(now).Abs() > time.Second {
+		t.Fatalf("sampledAt = %v (%v), want the newest sample's time", p["sampledAt"], err)
+	}
+}
+
+// sampledAt is the sample's own time, not when the map was read.
+func TestAppMapSaysWhenItsSampleWasTaken(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, project, envID, web := mapSetup(t, e, c, ws)
+	var server string
+	if err := e.deps.Pool.QueryRow(context.Background(), `select server_id::text from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().UTC().Add(-2 * time.Minute)
+	mustExec(t, e, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes) values ($1, $2, $3, 7, 146, 768)`, web, server, old)
+	_, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
+	at, err := time.Parse(time.RFC3339Nano, mapParts(t, out)["web"]["sampledAt"].(string))
+	if err != nil || at.Sub(old).Abs() > time.Second {
+		t.Fatalf("sampledAt = %v (%v), want the sample from 2 minutes ago", at, err)
 	}
 }
 

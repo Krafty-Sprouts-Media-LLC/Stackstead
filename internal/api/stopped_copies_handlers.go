@@ -126,15 +126,15 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	rows, err := s.Pool.Query(ctx, `select service_id, name, container, stopped_at, exit_code, replaced, lines, peak, lim from (
-			select c.service_id, x.name, c.container, c.stopped_at, c.exit_code, c.replaced, c.lines, pk.peak, pk.lim,
+	rows, err := s.Pool.Query(ctx, `select p.service_id, p.name, p.container, p.stopped_at, p.exit_code, p.replaced, p.lines, pk.peak, pk.lim from (
+			select c.service_id, x.name, c.container, c.stopped_at, c.exit_code, c.replaced, c.lines,
 				row_number() over (partition by c.service_id order by c.stopped_at desc, c.container) as n
 			from stopped_copies c
 			join services x on x.id = c.service_id
-			`+fmt.Sprintf(lastPeakSQL, "c", "stopped_at")+`
 			where x.workspace_id = $1 and x.environment_id = $2 and c.stopped_at >= $3) p
-		where n <= $5
-		order by stopped_at desc, container
+		`+fmt.Sprintf(lastPeakSQL, "p", "stopped_at")+`
+		where p.n <= $5
+		order by p.stopped_at desc, p.container
 		limit $4`, ws, envID, since, maxStoppedRows, maxStoppedRowsPerPart)
 	if err != nil {
 		WriteError(w, err, s.Logf)
@@ -201,15 +201,15 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 
 // copyDeaths returns the deaths of the environment's parts since since, newest first.
 func (s *server) copyDeaths(ctx context.Context, ws, envID uuid.UUID, since time.Time) ([]copyDeath, error) {
-	rows, err := s.Pool.Query(ctx, `select service_id, name, container, at, exit_code, oom_killed, peak, lim from (
-			select d.service_id, x.name, d.container, d.at, d.exit_code, d.oom_killed, pk.peak, pk.lim,
+	rows, err := s.Pool.Query(ctx, `select p.service_id, p.name, p.container, p.at, p.exit_code, p.oom_killed, pk.peak, pk.lim from (
+			select d.service_id, x.name, d.container, d.at, d.exit_code, d.oom_killed,
 				row_number() over (partition by d.service_id order by d.at desc, d.container) as n
 			from service_deaths d
 			join services x on x.id = d.service_id
-			`+fmt.Sprintf(lastPeakSQL, "d", "at")+`
 			where x.workspace_id = $1 and x.environment_id = $2 and d.at >= $3) p
-		where n <= $5
-		order by at desc, container
+		`+fmt.Sprintf(lastPeakSQL, "p", "at")+`
+		where p.n <= $5
+		order by p.at desc, p.container
 		limit $4`, ws, envID, since, maxStoppedDeaths, maxStoppedDeathsPerPart)
 	if err != nil {
 		return nil, err

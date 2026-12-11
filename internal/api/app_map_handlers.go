@@ -72,11 +72,15 @@ type mapPart struct {
 	// Copies is how many copies its memory and CPU add up, in its newest
 	// sample: more than its replicas while a deploy starts new ones (#1712).
 	Copies int `json:"copies"`
-	// PeakBytes is the most its copies used together in one minute of the last
+	// PeakBytes is the highest one copy of it reached in a minute of the last
 	// five, and PeakAt that minute (#1795), so a climb between two samples
-	// still shows. Left out with no copy figures in those minutes.
+	// still shows. One copy, not the sum: a copy is what runs out of memory,
+	// against its own limit. Left out with no copy figures in those minutes.
 	PeakBytes int64      `json:"peakBytes,omitempty"`
 	PeakAt    *time.Time `json:"peakAt,omitempty"`
+	// SampledAt is when its newest sample (the figures above) was taken on the
+	// server, so the page can say how old they are; left out with none (#1795).
+	SampledAt *time.Time `json:"sampledAt,omitempty"`
 	// LastRun is a scheduled job's newest run and NextRun when it runs next,
 	// by its schedule in UTC as the helper runs it: between runs it waits (#1712).
 	LastRun *mapRun    `json:"lastRun,omitempty"`
@@ -202,18 +206,18 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 			-- a skip after it: a run still going, or the app moving (#1716)
 			(select max(js.started_at) from job_runs js where js.service_id = sv.id and js.outcome = 'skipped'
 				and js.started_at > coalesce(lr.started_at, '-infinity')),
-			pk.peak, pk.at
+			pk.peak, pk.at, c.at
 		from services sv
 		join environments e on e.id = sv.environment_id
 		left join lateral (
 			select mem_bytes, mem_limit_bytes, cpu_pct, cs.at from container_samples cs
 			where cs.service_id = sv.id and cs.at >= $2 order by cs.at desc limit 1
 		) c on true
-		-- its copies' highest memory in one of the last five minutes (#1795)
+		-- the highest one copy reached in a minute of the last five (#1795)
 		left join lateral (
-			select sum(cm.peak_bytes)::bigint as peak, cm.at from copy_memory cm
+			select cm.peak_bytes as peak, cm.at from copy_memory cm
 			where cm.service_id = sv.id and cm.step = 60 and cm.at >= date_trunc('minute', $2::timestamptz)
-			group by cm.at order by sum(cm.peak_bytes) desc, cm.at desc limit 1
+			order by cm.peak_bytes desc, cm.at desc limit 1
 		) pk on true
 		-- a scheduled job's newest run (#1712)
 		left join lateral (
@@ -233,12 +237,16 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 		var ranAt *time.Time
 		var exit *int
 		var outcome *string
-		var skipped, peakAt *time.Time
+		var skipped, peakAt, sampled *time.Time
 		var peak *int64
 		if err := row.Scan(&p.ID, &p.Name, &p.Kind, &p.Status, &p.Port, &p.Replicas, &schedule, &image, &engine, &p.Exception,
 			&p.Domains, &p.MemBytes, &p.LimitBytes, &cpu, &p.Reaches,
-			&p.svc.WorkspaceID, &p.svc.ProjectID, &p.svc.CreatedAt, &p.HealthKind, &p.Copies, &ranAt, &exit, &outcome, &skipped, &peak, &peakAt); err != nil {
+			&p.svc.WorkspaceID, &p.svc.ProjectID, &p.svc.CreatedAt, &p.HealthKind, &p.Copies, &ranAt, &exit, &outcome, &skipped, &peak, &peakAt, &sampled); err != nil {
 			return p, err
+		}
+		if sampled != nil {
+			at := sampled.UTC()
+			p.SampledAt = &at
 		}
 		if peak != nil && peakAt != nil {
 			at := peakAt.UTC()
