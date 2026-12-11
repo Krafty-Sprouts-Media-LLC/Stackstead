@@ -159,6 +159,13 @@ func (e *Engine) checkAppBuild(ctx context.Context, q db.Querier, a actions.Acto
 			return actions.Invalid("The call gives a digest for " + name + ", which is not a part of " + p.Name + " built on GitHub. Nothing was deployed.")
 		}
 	}
+	// Every built part must come from the repository the workflow was set up
+	// for: the one whose sign-in is accepted for this app.
+	for _, s := range built {
+		if p.BuildRepoID == nil || s.Source.Git.RepoID != *p.BuildRepoID {
+			return actions.Invalid(s.Name + " is not built from the repository " + p.Name + " was set up to build on GitHub from, so nothing was deployed. Set Build on GitHub up again from the dashboard.")
+		}
+	}
 	g := built[0].Source.Git
 	envID, err := projects.ProductionEnvironment(ctx, q, p.WorkspaceID, p.ID)
 	if err != nil {

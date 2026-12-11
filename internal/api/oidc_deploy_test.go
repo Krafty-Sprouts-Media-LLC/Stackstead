@@ -133,13 +133,6 @@ func TestWorkflowDeploysTheAppWithItsOwnSignIn(t *testing.T) {
 	if err := e.deps.Pool.QueryRow(t.Context(), `select count(*) from deployments where built_on = 'github' and ci_run = $1 and trigger = 'ci'`, runLink).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("deployments built on GitHub with the run = %d, %v", n, err)
 	}
-	// Without the repository's id on file the repository's name is used.
-	if _, err := e.deps.Pool.Exec(t.Context(), `update projects set build_repo_id = null where id = $1`, a.project); err != nil {
-		t.Fatal(err)
-	}
-	if code, out := e.ci(t, signer.token(t, nil), "/api/v1/deploy", workflowBody(sha)); code != 200 {
-		t.Fatalf("deploy by repository name = %d %v", code, out)
-	}
 }
 
 func TestWorkflowDeployRefusesWhatIsNotTheAppsOwnRun(t *testing.T) {
@@ -158,7 +151,7 @@ func TestWorkflowDeployRefusesWhatIsNotTheAppsOwnRun(t *testing.T) {
 			c["repository"] = "Acme/other"
 			c["repository_id"] = "1"
 			c["job_workflow_ref"] = "Acme/other/.github/workflows/stackstead-booking.yml@refs/heads/main"
-		}, 403, "No app builds"},
+		}, 403, "Set Build on GitHub up"},
 		"another branch": {func(c map[string]any) { c["ref"] = "refs/heads/feature" }, 403, "branch main"},
 		"a tag":          {func(c map[string]any) { c["ref"] = "refs/tags/v1"; c["ref_type"] = "tag" }, 403, "branch main"},
 		"not a push":     {func(c map[string]any) { c["event_name"] = "workflow_dispatch" }, 403, "push"},
@@ -198,5 +191,27 @@ func TestWorkflowDeployNeedsEveryDigestAndTheBranchHead(t *testing.T) {
 	gh.compare = func(string) (string, bool) { return "diverged", true }
 	if code, out := e.ci(t, tok, "/api/v1/deploy", workflowBody(sha)); code != 422 || !strings.Contains(errMessage(out), "not on the branch main") {
 		t.Fatalf("a commit off the branch = %d %v", code, out)
+	}
+}
+
+// An app switched to GitHub but not set up has no repository id, so a token
+// whose repository name matches is still refused.
+func TestWorkflowDeployNeedsSetUpFromTheDashboard(t *testing.T) {
+	e, signer := newOIDCEnv(t, nil, nil)
+	a := e.buildApp(t)
+	e.do(a.owner, "PUT", a.base+"/projects/"+a.project+"/build-where", map[string]any{"where": "github"})
+	code, out := e.ci(t, signer.token(t, nil), "/api/v1/deploy", workflowBody(sha))
+	if code != 403 || !strings.Contains(errMessage(out), "Set Build on GitHub up from the dashboard first") {
+		t.Fatalf("deploy of an app not set up = %d %v", code, out)
+	}
+	// Set up, but the installation has been removed from GitHub: refused too.
+	if _, err := e.deps.Pool.Exec(t.Context(), `update projects set build_repo_id = 4242 where id = $1`, a.project); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.deps.Pool.Exec(t.Context(), `update github_installations set removed_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.ci(t, signer.token(t, nil), "/api/v1/deploy", workflowBody(sha)); code != 403 {
+		t.Fatalf("deploy through a removed installation = %d %v", code, out)
 	}
 }

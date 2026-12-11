@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -66,12 +67,23 @@ func (s *server) oidcDeploy(w http.ResponseWriter, r *http.Request, raw string) 
 		return
 	}
 	slug, workflowBranch := m[2], m[3]
-	// The app: built on GitHub, named by the workflow's file, in this repository.
+	// The app: built on GitHub, named by the workflow's file, and set up for
+	// this repository's id (a project without one never matches, and the
+	// repository's name is never enough). One of its parts must be built from
+	// that repository through an installation of the app's own workspace that
+	// has not been removed.
+	repoID, perr := strconv.ParseInt(claims.RepositoryID, 10, 64)
+	if perr != nil {
+		WriteError(w, refused("The sign-in names no repository id."), s.Logf)
+		return
+	}
 	rows, err := s.Pool.Query(ctx, `select p.workspace_id, p.id from projects p
-		where p.build_where = 'github' and p.slug = $1 and (
-			p.build_repo_id = nullif($2, '')::bigint
-			or (p.build_repo_id is null and exists (select 1 from services sv join environments e on e.id = sv.environment_id
-				where e.project_id = p.id and lower(sv.source->'git'->>'fullName') = lower($3))))`, slug, claims.RepositoryID, claims.Repository)
+		where p.build_where = 'github' and p.slug = $1 and p.build_repo_id = $2
+		and exists (select 1 from services sv
+			join environments e on e.id = sv.environment_id
+			join github_installations gi on gi.installation_id = (sv.source->'git'->>'installationId')::bigint
+			where e.project_id = p.id and gi.workspace_id = p.workspace_id and gi.removed_at is null
+			and (sv.source->'git'->>'repoId')::bigint = p.build_repo_id)`, slug, repoID)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -87,7 +99,7 @@ func (s *server) oidcDeploy(w http.ResponseWriter, r *http.Request, raw string) 
 	}
 	switch len(apps) {
 	case 0:
-		WriteError(w, refused("No app builds on GitHub from this workflow in this repository. Set Build on GitHub up for the app in Stackstead, then run the workflow it wrote."), s.Logf)
+		WriteError(w, refused("Set Build on GitHub up from the dashboard first. No app is set up to build on GitHub from this repository with this workflow."), s.Logf)
 		return
 	case 1:
 	default:
