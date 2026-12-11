@@ -13,6 +13,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Insert stores one sample. A repeated sample (same server and time, for
@@ -42,9 +43,13 @@ func ownJSON(own []proto.OwnPart) []byte {
 // InsertContainers stores each service's use on one server at one time.
 // Samples naming no valid service are skipped; a repeated one is ignored.
 func InsertContainers(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.Time, cs []proto.ContainerSample) error {
+	ours, err := ownParts(ctx, q, serverID, ids(cs, func(c proto.ContainerSample) string { return c.ServiceID }))
+	if err != nil {
+		return err
+	}
 	for _, c := range cs {
 		svc, err := uuid.Parse(c.ServiceID)
-		if err != nil {
+		if err != nil || !ours[svc] {
 			continue
 		}
 		if _, err := q.Exec(ctx, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes,
@@ -221,9 +226,13 @@ func InsertStoppedCopiesLogged(ctx context.Context, q db.Querier, serverID uuid.
 
 // InsertSites stores each address's requests since the previous sample.
 func InsertSites(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.Time, ss []proto.SiteSample) error {
+	ours, err := ownParts(ctx, q, serverID, ids(ss, func(x proto.SiteSample) string { return x.ServiceID }))
+	if err != nil {
+		return err
+	}
 	for _, x := range ss {
 		svc, err := uuid.Parse(x.ServiceID)
-		if err != nil || x.Host == "" {
+		if err != nil || x.Host == "" || !ours[svc] {
 			continue
 		}
 		if _, err := q.Exec(ctx, `insert into site_samples (host, service_id, server_id, at, requests, r2xx, r3xx, r4xx, r5xx, p50_ms, p95_ms)
@@ -239,9 +248,13 @@ func InsertSites(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.
 // totals when they came with them. Samples naming no
 // valid service are skipped; a repeated one is ignored.
 func InsertDatabases(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.Time, ds []proto.DatabaseSample) error {
+	ours, err := ownParts(ctx, q, serverID, ids(ds, func(d proto.DatabaseSample) string { return d.ServiceID }))
+	if err != nil {
+		return err
+	}
 	for _, d := range ds {
 		svc, err := uuid.Parse(d.ServiceID)
-		if err != nil {
+		if err != nil || !ours[svc] {
 			continue
 		}
 		for name, v := range d.Values {
@@ -274,11 +287,16 @@ func InsertDatabases(ctx context.Context, q db.Querier, serverID uuid.UUID, at t
 	return nil
 }
 
-// InsertLogCounts adds each service's error and warning lines per minute.
-func InsertLogCounts(ctx context.Context, q db.Querier, cs []proto.LogCount) error {
+// InsertLogCounts adds each service's error and warning lines per minute,
+// for the parts of serverID's workspace.
+func InsertLogCounts(ctx context.Context, q db.Querier, serverID uuid.UUID, cs []proto.LogCount) error {
+	ours, err := ownParts(ctx, q, serverID, ids(cs, func(c proto.LogCount) string { return c.ServiceID }))
+	if err != nil {
+		return err
+	}
 	for _, c := range cs {
 		svc, err := uuid.Parse(c.ServiceID)
-		if err != nil {
+		if err != nil || !ours[svc] {
 			continue
 		}
 		if _, err := q.Exec(ctx, `insert into log_counts (service_id, minute, errors, warns) values ($1, $2, $3, $4)
@@ -288,6 +306,41 @@ func InsertLogCounts(ctx context.Context, q db.Querier, cs []proto.LogCount) err
 		}
 	}
 	return nil
+}
+
+// ownParts is which of ids are parts of server's own workspace. A helper's
+// samples are kept only for those: it may report a part of its workspace
+// that another of its servers runs (a move's or a restore's copy), never
+// another workspace's.
+func ownParts(ctx context.Context, q db.Querier, server uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	out := map[uuid.UUID]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `select s.id from services s join servers v on v.workspace_id = s.workspace_id
+		where v.id = $1 and s.id = any($2)`, server, ids)
+	if err != nil {
+		return nil, err
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range got {
+		out[id] = true
+	}
+	return out, nil
+}
+
+// ids are the valid part ids among xs.
+func ids[T any](xs []T, id func(T) string) []uuid.UUID {
+	var out []uuid.UUID
+	for _, x := range xs {
+		if u, err := uuid.Parse(id(x)); err == nil {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 // onServer reports whether service runs on server: what a helper reports is

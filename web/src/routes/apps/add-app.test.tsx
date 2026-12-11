@@ -1706,6 +1706,7 @@ describe('Add an app, memory booked beside the ceilings (#1619)', () => {
 				what: 'A PostgreSQL Stackstead runs',
 				memoryMb: 512,
 				estimateMb: 188,
+				estimateDatabaseMb: 188,
 				copies: 1,
 				public: false,
 			},

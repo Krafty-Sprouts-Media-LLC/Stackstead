@@ -135,3 +135,33 @@ func TestControlInfoForMembers(t *testing.T) {
 		t.Fatalf("member saw the offer: %v", out)
 	}
 }
+
+// A member learns whether an update is running, so the control server reads
+// Updating then rather than a state nobody checked (#1778).
+func TestControlInfoSaysUpdating(t *testing.T) {
+	e, _ := newUpdatesEnv(t)
+	c, ws := e.admin()
+	dev, _ := e.join(c, ws, "dev2@example.com", "developer")
+	if _, out := e.do(dev, "GET", "/api/v1/control", nil); out["updating"] != false {
+		t.Fatalf("idle: %v", out)
+	}
+	e.do(c, "PUT", "/api/v1/admin/updates/source", map[string]any{"endpoint": "https://r2.example", "bucket": "releases", "keyId": "id1", "secret": "s"})
+	e.do(c, "POST", "/api/v1/admin/updates/check", nil)
+	if code, out := e.do(c, "POST", "/api/v1/admin/updates/apply", map[string]any{"version": "v0.3.0-rc.2"}); code != 202 {
+		t.Fatalf("apply = %d %v", code, out)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		_, out := e.do(dev, "GET", "/api/v1/control", nil)
+		if out["updating"] == true {
+			if _, ok := out["progress"]; ok {
+				t.Fatalf("member saw the progress: %v", out)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("never updating: %v", out)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}

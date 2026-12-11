@@ -171,8 +171,10 @@ func (r *Rules) growthRule(ctx context.Context, svcs []watched, now time.Time) e
 // liveCopies are the copies with a sample in the last 5 minutes, each with
 // its minute figures since its line began (48 hours at most).
 func (r *Rules) liveCopies(ctx context.Context, byID map[uuid.UUID]watched, now time.Time) ([]growthCopy, error) {
-	rows, err := r.pool().Query(ctx, `select service_id, server_id, container, started_at from copy_memory
-		where step = 60 and at > $1 and at <= $2 group by 1, 2, 3, 4`, now.Add(-growthGap), now)
+	// Only a copy on a server of its part's own workspace (#1775).
+	rows, err := r.pool().Query(ctx, `select m.service_id, m.server_id, m.container, m.started_at from copy_memory m
+		join services s on s.id = m.service_id join servers v on v.id = m.server_id and v.workspace_id = s.workspace_id
+		where m.step = 60 and m.at > $1 and m.at <= $2 group by 1, 2, 3, 4`, now.Add(-growthGap), now)
 	if err != nil {
 		return nil, err
 	}

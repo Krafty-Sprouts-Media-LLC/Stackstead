@@ -75,7 +75,7 @@ func registerHealth(reg *actions.Registry, d Deps) {
 			}
 			from, to := in.bounds(d.now())
 			one := func(sql string) (Series, error) {
-				rows, err := tx.Query(ctx, sql, t.ID, from, to)
+				rows, err := tx.Query(ctx, sql, t.ID, from, to, c.WorkspaceID)
 				if err != nil {
 					return Series{}, err
 				}
@@ -83,11 +83,11 @@ func registerHealth(reg *actions.Registry, d Deps) {
 			}
 			out := map[string]any{"name": t.Name, "from": from, "to": to}
 			for key, sql := range map[string]string{
-				"cpuPercent":   `select at, sum(cpu_pct)::float8 from container_samples where service_id = $1 and at between $2 and $3 group by at order by at`,
-				"memory":       `select at, sum(mem_bytes)::float8 from container_samples where service_id = $1 and at between $2 and $3 group by at order by at`,
-				"requests":     `select at, sum(requests)::float8 from site_samples where service_id = $1 and at between $2 and $3 group by at order by at`,
-				"serverErrors": `select at, sum(r5xx)::float8 from site_samples where service_id = $1 and at between $2 and $3 group by at order by at`,
-				"p95Ms":        `select at, max(p95_ms)::float8 from site_samples where service_id = $1 and at between $2 and $3 group by at order by at`,
+				"cpuPercent":   `select at, sum(cpu_pct)::float8 from container_samples where service_id = $1 and at between $2 and $3 and server_id in (select id from servers where workspace_id = $4) group by at order by at`,
+				"memory":       `select at, sum(mem_bytes)::float8 from container_samples where service_id = $1 and at between $2 and $3 and server_id in (select id from servers where workspace_id = $4) group by at order by at`,
+				"requests":     `select at, sum(requests)::float8 from site_samples where service_id = $1 and at between $2 and $3 and server_id in (select id from servers where workspace_id = $4) group by at order by at`,
+				"serverErrors": `select at, sum(r5xx)::float8 from site_samples where service_id = $1 and at between $2 and $3 and server_id in (select id from servers where workspace_id = $4) group by at order by at`,
+				"p95Ms":        `select at, max(p95_ms)::float8 from site_samples where service_id = $1 and at between $2 and $3 and server_id in (select id from servers where workspace_id = $4) group by at order by at`,
 			} {
 				s, err := one(sql)
 				if err != nil {
@@ -96,7 +96,8 @@ func registerHealth(reg *actions.Registry, d Deps) {
 				out[key] = s
 			}
 			var limit *float64
-			_ = tx.QueryRow(ctx, `select max(mem_limit_bytes)::float8 from container_samples where service_id = $1 and at between $2 and $3`, t.ID, from, to).Scan(&limit)
+			_ = tx.QueryRow(ctx, `select max(mem_limit_bytes)::float8 from container_samples where service_id = $1 and at between $2 and $3
+				and server_id in (select id from servers where workspace_id = $4)`, t.ID, from, to, c.WorkspaceID).Scan(&limit)
 			mem := out["memory"].(Series)
 			mem.Limit = limit
 			out["memory"] = mem

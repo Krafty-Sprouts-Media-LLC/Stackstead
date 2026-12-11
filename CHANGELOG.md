@@ -7,6 +7,20 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.13.8] - 2026-12-11
+
+A new app's memory estimate follows how each part will be made, and members who aren't instance admins see the control server's real state. Update with the **Update** button; helpers update themselves.
+
+### Apps
+
+- When you add an app, a part's memory estimate follows whether Stackstead will make it as a database or a plain container, and changes when you change that choice (#1733).
+
+### Servers
+
+- A server's figures, warnings and investigations only count what that server reports for its own workspace's parts (#1775).
+- A member who isn't an instance admin sees the control server as **Running**, or **Updating** while it updates, instead of a blank (#1778).
+- After an update that never restarted the control server, it stops reading **Updating** once the switch has given up (#1778).
+
 ## [1.13.7] - 2026-12-11
 
 Stale app addresses are cleaned up again, and memory figures only ever count a workspace's own servers. Update with the **Update** button; helpers update themselves.
@@ -18,6 +32,7 @@ Stale app addresses are cleaned up again, and memory figures only ever count a w
 ### Servers
 
 - A part's booked memory, and the parts **Memory nearly full** names, only count memory reported by the workspace's own servers (#1727).
+
 ## [1.13.6] - 2026-12-11
 
 A deploy left waiting for your choice now says so, and a second linked MariaDB or MySQL's address name is known. Update with the **Update** button; helpers update themselves.

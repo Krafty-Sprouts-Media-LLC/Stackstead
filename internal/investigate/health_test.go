@@ -36,6 +36,39 @@ func TestMetricsPeaksAndLimits(t *testing.T) {
 	}
 }
 
+// #1775: samples from a server of another workspace are not the part's.
+func TestMetricsIgnoreAnotherWorkspacesServer(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	other, theirs := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	if _, err := w.pool.Exec(ctx, `insert into workspaces (id, name) values ($1, 'Other')`, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `insert into servers (id, workspace_id, name) values ($1, $2, 'theirs-01')`, theirs, other); err != nil {
+		t.Fatal(err)
+	}
+	for srv, mem := range map[uuid.UUID]int64{w.server: 100 << 20, theirs: 900 << 20} {
+		if _, err := w.pool.Exec(ctx, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes) values ($1, $2, $3, 5, $4, $5)`,
+			w.web, srv, w.now.Add(-10*time.Minute), mem, int64(512<<20)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.pool.Exec(ctx, `insert into site_samples (host, service_id, server_id, at, requests) values ('shop.example.com', $1, $2, $3, $4)`,
+			w.web, srv, w.now.Add(-10*time.Minute), mem>>20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := w.ask(w.dev, all, "service_metrics", map[string]any{"service": w.web.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mem := out["memory"].(map[string]any); mem["peak"].(float64) != float64(100<<20) {
+		t.Fatalf("memory = %v", mem)
+	}
+	if req := out["requests"].(map[string]any); req["peak"].(float64) != 100 {
+		t.Fatalf("requests = %v", req)
+	}
+}
+
 func TestServerShowsOnlyVisibleServices(t *testing.T) {
 	w := newWorld(t)
 	out, err := w.ask(w.dev, all, "server_status", map[string]any{"server": "main-01"})

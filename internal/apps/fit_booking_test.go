@@ -211,3 +211,4 @@ func TestProposalBooksCopiesAndOneForASchedule(t *testing.T) {
 		t.Fatalf("books %d MB, extra %+v", p.BookMB(), p.Parts[3])
 	}
 }
+

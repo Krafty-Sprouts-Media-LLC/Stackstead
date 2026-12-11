@@ -411,3 +411,28 @@ func TestGrowthEndsWhenItSlowsPastTwoDays(t *testing.T) {
 		t.Fatal("a copy about 90 hours from its ceiling kept the alert open")
 	}
 }
+
+// #1775: a leaking copy reported by a server of another workspace is not
+// the part's: it raises nothing.
+func TestGrowthIgnoresAnotherWorkspacesServer(t *testing.T) {
+	w := newRWorld(t)
+	t0 := day0.Add(24 * time.Hour)
+	other, theirs := uuid.New(), uuid.New()
+	ctx := context.Background()
+	if _, err := w.pool.Exec(ctx, `insert into workspaces (id, name) values ($1, 'Other')`, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `insert into servers (id, workspace_id, name, disk_total_bytes, last_seen_at, mem_total_bytes) values ($1, $2, 'theirs-01', 1000, $3, $4)`,
+		theirs, other, w.now, int64(4)<<30); err != nil {
+		t.Fatal(err)
+	}
+	report := func() {
+		if _, err := w.pool.Exec(ctx, `insert into server_metrics (server_id, at, mem_used_bytes) values ($1, $2, $3) on conflict do nothing`, theirs, w.now, int64(3)<<30); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.copyRows(t, copyRun{server: theirs, container: copy1, started: day0, to: t0.Add(13 * time.Hour), mb: leaksFrom(t0)})
+	if at := w.checks(t, day0, t0.Add(12*time.Hour), report); !at.IsZero() {
+		t.Fatalf("another workspace's server raised growth at %s", at)
+	}
+}
