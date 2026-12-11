@@ -220,9 +220,9 @@ function Row({
 				{t && ` · ${t}`}
 			</span>
 			<span
-				data-v7="d7-state"
+				data-v7={e.live ? 'd7-state-live' : 'd7-state'}
 				className={cn(
-					'inline-flex h-5 items-center rounded-6 px-1.75 text-tag font-medium whitespace-nowrap',
+					'inline-flex h-5 items-center gap-1 rounded-6 px-1.75 text-tag font-medium whitespace-nowrap',
 					PILL[e.live ? 'ok' : word.tone],
 				)}
 			>

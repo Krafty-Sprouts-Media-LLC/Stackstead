@@ -15,13 +15,15 @@ const FIRST = '09b93d5aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 const code = (commit) => ({ image: 'ghcr.io/krafty-sprouts-media-llc/telema', tag: 'latest', commit })
 const MB = 1 << 20
 
-/** The drawing's part names for the seed's parts. */
-export const NAMES = { web: 'web', worker: 'worker', pg: 'postgres', redis: 'redis' }
+/** The drawing's part names for the seed's parts, as every page but Deployments draws them. */
+export const NAMES = { web: 'Web', worker: 'Worker', pg: 'PostgreSQL 18', redis: 'Redis 8' }
+/** The Deployments drawing's part names (deploys7.js, #1794): the parts' own names. */
+export const DEPLOY_NAMES = { web: 'web', worker: 'worker', pg: 'postgres', redis: 'redis' }
 
 function part(id, kind, state, version, extra = {}) {
 	return {
 		serviceId: `draw-${id}`,
-		name: NAMES[id],
+		name: DEPLOY_NAMES[id],
 		kind,
 		deploymentId: `dep-${id}`,
 		state,
