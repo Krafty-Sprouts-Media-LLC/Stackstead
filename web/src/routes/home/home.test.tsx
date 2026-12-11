@@ -381,6 +381,50 @@ describe('Home', () => {
 		expect(screen.queryByRole('region', { name: 'How everything is doing' })).not.toBeInTheDocument()
 	})
 
+	it('draws the guide as v7 does (#1801): three step cards, the first thing to do marked, the rest waiting', async () => {
+		api({
+			[`GET ${W}/servers`]: { body: { servers: [] } },
+			[`GET ${W}/projects`]: { body: { projects: [] } },
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		})
+		renderAt('/w1')
+		expect(
+			await screen.findByRole('heading', {
+				level: 1,
+				name: 'Welcome to Stackstead. Three steps to your first app.',
+			}),
+		).toBeInTheDocument()
+		const guide = screen.getByRole('region', { name: 'Getting started' })
+		const cards = within(guide).getAllByRole('listitem')
+		expect(cards.map((c) => within(c).getByRole('heading', { level: 2 }).textContent)).toEqual([
+			'Join your first server',
+			'Add your first app',
+			'Deploy it',
+		])
+		expect(cards.map((c) => c.dataset.state)).toEqual(['now', 'wait', 'wait'])
+		expect(within(cards[0]).getByRole('link', { name: 'Add a server' })).toHaveAttribute(
+			'href',
+			'/w1/new/server',
+		)
+		// With no server, the app step says what it waits for and offers nothing.
+		expect(within(cards[1]).getByText('Once a server has joined.')).toBeInTheDocument()
+		expect(within(cards[1]).queryByRole('link')).not.toBeInTheDocument()
+	})
+
+	it('a workspace with a server and no app has step 1 ticked and Add an app as the thing to do (#1801)', async () => {
+		api({
+			[`GET ${W}/projects`]: { body: { projects: [] } },
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		})
+		renderAt('/w1')
+		await screen.findByRole('link', { name: 'Add an app' })
+		const cards = within(screen.getByRole('region', { name: 'Getting started' })).getAllByRole('listitem')
+		expect(cards.map((c) => c.dataset.state)).toEqual(['done', 'now', 'wait'])
+		expect(within(cards[0]).getByText('Done')).toBeInTheDocument()
+		expect(within(cards[0]).queryByRole('link')).not.toBeInTheDocument()
+		expect(within(cards[2]).getByText('Ticks when the app is live.')).toBeInTheDocument()
+	})
+
 	it('the guide stays after the server joins, until there is an app (#414)', async () => {
 		api({
 			[`GET ${W}/projects`]: { body: { projects: [] } },

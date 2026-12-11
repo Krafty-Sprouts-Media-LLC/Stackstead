@@ -350,16 +350,13 @@ export function HomePage() {
 	if (projects.data?.length === 0) {
 		const noServer = servers.data?.length === 0
 		return (
-			<div className="mx-auto grid max-w-270 gap-10 py-3">
-				<h1 className="text-title font-semibold tracking-tight">Welcome to Stackstead</h1>
-				<FirstRun
-					ws={w.id}
-					role={w.role}
-					hasServer={!noServer}
-					hasProject={false}
-					hasDeploy={deps.length > 0}
-				/>
-			</div>
+			<FirstRun
+				ws={w.id}
+				role={w.role}
+				hasServer={!noServer}
+				hasProject={false}
+				hasDeploy={deps.length > 0}
+			/>
 		)
 	}
 
