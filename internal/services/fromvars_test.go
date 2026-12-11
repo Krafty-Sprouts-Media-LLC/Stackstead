@@ -77,7 +77,7 @@ func TestSettings_FilledFromVariables(t *testing.T) {
 		t.Errorf("problems = %v", problems)
 	}
 	_, problems = st.Filled(map[string]string{"CHROME_WORKER_SHM": "4g", "VIDEO_WORKER_MEMORY": "2g"})
-	if len(problems) != 1 || !strings.Contains(problems[0], "less than the memory limit") {
+	if len(problems) != 1 || !strings.Contains(problems[0], "4 GB of shared memory counts inside its 2 GB memory limit") {
 		t.Errorf("shared memory over the limit: problems = %v", problems)
 	}
 }

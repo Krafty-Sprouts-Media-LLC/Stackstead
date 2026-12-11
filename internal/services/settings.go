@@ -365,7 +365,13 @@ func (s *Settings) Check() error {
 		return actions.Invalid("Shared memory must be between 0 (Docker's 64 MB) and 16 GB.")
 	}
 	if s.ShmBytes > 0 && s.MemoryBytes > 0 && s.ShmBytes >= s.MemoryBytes {
-		return actions.Invalid("Shared memory counts toward the memory limit, so it must be less than the memory limit.")
+		// Both sizes, and the variable that set the shared memory, so the way out is plain (#1719).
+		lower := "lower its shared memory"
+		if v := VarNameOf(s.FromVars[FromShm]); v != "" {
+			lower = "lower " + v
+		}
+		return actions.Invalid("Its " + SizeWords(s.ShmBytes) + " of shared memory counts inside its " + SizeWords(s.MemoryBytes) +
+			" memory limit, so the limit must be more than " + SizeWords(s.ShmBytes) + ": choose more memory, or " + lower + ".")
 	}
 	if s.User != "" && !userName.MatchString(s.User) {
 		return actions.Invalid("Run as a user name or number, with an optional :group, for example 9990 or app:app.")

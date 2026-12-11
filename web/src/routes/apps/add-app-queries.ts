@@ -20,6 +20,9 @@ export type Part = {
 	command?: string[]
 	port?: number
 	memoryMb: number
+	/** Its shared memory (/dev/shm) in MB, which counts inside memoryMb, and the variable that sets it (#1719). */
+	shmMb?: number
+	shmVar?: string
 	public: boolean
 	dependsOn?: string[]
 	/** What a left-out proxy did, and where each thing goes now. */

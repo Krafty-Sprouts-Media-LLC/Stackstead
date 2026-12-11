@@ -20,7 +20,7 @@ func TestShmUserReadOnlyRules(t *testing.T) {
 	for raw, want := range map[string]string{
 		`{"shmBytes":-1}`:                                 "Shared memory must be",
 		`{"shmBytes":20000000000}`:                        "16 GB",
-		`{"shmBytes":1073741824,"memoryBytes":536870912}`: "less than the memory limit",
+		`{"shmBytes":1073741824,"memoryBytes":536870912}`: "must be more than 1 GB",
 		`{"user":"root; rm -rf /"}`:                       "user name or number",
 		`{"user":"a:b:c"}`:                                "user name or number",
 	} {
@@ -31,6 +31,20 @@ func TestShmUserReadOnlyRules(t *testing.T) {
 	for _, ok := range []string{"9990", "app", "app:app", "1000:1000", "www-data"} {
 		if !services.ValidUser(ok) {
 			t.Fatalf("%q refused", ok)
+		}
+	}
+}
+
+// The refusal names both sizes and, when a variable sets the shared memory,
+// that variable (#1719).
+func TestShmRefusalSaysTheSizes(t *testing.T) {
+	_, err := services.ParseSettings([]byte(`{"shmBytes":268435456,"memoryBytes":268435456,"fromVars":{"shmBytes":"${CHROME_WORKER_SHM:-256mb}"}}`))
+	if err == nil {
+		t.Fatal("256 MB of shared memory in a 256 MB limit was taken")
+	}
+	for _, want := range []string{"256 MB of shared memory", "256 MB memory limit", "more than 256 MB", "CHROME_WORKER_SHM"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("err = %q, want it to say %q", err, want)
 		}
 	}
 }
