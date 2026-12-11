@@ -48,7 +48,12 @@ type PartVersion struct {
 	Tag    string `json:"tag"`              // without the digest
 	Digest string `json:"digest,omitempty"` // sha256:..., when the tag was pinned to one
 	Commit string `json:"commit,omitempty"` // the commit an image built here came from
-	raw    string // image:tag as deployed, to compare versions
+	// MemoryBytes, CPU and Replicas are the size it was deployed at (0 when
+	// none was set), so a settings deploy can say what it changed (#1794).
+	MemoryBytes int64   `json:"memoryBytes,omitempty"`
+	CPU         float64 `json:"cpu,omitempty"`
+	Replicas    int     `json:"replicas,omitempty"`
+	raw         string  // image:tag as deployed, to compare versions
 }
 
 // Same reports whether two versions are the same image.
@@ -164,7 +169,8 @@ type EntryList struct {
 // entryCols are depCols without the log, and with only each part's image and
 // tag from the settings snapshot.
 var entryCols = strings.Replace(depCols, "snapshot, log,",
-	`(select jsonb_object_agg(k, jsonb_build_object('image', v->'image', 'tag', v->'tag')) from jsonb_each(snapshot) as s(k, v)), ''::text,`, 1)
+	`(select jsonb_object_agg(k, jsonb_build_object('image', v->'image', 'tag', v->'tag', 'settings', jsonb_build_object(
+		'memoryBytes', v->'settings'->'memoryBytes', 'cpu', v->'settings'->'cpu', 'replicas', v->'settings'->'replicas'))) from jsonb_each(snapshot) as s(k, v)), ''::text,`, 1)
 
 func key(d Deployment) uuid.UUID {
 	if d.BatchID != nil {
@@ -177,8 +183,13 @@ func key(d Deployment) uuid.UUID {
 // images it built.
 func versionOf(snap json.RawMessage, images []byte, sid uuid.UUID) *PartVersion {
 	var s map[string]struct {
-		Image string `json:"image"`
-		Tag   string `json:"tag"`
+		Image    string `json:"image"`
+		Tag      string `json:"tag"`
+		Settings struct {
+			MemoryBytes int64   `json:"memoryBytes"`
+			CPU         float64 `json:"cpu"`
+			Replicas    int     `json:"replicas"`
+		} `json:"settings"`
 	}
 	if len(snap) == 0 || json.Unmarshal(snap, &s) != nil {
 		return nil
@@ -187,7 +198,8 @@ func versionOf(snap json.RawMessage, images []byte, sid uuid.UUID) *PartVersion 
 	if !ok {
 		return nil
 	}
-	v := &PartVersion{Image: p.Image, raw: p.Image + ":" + p.Tag}
+	v := &PartVersion{Image: p.Image, raw: p.Image + ":" + p.Tag,
+		MemoryBytes: p.Settings.MemoryBytes, CPU: p.Settings.CPU, Replicas: p.Settings.Replicas}
 	v.Tag, v.Digest, _ = strings.Cut(p.Tag, "@")
 	var built map[string]BuiltImage
 	if len(images) > 0 && json.Unmarshal(images, &built) == nil {
@@ -382,6 +394,29 @@ func liveNow(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, kinds map
 		return live, nil, nil
 	}
 	return live, &newest.DeployID, nil
+}
+
+// EntryOf is the deploy that one deployment belongs to, read as the app's list
+// reads it, so a deployment's own page can say what it ran and changed (#1794).
+func EntryOf(ctx context.Context, q db.Querier, wsID, deploymentID uuid.UUID) (Entry, error) {
+	var envID, k uuid.UUID
+	if err := q.QueryRow(ctx, `select environment_id, coalesce(batch_id, id) from deployments where workspace_id = $1 and id = $2`,
+		wsID, deploymentID).Scan(&envID, &k); err != nil {
+		return Entry{}, err
+	}
+	kinds, names, err := partsOf(ctx, q, wsID, envID)
+	if err != nil {
+		return Entry{}, err
+	}
+	live, liveKey, err := liveNow(ctx, q, wsID, envID, kinds)
+	if err != nil {
+		return Entry{}, err
+	}
+	list, err := build(ctx, q, wsID, []uuid.UUID{k}, kinds, names, live, liveKey)
+	if err != nil || len(list) == 0 {
+		return Entry{}, err
+	}
+	return list[0], nil
 }
 
 // build makes the entries for the given deploys, in that order.

@@ -59,6 +59,11 @@ func TestServiceDeployments_SaySourceCommitAndLabel(t *testing.T) {
 	if len(names) != 1 || names[0].(map[string]any)["name"] != "web" || one["environmentName"] != "production" || one["serverName"] != "main-01" {
 		t.Fatalf("deployment header %v", one)
 	}
+	// #1794: the deploy it belongs to, as the app's list has it.
+	en, _ := one["entry"].(map[string]any)
+	if parts, _ := en["parts"].([]any); en["id"] != dep.String() || len(parts) != 1 {
+		t.Fatalf("deployment's deploy %v", one["entry"])
+	}
 }
 
 // The routes the dashboard uses for a service's source, an environment's

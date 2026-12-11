@@ -156,6 +156,18 @@ export function whenIn(iso: string, now = new Date()): string {
 	return d.toDateString() === now.toDateString() ? clock(iso) : `${day(iso, now)} ${clock(iso)}`
 }
 
+/** A local clock time with seconds: "14:32:07"; empty for no time. */
+export function clockSeconds(iso?: string | null): string {
+	return iso
+		? new Date(iso).toLocaleTimeString([], {
+				hour: '2-digit',
+				minute: '2-digit',
+				second: '2-digit',
+				hour12: false,
+			})
+		: ''
+}
+
 /** A local clock time: "14:32". */
 export function clock(iso: string): string {
 	return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })

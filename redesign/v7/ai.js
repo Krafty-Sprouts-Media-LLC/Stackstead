@@ -142,7 +142,7 @@ ACT.approve = (id) => {
 	render()
 }
 ACT.decline = (id) => { S.suggestions = S.suggestions.filter((x) => x.id !== id); toast('Declined', 'It will not suggest this again for 30 days.'); render() }
-ACT.explainDep = (id) => { const d = S.deployments.find((x) => x.id === id); openAI('Why did the ' + appOf(d.app).name + ' deploy fail?') }
+ACT.explainDep = (id) => { const d = S.deployments.find((x) => x.id === id); openAI(d ? 'Why did the ' + appOf(d.app).name + ' deploy fail?' : 'What happened in the deploy ' + id + '?') }
 ACT.explainLog = (text) => openAI('Explain this log line: ' + text)
 
 function drawAI() {

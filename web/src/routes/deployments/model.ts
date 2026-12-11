@@ -5,6 +5,7 @@
 // moment:<database>, release, start, start:<service>, switch, stop), parents above their parts.
 import { queryOptions } from '@tanstack/react-query'
 import { api } from '@/api/client'
+import type { Entry } from '@/routes/apps/deploy-entries'
 import type { DeploymentDetail } from '../services/queries'
 
 /** A step's state (internal/deploys StepState). */
@@ -36,6 +37,8 @@ export type Pipeline = Omit<DeploymentDetail, 'status'> & {
 	groupName: string
 	services: { id: string; name: string }[]
 	images: Record<string, BuiltImage>
+	/** The deploy this deployment belongs to, as the app's list has it (#1794); absent from older servers. */
+	entry?: Entry | null
 }
 
 const base = (ws: string) => `/api/v1/workspaces/${ws}/deployments`

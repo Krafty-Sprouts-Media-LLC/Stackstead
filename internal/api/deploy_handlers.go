@@ -151,7 +151,14 @@ func (s *server) getDeployment(w http.ResponseWriter, r *http.Request) {
 		images[sid.String()] = map[string]any{"image": b.Image, "digest": b.Digest, "commit": b.Commit, "repo": b.Repo}
 	}
 	builtOn, ciRun, _ := deploys.RanOn(ctx, s.Pool, ws, d.ID)
-	writeJSON(w, 200, map[string]any{"builtOn": builtOn, "ciRun": ciRun, "id": d.ID, "groupId": d.GroupID, "serviceId": d.ServiceID, "serviceIds": d.ServiceIDs, "trigger": d.Trigger,
+	// The deploy this deployment belongs to, as the app's list has it: what each
+	// part ran and its size before and after, for the page's plain account (#1794).
+	// Left out when it cannot be read; the rest of the page does not need it.
+	var entry any
+	if en, err := deploys.EntryOf(ctx, s.Pool, ws, d.ID); err == nil && en.ID != uuid.Nil {
+		entry = en
+	}
+	writeJSON(w, 200, map[string]any{"builtOn": builtOn, "ciRun": ciRun, "entry": entry, "id": d.ID, "groupId": d.GroupID, "serviceId": d.ServiceID, "serviceIds": d.ServiceIDs, "trigger": d.Trigger,
 		"tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep, "reason": d.Reason, "log": d.Log, "startedBy": d.StartedBy,
 		"createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt, "source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label,
 		"environmentId": d.EnvironmentID, "environmentName": env.Name, "projectId": env.ProjectID, "serverName": serverName, "groupName": groupName,
