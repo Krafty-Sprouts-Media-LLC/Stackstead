@@ -32,11 +32,14 @@ const SERVER = {
 }
 
 /** Answers the three lists Home reads to tell an empty workspace: servers, projects, deployments. */
-async function routes(p) {
+async function routes(p, servers = [SERVER]) {
 	const json = (body) => (r) => (r.request().method() === 'GET' ? r.fulfill({ json: body }) : r.continue())
-	await p.route(/\/api\/v1\/workspaces\/[^/]+\/servers(\?|$)/, json({ servers: [SERVER] }))
+	await p.route(/\/api\/v1\/workspaces\/[^/]+\/servers(\?|$)/, json({ servers }))
 	await p.route(/\/api\/v1\/workspaces\/[^/]+\/projects(\?|$)/, json({ projects: [] }))
 	await p.route(/\/api\/v1\/workspaces\/[^/]+\/deployments(\?|$)/, json({ deployments: [] }))
+	// Home reads the alerts too; the seed's open ones are not this workspace's.
+	await p.route(/\/api\/v1\/workspaces\/[^/]+\/alerts(\?|$)/, json({ alerts: [] }))
+	await p.route(/\/api\/v1\/workspaces\/[^/]+\/alerts\/count(\?|$)/, json({ open: 0, outage: 0 }))
 }
 
 const STEP = (state) => `[data-v7="h7e-step"][data-state="${state}"]`
@@ -72,6 +75,27 @@ export const homeEmpty7 = {
 		{ name: 'h7e-ok', draw: '.h7e-ok' },
 		{ name: 'h7e-btn', draw: `${NOW} .h7e-a .btn` },
 		{ name: 'h7e-note', draw: `${WAIT} .h7e-note` },
+	],
+	// Before the first server has joined: step 1 is the one to do, the app step waits for it.
+	states: [
+		{
+			name: 'no-server',
+			draw: '?empty=none#/home-empty',
+			routes: (p) => routes(p, []),
+			elements: [
+				{ name: 'h7e', draw: '.h7e', place: true },
+				{ name: 'h7e-steps', draw: '.h7e-steps' },
+				{ name: 'h7e-step-now', draw: NOW, live: STEP('now') },
+				{ name: 'h7e-n-now', draw: `${NOW} .h7e-n`, live: `${STEP('now')} [data-v7="h7e-n"]` },
+				{ name: 'h7e-t-now', draw: `${NOW} .h7e-t`, live: `${STEP('now')} [data-v7="h7e-t"]` },
+				{ name: 'h7e-c', draw: `${NOW} .h7e-c`, live: `${STEP('now')} [data-v7="h7e-c"]` },
+				{ name: 'h7e-a-now', draw: `${NOW} .h7e-a`, live: `${STEP('now')} [data-v7="h7e-a"]` },
+				{ name: 'h7e-btn', draw: `${NOW} .h7e-a .btn` },
+				{ name: 'h7e-step-wait', draw: WAIT, live: STEP('wait') },
+				{ name: 'h7e-n-wait', draw: `${WAIT} .h7e-n`, live: `${STEP('wait')} [data-v7="h7e-n"]` },
+				{ name: 'h7e-note', draw: `${WAIT} .h7e-note` },
+			],
+		},
 	],
 	deliberate: {},
 }
