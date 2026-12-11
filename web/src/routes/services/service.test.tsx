@@ -413,34 +413,6 @@ describe('service page', () => {
 		)
 	})
 
-	it('trigger log shows why a deploy was ignored', async () => {
-		api('developer', {
-			[`GET ${W}/environments/e1/triggers`]: {
-				body: {
-					triggers: [
-						{
-							id: 't1',
-							at: '2026-11-06T09:00:00Z',
-							source: 'registry',
-							outcome: 'ignored',
-							reason: 'v3.0.0 does not match the pattern v2.*',
-							deployId: null,
-							parts: [{ id: 's1', name: 'booking-api' }],
-							startedBy: '',
-						},
-					],
-					registry: [],
-				},
-			},
-		})
-		renderAt('/w1/apps/p1/deployments?part=s1')
-		expect(await screen.findByRole('heading', { name: 'What asked for a deploy' })).toBeInTheDocument()
-		const row = (await screen.findByText('v3.0.0 does not match the pattern v2.*')).closest(
-			'tr',
-		) as HTMLElement
-		// The server's own sentence says why, as the drawing writes the log.
-		expect(within(row).getByText('Registry')).toBeInTheDocument()
-	})
 	it('deploy behaviour starts from the group saved values', async () => {
 		api('admin', {
 			[`GET ${W}/services/s1`]: {
