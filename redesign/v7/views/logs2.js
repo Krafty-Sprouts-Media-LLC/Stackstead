@@ -80,7 +80,7 @@ function l2Lines(a) {
 	add('20:43:12', 'web', 'error', 'Error: P1001: Can’t reach database server at localhost:5432', fail842)
 	add('20:43:13', 'web', 'error', '[telema] migrate failed, exiting', fail842)
 	// Stackstead's own line where a copy stopped (#1785, the owner's OK 2026-12-11): no Around or Link.
-	L.push({ t: '20:43:13', p: 'web', lv: 'error', m: 'Stackstead: Web\'s copy stopped on its own (exit code 1).', copy: fail842, mark: true })
+	L.push({ t: '20:43:13', p: 'web', lv: 'error', m: 'Stackstead: Web\'s copy stopped on its own (exit code 1).', mark: true })
 	for (const [s, q] of [['20:43:33', 'task-trash-purge'], ['20:43:33', 'notification-email'], ['20:43:49', 'wp-status-sync'], ['20:44:05', 'notification-email']]) {
 		add(s, 'worker', 'error', `[worker] error queue=${q}: Error: connect ECONNREFUSED 127.0.0.1:6379`, 'From Worker’s copy of the 8:42 PM deploy, replaced at 21:06')
 	}
