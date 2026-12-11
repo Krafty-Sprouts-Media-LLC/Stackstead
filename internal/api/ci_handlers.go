@@ -330,7 +330,7 @@ func (s *server) runDeploy(w http.ResponseWriter, r *http.Request, ws uuid.UUID,
 			WriteError(w, err, s.Logf)
 			return
 		}
-		if first == nil {
+		if one == id { // the answer is the deployment of a built part (#1841)
 			first = &d
 		}
 		if failed == nil && d.Status != deploys.StatusSucceeded {
