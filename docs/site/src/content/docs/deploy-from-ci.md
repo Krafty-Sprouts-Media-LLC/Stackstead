@@ -208,7 +208,7 @@ Stackstead can check your registry and deploy new images by itself, with nothing
    - a version pattern, such as `v*` or `v2.*`: the newest release version that matches and is newer than the running one is deployed. Pre-releases (`v2.4.0-rc.1`) are skipped.
 3. Choose how often to **check every**: 1 minute (the default) up to 1 hour. Then choose **Save how new versions arrive**.
 
-A sentence says what happens now, for example *New 1.x images of ghcr.io/your-org/booking-api deploy by themselves, checked every minute.* A new major version (a `2.0.0` while you follow `1.*`) is skipped and listed in the trigger log on **Deployments**. Like a CI deploy, it changes only the image; staged changes wait for a deploy from the dashboard. **Stop watching** ends it.
+A sentence says what happens now, for example *New 1.x images of ghcr.io/your-org/booking-api deploy by themselves, checked every minute.* A new major version (a `2.0.0` while you follow `1.*`) is skipped, and the trigger log on **Deployments** lists it when nothing matching is newer. Like a CI deploy, it changes only the image; staged changes wait for a deploy from the dashboard. **Stop watching** ends it.
 
 ## The trigger log
 
