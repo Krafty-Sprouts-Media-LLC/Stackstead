@@ -1053,16 +1053,17 @@ func TestPush_AppBuildingOnGitHubBuildsNothingOnTheServer(t *testing.T) {
 	if g.h.count(proto.JobBuild) != 0 {
 		t.Fatalf("the helper was asked to build %d times", g.h.count(proto.JobBuild))
 	}
-	// The same with no production mark stored: the environment named
-	// production is the app's production.
+	// Production is the stored mark, never a copy's name (#1351): a copy
+	// named production but not marked is a copy like any other, so a push
+	// to it builds on the server.
 	if _, err := g.pool.Exec(ctx, `update environments set name = 'production' where id = $1`, g.env); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := g.pool.Exec(ctx, `update projects set production_env_id = null`); err != nil {
 		t.Fatal(err)
 	}
-	if names, _ := g.affected(t, push(commit('b'))); len(names) != 0 {
-		t.Fatalf("with no stored production mark, a push affects %v, want nothing", names)
+	if names, _ := g.affected(t, push(commit('b'))); !slices.Equal(names, []string{"web"}) {
+		t.Fatalf("a copy named production with no stored mark: a push affects %v, want web", names)
 	}
 	// Back on the server, the same push builds again.
 	if _, err := g.pool.Exec(ctx, `update projects set build_where = 'server'`); err != nil {
