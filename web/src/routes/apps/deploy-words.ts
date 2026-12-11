@@ -4,7 +4,7 @@
 // ("memory 384 MB → 512 MB"), its title, what started it, and the step a
 // running deploy is at. Everything is worked out from what the API already
 // gives, so the pages only lay it out.
-import { dayLabel, whenIn } from '@/lib/format'
+import { dayLabel, when, whenIn } from '@/lib/format'
 import { updateWords } from '@/lib/version'
 import type { Arrival, Entry, PartResult, PartVersion } from '@/routes/apps/deploy-entries'
 import { everyWords, rollbackLine } from '@/routes/apps/deploy-entries'
@@ -82,7 +82,12 @@ export function changesOf(e: Entry): Change[] {
 				to: now.cpu ? String(now.cpu) : 'no limit',
 			})
 		if ((was.replicas ?? 0) !== (now.replicas ?? 0) && was.replicas && now.replicas)
-			out.push({ serviceId: p.serviceId, what: 'copies', from: String(was.replicas), to: String(now.replicas) })
+			out.push({
+				serviceId: p.serviceId,
+				what: 'copies',
+				from: String(was.replicas),
+				to: String(now.replicas),
+			})
 	}
 	return out
 }
@@ -97,14 +102,19 @@ export function joinNames(names: string[]): string {
 const SETTINGS_LABELS = ['Changed its memory and CPU', 'Started again', 'Turned on pgvector']
 
 const sameImage = (a: PartVersion, b: PartVersion) =>
-	a.image === b.image && a.tag === b.tag && (a.digest ?? '') === (b.digest ?? '') && (a.commit ?? '') === (b.commit ?? '')
+	a.image === b.image &&
+	a.tag === b.tag &&
+	(a.digest ?? '') === (b.digest ?? '') &&
+	(a.commit ?? '') === (b.commit ?? '')
 
 /** Which filter a deploy is under: Code (new code or a new image) or Settings (the same image, only its size or state changed). */
 export function kindOf(e: Entry): 'code' | 'settings' {
 	if (e.commit || e.rollbackOf) return 'code'
 	if (SETTINGS_LABELS.includes(e.label)) return 'settings'
 	if (e.parts.length === 0) return 'code'
-	const sameEverywhere = e.parts.every((p) => p.before?.version && p.version && sameImage(p.before.version, p.version))
+	const sameEverywhere = e.parts.every(
+		(p) => p.before?.version && p.version && sameImage(p.before.version, p.version),
+	)
 	return sameEverywhere && changesOf(e).length > 0 ? 'settings' : 'code'
 }
 
@@ -140,7 +150,12 @@ export function titleOf(e: Entry, nameOf: (p: PartResult) => string): string {
 /** What a deploy changed, said after "You": "changed its memory and CPU". */
 function changedWords(e: Entry): string | null {
 	const changes = changesOf(e)
-	const things = changes.length > 0 ? changedThings(changes) : e.label === 'Changed its memory and CPU' ? 'memory and CPU' : ''
+	const things =
+		changes.length > 0
+			? changedThings(changes)
+			: e.label === 'Changed its memory and CPU'
+				? 'memory and CPU'
+				: ''
 	if (!things) return null
 	const many = e.parts.length > 1
 	return `changed ${many ? 'their' : 'its'} ${things}`
@@ -176,7 +191,11 @@ export function startedWords(
 			break
 		default: {
 			const changed = kindOf(e) === 'settings' ? changedWords(e) : null
-			what = changed ? `${who} ${changed}` : e.label === 'Started again' ? `${who} pressed Start` : `${who} pressed Deploy`
+			what = changed
+				? `${who} ${changed}`
+				: e.label === 'Started again'
+					? `${who} pressed Start`
+					: `${who} pressed Deploy`
 		}
 	}
 	return `${what}${code}`
@@ -213,7 +232,9 @@ function group(key: string): 'get' | 'backup' | 'release' | 'start' | 'health' |
 export function goingSteps(e: Entry, nameOf: (p: PartResult) => string): { list: string[]; at: number } {
 	const steps = e.steps ?? []
 	const done = (g: ReturnType<typeof group>, svc?: string) => {
-		const own = steps.filter((s) => group(s.key) === g && (!svc || (s.serviceId ?? s.key.split(':')[1]) === svc))
+		const own = steps.filter(
+			(s) => group(s.key) === g && (!svc || (s.serviceId ?? s.key.split(':')[1]) === svc),
+		)
 		return own.length > 0 && own.every((s) => s.state === 'succeeded' || s.state === 'skipped')
 	}
 	const has = (g: ReturnType<typeof group>) => steps.some((s) => group(s.key) === g)
@@ -241,10 +262,15 @@ export function runsRows(
 ): RunsRow[] {
 	const rows = new Map<string, { names: string[]; row: Omit<RunsRow, 'label'> }>()
 	for (const s of parts) {
-		const live = entries.flatMap((e) => e.parts).find((p) => p.serviceId === s.id && p.state === 'live' && p.version)?.version
+		const live = entries
+			.flatMap((e) => e.parts)
+			.find((p) => p.serviceId === s.id && p.state === 'live' && p.version)?.version
 		let row: Omit<RunsRow, 'label'>
 		if (s.git) {
-			const code = live?.commit ?? entries.find((e) => e.commit && e.parts.some((p) => p.serviceId === s.id))?.commit ?? ''
+			const code =
+				live?.commit ??
+				entries.find((e) => e.commit && e.parts.some((p) => p.serviceId === s.id))?.commit ??
+				''
 			row = { kind: 'code', code: code.slice(0, 7) }
 		} else {
 			row = { kind: 'software', ...softwareWords(live?.image ?? s.image, live?.tag ?? s.tag) }
@@ -266,7 +292,7 @@ export function arrivalRows(a: Arrival, branch: string | undefined): { label: st
 	if (a.git.names.length > 0 && branch)
 		out.push({
 			label: `When you push to ${branch}`,
-			text: `${joinNames(a.git.names)} deploy by themselves${a.git.waitsForChecks ? ', once GitHub’s checks pass' : ''}`,
+			text: `${joinNames(a.git.names)} ${a.git.names.length > 1 ? 'deploy by themselves' : 'deploys by itself'}${a.git.waitsForChecks ? ', once GitHub’s checks pass' : ''}`,
 		})
 	if (a.lost.length > 0)
 		out.push({
@@ -277,9 +303,45 @@ export function arrivalRows(a: Arrival, branch: string | undefined): { label: st
 		out.push({
 			label: 'New versions come from',
 			text: a.registry
-				.map((r) => `${r.image}, tag ${r.tag}, ${everyWords(r.everySeconds).replace('every', 'checked every')}`)
+				.map(
+					(r) => `${r.image}, tag ${r.tag}, ${everyWords(r.everySeconds).replace('every', 'checked every')}`,
+				)
 				.join('; '),
 		})
 	if (a.ci) out.push({ label: 'From CI', text: 'a deploy token can deploy this app' })
 	return out
+}
+
+/** A time as a sentence has it: "today at 04:27", "yesterday at 20:28", "3 Dec at 20:28". */
+export function whenAt(iso: string, now = new Date()): string {
+	return when(iso, now).replace(/ (\d{2}:\d{2})$/, ' at $1')
+}
+
+/** Who or what started a deploy, in the middle of a sentence: "you", "Ada", "a push to main", "CI". */
+export function byWords(e: Entry, me: string | undefined, branch?: string): string {
+	if (e.startedByUserId && e.startedByUserId === me) return 'you'
+	switch (e.trigger) {
+		case 'git':
+			return `a push to ${e.branch || branch || 'its branch'}`
+		case 'ci':
+			return 'CI'
+		case 'registry':
+		case 'watch':
+			return 'the registry'
+		default:
+			return e.startedBy || 'Stackstead'
+	}
+}
+
+/** The live deploy's line under its title: "Your code at 6045517, deployed today at 04:27 by you · took 43 s". */
+export function liveMeta(
+	e: Entry,
+	me: string | undefined,
+	branch: string | undefined,
+	took: string,
+	now = new Date(),
+): string {
+	const code = e.commit ? `Your code at ${e.commit.slice(0, 7)}, deployed` : 'Deployed'
+	const line = `${code} ${whenAt(e.finishedAt ?? e.createdAt, now)} by ${byWords(e, me, branch)}`
+	return took ? `${line} · took ${took}` : line
 }

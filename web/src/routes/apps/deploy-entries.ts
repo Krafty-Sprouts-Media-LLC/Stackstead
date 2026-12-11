@@ -236,30 +236,3 @@ export function everyWords(seconds: number): string {
 	if (seconds < 5400) return `every ${Math.round(seconds / 60)} minutes`
 	return `every ${Math.round(seconds / 3600)} hours`
 }
-
-/**
- * The top line: how new versions reach the app, from each part's real source and
- * the registry watches, never from what past deploys came by (#890). Always ends
- * with the dashboard, because Deploy always works.
- */
-export function arrivalsLine(a: Arrival, branch: string | undefined): string {
-	// Only a registry: the drawing's own sentence (deploys7.js).
-	if (a.registry.length > 0 && a.git.names.length === 0 && a.lost.length === 0 && !a.ci)
-		return `${a.registry.map((r) => `New versions come from ${r.image}, tag ${r.tag}, ${everyWords(r.everySeconds).replace('every', 'checked every')}`).join('; ')}.`
-	const how: string[] = []
-	if (a.git.names.length > 0 && branch) {
-		how.push(
-			a.git.waitsForChecks
-				? `every push to ${branch} deploys ${a.git.names.join(', ')} by itself, once GitHub's checks pass`
-				: `every push to ${branch} deploys ${a.git.names.join(', ')} by itself`,
-		)
-	}
-	for (const r of a.registry)
-		how.push(`Stackstead checks ${r.image} ${everyWords(r.everySeconds)} for a new image`)
-	if (a.ci) how.push('CI can deploy with a deploy token')
-	if (a.lost.length > 0)
-		how.push(`${a.lost.join(', ')} cannot be read on GitHub any more, so its pushes do not deploy`)
-	how.push('you can always press Deploy')
-	const text = how.join('; ')
-	return `${text[0].toUpperCase()}${text.slice(1)}.`
-}
