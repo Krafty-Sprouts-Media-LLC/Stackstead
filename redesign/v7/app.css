@@ -903,7 +903,7 @@ a.line:hover, .line.hit:hover { background: var(--fill); }
 .d7-live { border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
 .d7-lh { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px; padding: 20px 24px; background: var(--side); }
 .d7-lk { font-size: 12.5px; font-weight: 500; color: var(--ok-t); }
-.d7-lt { margin-top: 4px; font-size: 17px; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.d7-lt { margin-top: 4px; font-size: 17px; line-height: 1.375; font-weight: 600; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .d7-lm { margin-top: 4px; font-size: 13.5px; color: var(--ink-2); }
 .d7-la { display: flex; gap: 10px; align-items: center; }
 .d7-runs { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px 24px; margin: 0; padding: 18px 24px; }

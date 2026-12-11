@@ -10,7 +10,7 @@
 /** The page's record: Telema's drawn deploys, else a deploy of the older sample put into the same words. */
 function deployRecord(id) {
 	const t = d7Find(id)
-	if (t) return { ...t, app: 'telema', code: !!t.runs[1].includes('your code'), word: D7_STATE[t.state] }
+	if (t) return { ...t, app: 'telema', word: { live: ['ok', 'Done · running now'], done: ['', 'Done · replaced'], failed: ['bad', 'Failed'] }[t.state] }
 	const d = S.deployments.find((x) => x.id === id)
 	if (!d) return null
 	const a = appOf(d.app)
@@ -18,7 +18,7 @@ function deployRecord(id) {
 	const state = { live: ['ok', 'Done · running now'], done: ['', 'Done · replaced'], failed: ['bad', 'Failed'], running: ['brand', 'Deploying'], cancelled: ['', 'Cancelled'] }[d.status]
 	const parts = a.parts.filter((p) => isCompute(p) && p.kind !== 'proxy').map((p) => p.name.toLowerCase())
 	const at = new Date(d.at)
-	return { id: d.id, app: d.app, title: d.msg, word: state, code: true, parts, started: when(d.at) + ', by ' + by, took: dur(d.took), on: a.server,
+	return { id: d.id, app: d.app, title: d.msg, word: state, parts, started: when(d.at) + ', by ' + by, took: dur(d.took), on: a.server,
 		runs: [parts.join(' and ') + ' run', 'your code, <span class="mono">' + esc(d.commit) + '</span>'], changed: null,
 		said: (d.status === 'failed' ? 'It stopped before it went live. The version before is still live. ' : '') + 'Stackstead built your code at ' + d.commit + ', started new copies of ' + parts.join(' and ') + ', checked they answered, then moved visitors over.',
 		steps: [['Built your code', 'Commit ' + d.commit + ' was built into one image.', clock(d.at)], ['Started new copies', 'They answered their health checks.', clock(d.at + 30000)], ['Moved visitors over', 'Visitors now reach the new copies.', clock(d.at + 60000)]],
