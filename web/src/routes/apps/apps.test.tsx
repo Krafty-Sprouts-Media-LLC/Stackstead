@@ -395,6 +395,15 @@ describe('an app whose backups fail but whose parts run (#1637)', () => {
 		for (const strip of strips) expect(strip).toHaveAttribute('data-tone', 'warn')
 	})
 
+	it('says one cause once: a single strip for both parts, naming them (#1637)', async () => {
+		api('owner', [booking], failing)
+		renderAt('/w1/apps/p1')
+		await screen.findByRole('heading', { level: 1, name: /Booking/ })
+		const strip = await screen.findByText('Backups failing for 2 parts: v1, v2')
+		expect(document.querySelectorAll('[data-tone]')).toHaveLength(1)
+		expect(strip.closest('[data-tone]')).toHaveTextContent('The backup key is missing on this server.')
+	})
+
 	it('keeps the part List view green, with the backup line amber', async () => {
 		api('owner', [booking], failing)
 		renderAt('/w1/apps/p1')

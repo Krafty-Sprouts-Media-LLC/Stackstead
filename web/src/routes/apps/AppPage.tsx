@@ -38,8 +38,8 @@ import { HowItIsDoing } from '@/routes/apps/overview-how'
 import { PartPanel } from '@/routes/apps/part-panel'
 import { PartsMap } from '@/routes/apps/parts-map'
 import {
+	groupStrips,
 	healthLine,
-	isBackupAlert,
 	partBackups,
 	partsOnServer,
 	partTrouble,
@@ -144,24 +144,25 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 				<div data-v7="v7c" className="@container mt-1.5 grid gap-8.5">
 					{mine.length > 0 && (
 						<div className="grid gap-2">
-							{mine.map((a) => (
+							{/* One strip per cause: parts whose backups fail for one reason share it (#1637). */}
+							{groupStrips(mine).map((s) => (
 								<ProblemStrip
-									key={a.id}
-									tone={a.severity === 'advisory' || isBackupAlert(a) ? 'warn' : 'err'}
-									title={a.title}
-									cause={a.what}
+									key={s.key}
+									tone={s.alerts[0].severity === 'advisory' || s.backup ? 'warn' : 'err'}
+									title={s.title}
+									cause={s.cause}
 								>
-									{dev && (
+									{dev && s.alerts.length === 1 && (
 										<WrongPortFix
 											ws={w.id}
-											alert={a}
+											alert={s.alerts[0]}
 											onDone={() => {
 												void alerts.refetch()
 												void deps.refetch()
 											}}
 										/>
 									)}
-									<Go href={a.link} className={OUTLINE}>
+									<Go href={s.link} className={OUTLINE}>
 										Open it
 									</Go>
 								</ProblemStrip>

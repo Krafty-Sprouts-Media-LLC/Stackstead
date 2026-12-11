@@ -9,6 +9,7 @@ import type { WorkspaceDeployment } from '@/api/apps'
 import type { PageContext } from '@/api/assistant'
 import type { ServiceCoverage } from '@/api/backups'
 import type { Server } from '@/api/types'
+import { groupStrips } from '@/routes/apps/trouble'
 /** A state's tone (the same five the dashboard uses everywhere). */
 export type Tone = 'ok' | 'warn' | 'err' | 'idle' | 'run'
 
@@ -92,18 +93,21 @@ export function attention(
 		})
 	const rank = { outage: 0, action: 1, advisory: 2 }
 	const told = new Set<string>()
-	for (const a of [...alerts].sort((x, y) => rank[x.severity] - rank[y.severity])) {
-		told.add(`${a.kind}:${a.subjectId}`)
+	// One item per cause: an app's parts whose backups fail for one reason share it (#1637).
+	for (const g of groupStrips([...alerts].sort((x, y) => rank[x.severity] - rank[y.severity]))) {
+		const a = g.alerts[0]
+		for (const x of g.alerts) told.add(`${x.kind}:${x.subjectId}`)
+		const one = g.alerts.length === 1
 		out.push({
 			key: `alert-${a.id}`,
 			tone: SEVERITY[a.severity].tone,
 			icon: ALERT_ICON[a.subjectKind] ?? 'triangle-alert',
-			title: a.title,
-			body: a.what,
-			href: a.link.replace(/^\/w\/[^/]+/, '') || '/',
+			title: g.title,
+			body: g.cause,
+			href: g.link.replace(/^\/w\/[^/]+/, '') || '/',
 			action: 'Open it',
 			about: { kind: 'explain', alertId: a.id },
-			alert: a,
+			...(one && { alert: a }),
 		})
 	}
 	const alerted = (kind: string, id: string) => told.has(`${kind}:${id}`)

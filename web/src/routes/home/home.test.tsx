@@ -5,6 +5,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { Alert } from '@/api/alerts'
 import type { WorkspaceDeployment } from '@/api/apps'
 import type { Server } from '@/api/types'
 import { attention } from '@/routes/home/attention'
@@ -61,6 +62,41 @@ const dep = (over: Partial<WorkspaceDeployment>): WorkspaceDeployment => ({
 })
 
 describe('attention', () => {
+	it('says one backup cause once per app, naming its parts (#1637)', () => {
+		const backup = (id: string, name: string, app = 'p1') =>
+			({
+				id,
+				kind: 'backup-failing',
+				subjectKind: 'service',
+				subjectId: id,
+				serviceId: id,
+				name,
+				severity: 'action',
+				state: 'open',
+				title: `Backup failing: ${name}`,
+				what: `The backup of ${name} failed.`,
+				detail: 'serverla does not hold the backup key',
+				link: `/w/w1/backups?app=${app}&part=${id}`,
+			}) as Alert
+		const items = attention(
+			[],
+			[],
+			[],
+			[],
+			[backup('a', 'worker'), backup('b', 'web'), backup('c', 'db', 'p2')],
+		)
+		expect(items.map((i) => i.title)).toEqual([
+			'Backups failing for 2 parts: worker, web',
+			'Backup failing: db',
+		])
+		expect(items[0]).toMatchObject({
+			tone: 'warn',
+			body: 'serverla does not hold the backup key',
+			href: '/backups?app=p1',
+		})
+		expect(items[0].alert).toBeUndefined()
+	})
+
 	it('gives each failed deploy and silent server what "Ask why" needs, ids only', () => {
 		const items = attention(
 			[server({ id: 'a', name: 'old-web-02', status: 'offline' })],
