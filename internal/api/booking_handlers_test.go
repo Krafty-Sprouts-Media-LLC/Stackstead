@@ -51,4 +51,17 @@ func TestServiceSaysWhatItBooks(t *testing.T) {
 	if got := list["servers"].([]any)[0].(map[string]any)["bookedBytes"]; got != float64(2*448<<20) {
 		t.Fatalf("servers list booked = %v", got)
 	}
+	// A member limited to another project sees the same whole figure (#1767).
+	_, other := e.do(c, "POST", base+"/projects", map[string]any{"name": "Other"})
+	dev, devID := e.join(c, ws, "dev@example.com", "developer")
+	if code, out := e.do(c, "PUT", base+"/members/"+devID+"/projects", map[string]any{"projectIds": []string{other["id"].(string)}}); code != 200 {
+		t.Fatalf("limit member = %d %v", code, out)
+	}
+	if code, one := e.do(dev, "GET", base+"/servers/"+server, nil); code != 200 || one["bookedBytes"] != float64(2*448<<20) {
+		t.Fatalf("member's server = %d booked %v", code, one["bookedBytes"])
+	}
+	_, list = e.do(dev, "GET", base+"/servers", nil)
+	if got := list["servers"].([]any)[0].(map[string]any)["bookedBytes"]; got != float64(2*448<<20) {
+		t.Fatalf("member's servers list booked = %v", got)
+	}
 }
