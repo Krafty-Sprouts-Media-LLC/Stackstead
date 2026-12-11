@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.14.2] - 2026-12-11
+
+A new app's first deploy signs in to its PostgreSQL as its own user, staged shared variables stay staged, and alert fixes. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - Logs: the lines saying where a copy stopped now follow Live, a copy replaced by a deploy that wrote nothing is marked too, a search far back still shows its stops, several stops close together show as several lines, and a search's counts leave out stop lines without the text (#1786).
