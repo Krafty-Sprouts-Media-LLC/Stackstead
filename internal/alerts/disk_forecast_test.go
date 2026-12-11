@@ -202,28 +202,69 @@ func TestDiskForecastRaisesNothingForOneOffs(t *testing.T) {
 	}
 }
 
+// diskRows stores the disk's hour roll-ups the way the roll-up job does: one per finished hour,
+// for days days ending with the one that holds w.now, level(dayIndex, hour) bytes of the world's
+// 1000-byte disk, and latest as what it holds now. A row exists only once its hour is over, so
+// from midnight to 1am today has none.
+func (w *rworld) diskRows(t *testing.T, days int, level func(day, hour int) float64, latest float64) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := w.pool.Exec(ctx, `delete from metric_rollups; delete from server_metrics`); err != nil {
+		t.Fatal(err)
+	}
+	day0 := w.now.UTC().Truncate(24 * time.Hour).Add(-time.Duration(days-1) * 24 * time.Hour)
+	for d := range days {
+		for h := range 24 {
+			at := day0.Add(time.Duration(d)*24*time.Hour + time.Duration(h)*time.Hour)
+			if at.Add(time.Hour).After(w.now) {
+				continue
+			}
+			if _, err := w.pool.Exec(ctx, `insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum)
+				values (3600, 'server', $1, 'disk', $2, $3, $3, $3)`, w.server.String(), at, level(d, h)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	w.disk(t, int64(latest/10))
+}
+
 // #1798: hour roll-ups exist only for finished hours, so from midnight to 1am today has no row.
 // That is not "not enough history": an open alert stays open, and does not reopen an hour later.
-func TestDiskForecastHoldsThroughMidnightAndAMissingDay(t *testing.T) {
+// A young server, exactly 4 finished days, is raised at 23:30 and holds at 00:30 and 01:30.
+func TestDiskForecastHoldsThroughMidnight(t *testing.T) {
+	w := newRWorld(t)
+	// 100 a day: 300 four days back, 600 yesterday, 700 by the end of today.
+	level := func(day, hour int) float64 { return float64(300 + 100*day) }
+	w.now = w.now.UTC().Truncate(24 * time.Hour).Add(23*time.Hour + 30*time.Minute)
+	w.diskRows(t, 5, level, 700)
+	w.step(t)
+	if w.open(t, alerts.KindDiskFilling) != 1 {
+		t.Fatal("not raised at 23:30")
+	}
+	for _, c := range []struct {
+		name string
+		at   time.Duration
+	}{{"00:30", time.Hour}, {"01:30", time.Hour}} {
+		w.now = w.now.Add(c.at)
+		w.diskRows(t, 6, level, 700)
+		w.step(t)
+		if w.open(t, alerts.KindDiskFilling) != 1 {
+			t.Fatalf("cleared at %s", c.name)
+		}
+	}
+	if w.ever(t, alerts.KindDiskFilling) != 1 {
+		t.Fatal("it reopened")
+	}
+}
+
+// A day the helper was offline has no rows: the pace stands, the alert stays.
+func TestDiskForecastHoldsThroughAMissingDay(t *testing.T) {
 	w := newRWorld(t)
 	w.diskDays(t, 663, 684, 705, 726, 747, 768, 789, 810)
 	w.step(t)
 	if w.open(t, alerts.KindDiskFilling) != 1 {
 		t.Fatal("not raised")
 	}
-	// The next midnight, half past: today has no row yet, the days before it are the same pace.
-	w.now = w.now.UTC().Truncate(24 * time.Hour).Add(24*time.Hour + 30*time.Minute)
-	w.diskDays(t, 663, 684, 705, 726, 747, 768, 789, 810)
-	if _, err := w.pool.Exec(context.Background(), `delete from metric_rollups where at >= date_trunc('day', $1::timestamptz)`, w.now); err != nil {
-		t.Fatal(err)
-	}
-	w.step(t)
-	if w.open(t, alerts.KindDiskFilling) != 1 {
-		t.Fatal("cleared at 00:30")
-	}
-	// A day the helper was offline: no rows for it, the pace stands.
-	w.now = w.now.Add(10 * time.Hour)
-	w.diskDays(t, 663, 684, 705, 726, 747, 768, 789, 810)
 	if _, err := w.pool.Exec(context.Background(), `delete from metric_rollups where at >= date_trunc('day', $1::timestamptz) - interval '3 days' and at < date_trunc('day', $1::timestamptz) - interval '2 days'`, w.now); err != nil {
 		t.Fatal(err)
 	}
@@ -236,6 +277,41 @@ func TestDiskForecastHoldsThroughMidnightAndAMissingDay(t *testing.T) {
 	w.step(t)
 	if w.open(t, alerts.KindDiskFilling) != 1 {
 		t.Fatal("cleared for want of history")
+	}
+}
+
+// #1798: a disk flat, then 2 days of steady fast growth, is caught with a right-sized time left:
+// the new steps are the biggest, so a pace that trims them would say steady, then far too long.
+func TestDiskForecastCatchesAFastFiller(t *testing.T) {
+	w := newRWorld(t)
+	// 600, 600, then 700, 800 at the end of each finished day, 900 now: 100 a day, 100 left.
+	w.diskDays(t, 600, 600, 700, 800, 900)
+	w.step(t)
+	what, sev := w.what(t, alerts.KindDiskFilling)
+	if what != "edge-01's disk will be full in about 1 day at its pace (90% now)." || sev != alerts.Outage {
+		t.Fatalf("fast filler = %q %s", what, sev)
+	}
+}
+
+// #1798: a build at midday is one step, not two: a day's average would split it over two days and
+// "leave out the 2 biggest" would remove one build. The end-of-day level keeps each build whole.
+func TestDiskForecastTakesEachDaysEndLevel(t *testing.T) {
+	w := newRWorld(t)
+	// 8 days, 300 and noise; two builds of 180 at 12:00 on days 2 and 5.
+	level := func(day, hour int) float64 {
+		v := 300 + float64(day)
+		if day > 2 || (day == 2 && hour >= 12) {
+			v += 180
+		}
+		if day > 5 || (day == 5 && hour >= 12) {
+			v += 180
+		}
+		return v
+	}
+	w.diskRows(t, 8, level, 667)
+	w.step(t)
+	if w.ever(t, alerts.KindDiskFilling) != 0 {
+		t.Fatal("two builds at midday raised it")
 	}
 }
 

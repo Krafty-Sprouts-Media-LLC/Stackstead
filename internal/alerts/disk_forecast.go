@@ -9,7 +9,9 @@ package alerts
 // older server, leaves images kept for rollback that would read as steady
 // growth. So the pace is the mean of the daily steps without the two biggest
 // (one when there are few), build cache, which Stackstead gives back itself,
-// is taken out of each day and of what the disk holds now, and a server with
+// is taken out of each day and of what the disk holds now, each day is its last
+// hour's level (so a build at midday is one step), a disk whose last 2 days both
+// grew alike is paced by them, and a server with
 // under 4 full days of history is not forecast at all. Only finished days
 // count, because hour roll-ups exist only for finished hours: from midnight
 // to 1am today has no row.
@@ -104,11 +106,15 @@ func ControlDiskFullIn(ctx context.Context, q db.Querier, total, used uint64, no
 // build cache (the control server has none).
 func fullIn(ctx context.Context, q db.Querier, kind, subject string, total int64, used *float64, now time.Time) (DiskForecast, error) {
 	today := now.UTC().Truncate(24 * time.Hour)
-	rows, err := q.Query(ctx, `select date_trunc('day', at),
-			avg(avg) filter (where name = 'disk'), coalesce(avg(avg) filter (where name = 'cache'), 0)
-		from metric_rollups
-		where step = 3600 and kind = $1 and subject = $2 and name in ('disk', 'cache') and at >= $3 and at < $4 and avg is not null
-		group by 1 having count(*) filter (where name = 'disk') > 0 order by 1`,
+	// Each day's level is its last finished hour's, not the day's average: an average splits a
+	// build at midday over two days, so leaving out the biggest steps would remove half of one.
+	rows, err := q.Query(ctx, `with r as (
+			select distinct on (date_trunc('day', at), name) date_trunc('day', at) as d, name, avg
+			from metric_rollups
+			where step = 3600 and kind = $1 and subject = $2 and name in ('disk', 'cache') and at >= $3 and at < $4 and avg is not null
+			order by date_trunc('day', at), name, at desc)
+		select d, max(avg) filter (where name = 'disk'), coalesce(max(avg) filter (where name = 'cache'), 0)
+		from r group by d having count(*) filter (where name = 'disk') > 0 order by d`,
 		kind, subject, today.Add(-diskPaceDays*24*time.Hour), today)
 	if err != nil {
 		return DiskForecast{}, err
@@ -137,12 +143,14 @@ func fullIn(ctx context.Context, q db.Querier, kind, subject string, total int64
 		used = &u
 	}
 	// A step is per day: across a day with no rows it is spread over the days it spans.
-	var steps []float64
+	var steps, all []float64
 	n := 0
 	for i := 1; i < len(kept); i++ {
 		n++
 		gap := days[i].Sub(days[i-1]).Hours() / 24
-		if d := (kept[i] - kept[i-1]) / gap; d >= 0 {
+		d := (kept[i] - kept[i-1]) / gap
+		all = append(all, d)
+		if d >= 0 {
 			steps = append(steps, d)
 		}
 	}
@@ -154,17 +162,25 @@ func fullIn(ctx context.Context, q db.Querier, kind, subject string, total int64
 	if n < diskTrimMinStep {
 		drop = 0
 	}
-	if drop >= len(steps) {
+	var perDay float64
+	if drop < len(steps) {
+		var grew float64
+		for _, d := range steps[:len(steps)-drop] {
+			grew += d
+		}
+		perDay = grew / float64(len(steps)-drop)
+	}
+	// A disk that starts to fill fast has its newest steps as the biggest, which the trim
+	// leaves out: when the last 2 days both grew, and alike, that is the pace.
+	if len(all) >= 2 {
+		a, b := all[len(all)-2], all[len(all)-1]
+		if lo, hi := math.Min(a, b), math.Max(a, b); lo > 0 && lo >= hi/2 {
+			perDay = math.Max(perDay, (a+b)/2)
+		}
+	}
+	if perDay <= 0 {
 		return DiskForecast{State: DiskSteady}, nil
 	}
-	var grew float64
-	for _, d := range steps[:len(steps)-drop] {
-		grew += d
-	}
-	if grew <= 0 {
-		return DiskForecast{State: DiskSteady}, nil
-	}
-	perDay := grew / float64(len(steps)-drop)
 	left := math.Max(float64(total)-*used, 0)
 	return DiskForecast{State: DiskFilling, Days: left / perDay}, nil
 }
