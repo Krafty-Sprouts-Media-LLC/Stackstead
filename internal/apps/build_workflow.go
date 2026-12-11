@@ -1,0 +1,230 @@
+// The GitHub Actions workflow that builds an app's images (#1800, Build on
+// GitHub): one parallel job for each built part, which pushes
+// ghcr.io/<owner>/<app>-<part>:<commit>, and a last job that asks Stackstead
+// once to deploy the whole app at that commit. It is a pure function of the
+// app's parts, so the dashboard can show the file before it is added to the
+// repository and the tests can hold it against golden files.
+package apps
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// WorkflowPath is where the workflow lives in the repository.
+const WorkflowPath = ".github/workflows/stackstead.yml"
+
+// SecretName is the repository secret that holds the app's deploy token.
+const SecretName = "STACKSTEAD_TOKEN"
+
+// Registry is the one registry the workflow pushes to: GitHub's own, which
+// the workflow signs in to with the run's token and the GitHub App can read
+// back with its packages permission.
+const Registry = "ghcr.io"
+
+// BuildPart is one built part of the app, as the workflow builds it.
+type BuildPart struct {
+	// Name is the part's name; it names the job's matrix entry and the cache.
+	Name string
+	// Image is its image without a tag, from ImageName.
+	Image string
+	// Dockerfile is a path inside the repository (the same one the server's
+	// own build reads), Context the folder it builds in (Compose's context).
+	Dockerfile string
+	Context    string
+	// Target is the Dockerfile stage to build; empty builds the last.
+	Target string
+	// Args are the build arguments that are not secret.
+	Args map[string]string
+}
+
+// WorkflowInput is what the workflow is made from.
+type WorkflowInput struct {
+	// Branch is the branch a push to deploys: the production environment's.
+	Branch string
+	// ControlURL is the control server's public address, no path.
+	ControlURL string
+	// Platform is the processor the app's server has (linux/arm64): when it
+	// is not linux/amd64, the images are built for it with QEMU. Empty builds
+	// for the runner's own.
+	Platform string
+	Parts    []BuildPart
+}
+
+var (
+	// imageSegment is one lowercase segment of an image name as a registry
+	// takes it: letters, digits, and single separators between them.
+	imageSegment = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$`)
+	notAlnum     = regexp.MustCompile(`[^a-z0-9]+`)
+	branchName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
+	platformName = regexp.MustCompile(`^linux/[a-z0-9]+(/v[0-9]+)?$`)
+)
+
+// slug lowercases s and turns whatever a registry would refuse into single
+// dashes ("Booking App" is booking-app).
+func slug(s string) string {
+	return strings.Trim(notAlnum.ReplaceAllString(strings.ToLower(s), "-"), "-")
+}
+
+// ImageName is ghcr.io/<owner>/<app>-<part>, lowercase and valid, without a
+// tag. GitHub owners are already letters, digits and dashes; the app and
+// part names are cleaned the same way.
+func ImageName(owner, app, part string) (string, error) {
+	o, a, p := strings.ToLower(strings.TrimSpace(owner)), slug(app), slug(part)
+	if !imageSegment.MatchString(o) {
+		return "", fmt.Errorf("the repository owner %q cannot be part of an image name", owner)
+	}
+	if a == "" || p == "" {
+		return "", errors.New("an image name needs the app's and the part's names")
+	}
+	name := a + "-" + p
+	if !imageSegment.MatchString(name) || len(name) > 120 {
+		return "", fmt.Errorf("%q cannot be made into an image name", name)
+	}
+	return Registry + "/" + o + "/" + name, nil
+}
+
+// quote writes s as a YAML double-quoted scalar: JSON strings are exactly
+// that, and nothing in s can then break out of its line.
+func quote(s string) string {
+	b, _ := json.Marshal(s)
+	return strings.ReplaceAll(string(b), "\\u0026", "&")
+}
+
+// BuildWorkflow is the text of .github/workflows/stackstead.yml.
+func BuildWorkflow(in WorkflowInput) (string, error) {
+	if len(in.Parts) == 0 {
+		return "", errors.New("there is no part to build")
+	}
+	if !branchName.MatchString(in.Branch) || strings.Contains(in.Branch, "..") {
+		return "", fmt.Errorf("the branch %q cannot be written into a workflow", in.Branch)
+	}
+	u, err := url.Parse(in.ControlURL)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" ||
+		strings.ContainsAny(in.ControlURL, " \t\r\n\"'`$\\;&|<>(){}") {
+		return "", fmt.Errorf("the control server's address %q cannot be written into a workflow", in.ControlURL)
+	}
+	control := strings.TrimRight(in.ControlURL, "/")
+	if in.Platform != "" && !platformName.MatchString(in.Platform) {
+		return "", fmt.Errorf("the platform %q is not one a workflow can build for", in.Platform)
+	}
+	qemu := in.Platform != "" && in.Platform != "linux/amd64"
+	seen := map[string]bool{}
+	for _, p := range in.Parts {
+		if p.Name == "" || seen[p.Name] {
+			return "", fmt.Errorf("the part %q is named twice or not at all", p.Name)
+		}
+		seen[p.Name] = true
+		if p.Image == "" || p.Dockerfile == "" {
+			return "", fmt.Errorf("%s needs an image name and a Dockerfile", p.Name)
+		}
+		if strings.Contains(p.Name+p.Image+p.Dockerfile+p.Context+p.Target, "${{") {
+			return "", fmt.Errorf("%s has a value that would be read as a GitHub expression", p.Name)
+		}
+		for k, v := range p.Args {
+			if strings.ContainsAny(k+v, "\n\r") || strings.Contains(k+v, "${{") || strings.Contains(k, "=") {
+				return "", fmt.Errorf("the build argument %s of %s cannot be written into a workflow", k, p.Name)
+			}
+		}
+	}
+
+	var b strings.Builder
+	w := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
+	w("# Written and kept by Stackstead (Build on GitHub). It builds each part of the app")
+	w("# here, in parallel, pushes the images to GitHub's registry, then asks Stackstead")
+	w("# once to deploy them. Change where the app builds in Stackstead, not here: the")
+	w("# next time Stackstead writes this file, edits made here are replaced.")
+	w("name: Stackstead")
+	w("")
+	w("on:")
+	w("  push:")
+	w("    branches:")
+	w("      - %s", quote(in.Branch))
+	w("")
+	w("permissions:")
+	w("  contents: read")
+	w("  packages: write")
+	w("")
+	w("jobs:")
+	w("  build:")
+	w("    name: Build ${{ matrix.part }}")
+	w("    runs-on: ubuntu-latest")
+	w("    strategy:")
+	w("      fail-fast: true")
+	w("      matrix:")
+	w("        include:")
+	for _, p := range in.Parts {
+		ctx := p.Context
+		if ctx == "" {
+			ctx = "."
+		}
+		w("          - part: %s", quote(p.Name))
+		w("            image: %s", quote(p.Image))
+		w("            context: %s", quote(ctx))
+		w("            file: %s", quote(p.Dockerfile))
+		w("            target: %s", quote(p.Target))
+		keys := make([]string, 0, len(p.Args))
+		for k := range p.Args {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		lines := make([]string, 0, len(keys))
+		for _, k := range keys {
+			lines = append(lines, k+"="+p.Args[k])
+		}
+		w("            args: %s", quote(strings.Join(lines, "\n")))
+	}
+	w("    steps:")
+	w("      - uses: actions/checkout@v4")
+	if qemu {
+		w("      - uses: docker/setup-qemu-action@v3")
+	}
+	w("      - uses: docker/setup-buildx-action@v3")
+	w("      - uses: docker/login-action@v3")
+	w("        with:")
+	w("          registry: %s", Registry)
+	w("          username: ${{ github.actor }}")
+	w("          password: ${{ secrets.GITHUB_TOKEN }}")
+	w("      - name: Build and push ${{ matrix.part }}")
+	w("        uses: docker/build-push-action@v6")
+	w("        with:")
+	w("          context: ${{ matrix.context }}")
+	w("          file: ${{ matrix.file }}")
+	w("          target: ${{ matrix.target }}")
+	w("          build-args: ${{ matrix.args }}")
+	if in.Platform != "" {
+		w("          platforms: %s", quote(in.Platform))
+	}
+	w("          push: true")
+	w("          provenance: false")
+	w("          tags: ${{ matrix.image }}:${{ github.sha }}")
+	w("          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}")
+	w("          cache-from: type=gha,scope=${{ matrix.part }}")
+	w("          cache-to: type=gha,mode=max,scope=${{ matrix.part }}")
+	w("")
+	w("  deploy:")
+	w("    name: Deploy to Stackstead")
+	w("    needs: build")
+	w("    runs-on: ubuntu-latest")
+	w("    timeout-minutes: 35")
+	w("    permissions: {}")
+	w("    concurrency:")
+	w("      group: stackstead-deploy")
+	w("      cancel-in-progress: false")
+	w("    steps:")
+	w("      - name: Deploy every part")
+	w("        env:")
+	w("          STACKSTEAD_TOKEN: ${{ secrets.%s }}", SecretName)
+	w("        run: |")
+	w("          curl --fail-with-body --silent --show-error --max-time 1900 \\")
+	w("            -X POST %q \\", control+"/api/v1/deploy")
+	w("            -H \"Authorization: Bearer $STACKSTEAD_TOKEN\" \\")
+	w("            -H \"Content-Type: application/json\" \\")
+	w("            -d '{\"tag\": \"${{ github.sha }}\", \"run\": \"${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}'")
+	return b.String(), nil
+}
