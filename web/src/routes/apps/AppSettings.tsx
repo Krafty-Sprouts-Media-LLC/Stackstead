@@ -152,7 +152,8 @@ export type PartLines = {
 }
 
 /** Whether a part is built from its own Git repository (the rest run a ready-made image). */
-export const fromGit = (s: Service) => s.source?.active === 'git'
+export const fromGit = (s: Service, onGitHub = false) =>
+	s.source?.active === 'git' || (onGitHub && !!s.source?.git?.fullName)
 
 /**
  * Whether a part runs code (a web, worker or job) rather than keeping data.
@@ -170,9 +171,9 @@ export function partKindOf(s: Service): PartKind {
  * built from Git (one repository, one build for every part), else the part
  * visitors reach, else the first that runs code.
  */
-export function buildPartOf(all: Service[]): Service | undefined {
+export function buildPartOf(all: Service[], onGitHub = false): Service | undefined {
 	const code = all.filter((x) => partKindOf(x) === 'code')
-	return code.find(fromGit) ?? mainPart(code)
+	return code.find((x) => fromGit(x, onGitHub)) ?? mainPart(code)
 }
 
 /**
@@ -183,9 +184,10 @@ export function buildPartOf(all: Service[]): Service | undefined {
  * settings, never hidden behind the app's. The app's Code & build saves to the
  * build part, so a part that then differs shows its own (#1028 review).
  */
-export function ownBuild(s: Service, build: Service | undefined): boolean {
-	if (!build || s.id === build.id || partKindOf(s) !== 'code' || s.source?.active !== 'git') return false
-	if (build.source?.active !== 'git' || s.groupId !== build.groupId) return true
+export function ownBuild(s: Service, build: Service | undefined, onGitHub = false): boolean {
+	if (!build || s.id === build.id || partKindOf(s) !== 'code' || !fromGit(s, onGitHub) || !s.source)
+		return false
+	if (!fromGit(build, onGitHub) || !build.source || s.groupId !== build.groupId) return true
 	return sameGit(s.source.git) !== sameGit(build.source.git)
 }
 
@@ -221,7 +223,9 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 
 	const v = s.settings
 	const live = s.liveSettings
-	const image = s.source?.active !== 'git'
+	// On GitHub a part runs a registry image GitHub built: its Git source is still its own code.
+	const onGitHub = c.p.buildWhere === 'github' && fromGit(s, true)
+	const image = !fromGit(s, onGitHub)
 	const notDev = dev ? undefined : 'Developers and above change it.'
 	const notAdmin = admin ? undefined : 'Owners and admins change it.'
 	const stage = async (body: { settings?: Partial<ServiceSettings>; image?: string; tag?: string }) => {
@@ -254,7 +258,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 		tip: 'Its own code, built by Stackstead from GitHub; or an image someone else publishes, such as nginx or Uptime Kuma, run as it is.',
 		render: () => (
 			<ValueChange
-				text={image ? 'A ready-made image' : 'Its GitHub repository'}
+				text={image ? 'A ready-made image' : onGitHub ? 'Built on GitHub' : 'Its GitHub repository'}
 				label="Comes from"
 				onChange={dev ? () => setSheet('source') : undefined}
 			/>
@@ -340,6 +344,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 					where={c.p.buildWhere ?? 'server'}
 					pullRequestUrl={c.p.buildPullRequestUrl}
 					can={dev}
+					onChanged={() => refresh(w.id, s.id, s.environmentId)}
 				/>
 			),
 		},
@@ -363,7 +368,14 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 	]
 
 	// The app's Code & build: one build for every part, from the part that sets it.
-	const code: Line[] = owns ? [sourceLine, ...(image ? imageLines : gitLines), ciLine] : []
+	const code: Line[] = owns
+		? [
+				sourceLine,
+				// Pushes deploy when the workflow calls, so its checks are GitHub's own business.
+				...(image ? imageLines : gitLines.filter((l) => !(onGitHub && l.k === 'checks'))),
+				ciLine,
+			]
+		: []
 
 	// The app's Deploy behaviour: the release command and the deploy group, which
 	// are the build part's (parts built from one image deploy together).
@@ -960,7 +972,8 @@ export function AppSettingsPane({
 	)
 	const all = qs.flatMap((q) => (q.data ? [q.data] : []))
 	if (all.length === 0) return ownOnly(<FormError>{failed.join(' ')}</FormError>)
-	const build = buildPartOf(all)
+	const onGH = p.buildWhere === 'github'
+	const build = buildPartOf(all, onGH)
 	const ctx: PartCtx = {
 		w,
 		p,
@@ -980,7 +993,7 @@ export function AppSettingsPane({
 	const codeOf = new Map(
 		all
 			.filter((s) => partKindOf(s) === 'code')
-			.map((s) => [s.id, partLines(ctx, s, s.id === build?.id || ownBuild(s, build))]),
+			.map((s) => [s.id, partLines(ctx, s, s.id === build?.id || ownBuild(s, build, onGH))]),
 	)
 	const buildLines = build ? codeOf.get(build.id) : undefined
 	const kept = backups.mine.filter((c) => c.policyId && c.kind !== 'platform')
@@ -1203,7 +1216,7 @@ export function AppSettingsPane({
 			const l = codeOf.get(s.id)
 			if (!l) return danger
 			return [
-				...(ownBuild(s, build)
+				...(ownBuild(s, build, onGH)
 					? [
 							...group('code', 'Code & build', GitBranchIcon, l.code),
 							...group('deploys', 'Deploy behaviour', RocketIcon, l.deploys),
@@ -1297,12 +1310,12 @@ export function AppSettingsPane({
 	// from an alert) opens the app's Code & build, where the build now is.
 	const chosen = part ? all.find((x) => x.name === part || x.id === part) : undefined
 	const sel =
-		chosen && !(sec === 'code' && partKindOf(chosen) === 'code' && !ownBuild(chosen, build))
+		chosen && !(sec === 'code' && partKindOf(chosen) === 'code' && !ownBuild(chosen, build, onGH))
 			? chosen
 			: undefined
 	const shown = sel ? partSections(sel) : appSections
 	// A part with its own build keeps its own Code & build and Deploy behaviour.
-	const ownGroups = sel && ownBuild(sel, build) && (sec === 'code' || sec === 'deploys')
+	const ownGroups = sel && ownBuild(sel, build, onGH) && (sec === 'code' || sec === 'deploys')
 	const wanted = ownGroups ? sec : ((sel ? LEGACY.part : LEGACY.app)[sec ?? ''] ?? sec)
 	const current = shown.some((x) => x.id === wanted) ? (wanted as string) : (shown[0]?.id ?? 'general')
 

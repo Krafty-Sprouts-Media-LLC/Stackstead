@@ -22,7 +22,7 @@ describe('Where it builds', () => {
 			</QueryClientProvider>,
 		)
 		expect(screen.getByText('On GitHub')).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Pull request #7 waiting to be merged' })).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Pull request #7' })).toBeInTheDocument()
 		expect(screen.queryByRole('button')).not.toBeInTheDocument()
 	})
 })
@@ -34,6 +34,11 @@ describe('Built on GitHub', () => {
 			'href',
 			'https://github.com/acme/telema/actions/runs/1234',
 		)
+	})
+	it('is plain text, not a link, when the address is not on GitHub', () => {
+		render(<BuiltOnGitHub builtOn="github" ciRun="https://evil.example/actions/runs/1234" />)
+		expect(screen.queryByRole('link')).not.toBeInTheDocument()
+		expect(screen.getByText('Built on GitHub, run 1234')).toBeInTheDocument()
 	})
 	it('says nothing for a deploy built on the server', () => {
 		const { container } = render(<BuiltOnGitHub builtOn="" ciRun="" />)

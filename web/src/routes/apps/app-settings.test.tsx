@@ -131,6 +131,13 @@ const things = async () =>
 		.getAllByRole('link')
 		.map((a) => a.querySelector('.truncate')?.textContent)
 
+/** A part GitHub builds: the registry image is the active source, its Git source is kept (#1800). */
+const onGitHubPart = {
+	[`GET ${W}/services/v1`]: {
+		body: { ...full(web), source: { active: 'registry', git: { fullName: 'acme/telema' } } },
+	},
+}
+
 describe("an app's Settings with the app and its parts on the rail", () => {
 	it('opens on The app: its own groups, and not a part’s', async () => {
 		api([web, db])
@@ -191,6 +198,8 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 		expect(within(code).getByText('Where it builds')).toBeInTheDocument()
 		expect(within(code).getByText('On this server')).toBeInTheDocument()
 		await userEvent.click(within(code).getByRole('button', { name: 'Change Where it builds' }))
+		expect(await screen.findByText(/a push no longer builds here/)).toBeInTheDocument()
+		expect(screen.getByText(/merged and has run once/)).toBeInTheDocument()
 		await userEvent.click(await screen.findByRole('button', { name: 'Build on GitHub' }))
 		await waitFor(() =>
 			expect(calls).toContainEqual(expect.objectContaining({ method: 'PUT', body: { where: 'github' } })),
@@ -199,6 +208,7 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 
 	it('on GitHub: shows the file, opens the pull request and links to it (#1800)', async () => {
 		api([web, db], {
+			...onGitHubPart,
 			[`GET ${W}/projects`]: {
 				body: { projects: [{ ...project([web, db]), buildWhere: 'github' }] },
 			},
@@ -215,13 +225,45 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 		await userEvent.click(within(code).getByRole('button', { name: 'Show the file' }))
 		expect(await within(code).findByText('name: Stackstead telema')).toBeInTheDocument()
 		await userEvent.click(within(code).getByRole('button', { name: 'Open the pull request' }))
-		expect(
-			await within(code).findByRole('link', { name: 'Pull request #7 waiting to be merged' }),
-		).toHaveAttribute('href', 'https://github.com/acme/telema/pull/7')
+		expect(await within(code).findByRole('link', { name: 'Pull request #7' })).toHaveAttribute(
+			'href',
+			'https://github.com/acme/telema/pull/7',
+		)
+	})
+
+	it('on GitHub the part is not shown as a ready-made image: it is built on GitHub (#1800)', async () => {
+		api([web, db], {
+			...onGitHubPart,
+			[`GET ${W}/projects`]: { body: { projects: [{ ...project([web, db]), buildWhere: 'github' }] } },
+		})
+		renderAt('/w1/apps/telema/settings?sec=code')
+		const code = await screen.findByRole('region', { name: 'Code & build' })
+		expect(await within(code).findByText('Built on GitHub')).toBeInTheDocument()
+		expect(within(code).queryByText('A ready-made image')).not.toBeInTheDocument()
+		expect(within(code).queryByText('Version (tag)')).not.toBeInTheDocument()
+	})
+
+	it('a pull request that is already there says the workflow is on the branch, and a refusal shows its words (#1800)', async () => {
+		let n = 0
+		api([web, db], {
+			...onGitHubPart,
+			[`GET ${W}/projects`]: { body: { projects: [{ ...project([web, db]), buildWhere: 'github' }] } },
+			[`POST ${W}/projects/p1/build/github`]: () =>
+				++n === 1
+					? { status: 422, body: { error: { code: 'invalid', message: 'Run the set-up again.' } } }
+					: { body: { unchanged: true, baseBranch: 'main' } },
+		})
+		renderAt('/w1/apps/telema/settings?sec=code')
+		const code = await screen.findByRole('region', { name: 'Code & build' })
+		await userEvent.click(await within(code).findByRole('button', { name: 'Open the pull request' }))
+		expect(await within(code).findByText('Run the set-up again.')).toBeInTheDocument()
+		await userEvent.click(within(code).getByRole('button', { name: 'Open the pull request' }))
+		expect(await within(code).findByText('The workflow is on main already.')).toBeInTheDocument()
 	})
 
 	it('going back to the server says what happens and asks first (#1800)', async () => {
 		const calls = api([web, db], {
+			...onGitHubPart,
 			[`GET ${W}/projects`]: {
 				body: {
 					projects: [
@@ -237,12 +279,11 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 		})
 		renderAt('/w1/apps/telema/settings?sec=code')
 		const code = await screen.findByRole('region', { name: 'Code & build' })
-		expect(
-			await within(code).findByRole('link', { name: 'Pull request #7 waiting to be merged' }),
-		).toBeInTheDocument()
+		expect(await within(code).findByRole('link', { name: 'Pull request #7' })).toBeInTheDocument()
 		await userEvent.click(within(code).getByRole('button', { name: 'Change Where it builds' }))
-		expect(await screen.findByText(/key GitHub uses to deploy is revoked/)).toBeInTheDocument()
-		expect(screen.getByText(/earlier image back/)).toBeInTheDocument()
+		expect(await screen.findByText(/earlier image back/)).toBeInTheDocument()
+		expect(screen.getByText('Close the pull request on GitHub too.')).toBeInTheDocument()
+		expect(screen.queryByText(/revoked|token|key GitHub/i)).not.toBeInTheDocument()
 		expect(calls.some((c) => c.method === 'PUT')).toBe(false)
 		await userEvent.click(screen.getByRole('button', { name: 'Build on this server' }))
 		await waitFor(() =>

@@ -57,6 +57,7 @@ ACT.addServer = (id) => { if (freeMb(srvOf(id)) < addBooked()) return; S.add.ser
 ACT.addAddr = (v) => { S.add.addr = v; render() }
 ACT.addMem = (v) => { const [pid, mb] = v.split(':'); S.add.mem[pid] = +mb; render() }
 ACT.addFlag = (k) => { S.add[k] = !S.add[k]; render() }
+ACT.addSetUp = (m) => toast(m, 'In the full build', 'brand')
 ACT.addWhere = (v) => { S.add.where = v; render() }
 ACT.addShowAll = () => { S.add.showAll = !S.add.showAll; render() }
 ACT.addFocusNeed = () => { const el = $$('[data-in="addVal"]').find((x) => !x.value.trim()); if (el) { el.focus(); el.scrollIntoView({ block: 'center', behavior: 'smooth' }) } }
@@ -101,6 +102,7 @@ function memSeg(p, srv) {
 VIEWS.new = (r) => (r.id === 'server' ? VIEWS.joinServer() : addAppView())
 function addAppView() {
 	const A = S.add, rd = chosenRead(), name = nameOf()
+	if (A.phase === 'made') return addMadeView()
 	if (A.phase === 'deploying' || A.phase === 'live') return addDeployView()
 	const q = A.q.trim().toLowerCase()
 	const repos = S.repos.filter((r) => !q || (r.name + ' ' + r.full).toLowerCase().includes(q)).sort((x, y) => !!x.added - !!y.added || y.pushed - x.pushed)
@@ -189,6 +191,8 @@ ACT.codeFrom = (v) => { if (v === 'dokploy') return go('moves'); if (v !== 'gh')
 // ---------------------------------------------------------------- deploying, on the same page
 ACT.addDeploy = () => {
 	const rd = chosenRead(), name = nameOf(), srv = srvOf(S.add.server)
+	// On GitHub nothing is deployed yet: its parts have no image until the workflow has run.
+	if (S.add.where === 'github') { S.add.phase = 'made'; render(); return }
 	const steps = [
 		['Build the image' + (rd.parts[0].line.includes('app/Dockerfile') ? ' from app/Dockerfile' : ''), ['#1 load build definition from ' + (rd.parts[0].line.includes('app/') ? 'app/Dockerfile' : 'Dockerfile'), '#4 FROM node:22-alpine', '#7 RUN npm ci --omit=dev', 'added 68 packages in 4s', '#9 exporting to image done']],
 	]
@@ -234,6 +238,14 @@ function addFinish() {
 	toast(name + ' is live', 'https://' + app.address)
 	render()
 }
+// On GitHub: the app is made and the set-up is offered; the first build runs on GitHub.
+function addMadeView() {
+	const name = nameOf()
+	return `<header><h1 class="h1 row-flex" style="gap:12px">${ic('okc', 'lg ok-t')}${esc(name)} is made</h1>
+		<p class="lead">It builds on GitHub. Add the workflow to the repository and merge it, and the next push builds and deploys it.</p></header>
+		<div class="row-flex" style="gap:8px;margin-top:16px"><button class="btn" data-act="addSetUp" data-a="Opened a pull request">Open the pull request</button><button class="btn ghost" data-act="addSetUp" data-a="The file is shown here">Show the file</button></div>`
+}
+
 function addDeployView() {
 	const D = S.add.dep, name = nameOf(), id = S.add.repo
 	const isLive = S.add.phase === 'live'

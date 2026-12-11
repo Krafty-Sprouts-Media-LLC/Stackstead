@@ -12,6 +12,9 @@ export type BuildWhere = 'github' | 'server'
 
 const base = (ws: string, project: string) => `/api/v1/workspaces/${ws}/projects/${project}`
 
+/** A link is only made of an address on GitHub; anything else is shown as plain text. */
+const onGitHubAddress = (url?: string | null): url is string => !!url && /^https:\/\/github\.com\//.test(url)
+
 /** The pull request's number, from its address; null when it has none. */
 export function pullNumber(url?: string | null): string | null {
 	return url?.match(/\/pull\/(\d+)/)?.[1] ?? null
@@ -36,7 +39,7 @@ export function BuiltOnGitHub({
 	if (builtOn !== 'github') return null
 	const n = runNumber(ciRun)
 	const words = n ? `Built on GitHub, run ${n}` : 'Built on GitHub'
-	return ciRun && !plain ? (
+	return onGitHubAddress(ciRun) && !plain ? (
 		<a
 			href={ciRun}
 			target="_blank"
@@ -50,12 +53,14 @@ export function BuiltOnGitHub({
 	)
 }
 
-/** The link to the waiting pull request. */
+/** The link to the pull request that adds the workflow. */
 export function PullRequestLink({ url }: { url: string }) {
 	const n = pullNumber(url)
+	const words = n ? `Pull request #${n}` : 'Pull request'
+	if (!onGitHubAddress(url)) return <span>{words}</span>
 	return (
 		<a href={url} target="_blank" rel="noreferrer" className="text-brand underline-offset-3 hover:underline">
-			{n ? `Pull request #${n} waiting to be merged` : url}
+			{words}
 		</a>
 	)
 }
@@ -71,13 +76,17 @@ export function BuildSetUp({
 	projectId,
 	pullRequestUrl,
 	can,
+	onChanged,
 }: {
 	ws: string
 	projectId: string
 	pullRequestUrl?: string | null
 	can: boolean
+	/** The page's own refresh, after any call that changes the app, whether it worked or not. */
+	onChanged?: () => unknown
 }) {
 	const qc = useQueryClient()
+	const [note, setNote] = useState('')
 	const [show, setShow] = useState(false)
 	const [opened, setOpened] = useState<string | null>(null)
 	const file = useQuery({
@@ -88,10 +97,18 @@ export function BuildSetUp({
 	})
 	const open = useMutation({
 		mutationFn: () =>
-			api<{ pullRequestUrl: string }>(`${base(ws, projectId)}/build/github`, { method: 'POST', body: {} }),
+			api<{ pullRequestUrl?: string; unchanged?: boolean; baseBranch?: string; branch?: string }>(
+				`${base(ws, projectId)}/build/github`,
+				{ method: 'POST', body: {} },
+			),
 		onSuccess: (r) => {
-			setOpened(r.pullRequestUrl)
+			setOpened(r.pullRequestUrl ?? null)
+			setNote(r.unchanged ? `The workflow is on ${r.baseBranch ?? r.branch ?? 'the branch'} already.` : '')
+		},
+		onError: () => setNote(''),
+		onSettled: () => {
 			void qc.invalidateQueries({ queryKey: ['projects', ws] })
+			void onChanged?.()
 		},
 	})
 	const url = opened ?? pullRequestUrl
@@ -108,6 +125,7 @@ export function BuildSetUp({
 					</Button>
 				</span>
 			)}
+			{note && <p className="text-note text-ink-3">{note}</p>}
 			<FormError>{open.error?.message}</FormError>
 			{show && can && file.isError && <FormError>{file.error.message}</FormError>}
 			{show && can && file.data && (
@@ -131,22 +149,28 @@ export function WhereItBuilds({
 	where,
 	pullRequestUrl,
 	can,
+	onChanged,
 }: {
 	ws: string
 	projectId: string
 	where: BuildWhere
 	pullRequestUrl?: string | null
 	can: boolean
+	onChanged?: () => unknown
 }) {
 	const qc = useQueryClient()
 	const [ask, setAsk] = useState(false)
 	const github = where === 'github'
 	const change = async () => {
-		await api(`${base(ws, projectId)}/build-where`, {
-			method: 'PUT',
-			body: { where: github ? 'server' : 'github' },
-		})
-		await qc.invalidateQueries({ queryKey: ['projects', ws] })
+		try {
+			await api(`${base(ws, projectId)}/build-where`, {
+				method: 'PUT',
+				body: { where: github ? 'server' : 'github' },
+			})
+		} finally {
+			await qc.invalidateQueries({ queryKey: ['projects', ws] })
+			await onChanged?.()
+		}
 	}
 	return (
 		<span className="grid min-w-0 gap-2">
@@ -163,15 +187,34 @@ export function WhereItBuilds({
 					</button>
 				)}
 			</span>
-			{github && <BuildSetUp ws={ws} projectId={projectId} pullRequestUrl={pullRequestUrl} can={can} />}
+			{github && (
+				<BuildSetUp
+					ws={ws}
+					projectId={projectId}
+					pullRequestUrl={pullRequestUrl}
+					can={can}
+					onChanged={onChanged}
+				/>
+			)}
 			<Confirm7
 				open={ask}
 				onOpenChange={setAsk}
 				title={github ? 'Build on this server again?' : 'Build on GitHub?'}
 				desc={
-					github
-						? 'The key GitHub uses to deploy is revoked, so the workflow in the repository can no longer deploy. Its parts get their earlier image back and build on this server again. The workflow file stays in the repository: remove it there so GitHub stops building.'
-						: 'Its parts will pull images that GitHub builds, and this server stops building them. Nothing changes until the workflow is added to the repository and merged.'
+					github ? (
+						<>
+							<p>
+								Its parts get their earlier image back, and a push builds on this server again. The workflow
+								file stays in the repository: remove it there so GitHub stops building.
+							</p>
+							{pullRequestUrl && <p className="mt-2">Close the pull request on GitHub too.</p>}
+						</>
+					) : (
+						<p>
+							From now, a push no longer builds here. Nothing new deploys until the workflow is merged and has
+							run once.
+						</p>
+					)
 				}
 				action={github ? 'Build on this server' : 'Build on GitHub'}
 				onConfirm={change}

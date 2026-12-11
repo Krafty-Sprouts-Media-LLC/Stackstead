@@ -157,9 +157,7 @@ describe('Add an app', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Show the file' }))
 		expect(await screen.findByText('name: Stackstead happy')).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'Open the pull request' }))
-		expect(
-			await screen.findByRole('link', { name: 'Pull request #3 waiting to be merged' }),
-		).toBeInTheDocument()
+		expect(await screen.findByRole('link', { name: 'Pull request #3' })).toBeInTheDocument()
 	})
 
 	it('reads Happy and deploys it once FAL_KEY, which it requires, has a value', async () => {
@@ -207,6 +205,118 @@ describe('Add an app', () => {
 		expect(screen.getByRole('link', { name: 'Open Happy' })).toHaveAttribute('href', '/w1/apps/p1')
 		const made = calls.find((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')
 		expect(made?.body).toMatchObject({ serverId: 's1', values: { FAL_KEY: 'fal-123' }, name: 'Happy' })
+	})
+
+	it('on GitHub it still looks for a database’s old data and deploys the database, and only the built parts wait (#1800, #1683)', async () => {
+		importWait.every = 5
+		const calls = api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					groupId: 'g1',
+					serviceIds: ['v1', 'db1'],
+					databaseIds: ['db1'],
+					services: { app: 'v1', mariadb: 'db1' },
+				},
+			},
+			'PUT /api/v1/workspaces/w1/projects/p1/build-where': { body: { where: 'github' } },
+			'GET /api/v1/workspaces/w1/services/db1/import': {
+				body: { run: { state: 'passed', reason: 'it had no data on the server.' } },
+			},
+			'POST /api/v1/workspaces/w1/services/db1/deploy': { body: { deploymentId: 'd0' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Add Happy' }))
+		expect(await screen.findByText('Happy is made')).toBeInTheDocument()
+		const order = calls
+			.map((c) => `${c.method} ${c.path.replace('/api/v1/workspaces/w1/', '')}`)
+			.filter((c) => /build-where|services\/db1\/(import|deploy)|groups\/g1\/deploy/.test(c))
+		expect(order).toEqual([
+			'PUT projects/p1/build-where',
+			'GET services/db1/import',
+			'POST services/db1/deploy',
+		])
+	})
+
+	it('a refused switch says which button to press again, and the retry does not make the app twice or switch twice (#1800)', async () => {
+		let puts = 0
+		const calls = api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: { projectId: 'p1', groupId: 'g1', databaseIds: [], services: { app: 'v1' } },
+			},
+			'PUT /api/v1/workspaces/w1/projects/p1/build-where': () =>
+				++puts === 1
+					? { status: 422, body: { error: { code: 'invalid', message: 'GitHub is not reachable.' } } }
+					: { body: { where: 'github' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Add Happy' }))
+		expect(await screen.findByText(/GitHub is not reachable\./)).toBeInTheDocument()
+		expect(screen.getByText(/choose Add Happy again/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Add Happy' }))
+		expect(await screen.findByText('Happy is made')).toBeInTheDocument()
+		expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')).toHaveLength(
+			1,
+		)
+		expect(puts).toBe(2)
+		// Once switched, a retry would not switch again: nothing more is sent.
+	})
+
+	it('an app with a Railpack part builds on this server, and On GitHub says it needs a Dockerfile (#1800)', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						parts: [{ ...happy.parts[0], builder: 'railpack', dockerfile: undefined }, happy.parts[1]],
+					},
+					servers: [test01],
+				},
+			},
+			'POST /api/v1/workspaces/w1/apps': {
+				body: { projectId: 'p1', groupId: 'g1', databaseIds: [], services: { app: 'v1' } },
+			},
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		const gh = await screen.findByRole('radio', { name: 'On GitHub' })
+		expect(gh).toBeDisabled()
+		expect(screen.getByRole('radio', { name: 'On this server' })).toBeChecked()
+		expect(screen.getByText(/needs a Dockerfile to build on GitHub/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() => expect(calls.some((c) => c.path.endsWith('/groups/g1/deploy'))).toBe(true))
+		expect(calls.some((c) => c.path.endsWith('/build-where'))).toBe(false)
+	})
+
+	it('a refusal of the set-up shows its words and can be tried again (#1800)', async () => {
+		let n = 0
+		api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: { projectId: 'p1', groupId: 'g1', databaseIds: [], services: { app: 'v1' } },
+			},
+			'PUT /api/v1/workspaces/w1/projects/p1/build-where': { body: { where: 'github' } },
+			'POST /api/v1/workspaces/w1/projects/p1/build/github': () =>
+				++n === 1
+					? {
+							status: 422,
+							body: { error: { code: 'invalid', message: 'Share the repository with the app first.' } },
+						}
+					: { body: { pullRequestUrl: 'https://github.com/iamkingsleyf/Happy/pull/3' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Add Happy' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Open the pull request' }))
+		expect(await screen.findByText('Share the repository with the app first.')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Open the pull request' }))
+		expect(await screen.findByRole('link', { name: 'Pull request #3' })).toBeInTheDocument()
 	})
 
 	it('waits for a database to be let go before it deploys anything (#1683)', async () => {
@@ -748,7 +858,7 @@ describe('Add an app', () => {
 		await userEvent.click(screen.getByRole('radio', { name: 'My own domain' }))
 		await userEvent.type(screen.getByPlaceholderText('happy.example.com'), 'happy.example.com')
 		await deployHere()
-		expect(await screen.findByText(/choose Deploy again to carry on/)).toBeInTheDocument()
+		expect(await screen.findByText(/choose Deploy Happy again to carry on/)).toBeInTheDocument()
 		await deployHere()
 		expect(await screen.findByText('Deploying Happy')).toBeInTheDocument()
 		expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/v1/workspaces/w1/apps')).toHaveLength(
@@ -1015,6 +1125,7 @@ describe('Add an app', () => {
 		})
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('radio', { name: 'On this server' }))
 		expect(await screen.findByText(/test-01 does not build images/)).toBeInTheDocument()
 	})
 
