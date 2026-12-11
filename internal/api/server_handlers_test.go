@@ -37,6 +37,9 @@ func newServerEnv(t *testing.T) *env {
 type healthyServer struct {
 	eng *deploys.Engine
 	tun *fleet.Tunnels
+	// stall, when it says true for a job, leaves that job unanswered, so the
+	// deploy it belongs to keeps running.
+	stall func(proto.Job) bool
 }
 
 // SendFrame repeats tunnel bytes back, like a database that echoes.
@@ -49,6 +52,9 @@ func (h *healthyServer) SendFrame(_ context.Context, server uuid.UUID, id uint32
 func (h *healthyServer) Send(_ context.Context, server uuid.UUID, typ string, body any) error {
 	if typ == proto.TypeJob {
 		j := body.(proto.Job)
+		if h.stall != nil && h.stall(j) {
+			return nil
+		}
 		go func() {
 			raw, _ := json.Marshal(proto.JobResult{ID: j.ID, OK: true, Step: string(j.Kind)})
 			h.eng.HandleMessage(context.Background(), server, proto.Envelope{V: proto.Version, Type: proto.TypeJobResult, Body: raw})

@@ -7,6 +7,7 @@ package deploys_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -207,4 +208,121 @@ func (g *gitFixture) builtOnAndRun(t *testing.T, id uuid.UUID) (builtOn, run str
 func (g *gitFixture) builtOn(t *testing.T, id uuid.UUID) string {
 	on, _ := g.builtOnAndRun(t, id)
 	return on
+}
+
+// firstRunFailedAtRelease makes the 1.14.0 shape: the app's first run from
+// GitHub failed at the release step and its database was never started. It
+// runs the first deploy with the release step failing, then puts the
+// database back to "never started" (as a 1.14.0 first run left it) and
+// returns the failed deployment of the built parts.
+func (g *gitFixture) firstRunFailedAtRelease(t *testing.T, project uuid.UUID, tag string, database uuid.UUID) uuid.UUID {
+	t.Helper()
+	g.h.failFor["web/release"] = "the migration could not run"
+	g.h.failFor["worker/release"] = "the migration could not run"
+	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		g.wait(t, id)
+	}
+	failed := out["deploymentId"].(uuid.UUID)
+	if d := g.get(t, failed); d.Status != deploys.StatusFailed || d.FailedStep != "release" {
+		t.Fatalf("the first run = %s at %q, want failed at release", d.Status, d.FailedStep)
+	}
+	if _, err := g.pool.Exec(context.Background(), `update services set live_settings = null, live_image = null, live_tag = null where id = $1`, database); err != nil {
+		t.Fatal(err)
+	}
+	delete(g.h.failFor, "web/release")
+	delete(g.h.failFor, "worker/release")
+	return failed
+}
+
+// #1845: Retry from the release step takes the app's never-started database
+// along, as the first deploy does, so the release step has a database.
+func TestAppDeploy_RetryFromTheReleaseStepStartsTheNeverStartedDatabase(t *testing.T) {
+	g := setupGit(t)
+	project, tag, database := g.twoBuiltAndADatabase(t)
+	failed := g.firstRunFailedAtRelease(t, project, tag, database)
+	startsBefore, jobsBefore := len(startedNames(g.h, proto.JobStart)), len(order(g.h))
+	releasesBefore := g.h.count(proto.JobRelease)
+
+	g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": failed})
+	if d := g.wait(t, failed); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the retry = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+	}
+	if names := startedNames(g.h, proto.JobStart)[startsBefore:]; !slices.Contains(names, "web-db") {
+		t.Fatalf("the retry started %v, want the database too", names)
+	}
+	got := order(g.h)[jobsBefore:]
+	dbStart := slices.Index(got, "start:web-db")
+	rel := slices.IndexFunc(got, func(s string) bool { return s == "release:web" || s == "release:worker" })
+	if dbStart < 0 || rel < 0 || dbStart > rel || slices.Index(got, "health:web-db") > rel {
+		t.Fatalf("order = %v, want the database started and healthy before the release step", got)
+	}
+	if g.h.count(proto.JobRelease) == releasesBefore {
+		t.Fatal("the release step did not run again")
+	}
+	var live bool
+	if err := g.pool.QueryRow(context.Background(), `select live_settings is not null from services where id = $1`, database).Scan(&live); err != nil || !live {
+		t.Fatalf("the database is live = %v, %v", live, err)
+	}
+}
+
+// #1846: an app's first deploy from GitHub takes a database a part is linked
+// to, as the dashboard's whole-app first deploy does, and leaves a database
+// no part is linked to alone.
+func TestAppDeploy_FirstDeployLeavesADatabaseNoPartIsLinkedToAlone(t *testing.T) {
+	g := setupGit(t)
+	project, tag, _ := g.twoBuiltAndADatabase(t)
+	stray := g.service(t, g.env, "stray-db")
+	if _, err := g.pool.Exec(context.Background(), `update services set kind = 'database' where id = $1`, stray); err != nil {
+		t.Fatal(err)
+	}
+	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); d.Status != deploys.StatusSucceeded {
+			t.Fatalf("deployment %s = %s (%s: %s)", id, d.Status, d.FailedStep, d.Reason)
+		}
+	}
+	names := startedNames(g.h, proto.JobStart)
+	if slices.Contains(names, "stray-db") || !slices.Contains(names, "web-db") {
+		t.Fatalf("started %v, want the linked web-db and not stray-db", names)
+	}
+}
+
+// #1847: the Activity line says the parts start first and never ran before,
+// not that they were started (they may not have been).
+func TestAppDeploy_ActivitySaysTheReadyMadePartsStartFirst(t *testing.T) {
+	g := setupGit(t)
+	project, tag, _ := g.twoBuiltAndADatabase(t)
+	g.h.failFor["web-db/start"] = "the database could not start"
+	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		g.wait(t, id)
+	}
+	a := g.activity(t)
+	if len(a) == 0 || !strings.Contains(a[0], "It also starts web-db first, which never ran before.") || strings.Contains(a[0], "also started") {
+		t.Fatalf("activity = %q", a)
+	}
+}
+
+// #1847: the deploy list's entry takes its tag and commit from a built
+// part's deployment, never the database's that goes first.
+func TestAppDeploy_TheEntryCarriesABuiltPartsTagNotTheDatabases(t *testing.T) {
+	g := setupGit(t)
+	project, tag, database := g.twoBuiltAndADatabase(t)
+	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		g.wait(t, id)
+	}
+	built := g.get(t, out["deploymentId"].(uuid.UUID))
+	if slices.Contains(built.ServiceIDs, database) {
+		t.Fatal("the answer holds the database")
+	}
+	l := g.entries(t, deploys.EntryFilter{Limit: 10})
+	if len(l.Deploys) != 1 {
+		t.Fatalf("%d entries, want 1", len(l.Deploys))
+	}
+	e := l.Deploys[0]
+	if e.Tag != built.Tag || e.Commit != built.CommitSHA || e.Source != built.Source || e.Tag == "18" {
+		t.Fatalf("entry tag %q commit %q source %q, want the built part's %q %q %q", e.Tag, e.Commit, e.Source, built.Tag, built.CommitSHA, built.Source)
+	}
 }

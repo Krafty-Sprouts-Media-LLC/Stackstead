@@ -11,6 +11,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 - **Try again** from the release step on an app's first deploy from GitHub that failed before 1.14.1 now starts the app's database first, as the first deploy does, so the release step has a database to reach (#1845).
 - An app's first deploy from GitHub now starts the databases a part is linked to and the other ready-made parts, as the dashboard's first deploy of the app does, and leaves a database no part uses alone (#1846).
+- The Activity line of that first deploy now says "It also starts X first, which never ran before." when the deploy is requested, the app's entry in the deploy list shows the app's version and not the database's, and a workflow call that waits out its 30 minutes answers with one deployment id and the address of that same deployment (#1847).
 
 ## [1.14.1] - 2026-12-11
 
