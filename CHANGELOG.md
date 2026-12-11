@@ -7,6 +7,8 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+- An owner can ask a helper to let go of an old part it still holds stopped after an undone conversion: **Let the helper start it…** on the part's Settings (#1574).
+
 ## [1.14.0] - 2026-12-11
 
 Apps can build on GitHub instead of on their server, Deployments speaks plainly, and the deploy group panel is organised by what you want to happen. Update with the **Update** button; helpers update themselves.

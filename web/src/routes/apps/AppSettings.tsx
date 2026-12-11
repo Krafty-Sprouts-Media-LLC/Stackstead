@@ -77,7 +77,13 @@ import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
 import { dangerLines, sizeLines, useStopDatabase } from '@/routes/apps/part/database/Control'
-import { ConvertDialog, convertLine, convertRunQuery, sqlImage } from '@/routes/apps/part/database/Convert'
+import {
+	ConvertDialog,
+	convertLine,
+	convertRunQuery,
+	releaseLine,
+	sqlImage,
+} from '@/routes/apps/part/database/Convert'
 import { type DatabaseLines, databaseLines } from '@/routes/apps/part/database/Settings'
 import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { imageFolderLines } from '@/routes/apps/part/settings/ImageFolders'
@@ -872,6 +878,7 @@ export function AppSettingsPane({
 	const convertRuns = useQueries({ queries: sqlParts.map((x) => convertRunQuery(w.id, x.id)) })
 	const [converting, setConverting] = useState<{ id: string; name: string } | null>(null)
 	const [writableAgain, setWritableAgain] = useState<{ id: string; name: string } | null>(null)
+	const [releasing, setReleasing] = useState<{ id: string; name: string } | null>(null)
 	const convertOf = (id: string) => convertRuns[sqlParts.findIndex((x) => x.id === id)]?.data?.run
 	const slug = p.slug ?? p.id
 	const base = `/${w.id}/apps/${slug}`
@@ -1250,6 +1257,14 @@ export function AppSettingsPane({
 								open: () => setConverting({ id: s.id, name: s.name }),
 								writable: () => setWritableAgain({ id: s.id, name: s.name }),
 							}),
+							...(() => {
+								const rel = releaseLine({
+									run: convertOf(s.id),
+									owner,
+									release: () => setReleasing({ id: s.id, name: s.name }),
+								})
+								return rel ? [rel] : []
+							})(),
 						])
 					: []),
 				...group('health', 'Health & restarts', ActivityIcon, l.health),
@@ -1494,6 +1509,19 @@ export function AppSettingsPane({
 					if (!writableAgain) return
 					await api(`${wsPath(w.id)}/services/${writableAgain.id}/convert/writable`, { method: 'POST' })
 					await qc.invalidateQueries({ queryKey: ['convert-run', w.id, writableAgain.id] })
+				}}
+			/>
+			<Confirm
+				open={!!releasing}
+				onOpenChange={(o) => !o && setReleasing(null)}
+				title={`Ask the helper to let go of ${releasing?.name ?? 'it'}?`}
+				desc="After an undone conversion, the helper keeps the old part stopped. This lets it go, so the part runs again if it is meant to run. Its apps are not started. Activity keeps the record."
+				action="Let the helper start it"
+				destructive={false}
+				onConfirm={async () => {
+					if (!releasing) return
+					await api(`${wsPath(w.id)}/services/${releasing.id}/convert/release`, { method: 'POST' })
+					await qc.invalidateQueries({ queryKey: ['convert-run', w.id, releasing.id] })
 				}}
 			/>
 			{converting && (
