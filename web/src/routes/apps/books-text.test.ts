@@ -78,7 +78,7 @@ describe('booksLine', () => {
 	it('kind: held down by its limit says all of the limit', () => {
 		expect(
 			booksLine({ ...base, bookedWhy: 'kind', settings: set({ memoryBytes: 256 * MB }) }, 'biokpo').note,
-		).toContain("that's all of its 256 MB limit, as the usual figure for this kind of part is more;")
+		).toContain("that's all of its 256 MB limit, as the usual figure for this kind of part is at least that;")
 	})
 	it('a paused part sets nothing aside, schedule or not', () => {
 		expect(booksLine({ ...base, settings: set({ paused: true, schedule: '0 * * * *' }) }, 'biokpo')).toEqual({

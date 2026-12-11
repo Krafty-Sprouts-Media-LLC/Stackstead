@@ -29,7 +29,7 @@ export function startWords(
 	switch (why) {
 		case 'kind':
 			return all
-				? `Until it has run for a day, that's all of ${limit}, as the usual figure for this kind of part is more; ${then}`
+				? `Until it has run for a day, that's all of ${limit}, as the usual figure for this kind of part is at least that; ${then}`
 				: `Until it has run for a day, that's the usual figure for this kind of part; ${then}`
 		case 'half':
 			if (limitMb <= 0) return `Until it has run for a day, that's half of ${limit}; ${then}`

@@ -139,7 +139,7 @@ async function put(l: Line, v: Value) {
 	}
 }
 
-function TextControl({ l }: { l: Line }) {
+function TextControl({ l, describedBy }: { l: Line; describedBy?: string }) {
 	const [editing, setEditing] = useState(false)
 	const [draft, setDraft] = useState(String(l.value ?? ''))
 	const [busy, setBusy] = useState(false)
@@ -159,6 +159,7 @@ function TextControl({ l }: { l: Line }) {
 					// biome-ignore lint/a11y/noAutofocus: Change opens the field for typing.
 					autoFocus
 					aria-label={l.label}
+					aria-describedby={describedBy}
 					value={draft}
 					onChange={(e) => setDraft(e.target.value)}
 					className={cn('h-8 w-60 max-w-full', l.mono && 'font-mono')}
@@ -188,6 +189,7 @@ function TextControl({ l }: { l: Line }) {
 					type="button"
 					className="shrink-0 text-note font-medium text-brand underline-offset-3 hover:underline"
 					aria-label={`Change ${l.label}`}
+					aria-describedby={describedBy}
 					onClick={() => {
 						setDraft(v)
 						setEditing(true)
@@ -268,6 +270,7 @@ function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 						size="icon-sm"
 						variant="ghost"
 						aria-label={`Fewer: ${l.label}`}
+						aria-describedby={describedBy}
 						disabled={n <= min}
 						onClick={() => void put(l, n - 1)}
 					>
@@ -278,6 +281,7 @@ function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 						size="icon-sm"
 						variant="ghost"
 						aria-label={`More: ${l.label}`}
+						aria-describedby={describedBy}
 						disabled={n >= max}
 						onClick={() => void put(l, n + 1)}
 					>
@@ -287,13 +291,14 @@ function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 			)
 		}
 		case 'text':
-			return <TextControl l={l} />
+			return <TextControl l={l} describedBy={describedBy} />
 		case 'action':
 			return (
 				<Button
 					size="sm"
 					variant={l.danger ? 'destructive' : 'outline'}
 					className={l.danger ? 'bg-bg' : undefined}
+					aria-describedby={describedBy}
 					disabled={!!l.readonly || !l.run}
 					onClick={l.run}
 				>
@@ -365,6 +370,7 @@ export function LineRow({
 export function SettingLine({ l }: { l: Line }) {
 	const tip = tipOf(l)
 	const dirty = changed(l)
+	const noteId = useId()
 	return (
 		<div
 			id={`set-${l.k}`}
@@ -406,7 +412,6 @@ export function SettingLine({ l }: { l: Line }) {
 			<span
 				className={cn(
 					'flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start',
-					l.type === 'info' && 'max-w-3/5 max-page:max-w-full',
 				)}
 			>
 				{dirty && l.save && !l.readonly && l.def !== undefined && (
@@ -418,12 +423,12 @@ export function SettingLine({ l }: { l: Line }) {
 						Reset
 					</button>
 				)}
-				<Control l={l} describedBy={l.note ? `note-${l.k}` : undefined} />
+				<Control l={l} describedBy={l.note ? noteId : undefined} />
 				{l.after?.()}
 			</span>
 			{l.note && (
 				<span
-					id={`note-${l.k}`}
+					id={noteId}
 					data-v7="s7-note"
 					className="block w-full basis-full text-note leading-sh text-ink-3"
 				>

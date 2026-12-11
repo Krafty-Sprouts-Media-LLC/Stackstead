@@ -34,8 +34,8 @@ describe('the settings engine', () => {
 		const row = document.querySelector('[data-line]') as HTMLElement
 		const label = within(row).getByText('Visitors').parentElement?.parentElement as HTMLElement
 		const value = within(row).getByText(/Only the other parts/).parentElement as HTMLElement
-		expect(value.className).toContain('max-w-3/5')
-		expect(value.className).toContain('max-page:max-w-full')
+		// The drawing's value has no max-width (v7-match), so the label's share alone caps it.
+		expect(value.className).not.toContain('max-w')
 		expect(label.className).toContain('min-w-2/5')
 		expect(within(row).getByText(/Only the other parts/).className).toContain('text-right')
 	})
@@ -55,8 +55,25 @@ describe('the settings engine', () => {
 		expect(row.className).not.toMatch(/(^| )gap-4\.5/)
 		const note = within(row).getByText('Why it is kept.')
 		expect(note.id).toBeTruthy()
-		expect(note.className).not.toContain('order-last')
+		expect(note.id).not.toContain(' ')
 		expect(within(row).getByRole('switch')).toHaveAttribute('aria-describedby', note.id)
+	})
+	it('every kind of control points at the note (#1808)', () => {
+		pane([
+			{ k: 'n', label: 'Copies', type: 'number', value: 2, save: async () => {}, note: 'Note n.' },
+			{ k: 't', label: 'Name', type: 'text', value: 'x', save: async () => {}, note: 'Note t.' },
+			{ k: 'a', label: 'Go', type: 'action', cta: 'Run it', run: () => {}, note: 'Note a.' },
+		])
+		const id = (t: string) => screen.getByText(t).id
+		expect(screen.getByRole('button', { name: 'More: Copies' })).toHaveAttribute(
+			'aria-describedby',
+			id('Note n.'),
+		)
+		expect(screen.getByRole('button', { name: 'Change Name' })).toHaveAttribute(
+			'aria-describedby',
+			id('Note t.'),
+		)
+		expect(screen.getByRole('button', { name: 'Run it' })).toHaveAttribute('aria-describedby', id('Note a.'))
 	})
 	it('an info line keeps its value short and puts the explanation under the label, never in the label or value slot (#1808)', () => {
 		const long =
