@@ -29,7 +29,7 @@ description: Hear about a broken app before a visitor does, once when it starts 
 | **A disk will be full soon** | at its pace over the last 7 days, a server's disk will be full within 14 days (wakes within 3 days) | more than 21 days away, and under 90% |
 | **Disk nearly full** | over 95% | under 90% |
 | **Memory nearly full** | a server's memory stays over 90% full for 10 minutes; it names the parts using the most | at or under 85% |
-| **Deploy failed** | a deploy does not finish | the next one succeeds |
+| **Deploy failed** | a deploy does not finish. When a step that runs once for the whole app fails (the release step, a download, a backup before it), you get one alert for the app, not one for each part | the next one succeeds |
 | **A deploy is waiting for you** | a deploy has waited over an hour for a choice (its question is in the alert); it holds the app's deploys and the control server's automatic update | it goes on, is stopped or ends |
 | **Scheduled run failed or missed** | a scheduled service's run fails, or has not run 10 minutes after it was due | the next run succeeds |
 | **Check-in missed or failed** | a job does not check in on time, or reports a failure | its next good call |
@@ -117,11 +117,11 @@ Not every alert is worth waking someone. Each one has a **level**:
 | **Tell me today** | What can wait for the morning: a failed deploy, slower than usual, more requests failing than usual (under 5%), a scheduled run failed or missed, a check-in missed, a disk full within 14 days, a part out of memory. | Every channel that takes it, and email. During quiet hours it waits for the morning. |
 | **Just keep it** | What Stackstead handles itself, such as a certificate it renews. | The bell and **Alerts**. A channel may take it; email never does. |
 
-**Data at risk always wakes**, whatever else is set.
+**Data at risk always wakes**, whatever else is set. The tag beside an alert on the Alerts page (**Wake me**, **Tell me today** or **Just keep it**) is the level it was sent at, so a failing backup shows **Wake me**.
 
 **Channels.** In **Settings, Where alerts go**, each channel has three switches, one per level. A Telegram chat starts with Wake me and Tell me today. A channel is used once its test message arrives. If it fails three times in a way trying again will not fix (a refused token or login, a chat that does not exist), it **pauses** itself and says why, and a **Not delivering** alert goes through your other channels. Put it right and send a test to turn it back on.
 
-**Email.** A workspace has one **mail service** (any SMTP server: ZeptoMail, Resend, Postmark, SES, Mailgun). Each person chooses how much they get by email, under **Settings, Your account, Alerts by email**: **Everything**, **Only what wakes me**, **Only what is mine** (outages of apps they were added to, and deploys they started), or **None**. Owners and admins start at Everything, developers and viewers at Only what is mine. **Other addresses**, such as a shared inbox, can be added beside the people.
+**Email.** A workspace has one **mail service** (any SMTP server: ZeptoMail, Resend, Postmark, SES, Mailgun). Each person chooses how much they get by email, under **Settings, Your account, Alerts by email**: **Everything**, **Only what wakes me**, **Only what is mine** (outages of apps they were added to, and deploys they started), or **None**. Owners and admins start at Everything, developers and viewers at Only what is mine. **Settings, Where alerts go** has a line, **Your own alerts by email**, that shows your choice and leads there. If your choice cannot be read, the line in Your account says so and offers **Try again**. **Other addresses**, such as a shared inbox, can be added beside the people.
 
 **Quiet hours.** Choose a window, such as 23:00 to 07:00, in your time zone. During it, Tell me today waits; at the end, what is still going on is sent once, as one message: "Overnight: 2 problems still going on". What started and ended during the night sends nothing. Wake me always comes through.
 

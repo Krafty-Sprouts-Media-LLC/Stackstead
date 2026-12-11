@@ -314,6 +314,23 @@ func TestDeployFailedOnceThenClears(t *testing.T) {
 	}
 }
 
+// A deployment that failed at a step that runs once for the app is one
+// alert, named for the app, and a good deploy clears it (#1827).
+func TestAppDeployFailedIsOneAlertNamedForTheApp(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	dep := uuid.New()
+	w.r.AppDeployFailed(ctx, w.ws, w.svc, dep, "release", "The command exited with code 1.")
+	w.deliver(t)
+	if got := w.rec.subjects(); len(got) != 1 || got[0] != "Deploy failed: Shop" {
+		t.Fatalf("sent %v", got)
+	}
+	w.r.DeploySucceeded(ctx, w.ws, w.svc)
+	if w.open(t, alerts.KindDeployFailed) != 0 {
+		t.Fatal("a successful deploy did not clear it")
+	}
+}
+
 func TestServerSilentAfter5Minutes(t *testing.T) {
 	w := newRWorld(t)
 	w.now = w.now.Add(4 * time.Minute)

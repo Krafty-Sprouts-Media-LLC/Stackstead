@@ -679,6 +679,10 @@ func (w *watcher) DeployFailed(_ context.Context, _, svc, _ uuid.UUID, step, rea
 	w.failedFor = append(w.failedFor, svc)
 }
 
+func (w *watcher) AppDeployFailed(ctx context.Context, ws, svc, dep uuid.UUID, step, reason string) {
+	w.DeployFailed(ctx, ws, svc, dep, step, reason)
+}
+
 func (w *watcher) DeploySucceeded(context.Context, uuid.UUID, uuid.UUID) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
