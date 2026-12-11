@@ -210,6 +210,8 @@ Stackstead can check your registry and deploy new images by itself, with nothing
 
 It says *Watching for v2.\*. New images deploy by themselves.* Like a CI deploy, it changes only the image; staged changes wait for a deploy from the dashboard. **Stop watching** ends it.
 
+A pattern stops at its major version. With `v2.*`, a `v3.0.0` image is left alone and the trigger log says *ignored: tag v3.0.0 does not match v2.\**. To move to a new major version, deploy it once from the dashboard, then change **Watch for** to `v3.*`. A pattern such as `v*` (or `*` for tags without a `v`) follows every release, major versions included. Write the pattern the way your tags are written: tags like `1.4.0` need `1.*`, not `v1.*`.
+
 ## The trigger log
 
 Every request to deploy is listed in the **Trigger log** in the service's **Deployments** section, with what happened and why, including requests that changed nothing. The last 500 are kept.
