@@ -216,10 +216,13 @@ export function zoneOffset(iso: string): number {
 export function localUtcClocks(text: string, at?: string | null): string {
 	const t = at && !Number.isNaN(Date.parse(at)) ? at : new Date().toISOString()
 	const offset = zoneOffset(t)
-	return text.replace(/(?<![\d:])(\d{2}):(\d{2}) UTC\b/g, (_, h: string, m: string) => {
-		const minutes = (((Number(h) * 60 + Number(m) + offset) % 1440) + 1440) % 1440
-		return `${String(Math.trunc(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
-	})
+	return text.replace(
+		/(?<![\d:])(?<!\d{1,2} [A-Z][a-z]{2,8} )(\d{2}):(\d{2}) UTC\b(?![+-]\d)/g,
+		(_, h: string, m: string) => {
+			const minutes = (((Number(h) * 60 + Number(m) + offset) % 1440) + 1440) % 1440
+			return `${String(Math.trunc(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+		},
+	)
 }
 
 /**

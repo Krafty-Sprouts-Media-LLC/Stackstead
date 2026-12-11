@@ -953,6 +953,10 @@ type deployRun struct {
 
 // stepStamp is a step line's clock. It is always UTC, whatever zone the control server is in,
 // because the dashboard reads it as UTC and moves it to the viewer's zone (#1792).
+// utcWhen is a moment for an Activity line: UTC, said as UTC. The database hands times back in the
+// control server's own zone, which the reader is not told (#1806).
+func utcWhen(t time.Time) string { return t.UTC().Format("2 Jan 15:04") + " UTC" }
+
 func stepStamp(t time.Time) string { return t.UTC().Format("15:04:05") }
 
 func (r *deployRun) log(format string, args ...any) {
@@ -3324,7 +3328,7 @@ func (e *Engine) rollbackRequest(ctx context.Context, tx pgx.Tx, c actions.Call,
 		}
 		req.images, req.Commit = built, old.CommitSHA
 	}
-	summary += fmt.Sprintf(" (deployment of %s). Database changes were not undone, and variables keep their current values.", old.CreatedAt.Format("2 Jan 15:04"))
+	summary += fmt.Sprintf(" (deployment of %s). Database changes were not undone, and variables keep their current values.", utcWhen(old.CreatedAt))
 	for _, s := range svcs {
 		if note := crossSources(s, built[s.ID], snaps[s.ID], "this runs"); note != "" {
 			summary += " " + note + "."
