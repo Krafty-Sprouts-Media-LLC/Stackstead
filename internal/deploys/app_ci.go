@@ -107,11 +107,11 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 	for _, s := range built {
 		tags[s.ID] = tag + "@" + digests[s.Name]
 	}
-	// An app's first deploy from GitHub also starts the ready-made parts
-	// nothing has started yet (#1841), as a dashboard first deploy of the
-	// app does: they come first in the batch, so a database is up before
-	// the release step needs it. Ready-made parts that were deployed
-	// before are left alone.
+	// An app's first deploy from GitHub (none of its built parts was ever
+	// deployed) also starts the ready-made parts nothing has started yet
+	// (#1841), as a dashboard first deploy of the app does: they come first
+	// in the batch, so a database is up before the release step needs it.
+	// On every later run, ready-made parts are left alone.
 	fresh, err := neverDeployedReadyMade(ctx, tx, c.WorkspaceID, project, built)
 	if err != nil {
 		return actions.Result{}, err
@@ -121,25 +121,46 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 	}
 	batch := uuid.Must(uuid.NewV7())
 	var reqs []Request
+	// answer is the first deployment that holds a built part: the one the
+	// workflow is told about, never a database's.
+	answer := -1
 	for _, u := range unitsOf(append(slices.Clone(fresh), built...)) {
-		reqs = append(reqs, Request{WorkspaceID: c.WorkspaceID, GroupID: u.group, ServiceID: u.service, Trigger: TriggerCI, Source: source,
-			CIRun: run, BuiltOn: BuiltOnGitHub, Actor: c.Actor, tags: tags, ownImage: true, batch: &batch})
+		req := Request{WorkspaceID: c.WorkspaceID, GroupID: u.group, ServiceID: u.service, Trigger: TriggerCI, Source: source,
+			Actor: c.Actor, tags: tags, ownImage: true, batch: &batch}
+		// Only a deployment of a built part is built on GitHub, with the run.
+		if slices.ContainsFunc(built, func(b services.Service) bool {
+			return u.service != nil && b.ID == *u.service || u.group != nil && b.GroupID != nil && *b.GroupID == *u.group
+		}) {
+			req.CIRun, req.BuiltOn = run, BuiltOnGitHub
+			if answer < 0 {
+				answer = len(reqs)
+			}
+		}
+		reqs = append(reqs, req)
 	}
 	ids, err := e.createAll(ctx, tx, reqs)
 	if err != nil {
 		return actions.Result{}, err
 	}
 	var names []string
-	for _, s := range append(slices.Clone(fresh), built...) {
+	for _, s := range built {
 		names = append(names, s.Name)
+	}
+	alongside := ""
+	if len(fresh) > 0 {
+		var ready []string
+		for _, s := range fresh {
+			ready = append(ready, s.Name)
+		}
+		alongside = " It also started " + strings.Join(ready, ", ") + ", not started before."
 	}
 	short := tag
 	if len(short) > 7 {
 		short = short[:7]
 	}
 	return actions.Result{
-		Output:      map[string]any{"deploymentId": ids[0], "deploymentIds": ids, "deployId": batch},
-		Activity:    activityEntry("Deploy of "+p.Name+" ("+strings.Join(names, ", ")+") to "+short+", built on GitHub, requested from CI", "deployment", ids[0]),
+		Output:      map[string]any{"deploymentId": ids[answer], "deploymentIds": ids, "deployId": batch},
+		Activity:    activityEntry("Deploy of "+p.Name+" ("+strings.Join(names, ", ")+") to "+short+", built on GitHub, requested from CI."+alongside, "deployment", ids[answer]),
 		AfterCommit: func() { e.startInOrder(ids) },
 	}, nil
 }
@@ -147,7 +168,9 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 // neverDeployedReadyMade is the app's production parts that are not built
 // from the repository (PostgreSQL, Redis) and that have never been deployed:
 // the ones an app's first deploy from GitHub starts before the built parts.
-// A part that was deployed before is not one.
+// It is empty unless the app was never deployed (no built part has run), and
+// leaves out a part that builds on the server (a Git part, whose repository
+// may not be set yet), which the workflow cannot deploy.
 func neverDeployedReadyMade(ctx context.Context, q db.Querier, ws, project uuid.UUID, built []services.Service) ([]services.Service, error) {
 	env, err := projects.ProductionEnvironment(ctx, q, ws, project)
 	if err != nil {
@@ -157,9 +180,12 @@ func neverDeployedReadyMade(ctx context.Context, q db.Querier, ws, project uuid.
 	if err != nil {
 		return nil, err
 	}
+	if slices.ContainsFunc(built, func(b services.Service) bool { return b.LiveSettings != nil }) {
+		return nil, nil
+	}
 	var out []services.Service
 	for _, s := range all {
-		if s.LiveSettings == nil && !slices.ContainsFunc(built, func(b services.Service) bool { return b.ID == s.ID }) {
+		if s.LiveSettings == nil && s.Source.Active != services.SourceGit && !slices.ContainsFunc(built, func(b services.Service) bool { return b.ID == s.ID }) {
 			out = append(out, s)
 		}
 	}
