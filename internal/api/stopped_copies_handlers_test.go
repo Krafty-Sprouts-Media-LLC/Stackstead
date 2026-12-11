@@ -326,3 +326,37 @@ func TestStoppedAnswerSaysTheCopysPeakAndLimit(t *testing.T) {
 		}
 	}
 }
+
+// #1795: the peak of a copy that died and never came back arrives as a final
+// peak after its last sample, and the stopped answer says it for that run.
+func TestStoppedAnswerSaysAFinalPeak(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	proj, envID, svc, _ := e.project(t, c, ws)
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Minute)
+	started := now.Add(-time.Hour)
+	code := 1
+	if err := metrics.InsertStoppedCopies(ctx, e.deps.Pool, server, []proto.StoppedCopy{
+		{ServiceID: svc, Container: "ss-1-aaaaaaaa-1", At: now.Add(-time.Minute), ExitCode: &code, Lines: []proto.LogLine{{At: now.Add(-time.Minute), Text: "bye"}}},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs := []proto.CopyMem{{Name: "ss-1-aaaaaaaa-1", StartedAt: started, MemBytes: 200 << 20, MemLimitBytes: 768 << 20}}
+	if err := metrics.InsertContainers(ctx, e.deps.Pool, server, now.Add(-2*time.Minute), []proto.ContainerSample{{ServiceID: svc, MemBytes: 200 << 20, Copies: cs}}); err != nil {
+		t.Fatal(err)
+	}
+	final := []proto.CopyMem{{Name: "ss-1-aaaaaaaa-1", StartedAt: started, MemBytes: -1, PeakBytes: 740 << 20}}
+	if err := metrics.InsertContainers(ctx, e.deps.Pool, server, now, []proto.ContainerSample{{ServiceID: svc, MemBytes: -1, Copies: final}}); err != nil {
+		t.Fatal(err)
+	}
+	_, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/projects/"+proj+"/logs/stopped?env=production", nil)
+	cp := out["copies"].([]any)[0].(map[string]any)
+	if cp["peakBytes"] != float64(740<<20) || cp["limitBytes"] != float64(768<<20) {
+		t.Fatalf("copy = %v, want the final 740 MB of 768 MB", cp)
+	}
+}

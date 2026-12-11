@@ -375,6 +375,10 @@ func TestAppMapSaysWhenItsSampleWasTaken(t *testing.T) {
 	old := time.Now().UTC().Add(-2 * time.Minute)
 	mustExec(t, e, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes) values ($1, $2, $3, 7, 146, 768)`, web, server, old)
 	_, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
+	// The server's own clock, so the page can count the age without trusting its own.
+	if now, err := time.Parse(time.RFC3339Nano, out["now"].(string)); err != nil || time.Since(now).Abs() > time.Minute {
+		t.Fatalf("now = %v (%v), want the server's time", out["now"], err)
+	}
 	at, err := time.Parse(time.RFC3339Nano, mapParts(t, out)["web"]["sampledAt"].(string))
 	if err != nil || at.Sub(old).Abs() > time.Second {
 		t.Fatalf("sampledAt = %v (%v), want the sample from 2 minutes ago", at, err)

@@ -139,7 +139,8 @@ func (s *server) appMap(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	out := map[string]any{"environment": nil, "environments": envList(envs), "parts": []mapPart{}}
+	// now is the server's clock, so the page can say how old a sample is without trusting its own (#1795).
+	out := map[string]any{"environment": nil, "environments": envList(envs), "parts": []mapPart{}, "now": s.Now().UTC()}
 	if len(envs) == 0 {
 		writeJSON(w, 200, out)
 		return
