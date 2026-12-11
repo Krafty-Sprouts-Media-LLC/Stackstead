@@ -176,6 +176,12 @@ async function stylesOf(page, selector, props, index = 0, without = null, hide =
 
 const theme = process.env.THEME ?? 'light'
 const only = process.argv.slice(2)
+// A name that is not a page (a stale one from CI's shard list) must stop the run, not compare nothing and pass.
+const unknown = only.filter((n) => !PAGES.some((p) => p.name === n))
+if (unknown.length) {
+	console.log(`✗ no such page: ${unknown.join(', ')} (pages: ${PAGES.map((p) => p.name).join(', ')})`)
+	process.exit(1)
+}
 let failures = 0
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
 // Signs in once and shares the session: the dev sign-in refuses many quick sign-ins in a row.

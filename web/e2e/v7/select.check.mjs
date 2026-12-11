@@ -3,7 +3,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { PAGES } from './pages.mjs'
-import { choose, OWNS, ownersOf, pageCost, shardOf } from './select.mjs'
+import {
+	choose,
+	importsOf,
+	OWNS,
+	ownersOf,
+	pageCost,
+	resolveImport,
+	shardOf,
+	specOwnership,
+} from './select.mjs'
 import { loadSpecs } from './select-cli.mjs'
 
 const names = PAGES.map((p) => p.name)
@@ -35,9 +44,59 @@ test("a page's own route file picks only that page", () => {
 test("a page's spec file and drawing view pick that page", () => {
 	assert.deepEqual(pick(['web/e2e/v7/terminal.mjs']), ['terminal'])
 	assert.deepEqual(pick(['web/e2e/v7/restore.mjs']), ['restore'])
-	assert.deepEqual(pick(['redesign/v7/views/restore.js']), ['restore'])
-	assert.deepEqual(pick(['redesign/v7/views/logs7.js']), ['logs'])
-	assert.deepEqual(pick(['redesign/v7/views/home-empty7.js']), ['home-empty'])
+})
+
+test('any change under redesign/v7, a view included, picks every page', () => {
+	for (const f of [
+		'redesign/v7/views/restore.js',
+		'redesign/v7/views/settings7.js',
+		'redesign/v7/views/new.js',
+	])
+		assert.deepEqual(pick([f]), names, f)
+})
+
+test('the overview files pick overview, map and map-proxy; AppDeployments picks deployments and frame', () => {
+	for (const f of ['overview-blocks.tsx', 'overview-how.tsx'])
+		assert.deepEqual(pick([`web/src/routes/apps/${f}`]), ['overview', 'map', 'map-proxy'], f)
+	assert.deepEqual(pick(['web/src/routes/apps/AppDeployments.tsx']), ['frame', 'deployments'])
+})
+
+test('the dev stack means every page', () => {
+	for (const f of ['deploy/dev/compose.yml', 'tools/task/main.go', 'tools/task/dev.go'])
+		assert.deepEqual(pick([f]), names, f)
+	assert.deepEqual(pick(['deploy/install.sh']), [])
+})
+
+test('importsOf follows every kind of import and folds ../ away', () => {
+	const t = `import a from './a.mjs'
+import { b } from "./b.mjs"
+import './c.mjs'
+export * from '../v7/d.mjs'
+const e = await import('./e.mjs')
+import x from 'node:path'`
+	const r = importsOf(t)
+	assert.deepEqual(r.files, ['./a.mjs', './b.mjs', './c.mjs', '../v7/d.mjs', './e.mjs'])
+	assert.equal(r.readable, true)
+	assert.equal(resolveImport('web/e2e/v7/x.mjs', '../v7/d.mjs'), 'web/e2e/v7/d.mjs')
+	assert.equal(importsOf('await import(name)').readable, false)
+	assert.equal(importsOf('await import(`./\x24{name}.mjs`)').readable, false)
+})
+
+test('a spec whose imports cannot be read touches every page', () => {
+	const page = { name: 'p', states: [] }
+	const other = { name: 'q', states: [] }
+	const specs = {
+		'web/e2e/v7/p.mjs': { text: "import './fix.mjs'", exports: [page] },
+		'web/e2e/v7/q.mjs': { text: 'await import(x)', exports: [other] },
+		'web/e2e/v7/fix.mjs': { text: '', exports: [] },
+	}
+	const own = ownersOf([page, other], specs, { p: [], q: [] })
+	const ask = (f) => choose({ event: 'pull_request', files: [f] }, ['p', 'q'], own).pages
+	assert.deepEqual(ask('web/e2e/v7/fix.mjs'), ['p']) // a side-effect import is followed
+	assert.deepEqual(ask('web/e2e/v7/q.mjs'), ['p', 'q']) // unreadable: everything
+	// An import of a file that is not there cannot be followed either.
+	const gone = specOwnership([page], { 'web/e2e/v7/p.mjs': { text: "import './nope.mjs'", exports: [page] } })
+	assert.equal(gone.p.unreadable, true)
 })
 
 test('a fixture imported by several specs picks every page importing it', () => {
@@ -114,13 +173,10 @@ test('every page has an entry of owned dashboard files, and no entry is left ove
 	for (const k of Object.keys(OWNS)) assert.ok(names.includes(k), `OWNS names ${k}, which is not a page`)
 })
 
-test('every page owns its spec file and a drawing view, so a new page cannot go unclaimed', () => {
+test('every page owns its spec file and every spec is readable, so a new page cannot go unclaimed', () => {
 	for (const n of names) {
 		assert.ok(owners[n].files.length > 0, `${n} has no spec file`)
-		assert.ok(
-			owners[n].views.length + owners[n].src.length + owners[n].files.length > 0,
-			`${n} claims nothing`,
-		)
+		assert.equal(owners[n].unreadable, false, `${n} has an import that cannot be followed`)
 	}
 	// Every spec file that defines a page is picked by that page alone or with its sharers.
 	for (const n of names) assert.ok(pick([owners[n].files[0]]).includes(n), n)

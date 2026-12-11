@@ -1,8 +1,9 @@
-// The CI entry for select.mjs (#1818): prints the pages one shard of the V7 match
-// check compares, space separated, on stdout; why, on stderr (the job log).
+// The CI entry for select.mjs (#1818): chooses the pages once and prints every shard's share of
+// them on stdout (a JSON array of space separated names, then one line with the reason); the
+// explanation goes to stderr (the job log).
 //
 //   node e2e/v7/select-cli.mjs --event pull_request --head-ref feat/x \
-//        --files changed.txt --shard 2 --total 4
+//        --files changed.txt --total 4
 //
 // `--files` is a file with one changed path per line, from the repository root.
 // Without --event the run is a full one, so a local run compares everything.
@@ -29,7 +30,6 @@ export async function loadSpecs() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	const index = Number(arg('shard', '1'))
 	const total = Number(arg('total', '1'))
 	const filesPath = arg('files')
 	const files = filesPath
@@ -41,14 +41,24 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 	const names = PAGES.map((p) => p.name)
 	const cost = Object.fromEntries(PAGES.map((p) => [p.name, pageCost(p)]))
 	const owners = ownersOf(PAGES, await loadSpecs())
-	const picked = choose({ event: arg('event'), headRef: arg('head-ref'), files }, names, owners)
-	const shard = shardOf(picked.pages, (n) => cost[n], index, total)
+	// --full "reason": the changed files could not all be listed (the API stops at 3000), so run everything.
+	const forced = arg('full')
+	const picked = forced
+		? { all: true, reason: forced, pages: names, lines: [] }
+		: choose({ event: arg('event'), headRef: arg('head-ref'), files }, names, owners)
 	const log = (s) => process.stderr.write(`${s}\n`)
-	log(
-		`v7-match shard ${index}/${total}: ${picked.all ? 'FULL RUN' : 'affected pages only'}: ${picked.reason}`,
-	)
+	log(`v7-match: ${picked.all ? 'FULL RUN' : 'affected pages only'}: ${picked.reason}`)
 	for (const l of picked.lines) log(`  ${l}`)
-	log(`  pages chosen (${picked.pages.length} of ${names.length}), cost per shard: ${shard.costs.join(', ')}`)
-	log(`  this shard (cost ${shard.cost}): ${shard.names.join(' ') || 'none'}`)
-	process.stdout.write(shard.names.join(' '))
+	log(`  pages chosen (${picked.pages.length} of ${names.length})`)
+	const shards = []
+	for (let i = 1; i <= total; i++) {
+		const shard = shardOf(picked.pages, (n) => cost[n], i, total)
+		log(`  shard ${i}/${total} (cost ${shard.cost}): ${shard.names.join(' ') || 'none'}`)
+		shards.push(shard.names.join(' '))
+	}
+	// stdout: the pages of every shard as a JSON array, one string (space separated names) per shard,
+	// and the reason on the next line for the shards to print.
+	process.stdout.write(
+		`${JSON.stringify(shards)}\n${picked.all ? 'full run' : 'affected pages'}: ${picked.reason}\n`,
+	)
 }

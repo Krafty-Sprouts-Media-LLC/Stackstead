@@ -15,7 +15,7 @@
 #   count for every part, so a change to CI is always tested in full.
 # - The V7 match check (v7-match, 4 shards) compares only the pages a pull
 #   request's changed files can affect, and every page on a push or a Release
-#   pull request (see the job's comment).
+#   pull request (see v7-pick's comment).
 # - Go's build and test cache is kept between runs (one per shard, newest
 #   first), so packages whose code did not change reuse their earlier result.
 # - Tags do not run CI again: the release workflow waits for this run on the
@@ -46,6 +46,7 @@ jobs:
       web: ${{ steps.f.outputs.web }}
       docs: ${{ steps.f.outputs.docs }}
       install: ${{ steps.f.outputs.install }}
+      v7: ${{ steps.f.outputs.v7 }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -68,6 +69,16 @@ jobs:
               - *ci
               - "web/**"
               - "redesign/v7/**"
+            # What can change a V7 page: the dashboard, the drawing, and the dev stack
+            # and Go code its seed and API come from. select.mjs then picks the pages.
+            v7:
+              - *ci
+              - "web/**"
+              - "redesign/v7/**"
+              - "**/*.go"
+              - go.mod
+              - go.sum
+              - "deploy/**"
             docs:
               - *ci
               - "docs/site/**"
@@ -78,34 +89,40 @@ jobs:
   # served as files) beside the live dashboard on the dev seed, at 1536 and
   # 1920 wide, compared style by style. Its screenshots are kept with the run.
   #
-  # Split over 4 shards (v7-match-shard), each started on its own runner, so a
-  # full run takes about 10 minutes instead of 30. web/e2e/v7/select.mjs picks
-  # the pages and shares them out by cost (screens: states times widths), the
-  # same way in every shard; each shard's log says which pages it was given and
-  # why. Every page is compared on a push (main, release/*) and on a pull request
-  # from a release/* branch (a "Release X" pull request). On any other pull
-  # request into main only the pages the changed files can affect are compared:
-  # a page's own files, spec and drawing view; a changed file that no page
-  # claims (shared styles, components, fixtures, the check itself, package files,
-  # this workflow) means every page. A shard with no page ends at once without
-  # starting the dev stack. The job `v7-match` below is the one check to require:
-  # it fails when any shard fails.
-  v7-match-shard:
+  # Split over 4 shards (v7-match-shard), each on its own runner, so a full run
+  # takes about 10 minutes instead of 30. One job (v7-pick) lists the pull
+  # request's files once and chooses the pages with web/e2e/v7/select.mjs, then
+  # shares them out by cost (screens: states times widths); each shard gets its
+  # list and its log says which pages it was given and why. Every page is
+  # compared on a push (main, release/*), on a pull request from a release/*
+  # branch (a "Release X" pull request), and when the pull request's files
+  # cannot all be listed (3000 or more). On any other pull request into main
+  # only the pages the changed files can affect are compared: a page's own
+  # route files and spec (and the fixtures that spec imports). Any other
+  # change means every page: unclaimed dashboard files, anything under
+  # redesign/v7 (the views share one script namespace and one stylesheet),
+  # the check itself, package files, Go code, deploy/dev and tools/task (the dev
+  # stack), and this workflow. The shards run when web, the drawing, Go or
+  # deploy files changed (the `v7` filter). A shard with no page ends at once
+  # without starting the dev stack. The job `v7-match` below is the one check
+  # to require: it fails when `changes`, the pick or any shard fails.
+  v7-pick:
     needs: changes
-    if: needs.changes.outputs.web == 'true'
-    name: v7-match shard ${{ matrix.shard }}/4
+    if: needs.changes.outputs.v7 == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
+    timeout-minutes: 10
+    outputs:
+      shard1: ${{ steps.pick.outputs.shard1 }}
+      shard2: ${{ steps.pick.outputs.shard2 }}
+      shard3: ${{ steps.pick.outputs.shard3 }}
+      shard4: ${{ steps.pick.outputs.shard4 }}
+      why: ${{ steps.pick.outputs.why }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
-      - name: Choose this shard's pages
+      - name: Choose the pages
         id: pick
         env:
           GH_TOKEN: ${{ github.token }}
@@ -113,36 +130,63 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
+          CHANGED: ${{ github.event.pull_request.changed_files }}
         run: |
           : > /tmp/changed.txt
+          full=()
           if [ "$EVENT" = pull_request ]; then
-            gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' > /tmp/changed.txt
+            if [ "${CHANGED:-0}" -ge 3000 ]; then
+              full=(--full "the pull request changes $CHANGED files, more than the files list can give")
+            else
+              gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' > /tmp/changed.txt
+            fi
           fi
-          pages=$(node web/e2e/v7/select-cli.mjs --event "$EVENT" --head-ref "$HEAD_REF" --files /tmp/changed.txt --shard ${{ matrix.shard }} --total 4)
-          echo "pages=$pages" >> "$GITHUB_OUTPUT"
-      - if: steps.pick.outputs.pages == ''
-        run: echo "No page for this shard; nothing to compare."
-      - if: steps.pick.outputs.pages != ''
+          node web/e2e/v7/select-cli.mjs --event "$EVENT" --head-ref "$HEAD_REF" --files /tmp/changed.txt --total 4 "${full[@]}" > /tmp/pick.out
+          for i in 1 2 3 4; do
+            echo "shard$i=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("/tmp/pick.out","utf8").split("\n")[0])[process.argv[1]-1])' "$i")" >> "$GITHUB_OUTPUT"
+          done
+          echo "why=$(sed -n 2p /tmp/pick.out | tr -d '\r' | cut -c1-300)" >> "$GITHUB_OUTPUT"
+  v7-match-shard:
+    needs: [changes, v7-pick]
+    if: needs.changes.outputs.v7 == 'true'
+    name: v7-match shard ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      PAGES: ${{ needs.v7-pick.outputs[format('shard{0}', matrix.shard)] }}
+      WHY: ${{ needs.v7-pick.outputs.why }}
+    steps:
+      - name: This shard's pages
+        run: |
+          echo "Why: $WHY"
+          echo "Pages of shard ${{ matrix.shard }}/4: ${PAGES:-none}"
+      - if: env.PAGES != ''
+        uses: actions/checkout@v7
+      - if: env.PAGES != ''
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - if: steps.pick.outputs.pages != ''
+      - if: env.PAGES != ''
         uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - if: steps.pick.outputs.pages != ''
+      - if: env.PAGES != ''
         run: npm ci
         working-directory: web
-      - if: steps.pick.outputs.pages != ''
+      - if: env.PAGES != ''
         run: npx playwright-core install --with-deps chromium
         working-directory: web
       - name: Start the dev database
-        if: steps.pick.outputs.pages != ''
+        if: env.PAGES != ''
         run: go run ./tools/task dev-db
       - name: Start the dashboard on the dev seed, and the drawing
-        if: steps.pick.outputs.pages != ''
+        if: env.PAGES != ''
         run: |
           nohup go run ./tools/task dev > /tmp/dev.log 2>&1 &
           nohup python3 -m http.server 5320 -d redesign > /tmp/drawing.log 2>&1 &
@@ -154,29 +198,33 @@ jobs:
           curl -sf http://localhost:8080/api/v1/setup/status > /dev/null || { pkill -f "tools/task dev" || true; nohup go run ./tools/task dev > /tmp/dev.log 2>&1 & sleep 60; }
           tail -5 /tmp/dev.log
       - name: Compare the live pages with the drawing
-        if: steps.pick.outputs.pages != ''
-        run: node e2e/v7-match.mjs ${{ steps.pick.outputs.pages }}
+        if: env.PAGES != ''
+        run: node e2e/v7-match.mjs $PAGES
         working-directory: web
-      - if: always() && steps.pick.outputs.pages != ''
+      - if: always() && env.PAGES != ''
         uses: actions/upload-artifact@v4
         with:
           name: v7-match-screenshots-${{ matrix.shard }}
           path: web/e2e/out/
-      - if: failure() && steps.pick.outputs.pages != ''
+      - if: failure() && env.PAGES != ''
         run: tail -50 /tmp/dev.log
-  # The check name that stays: passes when every shard passed or was skipped
-  # (a change that is not the dashboard's skips the shards), fails when any failed.
+  # The check name that stays. Passes when `changes` succeeded and the pick and
+  # every shard succeeded or were skipped (a change no page can show skips them);
+  # fails otherwise, so a failed `changes` cannot pass by skipping the shards.
   v7-match:
-    needs: v7-match-shard
+    needs: [changes, v7-pick, v7-match-shard]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
-          RESULT: ${{ needs.v7-match-shard.result }}
+          CHANGES: ${{ needs.changes.result }}
+          PICK: ${{ needs.v7-pick.result }}
+          SHARDS: ${{ needs.v7-match-shard.result }}
         run: |
-          echo "The shards: $RESULT"
-          [ "$RESULT" = success ] || [ "$RESULT" = skipped ]
+          echo "changes: $CHANGES, pick: $PICK, shards: $SHARDS"
+          [ "$CHANGES" = success ]
+          for r in "$PICK" "$SHARDS"; do [ "$r" = success ] || [ "$r" = skipped ]; done
   web-check:
     needs: changes
     if: needs.changes.outputs.web == 'true'
