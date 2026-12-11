@@ -1120,7 +1120,6 @@ const LINE_EXCEPTIONS7 = {
 		skip: [
 			...only('live', 'a line the dashboard really has (your tokens)', 'Your tokens'),
 			...only('live', 'a line the dashboard really has (AI clients)', 'AI clients'),
-			...only('drawing', 'not built: the user has no email-alert setting', 'Alerts by email'),
 		],
 	},
 }
