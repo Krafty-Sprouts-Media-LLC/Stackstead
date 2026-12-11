@@ -31,6 +31,9 @@ describe('LinedTable on a narrow screen', () => {
 		expect(label?.className).toContain('@max-row:')
 		expect(name.querySelector('[data-narrow-label]')).toBeNull()
 		expect(end.querySelector('[data-narrow-label]')).toBeNull()
+		// A labelled value takes the whole row, not the column left beside the row's end (Backups' buttons).
+		expect(cpu.className).toContain('@max-row:col-span-full')
+		expect(cpu.className).not.toMatch(/@max-row:col-1(\s|$)/)
 	})
 
 	it('adds no labels to a table drawn without a header', () => {

@@ -31,7 +31,7 @@ const narrowCell = (role?: 'name' | 'end') => (role ? NARROW_CELL[role] : '@max-
 // A stacked cell's label (#1779): beside its value, in a column of its own,
 // so the values line up; only when the table is narrow.
 const NARROW_LABELLED =
-	'@max-row:grid @max-row:grid-cols-(--cols-label) @max-row:items-baseline @max-row:gap-x-3'
+	'@max-row:col-span-full @max-row:grid @max-row:grid-cols-(--cols-label) @max-row:items-baseline @max-row:gap-x-3'
 const NARROW_LABEL = 'hidden text-note text-ink-3 @max-row:block'
 
 /** The table. An empty one says what is missing instead. */
@@ -137,7 +137,7 @@ export function LinedTable<T>({
 										return (
 											<td
 												key={c.id}
-												className={cn('min-w-0', narrowCell(c.role), said && NARROW_LABELLED, c.className)}
+												className={cn('min-w-0', said ? NARROW_LABELLED : narrowCell(c.role), c.className)}
 											>
 												{said && (
 													<span data-narrow-label aria-hidden="true" className={NARROW_LABEL}>
