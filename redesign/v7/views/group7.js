@@ -47,7 +47,7 @@ const GP_REPO = 'ghcr.io/krafty-sprouts-media-llc/telema'
 const GP_LIVE_TAG = '1.2.0'
 const GP_EVERY = [['1m', '1 minute'], ['5m', '5 minutes'], ['15m', '15 minutes'], ['30m', '30 minutes'], ['1h', '1 hour']]
 /** 1.2.0 -> 1.*; v2.4.0 -> v2.*; latest stays latest. */
-const gpSuggest = (tag) => { const m = /^(v?)(\d+)\.\d+/.exec(tag); return m ? m[1] + m[2] + '.*' : tag }
+const gpSuggest = (tag) => { const m = /^(v?)(\d+)\.\d+/.exec(tag); return m ? m[1] + m[2] + '.*' : '' }
 const gpEveryWord = (k) => (GP_EVERY.find((e) => e[0] === k) || GP_EVERY[0])[1].toLowerCase()
 const gpState = () => (S.ui.gp ??= { open: false, mode: 'image', repo: GP_REPO, pat: '1.*', every: '1m', cmd: '', before: '', after: '', part: 'first', saved: { repo: GP_REPO, pat: '1.*', every: '1m' } })
 const gpDiffers = (g) => g.repo.trim() !== g.saved.repo || g.pat.trim() !== g.saved.pat || g.every !== g.saved.every
@@ -136,7 +136,7 @@ ACT.gpSaveArrive = () => { const g = gpState(); g.saved = { repo: g.repo.trim(),
 ACT.gpStopWatch = () => { const g = gpState(); g.pat = ''; g.saved.pat = ''; gpDraw(); toast('Stopped watching the registry.') }
 ACT.gpSaveName = () => toast('Saved the name: the deploy group is now ' + ($('#gp-name')?.value || 'telema') + '.')
 ACT.gpSaveCmds = () => { const g = gpState(); g.savedCmds = !!(g.cmd || g.before || g.after); toast('Saved the commands around a deploy.') }
-ACT.gpLeave = () => confirmBox({ title: 'Leave the group telema?', body: 'web stops deploying with its group. The group’s commands no longer run for it, and registry watching stops for it. Undo is in the notice after you leave.', cta: 'Leave the group', tone: 'bad', run: () => toast('web left telema. Its release step no longer runs for it.', '', 'ok', () => {}) })
+ACT.gpLeave = () => confirmBox({ title: 'Leave the group telema?', body: 'web stops deploying with its group. The group\'s release step and before and after commands no longer run for it, and registry watching stops for it. Undo is in the notice after you leave.', cta: 'Leave the group', tone: 'bad', run: () => toast('web left telema. Its release step no longer runs for it.', '', 'ok', () => {}) })
 INPUT.gpRepo = (v) => { gpState().repo = v; gpNowDraw() }
 INPUT.gpPat = (v) => { gpState().pat = v; gpNowDraw() }
 INPUT.gpCmd = (v) => { gpState().cmd = v }
