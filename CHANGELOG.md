@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-11
+
+An app built on GitHub now starts its database on its first deploy, plus database fixes. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - An app built on GitHub now starts its ready-made parts (a database, Redis) on its very first deploy from the workflow, before the parts built on GitHub (#1841). Before, the workflow's first run deployed only the built parts, the ready-made ones never started, and the release step had no database to reach. Later runs leave the ready-made parts alone. **If your app's first run failed this way:** after updating, run the workflow again (re-run it on GitHub, or push); **Retry from the release step** does not start the database. **If your app's first run went through without its databases on 1.14.0:** deploy those databases from the dashboard; later runs won't start them.
