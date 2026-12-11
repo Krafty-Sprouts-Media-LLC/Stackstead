@@ -13,6 +13,9 @@
 #   only when its part did (a dashboard-only change skips the Go tests, a
 #   design or note change skips everything). The workflow files themselves
 #   count for every part, so a change to CI is always tested in full.
+# - The V7 match check (v7-match, 4 shards) compares only the pages a pull
+#   request's changed files can affect, and every page on a push or a Release
+#   pull request (see the job's comment).
 # - Go's build and test cache is kept between runs (one per shard, newest
 #   first), so packages whose code did not change reuse their earlier result.
 # - Tags do not run CI again: the release workflow waits for this run on the
@@ -74,28 +77,72 @@ jobs:
   # The V7 match check (web/e2e/v7-match.mjs): the drawing (redesign/v7,
   # served as files) beside the live dashboard on the dev seed, at 1536 and
   # 1920 wide, compared style by style. Its screenshots are kept with the run.
-  v7-match:
+  #
+  # Split over 4 shards (v7-match-shard), each started on its own runner, so a
+  # full run takes about 10 minutes instead of 30. web/e2e/v7/select.mjs picks
+  # the pages and shares them out by cost (screens: states times widths), the
+  # same way in every shard; each shard's log says which pages it was given and
+  # why. Every page is compared on a push (main, release/*) and on a pull request
+  # from a release/* branch (a "Release X" pull request). On any other pull
+  # request into main only the pages the changed files can affect are compared:
+  # a page's own files, spec and drawing view; a changed file that no page
+  # claims (shared styles, components, fixtures, the check itself, package files,
+  # this workflow) means every page. A shard with no page ends at once without
+  # starting the dev stack. The job `v7-match` below is the one check to require:
+  # it fails when any shard fails.
+  v7-match-shard:
     needs: changes
     if: needs.changes.outputs.web == 'true'
+    name: v7-match shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Choose this shard's pages
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          : > /tmp/changed.txt
+          if [ "$EVENT" = pull_request ]; then
+            gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' > /tmp/changed.txt
+          fi
+          pages=$(node web/e2e/v7/select-cli.mjs --event "$EVENT" --head-ref "$HEAD_REF" --files /tmp/changed.txt --shard ${{ matrix.shard }} --total 4)
+          echo "pages=$pages" >> "$GITHUB_OUTPUT"
+      - if: steps.pick.outputs.pages == ''
+        run: echo "No page for this shard; nothing to compare."
+      - if: steps.pick.outputs.pages != ''
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v7
+      - if: steps.pick.outputs.pages != ''
+        uses: actions/setup-node@v7
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci
+      - if: steps.pick.outputs.pages != ''
+        run: npm ci
         working-directory: web
-      - run: npx playwright-core install --with-deps chromium
+      - if: steps.pick.outputs.pages != ''
+        run: npx playwright-core install --with-deps chromium
         working-directory: web
       - name: Start the dev database
+        if: steps.pick.outputs.pages != ''
         run: go run ./tools/task dev-db
       - name: Start the dashboard on the dev seed, and the drawing
+        if: steps.pick.outputs.pages != ''
         run: |
           nohup go run ./tools/task dev > /tmp/dev.log 2>&1 &
           nohup python3 -m http.server 5320 -d redesign > /tmp/drawing.log 2>&1 &
@@ -107,15 +154,29 @@ jobs:
           curl -sf http://localhost:8080/api/v1/setup/status > /dev/null || { pkill -f "tools/task dev" || true; nohup go run ./tools/task dev > /tmp/dev.log 2>&1 & sleep 60; }
           tail -5 /tmp/dev.log
       - name: Compare the live pages with the drawing
-        run: node e2e/v7-match.mjs
+        if: steps.pick.outputs.pages != ''
+        run: node e2e/v7-match.mjs ${{ steps.pick.outputs.pages }}
         working-directory: web
-      - if: always()
+      - if: always() && steps.pick.outputs.pages != ''
         uses: actions/upload-artifact@v4
         with:
-          name: v7-match-screenshots
+          name: v7-match-screenshots-${{ matrix.shard }}
           path: web/e2e/out/
-      - if: failure()
+      - if: failure() && steps.pick.outputs.pages != ''
         run: tail -50 /tmp/dev.log
+  # The check name that stays: passes when every shard passed or was skipped
+  # (a change that is not the dashboard's skips the shards), fails when any failed.
+  v7-match:
+    needs: v7-match-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULT: ${{ needs.v7-match-shard.result }}
+        run: |
+          echo "The shards: $RESULT"
+          [ "$RESULT" = success ] || [ "$RESULT" = skipped ]
   web-check:
     needs: changes
     if: needs.changes.outputs.web == 'true'
@@ -135,6 +196,8 @@ jobs:
       - run: npm run check
       - run: npm run typecheck
       - run: npm run build
+      # Which pages the V7 match check compares (e2e/v7/select.mjs).
+      - run: node --test e2e/v7/select.check.mjs
   web-test:
     needs: changes
     if: needs.changes.outputs.web == 'true'
