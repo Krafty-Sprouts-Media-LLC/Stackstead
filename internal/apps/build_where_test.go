@@ -187,9 +187,9 @@ func TestOnePartCannotBuildOnTheServerWhileTheAppBuildsOnGitHub(t *testing.T) {
 	}
 }
 
-// An app whose production mark was never stored still has a production
-// environment (the one named production), and the same guard holds there.
-func TestGuardFindsTheProductionEnvironmentWithoutAStoredMark(t *testing.T) {
+// The guard follows the stored production mark, never a copy's name (#1351): an
+// app whose mark is gone has no production copy for it to guard.
+func TestGuardFollowsTheMarkNotTheName(t *testing.T) {
 	w := buildWorld(t)
 	w.do(t, dev, "app.set_build_where", map[string]any{"projectId": w.project, "where": "github"})
 	for _, q := range []string{
@@ -201,7 +201,7 @@ func TestGuardFindsTheProductionEnvironmentWithoutAStoredMark(t *testing.T) {
 		}
 	}
 	_, err := w.try(dev, "service.switch_source", map[string]any{"serviceId": w.web, "to": "git"})
-	if err == nil || !strings.Contains(err.Error(), "builds on GitHub") {
-		t.Fatalf("switch to git = %v, want a refusal that says the app builds on GitHub", err)
+	if err != nil && strings.Contains(err.Error(), "builds on GitHub") {
+		t.Fatalf("switch to git with no production mark = %v, want no build-on-GitHub refusal", err)
 	}
 }
