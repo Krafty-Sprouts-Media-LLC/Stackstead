@@ -94,7 +94,7 @@ function srv7Overview(s) {
 						</div>`
 					}).join('') || `<p class="empty" style="padding:18px">Nothing runs here yet.</p>`}
 				</div>
-				<p class="small muted" style="margin-top:10px"><span style="display:block">Booked ${fmtMb(reservedMb(s) - s.sysMb).replace(/ GB$/, s.ramMb >= 1000 && reservedMb(s) - s.sysMb >= 1000 ? '' : ' GB')} of ${fmtMb(s.ramMb)} · in use ${fmtMb(usedMb(s))}</span><span style="display:block">${fmtMb(Math.max(1024, s.ramMb / 10))} kept free for the system and builds.</span></p>
+				<p class="small muted" style="margin-top:10px"><span style="display:block">Set aside ${fmtMb(reservedMb(s) - s.sysMb).replace(/ GB$/, s.ramMb >= 1000 && reservedMb(s) - s.sysMb >= 1000 ? '' : ' GB')} of ${fmtMb(s.ramMb)} · in use ${fmtMb(usedMb(s))}</span><span style="display:block">${fmtMb(Math.max(1024, s.ramMb / 10))} kept free for the system and builds.</span></p>
 			</section>
 			<aside class="v7-side">
 				<section>

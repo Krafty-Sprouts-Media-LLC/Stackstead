@@ -162,7 +162,7 @@ export const NOT_BUILT = {
 /** Built lines the drawing does not have. */
 export const EXTRA = {
 	app: 'code: image, tag, login (an image’s); deploys: group; backups: now, last-<part> (#1096, backups inside the app); notify: nAddLimit, nPeople, nProd',
-	web: 'run: partName, user, schedule; health: check; size: shm; visitors: ports',
+	web: 'run: partName, user, schedule; health: check; size: shm, books, volumes; visitors: ports, private (a short value with its words as a note, #1808)',
 	db: 'engine: engine, exact-version, version, pgvector; users: tunnel; size: Memory & CPU (#1034); danger: deletePart',
 }
 

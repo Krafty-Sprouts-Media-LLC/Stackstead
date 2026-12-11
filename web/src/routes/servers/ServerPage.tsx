@@ -446,10 +446,10 @@ function securityNote(u: { on: boolean; nextAt?: string } | undefined): string |
 
 const GiB = 1024 ** 3
 
-/** "Booked 6.1 of 11.4 GB · in use 3.8 GB" (#1619): one unit said once when both are in it. */
+/** "Set aside 6.1 of 11.4 GB · in use 3.8 GB" (#1619): one unit said once when both are in it. */
 export function bookedOf(booked: number, total: number, used: number): string {
 	const b = mem(booked)
 	const t = mem(total)
 	const both = b.endsWith(' GB') && t.endsWith(' GB')
-	return `Booked ${both ? b.slice(0, -3) : b} of ${t} · in use ${mem(used)}`
+	return `Set aside ${both ? b.slice(0, -3) : b} of ${t} · in use ${mem(used)}`
 }

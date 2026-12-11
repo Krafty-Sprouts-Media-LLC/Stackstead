@@ -20,6 +20,7 @@
 // Each line saves by itself: lines that wait for a deploy are staged, and the
 // bar over the page says how many wait and deploys them (issue 457). Each
 // part's lines come from partLines (databaseLines for a database).
+
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import {
@@ -70,6 +71,7 @@ import { versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { LastBackup, Moments } from '@/routes/apps/app-backups'
 import { AppTile } from '@/routes/apps/app-header'
+import { keepsWords, limitWords, startWords } from '@/routes/apps/books-words'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
@@ -130,6 +132,8 @@ export type PartCtx = {
 	deletePart: (s: Service) => void
 	/** The environment's branch, whose pushes deploy its Git-built parts. */
 	branch?: string
+	/** The name of the server the app runs on, for words such as "biokpo's memory". */
+	server?: string
 }
 
 /**
@@ -575,10 +579,10 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			? [
 					{
 						k: 'books',
-						label: 'Books',
+						label: 'Set aside on the server',
 						type: 'info' as const,
-						text: booksText(s),
-						tip: 'What it counts for on its server when Stackstead works out the room for another app. Its memory above stays the most it may use.',
+						...booksLine(s, c.server),
+						tip: 'The memory Stackstead keeps free on its server for this part, so another app cannot take it. The memory above stays the most it may use.',
 					},
 				]
 			: []),
@@ -613,7 +617,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			def: live ? Math.round((live.shmBytes ?? 0) / MB) : undefined,
 			opts: [...new Set([0, 256, 512, 1024, 2048, shm])]
 				.sort((a, b) => a - b)
-				.map((m) => [m, m ? fmtMb(m) : 'Docker’s 64 MB']),
+				.map((m) => [m, m ? fmtMb(m) : '64 MB (the usual)']),
 			tip: 'The size of /dev/shm. Headless Chrome (Puppeteer, Playwright) needs more than 64 MB. It counts toward the memory limit.',
 			save: (x) => stage({ settings: { shmBytes: Number(x) * MB } }),
 		}),
@@ -624,10 +628,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 						k: 'volumes',
 						label: 'Volumes',
 						type: 'info' as const,
-						text: (v.volumes ?? [])
-							.filter((x) => !x.image)
-							.map((x) => `${x.name} at ${x.path}${x.readOnly ? ' (read-only)' : ''}`)
-							.join(', '),
+						...volumesLine((v.volumes ?? []).filter((x) => !x.image)),
 						tip: 'Kept across deploys. Parts of one environment that name the same volume share it; a read-only mount lets this part only read it.',
 					},
 				]
@@ -651,9 +652,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 						k: 'ports',
 						label: 'Published ports',
 						type: 'info',
-						text: (v.ports ?? []).length
-							? (v.ports ?? []).map((x) => `${x.host} → ${x.container}/${x.proto ?? 'tcp'}`).join(', ')
-							: 'None',
+						...portsLine(v.ports ?? []),
 						tip: 'A port opened on the server straight to the part, around the web proxy, for traffic that is not web (SMTP, MQTT).',
 					},
 				]
@@ -662,7 +661,8 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 						k: 'private',
 						label: 'Visitors',
 						type: 'info',
-						text: `None: only ${c.p.name}’s other parts reach it`,
+						text: 'None',
+						note: `Only ${c.p.name}’s other parts reach it.`,
 						tip: 'A part gets visitors when it listens on a port and an address is sent to it.',
 					},
 				]
@@ -955,6 +955,7 @@ export function AppSettingsPane({
 		openCi: (s) => setCi({ s, token: '' }),
 		deletePart: setDeletingPart,
 		branch: env.gitBranch,
+		server: env.serverName,
 	}
 	const partHref = (s: Service) => `${base}/settings?${where0}part=${encodeURIComponent(s.name)}`
 	const backupsHref = (s?: Service) =>
@@ -1482,41 +1483,72 @@ function partWords(s: Service): string {
 }
 
 /**
- * What a part books of its server's memory, and why (#1619): its busiest
- * moment this week plus a quarter, capped at its memory; until it has run a
- * day, a starting estimate.
+ * What a part sets aside of its server's memory, and why (#1619, #1808): a short
+ * value (the figure) and a note that says it in plain words. Its busiest moment this
+ * week plus a quarter, capped at its limit; until it has run a day, a starting estimate.
  */
-export function booksText(
+export function booksLine(
 	s: Pick<Service, 'bookedBytes' | 'bookedWhy' | 'bookedPeakBytes' | 'settings' | 'liveSettings'>,
-): string {
+	server?: string,
+): { text: string; note: string } {
 	const v = s.liveSettings ?? s.settings
-	if (v.paused) return 'Books nothing while it is stopped.'
-	// A scheduled part books one copy, as the server's total counts it (#1724).
-	const line = bookedLine(s)
-	if (v.schedule)
-		return `${line} It books this all the time, so the memory is free whenever its schedule runs it.`
-	// The server counts each copy (#1757).
-	const copies = Math.max(v.replicas ?? 1, 1)
-	return copies > 1 ? `${line} Each of its ${copies} copies books this.` : line
-}
-
-function bookedLine(s: Pick<Service, 'bookedBytes' | 'bookedWhy' | 'bookedPeakBytes'>): string {
+	const on = server ?? 'its server'
+	if (v.paused) return { text: 'Nothing', note: `It's stopped, so nothing is set aside for it on ${on}.` }
 	const b = fmtMb(Math.round((s.bookedBytes ?? 0) / MB))
+	const limitMb = Math.round((v.memoryBytes ?? 0) / MB)
+	const bookedMb = Math.round((s.bookedBytes ?? 0) / MB)
+	const keeps = keepsWords(server)
+	let text = `about ${b}`
+	let why: string
 	switch (s.bookedWhy) {
 		case 'measured': {
+			text = b
 			const peak = s.bookedPeakBytes ?? 0
 			const quarter = Math.max(Math.ceil((peak * 1.25) / (64 * MB)) * 64 * MB, 64 * MB)
-			return (s.bookedBytes ?? 0) < quarter
-				? `Books ${b}: its ceiling, as its busiest moment this week, ${fmtMb(Math.round(peak / MB))}, plus 25% is more.`
-				: `Books ${b}: its busiest moment this week, ${fmtMb(Math.round(peak / MB))}, plus 25%.`
+			const was = `its busiest moment this week was ${fmtMb(Math.round(peak / MB))}`
+			why =
+				(s.bookedBytes ?? 0) < quarter
+					? `It follows what the part really uses: ${was}, but a quarter more would pass ${limitWords(limitMb, fmtMb)}, so the limit is what it keeps.`
+					: `It follows what the part really uses: ${was}, and it keeps a quarter more for room.`
+			break
 		}
 		case 'kind':
-			return `Books about ${b}: Stackstead's measured figure for this kind of part, until it has run a day.`
 		case 'half':
-			return `Books about ${b}: half its ceiling, until it has run a day.`
+			why = startWords(s.bookedWhy, limitMb, bookedMb, fmtMb)
+			break
 		default:
-			return `Books about ${b}: it has no ceiling, until it has run a day.`
+			why = startWords('no-ceiling', limitMb, bookedMb, fmtMb)
 	}
+	let note = `${keeps} ${why}`
+	// A scheduled part counts one copy, as the server's total counts it (#1724).
+	if (v.schedule)
+		note += " It's kept free even between runs, so the memory is there when its schedule starts it."
+	// The server counts each copy (#1757).
+	const copies = Math.max(v.replicas ?? 1, 1)
+	if (copies > 1) note += ` Each of its ${copies} copies has this much set aside.`
+	return { text, note }
+}
+
+/** Its published ports: a short count, with each as a note under the label (#1808). */
+export function portsLine(ports: { host: number; container: number; proto?: string }[]): {
+	text: string
+	note?: string
+} {
+	if (ports.length === 0) return { text: 'None' }
+	const each = ports.map((x) => `${x.host} → ${x.container}/${x.proto ?? 'tcp'}`).join(', ')
+	return { text: ports.length === 1 ? '1 port' : `${ports.length} ports`, note: each }
+}
+
+/** Its volumes: a short count, with where each is kept as a note under the label (#1808). */
+export function volumesLine(vols: { name: string; path: string; readOnly?: boolean }[]): {
+	text: string
+	note?: string
+} {
+	if (vols.length === 0) return { text: 'None' }
+	const where = vols.map((x) => `${x.name} at ${x.path}${x.readOnly ? ' (read-only)' : ''}`).join(', ')
+	return vols.length === 1
+		? { text: '1 volume', note: where }
+		: { text: `${vols.length} volumes`, note: where }
 }
 
 function fmtMb(m: number) {
