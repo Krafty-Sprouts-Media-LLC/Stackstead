@@ -156,3 +156,31 @@ func TestSaveCacheUsed_KeptAsAnHourlyFigure(t *testing.T) {
 		t.Fatalf("%d hourly figures, newest %.0f; want 1 of 7 GiB", n, avg)
 	}
 }
+
+// #1798: a helper that has just restarted says 0 until it has looked: that does not wipe the hour's
+// real figure. The hour is the UTC hour of now, worked out in Go.
+func TestSaveCacheUsed_ZeroDoesNotOverwriteTheHour(t *testing.T) {
+	f := newFixture(t)
+	id := f.sized(t, f.wsA, "edge-01", 8, 16*gib, 200*gib)
+	ctx := context.Background()
+	for _, b := range []int64{7 * gib, 0} {
+		if err := f.store.SaveCacheUsed(ctx, id, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var avg float64
+	var at time.Time
+	if err := f.pool.QueryRow(ctx, `select avg, at from metric_rollups where step = 3600 and kind = 'server' and subject = $1 and name = 'cache'`, id.String()).Scan(&avg, &at); err != nil {
+		t.Fatal(err)
+	}
+	if avg != float64(7*gib) {
+		t.Fatalf("the hour holds %.0f after a 0; want 7 GiB", avg)
+	}
+	if want := time.Now().UTC().Truncate(time.Hour); !at.Equal(want) && !at.Equal(want.Add(-time.Hour)) {
+		t.Fatalf("hour row at %v, want %v", at, want)
+	}
+	// The server's own figure still follows the helper: it really is 0 now.
+	if s, _ := f.store.Get(ctx, f.wsA, id); s.BuildCacheBytes != 0 {
+		t.Fatalf("server says %d", s.BuildCacheBytes)
+	}
+}
