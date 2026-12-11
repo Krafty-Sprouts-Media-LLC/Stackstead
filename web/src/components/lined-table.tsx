@@ -150,7 +150,8 @@ export function LinedTable<T>({
 														{said}
 													</span>
 												)}
-												{c.cell(r)}
+												{/* One block for the value, so a tag keeps its own width beside its label and a cell of several parts stays in the value's column. */}
+												{said ? <div className="min-w-0">{c.cell(r)}</div> : c.cell(r)}
 											</td>
 										)
 									})}

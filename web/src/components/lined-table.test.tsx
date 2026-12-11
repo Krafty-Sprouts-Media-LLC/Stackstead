@@ -33,6 +33,9 @@ describe('LinedTable on a narrow screen', () => {
 		expect(end.querySelector('[data-narrow-label]')).toBeNull()
 		// A labelled value takes the whole row, not the column left beside the row's end (Backups' buttons).
 		expect(cpu.className).toContain('@max-row:col-span-full')
+		// The value is one block beside its label, so a tag in it keeps its own width.
+		expect([...cpu.children].map((e) => e.tagName)).toEqual(['SPAN', 'DIV'])
+		expect(cpu.lastElementChild?.textContent).toBe('23%')
 		expect(cpu.className).not.toMatch(/@max-row:col-1(\s|$)/)
 	})
 
