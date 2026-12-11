@@ -21,8 +21,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { LOCAL_TIMES_NOTE, localLogLines, when, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion, updateWords } from '@/lib/version'
-import { canRollBack, type PartResult } from '@/routes/apps/deploy-entries'
-import { byWords, runsRows, titleOf } from '@/routes/apps/deploy-words'
+import { appDeploysQuery, canRollBack, isGoing, type PartResult } from '@/routes/apps/deploy-entries'
+import { byWords, joinNames, runsRows, titleOf } from '@/routes/apps/deploy-words'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { Banner, useDeployAction } from '@/routes/deployments/Banners'
 import {
@@ -161,6 +161,8 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const own = d.entry?.parts.filter((p) => p.deploymentId === d.id) ?? []
 	const mine = d.entry ? { ...d.entry, parts: own.length > 0 ? own : d.entry.parts } : null
 	// The title is the whole deploy's, so the page and its row in the list agree.
+	// "First deploy of every part" needs the environment's parts: wait for the projects, so the title does not change under the reader.
+	const known = projects.isSuccess || projects.isError
 	const heading = d.entry
 		? titleOf(d.entry, nameOf, envParts)
 		: (updateWords(d) ?? (d.commitMessage || deployVersion(d)))
@@ -194,14 +196,45 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const appPage = `/${w.id}/apps/${appKey(d.projectId)}/deployments`
 
 	// What "again" means for this deployment, said once and labelled to match: a failed or cancelled one is tried
-	// again, an older one is rolled back to (the tab asks first), and the one live now deploys its parts once more.
+	// again, an older one is rolled back to (the tab asks first), and one that is live deploys its app parts as they
+	// are set now, after asking: that is not this version, but whatever is set and staged today.
+	const everyDeploy = useQuery({
+		...appDeploysQuery(w.id, d.environmentId, 'all', 'all'),
+		enabled: d.status === 'failed' || d.status === 'cancelled',
+	})
+	const appIds =
+		d.entry?.parts.filter((p) => p.kind === 'app' && p.deploymentId === d.id).map((p) => p.serviceId) ?? []
+	// The server refuses a retry of a preview, of a failed Turn on, and of one a newer deploy has passed (pipeline.go).
+	const retryable = (() => {
+		if (
+			d.trigger === 'preview' ||
+			d.label === 'Turned on pgvector' ||
+			d.entry?.label === 'Turned on pgvector'
+		)
+			return false
+		if (!d.entry) return true
+		if (d.entry.live) return true
+		const list = everyDeploy.data
+		if (!list) return false
+		const mine = new Set(d.entry.parts.map((p) => p.serviceId))
+		return !list.some(
+			(x) =>
+				x.id !== d.entry?.id &&
+				x.createdAt > (d.entry?.createdAt ?? '') &&
+				(isGoing(x) || x.state === 'succeeded' || x.state === 'partial') &&
+				x.parts.some((p) => mine.has(p.serviceId)),
+		)
+	})()
+	const [asking, setAsking] = useState(false)
 	const action =
 		d.status === 'failed' || d.status === 'cancelled'
-			? ({ kind: 'retry', label: 'Try this deploy again' } as const)
+			? retryable
+				? ({ kind: 'retry', label: 'Try this deploy again' } as const)
+				: null
 			: d.entry && canRollBack(d.entry)
 				? ({ kind: 'roll', label: 'Roll back to this…' } as const)
-				: d.entry && (d.entry.live || d.entry.versionLive) && d.status === 'succeeded'
-					? ({ kind: 'again', label: 'Deploy this again' } as const)
+				: d.entry && (d.entry.live || d.entry.versionLive) && d.status === 'succeeded' && appIds.length > 0
+					? ({ kind: 'again', label: 'Deploy now…' } as const)
 					: null
 	const again = useMutation({
 		mutationFn: async () => {
@@ -209,7 +242,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 				return api(`${wsPath(w.id)}/deployments/${d.id}/retry`, { method: 'POST', body: {} })
 			return api(`${wsPath(w.id)}/environments/${d.environmentId}/deploy`, {
 				method: 'POST',
-				body: { serviceIds: d.serviceIds },
+				body: { serviceIds: appIds },
 			})
 		},
 		onSuccess: async () => {
@@ -218,6 +251,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 				qc.invalidateQueries({ queryKey: ['app-deploys'] }),
 				qc.invalidateQueries({ queryKey: ['pipeline', w.id, d.id] }),
 			])
+			setAsking(false)
 			navigate({ href: `${appPage}${envQuery}` })
 		},
 	})
@@ -244,9 +278,13 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 				</Go>
 				<div className="flex flex-wrap items-center justify-between gap-4">
 					<div className="flex min-w-0 flex-wrap items-center gap-3">
-						<h1 className="min-w-0 text-title font-semibold tracking-tight break-words" title={heading}>
-							{heading}
-						</h1>
+						{known ? (
+							<h1 className="min-w-0 text-title font-semibold tracking-tight break-words" title={heading}>
+								{heading}
+							</h1>
+						) : (
+							<Skeleton className="h-8 w-72" />
+						)}
 						<Tag className={TAG[tone]}>{state}</Tag>
 					</div>
 					{can &&
@@ -439,6 +477,10 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 						>
 							{action.label}
 						</Go>
+					) : action?.kind === 'again' ? (
+						<Button variant="outline" aria-expanded={asking} onClick={() => setAsking((v) => !v)}>
+							{action.label}
+						</Button>
 					) : action ? (
 						<Button variant="outline" disabled={again.isPending} onClick={() => again.mutate()}>
 							{action.label}
@@ -450,6 +492,26 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 					subject={{ label: heading, context: { kind: 'explain', deploymentId: d.id } }}
 				/>
 				<FormError>{again.error?.message}</FormError>
+				{can && action?.kind === 'again' && asking && (
+					<section
+						aria-label="Deploy now"
+						className="grid basis-full gap-2.5 rounded-12 bg-fill px-4 py-3.5 text-ui"
+					>
+						<p>
+							Deploys{' '}
+							{joinNames(d.entry?.parts.filter((p) => appIds.includes(p.serviceId)).map(nameOf) ?? [])} as
+							they are set now, with any changes waiting to deploy.
+						</p>
+						<div className="flex gap-2">
+							<Button size="sm" disabled={again.isPending} onClick={() => again.mutate()}>
+								Deploy now
+							</Button>
+							<Button size="sm" variant="ghost" onClick={() => setAsking(false)}>
+								Cancel
+							</Button>
+						</div>
+					</section>
+				)}
 			</section>
 		</div>
 	)

@@ -400,8 +400,46 @@ describe('one deployment, in plain words (#1794)', () => {
 		expect(screen.queryByRole('region', { name: 'Step log' })).toBeNull()
 	})
 
-	it('offers Deploy this again to a developer, and the way back to the app', async () => {
-		const calls = api('developer', settingsDeployment, () => DONE_STEPS, {
+	const webPart = (over: object = {}) => ({
+		serviceId: 's1',
+		name: 'booking-api',
+		kind: 'app',
+		deploymentId: 'd1',
+		state: 'live',
+		version: { image: 'ghcr.io/hp/api', tag: 'v2' },
+		before: {
+			deployId: 'x',
+			deploymentId: 'x',
+			at: at(-100),
+			version: { image: 'ghcr.io/hp/api', tag: 'v1' },
+		},
+		...over,
+	})
+	const dbPart = webPart({ serviceId: 's2', name: 'booking-db', kind: 'database' })
+	const liveDeployment =
+		(entry: object = {}, over: object = {}) =>
+		() =>
+			deployment({
+				status: 'succeeded',
+				failedStep: '',
+				reason: '',
+				trigger: 'dashboard',
+				source: 'registry',
+				commit: '',
+				serviceIds: ['s1', 's2'],
+				images: {},
+				entry: {
+					...settingsEntry,
+					label: '',
+					versionLive: true,
+					parts: [webPart(), dbPart],
+					...entry,
+				},
+				...over,
+			})
+
+	it('offers Deploy now… to a developer, asks what it does, and sends only the app parts', async () => {
+		const calls = api('developer', liveDeployment(), () => DONE_STEPS, {
 			[`POST ${W}/environments/e1/deploy`]: { body: { deployId: 'n1' } },
 		})
 		renderAt('/w1/deployments/d1')
@@ -409,20 +447,50 @@ describe('one deployment, in plain words (#1794)', () => {
 			'href',
 			'/w1/apps/p1/deployments?env=production',
 		)
-		await userEvent.click(await screen.findByRole('button', { name: 'Deploy this again' }))
+		expect(screen.queryByRole('button', { name: 'Deploy this again' })).toBeNull()
+		await userEvent.click(await screen.findByRole('button', { name: 'Deploy now…' }))
+		const ask = screen.getByRole('region', { name: 'Deploy now' })
+		expect(
+			within(ask).getByText('Deploys booking-api as they are set now, with any changes waiting to deploy.'),
+		).toBeInTheDocument()
+		// Asking posts nothing; the answer does.
+		expect(calls.some((c) => c.method === 'POST')).toBe(false)
+		await userEvent.click(within(ask).getByRole('button', { name: 'Deploy now' }))
 		await waitFor(() =>
 			expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/environments/e1/deploy`)).toBe(true),
 		)
-		// Only this deployment's parts deploy again.
 		const post = calls.find((c) => c.method === 'POST' && c.path === `${W}/environments/e1/deploy`)
 		expect(post?.body).toEqual({ serviceIds: ['s1'] })
 	})
 
-	it('offers a viewer no Deploy this again', async () => {
-		api('viewer', settingsDeployment, () => DONE_STEPS)
+	it('says the same with changes waiting to deploy, and for a part built from Git', async () => {
+		api(
+			'developer',
+			liveDeployment({ source: 'git', commit: SHA, commitMessage: 'feat: x' }),
+			() => DONE_STEPS,
+			{
+				[`GET ${W}/environments/e1/staged`]: {
+					body: { changes: [{ id: 'c1', serviceId: 's1', kind: 'setting', summary: 'Memory' }] },
+				},
+			},
+		)
+		renderAt('/w1/deployments/d1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Deploy now…' }))
+		expect(screen.getByText(/as they are set now, with any changes waiting to deploy\./)).toBeInTheDocument()
+	})
+
+	it('never offers to restart a database: no app part, no action', async () => {
+		api('developer', liveDeployment({ parts: [dbPart] }), () => DONE_STEPS)
 		renderAt('/w1/deployments/d1')
 		await screen.findByRole('button', { name: 'Show the log' })
-		expect(screen.queryByRole('button', { name: 'Deploy this again' })).toBeNull()
+		expect(screen.queryByRole('button', { name: /Deploy now/ })).toBeNull()
+	})
+
+	it('offers a viewer no Deploy now…', async () => {
+		api('viewer', liveDeployment(), () => DONE_STEPS)
+		renderAt('/w1/deployments/d1')
+		await screen.findByRole('button', { name: 'Show the log' })
+		expect(screen.queryByRole('button', { name: 'Deploy now…' })).toBeNull()
 	})
 
 	it('retries a failed deploy when it is deployed again', async () => {
@@ -544,5 +612,86 @@ describe('one deployment, in plain words (#1794)', () => {
 		expect(revoke).toHaveBeenCalledWith('blob:log')
 		click.mockRestore()
 		vi.unstubAllGlobals()
+	})
+
+	const failedEntry = (over: object = {}) => ({
+		...settingsEntry,
+		state: 'failed',
+		live: false,
+		versionLive: false,
+		parts: [webPart({ state: 'failed' })],
+		...over,
+	})
+	const failedDeployment =
+		(entry: object | undefined, over: object = {}) =>
+		() =>
+			deployment({ serviceIds: ['s1'], services: [{ id: 's1', name: 'booking-api' }], entry, ...over })
+	const newer = {
+		...settingsEntry,
+		id: 'dep-9',
+		state: 'succeeded',
+		createdAt: at(500),
+		parts: [webPart({ deploymentId: 'd9' })],
+	}
+
+	it('offers Try this deploy again to the newest failed deploy only', async () => {
+		api('developer', failedDeployment(failedEntry()), () => FAILED_STEPS, {
+			[`GET ${W}/environments/e1/deploys`]: { body: [failedEntry()] },
+		})
+		renderAt('/w1/deployments/d1')
+		expect(await screen.findByRole('button', { name: 'Try this deploy again' })).toBeInTheDocument()
+	})
+
+	it('hides Try this deploy again when a newer deploy has gone live since', async () => {
+		const calls = api('developer', failedDeployment(failedEntry()), () => FAILED_STEPS, {
+			[`GET ${W}/environments/e1/deploys`]: { body: [newer, failedEntry()] },
+		})
+		renderAt('/w1/deployments/d1')
+		await screen.findByRole('button', { name: 'Hide the log' })
+		await waitFor(() => expect(calls.some((c) => c.path === `${W}/environments/e1/deploys`)).toBe(true))
+		await new Promise((r) => setTimeout(r, 100))
+		expect(screen.queryByRole('button', { name: 'Try this deploy again' })).toBeNull()
+	})
+
+	it('hides Try this deploy again for a pull request preview', async () => {
+		api('developer', failedDeployment(undefined, { trigger: 'preview' }), () => FAILED_STEPS)
+		renderAt('/w1/deployments/d1')
+		await screen.findByRole('button', { name: 'Hide the log' })
+		expect(screen.queryByRole('button', { name: 'Try this deploy again' })).toBeNull()
+	})
+
+	it('hides Try this deploy again for a failed Turn on of pgvector', async () => {
+		api(
+			'developer',
+			failedDeployment(failedEntry({ label: 'Turned on pgvector' }), { label: 'Turned on pgvector' }),
+			() => FAILED_STEPS,
+			{
+				[`GET ${W}/environments/e1/deploys`]: { body: [failedEntry({ label: 'Turned on pgvector' })] },
+			},
+		)
+		renderAt('/w1/deployments/d1')
+		await screen.findByRole('button', { name: 'Hide the log' })
+		expect(screen.queryByRole('button', { name: 'Try this deploy again' })).toBeNull()
+	})
+
+	it('offers Roll back to this… for a partial deploy in which this deployment went live', async () => {
+		api(
+			'developer',
+			liveDeployment({
+				state: 'partial',
+				versionLive: false,
+				live: false,
+				parts: [
+					webPart(),
+					webPart({ serviceId: 's2', name: 'booking-web', deploymentId: 'd2', state: 'failed' }),
+				],
+			}),
+			() => DONE_STEPS,
+		)
+		renderAt('/w1/deployments/d1')
+		expect(await screen.findByRole('link', { name: 'Roll back to this…' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/deployments?env=production&roll=dep-1',
+		)
 	})
 })

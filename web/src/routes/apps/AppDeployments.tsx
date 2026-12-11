@@ -106,7 +106,7 @@ function Going({
 	busy: boolean
 	onStop: () => void
 	href: string
-	envParts: number
+	envParts: number | undefined
 }) {
 	const { list, at } = goingSteps(e, names)
 	const pct = Math.round((at / list.length) * 100)
@@ -635,7 +635,7 @@ export function AppDeployments({
 					canAct={canDeploy}
 					busy={busy}
 					href={`/${w.id}/deployments/${failedDeploymentId(e)}`}
-					envParts={env?.services.length ?? 0}
+					envParts={env?.services.length}
 					onStop={() =>
 						act(
 							'cancel',

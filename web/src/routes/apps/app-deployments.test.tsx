@@ -318,6 +318,24 @@ describe('Deployments tab, Deploying now', () => {
 		expect(within(strip).getByText(/Deploying now: updating Redis 8\.12\.1 → 8\.12\.2/)).toBeTruthy()
 	})
 
+	it('says first deploy of every part in the strip and the row the same way', async () => {
+		const first = (id: string, state: string, extra: object = {}) =>
+			entry(
+				id,
+				state,
+				[
+					part('web1', 'Web', 'live', `dep-${id}-w`, { before: null }),
+					part('wk1', 'Worker', 'live', `dep-${id}-k`, { before: null }),
+				],
+				extra,
+			)
+		api('developer', [first('f2', 'running'), first('f1', 'succeeded', { live: true })])
+		renderAt('/w1/apps/telema/deployments')
+		const strip = await screen.findByRole('region', { name: 'Deploying now' })
+		expect(within(strip).getByText('Deploying now: first deploy of every part')).toBeTruthy()
+		expect((await screen.findAllByText('First deploy of every part')).length).toBeGreaterThan(0)
+	})
+
 	it('does not lower a commit message', async () => {
 		const pushing = entry(
 			'd8',
