@@ -187,6 +187,19 @@ const going = entry(
 )
 
 describe('Deployments tab, Live now', () => {
+	it('an earlier deploy built on GitHub says so on its row, and links to the run (#1800)', async () => {
+		const gh = {
+			...settings,
+			builtOn: 'github',
+			ciRun: 'https://github.com/acme/telema/actions/runs/1234',
+		}
+		api('developer', [code, gh, pushed], {}, 'git')
+		renderAt('/w1/apps/telema/deployments')
+		const link = await screen.findByRole('link', { name: 'Built on GitHub, run 1234' })
+		expect(link).toHaveAttribute('href', 'https://github.com/acme/telema/actions/runs/1234')
+		expect(screen.getAllByRole('link', { name: /Built on GitHub/ })).toHaveLength(1)
+	})
+
 	it('says what the live deploy is and what each part runs, in words', async () => {
 		api('developer', [code], {}, 'git')
 		renderAt('/w1/apps/telema/deployments')

@@ -28,6 +28,17 @@ func (s *server) mountApps(h func(string, http.HandlerFunc), reader apps.Reader)
 	h("POST /api/v1/workspaces/{ws}/apps/{id}/cancel", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "app.cancel_new", 200, map[string]string{"id": "projectId"})
 	}))
+	// Where the app builds (#1800): its server or GitHub.
+	h("PUT /api/v1/workspaces/{ws}/projects/{id}/build-where", ws(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "app.set_build_where", 200, map[string]string{"id": "projectId"})
+	}))
+	// Build on GitHub (#1800): the workflow as it would be written, and
+	// setting it up in the repository (a pull request and the repository's
+	// secret, as the GitHub App).
+	h("GET /api/v1/workspaces/{ws}/projects/{id}/build/workflow", ws(s.buildWorkflow))
+	h("POST /api/v1/workspaces/{ws}/projects/{id}/build/github", ws(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "app.build_github_setup", 200, map[string]string{"id": "projectId"})
+	}))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/notes", ws(s.appNotes))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/mail-offers", ws(s.mailOffers))
 	h("GET /api/v1/workspaces/{ws}/images/port", ws(s.imagePort))
@@ -228,4 +239,34 @@ func (s *server) pushedImages(w http.ResponseWriter, r *http.Request, reader app
 		images = []apps.PushedImage{}
 	}
 	writeJSON(w, 200, map[string]any{"images": images, "repo": repo})
+}
+
+// buildWorkflow answers the workflow Build on GitHub would add for an app,
+// as text with what it is made of, so the dashboard can show the file before
+// it is added (#1800). It holds no secret: the token is made at set-up and
+// goes only into the repository's secrets. Developers and up, as for
+// changing where the app builds.
+func (s *server) buildWorkflow(w http.ResponseWriter, r *http.Request) {
+	if !actorFrom(r).Role.AtLeast(tenancy.RoleDeveloper) {
+		WriteError(w, actions.ErrForbidden, s.Logf)
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	ctx, ws := r.Context(), workspaceFrom(r)
+	p, err := projects.Get(ctx, s.Pool, actorFrom(r), ws, id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	wf, err := apps.RenderWorkflow(ctx, s.Pool, actorFrom(r), ws, id, s.publicURL())
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"path": wf.Path, "content": wf.Content, "repo": wf.Repo, "branch": wf.Branch, "platform": wf.Platform,
+		"parts": wf.Parts, "buildWhere": p.BuildWhere, "setUp": p.BuildRepoID != nil, "pullRequestUrl": p.BuildPRURL})
 }

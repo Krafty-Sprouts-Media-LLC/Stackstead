@@ -40,20 +40,23 @@ type fakeGitHub struct {
 	// comparison not listed is not found (its base is gone).
 	files         map[string][]string
 	compareStatus string // ahead unless set
-	compared      []string
-	runs          map[string][]github.CheckRun // other apps' checks, by commit
-	heads         map[string]string            // branch to commit
-	gone          bool                         // the repository was removed from the installation
-	down          bool                         // GitHub fails every write
-	created       []map[string]any             // check runs added
-	updated       []map[string]any             // check run changes, with "id"
-	deployments   []map[string]any
-	statuses      []map[string]any
-	nextID        int64
+	// compareBy is the status of a comparison by "base...head", answered
+	// whether or not files are listed for it.
+	compareBy   map[string]string
+	compared    []string
+	runs        map[string][]github.CheckRun // other apps' checks, by commit
+	heads       map[string]string            // branch to commit
+	gone        bool                         // the repository was removed from the installation
+	down        bool                         // GitHub fails every write
+	created     []map[string]any             // check runs added
+	updated     []map[string]any             // check run changes, with "id"
+	deployments []map[string]any
+	statuses    []map[string]any
+	nextID      int64
 }
 
 func newFakeGitHub(t *testing.T) *fakeGitHub {
-	g := &fakeGitHub{files: map[string][]string{}, runs: map[string][]github.CheckRun{}, heads: map[string]string{}, nextID: 900}
+	g := &fakeGitHub{files: map[string][]string{}, compareBy: map[string]string{}, runs: map[string][]github.CheckRun{}, heads: map[string]string{}, nextID: 900}
 	g.srv = httptest.NewServer(http.HandlerFunc(g.serve))
 	t.Cleanup(g.srv.Close)
 	g.client = &github.Client{API: g.srv.URL, Web: g.srv.URL, HTTP: g.srv.Client()}
@@ -85,11 +88,15 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimPrefix(p, "/compare/")
 		g.compared = append(g.compared, key)
 		files, ok := g.files[key]
-		if !ok {
+		by, byKey := g.compareBy[key]
+		if !ok && !byKey {
 			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 			return
 		}
 		status := g.compareStatus
+		if byKey {
+			status = by
+		}
 		if status == "" {
 			status = "ahead"
 		}
@@ -153,6 +160,15 @@ func (t *testTokens) Token(context.Context, int64) (string, error) {
 		return "", t.err
 	}
 	return "ghs_test", nil
+}
+
+// ReadToken is the narrow token a builder clones with: it can read one
+// repository, and it says which.
+func (t *testTokens) ReadToken(ctx context.Context, id int64, repo string) (string, error) {
+	if _, err := t.Token(ctx, id); err != nil {
+		return "", err
+	}
+	return "ghs_read:" + repo, nil
 }
 
 type gitFixture struct {
@@ -1011,4 +1027,48 @@ func TestPush_ReleaseStepDropsThePartsEntrypoint(t *testing.T) {
 		}
 	}
 	t.Fatal("no release step ran")
+}
+
+// #1800: with the app set to build on GitHub, a push builds nothing on the
+// server, whichever source a part still says it has; the workflow's own call
+// deploys. The push says so in its reason.
+func TestPush_AppBuildingOnGitHubBuildsNothingOnTheServer(t *testing.T) {
+	g := setupGit(t)
+	ctx := context.Background()
+	if names, _ := g.affected(t, push(commit('a'))); !slices.Equal(names, []string{"web"}) {
+		t.Fatalf("before the switch, a push affects %v, want web", names)
+	}
+	if _, err := g.pool.Exec(ctx, `update projects set build_where = 'github', production_env_id = $1
+		where id = (select project_id from environments where id = $1)`, g.env); err != nil {
+		t.Fatal(err)
+	}
+	names, reason := g.affected(t, push(commit('b')))
+	if len(names) != 0 || !strings.Contains(reason, "GitHub") || !strings.Contains(reason, "web") {
+		t.Fatalf("on GitHub, a push affects %v (%q), want nothing, and the reason names GitHub", names, reason)
+	}
+	ids, outcome := g.onPush(t, "d-github", push(commit('b')))
+	if len(ids) != 0 || !strings.Contains(outcome, "GitHub") {
+		t.Fatalf("a push built %v (%q) on the server of an app that builds on GitHub", ids, outcome)
+	}
+	if g.h.count(proto.JobBuild) != 0 {
+		t.Fatalf("the helper was asked to build %d times", g.h.count(proto.JobBuild))
+	}
+	// The same with no production mark stored: the environment named
+	// production is the app's production.
+	if _, err := g.pool.Exec(ctx, `update environments set name = 'production' where id = $1`, g.env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.Exec(ctx, `update projects set production_env_id = null`); err != nil {
+		t.Fatal(err)
+	}
+	if names, _ := g.affected(t, push(commit('b'))); len(names) != 0 {
+		t.Fatalf("with no stored production mark, a push affects %v, want nothing", names)
+	}
+	// Back on the server, the same push builds again.
+	if _, err := g.pool.Exec(ctx, `update projects set build_where = 'server'`); err != nil {
+		t.Fatal(err)
+	}
+	if names, _ := g.affected(t, push(commit('c'))); !slices.Equal(names, []string{"web"}) {
+		t.Fatalf("after switching back, a push affects %v, want web", names)
+	}
 }

@@ -39,6 +39,8 @@ export interface Line {
 	opts?: [Value, string][]
 	apply?: Apply
 	mono?: boolean
+	/** How a text value reads in the line, when it is long; the whole value stays in its title and in the editor. */
+	shown?: (v: string) => string
 	/** Shown for an empty text value. */
 	empty?: string
 	min?: number
@@ -181,8 +183,9 @@ function TextControl({ l, describedBy }: { l: Line; describedBy?: string }) {
 					l.mono && 'font-mono text-mono',
 					!v && 'text-ink-3',
 				)}
+				title={v && l.shown && l.shown(v) !== v ? v : undefined}
 			>
-				{v || l.empty || 'Empty'}
+				{v ? (l.shown?.(v) ?? v) : l.empty || 'Empty'}
 			</span>
 			{l.save && !l.readonly && (
 				<button

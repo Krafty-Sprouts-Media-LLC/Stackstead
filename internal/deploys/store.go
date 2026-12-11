@@ -110,6 +110,11 @@ type Deployment struct {
 	// BatchID is shared by the deployments started together as one deploy
 	// of an app (#901); nil for one started on its own.
 	BatchID *uuid.UUID
+	// BuiltOn is "github" when the images were built by the app's GitHub
+	// workflow (#1800), else empty. CIRun is the link to the workflow run
+	// that asked for the deploy, when its call said which.
+	BuiltOn string
+	CIRun   string
 	// RollbackOf is the deployment a rollback brought back.
 	RollbackOf *uuid.UUID
 }
@@ -164,10 +169,10 @@ func Create(ctx context.Context, q db.Querier, d Deployment) (uuid.UUID, error) 
 			return uuid.Nil, err
 		}
 	}
-	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery, label, commit_message, started_by_user, batch_id, rollback_of, started_by_token, git_branch)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''), nullif($15, ''), $16, $17, $18, $19, $20, nullif($21, ''))`,
+	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery, label, commit_message, started_by_user, batch_id, rollback_of, started_by_token, git_branch, built_on, ci_run)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''), nullif($15, ''), $16, $17, $18, $19, $20, nullif($21, ''), nullif($22, ''), nullif($23, ''))`,
 		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy, d.Source, d.CommitSHA, images, d.Delivery, d.Label, FirstLine(d.CommitMessage), d.StartedByUser,
-		d.BatchID, d.RollbackOf, d.StartedByToken, d.Branch)
+		d.BatchID, d.RollbackOf, d.StartedByToken, d.Branch, d.BuiltOn, d.CIRun)
 	return id, err
 }
 

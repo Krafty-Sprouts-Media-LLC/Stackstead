@@ -285,6 +285,30 @@ describe('deployments in the redesign', () => {
 		).toBeInTheDocument()
 	})
 
+	it('a deployment built on GitHub says so and links to its run (#1800)', async () => {
+		api(
+			'owner',
+			() => deployment({ builtOn: 'github', ciRun: 'https://github.com/acme/telema/actions/runs/1234' }),
+			() => FAILED_STEPS,
+		)
+		renderAt('/w1/deployments/d1')
+		expect(await screen.findByRole('link', { name: 'Built on GitHub, run 1234' })).toHaveAttribute(
+			'href',
+			'https://github.com/acme/telema/actions/runs/1234',
+		)
+	})
+
+	it('a deployment built on the server says nothing of GitHub builds (#1800)', async () => {
+		api(
+			'owner',
+			() => deployment(),
+			() => FAILED_STEPS,
+		)
+		renderAt('/w1/deployments/d1')
+		await screen.findByRole('region', { name: 'Step log' })
+		expect(screen.queryByText(/Built on GitHub/)).not.toBeInTheDocument()
+	})
+
 	it('an image deploy with a stale commit is titled by its version, never the commit or the raw digest (#1014)', async () => {
 		api(
 			'owner',

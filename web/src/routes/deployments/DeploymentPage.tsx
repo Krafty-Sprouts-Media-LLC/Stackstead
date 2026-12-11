@@ -2,6 +2,7 @@
 // from the push to live. A header with the commit, what started it and the
 // actions its state allows; a banner; the timeline beside the chosen step's
 // log (stacked on a phone). The browser tab's title follows the state.
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
@@ -21,6 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { LOCAL_TIMES_NOTE, localLogLines, when, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion, updateWords } from '@/lib/version'
+import { BuiltOnGitHub } from '@/routes/apps/build-where'
 import { appDeploysQuery, canRollBack, isGoing, type PartResult } from '@/routes/apps/deploy-entries'
 import { byWords, joinNames, runsRows, titleOf } from '@/routes/apps/deploy-words'
 import { useAppKey } from '@/routes/apps/PartChoice'
@@ -324,6 +326,11 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 				</Fact>
 				<Fact k={live ? 'Running for' : 'Took'}>{elapsed}</Fact>
 				<Fact k="On">{d.serverName ? `${d.environmentName}, on ${d.serverName}` : d.environmentName}</Fact>
+				{d.builtOn === 'github' && (
+					<Fact k="Built">
+						<BuiltOnGitHub builtOn={d.builtOn} ciRun={d.ciRun} />
+					</Fact>
+				)}
 				{mine ? (
 					runs.map((r) => (
 						<Fact key={r.label} k={r.label}>

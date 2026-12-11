@@ -144,7 +144,7 @@ const DB = [['backups', 'bk', 'backups', 'bk', 'bk']]
 /** Drawn lines that are not built, so not drawn on the live page (what is not built is not drawn). */
 export const NOT_BUILT = {
 	app: {
-		code: 'branch, auto, checks, buildOn, cache: the seed runs an image, and these are a GitHub build’s',
+		code: 'branch, where (Where it builds, built as a line of its own with Change), auto, checks, buildOn, cache: the seed runs an image, and these are a GitHub build’s',
 		previews: 'pv.parts, pv.sleep: not built (a preview copies every part; it does not sleep)',
 		deploys: 'snap, bad, kept, replace, hold: not built',
 		notify: 'stg: not built (Production is production says which copy wakes people)',

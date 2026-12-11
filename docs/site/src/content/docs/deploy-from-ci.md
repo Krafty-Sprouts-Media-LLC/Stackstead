@@ -252,3 +252,8 @@ A deploy token acts with its creator's access as it is now. If that person leave
 | `Check the registry every 1 minute at least, and at most every hour.` | Nothing was changed. | Pick an interval from the list. |
 
 More in [Troubleshooting](/troubleshooting/).
+
+## An app that builds on GitHub
+
+An app that builds on GitHub is not deployed with a deploy token (see [Build on GitHub](/build-on-github/)). Its workflow signs in with GitHub's own token for the run, which Stackstead checks itself, so no secret is kept in the repository. The workflow sends `{"tag": "<sha>", "run": "<run URL>", "digests": {"<part>": "sha256:..."}}`: the tag must be the commit's full id, and every built part needs the digest of the image the run built. The commit must be on the app's deploy branch and not older than the one running, and every image must be in the registry with that digest, or the call is refused with `422` and nothing changes. While another deploy of the app runs, the call answers `409` `deploy_running`. A deploy token for a service or deploy group of such an app answers `409` `builds_on_github` for its production parts.
+

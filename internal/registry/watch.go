@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,7 +25,8 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-// AuthFor returns the workspace's login for an image's registry, or nil.
+// AuthFor returns the workspace's saved login for an image's registry, or
+// nil. It never reaches for GitHub: see Logins.
 func AuthFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID, image string) (*proto.RegistryAuth, error) {
 	server := ServerOf(image)
 	if server == "" {
@@ -48,11 +50,85 @@ func AuthFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID
 	return &proto.RegistryAuth{Server: server, Username: username, Password: string(pw)}, nil
 }
 
+// InstallationTokens makes the GitHub App's installation tokens for pulling
+// images: tokens that can read packages and do nothing else, because the
+// token is sent to the server that pulls (the github package's Access does).
+type InstallationTokens interface {
+	PullToken(ctx context.Context, installationID int64, repos []string) (string, error)
+}
+
+// GHCR is GitHub's container registry.
+const GHCR = "ghcr.io"
+
+// Logins finds the login for an image's registry: the workspace's saved one,
+// and, for ghcr.io, when none is saved, the GitHub App's installation token
+// for the image's owner (#1800, Build on GitHub). The App reads packages with
+// its packages: read permission, so the images its workflow pushes can be
+// private and no token has to be pasted.
+type Logins struct {
+	Box *secrets.Box
+	// GitHub is nil when GitHub is not connected: only saved logins are used.
+	GitHub InstallationTokens
+}
+
+// For returns the login to pull image with, or nil for an anonymous pull. A
+// GitHub that cannot make a token leaves the pull anonymous: a public image
+// still pulls, and a private one fails with the registry's own refusal.
+func (l Logins) For(ctx context.Context, q db.Querier, wsID uuid.UUID, image string) (*proto.RegistryAuth, error) {
+	auth, err := AuthFor(ctx, q, l.Box, wsID, image)
+	if err != nil || auth != nil || l.GitHub == nil || ServerOf(image) != GHCR {
+		return auth, err
+	}
+	ref, err := name.ParseReference(image)
+	if err != nil {
+		return nil, nil
+	}
+	owner, _, ok := strings.Cut(ref.Context().RepositoryStr(), "/")
+	if !ok || owner == "" {
+		return nil, nil
+	}
+	var installation int64
+	err = q.QueryRow(ctx, `select installation_id from github_installations
+		where workspace_id = $1 and lower(account_login) = lower($2) and removed_at is null and suspended_at is null
+		order by created_at limit 1`, wsID, owner).Scan(&installation)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Only for the repositories of apps that build on GitHub through this
+	// installation: the token reads those packages and nothing else.
+	rows, err := q.Query(ctx, `select distinct s.source->'git'->>'fullName' from services s
+		join environments e on e.id = s.environment_id join projects p on p.id = e.project_id
+		where s.workspace_id = $1 and p.build_where = 'github' and (s.source->'git'->>'installationId')::bigint = $2
+		and coalesce(s.source->'git'->>'fullName', '') <> ''`, wsID, installation)
+	if err != nil {
+		return nil, err
+	}
+	repos, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	if len(repos) == 0 {
+		return nil, nil
+	}
+	tok, err := l.GitHub.PullToken(ctx, installation, repos)
+	if err != nil || tok == "" {
+		return nil, nil
+	}
+	return &proto.RegistryAuth{Server: GHCR, Username: "x-access-token", Password: tok}, nil
+}
+
 // ImageCheck is the pre-deploy check that the image exists, can be read
 // with the workspace's login, and is built for the server's processor. A
 // registry that cannot be reached does not stop the deploy (the pull step
 // will say so if it is really down).
-func ImageCheck(c Client, box *secrets.Box) deploys.Check {
+func ImageCheck(c Client, box *secrets.Box, github ...InstallationTokens) deploys.Check {
+	logins := Logins{Box: box}
+	if len(github) > 0 {
+		logins.GitHub = github[0]
+	}
 	return func(ctx context.Context, q db.Querier, p deploys.Plan) []deploys.Problem {
 		if p.Built {
 			return nil // built on the server from Git: in no registry
@@ -62,7 +138,7 @@ func ImageCheck(c Client, box *secrets.Box) deploys.Check {
 			return nil
 		}
 		image := p.Snapshot.Image + ":" + p.Snapshot.Tag
-		auth, err := AuthFor(ctx, q, box, p.Service.WorkspaceID, image)
+		auth, err := logins.For(ctx, q, p.Service.WorkspaceID, image)
 		if err != nil {
 			return nil
 		}

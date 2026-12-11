@@ -42,6 +42,7 @@ import {
 	size,
 	type Var,
 } from '@/routes/apps/add-app-queries'
+import { BuildSetUp } from '@/routes/apps/build-where'
 import { waitForImports } from '@/routes/apps/import-wait'
 import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
 import { secs } from '@/routes/deployments/model'
@@ -535,15 +536,20 @@ function Choose({
 	const fits = servers.map((s) => ({ ...s, fits: need <= s.freeMb && canGive(s, largest?.memoryMb ?? 0) }))
 	// An app built from Git needs a server that builds (#1014), so it comes first (#1032).
 	const builds = parts.some((p) => p.kind === 'build')
-	const firstFit = pickFirstFit(fits, builds, prefer)
+	// Where it builds (#1800): On GitHub unless the person says otherwise, and
+	// only for an app with a part built from its repository. A workflow cannot
+	// build with Railpack, so such an app builds on the server.
+	const [where, setWhere] = useState<'github' | 'server'>('github')
+	const railpack = parts.filter((p) => p.kind === 'build' && p.builder === 'railpack').map((p) => p.name)
+	const onGitHub = where === 'github' && builds && railpack.length === 0
+	// On GitHub the server builds nothing, so one with builds off is fine.
+	const firstFit = pickFirstFit(fits, builds && !onGitHub, prefer)
 	const [server, setServer] = useState(firstFit?.id ?? '')
 	useEffect(() => {
 		if (!fits.find((s) => s.id === server)?.fits) setServer(firstFit?.id ?? '')
 	}, [fits, server, firstFit])
 	// A part built from the repository cannot be built where builds are off (#1014).
-	const noBuilds = parts.some((p) => p.kind === 'build')
-		? fits.find((s) => s.id === server && s.buildsOff)
-		: undefined
+	const noBuilds = builds && !onGitHub ? fits.find((s) => s.id === server && s.buildsOff) : undefined
 	const needs = proposal.variables.filter((v) => v.state === 'need')
 	// Only a variable the file calls required stops the deploy while it is
 	// empty (#895). Any other can be left empty from this page, and the app
@@ -582,6 +588,12 @@ function Choose({
 	const [domainDone, setDomainDone] = useState(false)
 	// While Stackstead looks on the server for data an earlier run left (#1683).
 	const [looking, setLooking] = useState(false)
+	// A successful switch to GitHub is remembered, so a retry does not repeat it.
+	const [whereSet, setWhereSet] = useState(false)
+	// The databases are deployed once, whatever is tried again after them.
+	const [dbsDone, setDbsDone] = useState(false)
+	// On GitHub the app is made and switched; the set-up is offered, nothing is deployed.
+	const [whereDone, setWhereDone] = useState(false)
 	const go = useMutation({
 		mutationFn: async () => {
 			let m = made
@@ -617,6 +629,20 @@ function Choose({
 				navigate({ href: `/${w.id}/imports?into=${m.projectId}` })
 				return
 			}
+			// Built on GitHub, it is switched before anything runs; a switch that
+			// worked once is not made again on a retry.
+			if (onGitHub && !whereSet) {
+				try {
+					await api(`/api/v1/workspaces/${w.id}/projects/${m.projectId}/build-where`, {
+						method: 'PUT',
+						body: { where: 'github' },
+					})
+				} catch (err) {
+					// It was switched already (a reply that was lost): that is what was asked.
+					if (!(err instanceof Error && /already builds on GitHub/.test(err.message))) throw err
+				}
+				setWhereSet(true)
+			}
 			// A database made from a Compose file is held stopped while Stackstead
 			// looks for data an earlier run of the stack left: deploy after the look,
 			// not into a refusal (#1683).
@@ -639,8 +665,18 @@ function Choose({
 				}
 			}
 			// Databases first, each once; then the app's parts as one group.
-			for (const id of m.databaseIds) {
-				await api(`/api/v1/workspaces/${w.id}/services/${id}/deploy`, { method: 'POST' })
+			// Once each, even when a later step is tried again.
+			if (!dbsDone) {
+				for (const id of m.databaseIds) {
+					await api(`/api/v1/workspaces/${w.id}/services/${id}/deploy`, { method: 'POST' })
+				}
+				setDbsDone(true)
+			}
+			// Built on GitHub, its parts have no image until the workflow has run:
+			// the set-up is offered instead of a first deploy of them.
+			if (onGitHub) {
+				setWhereDone(true)
+				return
 			}
 			const d = await api<{ deploymentId: string }>(`/api/v1/workspaces/${w.id}/groups/${m.groupId}/deploy`, {
 				method: 'POST',
@@ -697,6 +733,26 @@ function Choose({
 			: ''
 	const liveAt = !web ? '' : ownDomain ? domain.trim() : host
 	const progress = useFirstDeploy(deploymentId ?? '')
+	if (whereDone && projectId)
+		return (
+			<Page
+				body="mt-6.5 max-w-180"
+				title={
+					<>
+						<Glyph name="okc" size="lg" className="text-ok-ink" />
+						{name} is made
+					</>
+				}
+				lead="It builds on GitHub. Add the workflow to the repository and merge it, and the next push builds and deploys it. Its ready-made parts start with the first run of the workflow."
+			>
+				<BuildSetUp ws={w.id} projectId={projectId} can />
+				<p className="mt-5">
+					<Go href={`/${w.id}/apps/${projectId}`} className={LINK_BUTTON}>
+						Open {name}
+					</Go>
+				</p>
+			</Page>
+		)
 	if (deploymentId)
 		return (
 			<Page
@@ -777,7 +833,7 @@ function Choose({
 			) : (
 				<>
 					<Glyph name="rocket" />
-					Deploy {name}
+					{onGitHub ? `Add ${name}` : `Deploy ${name}`}
 				</>
 			)}
 		</Button>
@@ -848,7 +904,8 @@ function Choose({
 				<div className="mt-2">
 					<FormError>
 						{(go.error as Error).message}
-						{made && ` ${name} is made; choose Deploy again to carry on, or change the domain first.`}
+						{made &&
+							` ${name} is made; choose ${onGitHub ? 'Add' : 'Deploy'} ${name} again to carry on, or change the domain first.`}
 					</FormError>
 				</div>
 			) : looking ? (
@@ -1245,6 +1302,43 @@ function Choose({
 					</button>
 				</p>
 			</Sec>
+
+			{builds && (
+				<Sec title="Where it builds" v7="where" sub="Settings, Code & build changes it later.">
+					<div role="radiogroup" aria-label="Where it builds" className="mt-3 grid gap-2">
+						{(
+							[
+								[
+									'github',
+									'On GitHub',
+									'GitHub builds it and your server only runs it. No building on the server.',
+								],
+								['server', 'On this server', 'Stackstead builds it here on every push.'],
+							] as const
+						).map(([v, label, note]) => (
+							<label key={v} className="flex cursor-pointer items-start gap-2.5 text-ui">
+								<input
+									type="radio"
+									name="build-where"
+									aria-label={label}
+									className="mt-1"
+									checked={(onGitHub ? 'github' : 'server') === v}
+									disabled={!!made || (v === 'github' && railpack.length > 0)}
+									onChange={() => setWhere(v)}
+								/>
+								<span>
+									<span className="font-medium">{label}</span>
+									<span className="block text-note text-ink-3">
+										{v === 'github' && railpack.length > 0
+											? `${railpack.join(', ')} needs a Dockerfile to build on GitHub. Add one, or build on this server.`
+											: note}
+									</span>
+								</span>
+							</label>
+						))}
+					</div>
+				</Sec>
+			)}
 
 			<Sec title="Decided for you" v7="decided">
 				<ul className="mt-1">

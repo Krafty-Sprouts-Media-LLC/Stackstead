@@ -4,7 +4,7 @@
 // variables. One Deploy, which streams on the same page, then "Open it".
 
 function resetAdd() {
-	S.add = { q: '', repo: null, shown: 0, reading: false, server: null, from: null, keep: {}, managed: {}, mem: {}, vals: {}, addr: 'stackstead', own: '', auto: true, gate: true, backup: null, showAll: false, phase: 'pick', dep: null }
+	S.add = { q: '', repo: null, shown: 0, reading: false, server: null, from: null, keep: {}, managed: {}, mem: {}, vals: {}, addr: 'stackstead', own: '', auto: true, gate: true, where: 'github', backup: null, showAll: false, phase: 'pick', dep: null }
 }
 resetAdd()
 INPUT.addQ = (v) => { S.add.q = v; render() }
@@ -57,6 +57,8 @@ ACT.addServer = (id) => { if (freeMb(srvOf(id)) < addBooked()) return; S.add.ser
 ACT.addAddr = (v) => { S.add.addr = v; render() }
 ACT.addMem = (v) => { const [pid, mb] = v.split(':'); S.add.mem[pid] = +mb; render() }
 ACT.addFlag = (k) => { S.add[k] = !S.add[k]; render() }
+ACT.addSetUp = (m) => toast(m, 'In the full build', 'brand')
+ACT.addWhere = (v) => { S.add.where = v; render() }
 ACT.addShowAll = () => { S.add.showAll = !S.add.showAll; render() }
 ACT.addFocusNeed = () => { const el = $$('[data-in="addVal"]').find((x) => !x.value.trim()); if (el) { el.focus(); el.scrollIntoView({ block: 'center', behavior: 'smooth' }) } }
 
@@ -86,7 +88,7 @@ function summaryHTML() {
 	const ready = !miss.length && srv && !(S.add.addr === 'own' && !S.add.own.trim())
 	return `<h2 class="h2">Summary</h2>
 		<div style="margin-top:6px">${rows.map(([k, v]) => `<div class="kv" style="border-top:1px solid var(--line)"><span>${k}</span><span>${esc(v)}</span></div>`).join('')}</div>
-		${ready ? `<button class="btn primary go-btn" data-act="addDeploy">${ic('rocket')}Deploy ${esc(name)}</button><p class="small muted" style="text-align:center;margin-top:8px">Everything else is ready.</p>`
+		${ready ? `<button class="btn primary go-btn" data-act="addDeploy">${ic('rocket')}${S.add.where === 'github' ? 'Add' : 'Deploy'} ${esc(name)}</button><p class="small muted" style="text-align:center;margin-top:8px">Everything else is ready.</p>`
 			: `<button class="btn go-btn" data-act="addFocusNeed">${!srv ? 'No server has room' : miss.length ? esc(miss[0].k) + ' still needs a value' : 'Type your domain'}</button><p class="small muted" style="text-align:center;margin-top:8px">${!srv ? 'Add a server, or leave out a part.' : 'Everything else is ready.'}</p>`}`
 }
 
@@ -100,6 +102,7 @@ function memSeg(p, srv) {
 VIEWS.new = (r) => (r.id === 'server' ? VIEWS.joinServer() : addAppView())
 function addAppView() {
 	const A = S.add, rd = chosenRead(), name = nameOf()
+	if (A.phase === 'made') return addMadeView()
 	if (A.phase === 'deploying' || A.phase === 'live') return addDeployView()
 	const q = A.q.trim().toLowerCase()
 	const repos = S.repos.filter((r) => !q || (r.name + ' ' + r.full).toLowerCase().includes(q)).sort((x, y) => !!x.added - !!y.added || y.pushed - x.pushed)
@@ -167,6 +170,10 @@ function addAppView() {
 				<p style="margin-top:10px"><button class="ulink small" data-act="addShowAll">${S.add.showAll ? 'Show only what needs you' : 'Show all ' + rd.vars.length}</button></p>
 			</section>
 
+			<section class="sec"><h2 class="h2">Where it builds <span class="sub">Settings, Code &amp; build changes it later.</span></h2>
+				<div class="where-pick" role="radiogroup" aria-label="Where it builds" style="display:grid;gap:8px;margin-top:12px">${[['github', 'On GitHub', 'GitHub builds it and your server only runs it. No building on the server.'], ['server', 'On this server', 'Stackstead builds it here on every push.']].map(([v, t, n]) => `<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="radio" name="build-where" aria-label="${t}" ${S.add.where === v ? 'checked' : ''} data-act="addWhere" data-a="${v}" style="margin-top:4px"><span><b style="font-weight:500">${t}</b><span class="small muted" style="display:block">${n}</span></span></label>`).join('')}</div>
+			</section>
+
 			<section class="sec"><h2 class="h2">Decided for you</h2>
 				<div style="margin-top:4px">
 					<div class="sline" style="border-top:0"><div class="sl"><span>Deploys again on every push to <code>main</code></span><span class="sh">Off means it changes only when you press Deploy.</span></div>${sw(S.add.auto, 'addFlag', 'auto')}</div>
@@ -184,6 +191,8 @@ ACT.codeFrom = (v) => { if (v === 'dokploy') return go('moves'); if (v !== 'gh')
 // ---------------------------------------------------------------- deploying, on the same page
 ACT.addDeploy = () => {
 	const rd = chosenRead(), name = nameOf(), srv = srvOf(S.add.server)
+	// On GitHub nothing is deployed yet: its parts have no image until the workflow has run.
+	if (S.add.where === 'github') { S.add.phase = 'made'; render(); return }
 	const steps = [
 		['Build the image' + (rd.parts[0].line.includes('app/Dockerfile') ? ' from app/Dockerfile' : ''), ['#1 load build definition from ' + (rd.parts[0].line.includes('app/') ? 'app/Dockerfile' : 'Dockerfile'), '#4 FROM node:22-alpine', '#7 RUN npm ci --omit=dev', 'added 68 packages in 4s', '#9 exporting to image done']],
 	]
@@ -229,6 +238,15 @@ function addFinish() {
 	toast(name + ' is live', 'https://' + app.address)
 	render()
 }
+// On GitHub: the app is made and the set-up is offered; the first build runs on GitHub.
+function addMadeView() {
+	const name = nameOf()
+	return `<header><h1 class="h1 row-flex" style="gap:12px">${ic('okc', 'lg ok-t')}${esc(name)} is made</h1>
+		<p class="lead">It builds on GitHub. Add the workflow to the repository and merge it, and the next push builds and deploys it. Its ready-made parts start with the first run of the workflow.</p></header>
+		<div class="row-flex" style="gap:8px;margin-top:16px"><button class="btn" data-act="addSetUp" data-a="Opened a pull request">Open the pull request</button><button class="btn ghost" data-act="addSetUp" data-a="The file is shown here">Show the file</button></div>
+		<p style="margin-top:14px"><a class="btn" href="#/apps">Open ${esc(name)}</a></p>`
+}
+
 function addDeployView() {
 	const D = S.add.dep, name = nameOf(), id = S.add.repo
 	const isLive = S.add.phase === 'live'

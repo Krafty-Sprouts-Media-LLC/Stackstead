@@ -5,6 +5,7 @@
 // Watch it, Cancel); earlier deploys are grouped by day with All / Code /
 // Settings, each row a title, what started it, its parts, the time and how it
 // ended, and opens its own page. One footnote explains Replaced.
+
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
 import { Fragment, useEffect, useRef, useState } from 'react'
@@ -21,6 +22,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { clock, whenIn, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { updateWords } from '@/lib/version'
+import { BuiltOnGitHub } from '@/routes/apps/build-where'
 import {
 	type AppTrigger,
 	appDeploysQuery,
@@ -194,6 +196,12 @@ function Row({
 				</Go>
 				<p data-v7="d7-sub" className="text-more text-ink-2">
 					{why}
+					{e.builtOn === 'github' && (
+						<>
+							{' · '}
+							<BuiltOnGitHub builtOn={e.builtOn} ciRun={e.ciRun} />
+						</>
+					)}
 				</p>
 			</div>
 			<div data-v7="d7-chips" className="flex flex-deploy-chips flex-wrap gap-1.5">

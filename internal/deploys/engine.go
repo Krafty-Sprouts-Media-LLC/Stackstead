@@ -123,6 +123,12 @@ type EngineDeps struct {
 	Auth func(ctx context.Context, q db.Querier, wsID uuid.UUID, image string) (*proto.RegistryAuth, error)
 	// Digest gives what an image's tag points at now (promote deploys exactly that).
 	Digest func(ctx context.Context, wsID uuid.UUID, image string) (string, error)
+	// ImageDigest gives what image (name and tag) points at in its registry,
+	// read with the login or the GitHub App's pull token. found false with no
+	// error is "not there"; an error is "could not tell". A deploy call for an
+	// app built on GitHub (#1800) is refused unless every image it names is
+	// there with the digest the run built. Nil does not check.
+	ImageDigest func(ctx context.Context, wsID uuid.UUID, image string) (digest string, found bool, err error)
 	// Routes, Certs and Dashboard fill in a server's web proxy.
 	Routes    func(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.DesiredService) ([]proto.Route, error)
 	Certs     func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.CertBundle, error)
@@ -167,6 +173,16 @@ type Request struct {
 	Trigger       Trigger
 	IncludeStaged bool   // dashboard deploys apply staged changes; CI and registry deploys change only the image
 	Source        string // where a CI deploy came from (a run URL), for the trigger log
+	// CIRun is the link to the workflow run that asked for a CI deploy,
+	// kept on the deployment; BuiltOn is "github" when the images were
+	// built by the app's GitHub workflow (#1800).
+	CIRun   string
+	BuiltOn string
+	// ownImage: each part runs the image it is set to now (the one its
+	// GitHub workflow pushes) with the tag asked for, though it ran another
+	// before: the first CI deploy after an app moved its builds to GitHub
+	// (#1800). Staged settings and variables still stay staged.
+	ownImage      bool
 	Actor         actions.Actor
 	Commit        string // the commit a deploy from Git builds
 	CommitMessage string // the pushed commit's message, kept on the deployment
@@ -699,7 +715,7 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 		shown, source = short(req.Commit), services.SourceGit
 	}
 	id, err := Create(ctx, q, Deployment{WorkspaceID: req.WorkspaceID, EnvironmentID: envID, GroupID: req.GroupID, ServiceID: req.ServiceID,
-		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), StartedByToken: tokenBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage, Branch: req.Branch,
+		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), StartedByToken: tokenBehind(req.Actor), BuiltOn: req.BuiltOn, CIRun: req.CIRun, Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage, Branch: req.Branch,
 		Images: req.images, Delivery: req.Delivery, Label: req.label, BatchID: req.batch, RollbackOf: req.rollbackOf})
 	if err != nil {
 		return uuid.Nil, req, nil, err
@@ -1243,6 +1259,11 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 			if req.limits != nil && !req.retry {
 				snap.Settings.MemoryBytes, snap.Settings.CPU = req.limits.memoryBytes, req.limits.cpu
 			}
+		}
+		// Only a part the workflow built moves to its own image; a ready-made
+		// part that goes out with its group keeps the image it runs.
+		if req.ownImage && req.tags[s.ID] != "" && s.Image != "" {
+			snap.Image = s.Image
 		}
 		if tag != "" && !req.along[s.ID] {
 			snap.Tag = tag
@@ -2551,13 +2572,21 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			var in struct {
 				GroupID   *uuid.UUID
 				ServiceID *uuid.UUID
+				// ProjectID deploys the whole app, built on GitHub (#1800).
+				ProjectID *uuid.UUID
 				Tag       string
 				Source    string
+				Run       string // the workflow run's link
+				// Digests are what the workflow built, by part name (#1800).
+				Digests map[string]string
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
-			req := Request{WorkspaceID: c.WorkspaceID, GroupID: in.GroupID, ServiceID: in.ServiceID, Tag: in.Tag, Trigger: TriggerCI, Source: in.Source, Actor: c.Actor}
+			if in.ProjectID != nil {
+				return e.requestApp(ctx, tx, c, *in.ProjectID, in.Tag, in.Source, in.Run, in.Digests)
+			}
+			req := Request{WorkspaceID: c.WorkspaceID, GroupID: in.GroupID, ServiceID: in.ServiceID, Tag: in.Tag, Trigger: TriggerCI, Source: in.Source, CIRun: in.Run, Actor: c.Actor}
 			id, err := e.Create(ctx, tx, req)
 			if err != nil {
 				return actions.Result{}, err

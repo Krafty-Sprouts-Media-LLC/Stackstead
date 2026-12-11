@@ -4,7 +4,7 @@
 // the page itself only lays them out.
 import { queryOptions } from '@tanstack/react-query'
 import { api } from '@/api/client'
-import { updateWords, versionLabel } from '@/lib/version'
+import { isBuiltTag, updateWords, versionLabel } from '@/lib/version'
 import { wsPath } from '@/routes/services/queries'
 
 /** How one part did in a deploy (deploys/entries.go PartState). */
@@ -60,6 +60,9 @@ export type Entry = {
 	/** The branch a push came from, kept when it was made; empty for older ones and for anything not a push. */
 	branch?: string
 	label: string
+	/** "github" when GitHub built the images (#1800), and the link to the run that asked for the deploy. */
+	builtOn?: string
+	ciRun?: string
 	rollbackOf: { deployId: string; deploymentId: string; at: string } | null
 	live: boolean
 	versionLive: boolean
@@ -142,6 +145,8 @@ export const canRollBack = (e: Entry) =>
 export function shortVersion(v: PartVersion | null, fallbackTag = ''): string {
 	if (!v) return fallbackTag
 	if (v.commit) return v.commit.slice(0, 7)
+	// A built part's tag is its sha, <sha>@sha256:...: the sha is its version, not the digest.
+	if (isBuiltTag(v.tag)) return versionLabel(v.tag)
 	const d = v.digest ?? ''
 	return d.length > 7 ? d.slice(7, 14) : versionLabel(v.tag)
 }

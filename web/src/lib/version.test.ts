@@ -1,8 +1,36 @@
 // The version a person reads: the tag, then the digest shortened like a commit.
 import { describe, expect, it } from 'vitest'
-import { deployVersion, isUpdatingWords, runningWords, updateWords, versionLabel } from '@/lib/version'
+import {
+	deployVersion,
+	isBuiltTag,
+	isUpdatingWords,
+	runningWords,
+	shortTag,
+	updateWords,
+	versionLabel,
+} from '@/lib/version'
 
 const DIGEST = 'e831a13f71cc350cde748aa7a0e952744cf842bf0e08eba0a3c49fe61d2445e9'
+
+const SHA = '4f1c2a9d0e8b7c6a5f4e3d2c1b0a99887766554'.padEnd(40, '0')
+
+describe('a built part’s tag, <sha>@sha256:... (#1800)', () => {
+	it('is its first 7 characters, never the digest', () => {
+		expect(versionLabel(`${SHA}@sha256:${DIGEST}`)).toBe('4f1c2a9')
+		expect(deployVersion({ tag: `${SHA}@sha256:${DIGEST}`, source: 'registry' })).toBe('4f1c2a9')
+	})
+	it('isBuiltTag tells a commit tag from any other', () => {
+		expect(isBuiltTag(`${SHA}@sha256:${DIGEST}`)).toBe(true)
+		expect(isBuiltTag(SHA)).toBe(true)
+		expect(isBuiltTag('18-trixie')).toBe(false)
+		expect(isBuiltTag(`${SHA}0`)).toBe(false)
+	})
+	it('shortTag shortens a bare sha too, and leaves other tags alone', () => {
+		expect(shortTag(SHA)).toBe('4f1c2a9')
+		expect(shortTag('18-trixie@sha256:abc')).toBe('18-trixie')
+		expect(shortTag('latest')).toBe('latest')
+	})
+})
 
 describe('versionLabel', () => {
 	it('shows the tag then the short digest, not the full digest', () => {

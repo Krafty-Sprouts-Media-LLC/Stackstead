@@ -148,6 +148,21 @@ describe('happenedOf', () => {
 		finishedAt: end,
 		...extra,
 	})
+	it('names a built part’s image by its sha, never the digest (#1800)', () => {
+		const sha = `4f1c2a9${'0'.repeat(33)}`
+		const out = happenedOf(
+			[row('pull', 'Download the image', 'succeeded', '2026-12-11T05:02:01Z')],
+			entry({
+				parts: [
+					part('web', {
+						version: v({ image: 'ghcr.io/acme/telema-web', tag: `${sha}@sha256:${'a'.repeat(64)}` }),
+					}),
+				],
+			}),
+			{ commit: '' },
+		)
+		expect(out[0].said).toBe('ghcr.io/acme/telema-web:4f1c2a9 was made ready on the server.')
+	})
 	it('turns each step into a sentence with its time', () => {
 		const out = happenedOf(
 			[

@@ -32,7 +32,11 @@ import (
 func TestManifest_PermissionsAndEventsExactly(t *testing.T) {
 	m := github.ManifestFor("https://panel.example.com/", "harbourpine")
 	// pull_requests write and the pull_request event: previews (#1306).
-	want := map[string]string{"contents": "read", "metadata": "read", "statuses": "read", "checks": "write", "deployments": "write", "pull_requests": "write"}
+	// Build on GitHub (#1800) adds packages read (pull the images its
+	// workflow pushes), contents write and workflows write (add the workflow
+	// as a pull request).
+	want := map[string]string{"contents": "write", "metadata": "read", "statuses": "read", "checks": "write", "deployments": "write", "pull_requests": "write",
+		"packages": "read", "workflows": "write"}
 	if len(m.DefaultPermissions) != len(want) {
 		t.Fatalf("permissions = %v, want exactly %v", m.DefaultPermissions, want)
 	}
@@ -109,6 +113,8 @@ type fakeGitHub struct {
 	expiresIn time.Duration
 	known     map[int64]bool
 	paths     []string
+	// what each installation token was asked for (a nil entry: no body)
+	tokenAsks []map[string]any
 	// what the code exchange and the person's installation list received
 	exchange map[string]string
 	userAuth string
@@ -199,6 +205,9 @@ func newFakeGitHub(t *testing.T, prefix string) *fakeGitHub {
 	})
 	mux.HandleFunc("POST "+prefix+"/app/installations/{id}/access_tokens", func(w http.ResponseWriter, r *http.Request) {
 		n := f.tokens.Add(1)
+		var ask map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&ask)
+		f.tokenAsks = append(f.tokenAsks, ask)
 		_ = json.NewEncoder(w).Encode(map[string]any{"token": "ghs_token" + string(rune('0'+n)), "expires_at": time.Now().Add(f.expiresIn).UTC().Format(time.RFC3339)})
 	})
 	mux.HandleFunc("GET "+prefix+"/installation/repositories", func(w http.ResponseWriter, r *http.Request) {
@@ -435,5 +444,28 @@ func TestMissingForPreviews(t *testing.T) {
 	inst.Permissions["pull_requests"] = "write"
 	if got := github.MissingForPreviews(inst); got != "" {
 		t.Fatalf("a full installation lacks %q", got)
+	}
+}
+
+// Build on GitHub needs more than an app made before it has: GitHub never
+// adds a permission by itself, so setting it up says what the installation
+// must accept (#1800). The required set for taking over an app is not wider.
+func TestMissingForBuild(t *testing.T) {
+	var inst github.Installation
+	if got := github.MissingForBuild(inst); got != "contents: write, packages: read, pull_requests: write and workflows: write" {
+		t.Fatalf("an old installation lacks %q", got)
+	}
+	inst.Permissions = map[string]string{"contents": "read", "packages": "write", "pull_requests": "write", "workflows": "write"}
+	if got := github.MissingForBuild(inst); got != "contents: write" {
+		t.Fatalf("a partial installation lacks %q", got)
+	}
+	inst.Permissions["contents"] = "write"
+	if got := github.MissingForBuild(inst); got != "" {
+		t.Fatalf("a full installation lacks %q (packages write covers read)", got)
+	}
+	for name := range github.Permissions {
+		if name == "packages" || name == "workflows" || name == "secrets" {
+			t.Fatalf("%s is required to take over an app, which would refuse every app made before Build on GitHub", name)
+		}
 	}
 }

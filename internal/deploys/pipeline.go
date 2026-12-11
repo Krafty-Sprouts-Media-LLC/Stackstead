@@ -556,7 +556,7 @@ func (r *deployRun) buildOne(ctx context.Context, p Plan, server uuid.UUID, arch
 	if gh == nil {
 		return r.failStep(ctx, key, "GitHub is not connected on this control server, so "+b.Repo+" cannot be built. Connect GitHub in Settings.")
 	}
-	tok, err := gh.Tokens.Token(ctx, b.InstallationID)
+	tok, err := gh.cloneToken(ctx, b.InstallationID, b.Repo)
 	switch {
 	case errors.Is(err, github.ErrAccessRemoved):
 		r.accessLost(bg, b)
