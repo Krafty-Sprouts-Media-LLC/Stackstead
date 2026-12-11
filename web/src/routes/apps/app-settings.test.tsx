@@ -291,6 +291,20 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 		)
 	})
 
+	it('the tag line of a ready-made image pinned to a sha shows the sha short, and not the digest (#1800)', async () => {
+		const sha = `4f1c2a9${'0'.repeat(33)}`
+		const tag = `${sha}@sha256:${'e'.repeat(64)}`
+		api([{ ...web, tag }, db], {
+			[`GET ${W}/services/v1`]: {
+				body: { ...full({ ...web, tag }), tag, source: { active: 'registry', git: { waitForChecks: null } } },
+			},
+		})
+		renderAt('/w1/apps/telema/settings?sec=code')
+		const code = await screen.findByRole('region', { name: 'Code & build' })
+		expect(await within(code).findByText('4f1c2a9')).toBeInTheDocument()
+		expect(within(code).queryByText(/eeeeeee/)).not.toBeInTheDocument()
+	})
+
 	it('Backups names the plan the app follows and links to change it on Backups', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?sec=backups')

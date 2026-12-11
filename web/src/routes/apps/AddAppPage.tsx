@@ -664,6 +664,12 @@ function Choose({
 			// Built on GitHub, its parts have no image until the workflow has run:
 			// the set-up is offered instead of a first deploy of them.
 			if (onGitHub) {
+				// Ready-made parts (a Redis, say) have nothing to wait for: they start now, by id.
+				for (const x of sent.filter((q) => q.kind === 'image')) {
+					const id = m.services[x.name]
+					if (id && !m.databaseIds.includes(id))
+						await api(`/api/v1/workspaces/${w.id}/services/${id}/deploy`, { method: 'POST' })
+				}
 				setWhereDone(true)
 				return
 			}

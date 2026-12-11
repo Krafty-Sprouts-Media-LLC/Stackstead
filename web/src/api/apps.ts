@@ -46,6 +46,8 @@ export type Project = {
 	environments: Environment[]
 	/** Where its images are built (#1800): on GitHub or on its server. Older answers have none: the server. */
 	buildWhere?: 'github' | 'server'
+	/** Whether its repository is linked to Stackstead for the workflow (#1800). */
+	buildWorkflowSetUp?: boolean
 	/** The workflow's pull request, while there is one. */
 	buildPullRequestUrl?: string | null
 }

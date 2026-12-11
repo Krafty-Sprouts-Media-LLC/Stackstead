@@ -63,7 +63,39 @@ function api(
 	})
 }
 
+const ON_GITHUB = {
+	body: {
+		projects: [
+			{
+				...PROJECTS.body.projects[0],
+				buildWhere: 'github',
+				environments: [{ ...PROJECTS.body.projects[0].environments[0], production: true }],
+			},
+		],
+	},
+}
+
 describe('API tokens', () => {
+	it('a deploy token of a part of an app that builds on GitHub says its workflow deploys it (#1800)', async () => {
+		api('owner', () => [THEIRS], { [`GET ${W}/projects`]: ON_GITHUB })
+		await openPanel()
+		expect(
+			await screen.findByText(/This app builds on GitHub; its workflow deploys it\./),
+		).toBeInTheDocument()
+	})
+
+	it('a deploy token of an app built on its server has no such note, and the picker never offers the app as a whole (#1800)', async () => {
+		api('owner', () => [THEIRS])
+		await openPanel()
+		await screen.findByText('github-actions')
+		expect(screen.queryByText(/builds on GitHub/)).not.toBeInTheDocument()
+		await userEvent.click((await screen.findAllByRole('button', { name: 'New token' }))[0])
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.click(within(dialog).getByRole('radio', { name: /Deploy/ }))
+		expect(within(dialog).getByRole('radio', { name: /web/ })).toBeInTheDocument()
+		expect(within(dialog).queryByRole('radio', { name: /^Shop$|whole app|The app/i })).not.toBeInTheDocument()
+	})
+
 	it('token shown once', async () => {
 		let list: object[] = []
 		const calls = api('developer', () => list, {

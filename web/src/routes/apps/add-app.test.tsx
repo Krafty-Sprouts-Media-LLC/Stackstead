@@ -240,6 +240,49 @@ describe('Add an app', () => {
 		])
 	})
 
+	it('on GitHub the ready-made parts start at once, by id, and only the built parts wait (#1800)', async () => {
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						parts: [
+							happy.parts[0],
+							{
+								name: 'cache',
+								kind: 'image',
+								what: 'Runs redis:8',
+								image: 'redis',
+								tag: '8',
+								memoryMb: 64,
+								public: false,
+							},
+							happy.parts[1],
+						],
+					},
+					servers: [test01],
+				},
+			},
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					groupId: 'g1',
+					databaseIds: [],
+					services: { app: 'v1', cache: 'v2' },
+				},
+			},
+			'PUT /api/v1/workspaces/w1/projects/p1/build-where': { body: { where: 'github' } },
+			'POST /api/v1/workspaces/w1/services/v2/deploy': { body: { deploymentId: 'd2' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Add Happy' }))
+		expect(await screen.findByText('Happy is made')).toBeInTheDocument()
+		const sent = calls.filter((c) => c.method === 'POST' && /\/deploy$/.test(c.path)).map((c) => c.path)
+		expect(sent).toEqual(['/api/v1/workspaces/w1/services/v2/deploy'])
+	})
+
 	it('a refused switch says which button to press again, and the retry does not make the app twice or switch twice (#1800)', async () => {
 		let puts = 0
 		const calls = api({

@@ -107,6 +107,9 @@ const secs = (now: number, ...n: number[]): [number, string][] =>
 		.sort((a, b) => a - b)
 		.map((x) => [x, words(x)])
 
+/** A built part's tag: its commit and its digest (#1800). */
+const BUILT_TAG = /^[0-9a-f]{40}@/i
+
 const MB = 1024 ** 2
 const SIZES = [0, 128, 256, 384, 512, 768, 1024, 1536, 2048, 3072, 4096]
 
@@ -281,9 +284,11 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			mono: true,
 			value: s.tag,
 			tip: 'A version you name, such as 1 or 2.3.1, changes only when you change it. "latest" moves whenever the publisher pushes.',
+			// A built part's tag is its sha and a digest: the sha's first 7 characters, the whole one in the title (#1800).
+			shown: (t) => (BUILT_TAG.test(t) ? versionLabel(t) : t),
 			// A pinned tag carries a long digest: say it short beside the full value (#812).
 			after: () =>
-				(s.tag ?? '').includes('@') ? (
+				(s.tag ?? '').includes('@') && !BUILT_TAG.test(s.tag ?? '') ? (
 					<span className="font-mono text-note text-ink-3" title={s.tag}>
 						{versionLabel(s.tag)}
 					</span>

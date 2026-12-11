@@ -3,6 +3,7 @@
 // running deploy is at.
 import { describe, expect, it } from 'vitest'
 import type { Entry, PartResult, PartVersion } from '@/routes/apps/deploy-entries'
+import { shortVersion } from '@/routes/apps/deploy-entries'
 import {
 	arrivalRows,
 	byWords,
@@ -410,5 +411,26 @@ describe('the live line', () => {
 		expect(liveMeta(entry({ finishedAt: '2026-12-11T04:27:00' }), 'u1', 'main', '', now)).toBe(
 			'Deployed today at 04:27 by you',
 		)
+	})
+})
+
+describe('a built part’s tag in words (#1800)', () => {
+	const sha = `4f1c2a9${'0'.repeat(33)}`
+	it('softwareWords of an image not known shows the sha short, without the digest', () => {
+		expect(softwareWords('ghcr.io/acme/telema-web', `${sha}@sha256:${'a'.repeat(64)}`)).toEqual({
+			text: 'ghcr.io/acme/telema-web:4f1c2a9',
+			image: null,
+		})
+	})
+	it('shortVersion names a built part by its sha, not the digest', () => {
+		expect(
+			shortVersion(
+				v({
+					image: 'ghcr.io/acme/web',
+					tag: `${sha}@sha256:${'b'.repeat(64)}`,
+					digest: `sha256:${'b'.repeat(64)}`,
+				}),
+			),
+		).toBe('4f1c2a9')
 	})
 })

@@ -2,7 +2,9 @@
 // 2026-12-11): the sentence of what happened and what changed, and "What
 // happened" as sentences with their times. All of it comes from what the API
 // already gives: the deploy this deployment belongs to, and its recorded steps.
+
 import { clockSeconds, whenIn } from '@/lib/format'
+import { shortTag } from '@/lib/version'
 import type { Entry, PartResult } from '@/routes/apps/deploy-entries'
 import { changedThings, changesOf, joinNames, kindOf, softwareWords } from '@/routes/apps/deploy-words'
 import type { Row } from '@/routes/deployments/model'
@@ -136,7 +138,10 @@ function worded(key: string, e: Entry | undefined, commit: string): [string, str
 		...new Set(
 			(e?.parts ?? []).flatMap((p) =>
 				p.version?.image
-					? [softwareWords(p.version.image, p.version.tag).image ?? `${p.version.image}:${p.version.tag}`]
+					? [
+							softwareWords(p.version.image, p.version.tag).image ??
+								`${p.version.image}:${shortTag(p.version.tag)}`,
+						]
 					: [],
 			),
 		),

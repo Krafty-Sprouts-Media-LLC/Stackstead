@@ -5,7 +5,7 @@
 // running deploy is at. Everything is worked out from what the API already
 // gives, so the pages only lay it out.
 import { dayLabel, when, whenIn } from '@/lib/format'
-import { updateWords } from '@/lib/version'
+import { shortTag, updateWords } from '@/lib/version'
 import type { Arrival, Entry, PartResult, PartVersion } from '@/routes/apps/deploy-entries'
 import { everyWords, rollbackLine } from '@/routes/apps/deploy-entries'
 
@@ -37,7 +37,7 @@ export function softwareOf(
 	const base = image.toLowerCase().split('/').at(-1) ?? ''
 	const name = SOFTWARE[base]
 	if (!name) return null
-	const moving = tag.split('@')[0]
+	const moving = shortTag(tag)
 	// "18-trixie" is 18, "8.12.1-alpine" is 8.12.1, pgvector's "pg17" is 17; "latest" says no version.
 	const version = /^(?:v|pg)?(\d+(?:\.\d+){0,2})/.exec(moving)?.[1] ?? null
 	return { name, version, image: `${image}:${moving}` }
@@ -46,7 +46,7 @@ export function softwareOf(
 /** What a part runs as a sentence's words: the software and version, and the image behind it (null when the image is the words). */
 export function softwareWords(image: string, tag: string): { text: string; image: string | null } {
 	const s = softwareOf(image, tag)
-	if (!s) return { text: `${image}:${tag.split('@')[0]}`, image: null }
+	if (!s) return { text: `${image}:${shortTag(tag)}`, image: null }
 	return { text: s.version ? `${s.name} ${s.version}` : s.name, image: s.image }
 }
 
