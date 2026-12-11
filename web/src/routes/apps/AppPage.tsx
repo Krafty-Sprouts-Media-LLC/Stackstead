@@ -49,6 +49,10 @@ import {
 import { WrongPortFix } from '@/routes/apps/wrong-port'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
+/** When the newest sample of any part was taken, in ms; 0 with none (the age of the map's figures, #1795). */
+const newestSample = (parts: { sampledAt?: string }[]) =>
+	parts.reduce((t, x) => Math.max(t, x.sampledAt ? Date.parse(x.sampledAt) || 0 : 0), 0)
+
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong bg-bg')
 
 /** One app's page; env is the environment's name from the address. */
@@ -226,18 +230,17 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							<div data-v7="v7c-grid" className="grid grid-cols-1 gap-x-12 gap-y-9 @map:grid-cols-map">
 								<section aria-label="Its parts" className="min-w-0">
 									<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-										<h2 className="text-h2 font-semibold tracking-h2">
-											Its parts{' '}
-											{own > 0 && (
-												<span className="ml-1 font-medium text-ink-3 tabular-nums">
-													{up} of {own} running
-												</span>
-											)}
-											<FigureAge
-												readAt={map.dataUpdatedAt}
-												className="ml-1 text-note font-normal text-ink-3"
-											/>
-										</h2>
+										<div className="flex items-baseline gap-3">
+											<h2 className="text-h2 font-semibold tracking-h2">
+												Its parts{' '}
+												{own > 0 && (
+													<span className="ml-1 font-medium text-ink-3 tabular-nums">
+														{up} of {own} running
+													</span>
+												)}
+											</h2>
+											<FigureAge readAt={newestSample(m.parts)} className="text-note text-ink-3" />
+										</div>
 										<Go href={`${base}/settings`} className={MORE}>
 											Sizes and copies
 											<Glyph name="arrow" className="size-3.5" aria-hidden="true" />

@@ -34,11 +34,13 @@ export interface MapPart {
 	memBytes: number
 	limitBytes: number
 	/**
-	 * The most its copies used together in one minute of the last five, and that minute (#1795):
-	 * a climb between two samples shows here. Absent with no figures in those minutes.
+	 * The highest one copy of it reached in a minute of the last five, and that minute (#1795):
+	 * a climb between two samples shows here. One copy, not the sum. Absent with no figures then.
 	 */
 	peakBytes?: number
 	peakAt?: string
+	/** When its newest sample was taken on the server (#1795); absent with none in the last 5 minutes. */
+	sampledAt?: string
 	cpuPct: number | null
 	reaches: string[]
 	/** How its new copies show they are ready; `stays-up` is no check: only running is known. */

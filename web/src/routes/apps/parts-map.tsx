@@ -27,7 +27,8 @@ import { ago, asOf, whenIn } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const MB = 1024 ** 2
-const fmt = (b: number) =>
+/** Memory as the map says it: "146 MB", "1.5 GB". */
+export const fmt = (b: number) =>
 	b >= 1024 * MB ? `${+(b / (1024 * MB)).toFixed(1)} GB` : `${Math.round(b / MB)} MB`
 
 /** Below this width (px) the map is a list: the boxes would not fit in their lanes. */
@@ -153,13 +154,14 @@ export function partUse(p: MapPart): string {
 }
 
 /**
- * "peaked 690 MB at 05:31": the most its copies used together in one minute of the last five,
- * at the viewer's clock (#1795). Nothing when it is no higher than now (the figure beside it
- * already says it), or when the server sent none.
+ * "peaked 690 MB at 05:31": the highest one copy reached in a minute of the last five, at the
+ * viewer's clock (#1795). It is a copy's, so it is compared with a copy's share of what they use
+ * now. Nothing when it is no higher (the figure beside it already says it), or none was sent.
  */
 export function peakLine(p: MapPart): string {
-	if (p.outside || !p.peakBytes || !p.peakAt || p.peakBytes <= p.memBytes) return ''
-	if (fmt(p.peakBytes) === fmt(p.memBytes)) return ''
+	if (p.outside || !p.peakBytes || !p.peakAt) return ''
+	const share = p.memBytes / Math.max(p.copies ?? 1, 1)
+	if (p.peakBytes <= share || fmt(p.peakBytes) === fmt(share)) return ''
 	const at = whenIn(p.peakAt)
 	return `peaked ${fmt(p.peakBytes)}${at ? ` at ${at}` : ''}`
 }

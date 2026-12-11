@@ -176,11 +176,22 @@ describe('PartsMap lines and list (#974)', () => {
 			peakBytes: 146 * MB,
 			peakAt: at.toISOString(),
 		})
+		// Two copies: the peak is one copy's, so it is compared with a copy's share of what they use now.
+		const pair = part({
+			id: 'd',
+			name: 'pair',
+			copies: 2,
+			memBytes: 400 * MB,
+			cpuPct: 3,
+			peakBytes: 300 * MB,
+			peakAt: at.toISOString(),
+		})
 		const old = part({ id: 'o', name: 'old', memBytes: 146 * MB, cpuPct: 3 })
-		render(<PartsMap parts={[busy, calm, old]} selected={null} onSelect={() => {}} />)
+		render(<PartsMap parts={[busy, calm, pair, old]} selected={null} onSelect={() => {}} />)
 		expect(screen.getByRole('button', { name: /^busy/ }).textContent).toContain('peaked 690 MB at 05:31')
 		// No higher than now, or an older server that sends none: nothing is added.
 		expect(screen.getByRole('button', { name: /^calm/ }).textContent).not.toContain('peaked')
+		expect(screen.getByRole('button', { name: /^pair/ }).textContent).toContain('peaked 300 MB')
 		expect(screen.getByRole('button', { name: /^old/ }).textContent).not.toContain('peaked')
 	})
 
