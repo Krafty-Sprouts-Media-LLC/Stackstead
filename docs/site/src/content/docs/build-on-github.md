@@ -17,8 +17,8 @@ Building on GitHub needs more than before: **packages: read**, **contents: write
 
 ## Steps
 
-1. Open the app and choose **where it builds: GitHub**. Each part switches to the image `ghcr.io/<owner>/<app>/<part>`. Only the production environment moves.
-2. Choose **Set up in GitHub**. Stackstead commits `.github/workflows/stackstead-<app>.yml` to the branch `stackstead/build-on-github-<app>` and opens a pull request. Everything is named for the app, so two apps can share one repository.
+1. Open the app's **Settings**, **Code & build**, and next to **Where it builds** choose **Change**, then **Build on GitHub**. Each part switches to the image `ghcr.io/<owner>/<app>/<part>`. Only the production environment moves.
+2. Choose **Open the pull request** (**Show the file** shows it first). Stackstead commits `.github/workflows/stackstead-<app>.yml` to the branch `stackstead/build-on-github-<app>` and opens a pull request. Everything is named for the app, so two apps can share one repository.
 3. Merge the pull request.
 
 ## What the workflow does
