@@ -7,6 +7,48 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-11
+
+Apps can build on GitHub instead of on their server, Deployments speaks plainly, and the deploy group panel is organised by what you want to happen. Update with the **Update** button; helpers update themselves.
+
+### Build on GitHub
+
+- An app built from a GitHub repository can build its images in GitHub Actions and have Stackstead pull them, so its server does no building and keeps no build cache (#1800). Choose **On GitHub** under **Where it builds** in **Add app** (the default for a repository on GitHub with a Dockerfile), or in the app's **Settings, Code & build**.
+- Stackstead writes the workflow for you as a pull request. Nothing secret is kept in the repository: the workflow proves itself to Stackstead with a token GitHub signs. Only a run of Stackstead's own workflow, on the deploy branch, for a commit on that branch, can deploy. Each part is pinned to the exact image the run built.
+- **Deployments** shows **Built on GitHub, run N** with a link to the run.
+- **You need to do something:** the Stackstead GitHub App asks for more access (read packages, write code, workflows and pull requests). Each account that installed it accepts this on GitHub. Until then, everything else keeps working. Protect your deploy branch: anyone who can push to it can deploy from it.
+- A deploy token for a part or group of an app that builds on GitHub is refused for production; the app's workflow deploys it.
+
+### Deployments
+
+- An app's **Deployments** tab reads plainly: what is live now, a deploy in progress, and earlier deploys by day, each with a sentence saying what changed (#1794). **Deploy requests**, folded under them, keeps what asked for each deploy and why, including tags a registry watch ignored.
+- A deployment's page says what happened in plain words, with the technical log behind **Show the log** (opened when the deploy failed). Its button says what it will do: **Try this deploy again**, **Roll back to this…** or **Deploy now…**.
+
+### Deploy group panel
+
+- The panel is organised by what you want (#1805): **How new versions arrive** (when a new image is published, when you push to GitHub, or when your CI says so), **Deploys together**, and **Commands around a deploy**. **Watch for** suggests a pattern from the running tag (1.2.0 gives 1.\*).
+- Saving the image repository and saving the group's name no longer undo each other.
+
+### Home and apps
+
+- A workspace with no app yet gets a three-step guide in the new look (#1801).
+- An app's memory shows the recent peak of each copy, not only the last sample, and a copy that stopped says how much of its memory it had used (#1795).
+- **Add app** warns before **Deploy** when a part's shared memory does not fit in its memory (#1719).
+- Its deploy screen keeps the log box still, follows the newest line, and names the part being built when there is more than one (#1796).
+- The memory **Books** line in Settings no longer overlaps its label, and says in plain words what is set aside (#1808).
+
+### Alerts and servers
+
+- A failed backup shows one amber notice instead of turning the whole app red (#1637).
+- **Disk filling** looks only at finished days and leaves out the build cache, so a few days of first builds no longer read as steady growth. A server whose disk is filling says so beside **Healthy** (#1798).
+
+### Fixes
+
+- Times in a deploy step's lines are right on servers off UTC, and copied or downloaded logs give your local time and say so (#1792).
+- The terminal has no empty scrollbars around it (#1799).
+- **Add a registry login** shows its example as an example, so **Save** is not stuck grey (#1802).
+- **Deploy from CI** says what registry watching does at a new major version: a pattern such as 1.\* stays on 1.x; \* or latest follows every release.
+
 ## [1.13.9] - 2026-12-11
 
 The dashboard is laid out for a phone, not squeezed from the desktop, and Logs says where each copy of a part stopped and why. Update with the **Update** button; helpers update themselves.
