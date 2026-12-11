@@ -1778,6 +1778,33 @@ describe('Add an app, memory booked beside the ceilings (#1619)', () => {
 		expect(within(picker).queryByRole('radio', { name: '8 GB' })).toBeNull()
 	})
 
+	// #1719: shared memory counts inside the memory limit, so no size at or under it is offered,
+	// and the part says so, naming the variable that sets it.
+	it('offers only sizes above its shared memory, and says why', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						parts: [{ ...happy.parts[0], memoryMb: 384, shmMb: 256, shmVar: 'CHROME_WORKER_SHM' }],
+					},
+					servers: [{ ...test01, freeMb: 9000, totalMb: 8192, marginMb: 1024 }],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		const picker = await screen.findByRole('radiogroup', { name: /^Memory for / })
+		expect(within(picker).getByRole('radio', { name: '384 MB' })).toBeChecked()
+		expect(within(picker).queryByRole('radio', { name: '256 MB' })).toBeNull()
+		expect(within(picker).queryByRole('radio', { name: '128 MB' })).toBeNull()
+		expect(
+			screen.getByText(
+				'Its 256 MB of shared memory counts inside this: pick more than 256 MB, or lower CHROME_WORKER_SHM.',
+			),
+		).toBeInTheDocument()
+	})
+
 	it('never fits a part whose ceiling is more than the server can give', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {

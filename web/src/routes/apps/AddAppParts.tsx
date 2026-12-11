@@ -76,9 +76,11 @@ export function PartRow({
 			: exception
 				? 'Exception'
 				: 'Private'
+	// Shared memory counts inside the limit: no size at or under it is offered (#1719).
+	const holds = (m: number) => !p.shmMb || m > p.shmMb
 	const sizes = [
-		...MEMORY.filter((m) => room === null || room(m) || m === p.memoryMb),
-		...(room === null ? [] : LARGE.filter(room)),
+		...MEMORY.filter((m) => holds(m) && (room === null || room(m) || m === p.memoryMb)),
+		...(room === null ? [] : LARGE.filter((m) => holds(m) && room(m))),
 	]
 	if (!sizes.includes(p.memoryMb)) sizes.push(p.memoryMb)
 	sizes.sort((a, b) => a - b)
@@ -127,6 +129,11 @@ export function PartRow({
 						</label>
 					)}
 				</div>
+				{!!p.shmMb && (
+					<p className="mt-1 text-note text-ink-3">
+						{`Its ${size(p.shmMb)} of shared memory counts inside this: pick more than ${size(p.shmMb)}${p.shmVar ? `, or lower ${p.shmVar}` : ''}.`}
+					</p>
+				)}
 				<p data-v7="part-books" className="mt-1 text-note text-ink-3">
 					{booksLine(p)}
 				</p>

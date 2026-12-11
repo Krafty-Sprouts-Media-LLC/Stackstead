@@ -75,8 +75,12 @@ type Part struct {
 	Port       int              `json:"port,omitempty"`
 	Health     *services.Health `json:"health,omitempty"`
 	MemoryMB   int              `json:"memoryMb"`
-	Public     bool             `json:"public"`
-	DependsOn  []string         `json:"dependsOn,omitempty"`
+	// ShmMB is its shared memory (/dev/shm), which counts inside MemoryMB,
+	// and ShmVar the variable that sets it, if one does (#1719).
+	ShmMB     int      `json:"shmMb,omitempty"`
+	ShmVar    string   `json:"shmVar,omitempty"`
+	Public    bool     `json:"public"`
+	DependsOn []string `json:"dependsOn,omitempty"`
 	// Did is what a left-out proxy did, and where each thing goes now.
 	Did []string `json:"did,omitempty"`
 	// Profiles are the Compose profiles a service left out only for them is
