@@ -696,7 +696,7 @@ func linkedNames(ctx context.Context, tx pgx.Tx, serviceID uuid.UUID) (map[strin
 // linkBase is the address name a database engine fills in.
 func linkBase(engine string) string {
 	switch engine {
-	case "postgres":
+	case "postgres", "mariadb", "mysql": // as databases.baseVariable (#1650)
 		return "DATABASE_URL"
 	case "redis", "valkey": // Valkey speaks Redis's protocol (#864)
 		return "REDIS_URL"

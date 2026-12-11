@@ -7,6 +7,17 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.13.6] - 2026-12-11
+
+A deploy left waiting for your choice now says so, and a second linked MariaDB or MySQL's address name is known. Update with the **Update** button; helpers update themselves.
+
+### Alerts
+
+- **A deploy is waiting for you**: a deploy that has waited over an hour for a choice (such as deploying without a backup) is an alert, naming the app and the question and linking to the deploy. It holds that app's deploys and the control server's automatic update, which used to say so only on the update page. It ends when the deploy goes on or ends (#1760).
+
+### Apps
+
+- A value naming a second linked MariaDB or MySQL's address (`DATABASE_URL_<NAME>`) is known as one Stackstead fills in, as it already was for Postgres (#1650).
 ## [1.13.5] - 2026-12-10
 
 A server's memory figures are right during a move and for every viewer, and the memory alert no longer flaps. Update with the **Update** button; helpers update themselves.

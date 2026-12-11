@@ -945,3 +945,17 @@ func TestShareWith_SecretNeedsAdmin(t *testing.T) {
 		t.Fatal("an admin's share did not let the worker read the secret")
 	}
 }
+
+// #1650: a MariaDB or MySQL part's address is DATABASE_URL_<NAME>, as
+// databases.Automatic makes it, so naming it is known.
+func TestStacksteadSetsMySQLAddress(t *testing.T) {
+	parts := []variables.Part{{Name: "shop-db", Database: true, Engine: "mariadb"}, {Name: "blog-db", Database: true, Engine: "mysql"}}
+	for _, n := range []string{"DATABASE_URL_SHOP_DB", "DATABASE_URL_BLOG_DB"} {
+		if !variables.StacksteadSets(n, parts) {
+			t.Errorf("%s not known", n)
+		}
+	}
+	if variables.StacksteadSets("REDIS_URL_SHOP_DB", parts) {
+		t.Error("REDIS_URL_SHOP_DB of a MariaDB part is known")
+	}
+}
