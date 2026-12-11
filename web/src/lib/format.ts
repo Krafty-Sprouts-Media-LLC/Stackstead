@@ -208,6 +208,24 @@ export function zoneOffset(iso: string): number {
 }
 
 /**
+ * Sentences from the control server give a time of day as "14:02 UTC" (#1806): it does not know
+ * the viewer's zone. This shows each as the viewer's own clock ("15:02"), moved by the offset at
+ * the moment `at` (an instant the sentence is about; now when none). Only "HH:MM UTC" alone is
+ * moved: a longer time ("15:04:05 UTC") or one with a date is left as it is.
+ */
+export function localUtcClocks(text: string, at?: string | null): string {
+	const t = at && !Number.isNaN(Date.parse(at)) ? at : new Date().toISOString()
+	const offset = zoneOffset(t)
+	return text.replace(
+		/(?<![\d:])(?<!\d{1,2} [A-Z][a-z]{2,8} )(\d{2}):(\d{2}) UTC\b(?![+-]\d)/g,
+		(_, h: string, m: string) => {
+			const minutes = (((Number(h) * 60 + Number(m) + offset) % 1440) + 1440) % 1440
+			return `${String(Math.trunc(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+		},
+	)
+}
+
+/**
  * localLogLine for a whole log: each line's offset is taken at that line's own moment, so lines
  * after a daylight-saving change are not an hour off (#1118). A line carries only a clock time,
  * so its day is the deploy's, and a time earlier than the line before it means midnight passed.

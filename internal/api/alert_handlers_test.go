@@ -280,3 +280,22 @@ func TestAlertAPIReturnsDiskFullInDays(t *testing.T) {
 		t.Fatalf("saw %d disk alerts", seen)
 	}
 }
+
+// An alert's level on the list is the one its route gives, not its
+// severity's: Backup failing is an action but data at risk wakes, and an
+// outage of an app that matters less is Tell me today (#1828).
+func TestAlertListCarriesRouteLevel(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	_, _, svc, _ := e.project(t, c, ws)
+	w, s := uuid.MustParse(ws), uuid.MustParse(svc)
+	if err := e.deps.Alerts.Raise(context.Background(), alerts.Alert{WorkspaceID: &w, Kind: alerts.KindBackupFailing, SubjectKind: "service", SubjectID: s, Name: "web",
+		Severity: alerts.Action, Title: "Backup failing: web", What: "web's backup failed.", Matters: "Data is at risk.", Todo: "Open it.", Link: "/w/" + ws}); err != nil {
+		t.Fatal(err)
+	}
+	_, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/alerts", nil)
+	list, _ := out["alerts"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["level"] != "wake" {
+		t.Fatalf("backup failing level = %v, want wake", out)
+	}
+}

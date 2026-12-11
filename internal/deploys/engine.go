@@ -244,6 +244,10 @@ type Engine struct {
 // Watcher hears how deploys and scheduled runs end (the alert rules).
 type Watcher interface {
 	DeployFailed(ctx context.Context, ws, service, deployment uuid.UUID, step, reason string)
+	// AppDeployFailed is a failure of the whole deployment, at a step that
+	// runs once for the app (the release step): one alert for the app, held
+	// by service, not one for each part (#1827).
+	AppDeployFailed(ctx context.Context, ws, service, deployment uuid.UUID, step, reason string)
 	DeploySucceeded(ctx context.Context, ws, service uuid.UUID)
 	RunFinished(ctx context.Context, ws, service uuid.UUID, outcome string, exitCode int, at time.Time)
 }
@@ -953,6 +957,10 @@ type deployRun struct {
 
 // stepStamp is a step line's clock. It is always UTC, whatever zone the control server is in,
 // because the dashboard reads it as UTC and moves it to the viewer's zone (#1792).
+// utcWhen is a moment for an Activity line: UTC, said as UTC. The database hands times back in the
+// control server's own zone, which the reader is not told (#1806).
+func utcWhen(t time.Time) string { return t.UTC().Format("2 Jan 15:04") + " UTC" }
+
 func stepStamp(t time.Time) string { return t.UTC().Format("15:04:05") }
 
 func (r *deployRun) log(format string, args ...any) {
@@ -1145,6 +1153,13 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 			}
 			return
 		}
+		// The release step runs once for the app: its failure is the
+		// deployment's, so one alert says it, and the parts that did not
+		// start because of it are not failures of their own (#1827).
+		if wholeDeployStep(step) && len(d.ServiceIDs) > 1 {
+			w.AppDeployFailed(bg, d.WorkspaceID, d.ServiceIDs[0], id, step, reason)
+			return
+		}
 		for _, sid := range failedParts(bg, e.d.Pool, d) {
 			w.DeployFailed(bg, d.WorkspaceID, sid, id, step, reason)
 		}
@@ -1177,6 +1192,19 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		e.d.Logf("deployment %s: %v", id, err)
 		tell(true, "deploy", "Something went wrong on the control server. It has been logged.")
 	}
+}
+
+// wholeDeployStep reports whether a step that failed runs once for the
+// whole deployment, before any part starts (checks, pull, folders, the
+// before hook, snapshots, the release step), so its failure is the
+// deployment's, not each part's (#1827). A build is its own part's, and the
+// steps from start on are told about the parts they failed for.
+func wholeDeployStep(step string) bool {
+	switch step {
+	case "start", "health", "desired", "switch", "stop":
+		return false
+	}
+	return !strings.HasPrefix(step, "build") && !strings.HasPrefix(step, "start:")
 }
 
 // failedParts are the parts a failed deployment's alert is about (#1199):
@@ -1222,6 +1250,29 @@ func failedParts(ctx context.Context, q db.Querier, d Deployment) []uuid.UUID {
 	return out
 }
 
+// readsOf is the variable set a deploy of s reads when it takes what is
+// staged: all of it for a dashboard deploy, and for a first deploy from CI,
+// the registry or Git the part's own, with the shared ones as they run now
+// (#1653).
+func readsOf(req Request, s services.Service) variables.Which {
+	switch {
+	case keepsSharedStaged(req, s):
+		return variables.FirstDeploy
+	case req.IncludeStaged:
+		return variables.Next
+	}
+	return variables.Live
+}
+
+// keepsSharedStaged says whether this deploy of s is its first and leaves the
+// environment's shared variable changes staged (#1653): any first deploy
+// that is not a dashboard one, a restore's or a conversion's new part
+// included (it is deployed with the staged changes included, but nobody chose
+// to deploy the shared ones with it).
+func keepsSharedStaged(req Request, s services.Service) bool {
+	return s.LiveSettings == nil && (!req.IncludeStaged || req.Trigger == TriggerRestore)
+}
+
 // plan works out what each service runs after the deploy. built names the
 // images built from Git, which run instead of a registry image.
 func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []services.Service, tag string, built map[uuid.UUID]BuiltImage) ([]Plan, error) {
@@ -1244,16 +1295,16 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		case req.fixed[s.ID].Image != "":
 			// A retry: what the attempt before planned.
 			snap = req.fixed[s.ID]
-			if req.IncludeStaged || s.LiveSettings == nil {
-				which = variables.Next
-			}
+			which = readsOf(req, s)
 		case req.IncludeStaged || s.LiveSettings == nil:
-			// A dashboard deploy, or the first deploy of a service: everything staged goes.
+			// A dashboard deploy, or the first deploy of a service: everything
+			// staged goes, except that a first deploy that is not a dashboard
+			// one leaves the shared variables' changes staged (#1653).
 			var err error
 			if snap, err = Snapshot(ctx, q, s.WorkspaceID, s.ID); err != nil {
 				return nil, err
 			}
-			which = variables.Next
+			which = readsOf(req, s)
 		default:
 			snap = ServiceSnapshot{Image: s.LiveImage, Tag: s.LiveTag, Settings: *s.LiveSettings}
 			if req.limits != nil && !req.retry {
@@ -1908,7 +1959,43 @@ func (r *deployRun) steps(ctx context.Context) error {
 	// any other failure is left to the minute's loop, as a database not
 	// running yet.
 	usersMade := map[uuid.UUID]bool{}
-	makeUsers := func(p Plan) error {
+	var rels []release // set below, from the plans
+	// refreshAddress reads a part's variables again once its users are made,
+	// into the plans and release steps that hold it, so its release step and
+	// start sign in as its own user (#1825). Only the variables change.
+	refreshAddress := func(p Plan, step string) error {
+		fresh, err := e.plan(databases.TrustMadeSince(ctx, d.CreatedAt), e.d.Pool, r.req, []services.Service{p.Service}, tag, built)
+		if err == nil && len(fresh) != 1 {
+			err = fmt.Errorf("%d plans for %s", len(fresh), p.Service.Name)
+		}
+		if err != nil {
+			e.d.Logf("deployment %s: reading %s's variables again: %v", d.ID, p.Service.Name, err)
+			return stepError{step, "Stackstead could not read " + p.Service.Name + "'s variables again after making its database user. Nothing live changed; deploy again."}
+		}
+		r.secret = append(r.secret, fresh[0].Resolved.SecretValues()...)
+		apply := func(q *Plan) {
+			if q.Service.ID == p.Service.ID {
+				q.Desired.Env, q.Desired.Files, q.Resolved = fresh[0].Desired.Env, fresh[0].Desired.Files, fresh[0].Resolved
+			}
+		}
+		for i := range plans {
+			apply(&plans[i])
+		}
+		for i := range rels {
+			apply(&rels[i].plan)
+		}
+		return nil
+	}
+	// current is p as the plans hold it now, after refreshAddress.
+	current := func(p Plan) Plan {
+		for _, q := range plans {
+			if q.Service.ID == p.Service.ID {
+				return q
+			}
+		}
+		return p
+	}
+	makeUsers := func(p Plan, step string) error {
 		if e.d.DBUsers == nil || p.Service.Kind == services.KindDatabase || usersMade[p.Service.ID] {
 			return nil
 		}
@@ -1917,6 +2004,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 		var named *databases.NamedAgainError
 		switch {
 		case err == nil:
+			// The plan read the app's address before its new database was
+			// there to make a user in, so it holds the owner's login (#1825).
+			return refreshAddress(p, step)
 		case errors.As(err, &named):
 			return stepError{"start", named.Words}
 		default:
@@ -1926,12 +2016,15 @@ func (r *deployRun) steps(ctx context.Context) error {
 	}
 	startOne := func(p Plan) error {
 		return sub(p, func() error {
+			// A scheduled part gets its own user and the address naming it as
+			// well: what is stored as running is what its runs read (#1825).
+			if err := makeUsers(p, "start"); err != nil {
+				return err
+			}
+			p = current(p)
 			if p.Desired.Schedule != "" {
 				r.log("%s runs on its schedule, so no copy starts now", p.Service.Name)
 				return nil // scheduled jobs run on their schedule, not all the time
-			}
-			if err := makeUsers(p); err != nil {
-				return err
 			}
 			r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
 			res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
@@ -1942,7 +2035,7 @@ func (r *deployRun) steps(ctx context.Context) error {
 
 	// 4. A snapshot of each linked PostgreSQL database, then the release
 	// step, once per deploy group, while the old version keeps serving.
-	rels := r.releases(bg, plans)
+	rels = r.releases(bg, plans)
 	for _, rel := range rels {
 		if rel.note != "" {
 			r.log("Warning: %s", rel.note)
@@ -1990,10 +2083,10 @@ func (r *deployRun) steps(ctx context.Context) error {
 				if len(rel.cmd) == 0 {
 					continue
 				}
-				if err := makeUsers(rel.plan); err != nil {
+				if err := makeUsers(rel.plan, "release"); err != nil {
 					return err
 				}
-				rd := releaseSpec(rel.plan, rel.cmd)
+				rd := releaseSpec(current(rel.plan), rel.cmd)
 				r.log("Running the release step in %s: %s", rel.plan.Service.Name, strings.Join(rel.cmd, " "))
 				if _, err := job(proto.JobRelease, rd, nil, 30*time.Minute); err != nil {
 					return err
@@ -2202,7 +2295,21 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 			}
 		}
 	case r.req.IncludeStaged:
-		if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, snaps); err != nil {
+		all, first := map[uuid.UUID]ServiceSnapshot{}, map[uuid.UUID]ServiceSnapshot{}
+		for _, p := range plans {
+			if keepsSharedStaged(r.req, p.Service) {
+				first[p.Service.ID] = snaps[p.Service.ID]
+			}
+		}
+		for id, snap := range snaps {
+			if _, ok := first[id]; !ok {
+				all[id] = snap
+			}
+		}
+		if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, all); err != nil {
+			return err
+		}
+		if err := ApplyFirstDeploy(ctx, tx, d.WorkspaceID, d.EnvironmentID, first); err != nil {
 			return err
 		}
 		if tag != "" && !r.req.keepTag {
@@ -2229,7 +2336,7 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 				}
 			}
 			if p.Service.LiveSettings == nil {
-				if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, map[uuid.UUID]ServiceSnapshot{p.Service.ID: p.Snapshot}); err != nil {
+				if err := ApplyFirstDeploy(ctx, tx, d.WorkspaceID, d.EnvironmentID, map[uuid.UUID]ServiceSnapshot{p.Service.ID: p.Snapshot}); err != nil {
 					return err
 				}
 			}
@@ -3324,7 +3431,7 @@ func (e *Engine) rollbackRequest(ctx context.Context, tx pgx.Tx, c actions.Call,
 		}
 		req.images, req.Commit = built, old.CommitSHA
 	}
-	summary += fmt.Sprintf(" (deployment of %s). Database changes were not undone, and variables keep their current values.", old.CreatedAt.Format("2 Jan 15:04"))
+	summary += fmt.Sprintf(" (deployment of %s). Database changes were not undone, and variables keep their current values.", utcWhen(old.CreatedAt))
 	for _, s := range svcs {
 		if note := crossSources(s, built[s.ID], snaps[s.ID], "this runs"); note != "" {
 			summary += " " + note + "."

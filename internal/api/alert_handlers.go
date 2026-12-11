@@ -84,6 +84,7 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	list := []map[string]any{}
+	ws := workspaceFrom(r)
 	for rows.Next() {
 		var id, subject uuid.UUID
 		var svc *uuid.UUID
@@ -101,7 +102,8 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		item := map[string]any{"id": id, "kind": kind, "subjectKind": subjectKind, "subjectId": subject, "serviceId": svc,
-			"name": name, "severity": severity, "state": st, "openedAt": opened, "resolvedAt": resolved,
+			"name": name, "severity": severity, "state": st,
+			"level": alerts.LevelFor(r.Context(), s.Pool, alerts.Alert{WorkspaceID: &ws, Kind: kind, Severity: severity, SubjectKind: subjectKind, SubjectID: subject}), "openedAt": opened, "resolvedAt": resolved,
 			"snoozedUntil": snoozedUntil, "snoozedTillResolved": tillResolved,
 			"title": title, "what": what, "matters": matters, "todo": todo, "detail": detail, "link": link,
 			"cause": causeJSON(strength, causeText, short, facts, action, causedBy, held)}

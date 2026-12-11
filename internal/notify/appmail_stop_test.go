@@ -257,6 +257,34 @@ func TestAppMailRemovedAtThisDeploy(t *testing.T) {
 	}
 }
 
+// A shared mail variable staged for deletion is still what the other parts
+// run: a part's first deploy (#1653) reads it as live, so it fills nothing,
+// where a dashboard deploy, which carries the deletion out, fills it.
+func TestAppMailSharedDeletionOnAFirstDeploy(t *testing.T) {
+	ctx := context.Background()
+	w := newAppWorld(t, "node")
+	if err := w.switchOn(t, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `insert into variables (id, workspace_id, environment_id, service_id, name, live, live_value_sealed)
+		values ($1, $2, $3, null, 'MAIL_SERVER', '{"version":1}', 'x')`, uuid.New(), w.ws, w.env); err != nil {
+		t.Fatal(err)
+	}
+	fill := func(ctx context.Context) int {
+		out, err := notify.AppMailAutomatic(w.d.Box)(ctx, w.pool, w.service(t))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(out)
+	}
+	if n := fill(variables.ForDeploy(ctx, variables.FirstDeploy)); n != 0 {
+		t.Fatalf("a first deploy filled %d with the shared MAIL_SERVER still live", n)
+	}
+	if n := fill(variables.ForDeploy(ctx, variables.Next)); n != len(nodeFilled) {
+		t.Fatalf("a dashboard deploy filled %d", n)
+	}
+}
+
 // 1.6.0 blocked on a copied example value too: a part with one filled
 // nothing then, so nothing stopped now (#1286 review of this change).
 func TestMailStoppedFromBeforeTheRecordWithExample(t *testing.T) {

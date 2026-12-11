@@ -25,6 +25,7 @@ import {
 	CHOICES,
 	LEVELS,
 	type Level,
+	myNotifyQuery,
 	type NotifySettings,
 	notifyQuery,
 } from '@/routes/settings/notify'
@@ -239,6 +240,8 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 	const root = `/api/v1/workspaces/${w.id}/notifications`
 	const base = `${root}/channels`
 	const settings = useQuery(notifyQuery(w.id))
+	const mine = useQuery(myNotifyQuery)
+	const myChoice = mine.data?.find((x) => x.workspaceId === (w.uuid ?? w.id))?.choice
 	const channels = useQuery({
 		queryKey: ['channels', base],
 		queryFn: () => api<{ channels: Channel[] }>(base).then((r) => r.channels),
@@ -380,6 +383,32 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 			text: 'By role',
 			note: `Owners and admins: ${CHOICES.find(([c]) => c === s.roleDefaults.owner)?.[1]}. Developers and viewers: ${CHOICES.find(([c]) => c === s.roleDefaults.developer)?.[1]}.`,
 		})
+
+	// Where someone looks for an off switch: their own choice lives under Your account (#1826).
+	lines.push({
+		k: 'my-email',
+		label: 'Your own alerts by email',
+		type: 'custom',
+		tip: 'Only you can change this. Choose None to stop alert email to you in this workspace.',
+		render: () => (
+			<span className="flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-1">
+				<span className="text-ink-2">
+					{myChoice
+						? (CHOICES.find(([c]) => c === myChoice)?.[1] ?? myChoice)
+						: mine.isError || mine.isSuccess
+							? 'Could not read your choice'
+							: 'Reading your choice…'}
+				</span>
+				<Go
+					href={`/${w.id}/settings/account`}
+					aria-label="Choose: Alerts by email"
+					className="text-ui text-ink-2 hover:text-ink"
+				>
+					Choose
+				</Go>
+			</span>
+		),
+	})
 
 	if (admin)
 		lines.push({

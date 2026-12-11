@@ -175,10 +175,13 @@ func setVariables(ctx context.Context, q db.Querier, wsID, serviceID uuid.UUID, 
 		}
 	}
 	for _, x := range list {
-		if deploy && which == variables.Next {
-			x.live = x.next
-		} else if deploy {
+		switch {
+		case !deploy:
+		case which == variables.Live, which == variables.FirstDeploy && x.service == nil && x.live != nil:
+			// What runs now; a first deploy reads shared values so (#1653).
 			x.next = x.live
+		default:
+			x.live = x.next
 		}
 		shared := x.service == nil
 		switch {

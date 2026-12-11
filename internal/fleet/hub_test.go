@@ -392,7 +392,7 @@ func TestStatusSentence_PlainWordsNoEmDash(t *testing.T) {
 	}
 	gone := time.Date(2026, 11, 5, 14, 2, 0, 0, time.UTC)
 	got := fleet.StatusSentence(servers.Server{LastSeenAt: &gone}, now)
-	if got != "Not reporting since 14:02 (4 minutes). Apps on it may still be running. Check that the server is on and can reach the control server." {
+	if got != "Not reporting since 14:02 UTC (4 minutes). Apps on it may still be running. Check that the server is on and can reach the control server." {
 		t.Fatalf("offline = %q", got)
 	}
 	if w := fleet.StatusSentence(servers.Server{}, now); w != "Waiting for this server to call in. Run the join command on it." {
@@ -567,6 +567,23 @@ func TestConnect_OnGoneWhenTheConnectionEnds(t *testing.T) {
 }
 
 // #26: never "(0 min)": less than a minute, then minutes, hours and days.
+// #1806: a time in a sentence is UTC and says so, whatever zone the control server's clock is in
+// (a database hands its times back in the server's own zone).
+func TestStatusSentence_TimesAreUTCOnANonUTCClock(t *testing.T) {
+	wat := time.FixedZone("WAT", 3600)
+	now := time.Date(2026, 11, 5, 15, 6, 0, 0, wat)
+	gone := time.Date(2026, 11, 5, 15, 2, 0, 0, wat)
+	s := servers.Server{LastSeenAt: &gone}
+	if got := fleet.StatusSentence(s, now); !strings.HasPrefix(got, "Not reporting since 14:02 UTC (4 minutes).") {
+		t.Fatalf("sentence = %q, want 14:02 UTC", got)
+	}
+	ref := &fleet.Refusal{At: time.Date(2026, 11, 5, 15, 4, 0, 0, wat), Why: "its code is used up", Do: "Make a new one."}
+	got := fleet.StatusSentenceWith(s, now, ref)
+	if !strings.Contains(got, "since 14:02 UTC (4 minutes)") || !strings.Contains(got, "away at 14:04 UTC:") {
+		t.Fatalf("sentence = %q, want both times in UTC", got)
+	}
+}
+
 func TestStatusSentence_HowLongInWords(t *testing.T) {
 	now := time.Date(2026, 11, 5, 14, 6, 0, 0, time.UTC)
 	for since, want := range map[time.Duration]string{

@@ -52,6 +52,13 @@ func LevelOf(kind, severity string, isDatabase, quietApp bool) notify.Level {
 	return notify.Today
 }
 
+// LevelFor is the level a's messages go out at, from its route: what the
+// list of alerts shows, so a label never disagrees with where the alert went
+// (#1828). a needs its kind, severity, subject and workspace.
+func LevelFor(ctx context.Context, q db.Querier, a Alert) notify.Level {
+	return (&Engine{}).route(ctx, q, a).Level
+}
+
 // serviceOf is the service an alert is about, when it is about one: the
 // service itself, or the service an uptime check or a check-in watches.
 func serviceOf(ctx context.Context, q db.Querier, a Alert) *uuid.UUID {

@@ -37,7 +37,8 @@ export function useAccount(): { lines: Line[]; dialogs: ReactNode } {
 	const [panel, setPanel] = useState<Panel>(null)
 	const qc = useQueryClient()
 	const myAlerts = useQuery(myNotifyQuery)
-	const here = myAlerts.data?.find((x) => x.workspaceId === w.id)
+	// The rows carry the workspace's id; w.id is its short name in the address (#1826).
+	const here = myAlerts.data?.find((x) => x.workspaceId === (w.uuid ?? w.id))
 	const twoStep = !!me.data?.user.totpEnabled
 	const user = me.data?.user
 	const mine = (tokens.data ?? []).filter((t) => t.userId === me.data?.user.id && t.scope === 'personal')
@@ -62,21 +63,41 @@ export function useAccount(): { lines: Line[]; dialogs: ReactNode } {
 			apply: 'now',
 			save: async (v) => setTheme(v as Theme),
 		},
-		{
-			k: 'alerts-email',
-			label: 'Alerts by email',
-			type: 'pick',
-			value: here?.choice ?? 'all',
-			def: here?.default,
-			opts: CHOICES,
-			apply: 'now',
-			tip: 'What reaches you by email in this workspace. Only what is mine: outages of apps you were added to, and deploys you started. Your role sets where you start.',
-			soon: here ? undefined : 'reading your choice.',
-			save: async (v) => {
-				await api(`/api/v1/workspaces/${w.id}/notifications/me`, { method: 'PUT', body: { choice: v } })
-				qc.invalidateQueries({ queryKey: ['notifications'] })
-			},
-		},
+		// Never dropped while it loads or fails: a person looks here for the off switch (#1826).
+		here
+			? {
+					k: 'alerts-email',
+					label: 'Alerts by email',
+					type: 'pick',
+					value: here.choice,
+					def: here.default,
+					opts: CHOICES,
+					apply: 'now',
+					tip: 'What reaches you by email in this workspace. Only what is mine: outages of apps you were added to, and deploys you started. Your role sets where you start.',
+					save: async (v) => {
+						await api(`/api/v1/workspaces/${w.id}/notifications/me`, { method: 'PUT', body: { choice: v } })
+						qc.invalidateQueries({ queryKey: ['notifications'] })
+					},
+				}
+			: {
+					k: 'alerts-email',
+					label: 'Alerts by email',
+					type: 'custom',
+					tip: 'What reaches you by email in this workspace.',
+					render: () =>
+						myAlerts.isError || myAlerts.isSuccess ? (
+							<span className="flex items-center gap-3">
+								<span className="text-warn-ink">
+									Could not read your choice. Your alerts are not changed.
+								</span>
+								<Button size="sm" variant="outline" onClick={() => void myAlerts.refetch()}>
+									Try again
+								</Button>
+							</span>
+						) : (
+							<span className="text-ink-3">Reading your choice…</span>
+						),
+				},
 		// Only while the address is not confirmed (#11).
 		...(user && user.emailConfirmed === false
 			? [

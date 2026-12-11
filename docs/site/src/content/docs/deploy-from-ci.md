@@ -7,7 +7,7 @@ description: Deploy a new image tag from GitHub Actions or any CI with a deploy 
 
 ## Before you start
 
-- The service has been added in Stackstead (see [Run an app](/run-an-app/)). It may or may not have been deployed yet; a first deploy from CI takes all of its staged settings.
+- The service has been added in Stackstead (see [Run an app](/run-an-app/)). It may or may not have been deployed yet; a first deploy from CI takes all of its own staged settings and variables. It does not make the environment's shared variable changes live for the other parts: it reads the shared variables as they run now (one nothing has live yet is read as staged and goes live), and a shared change you staged stays staged until you deploy it.
 - You are a **developer, admin or owner**. Viewers cannot make deploy tokens.
 - Your CI builds the image and pushes it to a registry the server can pull from (with a registry login saved in **Settings, General**, under **Registry logins**, for a private image).
 - There is no official GitHub Action yet. The steps below use `curl` or the `stackstead` command.

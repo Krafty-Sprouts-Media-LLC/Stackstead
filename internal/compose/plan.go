@@ -172,7 +172,6 @@ type refLine struct {
 	at       int      // the line's place in Report
 	required []string // ${NAME}, ${NAME:?message}: needed
 	optional []string // in a default or other value
-	bare     []string // $NAME: never filled in at deploy, so always yours
 }
 
 // refMark stands in a report line for who sets the names of refLines[i],
@@ -280,7 +279,6 @@ func settleRefs(p *ImportPlan, rename func(string) string) {
 				yours = append(yours, n)
 			}
 		}
-		yours = append(yours, l.bare...)
 		slices.Sort(yours)
 		yours = slices.Compact(yours)
 		var said []string
@@ -301,11 +299,6 @@ func settleRefs(p *ImportPlan, rename func(string) string) {
 func (p *ImportPlan) note(level, format string, args ...any) {
 	p.Report = append(p.Report, ReportLine{Level: level, Text: fmt.Sprintf(format, args...)})
 }
-
-var (
-	// refRE is a bare $NAME; braced forms are read by variables.References.
-	refRE = regexp.MustCompile(`\$([A-Za-z_][A-Za-z0-9_]*)`)
-)
 
 // splitImage splits "ghcr.io/org/app:v2" into image and tag (latest when none).
 func splitImage(ref string) (string, string) {
@@ -798,6 +791,19 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			st.RequiredVars = append(st.RequiredVars, k)
 			continue
 		}
+		// A bare $NAME and $$ are read as Compose reads them, by writing
+		// them in the form a deploy reads (#1691). Typed values never are.
+		if out, refs, ok := variables.ComposeToDeploy(*v); ok {
+			v = &out
+			if !refs {
+				// Nothing to fill in: the text Compose gives, even if it
+				// reads like a reference ($${NAME} is the text ${NAME}).
+				ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: out, Secret: variables.LooksSecret(k)})
+				continue
+			}
+		} else {
+			p.note(Warn, "%s: %s has a $ right before a reference, which Compose reads in a way Stackstead cannot; check the value after the import.", n, k)
+		}
 		// ${NAME:-default} is optional, ${NAME} and ${NAME:?message} are
 		// required (#745): the same reading a deploy uses.
 		// A value that refers only to itself (X: ${X:-default}) has nothing
@@ -811,26 +817,20 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			continue
 		}
 		required, optional := variables.References(*v)
-		var bare []string
-		for _, r := range refRE.FindAllStringSubmatch(*v, -1) {
-			bare = append(bare, r[1])
-		}
-		if len(required)+len(optional)+len(bare) > 0 {
+		if len(required)+len(optional) > 0 {
 			// An address Stackstead may set (PUBLIC_URL, STACKSTEAD_URL_<PART>,
 			// the panel's) waits for the whole plan: settleRefs decides then,
 			// knowing which parts have an address, whether it is one to set,
-			// and says who sets each name (#1688, #1689). A bare $NAME is not
-			// filled in at deploy, so it is always one to set.
+			// and says who sets each name (#1688, #1689).
 			for _, r := range required {
 				if !mayBeOurs(r) {
 					st.RequiredVars = append(st.RequiredVars, r)
 				}
 			}
-			st.RequiredVars = append(st.RequiredVars, bare...)
 			// Kept as a reference: the value is filled in at deploy, so the
 			// app gets the variable under the name it reads.
 			ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Expand: true, Secret: variables.LooksSecret(k)})
-			p.refLines = append(p.refLines, refLine{part: n, at: len(p.Report), required: required, optional: optional, bare: bare})
+			p.refLines = append(p.refLines, refLine{part: n, at: len(p.Report), required: required, optional: optional})
 			p.note(Info, "%s: %s gets its value from %s.", n, k, refMark(len(p.refLines)-1))
 			continue
 		}

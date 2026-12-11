@@ -212,8 +212,13 @@ func InsertStoppedCopiesLogged(ctx context.Context, q db.Querier, serverID uuid.
 			continue // a part this server does not run: never another's
 		}
 		lines := proto.CutStoppedLines(c.Lines)
+		// A copy that wrote nothing is kept only when it was replaced: Logs says where it
+		// stopped (#1786). One that stopped on its own is told by its death.
 		if len(lines) == 0 {
-			continue
+			if !c.Replaced {
+				continue
+			}
+			lines = []proto.LogLine{}
 		}
 		var mask func(string) string
 		if clean != nil {
@@ -241,8 +246,12 @@ func InsertStoppedCopiesLogged(ctx context.Context, q db.Querier, serverID uuid.
 			svc, c.Container, c.At, serverID, c.ExitCode, c.Replaced, body, size); err != nil {
 			return err
 		}
+		// Copies with lines and copies without (a replaced copy that wrote nothing) each keep the
+		// newest StoppedCopiesPerPart, so a part deployed often cannot push out its crash copies.
 		if _, err := q.Exec(ctx, `delete from stopped_copies where service_id = $1 and (container, stopped_at) not in (
-			select container, stopped_at from stopped_copies where service_id = $1 order by stopped_at desc, container limit $2)`,
+			select container, stopped_at from (
+				select container, stopped_at, row_number() over (partition by lines = '[]'::jsonb order by stopped_at desc, container) as n
+				from stopped_copies where service_id = $1) k where n <= $2)`,
 			svc, proto.StoppedCopiesPerPart); err != nil {
 			return err
 		}

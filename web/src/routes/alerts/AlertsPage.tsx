@@ -76,7 +76,7 @@ export function AlertsPage() {
 			: n
 				? `${n} thing${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} you, each with its cause and its fix.`
 				: 'Nothing needs you.'
-	const wake = list.filter((a) => a.severity === 'outage').length
+	const wake = list.filter((a) => (a.level ?? (a.severity === 'outage' ? 'wake' : 'x')) === 'wake').length
 	return (
 		<div>
 			<ListHead title="Alerts" lead={lead} />
@@ -133,7 +133,12 @@ export function AlertsPage() {
 											</span>
 										),
 									},
-									{ id: 'loud', h: 'How loud', w: '130px', cell: (a) => <LevelTag severity={a.severity} /> },
+									{
+										id: 'loud',
+										h: 'How loud',
+										w: '130px',
+										cell: (a) => <LevelTag severity={a.severity} level={a.level} />,
+									},
 									{ id: 'when', h: 'When', w: '120px', cell: (a) => when(a.resolvedAt ?? a.openedAt) },
 								]}
 							/>
@@ -246,7 +251,7 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 						a.title
 					)
 				}
-				tag={<LevelTag severity={a.severity} />}
+				tag={<LevelTag severity={a.severity} level={a.level} />}
 				cause={
 					<>
 						{cause}
@@ -315,15 +320,18 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 }
 
 /**
- * How loud an alert is, as v6 tags it beside its title: an outage wakes you,
- * something to act on is told the same day, an advisory is just kept
- * (routes/settings/notify.ts LEVELS).
+ * How loud an alert is, as v6 tags it beside its title. The server says it
+ * (`level`, the route's: data at risk always wakes, an app that matters less
+ * waits); without it the severity decides: an outage wakes you, something to
+ * act on is told the same day, an advisory is just kept (#1828;
+ * routes/settings/notify.ts LEVELS).
  */
-export function LevelTag({ severity }: { severity: Alert['severity'] }) {
+export function LevelTag({ severity, level }: { severity: Alert['severity']; level?: Alert['level'] }) {
+	const l = level ?? (severity === 'outage' ? 'wake' : severity === 'action' ? 'today' : 'keep')
 	const [word, cls] =
-		severity === 'outage'
+		l === 'wake'
 			? ['Wake me', 'bg-err-soft text-err']
-			: severity === 'action'
+			: l === 'today'
 				? ['Tell me today', 'bg-warn-soft text-warn']
 				: ['Just keep it', '']
 	return <Tag className={cls}>{word}</Tag>
