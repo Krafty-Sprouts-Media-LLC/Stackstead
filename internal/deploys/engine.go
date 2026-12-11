@@ -1250,7 +1250,9 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 				snap.Settings.MemoryBytes, snap.Settings.CPU = req.limits.memoryBytes, req.limits.cpu
 			}
 		}
-		if req.ownImage && s.Image != "" {
+		// Only a part the workflow built moves to its own image; a ready-made
+		// part that goes out with its group keeps the image it runs.
+		if req.ownImage && req.tags[s.ID] != "" && s.Image != "" {
 			snap.Image = s.Image
 		}
 		if tag != "" && !req.along[s.ID] {

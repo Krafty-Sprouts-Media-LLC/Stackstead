@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 )
@@ -272,5 +274,35 @@ func TestBuildSetUpNeedsTheAppsPermissionsAndAPerson(t *testing.T) {
 	}
 	if code, _ := e.do(viewer, "POST", url+"/build/github", map[string]any{}); code != 403 {
 		t.Fatalf("viewer sets up = %d", code)
+	}
+}
+
+// A ready-made part that shares a deploy group with built parts goes out
+// with the group but keeps the image it runs now, even when another image is
+// staged for it: the workflow built nothing for it.
+func TestReadyMadePartInAGroupKeepsItsLiveImage(t *testing.T) {
+	e := newHealthyEnv(t)
+	a := e.buildApp(t)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := e.deps.Pool.Exec(context.Background(), q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.do(a.owner, "PUT", a.base+"/projects/"+a.project+"/build-where", map[string]any{"where": "github"})
+	group := uuid.NewString()
+	exec(`insert into deploy_groups (id, workspace_id, environment_id, name) select $1, workspace_id, id, 'all' from environments where id = $2`, group, a.env)
+	exec(`update services set group_id = $1 where id = any($2)`, group, []string{a.web, a.worker, a.cache})
+	// The cache runs redis:6 now, and valkey/valkey:7 is staged for it.
+	exec(`update services set image = 'valkey/valkey', tag = '7', live_image = 'redis', live_tag = '6', live_settings = settings where id = $1`, a.cache)
+	_, tok := e.deployToken(t, a.owner, a.ws, a.project)
+	if code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"`+sha+`"}`); code != 200 {
+		t.Fatalf("deploy = %d %v", code, out)
+	}
+	if image, tag := a.live(t, e, a.cache); image != "redis" || tag != "6" {
+		t.Fatalf("the ready-made cache runs %s:%s, want redis:6 as before", image, tag)
+	}
+	if image, tag := a.live(t, e, a.web); image != "ghcr.io/acme/booking/web" || tag != sha {
+		t.Fatalf("web runs %s:%s", image, tag)
 	}
 }
