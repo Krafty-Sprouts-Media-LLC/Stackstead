@@ -191,6 +191,10 @@ func TestDiskForecastRaisesNothingForOneOffs(t *testing.T) {
 		{"two build jumps and small noise", []float64{300, 300.5, 420, 420.6, 540, 540.5, 541, 541.5}, nil},
 		{"an older server's new app", []float64{300, 300.4, 301, 301.2, 302, 522, 522.5, 523}, nil},
 		{"cache growth alone", []float64{200, 270, 340, 410, 480, 550, 620, 690}, []float64{0, 70, 140, 210, 280, 350, 420, 490}},
+		// Two builds on back to back days are not a fast filler: that needs 3 rising days.
+		{"two builds back to back", []float64{300, 300, 300, 300, 300, 420, 540, 541}, nil},
+		{"two big builds back to back", []float64{100, 100, 100, 100, 300, 500, 501}, nil},
+		{"two builds back to back, noise", []float64{300, 300.5, 301, 301.5, 302, 522, 702, 702.5}, nil},
 		{"jumps that are cache", []float64{500, 580, 580, 660, 660, 660, 662, 664}, []float64{100, 180, 180, 260, 260, 260, 260, 260}},
 	} {
 		w := newRWorld(t)
@@ -280,15 +284,15 @@ func TestDiskForecastHoldsThroughAMissingDay(t *testing.T) {
 	}
 }
 
-// #1798: a disk flat, then 2 days of steady fast growth, is caught with a right-sized time left:
+// #1798: a disk flat, then 3 days of steady fast growth, is caught with a right-sized time left:
 // the new steps are the biggest, so a pace that trims them would say steady, then far too long.
 func TestDiskForecastCatchesAFastFiller(t *testing.T) {
 	w := newRWorld(t)
-	// 600, 600, then 700, 800 at the end of each finished day, 900 now: 100 a day, 100 left.
-	w.diskDays(t, 600, 600, 700, 800, 900)
+	// Flat, then 700, 800, 900 at the end of three finished days, 910 now: 100 a day, 90 left.
+	w.diskDays(t, 600, 600, 600, 700, 800, 900, 910)
 	w.step(t)
 	what, sev := w.what(t, alerts.KindDiskFilling)
-	if what != "edge-01's disk will be full in about 1 day at its pace (90% now)." || sev != alerts.Outage {
+	if what != "edge-01's disk will be full in less than a day at its pace (91% now)." || sev != alerts.Outage {
 		t.Fatalf("fast filler = %q %s", what, sev)
 	}
 }
@@ -340,5 +344,63 @@ func TestDiskForecastOffersToClearTheBuildCache(t *testing.T) {
 	}
 	if label != "Clear the build cache" || !strings.HasSuffix(link, "/servers/edge-01/settings?sec=builds") {
 		t.Fatalf("action = %q %q", label, link)
+	}
+}
+
+// #1798: the cache is the latest figure at or before each day's disk row; days before its history
+// began use the first figure it has, so its first day is no step either way.
+func TestDiskForecastCacheHistoryBeginningMidWeek(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	// Steady: 700 all week, cache known only from 3 days back at 100. Disk less cache is flat.
+	w.diskDays(t, 700, 700, 700, 700, 700, 700, 700, 700)
+	if _, err := w.pool.Exec(ctx, `insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum)
+		select 3600, 'server', subject, 'cache', at, 100, 100, 100 from metric_rollups
+		where name = 'disk' and at >= date_trunc('day', $1::timestamptz) - interval '3 days'`, w.now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `update servers set build_cache_bytes = 100`); err != nil {
+		t.Fatal(err)
+	}
+	if _, growing, err := alerts.DiskFullIn(ctx, w.pool, w.server, w.now); err != nil || growing {
+		t.Fatalf("a cache that appeared made a step: growing %v, %v", growing, err)
+	}
+	// And a cache that is at 100 on the last row of a day, with a later row on another hour,
+	// is read at the disk's hour, not its own last one.
+	w.diskDays(t, 740, 750, 760, 770, 780, 790, 800, 810)
+	if _, err := w.pool.Exec(ctx, `insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum)
+		select 3600, 'server', subject, 'cache', at - interval '1 hour', 100, 100, 100 from metric_rollups
+		where name = 'disk' and at >= date_trunc('day', $1::timestamptz) - interval '4 days'`, w.now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `update servers set build_cache_bytes = 100`); err != nil {
+		t.Fatal(err)
+	}
+	days, growing, err := alerts.DiskFullIn(ctx, w.pool, w.server, w.now)
+	if err != nil || !growing || days < 28.9 || days > 29.1 {
+		t.Fatalf("with cache history from 4 days back: %.2f days, growing %v, %v", days, growing, err)
+	}
+}
+
+// #1798: the days left are stored on the alert when it is raised or updated, so the header and the
+// strip always agree.
+func TestDiskForecastStoresDaysOnTheAlert(t *testing.T) {
+	w := newRWorld(t)
+	w.diskDays(t, 663, 684, 705, 726, 747, 768, 789, 810)
+	w.step(t)
+	var days float64
+	if err := w.pool.QueryRow(context.Background(), `select coalesce(full_in_days, 0) from alerts where kind = $1 and state = 'open'`, alerts.KindDiskFilling).Scan(&days); err != nil {
+		t.Fatal(err)
+	}
+	if days < 8.9 || days > 9.1 {
+		t.Fatalf("stored %.2f days, want about 9", days)
+	}
+	w.diskDays(t, 600, 630, 660, 690, 720, 750, 780, 810)
+	w.step(t)
+	if err := w.pool.QueryRow(context.Background(), `select coalesce(full_in_days, 0) from alerts where kind = $1 and state = 'open'`, alerts.KindDiskFilling).Scan(&days); err != nil {
+		t.Fatal(err)
+	}
+	if days < 6.3 || days > 6.4 {
+		t.Fatalf("after an update stored %.4f days, want 6.33", days)
 	}
 }

@@ -237,8 +237,7 @@ func TestAlertAPIReturnsItsFix(t *testing.T) {
 	}
 }
 
-// #1798: an open Disk filling alert carries how many days are left, worked out when the list is
-// read, so the header says "Disk full in about 2 days" without reading the alert's words.
+// #1798: an open Disk filling alert carries how many days are left, as stored when it was raised, so the header says "Disk full in about 2 days" without reading the alert's words.
 func TestAlertAPIReturnsDiskFullInDays(t *testing.T) {
 	e := newAlertEnv(t)
 	c, ws := e.admin()
@@ -254,8 +253,14 @@ func TestAlertAPIReturnsDiskFullInDays(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_ = metrics.Insert(ctx, e.deps.Pool, id, proto.Metrics{At: time.Now(), DiskUsedBytes: 50e9})
-	e.raise(t, ws, alerts.KindDiskFilling, "server", id.String(), "edge-01")
+	if err := metrics.Insert(ctx, e.deps.Pool, id, proto.Metrics{At: time.Now(), DiskUsedBytes: 50e9}); err != nil {
+		t.Fatal(err)
+	}
+	w := uuid.MustParse(ws)
+	if err := e.deps.Alerts.Raise(ctx, alerts.Alert{WorkspaceID: &w, Kind: alerts.KindDiskFilling, SubjectKind: "server", SubjectID: id, Name: "edge-01",
+		Severity: alerts.Action, Title: "Disk filling: edge-01", What: "x", Matters: "m", Todo: "t", Link: "/w/" + ws, FullInDays: 5}); err != nil {
+		t.Fatal(err)
+	}
 	e.raise(t, ws, alerts.KindServerSilent, "server", id.String(), "edge-01")
 	_, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/alerts?state=open", nil)
 	var seen int
