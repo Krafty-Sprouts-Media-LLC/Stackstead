@@ -177,13 +177,14 @@ function area() {
 	if (n === 'app' || (n === 'new' && R.id === 'app')) return 'apps'
 	if (n === 'server' || (n === 'new' && R.id === 'server')) return 'servers'
 	if (n === 'deploy') return 'deployments'
+	if (n === 'home-empty') return 'home'
 	if (n === 'restore') return 'backups'
 	if (n === 'moves' || n === 'move') return 'apps'
 	if (n === 'github') return 'settings'
 	return n
 }
 function crumbs() {
-	const names = { home: 'Home', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', addresses: 'Addresses', activity: 'Activity', settings: 'Settings' }
+	const names = { home: 'Home', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', addresses: 'Addresses', activity: 'Activity', settings: 'Settings', 'home-empty': 'Home' }
 	if (R.name === 'app') { const a = appOf(R.id); return [['Apps', 'apps'], [a ? a.name : 'Not found']] }
 	if (R.name === 'server') return [['Servers', 'servers'], [R.id]]
 	if (R.name === 'deploy') { const d = S.deployments.find((x) => x.id === R.id); return [['Deployments', 'deployments'], [d ? d.commit : 'Not found']] }
@@ -200,6 +201,7 @@ function render(opts = {}) {
 	const page = $('#page')
 	const active = document.activeElement
 	const keep = active && active.id && page.contains(active) ? { id: active.id, s: active.selectionStart, e: active.selectionEnd, v: active.value } : null
+	if (typeof emptyWorkspace === 'function') emptyWorkspace()
 	const v = VIEWS[R.name] || VIEWS.notfound
 	let html
 	try { html = v(R) } catch (err) { console.error(err); html = `<div class="empty"><p>This screen could not be drawn.</p><p class="small">${esc(err.message)}</p><p style="margin-top:12px"><a class="link" href="#/">Back to Home</a></p></div>` }
