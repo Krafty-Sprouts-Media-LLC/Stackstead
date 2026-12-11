@@ -449,7 +449,7 @@ function fitText(s: ServerFit & { fits: boolean }, need: number, name: string, l
 			? s.totalMb === 0
 				? `Waiting: ${s.name} has not said yet how much memory it has.`
 				: `Does not fit: ${largest.name} may use up to ${size(largest.memoryMb)}, more than ${s.name} can give.`
-			: `Does not fit: ${name} books about ${size(need)}.`
+			: `Does not fit: ${name} needs about ${size(need)} set aside.`
 	// A server not reporting says so first, whatever room it has (#1617).
 	if (s.online === false) {
 		return (
@@ -789,7 +789,7 @@ function Choose({
 			`${kept.length}${dbs ? `, ${dbs} run by Stackstead` : ''}${stillOut.length ? `, ${stillOut.map((p) => p.name).join(', ')} left out` : ''}`,
 		],
 		['Server', chosen ? `${chosen.name} · ${size(chosen.freeMb - need)} left after` : 'None fits'],
-		['Memory', `${size(ceilingMb(parts))} ceilings · books about ${size(need)}`],
+		['Memory', `${size(ceilingMb(parts))} ceilings · sets aside about ${size(need)}`],
 		['Release step', release.trim() || 'None'],
 		[
 			'Address',
@@ -986,8 +986,8 @@ function Choose({
 			<Sec title="Where it runs" v7="runs">
 				{passed && (
 					<p data-v7="passed" className="mt-1.5 text-note text-warn-ink">
-						{passed.name} was chosen, but {proposal.name} books about {size(need)} and it has{' '}
-						{size(passed.freeMb)}. {chosen?.name} is chosen instead.
+						{passed.name} was chosen, but {proposal.name} needs about {size(need)} set aside and it has{' '}
+						{size(passed.freeMb)} free. {chosen?.name} is chosen instead.
 					</p>
 				)}
 				<div className="mt-2.5 grid grid-cols-srv gap-2.5">
@@ -1029,14 +1029,14 @@ function Choose({
 							<>
 								Fits on no server that is online
 								{roomiest
-									? `: ${roomiest.name} has ${size(roomiest.freeMb)} free, this books ${size(need)}`
+									? `: ${roomiest.name} has ${size(roomiest.freeMb)} free, this needs ${size(need)} set aside`
 									: ''}
 								. Lower the parts' memory, or add a bigger server.
 							</>
 						) : (
 							<>
-								{proposal.name} books about {size(need)}. No server has that much free. Make parts smaller
-								above, or add a bigger server.
+								{proposal.name} needs about {size(need)} set aside. No server has that much free. Make parts
+								smaller above, or add a bigger server.
 							</>
 						)}
 					</p>

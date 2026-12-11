@@ -1052,7 +1052,7 @@ describe('Add an app', () => {
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		expect(
 			await screen.findByText(
-				/Fits on no server that is online: serverla has 1\.2 GB free, this books 2\.4 GB/,
+				/Fits on no server that is online: serverla has 1\.2 GB free, this needs 2\.4 GB set aside/,
 			),
 		).toBeInTheDocument()
 		expect(screen.getByText(/Offline\./)).toBeInTheDocument()
@@ -1115,7 +1115,7 @@ describe('Add an app', () => {
 		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
 		expect(
 			await screen.findByText(
-				'test-01 was chosen, but Happy books about 1 GB and it has 824 MB. apps-01 is chosen instead.',
+				'test-01 was chosen, but Happy needs about 1 GB set aside and it has 824 MB free. apps-01 is chosen instead.',
 			),
 		).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /apps-01/ })).toHaveAttribute('aria-pressed', 'true')
@@ -1744,7 +1744,7 @@ describe('Add an app, memory booked beside the ceilings (#1619)', () => {
 			),
 		).toBeInTheDocument()
 		const sum = screen.getByRole('complementary', { name: 'Summary' })
-		expect(within(sum).getByText('1.5 GB ceilings · books about 700 MB')).toBeInTheDocument()
+		expect(within(sum).getByText('1.5 GB ceilings · sets aside about 700 MB')).toBeInTheDocument()
 		expect(within(sum).getByText('biokposerver · 7.2 GB left after')).toBeInTheDocument()
 	})
 
