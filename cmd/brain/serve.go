@@ -282,6 +282,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// pipeline and the webhook.
 	ghClient := github.NewClient(cfg.GitHubURL)
 	ghAccess := &github.Access{Pool: pool, Box: box, Client: ghClient}
+	// Registry logins: the saved ones, and for ghcr.io the GitHub App's
+	// installation token when none is saved (Build on GitHub, #1800).
+	logins := registry.Logins{Box: box, GitHub: ghAccess}
 	// Where GitHub sends the app's pushes: read as the server starts, never
 	// changed then (a rehearsal holds the live key); changed only when this
 	// server changes its own address (#1657).
@@ -355,7 +358,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			},
 		},
 		Auth: func(ctx context.Context, q db.Querier, ws uuid.UUID, image string) (*proto.RegistryAuth, error) {
-			return registry.AuthFor(ctx, q, box, ws, image)
+			return logins.For(ctx, q, ws, image)
 		},
 		// Where each database that keeps every change sends it (Phase 9
 		// point-in-time): its storage and the key wrapped to its server.
@@ -376,7 +379,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			}
 			return bd.BackupBeforeUpdate(ctx, ws, db)
 		},
-		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck, deploys.MySQLHelperCheck(helperRunsMySQL)},
+		Checks:    []deploys.Check{registry.ImageCheck(registry.ClientFromEnv(), box, ghAccess), domains.DNSWarnings(net.DefaultResolver), mailStoppedCheck, deploys.MySQLHelperCheck(helperRunsMySQL)},
 		Automatic: automatic,
 		// Every app part gets the dashboard's address as it is now, so a
 		// change of address reaches each at its next deploy (#1689).
@@ -438,7 +441,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			}
 		},
 		Digest: func(ctx context.Context, ws uuid.UUID, image string) (string, error) {
-			auth, err := registry.AuthFor(ctx, pool, box, ws, image)
+			auth, err := logins.For(ctx, pool, ws, image)
 			if err != nil {
 				return "", err
 			}
@@ -752,7 +755,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		// Add an app proposes an image's own port (issue 454), read for the
 		// usual server platform.
 		ImagePorts: func(ctx context.Context, ws uuid.UUID, image string) ([]int, error) {
-			auth, err := registry.AuthFor(ctx, pool, box, ws, image)
+			auth, err := logins.For(ctx, pool, ws, image)
 			if err != nil {
 				return nil, err
 			}

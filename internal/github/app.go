@@ -34,7 +34,52 @@ var (
 	Permissions = map[string]string{"contents": "read", "metadata": "read", "statuses": "read", "checks": "write", "deployments": "write",
 		"pull_requests": "write"} // previews (#1306): read pull requests, write their one comment
 	Events = []string{"push", "check_suite", "check_run", "pull_request", "repository"} // repository: made public, renamed (#1610)
+
+	// BuildPermissions are what Build on GitHub adds (#1800), asked for in a
+	// new app's manifest but not required of an app that is taken over: an
+	// instance that builds only on its servers needs none of them. contents
+	// and workflows write add the workflow file in a branch, pull_requests
+	// write opens the pull request, secrets write sets the repository's
+	// deploy token, and packages read lets a pull of a private ghcr.io image
+	// use the installation token. They override Permissions where both name
+	// one (contents).
+	BuildPermissions = map[string]string{"contents": "write", "packages": "read", "pull_requests": "write", "secrets": "write", "workflows": "write"}
 )
+
+// MissingForBuild says what an installation has not granted that Build on
+// GitHub needs (#1800), as "contents: write, packages: read and ...", or "".
+// A new permission added on the app's page is accepted on each installation.
+func MissingForBuild(inst Installation) string {
+	var lack []string
+	for name, want := range BuildPermissions {
+		have := inst.Permissions[name]
+		if have == "" || (want == "write" && have != "write" && have != "admin") {
+			lack = append(lack, name+": "+want)
+		}
+	}
+	slices.Sort(lack)
+	switch len(lack) {
+	case 0:
+		return ""
+	case 1:
+		return lack[0]
+	}
+	return strings.Join(lack[:len(lack)-1], ", ") + " and " + lack[len(lack)-1]
+}
+
+// BuildMissing asks GitHub what installation id still lacks for Build on
+// GitHub (MissingForBuild).
+func (a *App) BuildMissing(ctx context.Context, id int64) (string, error) {
+	jwt, err := a.JWT()
+	if err != nil {
+		return "", err
+	}
+	inst, err := a.Client.Installation(ctx, jwt, id)
+	if err != nil {
+		return "", err
+	}
+	return MissingForBuild(inst), nil
+}
 
 // MissingForPreviews says what an installation has not granted that
 // previews need (#1306), or "". GitHub never adds a permission to an app
@@ -99,6 +144,9 @@ func ManifestFor(publicURL, ownerLogin string) Manifest {
 	}
 	m.HookAttributes.URL, m.HookAttributes.Active = base+"/hooks/github", true
 	for k, v := range Permissions {
+		m.DefaultPermissions[k] = v
+	}
+	for k, v := range BuildPermissions {
 		m.DefaultPermissions[k] = v
 	}
 	_ = ownerLogin // the owner is chosen by where the manifest is posted (NewAppURL)
