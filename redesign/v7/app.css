@@ -1588,3 +1588,18 @@ a.tb7-r { color: inherit; text-decoration: none; }
 .ad7-bars i.b { background: var(--bad); opacity: 1; }
 .ad7-bars i.n { background: var(--fill-2); opacity: 1; }
 .ad7-open { padding: 4px 22px 18px; border-top: 1px solid var(--line); background: var(--side); }
+
+/* V7 home, a workspace with no app yet (#1801) */
+.h7e-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@container (max-width: 760px) { .h7e-steps { grid-template-columns: minmax(0, 1fr); } }
+.h7e-step { padding: 20px 20px 18px; }
+.h7e-n { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; font-size: 12.5px; font-weight: 600; color: var(--ink-3); box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.h7e-n .i { width: 16px; height: 16px; stroke-width: 2.6; }
+.h7e-step.is-now .h7e-n { color: var(--brand); box-shadow: inset 0 0 0 1.5px var(--brand); background: var(--brand-soft); }
+.h7e-step.is-done .h7e-n { color: var(--ok-t); background: var(--ok-soft); box-shadow: inset 0 0 0 1.5px var(--ok); }
+.h7e-t { margin: 14px 0 0; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.h7e-step.is-done .h7e-t { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--line-2); }
+.h7e-c { margin: 4px 0 0; color: var(--ink-2); }
+.h7e-a { display: flex; align-items: center; margin-top: auto; padding-top: 16px; min-height: 46px; }
+.h7e-ok { font-size: 12.5px; font-weight: 500; color: var(--ok-t); }
+.h7e-note { font-size: 12.5px; color: var(--ink-3); }

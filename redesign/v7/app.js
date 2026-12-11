@@ -177,13 +177,14 @@ function area() {
 	if (n === 'app' || (n === 'new' && R.id === 'app')) return 'apps'
 	if (n === 'server' || (n === 'new' && R.id === 'server')) return 'servers'
 	if (n === 'deploy') return 'deployments'
+	if (n === 'home-empty') return 'home'
 	if (n === 'restore') return 'backups'
 	if (n === 'moves' || n === 'move') return 'apps'
 	if (n === 'github') return 'settings'
 	return n
 }
 function crumbs() {
-	const names = { home: 'Home', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', addresses: 'Addresses', activity: 'Activity', settings: 'Settings' }
+	const names = { home: 'Home', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', addresses: 'Addresses', activity: 'Activity', settings: 'Settings', 'home-empty': 'Home' }
 	if (R.name === 'app') { const a = appOf(R.id); return [['Apps', 'apps'], [a ? a.name : 'Not found']] }
 	if (R.name === 'server') return [['Servers', 'servers'], [R.id]]
 	if (R.name === 'deploy') { const d = S.deployments.find((x) => x.id === R.id); return [['Deployments', 'deployments'], [d ? d.commit : 'Not found']] }
