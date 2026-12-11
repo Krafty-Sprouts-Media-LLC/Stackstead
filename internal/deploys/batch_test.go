@@ -236,9 +236,9 @@ func TestDeployApp_FailedAlertOnlyOnThePartThatFailed(t *testing.T) {
 	}
 }
 
-// A deploy that fails before any part starts is still told, about every part
-// it took: nothing else would say it failed.
-func TestDeployApp_FailedBeforeAnyStartIsToldForEveryPart(t *testing.T) {
+// A deploy that fails before any part starts is still told, once for the
+// deployment: nothing else would say it failed.
+func TestDeployApp_FailedBeforeAnyStartIsToldOnce(t *testing.T) {
 	f := setup(t)
 	e, h := newEngine(t, f)
 	db := f.addLinkedDB(t, "web-db")
@@ -250,8 +250,8 @@ func TestDeployApp_FailedBeforeAnyStartIsToldForEveryPart(t *testing.T) {
 	f.deploy(t, e, deploys.Request{ServiceIDs: []uuid.UUID{db, f.web}, Trigger: deploys.TriggerDashboard, IncludeStaged: true})
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if len(w.failedFor) != 2 {
-		t.Fatalf("failure told about %v, want both parts", w.failedFor)
+	if len(w.failedFor) != 1 {
+		t.Fatalf("failure told about %v, want once for the deployment (#1827)", w.failedFor)
 	}
 }
 
@@ -475,6 +475,27 @@ func TestDeployApp_ReleaseFailureIsToldOnce(t *testing.T) {
 	h.fail[proto.JobRelease] = "the command exited with code 1"
 	d := f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
 	if d.Status != deploys.StatusFailed || d.FailedStep != "release" {
+		t.Fatalf("deployment = %s at %s", d.Status, d.FailedStep)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.failedFor) != 1 {
+		t.Fatalf("failure told about %v, want once for the app", w.failedFor)
+	}
+}
+
+// #1827: a pull that fails on a first deploy of several parts is the
+// deployment's failure too, told once.
+func TestDeployApp_FirstDeployPullFailureIsToldOnce(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	worker := f.worker(t)
+	g := f.group(t, nil, f.web, worker)
+	w := &watcher{}
+	e.Watch(w)
+	h.fail[proto.JobPull] = "the registry said no"
+	d := f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "pull" {
 		t.Fatalf("deployment = %s at %s", d.Status, d.FailedStep)
 	}
 	w.mu.Lock()

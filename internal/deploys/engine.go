@@ -1152,7 +1152,7 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		// The release step runs once for the app: its failure is the
 		// deployment's, so one alert says it, and the parts that did not
 		// start because of it are not failures of their own (#1827).
-		if step == "release" && len(d.ServiceIDs) > 1 {
+		if wholeDeployStep(step) && len(d.ServiceIDs) > 1 {
 			w.AppDeployFailed(bg, d.WorkspaceID, d.ServiceIDs[0], id, step, reason)
 			return
 		}
@@ -1188,6 +1188,19 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		e.d.Logf("deployment %s: %v", id, err)
 		tell(true, "deploy", "Something went wrong on the control server. It has been logged.")
 	}
+}
+
+// wholeDeployStep reports whether a step that failed runs once for the
+// whole deployment, before any part starts (checks, pull, folders, the
+// before hook, snapshots, the release step), so its failure is the
+// deployment's, not each part's (#1827). A build is its own part's, and the
+// steps from start on are told about the parts they failed for.
+func wholeDeployStep(step string) bool {
+	switch step {
+	case "start", "health", "desired", "switch", "stop":
+		return false
+	}
+	return !strings.HasPrefix(step, "build") && !strings.HasPrefix(step, "start:")
 }
 
 // failedParts are the parts a failed deployment's alert is about (#1199):

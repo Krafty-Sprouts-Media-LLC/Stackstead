@@ -29,7 +29,7 @@ description: Hear about a broken app before a visitor does, once when it starts 
 | **A disk will be full soon** | at its pace over the last 7 days, a server's disk will be full within 14 days (wakes within 3 days) | more than 21 days away, and under 90% |
 | **Disk nearly full** | over 95% | under 90% |
 | **Memory nearly full** | a server's memory stays over 90% full for 10 minutes; it names the parts using the most | at or under 85% |
-| **Deploy failed** | a deploy does not finish. When the release step fails, which runs once for the whole app, you get one alert for the app, not one for each part | the next one succeeds |
+| **Deploy failed** | a deploy does not finish. When a step that runs once for the whole app fails (the release step, a download, a backup before it), you get one alert for the app, not one for each part | the next one succeeds |
 | **A deploy is waiting for you** | a deploy has waited over an hour for a choice (its question is in the alert); it holds the app's deploys and the control server's automatic update | it goes on, is stopped or ends |
 | **Scheduled run failed or missed** | a scheduled service's run fails, or has not run 10 minutes after it was due | the next run succeeds |
 | **Check-in missed or failed** | a job does not check in on time, or reports a failure | its next good call |
