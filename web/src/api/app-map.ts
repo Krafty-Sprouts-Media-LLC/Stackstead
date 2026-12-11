@@ -60,6 +60,8 @@ export interface AppMap {
 	environment: { id: string; name: string; serverId: string; serverName: string } | null
 	environments: { id: string; name: string }[]
 	parts: MapPart[]
+	/** The server's own time when it answered (#1795), to count a sample's age without the browser's clock. */
+	now?: string
 }
 
 /** The map of one app, in the given environment or its default (production first). */

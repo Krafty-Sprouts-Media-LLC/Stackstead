@@ -9,7 +9,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
-import { appMapQuery } from '@/api/app-map'
+import { type AppMap, appMapQuery } from '@/api/app-map'
 import { projectNotesQuery, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { Dot } from '@/components/dot'
 import { FactCell, FactsStrip } from '@/components/facts-strip'
@@ -49,9 +49,21 @@ import {
 import { WrongPortFix } from '@/routes/apps/wrong-port'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
-/** When the newest sample of any part was taken, in ms; 0 with none (the age of the map's figures, #1795). */
-const newestSample = (parts: { sampledAt?: string }[]) =>
-	parts.reduce((t, x) => Math.max(t, x.sampledAt ? Date.parse(x.sampledAt) || 0 : 0), 0)
+/**
+ * The moment, on this browser's clock, that the map's newest sample was as old as the map was when
+ * it was read (#1795): the sample's age on the server's own clock (its `now` less the sample's
+ * time) before the read, then the time since. 0 with no sample. Without the server's `now` (an
+ * older control server) the read itself stands in for it.
+ */
+function sampleReadAt(m: AppMap | undefined, dataUpdatedAt: number): number {
+	const newest = (m?.parts ?? []).reduce(
+		(t, x) => Math.max(t, x.sampledAt ? Date.parse(x.sampledAt) || 0 : 0),
+		0,
+	)
+	if (!newest || !dataUpdatedAt) return 0
+	const serverNow = m?.now ? Date.parse(m.now) || dataUpdatedAt : dataUpdatedAt
+	return dataUpdatedAt - Math.max(0, serverNow - newest)
+}
 
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong bg-bg')
 
@@ -230,7 +242,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							<div data-v7="v7c-grid" className="grid grid-cols-1 gap-x-12 gap-y-9 @map:grid-cols-map">
 								<section aria-label="Its parts" className="min-w-0">
 									<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-										<div className="flex items-baseline gap-3">
+										<div className="flex min-w-0 flex-wrap items-baseline gap-x-3">
 											<h2 className="text-h2 font-semibold tracking-h2">
 												Its parts{' '}
 												{own > 0 && (
@@ -239,7 +251,10 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 													</span>
 												)}
 											</h2>
-											<FigureAge readAt={newestSample(m.parts)} className="text-note text-ink-3" />
+											<FigureAge
+												readAt={sampleReadAt(m, map.dataUpdatedAt)}
+												className="text-note text-ink-3"
+											/>
 										</div>
 										<Go href={`${base}/settings`} className={MORE}>
 											Sizes and copies

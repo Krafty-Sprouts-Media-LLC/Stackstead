@@ -163,12 +163,14 @@ export function peakLine(p: MapPart): string {
 	const share = p.memBytes / Math.max(p.copies ?? 1, 1)
 	if (p.peakBytes <= share || fmt(p.peakBytes) === fmt(share)) return ''
 	const at = whenIn(p.peakAt)
-	return `peaked ${fmt(p.peakBytes)}${at ? ` at ${at}` : ''}`
+	return `${(p.copies ?? 1) > 1 ? 'one copy ' : ''}peaked ${fmt(p.peakBytes)}${at ? ` at ${at}` : ''}`
 }
 
 /**
- * How old the map's figures are: "as of 12 s ago" (#1795). It counts on its own clock between
- * reads, and not while the page is hidden. `readAt` is the map query's dataUpdatedAt.
+ * How old the map's figures are: "as of 12 s ago" (#1795). `readAt` is when, on this browser's
+ * clock, the newest sample was as old as it was when the map was read (see AppPage's
+ * sampleReadAt), so the age is the sample's own and not the fetch's. It counts on its own
+ * clock between reads, and not while the page is hidden.
  */
 export function FigureAge({ readAt, className }: { readAt: number; className?: string }) {
 	const [now, setNow] = useState(() => Date.now())

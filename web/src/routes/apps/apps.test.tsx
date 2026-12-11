@@ -1324,7 +1324,11 @@ describe('review fixes', () => {
 
 	it('says how old the newest sample is, not when the map was fetched (#1795)', async () => {
 		const sampledAt = new Date(Date.now() - 2 * 60_000).toISOString()
-		const map = { ...prodMap, parts: prodMap.parts.map((x) => ({ ...x, sampledAt })) }
+		const map = {
+			...prodMap,
+			now: new Date().toISOString(),
+			parts: prodMap.parts.map((x) => ({ ...x, sampledAt })),
+		}
 		api('owner', [booking], {
 			[`GET ${W}/projects/p1/map`]: { body: map },
 			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
@@ -1352,6 +1356,21 @@ describe('review fixes', () => {
 		await userEvent.click(within(group).getByRole('button', { name: /^web/ }))
 		const panel = screen.getByRole('region', { name: 'web' })
 		expect(within(panel).getByText('300 MB now · peaked 450 MB at 05:31')).toBeInTheDocument()
+	})
+
+	it('counts a sample’s age on the server’s clock, whatever the browser’s says (#1795)', async () => {
+		// A sample 2 minutes before the server's now, years before this browser's clock.
+		const map = {
+			...prodMap,
+			now: '2020-01-01T10:02:00Z',
+			parts: prodMap.parts.map((x) => ({ ...x, sampledAt: '2020-01-01T10:00:00Z' })),
+		}
+		api('owner', [booking], {
+			[`GET ${W}/projects/p1/map`]: { body: map },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByText('as of 2 min ago')).toBeInTheDocument()
 	})
 
 	it('says nothing of age when no part has a sample', async () => {

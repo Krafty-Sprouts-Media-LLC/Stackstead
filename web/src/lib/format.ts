@@ -11,8 +11,8 @@ export function gb(bytes: number): string {
 
 /**
  * How old a figure is, for numbers that are re-read often (#1795): "as of 12 s ago",
- * then minutes and hours. `readAt` is when it was read, in ms (react-query's dataUpdatedAt);
- * 0 is no figure yet and says nothing.
+ * then minutes and hours. `readAt` is when the figure was current, in ms on the browser's clock
+ * (a sample's time, or the moment of a read); 0 is no figure yet and says nothing.
  */
 export function asOf(readAt: number, now = Date.now()): string {
 	if (!readAt) return ''
