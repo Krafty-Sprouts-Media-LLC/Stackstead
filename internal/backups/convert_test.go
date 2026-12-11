@@ -998,3 +998,56 @@ func TestConvertedPartStartedAgainThenStoppedIsKept(t *testing.T) {
 		t.Fatalf("a part started again and stopped again was removed (%d left, %v)", n, err)
 	}
 }
+
+// #1574: a part its helper holds stopped with no conversion waiting on it
+// can be let go by an owner (not an admin): an action checks the part and
+// says so in Activity, then the release-only job (no root) is sent to its
+// server. A running conversion sends the release itself, so none is sent.
+func TestOwnerLetsAHoldGoWithNoConversionWaiting(t *testing.T) {
+	c := newConvertWorld(t)
+	ctx := context.Background()
+	raw, _ := json.Marshal(map[string]any{"partId": c.part})
+	call := func(a actions.Actor) (any, error) {
+		return c.reg.Execute(ctx, "database.convert.release_hold", actions.Call{Actor: a, WorkspaceID: c.ws, Input: raw})
+	}
+	if _, err := call(admin); err == nil {
+		t.Fatal("an admin let a hold go; only an owner may")
+	}
+	out, err := call(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, ok := out.(databases.ReleaseHold)
+	if !ok || rel.PartID != c.part || rel.Server != c.server {
+		t.Fatalf("output %#v", out)
+	}
+	var said int
+	_ = c.pool.QueryRow(ctx, `select count(*) from activity where action = 'database.convert.release_hold' and target_id = $1`, c.part.String()).Scan(&said)
+	if said != 1 {
+		t.Fatalf("%d Activity lines, want 1", said)
+	}
+	if msg := c.d.ReleaseHold(ctx, rel); msg != "" {
+		t.Fatalf("release said %q", msg)
+	}
+	c.mu.Lock()
+	sent := slices.Clone(c.backs)
+	c.writableFails = 1
+	c.mu.Unlock()
+	if len(sent) != 1 || !sent[0].ReleaseOnly || !sent[0].Writable || sent[0].RootPassword != "" {
+		t.Fatalf("jobs sent: %+v", sent)
+	}
+	// The helper away: said, so the owner may try again.
+	if msg := c.d.ReleaseHold(ctx, rel); msg == "" {
+		t.Fatal("a release the helper did not answer was said as done")
+	}
+	// A part that is not a MariaDB or MySQL app part is refused.
+	other, _ := json.Marshal(map[string]any{"partId": c.site})
+	if _, err := c.reg.Execute(ctx, "database.convert.release_hold", actions.Call{Actor: owner, WorkspaceID: c.ws, Input: other}); err == nil {
+		t.Fatal("let a hold go on an app that is not a MariaDB or MySQL part")
+	}
+	// A conversion under way sends the release itself.
+	c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+	if _, err := call(owner); err == nil || !strings.Contains(err.Error(), "under way") {
+		t.Fatalf("while a conversion runs: %v", err)
+	}
+}

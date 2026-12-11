@@ -792,6 +792,23 @@ func (w *convertWork) releaseOwed(ctx context.Context) string {
 	return ""
 }
 
+// ReleaseHold sends the release-only job (no root) an owner asked for
+// (#1574) and says why not, or "". A part its helper did not hold is not
+// harmed: only the hold is let go, and the desired state decides whether
+// it runs.
+func (d *Deps) ReleaseHold(ctx context.Context, r databases.ReleaseHold) string {
+	_, msg, err := d.importJob(ctx, r.Server, proto.MySQLImportJob{Part: r.PartID.String(), Writable: true, ReleaseOnly: true})
+	if err != nil {
+		return err.Error()
+	}
+	// A helper older than 1.11.2 lets the hold go, then stops for want of root.
+	if msg != "" && !strings.HasPrefix(msg, oldHelperReleased) {
+		return msg
+	}
+	_ = d.push(ctx, r.Server)
+	return ""
+}
+
 // oldHelperReleased is how a helper older than 1.11.2 answers a
 // release-only job, after it let the hold go (internal/agent importPart).
 const oldHelperReleased = "Root's password is not known"

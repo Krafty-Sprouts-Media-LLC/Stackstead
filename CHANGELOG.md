@@ -7,6 +7,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-11
+
+An app built on GitHub now starts its database on its first deploy, plus database fixes. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- An app built on GitHub now starts its ready-made parts (a database, Redis) on its very first deploy from the workflow, before the parts built on GitHub (#1841). Before, the workflow's first run deployed only the built parts, the ready-made ones never started, and the release step had no database to reach. Later runs leave the ready-made parts alone. **If your app's first run failed this way:** after updating, run the workflow again (re-run it on GitHub, or push); **Retry from the release step** does not start the database. **If your app's first run went through without its databases on 1.14.0:** deploy those databases from the dashboard; later runs won't start them.
+- A release step that is the first thing to run on an app's network no longer fails with "network ss-env-… not found". The helper now makes the network for the release step, as it does for a start (#1842). Helpers update themselves.
+- A PostgreSQL database made before 1.11.4 is pinned to the Debian release it runs on before its first update, so an update never changes it. If the release can't be told, the update is refused and a dump and restore is suggested (#1656).
+- An owner can ask a helper to let go of an old part it still holds stopped after an undone conversion: **Let the helper start it…** on the part's Settings (#1574).
+- A new part's database user no longer logs a warning at every make about a role it was never given (#1804).
+- A backup or restore job stopped at its memory cap now says it ran out of memory, rather than only "exit code 137", even when Docker doesn't mark it (#1667).
+
 ## [1.14.0] - 2026-12-11
 
 Apps can build on GitHub instead of on their server, Deployments speaks plainly, and the deploy group panel is organised by what you want to happen. Update with the **Update** button; helpers update themselves.

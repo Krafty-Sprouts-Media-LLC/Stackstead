@@ -1,0 +1,210 @@
+// Tests for an app's first deploy from GitHub (#1841): its never-deployed
+// ready-made parts (a database) start first, as a dashboard first deploy
+// starts them, so the release step has something to reach; a later run
+// leaves them alone.
+package deploys_test
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// workerDigest is what the fixture's run built for worker.
+const workerDigest = "sha256:" + "2222222222222222222222222222222222222222222222222222222222222222"
+
+// twoBuiltAndADatabase makes the fixture's app web and worker (built on
+// GitHub, one deploy group with a release step) and a database nothing has
+// started yet.
+func (g *gitFixture) twoBuiltAndADatabase(t *testing.T) (project uuid.UUID, tag string, database uuid.UUID) {
+	t.Helper()
+	project = g.onGitHub(t)
+	worker := g.service(t, g.env, "worker")
+	g.fromGit(t, worker, nil)
+	if _, err := g.pool.Exec(context.Background(), `update services set image = 'ghcr.io/harbourpine/booking/worker', tag = 'latest', source = jsonb_set(source, '{active}', '"registry"') where id = $1`, worker); err != nil {
+		t.Fatal(err)
+	}
+	database = g.addLinkedDB(t, "web-db")
+	g.group(t, []string{"npx", "prisma", "migrate", "deploy"}, g.web, worker)
+	tag = commit('a')
+	g.onBranch("main", tag, "identical")
+	return project, tag, database
+}
+
+// ciCall is the workflow's call for both built parts.
+func ciCall(project uuid.UUID, tag string) map[string]any {
+	return map[string]any{"projectId": project, "tag": tag, "run": "https://github.com/harbourpine/booking/actions/runs/9", "digests": map[string]string{"web": goodDigest, "worker": workerDigest}}
+}
+
+// order lists the start, health and release jobs the helper got, in order.
+func order(h *fakeHelper) []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []string
+	for _, j := range h.jobs {
+		if j.Kind == proto.JobStart || j.Kind == proto.JobHealth || j.Kind == proto.JobRelease {
+			out = append(out, string(j.Kind)+":"+j.Service.Name)
+		}
+	}
+	return out
+}
+
+func TestAppDeploy_FirstDeployStartsTheNeverDeployedReadyMadePartsFirst(t *testing.T) {
+	g := setupGit(t)
+	project, tag, _ := g.twoBuiltAndADatabase(t)
+
+	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); d.Status != deploys.StatusSucceeded {
+			t.Fatalf("deployment %s = %s (%s: %s)", id, d.Status, d.FailedStep, d.Reason)
+		}
+	}
+	got := order(g.h)
+	// The database starts and is healthy before anything else, the release
+	// step runs after it, and the built parts start after the release step.
+	if len(got) < 4 || got[0] != "start:web-db" || got[1] != "health:web-db" {
+		t.Fatalf("order = %v, want the database started and healthy first", got)
+	}
+	rel := slices.Index(got, "release:web")
+	if rel < 0 {
+		rel = slices.Index(got, "release:worker")
+	}
+	if rel < 2 || rel > slices.Index(got, "start:web") || rel > slices.Index(got, "start:worker") {
+		t.Fatalf("order = %v, want the release step after the database and before the built parts start", got)
+	}
+	if n := len(startedNames(g.h, proto.JobStart)); n != 3 {
+		t.Fatalf("started %v, want the database, web and worker once each", startedNames(g.h, proto.JobStart))
+	}
+
+	// A second run leaves the ready-made part alone.
+	before := len(startedNames(g.h, proto.JobStart))
+	out = g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); d.Status != deploys.StatusSucceeded {
+			t.Fatalf("second run: deployment %s = %s (%s: %s)", id, d.Status, d.FailedStep, d.Reason)
+		}
+	}
+	names := startedNames(g.h, proto.JobStart)[before:]
+	if slices.Contains(names, "web-db") {
+		t.Fatalf("the second run started %v, want the database left alone", names)
+	}
+	if !slices.Contains(names, "web") || !slices.Contains(names, "worker") {
+		t.Fatalf("the second run started %v, want web and worker", names)
+	}
+}
+
+// Only the first deploy starts ready-made parts: on an app that already
+// runs, a part its owner added and has not deployed yet (a Redis being set
+// up) is not started by the next push.
+func TestAppDeploy_ALaterRunLeavesANewReadyMadePartAlone(t *testing.T) {
+	g := setupGit(t)
+	project, tag, _ := g.twoBuiltAndADatabase(t)
+	first := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range first["deploymentIds"].([]uuid.UUID) {
+		g.wait(t, id)
+	}
+	g.service(t, g.env, "cache")
+	before := len(startedNames(g.h, proto.JobStart))
+	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); d.Status != deploys.StatusSucceeded {
+			t.Fatalf("deployment %s = %s (%s)", id, d.Status, d.Reason)
+		}
+	}
+	if names := startedNames(g.h, proto.JobStart)[before:]; slices.Contains(names, "cache") {
+		t.Fatalf("started %v, want the new cache left alone", names)
+	}
+}
+
+// A part that builds on the server and has no repository yet cannot be
+// deployed by the workflow, so the first batch leaves it out and succeeds.
+func TestAppDeploy_FirstDeployLeavesOutAPartThatBuildsOnTheServer(t *testing.T) {
+	g := setupGit(t)
+	project, tag, _ := g.twoBuiltAndADatabase(t)
+	extra := g.service(t, g.env, "extra")
+	if _, err := g.pool.Exec(context.Background(), `update services set source = '{"active":"git","git":{}}' where id = $1`, extra); err != nil {
+		t.Fatal(err)
+	}
+	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); d.Status != deploys.StatusSucceeded {
+			t.Fatalf("deployment %s = %s (%s)", id, d.Status, d.Reason)
+		}
+	}
+	if names := startedNames(g.h, proto.JobStart); slices.Contains(names, "extra") || !slices.Contains(names, "web-db") {
+		t.Fatalf("started %v, want web-db and no extra", names)
+	}
+}
+
+// The deployment that holds only the database is not "built on GitHub" and
+// has no run; the call is answered with a built part's deployment.
+func TestAppDeploy_TheDatabaseDeploymentIsNotBuiltOnGitHubAndIsNotTheAnswer(t *testing.T) {
+	g := setupGit(t)
+	project, tag, database := g.twoBuiltAndADatabase(t)
+	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	var dbDeployments int
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		g.wait(t, id)
+		d := g.get(t, id)
+		on, run := g.builtOnAndRun(t, id)
+		if slices.Contains(d.ServiceIDs, database) {
+			dbDeployments++
+			if on != "" || run != "" {
+				t.Fatalf("the database's deployment says built on %q, run %q", on, run)
+			}
+			continue
+		}
+		if on != deploys.BuiltOnGitHub || run == "" {
+			t.Fatalf("a built part's deployment says built on %q, run %q", on, run)
+		}
+	}
+	if dbDeployments != 1 {
+		t.Fatalf("%d deployments hold the database, want 1", dbDeployments)
+	}
+	answer := g.get(t, out["deploymentId"].(uuid.UUID))
+	if slices.Contains(answer.ServiceIDs, database) || g.builtOn(t, answer.ID) != deploys.BuiltOnGitHub {
+		t.Fatalf("the answer is the deployment of %v, want a built part's", answer.ServiceIDs)
+	}
+}
+
+// A database that fails to start on the first deploy stops the built parts
+// before they start against it, and says so.
+func TestAppDeploy_ADatabaseThatFailsToStartStopsTheBuiltParts(t *testing.T) {
+	g := setupGit(t)
+	project, tag, _ := g.twoBuiltAndADatabase(t)
+	g.h.failFor["web-db/start"] = "the database could not start"
+	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for i, id := range out["deploymentIds"].([]uuid.UUID) {
+		d := g.wait(t, id)
+		if d.Status != deploys.StatusFailed {
+			t.Fatalf("deployment %d = %s, want failed", i, d.Status)
+		}
+	}
+	if names := startedNames(g.h, proto.JobStart); slices.Contains(names, "web") || slices.Contains(names, "worker") {
+		t.Fatalf("started %v, want no built part started against a database that failed", names)
+	}
+	if n := g.count0(); n != 0 {
+		t.Fatalf("release ran %d times", n)
+	}
+}
+
+func (g *gitFixture) count0() int { return g.h.count(proto.JobRelease) }
+
+// builtOnAndRun reads what a deployment was recorded as built on, and its run.
+func (g *gitFixture) builtOnAndRun(t *testing.T, id uuid.UUID) (builtOn, run string) {
+	t.Helper()
+	if err := g.pool.QueryRow(context.Background(), `select coalesce(built_on, ''), coalesce(ci_run, '') from deployments where id = $1`, id).Scan(&builtOn, &run); err != nil {
+		t.Fatal(err)
+	}
+	return builtOn, run
+}
+
+func (g *gitFixture) builtOn(t *testing.T, id uuid.UUID) string {
+	on, _ := g.builtOnAndRun(t, id)
+	return on
+}

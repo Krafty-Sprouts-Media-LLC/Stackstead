@@ -234,7 +234,7 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 		return stderr.String(), copyErr
 	}
 	if code != 0 {
-		return stderr.String(), &ExitError{Code: code, Stderr: stderr.String(), OutOfMemory: d.killedForMemory(ctx, id, code), Memory: o.Memory}
+		return stderr.String(), &ExitError{Code: code, Stderr: stderr.String(), OutOfMemory: d.killedForMemory(ctx, id, code, o.Memory > 0), Memory: o.Memory}
 	}
 	return stderr.String(), nil
 }
@@ -245,7 +245,8 @@ func (d *Driver) runOnce(ctx context.Context, o OneShot, stdin io.Reader, stdout
 // the exit before it sets OOMKilled (#1569), so an exit 137 (the kill
 // signal) that is not yet marked is asked about again for a short while,
 // by inspect and by the event, before it is called something else.
-func (d *Driver) killedForMemory(ctx context.Context, id string, code int) bool {
+// Docker sometimes never sets it (#1667): see oomVerdict for capped.
+func (d *Driver) killedForMemory(ctx context.Context, id string, code int, capped bool) bool {
 	inspect := func() (killed, known bool) {
 		in, err := d.c.ContainerInspect(context.WithoutCancel(ctx), id, client.ContainerInspectOptions{})
 		if err != nil || in.Container.State == nil {
@@ -253,13 +254,20 @@ func (d *Driver) killedForMemory(ctx context.Context, id string, code int) bool 
 		}
 		return in.Container.State.OOMKilled, true
 	}
-	return oomVerdict(code, inspect, func() bool { return d.oomSaid(id) }, 20, 100*time.Millisecond)
+	return oomVerdict(code, inspect, func() bool { return d.oomSaid(id) }, capped, 20, 100*time.Millisecond)
 }
 
 // oomVerdict decides whether an exit was for memory. A marked container
 // is. For an exit 137 not yet marked, or a container already gone, it asks
 // again up to tries times, step apart; any other exit is not for memory.
-func oomVerdict(code int, inspect func() (killed, known bool), said func() bool, tries int, step time.Duration) bool {
+//
+// Docker sometimes never sets OOMKilled for a kill that was for memory
+// (#1667): its memory event is lost when the container's cgroup goes as
+// fast as its process, so asking again cannot help. Stackstead never kills
+// a one-off whose exit it then reads (its own kills return another error
+// first), so an exit 137 of a one-off with a memory cap (capped) that
+// Docker never marked is called out of memory once the asking is over.
+func oomVerdict(code int, inspect func() (killed, known bool), said func() bool, capped bool, tries int, step time.Duration) bool {
 	for i := 0; ; i++ {
 		killed, known := inspect()
 		if killed || said() {
@@ -269,7 +277,7 @@ func oomVerdict(code int, inspect func() (killed, known bool), said func() bool,
 			return false
 		}
 		if i >= tries {
-			return false
+			return capped && code == 137
 		}
 		time.Sleep(step)
 	}

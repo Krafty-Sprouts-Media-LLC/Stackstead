@@ -104,6 +104,40 @@ func TestJobs_ReleaseOutputReturned(t *testing.T) {
 	}
 }
 
+// #1842: an app's first deploy from GitHub can reach the release step before
+// anything has started on the environment's network, so the step makes the
+// network itself, before its container is made; a host network has none.
+func TestJobs_ReleaseMakesTheNetworkFirst(t *testing.T) {
+	for _, tc := range []struct {
+		network string
+		made    bool
+	}{{"ss-env-fe89679728de", true}, {"", false}, {"host", false}} {
+		f := newFakeDocker()
+		r := newReconciler(t, f, t.TempDir())
+		s := svc("aaaaaaaa-0000", "app:v2", 1)
+		s.Network = tc.network
+		s.Command = []string{"npx", "prisma", "migrate", "deploy"}
+		if res := r.RunJob(context.Background(), job(proto.JobRelease, s)); !res.OK {
+			t.Fatalf("network %q: release = %+v", tc.network, res)
+		}
+		var net, exec = -1, -1
+		for i, c := range f.calls {
+			switch {
+			case c == "network "+tc.network:
+				net = i
+			case strings.HasPrefix(c, "exec"):
+				exec = i
+			}
+		}
+		if tc.made && (net < 0 || exec >= 0 && net > exec) {
+			t.Fatalf("network %q: calls = %v, want the network made before the step runs", tc.network, f.calls)
+		}
+		if !tc.made && net >= 0 {
+			t.Fatalf("network %q: calls = %v, want no network made", tc.network, f.calls)
+		}
+	}
+}
+
 func TestJobs_OneCopyAtATime(t *testing.T) {
 	f := newFakeDocker()
 	r := newReconciler(t, f, t.TempDir())

@@ -141,33 +141,45 @@ func TestAppBuildWhereIsInTheAppAndChangesThroughAnAction(t *testing.T) {
 
 // The workflow's one call deploys every built part with its own image, the
 // sha and digest as its tag; the ready-made part is not touched.
-func TestAppDeployRecordsTheRunAndLeavesReadyMadePartsAlone(t *testing.T) {
+func TestAppDeployRecordsTheRunAndStartsReadyMadePartsOnTheFirstRunOnly(t *testing.T) {
 	e, signer := newOIDCEnv(t, nil, nil)
 	a := e.githubApp(t)
 	code, out := e.ci(t, signer.token(t, nil), "/api/v1/deploy", workflowBody(sha))
 	ids, _ := out["deploymentIds"].([]any)
-	if code != 200 || out["status"] != "succeeded" || len(ids) != 2 {
-		t.Fatalf("deploy = %d %v, want two deployments (web and worker) that succeeded", code, out)
+	// The first run also starts the never-deployed cache, first (#1841).
+	if code != 200 || out["status"] != "succeeded" || len(ids) != 3 {
+		t.Fatalf("deploy = %d %v, want three deployments (cache, web and worker) that succeeded", code, out)
 	}
 	for id, name := range map[string]string{a.web: "booking/web", a.worker: "booking/worker"} {
 		if image, tag := a.live(t, e, id); image != "ghcr.io/acme/"+name || tag != sha+"@"+workflowDigest {
 			t.Fatalf("%s runs %s:%s", name, image, tag)
 		}
 	}
-	if image, tag := a.live(t, e, a.cache); image != "" || tag != "" {
-		t.Fatalf("the ready-made cache was deployed: %s:%s", image, tag)
+	cacheImage, cacheTag := a.live(t, e, a.cache)
+	if cacheImage == "" {
+		t.Fatalf("the ready-made cache was not started by the app's first run")
+	}
+	// The next run leaves it as it is.
+	if code, out := e.ci(t, signer.token(t, nil), "/api/v1/deploy", workflowBody(sha)); code != 200 {
+		t.Fatalf("second deploy = %d %v", code, out)
+	} else if ids, _ := out["deploymentIds"].([]any); len(ids) != 2 {
+		t.Fatalf("second deploy made %d deployments, want web and worker only", len(ids))
+	}
+	if image, tag := a.live(t, e, a.cache); image != cacheImage || tag != cacheTag {
+		t.Fatalf("the cache changed on the second run: %s:%s", image, tag)
 	}
 	if !strings.Contains(e.raw(a.owner, a.base+"/activity"), "built on GitHub") {
 		t.Fatal("the deploy is not in Activity as built on GitHub")
 	}
-	// The dashboard's list of the app's deploys says it too: one entry, built
-	// on GitHub, with the run, and the deployment's own page the same.
+	// The dashboard's list of the app's deploys says it too: an entry for
+	// each run, built on GitHub, with the run, and the deployment's own page
+	// the same (a built part's, not the database's).
 	_, list := e.do(a.owner, "GET", a.base+"/environments/"+a.env+"/deploys", nil)
 	entries, _ := list["deploys"].([]any)
-	if len(entries) != 1 || entries[0].(map[string]any)["builtOn"] != "github" || entries[0].(map[string]any)["ciRun"] != runLink {
+	if len(entries) != 2 || entries[0].(map[string]any)["builtOn"] != "github" || entries[0].(map[string]any)["ciRun"] != runLink {
 		t.Fatalf("deploys = %v", list)
 	}
-	if _, one := e.do(a.owner, "GET", a.base+"/deployments/"+ids[0].(string), nil); one["builtOn"] != "github" || one["ciRun"] != runLink {
+	if _, one := e.do(a.owner, "GET", a.base+"/deployments/"+out["deploymentId"].(string), nil); one["builtOn"] != "github" || one["ciRun"] != runLink {
 		t.Fatalf("deployment = %v", one)
 	}
 }

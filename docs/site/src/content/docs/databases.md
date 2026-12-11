@@ -105,7 +105,7 @@ A MariaDB or MySQL image that runs as a part of an app (a WordPress site's datab
 3. Each app whose variables name the part is listed. Give each one its database; the one its variables name is chosen already. Tick any other part that should stop while it copies.
 4. Choose **Make it managed**. The apps stop; the data is copied by a dump into the new database and every table is compared; then the apps are switched to it, each with its own user, and start again. The part's **Managed database** line follows each step.
 
-If any check fails, everything is put back as it was: the apps start again on the old part with their variables unchanged. If Stackstead cannot make the old part writable again (its server away, its root password changed), it keeps trying, at most once an hour, and the part's line says so; an owner who made it writable by hand chooses **It is writable again…** to end that. After it is done, the old part is kept stopped with its data: without restore points it is removed after 30 days; with them, it goes only with its app, and a deploy never starts it again.
+If any check fails, everything is put back as it was: the apps start again on the old part with their variables unchanged. If Stackstead cannot make the old part writable again (its server away, its root password changed), it keeps trying, at most once an hour, and the part's line says so; an owner who made it writable by hand chooses **It is writable again…** to end that. If an undone conversion leaves the old part stopped and nothing is waiting to start it, an owner chooses **Let the helper start it…** on its Settings: its server's helper lets go of the part, and it runs again if it is meant to run (its apps are not started). After it is done, the old part is kept stopped with its data: without restore points it is removed after 30 days; with them, it goes only with its app, and a deploy never starts it again.
 
 ## Change the version
 
@@ -115,6 +115,8 @@ If any check fails, everything is put back as it was: the apps start again on th
 2. The new version is downloaded while the old one keeps running.
 3. The database restarts on it; its apps wait a few seconds and sign in again by themselves.
 4. If the new version does not start, it goes back to the old one on the same data: a newer patch of the same line reads the same files. If anything is missing after that, restore the backup or snapshot from step 1.
+
+A PostgreSQL database made before 1.11.4 follows a plain tag such as `postgres:18`, which can move to another Debian release and change how its text sorts under its indexes. So before its first update Stackstead reads the release it runs on from the database itself, pins it (`18-bookworm` or `18-trixie`), and only then updates; the update stays on that release from then on. If the release can't be told (the server's helper is older or away, or the database says nothing about it), nothing is changed: the update is refused, and the message suggests a dump and restore into a new database instead.
 
 Activity says how it ended: *Updated*, or *Put back* with why. **Not now** hides the line until a newer version is out. The database's **Settings** say the exact version it runs and when Stackstead last looked.
 

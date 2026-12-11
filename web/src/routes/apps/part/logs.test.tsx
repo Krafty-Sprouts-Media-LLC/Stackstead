@@ -323,7 +323,12 @@ describe('Logs: Pause, Around and the phone (#974)', () => {
 })
 
 describe('Logs: copies that stopped (#960)', () => {
-	const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+	// One instant for the whole file: the server keeps a line once, so the stopped copy's
+	// copy of it and the search's carry the same time. Reading the clock at each call made
+	// them differ by a millisecond or more on a slow runner, and the page, which joins them
+	// by time and text, then rightly showed both (#1670, #1437).
+	const now = Date.now()
+	const minutesAgo = (m: number) => new Date(now - m * 60_000).toISOString()
 	const stopped = (over: Record<string, unknown> = {}) => ({
 		copies: [
 			{
