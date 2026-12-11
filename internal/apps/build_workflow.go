@@ -180,18 +180,18 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 		w("            args: %s", quote(strings.Join(lines, "\n")))
 	}
 	w("    steps:")
-	w("      - uses: actions/checkout@v4")
+	w("      - uses: actions/checkout@v7")
 	if qemu {
 		w("      - uses: docker/setup-qemu-action@v3")
 	}
-	w("      - uses: docker/setup-buildx-action@v3")
-	w("      - uses: docker/login-action@v3")
+	w("      - uses: docker/setup-buildx-action@v4")
+	w("      - uses: docker/login-action@v4")
 	w("        with:")
 	w("          registry: %s", Registry)
 	w("          username: ${{ github.actor }}")
 	w("          password: ${{ secrets.GITHUB_TOKEN }}")
 	w("      - name: Build and push ${{ matrix.part }}")
-	w("        uses: docker/build-push-action@v6")
+	w("        uses: docker/build-push-action@v7")
 	w("        with:")
 	w("          context: ${{ matrix.context }}")
 	w("          file: ${{ matrix.file }}")

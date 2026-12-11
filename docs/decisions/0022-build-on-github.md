@@ -12,7 +12,7 @@ The owner (2026-12-11): "I want builds to happen on GitHub, just like I was doin
 
 ### The setting is the app's, and the parts keep both sources
 
-- `projects.build_where` (`server` or `github`, default `server`, migration 00180). It is the app's, not a part's: one workflow builds one repository.
+- `projects.build_where` (`server` or `github`, default `server`, migration 00182). It is the app's, not a part's: one workflow builds one repository.
 - A part already keeps a Git source and a registry source side by side (`services.source`). Switching the app to GitHub makes each built part's registry source the active one, with the image `ghcr.io/<owner>/<app>-<part>`; its Git source (Dockerfile, target, context, build arguments) is kept. Switching back makes the Git source active again. Nothing is lost either way, and a part that is a ready-made image is never touched.
 - **A push stops building on the server** with no new rule for the push itself: the push webhook only builds parts whose active source is Git. One more guard keeps it true when someone later puts one part back on Git: the push query skips the production environment of an app that builds on GitHub, and `service.switch_source` refuses to put such a part back on Git by itself.
 - Only the app's **production** environment moves. Other environments and previews keep building on their server: a preview builds a pull request's commit, which the workflow (which runs on pushes to the deploy branch) does not.
