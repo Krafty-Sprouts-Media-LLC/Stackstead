@@ -1,7 +1,7 @@
 // An app's Deployments, plainer (redesign/v7/views/deploys7.js, .d7-* in redesign/v7/app.css; #1794).
 // The live page is given the drawing's own deploys (./deploys-data.mjs), so
 // every word, height and column is compared, in each drawn state.
-import { filtered, NAMES, NOW, TRIGGERS } from './deploys-data.mjs'
+import { DEPLOY_NAMES, filtered, NOW, TRIGGERS } from './deploys-data.mjs'
 
 /** Serves the drawing's deploys to the live page, under the seed's own part ids, with the drawing's part names. */
 async function routes(page) {
@@ -14,9 +14,9 @@ async function routes(page) {
 		const walk = (o) => {
 			if (Array.isArray(o)) return o.forEach(walk)
 			if (!o || typeof o !== 'object') return
-			if (typeof o.name === 'string' && NAMES[o.name] && typeof o.id === 'string') {
+			if (typeof o.name === 'string' && DEPLOY_NAMES[o.name] && typeof o.id === 'string') {
 				ids[o.name] = o.id
-				o.name = NAMES[o.name]
+				o.name = DEPLOY_NAMES[o.name]
 			}
 			// The drawing's web and worker are built from Git, on main: a service's detail says so, an environment names its branch.
 			if (o.settings && (o.name === 'web' || o.name === 'worker'))
@@ -79,7 +79,8 @@ const top = [
 	{ name: 'd7-lt', draw: '.d7-lt' },
 	{ name: 'd7-lm', draw: '.d7-lm' },
 	{ name: 'd7-la', draw: '.d7-la' },
-	{ name: 'btn-primary', draw: '.d7-la .btn.primary' },
+	// Deploy now waits while a deploy runs (#1794): the live page dims it then, the drawing does not.
+	{ name: 'btn-primary', draw: '.d7-la .btn.primary', skip: ['opacity'] },
 	{ name: 'd7-runs', draw: '.d7-runs' },
 	{ name: 'd7-runs-dt', draw: '.d7-runs dt' },
 	{ name: 'd7-runs-dd', draw: '.d7-runs dd' },
@@ -102,12 +103,7 @@ const top = [
 	{ name: 'd7-chip', draw: '.d7-chip' },
 	{ name: 'd7-at', draw: '.d7-at' },
 	{ name: 'd7-state', draw: '.d7-row .tag:not(.ok)' },
-	{
-		name: 'd7-state-live',
-		draw: '.d7-row .tag.ok',
-		live: '[data-v7="d7-state"]:text-is("Live now")',
-		noOrder: true,
-	},
+	{ name: 'd7-state-live', draw: '.d7-row .tag.ok', noOrder: true },
 	{ name: 'd7-foot', draw: '.d7-foot' },
 	{ name: 'd7-req', draw: '[aria-label="Deploy requests"]' },
 	{ name: 'd7-req-h', draw: '.d7-req-h' },
@@ -146,7 +142,7 @@ export const deployments = {
 				{ name: 'd7-row', draw: '.d7-row' },
 				{ name: 'd7-title', draw: '.d7-title' },
 				{ name: 'd7-sub', draw: '.d7-sub' },
-				{ name: 'd7-state-live', draw: '.d7-row .tag.ok', live: '[data-v7="d7-state"]:text-is("Live now")' },
+				{ name: 'd7-state-live', draw: '.d7-row .tag.ok' },
 			],
 		},
 	],

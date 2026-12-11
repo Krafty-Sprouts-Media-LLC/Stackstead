@@ -4,7 +4,8 @@
 // the web, Worker failing, Failed over 1%, one spike that went back). Only the
 // digits are waived (`numbers`): the words, icons, sizes, colours and order of
 // every box are compared, in Live, 24 hours, 7 days and Against yesterday.
-import { DEPLOYS, NAMES, NOW } from './deploys-data.mjs'
+import { NAMES, NOW } from './deploys-data.mjs'
+import { DEPLOYS } from './metrics-deploys.mjs'
 
 const NUMBERS = 'the drawing draws random numbers each time it opens; the live page shows steady ones'
 

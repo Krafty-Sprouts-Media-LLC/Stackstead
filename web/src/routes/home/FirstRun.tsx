@@ -125,7 +125,7 @@ export function FirstRun({
 								<span
 									data-v7="h7e-n"
 									className={cn(
-										'grid size-7 place-items-center rounded-full font-semibold text-note tabular-nums',
+										'grid size-7 place-items-center rounded-half font-semibold text-note tabular-nums',
 										state === 'done' && 'bg-ok-soft text-ok-ink shadow-step-done',
 										state === 'now' && 'bg-brand-soft text-brand shadow-step-now',
 										state === 'wait' && 'text-ink-3 shadow-step-wait',

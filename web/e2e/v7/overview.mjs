@@ -6,8 +6,10 @@ export const overview = {
 	name: 'overview',
 	draw: '#/app/telema',
 	live: '/apps/telema',
-	// The seed's problem comes from its first checks: wait for it rather than race it.
-	prepareLive: (p) => p.waitForSelector('[data-v7="v7c-alert"]', { timeout: 30000 }).catch(() => {}),
+	// The seed's problem comes from its first checks: wait for it rather than race it. The drawing's
+	// first is the site being down; the disk's forecast (#1798) shows sooner, so wait for that one.
+	prepareLive: (p) =>
+		p.waitForSelector('[data-v7="v7c-alert"][data-tone="err"]', { timeout: 30000 }).catch(() => {}),
 	elements: [
 		{ name: 'v7c', data: SEED, draw: '.v7c', place: true },
 		{
