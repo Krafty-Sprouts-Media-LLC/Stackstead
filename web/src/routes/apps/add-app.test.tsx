@@ -2114,7 +2114,7 @@ describe('Add an app, the build log of the first deploy (#1796)', () => {
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		await userEvent.type(await screen.findByLabelText(/FAL_KEY/), 'k')
-		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await deployHere()
 	}
 
 	it('names the part that builds and how many there are', async () => {

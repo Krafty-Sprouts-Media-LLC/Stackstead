@@ -203,7 +203,7 @@ func TestOIDC_RefusesHS256(t *testing.T) {
 	head := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT","kid":"k1"}`))
 	body, _ := json.Marshal(goodClaims(now))
 	signing := head + "." + base64.RawURLEncoding.EncodeToString(body)
-	mac := hmac.New(sha256.New, key.PublicKey.N.Bytes())
+	mac := hmac.New(sha256.New, key.N.Bytes())
 	mac.Write([]byte(signing))
 	tok := signing + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	if c, err := v.Verify(t.Context(), tok, audience); err == nil || !strings.Contains(err.Error(), "RS256") {
