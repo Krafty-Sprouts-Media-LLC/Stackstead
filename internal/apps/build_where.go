@@ -19,7 +19,6 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 )
 
 // BuildPlan is what building an app on GitHub would build: its production
@@ -32,6 +31,7 @@ type BuildPlan struct {
 	// Repo is owner/name of the repository, as GitHub last said it, and
 	// Owner its owner, lowercase.
 	Repo           string
+	RepoID         int64
 	Owner          string
 	InstallationID int64
 	// Images is each part's image without a tag, by part id.
@@ -82,7 +82,7 @@ func PlanBuild(ctx context.Context, q db.Querier, a actions.Actor, ws, project u
 		return BuildPlan{}, actions.Invalid("A workflow cannot hand the build secrets of " + strings.Join(secret, "; ") + " to the build without keeping them on GitHub, which Stackstead does not do yet. Keep this app on the server's builds, or take the secrets out of the build.")
 	}
 	g := plan.Parts[0].Source.Git
-	plan.Repo, plan.InstallationID = g.FullName, g.InstallationID
+	plan.Repo, plan.RepoID, plan.InstallationID = g.FullName, g.RepoID, g.InstallationID
 	owner, _, ok := strings.Cut(g.FullName, "/")
 	if !ok || owner == "" {
 		return BuildPlan{}, actions.Invalid("The repository of " + p.Name + " has no owner Stackstead can read. Choose it again in Settings, Code & build.")
@@ -167,22 +167,20 @@ func RegisterBuildActions(reg *actions.Registry, d BuildDeps) {
 					return actions.Result{}, err
 				}
 			}
-			if in.Where == projects.BuildServer && p.BuildTokenID != nil {
-				// The workflow's key goes with the workflow's job: nothing
-				// that is left in the repository can deploy any more.
-				if err := tokens.Revoke(ctx, tx, c.WorkspaceID, *p.BuildTokenID); err != nil {
-					return actions.Result{}, err
-				}
-				if _, err := tx.Exec(ctx, `update projects set build_token_id = null, build_pr_url = null where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID); err != nil {
+			if in.Where == projects.BuildServer && p.BuildRepoID != nil {
+				// Nothing deploys from the workflow any more (Stackstead
+				// answers its sign-in only while the app builds on GitHub),
+				// and setting up again starts afresh.
+				if _, err := tx.Exec(ctx, `update projects set build_repo_id = null, build_pr_url = null where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID); err != nil {
 					return actions.Result{}, err
 				}
 			}
 			out := map[string]any{"where": in.Where, "parts": strings.Split(serviceNames(plan.Parts), ", ")}
 			if in.Where == projects.BuildGitHub {
 				summary = fmt.Sprintf("Changed %s to build on GitHub: %s now pull their images from ghcr.io instead of building on the server. Nothing changed yet: add the workflow to the repository, then push.", p.Name, serviceNames(plan.Parts))
-				out["workflowAdded"] = p.BuildTokenID != nil
+				out["workflowAdded"] = p.BuildRepoID != nil
 			} else {
-				summary = fmt.Sprintf("Changed %s to build on its server: %s build from Git on a push again. The workflow stays in the repository: remove it there so GitHub stops building. Its deploy token was revoked, so it can no longer deploy.", p.Name, serviceNames(plan.Parts))
+				summary = fmt.Sprintf("Changed %s to build on its server: %s build from Git on a push again. The workflow stays in the repository: remove it there so GitHub stops building. Stackstead no longer answers it, so it cannot deploy.", p.Name, serviceNames(plan.Parts))
 			}
 			return actions.Result{Output: out, Activity: activity.Entry{Summary: summary, TargetKind: "project", TargetID: p.ID.String()}}, nil
 		},

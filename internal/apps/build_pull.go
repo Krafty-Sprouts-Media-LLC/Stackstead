@@ -19,11 +19,9 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 )
 
-// BuildPublisher puts the workflow into a repository and its secret beside
-// it, as the app's GitHub installation (the github package's Access does).
+// BuildPublisher puts the workflow into a repository, as the app's GitHub installation (the github package's Access does).
 type BuildPublisher interface {
 	// Missing says what the installation has not been granted that Build on
 	// GitHub needs, or "".
@@ -75,8 +73,9 @@ func (d BuildDeps) setUp(ctx context.Context, tx pgx.Tx, c actions.Call) (action
 	if err := c.Decode(&in); err != nil {
 		return actions.Result{}, err
 	}
-	if c.Actor.UserID == uuid.Nil {
-		return actions.Result{}, actions.Invalid("The app's deploy token belongs to a person. Sign in to set up Build on GitHub.")
+	// One set-up at a time for an app: a second waits for the first.
+	if _, err := tx.Exec(ctx, `select 1 from projects where workspace_id = $1 and id = $2 for update`, c.WorkspaceID, in.ProjectID); err != nil {
+		return actions.Result{}, err
 	}
 	p, err := projects.Get(ctx, tx, c.Actor, c.WorkspaceID, in.ProjectID)
 	if err != nil {
@@ -106,67 +105,42 @@ func (d BuildDeps) setUp(ctx context.Context, tx pgx.Tx, c actions.Call) (action
 	if err != nil {
 		return actions.Result{}, err
 	}
-	// A fresh token each time; the one before is taken back once the new one
-	// is in the repository. All of it is in this transaction: a refusal from
-	// GitHub leaves neither.
-	tokenID, secret, err := tokens.IssueDeploy(ctx, tx, c.WorkspaceID, c.Actor.UserID, "Build on GitHub: "+p.Name, p.ID)
-	if err != nil {
-		return actions.Result{}, err
-	}
+	// No secret and no token: the workflow proves itself to Stackstead with
+	// GitHub's own sign-in for the run. What GitHub is asked for here is the
+	// branch, the file and the pull request.
 	res, err := d.GitHub.PublishWorkflow(ctx, plan.InstallationID, plan.Repo, github.WorkflowPull{
-		Base: wf.Branch, Path: wf.Path, Content: wf.Content, Head: github.BuildBranchFor(p.Slug), SecretName: SecretFor(p.Slug), Secret: secret,
+		Base: wf.Branch, Path: wf.Path, Content: wf.Content, Head: github.BuildBranchFor(p.Slug),
 		Title:   "Build " + p.Name + " on GitHub with Stackstead",
 		Message: "Build on GitHub: the workflow Stackstead writes",
 		Body: "Stackstead builds " + p.Name + " here, on GitHub, instead of on its server.\n\n" +
 			"This adds `" + wf.Path + "`. On each push to `" + wf.Branch + "` it builds " + strings.Join(wf.Parts, ", ") +
 			" in parallel, pushes the images to GitHub's registry, then asks Stackstead once to deploy them.\n\n" +
-			"Stackstead has already set the repository secret `" + SecretFor(p.Slug) + "`, which the workflow uses to ask for the deploy. " +
-			"Nothing builds here until you merge this pull request.\n\n" +
-			"If you change where " + p.Name + " builds in Stackstead, or add a part, Stackstead can write this file again as a new pull request.",
+			"The workflow signs in to Stackstead with GitHub's own token for the run, so no secret is kept in this repository. " +
+			"Stackstead accepts it only for a push to `" + wf.Branch + "` that runs this file from that branch.\n\n" +
+			"Nothing builds here until you merge this pull request. If you change where " + p.Name + " builds in Stackstead, or add a part, " +
+			"Stackstead can write this file again as a new pull request.",
 	})
-	if err != nil && !res.SecretSet {
-		// The repository's secret is as it was: nothing changed anywhere.
-		return actions.Result{}, actions.Invalid("GitHub did not take it: " + err.Error() + ". Nothing was changed; setting up again tries again.")
-	}
-	// From here the repository's secret holds the new token, so the new
-	// token is kept and the old one taken back, even if a later step failed:
-	// otherwise the workflow already in the repository would hold a token
-	// that no longer exists.
-	failed := ""
 	if err != nil {
-		failed = "GitHub set the repository secret " + SecretFor(p.Slug) + " but then did not take the workflow: " + err.Error() +
-			". The secret now holds a new token, and the workflow was not added. Run set-up again to finish it."
+		return actions.Result{}, actions.Invalid("GitHub did not take it: " + err.Error() + ". Nothing was changed in Stackstead; the branch or pull request may be partly there, and setting up again finishes it.")
 	}
-	if p.BuildTokenID != nil {
-		if err := tokens.Revoke(ctx, tx, c.WorkspaceID, *p.BuildTokenID); err != nil {
-			return actions.Result{}, err
-		}
-	}
-	if _, err := tx.Exec(ctx, `update projects set build_token_id = $3, build_pr_url = nullif($4, '') where workspace_id = $1 and id = $2`,
-		c.WorkspaceID, p.ID, tokenID, res.URL); err != nil {
+	if _, err := tx.Exec(ctx, `update projects set build_repo_id = $3, build_pr_url = coalesce(nullif($4, ''), build_pr_url) where workspace_id = $1 and id = $2`,
+		c.WorkspaceID, p.ID, plan.RepoID, res.URL); err != nil {
 		return actions.Result{}, err
 	}
-	if failed != "" {
-		return actions.Result{
-			Output:   map[string]any{"setUpError": failed},
-			Activity: activity.Entry{Summary: "Build on GitHub for " + p.Name + " is half set up: " + failed, TargetKind: "project", TargetID: p.ID.String()},
-		}, nil
-	}
-	summary := "Set up Build on GitHub for " + p.Name + ": the secret " + SecretFor(p.Slug) + " is set in " + plan.Repo
+	summary := "Set up Build on GitHub for " + p.Name + " in " + plan.Repo
 	if res.Unchanged {
-		summary += ", and the workflow is on " + wf.Branch + " already, so no pull request was opened."
+		summary += ": the workflow is on " + wf.Branch + " already, so no pull request was opened."
 	} else {
-		summary += ", and the workflow is a pull request: " + res.URL + ". Nothing builds on GitHub until it is merged."
+		summary += ": the workflow is a pull request, " + res.URL + ". Nothing builds on GitHub until it is merged."
 	}
 	return actions.Result{
 		Output: map[string]any{"pullRequestUrl": res.URL, "pullRequestNumber": res.Number, "unchanged": res.Unchanged, "branch": github.BuildBranchFor(p.Slug),
-			"baseBranch": wf.Branch, "workflowPath": wf.Path, "secretName": SecretFor(p.Slug), "parts": wf.Parts},
+			"baseBranch": wf.Branch, "workflowPath": wf.Path, "parts": wf.Parts},
 		Activity: activity.Entry{Summary: summary, TargetKind: "project", TargetID: p.ID.String()},
 	}, nil
 }
 
-// registerSetUp adds app.build_github_setup. It makes a token, so an AI
-// assistant never runs it.
+// registerSetUp adds app.build_github_setup.
 func registerSetUp(reg *actions.Registry, d BuildDeps) {
-	reg.Register(actions.Definition{Name: "app.build_github_setup", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleDeveloper, Run: d.setUp})
+	reg.Register(actions.Definition{Name: "app.build_github_setup", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper, Run: d.setUp})
 }
