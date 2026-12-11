@@ -154,6 +154,7 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 		}
 		st, err := r.Driver.Stats(ctx, c.Name)
 		if err != nil {
+			r.OOM.TakePeak(c.Name, c.StartedAt) // not read: this interval's peak ends with it
 			continue
 		}
 		if isProxy(c.ServiceID) || c.ServiceID == BuilderName {
@@ -177,7 +178,7 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 		if st.MemBytes >= 0 && !c.StartedAt.IsZero() {
 			// Its highest working set since the last sample, where the watch could read it (#1795).
 			s.Copies = append(s.Copies, proto.CopyMem{Name: c.Name, StartedAt: c.StartedAt, MemBytes: st.MemBytes, MemLimitBytes: st.MemLimitBytes,
-				PeakBytes: r.OOM.TakePeak(st.ID)})
+				PeakBytes: r.OOM.TakePeak(c.Name, c.StartedAt)})
 		}
 		s.MemLimitBytes += st.MemLimitBytes
 		m := ioMark{at: now, rx: st.NetRxBytes, tx: st.NetTxBytes, read: st.DiskReadBytes, write: st.DiskWriteBytes}
@@ -191,6 +192,17 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 			s.DiskReadBps += rate(prev.read, m.read, secs)
 			s.DiskWriteBps += rate(prev.write, m.write, secs)
 		}
+	}
+	// The last peaks of runs that ended since the last sample, sent as copies with
+	// no memory now (-1) so the control server only raises that run's peak.
+	for _, f := range r.OOM.TakeFinals() {
+		s := byService[f.ServiceID]
+		if s == nil {
+			s = &proto.ContainerSample{ServiceID: f.ServiceID, MemBytes: -1}
+			byService[f.ServiceID] = s
+			order = append(order, f.ServiceID)
+		}
+		s.Copies = append(s.Copies, proto.CopyMem{Name: f.Name, StartedAt: f.StartedAt, MemBytes: -1, PeakBytes: f.PeakBytes})
 	}
 	r.mu.Lock()
 	r.io = marks

@@ -69,6 +69,7 @@ type OOMWatch struct {
 	Logf   func(string, ...any)
 
 	mu      sync.Mutex
+	finals  []PeakFinal           // the last peaks of runs that ended (#1795)
 	tracked map[string]*oomTarget // by container id
 	recent  []*oomTarget          // removed in the last oomRecent
 	open    oomRound              // kills seen since the last sample
@@ -99,7 +100,9 @@ type oomTarget struct {
 	lastKill         time.Time
 	readAt           time.Time // when its counters were last read
 	gone             time.Time
-	peak             int64 // its highest working set since TakePeak (#1795)
+	peak             int64     // its highest working set since TakePeak (#1795)
+	name             string    // its container name, which the samples go by
+	started          time.Time // when this run started: a restart in place keeps the id
 }
 
 // oomCount is kills found in one container's counters.
@@ -169,7 +172,9 @@ func (w *OOMWatch) OnOOM(e docker.OOM) {
 	w.readKmsg()
 	if t := w.tracked[e.ID]; t != nil {
 		w.readCounters(t, e.At)
-		w.readPeak(t) // its memory at the end: the cgroup goes with its exit (#1795)
+		if ws, ok := workingSet(filepath.Join(w.cgroupRoot(), t.path), t.v1); ok {
+			t.peak = max(t.peak, ws) // its memory at the end: the cgroup goes with its exit (#1795)
+		}
 	}
 }
 
@@ -319,7 +324,11 @@ func (w *OOMWatch) follow(running []docker.Running, now time.Time) {
 			w.sayOnce("cgroup", "Out-of-memory watch: could not find a container's cgroup (%v); its kills are counted from Docker's events and the server's count.", err)
 			continue
 		}
-		nt := &oomTarget{id: r.ID, service: r.ServiceID, job: oomJob(r.ServiceID, r.Job), capped: r.Memory > 0, pid: r.Pid, path: path, v1: v1}
+		nt := &oomTarget{id: r.ID, service: r.ServiceID, job: oomJob(r.ServiceID, r.Job), capped: r.Memory > 0, pid: r.Pid, path: path, v1: v1,
+			name: r.Name, started: r.StartedAt}
+		if t != nil {
+			w.endRun(t) // a restart in place: the run before keeps its peak
+		}
 		if t != nil && t.path == path && !r.StartedAt.IsZero() && t.readAt.After(r.StartedAt) {
 			// Docker's events already read the new cgroup since it started:
 			// keep what they read, or those kills count twice.
@@ -338,6 +347,7 @@ func (w *OOMWatch) follow(running []docker.Running, now time.Time) {
 	for id, t := range w.tracked {
 		if !seen[id] {
 			w.readCounters(t, now) // its last kill, when the cgroup is still there
+			w.endRun(t)
 			t.gone = now
 			w.recent = append(w.recent, t)
 			delete(w.tracked, id)

@@ -52,6 +52,14 @@ func InsertContainers(ctx context.Context, q db.Querier, serverID uuid.UUID, at 
 		if err != nil || !ours[svc] {
 			continue
 		}
+		// Memory -1 is no sample: the helper sends the last peaks of runs that ended
+		// between samples this way (#1795), and only those are used below.
+		if c.MemBytes < 0 {
+			if err := insertFinalPeaks(ctx, q, svc, serverID, c.Copies); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := q.Exec(ctx, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes, mem_limit_bytes,
 			net_rx_bps, net_tx_bps, disk_read_bps, disk_write_bps)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict do nothing`,
@@ -60,6 +68,25 @@ func InsertContainers(ctx context.Context, q db.Querier, serverID uuid.UUID, at 
 			return err
 		}
 		if err := insertCopies(ctx, q, svc, serverID, at, c.Copies); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// insertFinalPeaks raises the peak of each ended run's newest minute (#1795): the
+// run is its container and start. It never adds a row and never touches the
+// average, the count or the limit; a run with no row is left alone.
+func insertFinalPeaks(ctx context.Context, q db.Querier, svc, serverID uuid.UUID, cs []proto.CopyMem) error {
+	for _, c := range cs {
+		if c.Name == "" || c.StartedAt.IsZero() || c.PeakBytes <= 0 || len(c.Name) > 255 {
+			continue
+		}
+		if _, err := q.Exec(ctx, `update copy_memory set peak_bytes = greatest(peak_bytes, $5)
+			where service_id = $1 and server_id = $2 and container = $3 and started_at = $4 and step = 60
+				and at = (select max(m.at) from copy_memory m
+					where m.service_id = $1 and m.container = $3 and m.started_at = $4 and m.step = 60)`,
+			svc, serverID, c.Name, c.StartedAt, c.PeakBytes); err != nil {
 			return err
 		}
 	}
@@ -78,7 +105,7 @@ func insertCopies(ctx context.Context, q db.Querier, svc, serverID uuid.UUID, at
 				avg_bytes = (copy_memory.avg_bytes * copy_memory.samples + excluded.avg_bytes) / (copy_memory.samples + 1),
 				peak_bytes = greatest(copy_memory.peak_bytes, excluded.peak_bytes),
 				limit_bytes = excluded.limit_bytes, samples = copy_memory.samples + 1`,
-			// The kernel's peak between samples (#1795), when the helper sent one above the sample.
+			// The helper's highest working set between samples (#1795), when it sent one above the sample.
 			svc, serverID, c.Name, c.StartedAt, at, c.MemBytes, max(c.MemLimitBytes, 0), max(c.MemBytes, c.PeakBytes)); err != nil {
 			return err
 		}
