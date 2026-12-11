@@ -926,7 +926,11 @@ SCREENS.apps7 = {
 		['app tile', 'main tbody tr:first-child td:first-child span.hue-tile', '.tb7-r:nth-child(2) .mono-tile'],
 		['app name', 'main tbody tr:first-child b', '.tb7-r:nth-child(2) .tb7-n b'],
 		['parts line', 'main tbody tr:first-child small', '.tb7-r:nth-child(2) .tb7-n small'],
-		['state word', 'main tbody tr:first-child td:nth-child(2) > div > span > span', '.tb7-r:nth-child(2) .state'],
+		[
+			'state word',
+			'main tbody tr:first-child td:nth-child(2) > div > span > span',
+			'.tb7-r:nth-child(2) .state',
+		],
 		['figure', 'main tbody tr:first-child td:nth-child(5) span span', '.tb7-r:nth-child(2) .tb7-bar .num'],
 		['bar', 'main tbody tr:first-child [role="meter"]', '.tb7-r:nth-child(2) .tb7-bar .meter'],
 		['arrow', 'main tbody tr:first-child td:last-child a', '.tb7-r:nth-child(2) .tb7-a'],
