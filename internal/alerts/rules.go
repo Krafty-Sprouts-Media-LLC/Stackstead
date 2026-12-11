@@ -67,7 +67,7 @@ type Rules struct {
 	mu           sync.Mutex
 	stoppedSince map[uuid.UUID]time.Time
 	// waitingSince is when each deploy waiting for a choice was first seen waiting (#1760).
-	waitingSince map[uuid.UUID]time.Time
+	waitingSince map[waitKey]time.Time
 	portSince    map[uuid.UUID]time.Time
 	growth       growthState
 }

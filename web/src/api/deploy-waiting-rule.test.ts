@@ -1,3 +1,4 @@
+// The alerts page's words for a deploy left waiting for a choice (#1760).
 import { describe, expect, it } from 'vitest'
 import { RULES } from './alerts'
 

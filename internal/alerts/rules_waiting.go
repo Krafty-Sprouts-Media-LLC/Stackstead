@@ -7,6 +7,7 @@ package alerts
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -23,9 +24,11 @@ const waitingFor = time.Hour
 // started waiting is kept in memory: a control server that restarts fails
 // every deploy still waiting, so none outlives it.
 func (r *Rules) deployWaitingRule(ctx context.Context, now time.Time) error {
-	rows, err := r.pool().Query(ctx, `select d.id, d.workspace_id, p.name, coalesce(d.reason, '') from deployments d
+	// The app is the part deployed, or the project for a deploy of several.
+	rows, err := r.pool().Query(ctx, `select d.id, d.workspace_id, coalesce(s.name, p.name), coalesce(d.reason, '') from deployments d
 		join environments e on e.id = d.environment_id and e.workspace_id = d.workspace_id
 		join projects p on p.id = e.project_id and p.workspace_id = d.workspace_id
+		left join services s on s.id = d.service_id and s.workspace_id = d.workspace_id
 		where d.status = 'waiting'`)
 	if err != nil {
 		return err
@@ -49,27 +52,30 @@ func (r *Rules) deployWaitingRule(ctx context.Context, now time.Time) error {
 	}
 	r.mu.Lock()
 	if r.waitingSince == nil {
-		r.waitingSince = map[uuid.UUID]time.Time{}
+		r.waitingSince = map[waitKey]time.Time{}
 	}
-	still := map[uuid.UUID]bool{}
+	still := map[waitKey]bool{}
 	var due []waiting
 	for _, x := range list {
-		still[x.id] = true
-		since, ok := r.waitingSince[x.id]
+		// A new question starts the wait anew: the last one was answered.
+		k := waitKey{x.id, x.question}
+		still[k] = true
+		since, ok := r.waitingSince[k]
 		if !ok {
-			r.waitingSince[x.id] = now
+			r.waitingSince[k] = now
 			continue
 		}
 		if now.Sub(since) >= waitingFor {
 			due = append(due, x)
 		}
 	}
-	for id := range r.waitingSince {
-		if !still[id] {
-			delete(r.waitingSince, id)
+	for k := range r.waitingSince {
+		if !still[k] {
+			delete(r.waitingSince, k)
 		}
 	}
 	r.mu.Unlock()
+	var errs []error
 	for _, x := range due {
 		what := "A deploy of " + x.app + " has waited over an hour for your choice."
 		if x.question != "" {
@@ -82,14 +88,14 @@ func (r *Rules) deployWaitingRule(ctx context.Context, now time.Time) error {
 			Todo:    "Open the deploy and choose, or stop it. Until then the automatic update does not run.",
 			Link:    "/w/" + x.ws.String() + "/deployments/" + x.id.String(),
 		}); err != nil {
-			return err
+			errs = append(errs, err)
 		}
 	}
 	// Those that no longer wait: the deploy went on, ended or is gone.
 	open, err := r.pool().Query(ctx, `select workspace_id, subject_id from alerts a where kind = $1 and state = 'open'
 		and not exists (select 1 from deployments d where d.id = a.subject_id and d.workspace_id = a.workspace_id and d.status = 'waiting')`, KindDeployWaiting)
 	if err != nil {
-		return err
+		return errors.Join(append(errs, err)...)
 	}
 	type key struct{ ws, id uuid.UUID }
 	var done []key
@@ -97,18 +103,24 @@ func (r *Rules) deployWaitingRule(ctx context.Context, now time.Time) error {
 		var k key
 		if err := open.Scan(&k.ws, &k.id); err != nil {
 			open.Close()
-			return err
+			return errors.Join(append(errs, err)...)
 		}
 		done = append(done, k)
 	}
 	open.Close()
 	if err := open.Err(); err != nil {
-		return err
+		return errors.Join(append(errs, err)...)
 	}
 	for _, k := range done {
 		if err := r.E.Clear(ctx, &k.ws, KindDeployWaiting, k.id); err != nil {
-			return err
+			errs = append(errs, err)
 		}
 	}
-	return nil
+	return errors.Join(errs...)
+}
+
+// waitKey is a waiting deploy and the question it waits on.
+type waitKey struct {
+	id       uuid.UUID
+	question string
 }
