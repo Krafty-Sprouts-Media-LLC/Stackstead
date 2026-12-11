@@ -48,6 +48,7 @@ export function LinedTable<T>({
 	detail,
 	rowClass,
 	emptyInside,
+	narrowCols,
 }: {
 	label: string
 	cols: LinedCol<T>[]
@@ -67,13 +68,18 @@ export function LinedTable<T>({
 	rowClass?: (row: T) => string | undefined
 	/** An empty table keeps its header and says so inside it (redesign/v7 .empty), not in place of it. */
 	emptyInside?: boolean
+	/**
+	 * The narrow row's columns, for a table that lays its cells out its own way on a phone
+	 * (Activity: the face beside what happened, the time under it) with each column's className (#1779).
+	 */
+	narrowCols?: string
 }) {
 	if (rows.length === 0 && !emptyInside) return <p className="py-9 text-center text-ink-3">{empty}</p>
 	const gridTemplateColumns = cols.map((c) => c.w).join(' ')
 	// The template rides in a variable, so the narrow layout can replace it.
 	const lineStyle = {
 		'--cols': gridTemplateColumns,
-		'--cols-narrow': 'minmax(0, 1fr) auto',
+		'--cols-narrow': narrowCols ?? 'minmax(0, 1fr) auto',
 		'--cols-label': '7rem minmax(0, 1fr)',
 	} as CSSProperties
 	const line = 'grid grid-cols-(--cols) items-center gap-4 px-4.5'
