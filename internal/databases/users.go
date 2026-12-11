@@ -91,8 +91,8 @@ func UsersOf(ctx context.Context, q db.Querier, wsID, databaseID uuid.UUID) ([]A
 }
 
 // ownUser is the user an app's address carries for a database, with its
-// password: the app's own once made and proved (or made in the deploy ctx
-// marks, TrustMadeSince), else ok is false and the
+// password: the app's own once made and proved (or, in the deploy ctx
+// marks with TrustMadeSince, made in it or for a part never deployed), else ok is false and the
 // owner user is used.
 func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, databaseID, appID uuid.UUID) (name, password string, ok bool, err error) {
 	var id uuid.UUID
@@ -104,7 +104,10 @@ func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, database
 	}
 	err = q.QueryRow(ctx, `select id, name, password_sealed from database_users where workspace_id = $1 and database_id = $2
 		and service_id = $3 and active and made_at is not null and unlinked_at is null
-		and (proved_at is not null or ($4::timestamptz is not null and made_at >= $4))`,
+		and (proved_at is not null or ($4::timestamptz is not null and (made_at >= $4
+			-- a part never deployed: the minute's loop made its user while the
+			-- app was not on the server, so no proof could pass yet
+			or exists (select 1 from services a where a.id = $3 and a.live_settings is null))))`,
 		wsID, databaseID, appID, since).Scan(&id, &name, &sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", false, nil

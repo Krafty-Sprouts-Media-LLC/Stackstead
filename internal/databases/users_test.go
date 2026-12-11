@@ -518,6 +518,8 @@ func TestMakeForAppMakesAUserThatIsTrustedForTheDeploy(t *testing.T) {
 	if u := trusted(ctx); !strings.HasPrefix(u, "postgresql://app:") {
 		t.Fatalf("outside the deploy, until proved = %s", u)
 	}
+	// A part that has run before does not take a user made before the deploy.
+	_, _ = w.pool.Exec(ctx, `update services set live_settings = '{}', live_tag = 'v1' where id = $1`, w.web)
 	if u := trusted(databases.TrustMadeSince(ctx, time.Now().Add(time.Hour))); !strings.HasPrefix(u, "postgresql://app:") {
 		t.Fatalf("a user made before the deploy, never proved = %s", u)
 	}
@@ -531,22 +533,50 @@ func TestMakeForAppMakesAUserThatIsTrustedForTheDeploy(t *testing.T) {
 	}
 }
 
-// A user that exists but never proved is left as it is: the deploy gives
-// the owner's address, as before, and sends no job.
-func TestMakeForAppLeavesAnUnprovedUserAlone(t *testing.T) {
-	w := newUsersWorld(t)
-	ctx := context.Background()
-	w.h.needsDeploy = true
-	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
-	w.tick(t) // made, its proof fails: the app is not on the server
-	w.h.reset()
-	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
-		t.Fatalf("err %v, jobs %q", err, w.h.ops())
-	}
-	web, _ := services.Get(ctx, w.pool, admin, w.ws, w.web)
-	auto, _ := databases.Automatic(w.box)(databases.TrustMadeSince(ctx, time.Now().Add(time.Minute)), w.pool, web)
-	if u := auto["DATABASE_URL"].Value; !strings.HasPrefix(u, "postgresql://app:") {
-		t.Fatalf("address = %s", u)
+// A user that exists but never proved is left as it is for a part that has
+// run before: the deploy gives the owner's address, as before, and sends no
+// job. A part never deployed (a new part linked to a running database, whose
+// user the minute's loop made while the app was not on the server) gets the
+// user for its first deploy, whoever made it and whenever (#1825).
+func TestMakeForAppUnprovedUser(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		deployed bool
+		want     string
+	}{
+		{name: "a part that has run before keeps the owner", deployed: true, want: "postgresql://app:"},
+		{name: "a part never deployed gets its own user", want: "postgresql://shop_web:"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newUsersWorld(t)
+			ctx := context.Background()
+			w.h.needsDeploy = true
+			w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+			w.tick(t) // made, its proof fails: the app is not on the server
+			if us := w.users(t); len(us) != 1 || us[0].MadeAt == nil || us[0].ProvedAt != nil || us[0].ProofError == "" {
+				t.Fatalf("users = %+v", us)
+			}
+			if c.deployed {
+				_, _ = w.pool.Exec(ctx, `update services set live_settings = '{}', live_tag = 'v1' where id = $1`, w.web)
+			} else {
+				_, _ = w.pool.Exec(ctx, `update services set live_settings = null, live_tag = '' where id = $1`, w.web)
+			}
+			w.h.reset()
+			if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
+				t.Fatalf("err %v, jobs %q", err, w.h.ops())
+			}
+			web, _ := services.Get(ctx, w.pool, admin, w.ws, w.web)
+			dctx := databases.TrustMadeSince(ctx, time.Now().Add(time.Minute))
+			auto, _ := databases.Automatic(w.box)(dctx, w.pool, web)
+			if u := auto["DATABASE_URL"].Value; !strings.HasPrefix(u, c.want) {
+				t.Fatalf("address = %s, want %s", u, c.want)
+			}
+			// Outside a deploy nothing is trusted before its proof.
+			auto, _ = databases.Automatic(w.box)(ctx, w.pool, web)
+			if u := auto["DATABASE_URL"].Value; !strings.HasPrefix(u, "postgresql://app:") {
+				t.Fatalf("outside a deploy: %s", u)
+			}
+		})
 	}
 }
 
