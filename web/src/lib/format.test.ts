@@ -5,6 +5,7 @@ import {
 	LOCAL_TIMES_NOTE,
 	localLogLine,
 	localLogLines,
+	localStamp,
 	mem,
 	when,
 	whenExact,
@@ -139,5 +140,16 @@ describe('whenIn', () => {
 		expect(whenIn(new Date(2026, 11, 6, 21, 7).toISOString(), now)).toBe('21:07')
 		expect(whenIn(new Date(2026, 11, 5, 6, 50).toISOString(), now)).toMatch(/^Dec 5 06:50$|^5 Dec 06:50$/)
 		expect(whenIn('nope', now)).toBe('')
+	})
+})
+
+describe('localStamp', () => {
+	it("gives the viewer's date, time and offset for a moment in UTC", () => {
+		process.env.TZ = 'Africa/Lagos'
+		expect(localStamp('2026-12-11T05:03:02.123Z')).toBe('2026-12-11 06:03:02.123+01:00')
+	})
+	it('says +00:00 on a UTC clock', () => {
+		process.env.TZ = 'UTC'
+		expect(localStamp('2026-12-11T05:03:02Z')).toBe('2026-12-11 05:03:02+00:00')
 	})
 })

@@ -391,7 +391,7 @@ describe('Logs: copies that stopped (#960)', () => {
 		expect(await screen.findByText(said)).toBeTruthy()
 		await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
 		await waitFor(() => expect(writeText).toHaveBeenCalled())
-		expect(String((writeText.mock.calls[0] as unknown[])[0])).toContain(`${at} Web error ${said}`)
+		expect(String((writeText.mock.calls[0] as unknown[])[0])).toContain(` Web error ${said}`)
 	})
 
 	it('says a replaced copy was replaced, with no exit code', async () => {

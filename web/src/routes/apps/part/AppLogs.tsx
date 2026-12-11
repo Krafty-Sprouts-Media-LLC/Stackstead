@@ -43,6 +43,7 @@ import {
 } from '@/components/logs7'
 import { EVERY_PART } from '@/components/part-pick'
 import { buttonVariants } from '@/components/ui/button'
+import { LOCAL_TIMES_NOTE, localStamp } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { FailedDeployOutput } from '@/routes/apps/part/Logs'
 import { bannerText, stopMarks, withStopped } from '@/routes/apps/part/stopped'
@@ -53,6 +54,12 @@ type Level = 'all' | 'error' | 'warn'
 
 /** One line as the stream shows it: which part wrote it, and its level. */
 type Row = KeptLine & { part: string; partId: string; copy?: StoppedCopy }
+
+/** Lines as copied or downloaded: the viewer's own time with its offset, and a first line that says so (#1792). */
+export function logsAsText(rows: Row[], partName: (r: Row) => string): string {
+	const lines = rows.map((r) => `${localStamp(r.at)} ${partName(r)} ${r.level ?? ''} ${r.text}`)
+	return `${LOCAL_TIMES_NOTE()}\n${lines.join('\n')}`
+}
 
 const STREAM_KEEP = 5000
 
@@ -371,10 +378,7 @@ export function AppLogs({
 
 	const partName = (r: Row) => (every ? r.part : (chosen?.name ?? ''))
 	const exportRows = () => (around ? rows : shown)
-	const asText = () =>
-		exportRows()
-			.map((r) => `${r.at} ${partName(r)} ${r.level ?? ''} ${r.text}`)
-			.join('\n')
+	const asText = () => logsAsText(exportRows(), partName)
 	const fresh = frozen ? Math.max(0, all.length - frozen.length) : 0
 	const hueFor = (id: string) => {
 		const s = services.find((x) => x.id === id)
