@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixed
+
+- A bare `$NAME` or a `$$` in a value of an imported Compose file now deploys with what Compose gives (#1691). The import writes `$NAME` as `${NAME}` and `$$` as `$`, so the app gets the variable's value and `pa$$word` arrives as `pa$word`. It no longer asks for a variable named after the text behind a `$$`. Values you type in Stackstead are kept as typed. Files already imported keep the values they have; re-enter a value if it was affected.
+
 ## [1.14.0] - 2026-12-11
 
 Apps can build on GitHub instead of on their server, Deployments speaks plainly, and the deploy group panel is organised by what you want to happen. Update with the **Update** button; helpers update themselves.
