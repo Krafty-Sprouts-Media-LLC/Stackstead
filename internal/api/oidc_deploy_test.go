@@ -122,8 +122,14 @@ func TestWorkflowDeploysTheAppWithItsOwnSignIn(t *testing.T) {
 	a := e.githubApp(t)
 	code, out := e.ci(t, signer.token(t, nil), "/api/v1/deploy", workflowBody(sha))
 	ids, _ := out["deploymentIds"].([]any)
-	if code != 200 || out["status"] != "succeeded" || len(ids) != 2 {
+	// The app's never-deployed ready-made part (cache) is deployed first
+	// (#1841), and the answer is a built part's deployment, not its.
+	if code != 200 || out["status"] != "succeeded" || len(ids) != 3 {
 		t.Fatalf("deploy = %d %v", code, out)
+	}
+	var answerBuilt string
+	if err := e.deps.Pool.QueryRow(t.Context(), `select built_on from deployments where id = $1`, out["deploymentId"]).Scan(&answerBuilt); err != nil || answerBuilt != "github" {
+		t.Fatalf("the answer %v is built on %q, %v", out["deploymentId"], answerBuilt, err)
 	}
 	// Each part runs its image at the commit, pinned by the digest the run built.
 	if image, tag := a.live(t, e, a.web); image != "ghcr.io/acme/booking/web" || tag != sha+"@"+workflowDigest {

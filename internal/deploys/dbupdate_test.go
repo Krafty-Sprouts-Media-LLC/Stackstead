@@ -25,6 +25,12 @@ func TestUpdateWithinTheMajor(t *testing.T) {
 	e, h := newEngine(t, f)
 	ctx := context.Background()
 	db := oldDatabase(t, f, "db", "postgres")
+	// One made since 1.11.4 is pinned to its Debian release; an older one is
+	// pinned first (dbupdate_pin_test.go, #1656).
+	if _, err := f.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database,base}', '"trixie"'),
+		live_settings = jsonb_set(live_settings, '{database,base}', '"trixie"') where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
 	admin := dev
 	admin.Role = tenancy.RoleAdmin
 

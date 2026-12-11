@@ -48,9 +48,11 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		if err := r.previewGuard(s); err != nil {
 			return fail("%v", err)
 		}
-		if s.Preview && s.Network != "" && s.Network != "host" {
-			// A preview's release step runs on its walled network, made
-			// here if its first deploy reaches this before any start.
+		if s.Network != "" && s.Network != "host" {
+			// The release step runs on the service's network, made here
+			// when it is the first thing to reach it: a preview's first
+			// deploy (walled), or an app's first deploy from GitHub whose
+			// ready-made parts have not started (#1842).
 			if err := r.Driver.EnsureNetwork(ctx, s.Network, s.Labels); err != nil {
 				return fail("The release step did not start: %v. Nothing was changed.", err)
 			}

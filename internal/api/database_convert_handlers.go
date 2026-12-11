@@ -25,6 +25,7 @@ func (s *server) mountDatabaseConvert(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/services/{id}/convert/writable", sess(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "database.convert.writable_done", 200, map[string]string{"id": "partId"})
 	}))
+	h("POST /api/v1/workspaces/{ws}/services/{id}/convert/release", sess(s.convertRelease))
 	// A Compose import's MariaDB or MySQL database: its import, and again
 	// after one failed.
 	h("GET /api/v1/workspaces/{ws}/services/{id}/import", s.requireAuth(s.requireWorkspace(s.importRun)))
@@ -167,4 +168,29 @@ func (s *server) convertRun(w http.ResponseWriter, r *http.Request) {
 		run.StepName = databases.ConvertSteps[run.Step]
 	}
 	writeJSON(w, 200, map[string]any{"run": run})
+}
+
+// convertRelease lets the helper go of a part it holds stopped with no
+// conversion waiting (#1574): the action checks the owner and the part, then
+// the release-only job goes to its server.
+func (s *server) convertRelease(w http.ResponseWriter, r *http.Request) {
+	if s.Backups == nil {
+		WriteError(w, invalid("Letting a held part go is not available on this control server."), s.Logf)
+		return
+	}
+	out, err := s.Actions.Execute(r.Context(), "database.convert.release_hold", callFor(r, mustJSON(map[string]any{"partId": r.PathValue("id")})))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	rel, ok := out.(databases.ReleaseHold)
+	if !ok {
+		writeJSON(w, 200, out)
+		return
+	}
+	if msg := s.Backups.ReleaseHold(r.Context(), rel); msg != "" {
+		WriteError(w, invalid(rel.PartName+" could not be let go yet: "+msg+" Nothing is lost; try again once its server's helper is connected."), s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
 }
