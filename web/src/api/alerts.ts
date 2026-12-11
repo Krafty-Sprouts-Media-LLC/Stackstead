@@ -173,6 +173,8 @@ export const RULES: Record<string, string> = {
 		'Mail stopped. A part with the workspace’s mail switched on was deployed without it, because it now sets a mail variable of its own. It ends at the next deploy that fills it; turning the switch off or Keep closes it.',
 	'move-choose':
 		'Keep the copy on the new server. After a move switched, the quiet time on the server it left ended (by hand, it holds none, or a Redis pause lapsed), so both servers may have writes. The app runs on neither until an owner keeps the copy on the new server; the old server’s copy is kept, not deleted. The old server’s database was read-only during the move, so the new copy has its data. Writes made on the copy not kept will be missing from the app. It ends when the copy is kept.',
+	'deploy-waiting':
+		'A deploy is waiting for you. A deploy has waited over an hour for a choice; until a person chooses, the app’s deploys and the automatic update wait. It ends when the deploy goes on or ends.',
 	'security-notice':
 		'Security notice not delivered. An email telling an owner about a change to the security of an account, such as two-step sign-in turned off, could not be sent after 8 tries. Recorded once, already over.',
 	'oom-kill':

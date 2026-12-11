@@ -66,6 +66,8 @@ type Rules struct {
 
 	mu           sync.Mutex
 	stoppedSince map[uuid.UUID]time.Time
+	// waitingSince is when each deploy waiting for a choice was first seen waiting (#1760).
+	waitingSince map[waitKey]time.Time
 	portSince    map[uuid.UUID]time.Time
 	growth       growthState
 }
@@ -286,7 +288,7 @@ func (r *Rules) Tick(ctx context.Context) error {
 			errs = append(errs, r.stoppedRule(ctx, s, now))
 		}
 	}
-	errs = append(errs, r.serverRules(ctx, now), r.limitsRule(ctx, now), r.growthRule(ctx, svcs, now))
+	errs = append(errs, r.serverRules(ctx, now), r.limitsRule(ctx, now), r.growthRule(ctx, svcs, now), r.deployWaitingRule(ctx, now))
 	return errors.Join(errs...)
 }
 
