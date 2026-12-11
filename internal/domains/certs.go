@@ -318,7 +318,6 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 		}
 	}
 	wanted := map[string]bool{}
-	held := map[uuid.UUID]bool{}
 	// A server is sent its routes before a record is pointed at it, so a
 	// name that moved there (the mark moving when the marked copy is
 	// deleted, owner's review of #1370) answers when visitors arrive.
@@ -339,11 +338,17 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 		} else if label, ok := temporaryLabel(ctx, c.Pool, r.svc, r.env); ok {
 			host = appHost(label, r.env, r.domain)
 		} else {
-			// No name it may answer at (every form held): no record. Only
-			// while it still has a label stored, whose record may be its
-			// own, is its workspace's sweep held (#1376); never another's.
-			if ownLabel(ctx, c.Pool, r.svc) != "" {
-				held[r.svc.WorkspaceID] = true
+			// No name it may answer at (every form held): no record, and it
+			// holds nothing else back (#1376). A label it still has stored
+			// (a renamed part) keeps only that record; unread, nothing goes.
+			var own string
+			err := c.Pool.QueryRow(ctx, `select label from address_labels where workspace_id = $1 and service_id = $2 and not kept`,
+				r.svc.WorkspaceID, r.svc.ID).Scan(&own)
+			switch {
+			case err == nil:
+				wanted[recordKey(r.svc.WorkspaceID, appHost(strings.TrimSuffix(own, suffix(r.env)), r.env, r.domain))] = true
+			case !errors.Is(err, pgx.ErrNoRows):
+				complete = false
 			}
 			continue
 		}
@@ -408,23 +413,7 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	if complete {
 		// The app rows are written only here, under the sync lock, so the list
 		// made above is complete for every row the sweep reads.
-		c.sweepRecords(ctx, recordApp, func(ctx context.Context) (map[string]bool, bool) {
-			// A held workspace keeps every record it has.
-			for ws := range held {
-				rows, err := c.Pool.Query(ctx, `select host from dns_records where kind = $1 and workspace_id = $2`, recordApp, ws)
-				if err != nil {
-					return nil, false
-				}
-				hosts, err := pgx.CollectRows(rows, pgx.RowTo[string])
-				if err != nil {
-					return nil, false
-				}
-				for _, h := range hosts {
-					wanted[recordKey(ws, h)] = true
-				}
-			}
-			return wanted, true
-		})
+		c.sweepRecords(ctx, recordApp, func(context.Context) (map[string]bool, bool) { return wanted, true })
 	}
 	c.moveDomainRecords(ctx)
 	c.sweepDomainRecords(ctx)

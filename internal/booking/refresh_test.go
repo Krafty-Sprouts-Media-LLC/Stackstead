@@ -410,7 +410,13 @@ func TestRefreshIgnoresAnotherWorkspacesServer(t *testing.T) {
 			svc, otherServer, w.now.Add(-30*24*time.Hour), at, 900*mib)
 	}
 	w.refresh()
-	if s := w.stored(svc); s.why != nil && *s.why == "measured" {
-		t.Fatalf("booked from another workspace's server: %d (%s)", *s.bytes, *s.why)
+	if s := w.stored(svc); s.why != nil && *s.why == "measured" || s.peak != nil {
+		t.Fatalf("booked from another workspace's server: %+v", s)
+	}
+	// The same rows from its own workspace's server do count.
+	w.exec(`update copy_memory set server_id = $1 where service_id = $2`, w.server, svc)
+	w.refresh()
+	if s := w.stored(svc); s.peak == nil || *s.peak != 900*mib {
+		t.Fatalf("its own server's rows: %+v", s)
 	}
 }
