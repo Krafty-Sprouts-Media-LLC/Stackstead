@@ -311,6 +311,7 @@ export function LineRow({
 	children,
 	className,
 	wrapValue = false,
+	beside = false,
 }: {
 	label: ReactNode
 	tip?: string
@@ -318,12 +319,15 @@ export function LineRow({
 	children?: ReactNode
 	className?: string
 	wrapValue?: boolean
+	/** Keep the value beside the label on a phone too: for a small control such as a row's menu (#1779). */
+	beside?: boolean
 }) {
 	return (
 		<div
 			data-line=""
 			className={cn(
-				'flex min-h-13 items-center justify-between gap-4.5 border-line py-2 not-first:border-t max-page:flex-wrap',
+				'flex min-h-13 items-center justify-between gap-x-4.5 gap-y-1.5 border-line py-2 not-first:border-t',
+				!beside && 'max-page:flex-wrap',
 				wrapValue && 'flex-wrap',
 				className,
 			)}
@@ -340,7 +344,12 @@ export function LineRow({
 				)}
 			</span>
 			{children && (
-				<span className="flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
+				<span
+					className={cn(
+						'flex min-w-0 flex-wrap items-center justify-end gap-2.5',
+						beside ? 'shrink-0' : 'max-page:w-full max-page:justify-start',
+					)}
+				>
 					{children}
 				</span>
 			)}
@@ -357,7 +366,7 @@ export function SettingLine({ l }: { l: Line }) {
 			id={`set-${l.k}`}
 			data-line=""
 			className={cn(
-				'flex min-h-13 items-center justify-between gap-4.5 border-line py-2 not-first:border-t max-page:flex-wrap',
+				'flex min-h-13 items-center justify-between gap-x-4.5 gap-y-1.5 border-line py-2 not-first:border-t max-page:flex-wrap',
 				l.wrapValue && 'flex-wrap',
 				l.soon && 'opacity-60',
 			)}
