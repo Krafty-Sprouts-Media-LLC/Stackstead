@@ -43,7 +43,7 @@ type WorkflowPullResult struct {
 	URL    string
 	Number int
 	// Unchanged: the base branch already holds this exact workflow, so no
-	// branch or pull request was made (the secret was still set).
+	// branch or pull request was made.
 	Unchanged bool
 }
 
@@ -63,9 +63,9 @@ func step(what string, err error) error {
 	return fmt.Errorf("could not %s: %w", what, err)
 }
 
-// PublishWorkflow sets the repository secret, then adds the workflow on its
-// branch and opens (or finds) the pull request. The secret comes first, so a
-// workflow that is merged finds it.
+// PublishWorkflow puts the workflow on its branch (reset to the base branch's
+// head, so the pull request holds exactly this file) and opens (or finds) the
+// pull request. Nothing else is written to the repository.
 func (c *Client) PublishWorkflow(ctx context.Context, tok, repo string, in WorkflowPull) (res WorkflowPullResult, err error) {
 	defer func() {
 		if err != nil {

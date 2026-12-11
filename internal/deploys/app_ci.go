@@ -1,11 +1,13 @@
 // One deploy for a whole app built on GitHub (#1800): the workflow calls
 // Stackstead once with the commit, and every part built from the repository
-// is deployed with its own image, ghcr.io/<owner>/<app>-<part>:<commit>.
+// is deployed with its own image, ghcr.io/<owner>/<app>/<part>:<commit>@<digest>.
 // Parts that run a ready-made image (PostgreSQL, Redis) are left alone. The
 // deploys are one batch, run one after another like any deploy of an app
 // (#901), and each deploy group is one deployment, so its release step runs
-// once. This is the deploy token's "app" target; the design's alternative
-// of one deploy group for all built parts was not taken (decision 0022).
+// once. The call comes from the app's workflow, which signs in with GitHub's
+// token for its run; a deploy token cannot target an app. The design's
+// alternative of one deploy group for all built parts was not taken
+// (decision 0022).
 package deploys
 
 import (
