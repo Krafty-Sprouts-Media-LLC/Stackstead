@@ -112,23 +112,30 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 // maxRunLink bounds the link to a CI run that a deployment keeps.
 const maxRunLink = 500
 
-// runLink is the link to the CI run a call names, in its body or in the
-// X-Stackstead-CI-Run header: an http or https address, or "" when none is
-// given. A deployment shows it as a link, so anything else (a script, a
-// scheme that opens an app) is refused rather than kept.
+// runLink is the link to the CI run a call names. The body's run is strict:
+// an https address of at most 500 characters, or a refusal, because a
+// deployment shows it as a link and anything else (a script, a scheme that
+// opens an app) must not be kept. The older X-Stackstead-CI-Run header is
+// only a convenience, so a value that does not pass the same test is left out
+// and the deploy goes ahead without it.
 func runLink(body, header string) (string, error) {
-	link := strings.TrimSpace(body)
-	if link == "" {
-		link = strings.TrimSpace(header)
+	if link := strings.TrimSpace(body); link != "" {
+		if !validRunLink(link) {
+			return "", invalid("The run link must be the address of the CI run, starting with https://, at most 500 characters. For GitHub Actions: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.")
+		}
+		return link, nil
 	}
-	if link == "" {
-		return "", nil
+	if link := strings.TrimSpace(header); validRunLink(link) {
+		return link, nil
 	}
+	return "", nil
+}
+
+// validRunLink reports whether link is an https address that a deployment
+// may show as a link.
+func validRunLink(link string) bool {
 	u, err := url.Parse(link)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(link) > maxRunLink || strings.ContainsAny(link, " \t\r\n\"<>") {
-		return "", invalid("The run link must be the address of the CI run, starting with https://, at most 500 characters. For GitHub Actions: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.")
-	}
-	return link, nil
+	return err == nil && u.Scheme == "https" && u.Host != "" && len(link) <= maxRunLink && !strings.ContainsAny(link, " \t\r\n\"<>")
 }
 
 // deployFor deploys tag to target (the webhook's, or the body's) for a token

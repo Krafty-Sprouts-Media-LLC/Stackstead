@@ -183,7 +183,7 @@ func TestRunLinkIsKeptAsALinkOnly(t *testing.T) {
 	owner, ws := e.admin()
 	_, _, svc, _ := e.project(t, owner, ws)
 	_, tok := e.deployToken(t, owner, ws, svc)
-	for _, bad := range []string{"javascript:alert(1)", "not a link", "ftp://x.example.com/run", "https://x.example.com/a b"} {
+	for _, bad := range []string{"javascript:alert(1)", "not a link", "ftp://x.example.com/run", "http://x.example.com/run", "https://x.example.com/a b"} {
 		body, _ := json.Marshal(map[string]string{"tag": "v1", "run": bad})
 		if code, out := e.ci(t, tok, "/api/v1/deploy", string(body)); code != 422 || errCode(out) != "invalid" {
 			t.Fatalf("run %q = %d %v, want 422 invalid", bad, code, out)
@@ -216,7 +216,7 @@ func (f *fakeGitHub) PublishWorkflow(_ context.Context, _ int64, _ string, in gi
 
 func TestBuildWorkflowIsShownAndSetUpIsAnEndpoint(t *testing.T) {
 	gh := &fakeGitHub{}
-	e := newServerEnvChange(t, nil, func(d *api.Deps) { d.BuildPublisher = gh })
+	e := newServerEnvChange(t, &healthyServer{}, func(d *api.Deps) { d.BuildPublisher = gh })
 	a := e.buildApp(t)
 	url := a.base + "/projects/" + a.project
 	// The workflow can be read before it is added, whichever way the app builds.
@@ -252,8 +252,8 @@ func TestBuildWorkflowIsShownAndSetUpIsAnEndpoint(t *testing.T) {
 	if _, wf := e.do(a.owner, "GET", url+"/build/workflow", nil); wf["setUp"] != true || wf["pullRequestUrl"] != "https://github.com/Acme/booking/pull/3" {
 		t.Fatalf("workflow after set-up = %v", wf)
 	}
-	if code, _ := e.ci(t, secret, "/api/v1/deploy", `{"tag":"`+sha+`"}`); code != 422 && code != 200 {
-		t.Fatalf("the app's token was not accepted by the deploy call: %d", code)
+	if code, out := e.ci(t, secret, "/api/v1/deploy", `{"tag":"`+sha+`"}`); code != 200 {
+		t.Fatalf("the app's token was not accepted by the deploy call: %d %v", code, out)
 	}
 }
 
@@ -304,5 +304,33 @@ func TestReadyMadePartInAGroupKeepsItsLiveImage(t *testing.T) {
 	}
 	if image, tag := a.live(t, e, a.web); image != "ghcr.io/acme/booking/web" || tag != sha {
 		t.Fatalf("web runs %s:%s", image, tag)
+	}
+}
+
+// The older header is a convenience, not part of the call: a value that is
+// not a link is left out, and the deploy goes ahead without it.
+func TestLegacyRunHeaderIsDroppedWhenItIsNotALink(t *testing.T) {
+	e := newHealthyEnv(t)
+	owner, ws := e.admin()
+	_, _, svc, _ := e.project(t, owner, ws)
+	_, tok := e.deployToken(t, owner, ws, svc)
+	post := func(header string) int {
+		req, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/api/v1/deploy", strings.NewReader(`{"tag":"v1"}`))
+		req.Header.Set("Authorization", "Bearer "+tok)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Stackstead-CI-Run", header)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	if code := post("javascript:alert(1)"); code != 200 {
+		t.Fatalf("a bad run header = %d, want the deploy to go ahead", code)
+	}
+	var run *string
+	if err := e.deps.Pool.QueryRow(context.Background(), `select ci_run from deployments where trigger = 'ci'`).Scan(&run); err != nil || run != nil {
+		t.Fatalf("ci_run = %v, %v, want none", run, err)
 	}
 }
