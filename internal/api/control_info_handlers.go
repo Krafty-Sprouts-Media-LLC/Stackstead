@@ -1,6 +1,6 @@
 // What any signed-in member may read about the control server (ruling
 // 2026-11-26): its name and running version, whether a newer version is
-// ready, and whether an update is running (#1778). Update details (the offer, progress, checks) stay with instance
+// ready, and whether an update is under way (#1778). Update details (the offer, progress, checks) stay with instance
 // admins in the updates API.
 package api
 
@@ -21,7 +21,7 @@ func (s *server) getControlInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"name": name, "running": "", "newerReady": false, "updating": false}
 	if s.Updater != nil {
-		out["updating"] = s.Updater.Progress().Step != ""
+		out["updating"] = s.Updater.Updating()
 	}
 	if s.Updates != nil {
 		st, err := s.Updates.State(ctx)

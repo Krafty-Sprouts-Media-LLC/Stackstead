@@ -257,7 +257,7 @@ export function ServerList({ ws }: { ws: string }) {
 						</span>
 					) : !admin && info.data.updating ? (
 						// Its health is for instance admins: anyone else learns only that it updates (#1778).
-						<span className={cn(MARK, 'text-brand')} data-tip="Updating">
+						<span className={cn(MARK, 'text-brand')} role="img" aria-label="Updating" data-tip="Updating">
 							<Dot tone="run" className="mx-1" />
 						</span>
 					) : (

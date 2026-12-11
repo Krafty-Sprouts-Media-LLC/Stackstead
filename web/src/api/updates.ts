@@ -52,11 +52,15 @@ export const updatesQuery = queryOptions({
 	queryFn: () => api<UpdatesState>('/api/v1/admin/updates'),
 })
 
-/** GET /api/v1/control: what any signed-in member sees of the control server (ruling 2026-11-26). */
-/** What any member may read about the control server; updating says an update is running (#1778). */
+/**
+ * GET /api/v1/control: what any signed-in member sees of the control server (ruling 2026-11-26);
+ * updating says an update is under way (#1778).
+ */
 export type ControlInfo = { name: string; running: string; newerReady: boolean; updating?: boolean }
 
 export const controlInfoQuery = queryOptions({
 	queryKey: ['control', 'info'],
 	queryFn: () => api<ControlInfo>('/api/v1/control'),
+	// Read again while it updates, so Updating ends when it does.
+	refetchInterval: (q) => (q.state.data?.updating ? 10_000 : false),
 })

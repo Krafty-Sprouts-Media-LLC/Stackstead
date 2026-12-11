@@ -369,6 +369,23 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		expect(within(nav).queryByRole('img', { name: /Healthy/ })).toBeNull()
 	})
 
+	it('marks the control server Updating, to someone who is not an instance admin, while it updates (#1778)', async () => {
+		api('owner', {
+			'GET /api/v1/me': {
+				body: {
+					user: { ...ME.user, instanceAdmin: false },
+					workspaces: [{ id: 'w1', name: 'Harbour & Pine', role: 'owner' }],
+				},
+			},
+			'GET /api/v1/control': {
+				body: { name: 'control-01', running: '0.8.0', newerReady: false, updating: true },
+			},
+		})
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		expect(await within(nav).findByRole('img', { name: 'Updating' })).toBeInTheDocument()
+	})
+
 	it('has you and a Settings gear at its foot', async () => {
 		api('owner')
 		renderAt('/w1')

@@ -116,6 +116,21 @@ func (s *Starter) Progress() Progress {
 	return s.progress
 }
 
+// Updating says whether an update is under way: a start running, or a
+// switch the root one-shot took that may still restart this server. One it
+// refused never restarts it, so it ends after switchWait, as Start's guard
+// does (#1778).
+func (s *Starter) Updating() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running || s.switchingLocked()
+}
+
+// switchingLocked is whether the one-shot is switching; s.mu is held.
+func (s *Starter) switchingLocked() bool {
+	return s.progress.Step == "updating" && s.progress.Error == "" && time.Since(s.switchedAt) < switchWait
+}
+
 func (s *Starter) step(v, step, msg string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -152,7 +167,7 @@ func (s *Starter) Start(ctx context.Context, actor actions.Actor, version string
 	// is switching (it took the request; this server restarts when done).
 	// A switch the one-shot refused never restarts this server, so the guard
 	// lapses after switchWait.
-	switching := s.progress.Step == "updating" && s.progress.Error == "" && time.Since(s.switchedAt) < switchWait
+	switching := s.switchingLocked()
 	if _, statErr := os.Stat(reqPath); s.running || switching || statErr == nil {
 		s.mu.Unlock()
 		return ErrUpdateRunning
