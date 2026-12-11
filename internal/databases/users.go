@@ -529,13 +529,26 @@ type NamedAgainError struct{ Words string }
 
 func (e *NamedAgainError) Error() string { return e.Words }
 
-// MakeForApp makes app's users that are not made yet in its MariaDB and
-// MySQL databases, now: a deploy runs it before the app's release step and
-// start, as the app's address names its user from the start and the app
-// could not sign in until the minute's loop made it (#96). A database not
-// running yet is left to that loop. A user that had to take another name
-// fails it: the app's address must name the new one, so it needs another
-// deploy.
+// NotReadyError says an app's own user in a PostgreSQL part could not be
+// made and proved yet (the database was still starting up, or the user would
+// not sign in), so a deploy that went on would hand the app the owner's
+// login (#1825). Words say which and what to do.
+type NotReadyError struct{ Words string }
+
+func (e *NotReadyError) Error() string { return e.Words }
+
+// MakeForApp makes app's users that are not made yet, now: a deploy runs it
+// before the app's release step and start, as the app's address names its
+// user from the start and the app could not sign in until the minute's loop
+// made it (#96). A MariaDB or MySQL database not running yet is left to that
+// loop. A user that had to take another name fails it: the app's address
+// must name the new one, so it needs another deploy.
+//
+// A PostgreSQL user is also proved here, and one that is not made and proved
+// fails with NotReadyError: the address falls back to the owner, a
+// superuser, until then, and a release step or app that signs in as it is
+// refused by apps such as Teme (#1825). The helper already waits for the
+// database to take connections before it tries.
 func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID) error {
 	rows, err := u.Pool.Query(ctx, `select x.database_id, d.name, x.name from database_users x
 		join services d on d.id = x.database_id
@@ -574,7 +587,98 @@ func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID) error {
 			errs = append(errs, &NamedAgainError{p.part + " already had a user named " + p.user + " that Stackstead did not make, so the app's user there is named " + to + ". Deploy again so the app's address names it."})
 		}
 	}
+	if err := u.makePostgresForApp(ctx, ws, appID); err != nil {
+		errs = append(errs, err)
+	}
 	return errors.Join(errs...)
+}
+
+// makePostgresForApp makes and proves app's own user in each linked
+// PostgreSQL part that has none proved yet, and says NotReadyError for each
+// that still has none after (#1825). An app that sets its own address is
+// left alone, as everywhere.
+func (u *Users) makePostgresForApp(ctx context.Context, ws, appID uuid.UUID) error {
+	rows, err := u.Pool.Query(ctx, `select l.database_id, d.name from database_links l
+		join services d on d.id = l.database_id
+		where l.service_id = $2 and d.workspace_id = $1 and d.settings->'database'->>'engine' = 'postgres'
+		and not exists (select 1 from database_users x where x.database_id = l.database_id and x.service_id = l.service_id
+			and x.active and x.made_at is not null and x.proved_at is not null and x.unlinked_at is null)
+		and `+moves.NotMovingSQL("d.environment_id")+`
+		order by l.created_at, d.name`, ws, appID)
+	if err != nil {
+		return err
+	}
+	type pend struct {
+		db   uuid.UUID
+		part string
+	}
+	var all []pend
+	for rows.Next() {
+		var p pend
+		if err := rows.Scan(&p.db, &p.part); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	var errs []error
+	for _, p := range all {
+		if own, err := OwnAddress(ctx, u.Pool, ws, p.db, appID); err != nil {
+			return err
+		} else if own {
+			continue
+		}
+		if err := u.makeAndProve(ctx, ws, p.db, appID); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", p.part, err))
+			continue
+		}
+		var proved bool
+		if err := u.Pool.QueryRow(ctx, `select exists (select 1 from database_users where database_id = $1 and service_id = $2
+			and active and made_at is not null and proved_at is not null and unlinked_at is null)`, p.db, appID).Scan(&proved); err != nil {
+			return err
+		}
+		if !proved {
+			errs = append(errs, &NotReadyError{p.part + " is not ready for the app's own user yet (it is still starting up, or the user would not sign in), so the deploy stopped rather than sign in as the database's owner, a superuser. Nothing changed on the live app. Deploy again in a minute; Database users says why if it keeps failing."})
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// makeAndProve makes app's user in a database if it is not made, then proves
+// it; a database still starting up leaves it unproved, not failed.
+func (u *Users) makeAndProve(ctx context.Context, ws, dbID, appID uuid.UUID) error {
+	var id uuid.UUID
+	var name string
+	var made bool
+	err := u.Pool.QueryRow(ctx, `select id, name, made_at is not null from database_users
+		where database_id = $1 and service_id = $2 and active`, dbID, appID).Scan(&id, &name, &made)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if errors.Is(err, pgx.ErrNoRows) || !made {
+		_, err := u.makeOne(ctx, ws, dbID, appID, true)
+		return err
+	}
+	// Made but never proved (the proof found PostgreSQL starting, or failed):
+	// prove it now rather than wait for the minute's loop.
+	unlock, err := u.lockMaker(ctx, dbID, appID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	t, err := u.targetOf(ctx, ws, dbID, appID)
+	if err != nil {
+		return err
+	}
+	pw, err := u.password(ctx, id)
+	if err != nil {
+		return err
+	}
+	return u.prove(ctx, t, id, name, pw)
 }
 
 // pending records a user to make, named for its app and part.

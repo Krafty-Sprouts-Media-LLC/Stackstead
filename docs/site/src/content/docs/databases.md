@@ -164,6 +164,8 @@ The snapshot limit is shared: the newest three snapshots are kept across deploys
 
 Each linked app signs in as its own database user, named for the app and its part, for example `shop_web`. It is made and checked from the app's own network, and it is carried in the app's `DATABASE_URL` once it works. Until then the app keeps the shared user, so it is never handed an address that does not work.
 
+On an app's first deploy with a new database, the deploy starts the database, makes and checks the app's user, and only then runs the release step and starts the app, so both sign in as their own user and never as the shared one (a superuser; apps such as TemeCMS refuse it). If the user is not ready (the database is still starting up, or the user would not sign in), the deploy stops at the release step with a message, changes nothing live and can be run again.
+
 The part panel says, for each linked part, whether it signed in and when. Under **Users** on the database's **Settings** tab, each part's user is listed with its sign-in. Only the names show; no password is ever shown.
 
 **Change password** (admins and owners) changes one app's password without cutting the app off. A second user takes over, the app's part is deployed again with the new address (the same image, nothing built, nothing staged), the second user signs in, and the first is removed. The app keeps answering while this happens. If it cannot sign in, it goes back to its first user, and the change says so.

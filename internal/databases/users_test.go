@@ -7,6 +7,7 @@ package databases_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -475,5 +476,58 @@ func TestUserNameClashPicksAgain(t *testing.T) {
 	}
 	if name != "shop_web_2" || !made {
 		t.Fatalf("web's user = %s (made %v), want shop_web_2 made", name, made)
+	}
+}
+
+// A deploy makes and proves an app's PostgreSQL user before the release step
+// (#1825): until it did, the address named the owner, a superuser. A database
+// still starting up is a NotReadyError, so the deploy stops rather than hand
+// out the owner; an app that set its own address is left alone.
+func TestMakeForAppMakesAndProvesAPostgresUser(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	_, _ = w.pool.Exec(ctx, `update services set status = 'stopped' where id = $1`, w.db) // a new database: not running yet
+	if _, err := w.pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, w.db, w.web); err != nil {
+		t.Fatal(err)
+	}
+	if u := w.url(t); !strings.HasPrefix(u, "postgresql://app:") {
+		t.Fatalf("before: %s", u)
+	}
+
+	w.h.starting = true
+	var notReady *databases.NotReadyError
+	if err := w.u.MakeForApp(ctx, w.ws, w.web); !errors.As(err, &notReady) {
+		t.Fatalf("a database starting up: err = %v, want NotReadyError", err)
+	}
+	if u := w.url(t); !strings.HasPrefix(u, "postgresql://app:") {
+		t.Fatalf("still starting: %s", u)
+	}
+
+	w.h.starting = false
+	w.h.reset()
+	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil {
+		t.Fatal(err)
+	}
+	if u := w.url(t); !strings.HasPrefix(u, "postgresql://shop_web:") {
+		t.Fatalf("after: %s", u)
+	}
+	// Once proved, a second deploy sends nothing.
+	w.h.reset()
+	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
+		t.Fatalf("again: %v, jobs %q", err, w.h.ops())
+	}
+}
+
+func TestMakeForAppLeavesAnOwnPostgresAddressAlone(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	if _, err := w.pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, w.db, w.web); err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.Insert(ctx, w.pool, w.box, w.ws, w.env, &w.web, "DATABASE_URL", "postgresql://me:pw@elsewhere/db", variables.Meta{Secret: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
+		t.Fatalf("own address: %v, jobs %q", err, w.h.ops())
 	}
 }
