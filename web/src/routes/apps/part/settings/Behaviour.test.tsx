@@ -114,6 +114,33 @@ async function openPanel() {
 }
 
 describe('Deploy group panel', () => {
+	// #1805: three sections, in the order of what a person wants.
+	it('has the sections How new versions arrive, Deploys together and Commands around a deploy', async () => {
+		api(true)
+		const panel = await openPanel()
+		const text = panel.textContent ?? ''
+		const at = ['How new versions arrive', 'Deploys together', 'Commands around a deploy'].map((h) =>
+			text.indexOf(h),
+		)
+		expect(at.every((i) => i >= 0)).toBe(true)
+		expect(at).toEqual([...at].sort((a, b) => a - b))
+	})
+
+	it('says in words what happens now when it watches the registry', async () => {
+		api(true, {
+			[`GET ${W}/services/s1`]: {
+				body: { ...service(true), tag: '1.2.0', group: { ...group, watchPattern: '1.*' } },
+			},
+		})
+		const panel = await openPanel()
+		expect(
+			within(panel).getByText(
+				'New 1.x images of ghcr.io/krafty-sprouts-media-llc/sise-app deploy by themselves, checked every minute.',
+			),
+		).toBeInTheDocument()
+		expect(within(panel).getByRole('radio', { name: 'When a new image is published' })).toBeChecked()
+	})
+
 	it('shows the group name, its image repository and parts, and the watch it has', async () => {
 		api(true)
 		const panel = await openPanel()
@@ -121,27 +148,132 @@ describe('Deploy group panel', () => {
 		expect(within(panel).getByRole('textbox', { name: 'Image repository' })).toHaveValue(
 			'ghcr.io/krafty-sprouts-media-llc/sise-app',
 		)
-		expect(within(panel).getByText('sise-worker')).toBeInTheDocument()
+		expect(within(panel).getByText('sise and sise-worker always deploy together.')).toBeInTheDocument()
 		expect(within(panel).getByRole('textbox', { name: 'Watch for' })).toHaveValue('latest')
 		expect(within(panel).getByText('Watching latest, every 1 minute. Not checked yet.')).toBeInTheDocument()
 	})
 
-	// #947: the group's name and image repository are edited in the panel.
-	it('saves the group name and image repository', async () => {
+	it('a push-built app with no watch starts on "When I push to GitHub", with a plain explanation and no controls', async () => {
+		api(true, {
+			[`GET ${W}/services/s1`]: {
+				body: {
+					...service(true),
+					group: { ...group, watchPattern: '' },
+					source: { active: 'git', git: {} },
+				},
+			},
+		})
+		const panel = await openPanel()
+		expect(within(panel).getByRole('radio', { name: 'When I push to GitHub' })).toBeChecked()
+		expect(within(panel).getByRole('link', { name: 'Code & build' })).toBeInTheDocument()
+		expect(within(panel).queryByRole('textbox', { name: 'Watch for' })).not.toBeInTheDocument()
+	})
+
+	it('"When my CI says so" explains the deploy token and links to Settings, API tokens', async () => {
+		api(true)
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByRole('radio', { name: 'When my CI says so' }))
+		expect(within(panel).getByRole('link', { name: 'Settings, API tokens' })).toHaveAttribute(
+			'href',
+			'/w1/settings',
+		)
+		expect(within(panel).queryByRole('textbox', { name: 'Watch for' })).not.toBeInTheDocument()
+	})
+
+	it('suggests a pattern from the running tag: 1.2.0 gives 1.*', async () => {
+		const calls = api(true, {
+			[`GET ${W}/services/s1`]: {
+				body: { ...service(true), tag: '1.2.0', group: { ...group, watchPattern: '' } },
+			},
+			[`PUT ${W}/groups/g1/watch`]: { body: { ok: true } },
+		})
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByRole('radio', { name: 'When a new image is published' }))
+		await userEvent.click(within(panel).getByRole('button', { name: 'Use 1.*' }))
+		expect(within(panel).getByRole('textbox', { name: 'Watch for' })).toHaveValue('1.*')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save how new versions arrive' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/groups/g1/watch'))?.body).toEqual({
+				pattern: '1.*',
+				every: '1m',
+			}),
+		)
+	})
+
+	it('suggests v2.* for v2.4.0 and nothing for latest', async () => {
+		api(true, { [`GET ${W}/services/s1`]: { body: { ...service(true), tag: 'v2.4.0' } } })
+		const panel = await openPanel()
+		expect(within(panel).getByRole('button', { name: 'Use v2.*' })).toBeInTheDocument()
+	})
+
+	it('says what a new major version does', async () => {
+		api(true)
+		const panel = await openPanel()
+		expect(
+			within(panel).getByText(
+				/A new major version is skipped\s+and listed in the trigger log on the Deployments tab/,
+			),
+		).toBeInTheDocument()
+	})
+
+	it('one Save in How new versions arrive saves the repository and the watch, and says what it saved', async () => {
+		const calls = api(true, {
+			[`PATCH ${W}/groups/g1`]: { body: { ok: true } },
+			[`PUT ${W}/groups/g1/watch`]: { body: { ok: true } },
+		})
+		const spy = vi.spyOn(toast, 'success')
+		const panel = await openPanel()
+		const repo = within(panel).getByRole('textbox', { name: 'Image repository' })
+		await userEvent.clear(repo)
+		await userEvent.type(repo, 'ghcr.io/krafty-sprouts-media-llc/sise')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save how new versions arrive' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PATCH' && c.path.endsWith('/groups/g1'))?.body).toEqual({
+				name: 'sisetest',
+				imageRepo: 'ghcr.io/krafty-sprouts-media-llc/sise',
+			}),
+		)
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/groups/g1/watch'))?.body).toEqual({
+				pattern: 'latest',
+				every: '1m',
+			}),
+		)
+		await waitFor(() =>
+			expect(spy.mock.calls.at(-1)?.[0]).toBe(
+				'Saved how new versions arrive. New images of ghcr.io/krafty-sprouts-media-llc/sise matching latest deploy by themselves, checked every minute.',
+			),
+		)
+	})
+
+	it('Stop watching ends the watch', async () => {
+		const calls = api(true, { [`PUT ${W}/groups/g1/watch`]: { body: { ok: true } } })
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByRole('button', { name: 'Stop watching' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/groups/g1/watch'))?.body).toEqual({
+				pattern: '',
+			}),
+		)
+	})
+
+	// #947: the group's name is edited in the panel, its own save.
+	it('saves the group name on its own, keeping the saved image repository', async () => {
 		const calls = api(true, { [`PATCH ${W}/groups/g1`]: { body: { ok: true } } })
+		const spy = vi.spyOn(toast, 'success')
 		const panel = await openPanel()
 		const name = within(panel).getByRole('textbox', { name: 'Name' })
 		await userEvent.clear(name)
 		await userEvent.type(name, 'sise')
-		const repo = within(panel).getByRole('textbox', { name: 'Image repository' })
-		await userEvent.clear(repo)
-		await userEvent.type(repo, 'ghcr.io/krafty-sprouts-media-llc/sise')
-		await userEvent.click(within(panel).getByRole('button', { name: 'Save name and repository' }))
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save the name' }))
 		await waitFor(() =>
 			expect(calls.find((c) => c.method === 'PATCH' && c.path.endsWith('/groups/g1'))?.body).toEqual({
 				name: 'sise',
-				imageRepo: 'ghcr.io/krafty-sprouts-media-llc/sise',
+				imageRepo: 'ghcr.io/krafty-sprouts-media-llc/sise-app',
 			}),
+		)
+		await waitFor(() =>
+			expect(spy.mock.calls.at(-1)?.[0]).toBe('Saved the name: the deploy group is now sise.'),
 		)
 	})
 
@@ -173,20 +305,65 @@ describe('Deploy group panel', () => {
 		expect(within(panel).getByText('Watching latest, every 1 minute. Not checked yet.')).toBeInTheDocument()
 	})
 
+	it('Commands around a deploy is folded away when empty and open when a command is set', async () => {
+		api(true)
+		const panel = await openPanel()
+		const fold = within(panel).getByText('Commands around a deploy').closest('details') as HTMLDetailsElement
+		expect(fold.open).toBe(false)
+	})
+
+	it('Commands around a deploy opens by itself when the group has a command', async () => {
+		api(true, {
+			[`GET ${W}/services/s1`]: {
+				body: { ...service(true), group: { ...group, afterDeploy: ['npm', 'run', 'x'] } },
+			},
+		})
+		const panel = await openPanel()
+		const fold = within(panel).getByText('Commands around a deploy').closest('details') as HTMLDetailsElement
+		expect(fold.open).toBe(true)
+	})
+
+	it('one Save for the commands saves the release step, its part, before and after together', async () => {
+		const calls = api(true, { [`PUT ${W}/groups/g1/release`]: { body: { ok: true } } })
+		const spy = vi.spyOn(toast, 'success')
+		const panel = await openPanel()
+		await userEvent.click(
+			within(panel).getByText('Commands around a deploy').closest('summary') as HTMLElement,
+		)
+		await userEvent.type(within(panel).getByRole('textbox', { name: 'Release step' }), 'npm run migrate')
+		await userEvent.type(within(panel).getByRole('textbox', { name: 'Before the release step' }), 'a b')
+		await userEvent.type(within(panel).getByRole('textbox', { name: 'After each deploy' }), 'c')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save the commands' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/groups/g1/release'))?.body).toEqual({
+				command: ['npm', 'run', 'migrate'],
+				part: '',
+				before: ['a', 'b'],
+				after: ['c'],
+			}),
+		)
+		await waitFor(() => expect(spy.mock.calls.at(-1)?.[0]).toBe('Saved the commands around a deploy.'))
+	})
+
 	it('chooses the part the release step runs in', async () => {
 		const calls = api(true, { [`PUT ${W}/groups/g1/release`]: { body: { ok: true } } })
 		const panel = await openPanel()
+		await userEvent.click(
+			within(panel).getByText('Commands around a deploy').closest('summary') as HTMLElement,
+		)
 		await userEvent.type(
 			within(panel).getByPlaceholderText('for example: npm run migrate'),
 			'npm run migrate',
 		)
 		await userEvent.click(within(panel).getByRole('combobox', { name: 'Runs in' }))
 		await userEvent.click(await screen.findByRole('option', { name: 'sise-worker' }))
-		await userEvent.click(within(panel).getByRole('button', { name: 'Set release step' }))
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save the commands' }))
 		await waitFor(() =>
 			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/groups/g1/release'))?.body).toEqual({
 				command: ['npm', 'run', 'migrate'],
 				part: 'sise-worker',
+				before: [],
+				after: [],
 			}),
 		)
 	})
@@ -197,15 +374,20 @@ describe('Deploy group panel', () => {
 			[`PUT ${W}/groups/g1/release`]: { body: { ok: true } },
 		})
 		const panel = await openPanel()
+		await userEvent.click(
+			within(panel).getByText('Commands around a deploy').closest('summary') as HTMLElement,
+		)
 		await userEvent.type(
 			within(panel).getByPlaceholderText('for example: npm run migrate'),
 			'npm run migrate',
 		)
-		await userEvent.click(within(panel).getByRole('button', { name: 'Set release step' }))
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save the commands' }))
 		await waitFor(() =>
 			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/groups/g1/release'))?.body).toEqual({
 				command: ['npm', 'run', 'migrate'],
 				part: '',
+				before: [],
+				after: [],
 			}),
 		)
 	})
