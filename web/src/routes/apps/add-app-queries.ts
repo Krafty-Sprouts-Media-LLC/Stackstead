@@ -162,12 +162,14 @@ export type BookWhy = 'kind' | 'half' | 'no-ceiling'
  */
 export function bookMb(
 	p: Pick<Part, 'memoryMb' | 'estimateMb'> &
-		Partial<Pick<Part, 'kind' | 'engine' | 'estimateDatabaseMb' | 'estimatePlainMb'>>,
+		Partial<Pick<Part, 'kind' | 'keepAs' | 'engine' | 'estimateDatabaseMb' | 'estimatePlainMb'>>,
 ): { mb: number; why: BookWhy } {
 	const c = p.memoryMb
 	const cap = (mb: number) => (c > 0 ? Math.min(mb, c) : mb)
+	// A part left out says what it books once kept, as what it is kept as.
+	const made = p.kind === 'left-out' ? p.keepAs : p.kind
 	const estimate =
-		p.engine && p.kind ? (p.kind === 'database' ? p.estimateDatabaseMb : p.estimatePlainMb) : p.estimateMb
+		p.engine && made ? (made === 'database' ? p.estimateDatabaseMb : p.estimatePlainMb) : p.estimateMb
 	if (estimate) return { mb: cap(estimate), why: 'kind' }
 	if (c > 0) return { mb: cap(Math.max(Math.floor(c / 2), 128)), why: 'half' }
 	return { mb: 256, why: 'no-ceiling' }

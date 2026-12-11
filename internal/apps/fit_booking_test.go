@@ -212,25 +212,3 @@ func TestProposalBooksCopiesAndOneForASchedule(t *testing.T) {
 	}
 }
 
-// #1733: a Postgres-family image books by how it is made, as the server
-// will count it: 170 MB as a Stackstead database, half its ceiling as a
-// plain part (its image is not postgres). The page is told both.
-func TestEstimateFollowsHowThePartIsMade(t *testing.T) {
-	p := Proposal{Parts: []Part{
-		{Name: "db", Kind: KindDatabase, Engine: "postgres", Image: "pgvector/pgvector:pg17", MemoryMB: 1024},
-		{Name: "vec", Kind: KindImage, Engine: "postgres", Image: "pgvector/pgvector:pg17", MemoryMB: 1024},
-		{Name: "pg", Kind: KindImage, Engine: "postgres", Image: "postgres:18", MemoryMB: 1024},
-	}}
-	p.FillBooking()
-	if got := []int{p.Parts[0].BookMB(), p.Parts[1].BookMB(), p.Parts[2].BookMB()}; got[0] != 170 || got[1] != 512 || got[2] != 170 {
-		t.Fatalf("books %v, want 170 as a database, 512 as plain pgvector, 170 as plain postgres", got)
-	}
-	for _, x := range p.Parts {
-		if x.EstimateDatabaseMB != 170 {
-			t.Errorf("%s: as a database %d", x.Name, x.EstimateDatabaseMB)
-		}
-	}
-	if p.Parts[0].EstimateMB != 170 || p.Parts[1].EstimateMB != 0 || p.Parts[1].EstimatePlainMB != 0 || p.Parts[2].EstimatePlainMB != 170 {
-		t.Fatalf("parts %+v", p.Parts)
-	}
-}

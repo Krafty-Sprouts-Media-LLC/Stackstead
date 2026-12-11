@@ -109,3 +109,31 @@ func TestTheFilesLargeMemoryIsKept(t *testing.T) {
 		}
 	}
 }
+
+// #1733: a Postgres-family image books by how it is made, as the server
+// counts it: 170 MB as a Stackstead database; run as a plain part, by its
+// image alone (postgres measured, pgvector not: half its 1 GB ceiling).
+// The page is told both, read from the Compose file as Read makes them.
+func TestEstimateFollowsHowThePartIsMade(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n" +
+			"  db:\n    image: postgres:18\n    mem_limit: 1g\n" +
+			"  vec:\n    image: pgvector/pgvector:pg17\n    mem_limit: 1g\n",
+		"Dockerfile": "FROM node:20\nEXPOSE 3000\n",
+	}))
+	p.FillBooking()
+	for _, c := range []struct {
+		name                   string
+		database, plain, books int
+	}{{"db", 170, 170, 170}, {"vec", 170, 0, 170}} {
+		x := part(t, p, c.name)
+		if x.Kind != KindDatabase || x.EstimateDatabaseMB != c.database || x.EstimatePlainMB != c.plain || x.BookMB() != c.books {
+			t.Errorf("%s: kind %s, as a database %d, plain %d, books %d", c.name, x.Kind, x.EstimateDatabaseMB, x.EstimatePlainMB, x.BookMB())
+		}
+		// Made plain, as create makes it.
+		x.Kind, x.Image = KindImage, x.Planned.Image
+		if want := map[string]int{"db": 170, "vec": 512}[c.name]; x.BookMB() != want {
+			t.Errorf("%s made plain books %d, want %d", c.name, x.BookMB(), want)
+		}
+	}
+}

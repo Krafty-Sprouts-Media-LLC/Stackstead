@@ -112,7 +112,16 @@ func (x Part) estimate() int64 {
 	if x.madeAs() == KindDatabase {
 		return booking.Estimate(x.Image, x.Engine)
 	}
-	return booking.Estimate(x.Image, "")
+	return booking.Estimate(x.plainImage(), "")
+}
+
+// plainImage is the image x runs as a plain part: a database part keeps its
+// Compose image in Planned, as create makes it when switched to plain.
+func (x Part) plainImage() string {
+	if x.Image == "" && x.Planned != nil {
+		return x.Planned.Image
+	}
+	return x.Image
 }
 
 // copies is how many copies of x book memory once made: one for a
@@ -219,7 +228,7 @@ func (p *Proposal) FillBooking() {
 		x.EstimateDatabaseMB, x.EstimatePlainMB = 0, 0
 		if x.Engine != "" {
 			x.EstimateDatabaseMB = int(booking.Estimate(x.Image, x.Engine) >> 20)
-			x.EstimatePlainMB = int(booking.Estimate(x.Image, "") >> 20)
+			x.EstimatePlainMB = int(booking.Estimate(x.plainImage(), "") >> 20)
 		}
 	}
 }

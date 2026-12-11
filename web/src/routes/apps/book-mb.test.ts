@@ -31,4 +31,10 @@ describe('bookMb', () => {
 			why: 'kind',
 		})
 	})
+	it('a profiled part left out books what it is kept as', () => {
+		expect(bookMb({ ...vector, kind: 'left-out', keepAs: 'database' } as Part)).toEqual({
+			mb: 170,
+			why: 'kind',
+		})
+	})
 })
