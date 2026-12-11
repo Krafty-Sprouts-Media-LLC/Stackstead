@@ -11,16 +11,22 @@
 // - its spec file and every file that spec imports (derived from the imports,
 //   so a fixture shared by several specs counts for each of them, and a new
 //   import cannot drift out of the list);
-// - the drawing views its spec names (`views/x.js` in its comments), except
-//   the ones in SHARED_VIEWS;
+// Nothing under redesign/v7 is claimed by a page: the drawing's views share one
+// script namespace and one stylesheet, so any change there means every page.
 // - the dashboard files listed in OWNS below (leaf route files only: a file
 //   several tabs go through, like AppSection.tsx, is nobody's and means all).
 
+import { posix } from 'node:path'
+
 /** Dashboard files (relative to the repository root) that only these pages show. A trailing `/**` is a folder. */
+const DEPLOYMENTS = ['web/src/routes/apps/AppDeployments.tsx', 'web/src/routes/apps/deploy-words.ts']
+const OVERVIEW = ['web/src/routes/apps/overview-blocks.tsx', 'web/src/routes/apps/overview-how.tsx']
 export const OWNS = {
-	frame: [],
-	overview: ['web/src/routes/apps/overview-blocks.tsx', 'web/src/routes/apps/overview-how.tsx'],
-	deployments: ['web/src/routes/apps/AppDeployments.tsx', 'web/src/routes/apps/deploy-words.ts'],
+	// The frame is compared on the Deployments tab (placement included), so it shares its claims.
+	frame: DEPLOYMENTS,
+	// Overview, map and map-proxy are one URL and one grid (the map checks on-screen position).
+	overview: OVERVIEW,
+	deployments: DEPLOYMENTS,
 	logs: ['web/src/routes/apps/part/AppLogs.tsx', 'web/src/components/logs7.tsx'],
 	metrics: ['web/src/routes/apps/AppMetrics.tsx'],
 	terminal: ['web/src/routes/apps/part/Terminal.tsx', 'web/src/components/terminal/**'],
@@ -45,8 +51,8 @@ export const OWNS = {
 		'web/src/routes/settings/settings-pane7.tsx',
 	],
 	'apps-find': ['web/src/routes/settings/settings-pane7.tsx'],
-	map: [],
-	'map-proxy': [],
+	map: OVERVIEW,
+	'map-proxy': OVERVIEW,
 	restore: ['web/src/routes/backups/RestorePage.tsx', 'web/src/routes/backups/restore-settings.ts'],
 	'add-app': [
 		'web/src/routes/apps/AddAppPage.tsx',
@@ -57,11 +63,7 @@ export const OWNS = {
 	'home-empty': ['web/src/routes/home/FirstRun.tsx'],
 }
 
-/** Drawing views that more than one tab goes through (the app's header and tabs): changing one means every page. */
-export const SHARED_VIEWS = ['apps.js']
-
 const SPEC_DIR = 'web/e2e/v7/'
-const VIEWS_DIR = 'redesign/v7/views/'
 
 /** What one comparison costs: a screen per state and width (v7-match.mjs: the page itself, then each of its states). */
 export function pageCost(page, defaultWidths = 2) {
@@ -75,38 +77,57 @@ const matches = (pattern, file) =>
 
 const isTest = (f) => /\.test\.[cm]?[jt]sx?$/.test(f)
 
-/** The `./x.mjs` files a spec file's text imports. */
+/**
+ * The relative files a spec's text imports: `from '...'`, `import '...'` and `import('...')`, in single,
+ * double or backtick quotes. `readable` is false when an import cannot be followed (a computed
+ * `import(expr)`, or a template with a placeholder), and the caller then treats the spec as touching everything.
+ */
 export function importsOf(text) {
-	return [...text.matchAll(/\bfrom\s+'(\.[^']+)'/g)].map((m) => m[1])
+	const files = []
+	let readable = true
+	const quoted = /(?:\bfrom\s*|\bimport\s*\(?\s*)(['"`])([^'"`]*)\1/g
+	for (const m of text.matchAll(quoted)) {
+		if (m[2].includes('${')) readable = false
+		else if (m[2].startsWith('.')) files.push(m[2])
+	}
+	// import( followed by anything but a plain string.
+	if (/\bimport\s*\(\s*(?!['"`])/.test(text)) readable = false
+	return { files, readable }
 }
 
+/** `rel` as imported from `from` (both from the repository root), with `./` and `../` folded away. */
+export const resolveImport = (from, rel) => posix.normalize(posix.join(posix.dirname(from), rel))
+
 /**
- * The files each page owns under web/e2e/v7 and redesign/v7/views.
- * `pages` is PAGES; `specs` is { 'web/e2e/v7/x.mjs': { text, exports: [values] } } for every spec file,
- * so the page that a file defines is found by identity, not by name.
+ * The spec files each page owns under web/e2e/v7. `pages` is PAGES; `specs` is
+ * { 'web/e2e/v7/x.mjs': { text, exports: [values] } } for every spec file, so the page a file defines is found
+ * by identity, not by name. `unreadable` is set when a file in the page's closure has an import that cannot
+ * be followed or a file that is not among `specs`.
  */
 export function specOwnership(pages, specs) {
-	const closure = (file, seen = new Set()) => {
-		if (seen.has(file) || !specs[file]) return seen
+	const closure = (file, seen, state) => {
+		if (seen.has(file)) return
 		seen.add(file)
-		for (const rel of importsOf(specs[file].text)) closure(SPEC_DIR + rel.replace(/^\.\//, ''), seen)
-		return seen
+		if (!specs[file]) {
+			state.unreadable = true
+			return
+		}
+		const { files, readable } = importsOf(specs[file].text)
+		if (!readable) state.unreadable = true
+		for (const rel of files) closure(resolveImport(file, rel), seen, state)
 	}
 	const out = {}
 	for (const page of pages) {
 		const home = Object.keys(specs).filter((f) => specs[f].exports.includes(page))
 		const files = new Set()
-		for (const f of home) closure(f, files)
-		const views = new Set()
-		for (const f of files)
-			for (const m of specs[f].text.matchAll(/\bviews\/([\w-]+\.js)/g))
-				if (!SHARED_VIEWS.includes(m[1])) views.add(VIEWS_DIR + m[1])
-		out[page.name] = { files: [...files], views: [...views] }
+		const state = { unreadable: home.length === 0 }
+		for (const f of home) closure(f, files, state)
+		out[page.name] = { files: [...files], unreadable: state.unreadable }
 	}
 	return out
 }
 
-/** Every page's claims: spec files and views from `specOwnership`, dashboard files from OWNS. */
+/** Every page's claims: spec files from `specOwnership`, dashboard files from OWNS. */
 export function ownersOf(pages, specs, owns = OWNS) {
 	const spec = specOwnership(pages, specs)
 	const out = {}
@@ -116,10 +137,15 @@ export function ownersOf(pages, specs, owns = OWNS) {
 
 /** Whether a file can affect what any V7 page looks like, for files outside the places the claims cover. */
 function touchesEverything(f) {
-	if (f.startsWith('web/src/') || f.startsWith('web/e2e/') || f.startsWith('redesign/v7/')) return null
+	if (f.startsWith('web/src/') || f.startsWith('web/e2e/')) return null
+	if (f.startsWith('redesign/v7/')) return 'the drawing (its views share one script namespace and stylesheet)'
 	if (f.startsWith('.github/')) return 'a workflow file'
+	// The dev database and the command that starts the dev stack: every page runs on them.
+	if (f.startsWith('deploy/dev/') || f.startsWith('tools/task'))
+		return 'the dev stack (deploy/dev, tools/task)'
 	if (f.startsWith('web/')) return 'a shared dashboard file (package files, build config, index.html, public)'
-	// The dev seed and the API it answers with are Go code.
+	// The dev seed and the API it answers with are Go code. Any change under redesign/v7 is handled
+	// below as every page (the views share one script namespace and one stylesheet).
 	if (/\.go$|^go\.(mod|sum)$|^(internal|cmd|tools)\//.test(f)) return 'Go code (the dev seed and the API)'
 	return false // docs, notes, the other drawings, ...: no page shows them
 }
@@ -167,7 +193,7 @@ function classify(f, pageNames, owners) {
 	let hit = null
 	if (f.startsWith('web/src/')) hit = pageNames.filter((n) => owners[n].src.some((p) => matches(p, f)))
 	else if (f.startsWith(SPEC_DIR)) hit = pageNames.filter((n) => owners[n].files.includes(f))
-	else if (f.startsWith(VIEWS_DIR)) hit = pageNames.filter((n) => owners[n].views.includes(f))
+	if (hit?.some((n) => owners[n].unreadable)) return { all: 'a spec that imports it cannot be read in full' }
 	if (hit?.length) return { pages: hit }
 	return { all: 'no page claims it, and it can affect pages' }
 }
