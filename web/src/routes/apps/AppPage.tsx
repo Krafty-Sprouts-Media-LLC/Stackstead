@@ -38,8 +38,8 @@ import { HowItIsDoing } from '@/routes/apps/overview-how'
 import { PartPanel } from '@/routes/apps/part-panel'
 import { PartsMap } from '@/routes/apps/parts-map'
 import {
+	alertStrip,
 	healthLine,
-	isBackupAlert,
 	partBackups,
 	partsOnServer,
 	partTrouble,
@@ -144,28 +144,31 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 				<div data-v7="v7c" className="@container mt-1.5 grid gap-8.5">
 					{mine.length > 0 && (
 						<div className="grid gap-2">
-							{mine.map((a) => (
-								<ProblemStrip
-									key={a.id}
-									tone={a.severity === 'advisory' || isBackupAlert(a) ? 'warn' : 'err'}
-									title={a.title}
-									cause={a.what}
-								>
-									{dev && (
-										<WrongPortFix
-											ws={w.id}
-											alert={a}
-											onDone={() => {
-												void alerts.refetch()
-												void deps.refetch()
-											}}
-										/>
-									)}
-									<Go href={a.link} className={OUTLINE}>
-										Open it
-									</Go>
-								</ProblemStrip>
-							))}
+							{mine.map((a) => {
+								const strip = alertStrip(a)
+								return (
+									<ProblemStrip key={a.id} tone={strip.tone} title={strip.title} cause={strip.cause}>
+										{dev && (
+											<WrongPortFix
+												ws={w.id}
+												alert={a}
+												onDone={() => {
+													void alerts.refetch()
+													void deps.refetch()
+												}}
+											/>
+										)}
+										{strip.clearCache && (
+											<Go href={`${a.link}/settings?sec=builds`} className={OUTLINE}>
+												Clear the build cache
+											</Go>
+										)}
+										<Go href={a.link} className={OUTLINE}>
+											Open it
+										</Go>
+									</ProblemStrip>
+								)
+							})}
 						</div>
 					)}
 

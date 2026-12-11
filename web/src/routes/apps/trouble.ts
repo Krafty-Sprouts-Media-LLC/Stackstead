@@ -141,6 +141,36 @@ export function healthLine(
 	return line
 }
 
+/** The disk forecast of a server: its own alert, weeks away unless it is an outage (#1798). */
+export const isDiskForecast = (a: Pick<Alert, 'kind'>) => a.kind === 'disk-filling'
+
+/**
+ * How an alert reads as a strip on an app page: its tone, its title and its words (#1798). A disk
+ * forecast that is not yet an outage is amber, since red means visitors are affected, and it is the
+ * server's: "main-01's disk is filling", with Clear the build cache offered when the alert says part
+ * of the disk is build cache.
+ */
+export function alertStrip(a: Alert): {
+	tone: 'err' | 'warn'
+	title: string
+	cause: string
+	clearCache: boolean
+} {
+	if (isDiskForecast(a))
+		return {
+			tone: a.severity === 'outage' ? 'err' : 'warn',
+			title: `${a.name}'s disk is filling`,
+			cause: a.what,
+			clearCache: /of it is build cache/.test(a.what),
+		}
+	return {
+		tone: a.severity === 'advisory' || isBackupAlert(a) ? 'warn' : 'err',
+		title: a.title,
+		cause: a.what,
+		clearCache: false,
+	}
+}
+
 /**
  * Its server's own open alerts (not reporting, out of memory, disk full): they
  * name no part, but every part on that server is in them (#1712).

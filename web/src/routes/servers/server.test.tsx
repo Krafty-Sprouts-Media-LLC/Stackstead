@@ -105,6 +105,34 @@ describe('one server', () => {
 		expect(within(figs).getByText('85')).toBeInTheDocument()
 	})
 
+	// #1798: the header cannot say Healthy beside an open disk alert.
+	it('says Healthy · disk filling, in amber, beside an open disk forecast', async () => {
+		api(server({ latest: { ...server().latest, diskUsedBytes: 28 * GB } as Server['latest'] }), {
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						{
+							id: 'a1',
+							kind: 'disk-filling',
+							subjectKind: 'server',
+							subjectId: 's1',
+							state: 'open',
+							severity: 'action',
+							name: 'main-01',
+							title: 'Disk filling: main-01',
+							what: "main-01's disk will be full in about 12 days at its pace (28% now).",
+							link: '/w1/servers/s1',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/servers/s1')
+		const word = await screen.findByText('Healthy · disk filling')
+		expect(word).toBeInTheDocument()
+		expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
+	})
+
 	it('words each card as drawn: CPUs, steady, free to set aside, MB/s in and out', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
