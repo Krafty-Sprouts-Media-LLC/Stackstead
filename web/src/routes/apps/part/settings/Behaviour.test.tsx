@@ -5,7 +5,12 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { arrivalWords, joinWords, suggestPattern } from '@/routes/apps/part/settings/Behaviour'
+import {
+	arrivalWords,
+	joinWords,
+	patternProblem,
+	suggestPattern,
+} from '@/routes/apps/part/settings/Behaviour'
 import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => {
@@ -255,6 +260,13 @@ describe('Deploy group panel', () => {
 				pattern: '',
 			}),
 		)
+		await waitFor(() => expect(within(panel).getByRole('textbox', { name: 'Watch for' })).toHaveValue(''))
+	})
+
+	it('shows "Choose what starts a deploy of this group." as visible text', async () => {
+		api(true)
+		const panel = await openPanel()
+		expect(within(panel).getByText('Choose what starts a deploy of this group.')).toBeInTheDocument()
 	})
 
 	// #947: the group's name is edited in the panel, its own save.
@@ -674,6 +686,47 @@ describe('Joining a deploy group', () => {
 	})
 })
 
+describe('After joining a deploy group', () => {
+	it('fills the panel from the group it joined, so a save cannot blank it', async () => {
+		let joined = false
+		const calls = api(false, {
+			[`GET ${W}/services/s1`]: () => ({ body: service(joined) }),
+			[`GET ${W}/projects`]: () => ({
+				body: {
+					projects: [
+						{
+							...projects(joined)[0],
+							environments: [
+								{
+									...projects(joined)[0].environments[0],
+									groups: [{ id: 'g1', name: 'sise' }],
+								},
+							],
+						},
+					],
+				},
+			}),
+			[`PUT ${W}/services/s1/group`]: () => {
+				joined = true
+				return { body: { ok: true, reads: [], could: [], noLonger: [] } }
+			},
+		})
+		renderAt('/w1/apps/p1/settings?sec=deploys')
+		await userEvent.click(
+			within(
+				(await screen.findAllByText('Not in a group'))[0].closest('[data-line]') as HTMLElement,
+			).getByRole('button', { name: 'Change' }),
+		)
+		const panel = await screen.findByRole('dialog')
+		await userEvent.click(await within(panel).findByRole('button', { name: 'Join' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
+		expect(await within(panel).findByRole('textbox', { name: 'Name' })).toHaveValue('sisetest')
+		expect(within(panel).getByRole('textbox', { name: 'Image repository' })).toHaveValue(
+			'ghcr.io/krafty-sprouts-media-llc/sise-app',
+		)
+	})
+})
+
 describe('the panel words', () => {
 	it('suggestPattern follows the major version of a version tag only', () => {
 		expect(suggestPattern('1.2.0')).toBe('1.*')
@@ -699,6 +752,26 @@ describe('the panel words', () => {
 		expect(arrivalWords('ghcr.io/a/b', ' ', '1m')).toBe(
 			'Nothing deploys by itself. New images wait for a deploy from here.',
 		)
+	})
+
+	it('patternProblem refuses what Go path.Match refuses, and takes what it takes', () => {
+		for (const bad of [
+			'[]',
+			'[]]',
+			'[a-]',
+			'[-a]',
+			'[^]',
+			'[a-b-c]',
+			'[a',
+			'v1\\',
+			'v 1',
+			'a/b',
+			'a:b',
+			'a@b',
+		])
+			expect(patternProblem(bad), bad).not.toBe('')
+		for (const ok of ['latest', '1.*', 'v2.*', '[a-c]*', '[^a]x', '[a-bd-f]', 'v?.*', '', '  '])
+			expect(patternProblem(ok), ok).toBe('')
 	})
 
 	it('joinWords reads as a sentence', () => {

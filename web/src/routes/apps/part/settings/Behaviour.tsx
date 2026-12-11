@@ -116,19 +116,44 @@ export function arrivalWords(repo: string, pattern: string, everyKey: string): s
 	return `${what} deploy by themselves, checked every ${every === '1 minute' ? 'minute' : every}.`
 }
 
-/** Why the server would refuse a watch pattern (group.set_watch), or '' when it would take it: no space, slash, colon or at sign, and a glob that is whole. */
+/** Whether Go's path.Match takes the glob, which is the server's own test (group.set_watch). A class needs a first item that is not ] or -, no - before ], and no range followed by -. */
+function globOk(p: string): boolean {
+	let i = 0
+	// One character of a class, as Go's getEsc reads it: not - or ], \ takes the next one, and the pattern goes on after it.
+	const item = (): boolean => {
+		if (i >= p.length || p[i] === '-' || p[i] === ']') return false
+		if (p[i] === '\\' && ++i >= p.length) return false
+		i++
+		return i < p.length
+	}
+	while (i < p.length) {
+		if (p[i] === '\\') {
+			if (++i >= p.length) return false
+			i++
+		} else if (p[i] === '[') {
+			i++
+			if (p[i] === '^') i++
+			for (let n = 0; ; n++) {
+				if (p[i] === ']' && n > 0) {
+					i++
+					break
+				}
+				if (!item()) return false
+				if (p[i] === '-') {
+					i++
+					if (!item()) return false
+				}
+			}
+		} else i++
+	}
+	return true
+}
+
+/** Why the server would refuse a watch pattern (group.set_watch), or '' when it would take it: no space, slash, colon or at sign, and a glob that path.Match takes. */
 export function patternProblem(pattern: string): string {
 	const p = pattern.trim()
 	if (!p) return ''
-	let open = false
-	for (let i = 0; i < p.length; i++) {
-		if (p[i] === '\\') {
-			if (i === p.length - 1) open = true
-			i++
-		} else if (p[i] === '[') open = true
-		else if (p[i] === ']') open = false
-	}
-	if (open || /[ /:@]/.test(p)) return 'Follow a tag (latest) or a version pattern such as v* or v2.*.'
+	if (/[ /:@]/.test(p) || !globOk(p)) return 'Follow a tag (latest) or a version pattern such as v* or v2.*.'
 	return ''
 }
 
@@ -249,6 +274,7 @@ export function DeployBehaviour({ s, onClose }: { s: Service; onClose?: () => vo
 				watch.run(async () => {
 					await api(`${wsPath(w.id)}/groups/${s.groupId}/watch`, { method: 'PUT', body: { pattern: '' } })
 					await done()
+					setPattern('')
 				}, 'Stopped watching the registry.')
 			}
 		>
@@ -320,7 +346,8 @@ export function DeployBehaviour({ s, onClose }: { s: Service; onClose?: () => vo
 					<Section
 						id="set-arrive"
 						title="How new versions arrive"
-						hint="Choose what starts a deploy of this group. Only the image changes when a new image arrives; staged changes wait for a deploy from the dashboard."
+						note="Choose what starts a deploy of this group."
+						hint="Only the image changes when a new image arrives; staged changes wait for a deploy from the dashboard."
 					>
 						<div role="radiogroup" aria-label="How new versions arrive" className="grid gap-2">
 							<ArriveOption value="push" on={mode === 'push'} title="When I push to GitHub" pick={setMode}>
@@ -399,6 +426,7 @@ export function DeployBehaviour({ s, onClose }: { s: Service; onClose?: () => vo
 										)}
 									</p>
 								)}
+								{/* No aria-live on purpose: it changes with every keystroke, and a screen reader would read each one out. */}
 								<p className="rounded-md bg-fill px-3 py-2 text-ui">
 									{differs ? 'After you save: ' : ''}
 									{arrivalWords(editRepo, pattern, every)}

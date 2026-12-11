@@ -1402,6 +1402,8 @@ export function AppSettingsPane({
 						{sheet?.kind === 'source' && <SourceSection s={sheet.s} />}
 						{sheet?.kind === 'group' && (
 							<DeployBehaviour
+								// A fresh panel when the part joins or leaves a group: its fields start from the group's saved values.
+								key={`${sheet.s.id}:${all.find((x) => x.id === sheet.s.id)?.groupId ?? sheet.s.groupId ?? ''}`}
 								// The part as it is now, not as it was when the panel opened, so what it says never goes stale.
 								s={all.find((x) => x.id === sheet.s.id) ?? sheet.s}
 								onClose={() => setSheet(null)}
