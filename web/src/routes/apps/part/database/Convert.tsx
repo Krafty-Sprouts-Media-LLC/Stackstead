@@ -148,6 +148,33 @@ export function convertLine({
 	}
 }
 
+/**
+ * The line after an undone conversion that is not waiting to be made writable
+ * (#1574): its helper may still hold the old part stopped, with nothing left
+ * to send the release. An owner asks it to let go; null when it does not fit.
+ */
+export function releaseLine({
+	run,
+	owner,
+	release,
+}: {
+	run: ConvertRun | null | undefined
+	owner: boolean
+	release?: () => void
+}): Line | null {
+	if (run?.state !== 'failed' || run.writableLeft) return null
+	return {
+		k: 'convert-release',
+		label: 'Held stopped',
+		type: 'action',
+		cta: 'Let the helper start it…',
+		tip: 'After an undone conversion, the helper on its server keeps the old part stopped until it is told to let go. If the part is still stopped and nothing else will start it, ask the helper to let go. It then runs again if it is meant to run; its apps still need starting.',
+		hint: 'If it is still stopped after the undo, ask its helper to let go of it.',
+		readonly: owner ? undefined : 'An owner asks the helper to let go.',
+		run: owner ? release : undefined,
+	}
+}
+
 /** The confirm sheet: looks inside the part when it opens. */
 export function ConvertDialog({
 	ws,

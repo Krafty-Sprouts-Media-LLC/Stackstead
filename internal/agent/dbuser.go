@@ -173,9 +173,16 @@ end $ss$;
 func userSQL(op, user, owner, db, verifier string) string {
 	u, o, d := `"`+user+`"`, `"`+owner+`"`, `"`+DataRole(owner)+`"`
 	// Each part's user acts as the data role; one an earlier helper made a
-	// member of the owner (a superuser) loses that (#740).
+	// member of the owner (a superuser) loses that (#740). The revoke runs
+	// only when the membership exists: PostgreSQL 16+ warns about a revoke
+	// that finds none, and a user made just now never had it (#1804).
 	acts := `/* stackstead */ grant ` + d + ` to ` + u + `;
-/* stackstead */ revoke ` + o + ` from ` + u + `;
+/* stackstead */ do $ss$ begin
+  if exists (select 1 from pg_auth_members m join pg_roles r on r.oid = m.roleid join pg_roles x on x.oid = m.member
+    where r.rolname = '` + owner + `' and x.rolname = '` + user + `') then
+    execute 'revoke ` + o + ` from ` + u + `';
+  end if;
+end $ss$;
 /* stackstead */ alter role ` + u + ` set role = '` + DataRole(owner) + `';
 `
 	switch op {

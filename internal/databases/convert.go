@@ -127,6 +127,14 @@ type ConvertDetail struct {
 	ReleaseLeft bool `json:"releaseLeft,omitempty"`
 }
 
+// ReleaseHold is a release of a held part the action approved, for the
+// caller to send to the part's server (#1574).
+type ReleaseHold struct {
+	PartID   uuid.UUID
+	PartName string
+	Server   uuid.UUID
+}
+
 // ConvertStart is a conversion the action recorded, to run once saved.
 type ConvertStart struct {
 	RunID  uuid.UUID
@@ -407,6 +415,50 @@ func registerConvertActions(reg *actions.Registry, box *secrets.Box) {
 				Output: map[string]any{"ok": true},
 				Activity: activity.Entry{TargetKind: "service", TargetID: s.ID.String(),
 					Summary: "Said " + s.Name + " is writable again after its undone conversion: Stackstead stopped trying, and a new conversion may start."},
+			}, nil
+		},
+	})
+	// An owner lets the helper go of a part it holds stopped with no
+	// conversion waiting on it (#1574): the record that would send the
+	// release is gone or no longer waiting, so nothing else will. Only the
+	// owner, as with "it is writable again": the part may then run. The
+	// release-only job is sent by the caller once this is saved.
+	reg.Register(actions.Definition{
+		Name: "database.convert.release_hold", Risk: actions.RiskMedium, MinRole: tenancy.RoleOwner,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ PartID uuid.UUID }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			s, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, in.PartID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if s.Kind == services.KindDatabase || mysqlImageEngine(s.Image) == "" {
+				return actions.Result{}, actions.Invalid(s.Name + " is not a MariaDB or MySQL app part.")
+			}
+			var running, waiting bool
+			if err := tx.QueryRow(ctx, `select
+				exists (select 1 from mysql_conversions where part_id = $1 and state = 'running'),
+				exists (select 1 from mysql_conversions where part_id = $1 and state = 'failed'
+					and coalesce((detail->>'writableLeft')::boolean, false))`, s.ID).Scan(&running, &waiting); err != nil {
+				return actions.Result{}, err
+			}
+			switch {
+			case running:
+				return actions.Result{}, actions.Invalid("A conversion of " + s.Name + " is under way; it lets the old part go itself when it ends.")
+			case waiting:
+				return actions.Result{}, actions.Invalid(s.Name + "'s last conversion was undone and Stackstead is still making it writable. If you made it writable by hand, say so on its Settings.")
+			}
+			rel := ReleaseHold{PartID: s.ID, PartName: s.Name}
+			if err := tx.QueryRow(ctx, `select e.server_id from environments e join servers sv on sv.id = e.server_id
+				where e.id = $1 and sv.removed_at is null`, s.EnvironmentID).Scan(&rel.Server); err != nil {
+				return actions.Result{}, actions.Invalid(s.Name + "'s server is not there to ask.")
+			}
+			return actions.Result{
+				Output: rel,
+				Activity: activity.Entry{TargetKind: "service", TargetID: s.ID.String(),
+					Summary: c.Actor.Label + " asked the helper to let go of " + s.Name + ", held stopped after a conversion, so it may run again."},
 			}, nil
 		},
 	})

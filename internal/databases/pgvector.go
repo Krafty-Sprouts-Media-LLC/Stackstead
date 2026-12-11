@@ -42,6 +42,26 @@ func BaseOf(version string) (string, error) {
 	return base, nil
 }
 
+// ReleaseOf is the Debian release a PostgreSQL database runs on, from its
+// version(), and whether it could be told: "bookworm" or "trixie", the two
+// the official images are published on (#1656).
+func ReleaseOf(version string) (string, bool) {
+	m := pgdg.FindStringSubmatch(version)
+	if m == nil {
+		return "", false
+	}
+	base, ok := debianNames[m[1]]
+	return base, ok
+}
+
+// WithRelease is d pinned to a Debian release, and the image and tag it runs
+// (18-bookworm): a minor update of it stays on that release (#1656).
+func WithRelease(d Settings, base string) (Settings, string, string) {
+	d.Base = base
+	image, tag, _ := postgresImage(d)
+	return d, image, tag
+}
+
 // PGVectorCheck reads a database that may get pgvector, and refuses one
 // that may not: not PostgreSQL, has it already, runs an image of its own,
 // or is moving.

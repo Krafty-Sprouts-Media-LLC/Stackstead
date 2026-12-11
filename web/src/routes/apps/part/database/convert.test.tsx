@@ -5,7 +5,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
-import { ConvertDialog, type ConvertRun, convertLine, sqlImage } from '@/routes/apps/part/database/Convert'
+import {
+	ConvertDialog,
+	type ConvertRun,
+	convertLine,
+	releaseLine,
+	sqlImage,
+} from '@/routes/apps/part/database/Convert'
 import { mockApi } from '@/test/app'
 
 const P = '/api/v1/workspaces/w1/services/p1'
@@ -211,5 +217,36 @@ describe('an undone run not yet writable (#1541)', () => {
 		})
 		expect(adm.run).toBeUndefined()
 		expect(adm.readonly).toMatch(/owner/)
+	})
+})
+
+describe('an undone run whose helper may still hold the part (#1574)', () => {
+	const undone: ConvertRun = {
+		id: 'r2',
+		state: 'failed',
+		step: 4,
+		stepName: 'the copy and the checks',
+		reason: 'The copy did not match.',
+		newName: 'shopdb-managed',
+		startedAt: '2026-12-08T10:00:00Z',
+		endedAt: '2026-12-08T10:05:00Z',
+		keptUntil: null,
+	}
+	it('lets an owner ask the helper to let go, and only an owner', () => {
+		const said: string[] = []
+		const own = releaseLine({ run: undone, owner: true, release: () => said.push('yes') })
+		expect(own?.cta).toBe('Let the helper start it…')
+		own?.run?.()
+		expect(said).toEqual(['yes'])
+		const adm = releaseLine({ run: undone, owner: false, release: () => said.push('no') })
+		expect(adm?.run).toBeUndefined()
+		expect(adm?.readonly).toMatch(/owner/)
+	})
+	it('shows nothing while no run, a running or passed run, or a retry for writable is under way', () => {
+		const rel = () => {}
+		expect(releaseLine({ run: null, owner: true, release: rel })).toBeNull()
+		expect(releaseLine({ run: { ...undone, state: 'running' }, owner: true, release: rel })).toBeNull()
+		expect(releaseLine({ run: { ...undone, state: 'passed' }, owner: true, release: rel })).toBeNull()
+		expect(releaseLine({ run: { ...undone, writableLeft: true }, owner: true, release: rel })).toBeNull()
 	})
 })
