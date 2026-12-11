@@ -133,7 +133,7 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, map[string]any{"id": p.ID, "name": p.Name, "slug": p.Slug, "description": p.Description, "createdAt": p.CreatedAt, "environments": envItems,
 			// Where its images are built, and whether Build on GitHub is set up (#1800).
-			"buildWhere": p.BuildWhere, "buildWorkflowSetUp": p.BuildTokenID != nil && p.BuildPRURL != "", "buildPullRequestUrl": p.BuildPRURL})
+			"buildWhere": p.BuildWhere, "buildWorkflowSetUp": p.BuildTokenID != nil, "buildPullRequestUrl": p.BuildPRURL})
 	}
 	writeJSON(w, 200, map[string]any{"projects": items})
 }

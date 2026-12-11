@@ -387,7 +387,11 @@ func NewRouter(d Deps) *http.ServeMux {
 		ghAccess := &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient}
 		services.RegisterSourceActions(d.Actions, ghAccess)
 		apps.RegisterActions(d.Actions, d.Box, ghAccess)
-		apps.RegisterBuildActions(d.Actions, apps.BuildDeps{ControlURL: s.publicURL, GitHub: d.BuildPublisher})
+		var publisher apps.BuildPublisher = ghAccess
+		if d.BuildPublisher != nil {
+			publisher = d.BuildPublisher
+		}
+		apps.RegisterBuildActions(d.Actions, apps.BuildDeps{ControlURL: s.publicURL, GitHub: publisher})
 		var pushPreviews previews.Push
 		if d.Engine != nil {
 			pushPreviews = func(ctx context.Context, server uuid.UUID) {

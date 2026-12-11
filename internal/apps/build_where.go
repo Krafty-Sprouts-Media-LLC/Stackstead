@@ -117,6 +117,7 @@ type BuildDeps struct {
 // RegisterBuildActions adds the actions of Build on GitHub: where an app
 // builds, and setting the workflow up in its repository.
 func RegisterBuildActions(reg *actions.Registry, d BuildDeps) {
+	registerSetUp(reg, d)
 	reg.Register(actions.Definition{
 		Name: "app.set_build_where", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -168,7 +169,7 @@ func RegisterBuildActions(reg *actions.Registry, d BuildDeps) {
 			out := map[string]any{"where": in.Where, "parts": strings.Split(serviceNames(plan.Parts), ", ")}
 			if in.Where == projects.BuildGitHub {
 				summary = fmt.Sprintf("Changed %s to build on GitHub: %s now pull their images from ghcr.io instead of building on the server. Nothing changed yet: add the workflow to the repository, then push.", p.Name, serviceNames(plan.Parts))
-				out["workflowAdded"] = p.BuildPRURL != "" && p.BuildTokenID != nil
+				out["workflowAdded"] = p.BuildTokenID != nil
 			} else {
 				summary = fmt.Sprintf("Changed %s to build on its server: %s build from Git on a push again. The workflow stays in the repository: remove it there so GitHub stops building.", p.Name, serviceNames(plan.Parts))
 			}

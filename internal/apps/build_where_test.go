@@ -29,7 +29,11 @@ func gitSource(t *testing.T, repoID int64, extra map[string]any) []byte {
 
 // buildWorld is newOWorld with web and worker built from Git (worker is a
 // target of one Dockerfile) and a redis that is a ready-made image.
-func buildWorld(t *testing.T) *oworld {
+func buildWorld(t *testing.T) *oworld { return buildWorldWith(t, apps.BuildDeps{}) }
+
+// buildWorldWith is buildWorld with the actions of Build on GitHub made
+// with deps.
+func buildWorldWith(t *testing.T, deps apps.BuildDeps) *oworld {
 	t.Helper()
 	w := newOWorld(t)
 	ctx := context.Background()
@@ -48,7 +52,7 @@ func buildWorld(t *testing.T) *oworld {
 			t.Fatal(err)
 		}
 	}
-	apps.RegisterBuildActions(w.reg, apps.BuildDeps{})
+	apps.RegisterBuildActions(w.reg, deps)
 	services.RegisterSourceActions(w.reg, nil)
 	return w
 }

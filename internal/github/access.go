@@ -158,12 +158,17 @@ func (a *Access) PreviewsMissing(ctx context.Context, id int64) (string, error) 
 	return app.PreviewsMissing(ctx, id)
 }
 
-// BuildMissing says what installation id still lacks for Build on GitHub
-// (#1800, MissingForBuild), asking GitHub as the app.
-func (a *Access) BuildMissing(ctx context.Context, id int64) (string, error) {
+// Missing says what installation id still lacks for Build on GitHub (#1800,
+// MissingForBuild), asking GitHub as the app. ErrAccessRemoved when GitHub
+// no longer knows the installation.
+func (a *Access) Missing(ctx context.Context, id int64) (string, error) {
 	app, err := a.App(ctx)
 	if err != nil {
 		return "", err
 	}
-	return app.BuildMissing(ctx, id)
+	miss, err := app.BuildMissing(ctx, id)
+	if IsNotFound(err) {
+		return "", fmt.Errorf("%w: %v", ErrAccessRemoved, err)
+	}
+	return miss, err
 }

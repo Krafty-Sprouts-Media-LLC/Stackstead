@@ -191,3 +191,22 @@ func RegisterActions(reg *actions.Registry) {
 		},
 	})
 }
+
+// IssueDeploy makes a deploy token for target (an app, deploy group or
+// service the caller has already checked) that never expires, and returns
+// its id and its secret, which is shown to no one but whoever stores it
+// (#1800: Build on GitHub puts it into the repository's secrets). It runs in
+// the caller's transaction, so a step after it that fails takes it back.
+func IssueDeploy(ctx context.Context, tx pgx.Tx, ws, user uuid.UUID, name string, target uuid.UUID) (id uuid.UUID, secret string, err error) {
+	secret, id = New(ScopeDeploy), uuid.Must(uuid.NewV7())
+	_, err = tx.Exec(ctx, `insert into api_tokens (id, workspace_id, user_id, name, hash, scope, target_id)
+		values ($1, $2, $3, $4, $5, $6, $7)`, id, ws, user, name, tenancy.HashToken(secret), ScopeDeploy, target)
+	return id, secret, err
+}
+
+// Revoke ends a token now, the way token.revoke does. A token that is
+// already gone is not an error.
+func Revoke(ctx context.Context, tx pgx.Tx, ws, id uuid.UUID) error {
+	_, err := tx.Exec(ctx, `update api_tokens set revoked_at = now() where workspace_id = $1 and id = $2 and revoked_at is null`, ws, id)
+	return err
+}

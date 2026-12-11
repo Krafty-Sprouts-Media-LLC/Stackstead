@@ -10,6 +10,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 )
 
 const sha = "0123456789abcdef0123456789abcdef01234567"
@@ -191,5 +194,83 @@ func TestRunLinkIsKeptAsALinkOnly(t *testing.T) {
 	var builtOn, run *string
 	if err := e.deps.Pool.QueryRow(context.Background(), `select built_on, ci_run from deployments where trigger = 'ci'`).Scan(&builtOn, &run); err != nil || builtOn != nil || run == nil || *run != runLink {
 		t.Fatalf("built_on = %v, ci_run = %v, %v", builtOn, run, err)
+	}
+}
+
+// fakeGitHub is the GitHub App as set-up sees it: what it lacks, and what it
+// was asked to put in the repository.
+type fakeGitHub struct {
+	missing string
+	err     error
+	calls   []github.WorkflowPull
+}
+
+func (f *fakeGitHub) Missing(context.Context, int64) (string, error) { return f.missing, nil }
+
+func (f *fakeGitHub) PublishWorkflow(_ context.Context, _ int64, _ string, in github.WorkflowPull) (github.WorkflowPullResult, error) {
+	f.calls = append(f.calls, in)
+	return github.WorkflowPullResult{URL: "https://github.com/Acme/booking/pull/3", Number: 3}, f.err
+}
+
+func TestBuildWorkflowIsShownAndSetUpIsAnEndpoint(t *testing.T) {
+	gh := &fakeGitHub{}
+	e := newServerEnvChange(t, nil, func(d *api.Deps) { d.BuildPublisher = gh })
+	a := e.buildApp(t)
+	url := a.base + "/projects/" + a.project
+	// The workflow can be read before it is added, whichever way the app builds.
+	code, wf := e.do(a.owner, "GET", url+"/build/workflow", nil)
+	content, _ := wf["content"].(string)
+	if code != 200 || wf["path"] != ".github/workflows/stackstead.yml" || wf["repo"] != "Acme/booking" || wf["setUp"] != false ||
+		!strings.Contains(content, "ghcr.io/acme/booking-web") || !strings.Contains(content, "ghcr.io/acme/booking-worker") || strings.Contains(content, "booking-cache") {
+		t.Fatalf("workflow = %d %v", code, wf)
+	}
+	// It cannot be set up while the app builds on its server.
+	if code, out := e.do(a.owner, "POST", url+"/build/github", map[string]any{}); code != 422 {
+		t.Fatalf("set-up while building on the server = %d %v", code, out)
+	}
+	e.do(a.owner, "PUT", url+"/build-where", map[string]any{"where": "github"})
+	code, out := e.do(a.owner, "POST", url+"/build/github", map[string]any{})
+	if code != 200 || out["pullRequestUrl"] != "https://github.com/Acme/booking/pull/3" || out["secretName"] != "STACKSTEAD_TOKEN" || out["branch"] != "stackstead/build-on-github" {
+		t.Fatalf("set-up = %d %v", code, out)
+	}
+	if len(gh.calls) != 1 || !strings.HasPrefix(gh.calls[0].Secret, "ss_d_") {
+		t.Fatalf("GitHub was given %+v", gh.calls)
+	}
+	// The token is not in any answer the dashboard can read.
+	secret := gh.calls[0].Secret
+	for _, path := range []string{url + "/build/workflow", "/projects", "/activity", "/tokens"} {
+		if p := path; !strings.HasPrefix(p, a.base) {
+			path = a.base + p
+		}
+		if strings.Contains(e.raw(a.owner, path), secret) {
+			t.Fatalf("the token is in %s", path)
+		}
+	}
+	// The token it made deploys the app: the workflow's call works.
+	if _, wf := e.do(a.owner, "GET", url+"/build/workflow", nil); wf["setUp"] != true || wf["pullRequestUrl"] != "https://github.com/Acme/booking/pull/3" {
+		t.Fatalf("workflow after set-up = %v", wf)
+	}
+	if code, _ := e.ci(t, secret, "/api/v1/deploy", `{"tag":"`+sha+`"}`); code != 422 && code != 200 {
+		t.Fatalf("the app's token was not accepted by the deploy call: %d", code)
+	}
+}
+
+func TestBuildSetUpNeedsTheAppsPermissionsAndAPerson(t *testing.T) {
+	gh := &fakeGitHub{missing: "secrets: write"}
+	e := newServerEnvChange(t, nil, func(d *api.Deps) { d.BuildPublisher = gh })
+	a := e.buildApp(t)
+	url := a.base + "/projects/" + a.project
+	e.do(a.owner, "PUT", url+"/build-where", map[string]any{"where": "github"})
+	code, out := e.do(a.owner, "POST", url+"/build/github", map[string]any{})
+	if code != 422 || !strings.Contains(errMessage(out), "secrets: write") || len(gh.calls) != 0 {
+		t.Fatalf("set-up without the permission = %d %v (calls %d)", code, out, len(gh.calls))
+	}
+	// A viewer reads no workflow and changes nothing.
+	viewer, _ := e.join(a.owner, a.ws, "viewer@example.com", "viewer")
+	if code, _ := e.do(viewer, "GET", url+"/build/workflow", nil); code != 403 {
+		t.Fatalf("viewer reads the workflow = %d", code)
+	}
+	if code, _ := e.do(viewer, "POST", url+"/build/github", map[string]any{}); code != 403 {
+		t.Fatalf("viewer sets up = %d", code)
 	}
 }
