@@ -250,3 +250,8 @@ A deploy token acts with its creator's access as it is now. If that person leave
 | `Check the registry every 1 minute at least, and at most every hour.` | Nothing was changed. | Pick an interval from the list. |
 
 More in [Troubleshooting](/troubleshooting/).
+
+## An app that builds on GitHub
+
+A deploy token can also be made for a whole app (see [Build on GitHub](/build-on-github/)). One call deploys every part that builds on GitHub, each with its own image. Send `{"tag": "<sha>", "run": "<run URL>"}`; the optional `run` is shown on the deployment as **built on GitHub**. An app that builds on its own server answers `409` `builds_on_server`.
+

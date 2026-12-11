@@ -1,0 +1,38 @@
+---
+title: Build on GitHub
+description: Build every part of an app on GitHub Actions instead of on your server, and let Stackstead deploy the images in one step.
+---
+
+**What you will do:** tell Stackstead that an app builds on GitHub, let it open a pull request in your repository with a workflow, merge the pull request, and from then on every push to the branch builds each part on GitHub and deploys all of them together.
+
+## Before you start
+
+- The app is built from Git (see [Build from Git](/build-from-git/)), from one repository, with Dockerfile builds.
+- You are a **developer, admin or owner**, signed in as a person.
+- Your GitHub App installation has accepted the permissions below.
+
+### Permissions existing installations must accept
+
+Building on GitHub needs more than before: **packages: read**, **contents: write**, **workflows: write**, **pull requests: write** and **secrets: write**. A new GitHub App gets them automatically. An installation made earlier keeps its old permissions until GitHub's owner accepts the new request on the GitHub App's installation page. Until then, setting up stops with a message naming what is missing. Taking over an existing app does not require them.
+
+## Steps
+
+1. Open the app and choose **where it builds: GitHub**. Each part switches to the image `ghcr.io/<owner>/<app>-<part>`. Only the production environment moves.
+2. Choose **Set up in GitHub**. Stackstead creates a fresh deploy token for the app, stores it in the repository secret `STACKSTEAD_TOKEN`, commits `.github/workflows/stackstead.yml` to the branch `stackstead/build-on-github` and opens a pull request.
+3. Merge the pull request.
+
+## What the workflow does
+
+One build job per part, each pushing its own image tagged with the commit, then one deploy job that calls Stackstead once for the whole app. Ready-made parts (a database, say) are left alone. The deployment shows **built on GitHub** and a link to the run.
+
+## Good to know
+
+- The token belongs to the person who set it up. If they lose the developer role, make a new one by setting up again.
+- Setting up again replaces the token and updates the pull request; an unchanged workflow opens nothing new.
+- Switching back to the server keeps the token and the workflow. Remove the workflow yourself.
+- A push to Git builds nothing on the server while the app builds on GitHub.
+- Parts built with Railpack, apps with several repositories, and parts with secret build arguments are refused.
+- If a part is added later, set up again so the workflow includes it.
+- A private image is pulled with the GitHub App's token when no `ghcr.io` login is saved.
+
+See [Deploy from CI](/deploy-from-ci/) for the deploy call itself.
