@@ -155,6 +155,35 @@ describe('PartsMap lines and list (#974)', () => {
 		}),
 	]
 
+	it('says the peak beside the memory now, in the viewer’s time (#1795)', () => {
+		const MB = 1024 ** 2
+		const at = new Date()
+		at.setHours(5, 31, 0, 0)
+		const busy = part({
+			id: 'b',
+			name: 'busy',
+			memBytes: 146 * MB,
+			limitBytes: 768 * MB,
+			cpuPct: 3,
+			peakBytes: 690 * MB,
+			peakAt: at.toISOString(),
+		})
+		const calm = part({
+			id: 'c',
+			name: 'calm',
+			memBytes: 146 * MB,
+			cpuPct: 3,
+			peakBytes: 146 * MB,
+			peakAt: at.toISOString(),
+		})
+		const old = part({ id: 'o', name: 'old', memBytes: 146 * MB, cpuPct: 3 })
+		render(<PartsMap parts={[busy, calm, old]} selected={null} onSelect={() => {}} />)
+		expect(screen.getByRole('button', { name: /^busy/ }).textContent).toContain('peaked 690 MB at 05:31')
+		// No higher than now, or an older server that sends none: nothing is added.
+		expect(screen.getByRole('button', { name: /^calm/ }).textContent).not.toContain('peaked')
+		expect(screen.getByRole('button', { name: /^old/ }).textContent).not.toContain('peaked')
+	})
+
 	it('says what an outside part is, not "No numbers"', () => {
 		render(<PartsMap parts={parts} selected={null} onSelect={() => {}} />)
 		const files = screen.getAllByRole('button', { name: 'Files, Outside the server' })[0]

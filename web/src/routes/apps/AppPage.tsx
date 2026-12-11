@@ -36,7 +36,7 @@ import {
 } from '@/routes/apps/overview-blocks'
 import { HowItIsDoing } from '@/routes/apps/overview-how'
 import { PartPanel } from '@/routes/apps/part-panel'
-import { PartsMap } from '@/routes/apps/parts-map'
+import { FigureAge, PartsMap } from '@/routes/apps/parts-map'
 import {
 	healthLine,
 	isBackupAlert,
@@ -233,6 +233,10 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 													{up} of {own} running
 												</span>
 											)}
+											<FigureAge
+												readAt={map.dataUpdatedAt}
+												className="ml-1 text-note font-normal text-ink-3"
+											/>
 										</h2>
 										<Go href={`${base}/settings`} className={MORE}>
 											Sizes and copies

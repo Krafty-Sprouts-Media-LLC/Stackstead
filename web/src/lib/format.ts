@@ -9,6 +9,20 @@ export function gb(bytes: number): string {
 	return `${v < 10 ? v.toFixed(1) : Math.round(v)} GB`
 }
 
+/**
+ * How old a figure is, for numbers that are re-read often (#1795): "as of 12 s ago",
+ * then minutes and hours. `readAt` is when it was read, in ms (react-query's dataUpdatedAt);
+ * 0 is no figure yet and says nothing.
+ */
+export function asOf(readAt: number, now = Date.now()): string {
+	if (!readAt) return ''
+	const s = Math.max(0, Math.round((now - readAt) / 1000))
+	if (s < 3) return 'as of just now'
+	if (s < 60) return `as of ${s} s ago`
+	if (s < 3600) return `as of ${Math.round(s / 60)} min ago`
+	return `as of ${Math.round(s / 3600)} h ago`
+}
+
 /** Memory as V7's lists say it (redesign/v7 fmtMb): "512 MB" below a gigabyte, else gigabytes to one decimal, a whole one without it: "2 GB", "1.5 GB". */
 export function mem(bytes: number): string {
 	const mb = bytes / 1024 ** 2

@@ -1316,6 +1316,18 @@ describe('review fixes', () => {
 		expect(within(panel).queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
 	})
 
+	it('reads the map every 5 seconds, and only while the page is visible (#1795)', () => {
+		const q = appMapQuery('w1', 'p1')
+		expect(q.refetchInterval).toBe(5_000)
+		expect(q.refetchIntervalInBackground).toBe(false)
+	})
+
+	it('says how old the map’s figures are (#1795)', async () => {
+		api('owner', [booking])
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByText(/^as of (just now|\d+ s ago)$/)).toBeInTheDocument()
+	})
+
 	it('switching environment keeps the last map on screen while the next one loads', () => {
 		expect(appMapQuery('w1', 'p1', 'e2').placeholderData).toBeDefined()
 	})

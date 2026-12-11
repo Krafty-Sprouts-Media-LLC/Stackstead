@@ -96,6 +96,7 @@ describe('stopMarks (#1785)', () => {
 		...over,
 	})
 	const f = { from: '2026-12-11T02:30:00Z', to: '2026-12-11T03:30:00Z' }
+	const f2 = { from: '2026-11-29T20:00:00Z', to: '2026-11-29T21:00:00Z' }
 
 	it('says a copy that died silently stopped, and that it was killed for memory', () => {
 		const out = stopMarks([], [death()], f)
@@ -155,5 +156,33 @@ describe('stopMarks (#1785)', () => {
 	it('keeps to the time searched and the part chosen', () => {
 		expect(stopMarks([], [death({ at: '2026-12-11T01:00:00Z' })], f)).toEqual([])
 		expect(stopMarks([], [death()], { ...f, serviceId: 's2' })).toEqual([])
+	})
+
+	it('says the last peak and the limit of a copy that stopped on its own (#1795)', () => {
+		const MB = 1024 ** 2
+		const peak = { peakBytes: 740 * MB, limitBytes: 768 * MB }
+		expect(stopMarks([copy([], peak)], [], f2)[0].text).toBe(
+			"Stackstead: Worker's copy 1 stopped on its own (exit code 1), after using 740 MB of its 768 MB.",
+		)
+		// From a death too, and with no limit it says only what was used.
+		expect(stopMarks([], [death({ oomKilled: false, exitCode: 1, ...peak })], f)[0].text).toBe(
+			"Stackstead: web's copy 1 stopped on its own (exit code 1), after using 740 MB of its 768 MB.",
+		)
+		expect(stopMarks([], [death({ oomKilled: false, exitCode: null, peakBytes: 740 * MB })], f)[0].text).toBe(
+			"Stackstead: web's copy 1 stopped on its own, after using 740 MB.",
+		)
+	})
+
+	it('keeps the words as they were with no peak known, for a memory kill and for a replaced copy', () => {
+		const MB = 1024 ** 2
+		expect(stopMarks([copy([])], [], f2)[0].text).toBe(
+			"Stackstead: Worker's copy 1 stopped on its own (exit code 1).",
+		)
+		expect(stopMarks([], [death({ peakBytes: 768 * MB, limitBytes: 768 * MB })], f)[0].text).toBe(
+			"Stackstead: web's copy 1 stopped on its own: killed for using all of its memory (exit code 137).",
+		)
+		expect(stopMarks([copy([], { replaced: true, exitCode: null, peakBytes: 5 * MB })], [], f2)[0].text).toBe(
+			"Stackstead: Worker's copy 1 was stopped by Stackstead to be replaced.",
+		)
 	})
 })

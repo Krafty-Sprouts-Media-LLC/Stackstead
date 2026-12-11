@@ -33,6 +33,12 @@ export interface MapPart {
 	domains: string[]
 	memBytes: number
 	limitBytes: number
+	/**
+	 * The most its copies used together in one minute of the last five, and that minute (#1795):
+	 * a climb between two samples shows here. Absent with no figures in those minutes.
+	 */
+	peakBytes?: number
+	peakAt?: string
 	cpuPct: number | null
 	reaches: string[]
 	/** How its new copies show they are ready; `stays-up` is no check: only running is known. */
@@ -59,7 +65,11 @@ export const appMapQuery = (ws: string, id: string, env?: string) =>
 	queryOptions({
 		queryKey: ['projects', ws, id, 'map', env ?? ''],
 		queryFn: () => api<AppMap>(`/api/v1/workspaces/${ws}/projects/${id}/map${env ? `?env=${env}` : ''}`),
-		refetchInterval: 15_000,
+		// Every 5 s while the page is visible (#1795): the helper samples every 15 s, but a
+		// climb and a crash inside half a minute must not wait for a reload. A hidden tab
+		// does not read (react-query pauses its interval then) and catches up when shown.
+		refetchInterval: 5_000,
+		refetchIntervalInBackground: false,
 		// Switching environment keeps the last map on screen until the next one comes.
 		placeholderData: keepPreviousData,
 	})

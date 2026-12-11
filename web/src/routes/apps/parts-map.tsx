@@ -17,13 +17,13 @@ import {
 	SearchIcon,
 	ZapIcon,
 } from 'lucide-react'
-import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DATA_ROLES, type MapPart } from '@/api/app-map'
 import { Dot, type DotTone } from '@/components/dot'
 import { Glyph } from '@/components/glyph'
 import { appHue, hueStyle } from '@/components/lane'
 import { Seg } from '@/components/seg'
-import { ago } from '@/lib/format'
+import { ago, asOf, whenIn } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 const MB = 1024 ** 2
@@ -150,6 +150,34 @@ export function partUse(p: MapPart): string {
 	// Memory adds up every copy, so say how many (#1712).
 	const copies = (p.copies ?? 0) > 1 ? ` across ${p.copies} copies` : ''
 	return `${fmt(p.memBytes)}${p.limitBytes ? ` of ${fmt(p.limitBytes)}` : ''}${copies}, ${Math.round(p.cpuPct)}% CPU`
+}
+
+/**
+ * "peaked 690 MB at 05:31": the most its copies used together in one minute of the last five,
+ * at the viewer's clock (#1795). Nothing when it is no higher than now (the figure beside it
+ * already says it), or when the server sent none.
+ */
+export function peakLine(p: MapPart): string {
+	if (p.outside || !p.peakBytes || !p.peakAt || p.peakBytes <= p.memBytes) return ''
+	if (fmt(p.peakBytes) === fmt(p.memBytes)) return ''
+	const at = whenIn(p.peakAt)
+	return `peaked ${fmt(p.peakBytes)}${at ? ` at ${at}` : ''}`
+}
+
+/**
+ * How old the map's figures are: "as of 12 s ago" (#1795). It counts on its own clock between
+ * reads, and not while the page is hidden. `readAt` is the map query's dataUpdatedAt.
+ */
+export function FigureAge({ readAt, className }: { readAt: number; className?: string }) {
+	const [now, setNow] = useState(() => Date.now())
+	useEffect(() => {
+		const t = setInterval(() => {
+			if (document.visibilityState !== 'hidden') setNow(Date.now())
+		}, 1000)
+		return () => clearInterval(t)
+	}, [])
+	const text = asOf(readAt, Math.max(now, readAt))
+	return text ? <span className={className}>{text}</span> : null
 }
 
 /** The icon for what a part does (v6 partIcon): one per role. */
@@ -418,6 +446,9 @@ export function PartsMap({
 					) : (
 						partUse(p)
 					)}
+					{peakLine(p) && p.status !== 'new' && !waits(p) && p.cpuPct != null && (
+						<span className="block truncate">{peakLine(p)}</span>
+					)}
 				</span>
 				{troubleNote(p, st.tone) && (
 					<span
@@ -638,6 +669,9 @@ function ListView({
 												<span className="min-w-0 flex-1">
 													<b className="font-semibold">{p.name}</b>{' '}
 													<span className="text-note text-ink-3">{partUse(p)}</span>
+													{peakLine(p) && p.cpuPct != null && (
+														<span className="ml-2 text-note text-ink-3">{`· ${peakLine(p)}`}</span>
+													)}
 													<span className="block text-note text-ink-3">{reachLine(p, parts)}</span>
 													{troubleNote(p, st.tone) && (
 														<span
