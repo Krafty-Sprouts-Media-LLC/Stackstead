@@ -92,7 +92,6 @@ window.SETTINGS = {
 			{ k: 'kept', label: 'Versions kept to roll back to', type: 'pick', def: 5, apply: 'now', opts: () => [[3, '3'], [5, '5'], [10, '10']], tip: 'How many earlier images are kept on the server for a one-click rollback.' },
 			{ k: 'replace', label: 'A newer push replaces an older one', type: 'switch', def: true, apply: 'now', tip: 'If you push twice quickly, only the newest is deployed.' },
 			{ k: 'hold', label: 'Hold deploys', type: 'pick', def: 'no', apply: 'now', opts: () => [['no', 'Not held'], ['1h', 'For 1 hour'], ['9', 'Until 09:00'], ['me', 'Until I say']], tip: 'Pushes wait instead of deploying, for example during a launch. Times are yours (' + tzOffset() + ').' },
-			{ k: 'group', label: 'Deploy group', type: 'action', cta: 'Change', hint: 'In telema', run: () => ACT.gpOpen(), tip: 'Parts built from one image deploy together, with one release step (migrations) and, if you like, watching the registry for new tags.' },
 			{ k: 'previews', label: 'A copy for each pull request', type: 'switch', def: false, apply: 'now', tip: 'Each pull request gets its own copy at its own address, removed when it closes.' },
 		] },
 		{ id: 'jobs', name: 'Scheduled jobs', icon: 'clock', lines: [

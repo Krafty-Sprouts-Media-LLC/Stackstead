@@ -62,7 +62,8 @@ function gpNow(g) {
 function gpHTML() {
 	const g = gpState()
 	const a = S.apps.find((x) => x.id === 'telema') || S.apps[0]
-	const parts = a.parts.filter((p) => !p.external).map((p) => p.name.toLowerCase())
+	// A database is never in a deploy group (the server refuses it), so the sample group is two app parts.
+	const parts = ['web', 'worker']
 	const sug = gpSuggest(GP_LIVE_TAG)
 	const opt = (k, title, inner) => `<div class="gp-opt ${g.mode === k ? 'on' : ''}"><button class="pick" data-act="gpMode" data-a="${k}" aria-pressed="${g.mode === k}"><span class="rad"></span>${title}</button>${g.mode === k ? `<div class="in">${inner}</div>` : ''}</div>`
 	const hooks = g.cmd || g.before || g.after
