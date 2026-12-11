@@ -7,11 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
-## [1.14.1]
-
 ### Fixes
 
-- An app's first deploy, linked to a new managed PostgreSQL, no longer signs in to it as the database's owner (#1825). The release step and the app's first start used the owner's login (a superuser) because the app's own user was not made yet when the deploy read its address; an app that refuses a superuser, such as TemeCMS, stopped at the release step. The deploy now makes and checks the app's own user once the new database is healthy, reads the address again, and stops with a plain message, changing nothing live, if that user is not ready. Nothing for you to do; deploy again if you meet that message.
+- An app's first deploy, linked to a new managed PostgreSQL, no longer signs in to it as the database's owner (#1825). The release step and the app's first start used the owner's login (a superuser) because the app's own user was not made yet when the deploy read its address; an app that refuses a superuser, such as TemeCMS, stopped at the release step. The deploy now makes the app's own user once the new database is healthy, reads the address again, and gives that to the release step, the start and scheduled parts; Stackstead checks the sign-in after the app is up. If the user cannot be made, the deploy goes on with the owner's login as before and says so in its log. Nothing for you to do.
 
 ## [1.14.0] - 2026-12-11
 

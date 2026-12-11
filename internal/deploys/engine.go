@@ -1912,10 +1912,14 @@ func (r *deployRun) steps(ctx context.Context) error {
 	// refreshAddress reads a part's variables again once its users are made,
 	// into the plans and release steps that hold it, so its release step and
 	// start sign in as its own user (#1825). Only the variables change.
-	refreshAddress := func(p Plan) error {
-		fresh, err := e.plan(ctx, e.d.Pool, r.req, []services.Service{p.Service}, tag, built)
-		if err != nil || len(fresh) != 1 {
-			return err
+	refreshAddress := func(p Plan, step string) error {
+		fresh, err := e.plan(databases.TrustMadeSince(ctx, d.CreatedAt), e.d.Pool, r.req, []services.Service{p.Service}, tag, built)
+		if err == nil && len(fresh) != 1 {
+			err = fmt.Errorf("%d plans for %s", len(fresh), p.Service.Name)
+		}
+		if err != nil {
+			e.d.Logf("deployment %s: reading %s's variables again: %v", d.ID, p.Service.Name, err)
+			return stepError{step, "Stackstead could not read " + p.Service.Name + "'s variables again after making its database user. Nothing live changed; deploy again."}
 		}
 		r.secret = append(r.secret, fresh[0].Resolved.SecretValues()...)
 		apply := func(q *Plan) {
@@ -1947,16 +1951,13 @@ func (r *deployRun) steps(ctx context.Context) error {
 		usersMade[p.Service.ID] = true
 		err := e.d.DBUsers(ctx, d.WorkspaceID, p.Service.ID)
 		var named *databases.NamedAgainError
-		var notReady *databases.NotReadyError
 		switch {
 		case err == nil:
 			// The plan read the app's address before its new database was
 			// there to make a user in, so it holds the owner's login (#1825).
-			return refreshAddress(p)
+			return refreshAddress(p, step)
 		case errors.As(err, &named):
 			return stepError{"start", named.Words}
-		case errors.As(err, &notReady):
-			return stepError{step, notReady.Words}
 		default:
 			r.log("Warning: %s's own database user is not made yet (%v); Stackstead tries again every minute", p.Service.Name, err)
 		}
@@ -1964,14 +1965,16 @@ func (r *deployRun) steps(ctx context.Context) error {
 	}
 	startOne := func(p Plan) error {
 		return sub(p, func() error {
-			if p.Desired.Schedule != "" {
-				r.log("%s runs on its schedule, so no copy starts now", p.Service.Name)
-				return nil // scheduled jobs run on their schedule, not all the time
-			}
+			// A scheduled part gets its own user and the address naming it as
+			// well: what is stored as running is what its runs read (#1825).
 			if err := makeUsers(p, "start"); err != nil {
 				return err
 			}
 			p = current(p)
+			if p.Desired.Schedule != "" {
+				r.log("%s runs on its schedule, so no copy starts now", p.Service.Name)
+				return nil // scheduled jobs run on their schedule, not all the time
+			}
 			r.log("Starting %d new cop%s of %s", p.Desired.Replicas, plural(p.Desired.Replicas, "y", "ies"), p.Service.Name)
 			res, err := job(proto.JobStart, p.Desired, nil, 5*time.Minute)
 			started[p.Service.ID] = res.Containers

@@ -7,7 +7,6 @@ package databases_test
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -31,8 +30,12 @@ type helper struct {
 	taken     map[string]bool
 	signInErr string
 	starting  bool // make, ensure and prove find PostgreSQL still starting up
-	dropErr   string
-	offline   bool
+	// needsDeploy makes a prove fail as the agent's does until the app is
+	// in the server's desired list, which only its first deploy's switch
+	// puts it in (#1825).
+	needsDeploy bool
+	dropErr     string
+	offline     bool
 	// made, when set, remembers the users made, so a second make of one
 	// finds its name taken, as a server would; slow holds each job a while
 	// before it is answered, so two callers overlap.
@@ -65,6 +68,8 @@ func (h *helper) RunJob(_ context.Context, _ uuid.UUID, j proto.Job, _ func(prot
 		res.OK, res.DBUser.Taken, res.Message = false, true, "a database of that name already exists"
 	case u.Op == proto.DBUserMake && h.made != nil:
 		h.made[u.User] = true
+	case u.Op == proto.DBUserProve && h.needsDeploy:
+		res.OK, res.DBUser.Error = false, "The app is not on this server yet, so it could not sign in. It is tried again after its deploy."
 	case u.Op == proto.DBUserProve && h.signInErr != "":
 		res.OK, res.DBUser.Error = false, h.signInErr
 	case u.Op == proto.DBUserDrop && h.dropErr != "":
@@ -479,42 +484,89 @@ func TestUserNameClashPicksAgain(t *testing.T) {
 	}
 }
 
-// A deploy makes and proves an app's PostgreSQL user before the release step
-// (#1825): until it did, the address named the owner, a superuser. A database
-// still starting up is a NotReadyError, so the deploy stops rather than hand
-// out the owner; an app that set its own address is left alone.
-func TestMakeForAppMakesAndProvesAPostgresUser(t *testing.T) {
+// A deploy makes an app's PostgreSQL user before its release step (#1825)
+// and trusts it for that deploy though no proof can pass before the app's
+// first switch (the agent proves from the app's network, which exists only
+// once the app is in the server's desired list). Anything else keeps the old
+// way: the owner's address, with the error said.
+func TestMakeForAppMakesAUserThatIsTrustedForTheDeploy(t *testing.T) {
 	w := newUsersWorld(t)
 	ctx := context.Background()
-	_, _ = w.pool.Exec(ctx, `update services set status = 'stopped' where id = $1`, w.db) // a new database: not running yet
+	_, _ = w.pool.Exec(ctx, `update services set status = 'stopped' where id = $1`, w.db) // a new database
 	if _, err := w.pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, w.db, w.web); err != nil {
 		t.Fatal(err)
 	}
-	if u := w.url(t); !strings.HasPrefix(u, "postgresql://app:") {
-		t.Fatalf("before: %s", u)
-	}
-
-	w.h.starting = true
-	var notReady *databases.NotReadyError
-	if err := w.u.MakeForApp(ctx, w.ws, w.web); !errors.As(err, &notReady) {
-		t.Fatalf("a database starting up: err = %v, want NotReadyError", err)
-	}
-	if u := w.url(t); !strings.HasPrefix(u, "postgresql://app:") {
-		t.Fatalf("still starting: %s", u)
-	}
-
-	w.h.starting = false
-	w.h.reset()
+	w.h.needsDeploy = true
+	began := time.Now().Add(-time.Minute)
 	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil {
 		t.Fatal(err)
 	}
-	if u := w.url(t); !strings.HasPrefix(u, "postgresql://shop_web:") {
-		t.Fatalf("after: %s", u)
+	if got := w.h.ops(); got != "make shop_web" {
+		t.Fatalf("jobs = %s, want only the make (a proof cannot pass before the first switch)", got)
 	}
-	// Once proved, a second deploy sends nothing.
+	trusted := func(c context.Context) string {
+		web, _ := services.Get(c, w.pool, admin, w.ws, w.web)
+		auto, err := databases.Automatic(w.box)(c, w.pool, web)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return auto["DATABASE_URL"].Value
+	}
+	if u := trusted(databases.TrustMadeSince(ctx, began)); !strings.HasPrefix(u, "postgresql://shop_web:") {
+		t.Fatalf("the deploy's address = %s", u)
+	}
+	if u := trusted(ctx); !strings.HasPrefix(u, "postgresql://app:") {
+		t.Fatalf("outside the deploy, until proved = %s", u)
+	}
+	if u := trusted(databases.TrustMadeSince(ctx, time.Now().Add(time.Hour))); !strings.HasPrefix(u, "postgresql://app:") {
+		t.Fatalf("a user made before the deploy, never proved = %s", u)
+	}
+	// Once the app is on the server the minute's loop proves it.
+	w.h.needsDeploy = false
+	_, _ = w.pool.Exec(ctx, `update services set status = 'running' where id = $1`, w.db)
+	w.now = w.now.Add(time.Minute)
+	_ = w.u.Tick(ctx)
+	if u := w.url(t); !strings.HasPrefix(u, "postgresql://shop_web:") {
+		t.Fatalf("after the proof = %s", u)
+	}
+}
+
+// A user that exists but never proved is left as it is: the deploy gives
+// the owner's address, as before, and sends no job.
+func TestMakeForAppLeavesAnUnprovedUserAlone(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	w.h.needsDeploy = true
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	w.tick(t) // made, its proof fails: the app is not on the server
 	w.h.reset()
 	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
-		t.Fatalf("again: %v, jobs %q", err, w.h.ops())
+		t.Fatalf("err %v, jobs %q", err, w.h.ops())
+	}
+	web, _ := services.Get(ctx, w.pool, admin, w.ws, w.web)
+	auto, _ := databases.Automatic(w.box)(databases.TrustMadeSince(ctx, time.Now().Add(time.Minute)), w.pool, web)
+	if u := auto["DATABASE_URL"].Value; !strings.HasPrefix(u, "postgresql://app:") {
+		t.Fatalf("address = %s", u)
+	}
+}
+
+// A make that fails (the database still starting up after the helper's
+// wait) is an error for the deploy to warn about, and the address stays the
+// owner's.
+func TestMakeForAppFailureFallsBackToTheOwner(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	if _, err := w.pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, w.db, w.web); err != nil {
+		t.Fatal(err)
+	}
+	w.h.starting = true
+	if err := w.u.MakeForApp(ctx, w.ws, w.web); err == nil || !strings.Contains(err.Error(), "starting up") {
+		t.Fatalf("err = %v", err)
+	}
+	web, _ := services.Get(ctx, w.pool, admin, w.ws, w.web)
+	auto, _ := databases.Automatic(w.box)(databases.TrustMadeSince(ctx, time.Now().Add(-time.Minute)), w.pool, web)
+	if u := auto["DATABASE_URL"].Value; !strings.HasPrefix(u, "postgresql://app:") {
+		t.Fatalf("address = %s", u)
 	}
 }
 
