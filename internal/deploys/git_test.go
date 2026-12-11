@@ -1012,3 +1012,36 @@ func TestPush_ReleaseStepDropsThePartsEntrypoint(t *testing.T) {
 	}
 	t.Fatal("no release step ran")
 }
+
+// #1800: with the app set to build on GitHub, a push builds nothing on the
+// server, whichever source a part still says it has; the workflow's own call
+// deploys. The push says so in its reason.
+func TestPush_AppBuildingOnGitHubBuildsNothingOnTheServer(t *testing.T) {
+	g := setupGit(t)
+	ctx := context.Background()
+	if names, _ := g.affected(t, push(commit('a'))); !slices.Equal(names, []string{"web"}) {
+		t.Fatalf("before the switch, a push affects %v, want web", names)
+	}
+	if _, err := g.pool.Exec(ctx, `update projects set build_where = 'github', production_env_id = $1
+		where id = (select project_id from environments where id = $1)`, g.env); err != nil {
+		t.Fatal(err)
+	}
+	names, reason := g.affected(t, push(commit('b')))
+	if len(names) != 0 || !strings.Contains(reason, "GitHub") || !strings.Contains(reason, "web") {
+		t.Fatalf("on GitHub, a push affects %v (%q), want nothing, and the reason names GitHub", names, reason)
+	}
+	ids, outcome := g.onPush(t, "d-github", push(commit('b')))
+	if len(ids) != 0 || !strings.Contains(outcome, "GitHub") {
+		t.Fatalf("a push built %v (%q) on the server of an app that builds on GitHub", ids, outcome)
+	}
+	if g.h.count(proto.JobBuild) != 0 {
+		t.Fatalf("the helper was asked to build %d times", g.h.count(proto.JobBuild))
+	}
+	// Back on the server, the same push builds again.
+	if _, err := g.pool.Exec(ctx, `update projects set build_where = 'server'`); err != nil {
+		t.Fatal(err)
+	}
+	if names, _ := g.affected(t, push(commit('c'))); !slices.Equal(names, []string{"web"}) {
+		t.Fatalf("after switching back, a push affects %v, want web", names)
+	}
+}

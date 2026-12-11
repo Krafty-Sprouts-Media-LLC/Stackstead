@@ -89,7 +89,13 @@ func (e *Engine) Affected(ctx context.Context, q db.Querier, p github.Push) ([]s
 // for a branch, follows that branch), each saying whether this push deploys it.
 func (e *Engine) candidates(ctx context.Context, q db.Querier, p github.Push) (uuid.UUID, []candidate, string, error) {
 	branch, isBranch := strings.CutPrefix(p.Ref, "refs/heads/")
-	rows, err := q.Query(ctx, `select s.id, s.workspace_id, s.environment_id, e.git_branch from services s join environments e on e.id = s.environment_id
+	// An app that builds on GitHub (#1800) builds nothing here: its workflow
+	// builds and then calls Stackstead to deploy. Only its production
+	// environment moved; its other copies still build on their server.
+	rows, err := q.Query(ctx, `select s.id, s.workspace_id, s.environment_id, e.git_branch,
+			exists (select 1 from projects p where p.id = e.project_id and p.build_where = 'github'
+				and p.production_env_id is not distinct from e.id), s.name
+		from services s join environments e on e.id = s.environment_id
 		where s.source->>'active' = 'git' and s.source_access_lost_at is null
 		and e.pull_request is null -- a preview deploys its pull request's commit, never a push (#1306)
 		and (s.source->'git'->>'installationId')::bigint = $1 and (s.source->'git'->>'repoId')::bigint = $2
@@ -99,14 +105,20 @@ func (e *Engine) candidates(ctx context.Context, q db.Querier, p github.Push) (u
 	}
 	type found struct{ id, ws, env uuid.UUID }
 	var list []found
+	var onGitHub []string // parts left to their app's GitHub workflow
 	for rows.Next() {
 		var f found
-		var follows string
-		if err := rows.Scan(&f.id, &f.ws, &f.env, &follows); err != nil {
+		var follows, name string
+		var github bool
+		if err := rows.Scan(&f.id, &f.ws, &f.env, &follows, &github, &name); err != nil {
 			rows.Close()
 			return uuid.Nil, nil, "", err
 		}
 		if isBranch && follows != branch {
+			continue
+		}
+		if github {
+			onGitHub = append(onGitHub, name)
 			continue
 		}
 		list = append(list, f)
@@ -146,6 +158,8 @@ func (e *Engine) candidates(ctx context.Context, q db.Querier, p github.Push) (u
 			reason = p.Ref + " is not a branch, so nothing was deployed"
 		}
 		return ws, ignoreAll(cands, reason), reason, nil
+	case len(cands) == 0 && len(onGitHub) > 0:
+		return ws, nil, githubReason(onGitHub), nil
 	case len(cands) == 0:
 		return ws, nil, "no service builds from " + branch + " of " + p.FullName, nil
 	}
@@ -185,7 +199,18 @@ func (e *Engine) candidates(ctx context.Context, q db.Querier, p github.Push) (u
 	if len(left) > 0 {
 		reason = "not deployed: " + strings.Join(left, "; ")
 	}
+	if len(onGitHub) > 0 {
+		reason = strings.TrimSpace(reason + " " + githubReason(onGitHub))
+	}
 	return ws, cands, reason, nil
+}
+
+// githubReason says that parts were left to their app's GitHub workflow
+// (#1800): nothing is built here for them, and their deploy comes in when
+// the workflow's call does.
+func githubReason(names []string) string {
+	slices.Sort(names)
+	return strings.Join(names, ", ") + " builds on GitHub, so nothing was built here: the app's workflow deploys it once its images are pushed"
 }
 
 func ignoreAll(cands []candidate, why string) []candidate {
