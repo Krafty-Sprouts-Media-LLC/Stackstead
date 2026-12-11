@@ -202,13 +202,13 @@ Webhooks made before signed deliveries carry the deploy token in their address, 
 
 Stackstead can check your registry and deploy new images by itself, with nothing in CI. Watching belongs to a deploy group.
 
-1. Open the app, **Settings**, and under **Deploy behaviour** choose **Change** on the **Deploy group** line. In the **Deploy group** panel, give the group an image repository (for example `ghcr.io/your-org/booking-api`). A part that is already in a group skips making one.
-2. Under **Registry watching**, write what to follow under **Watch for**:
+1. Open the app, **Settings**, and under **Deploy behaviour** choose **Change** on the **Deploy group** line. In the **Deploy group** panel, under **How new versions arrive**, choose **When a new image is published**, and give the group an image repository (for example `ghcr.io/your-org/booking-api`). A part that is already in a group skips making one. The panel's other two choices only explain: **When I push to GitHub** (an app built from Git) and **When my CI says so** (a deploy token, above).
+2. Write what to follow under **Watch for**. Stackstead suggests a pattern from the running tag: `1.*` when it runs `1.2.0`, `v2.*` when it runs `v2.4.0`:
    - a tag, such as `latest`: a new image is deployed whenever the tag points at a new one;
    - a version pattern, such as `v*` or `v2.*`: the newest release version that matches and is newer than the running one is deployed. Pre-releases (`v2.4.0-rc.1`) are skipped.
-3. Choose how often to **check every**: 1 minute (the default) up to 1 hour. Then choose **Watch**.
+3. Choose how often to **check every**: 1 minute (the default) up to 1 hour. Then choose **Save how new versions arrive**.
 
-It says *Watching for v2.\*. New images deploy by themselves.* Like a CI deploy, it changes only the image; staged changes wait for a deploy from the dashboard. **Stop watching** ends it.
+A sentence says what happens now, for example *New 1.x images of ghcr.io/your-org/booking-api deploy by themselves, checked every minute.* A new major version (a `2.0.0` while you follow `1.*`) is skipped and listed in the trigger log on **Deployments**. Like a CI deploy, it changes only the image; staged changes wait for a deploy from the dashboard. **Stop watching** ends it.
 
 ## The trigger log
 

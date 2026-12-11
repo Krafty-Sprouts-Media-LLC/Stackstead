@@ -70,8 +70,8 @@ A second database of the same engine gets its name, in capitals with `_` for `-`
 
 The release step is a command that runs once per deploy, before the new copies start, while the old version keeps serving. Use it for database migrations.
 
-1. Add an app asks for it before **Deploy**, under **Release step**, and suggests one when it finds migrations. To set or change it later, open the app, **Settings**, and under **Deploy behaviour** edit **Release command**. The step belongs to the app's deploy group; **Change** on the **Deploy group** line opens the **Deploy group** panel, which has the same **Release step** section.
-2. In the **Release step** section, enter the command, for example:
+1. Add an app asks for it before **Deploy**, under **Release step**, and suggests one when it finds migrations. To set or change it later, open the app, **Settings**, and under **Deploy behaviour** edit **Release command**. The step belongs to the app's deploy group; **Change** on the **Deploy group** line opens the **Deploy group** panel, which has the same step under **Commands around a deploy**.
+2. Under **Commands around a deploy**, enter the command, for example:
 
    ```sh
    php artisan migrate --force
