@@ -395,7 +395,7 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 				<span className="text-ink-2">
 					{myChoice
 						? (CHOICES.find(([c]) => c === myChoice)?.[1] ?? myChoice)
-						: mine.isError
+						: mine.isError || mine.isSuccess
 							? 'Could not read your choice'
 							: 'Reading your choice…'}
 				</span>

@@ -381,4 +381,21 @@ describe('Where alerts go: who hears about which alert', () => {
 		const go = await screen.findByRole('link', { name: 'Choose: Alerts by email' })
 		expect(go).toHaveAttribute('href', '/w1/settings/account')
 	})
+
+	it('Where alerts go says so when your choice has no row, instead of reading for good (#1826)', async () => {
+		api('developer', {
+			'GET /api/v1/me/notifications': { body: { workspaces: [] } },
+			[`GET ${W}/notifications`]: {
+				body: {
+					outage: { nobody: false, sentence: 'x' },
+					quiet: { on: false, from: '23:00', until: '07:00', zone: 'UTC', now: false, next: null, says: '' },
+					roleDefaults: { owner: 'all', developer: 'mine' },
+					admin: false,
+				},
+			},
+		})
+		renderAt('/w1/settings/alerts')
+		expect((await screen.findAllByText('Could not read your choice')).length).toBeGreaterThan(0)
+		expect(screen.queryByText('Reading your choice…')).not.toBeInTheDocument()
+	})
 })
