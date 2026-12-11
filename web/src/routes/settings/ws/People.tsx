@@ -229,8 +229,11 @@ export function People() {
 			</ul>
 			<p className="py-2.5 pb-3.5 text-note text-ink-3">
 				Owners can do everything. Admins everything but delete the workspace. Developers deploy and read logs.
-				Viewers only look.{' '}
-				{/* Instance admins, who run the whole installation, are made elsewhere (#1779). */}
+				Viewers only look.
+			</p>
+			{/* Instance admins, who run the whole installation, are made elsewhere (#1779). Its own line, so the
+			    roles sentence stays the drawing's one line. */}
+			<p className="-mt-2 pb-3.5 text-note text-ink-3">
 				These roles are for {w.name} only; instance admins run the whole installation and its control server.{' '}
 				{me.data?.user.instanceAdmin ? (
 					<>
