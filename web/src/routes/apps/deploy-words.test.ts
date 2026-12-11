@@ -107,8 +107,8 @@ describe('what changed', () => {
 			],
 		})
 		expect(changesOf(e)).toEqual([
-			{ serviceId: 'postgres', what: 'memory', from: '384 MB', to: '512 MB' },
-			{ serviceId: 'postgres', what: 'CPU', from: '0.5', to: '1' },
+			{ serviceId: 'postgres', what: 'memory', from: '384 MB', to: '512 MB', up: true },
+			{ serviceId: 'postgres', what: 'CPU', from: '0.5', to: '1', up: true },
 		])
 	})
 	it('writes memory in MB or GB', () => {

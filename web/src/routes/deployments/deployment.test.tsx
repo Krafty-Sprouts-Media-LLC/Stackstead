@@ -9,6 +9,12 @@ import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
 
+/** The technical log is hidden until it is asked for (#1794). */
+async function openLog() {
+	await userEvent.click(await screen.findByRole('button', { name: 'Show the log' }))
+	return screen.findByRole('region', { name: 'Step log' })
+}
+
 const W = '/api/v1/workspaces/w1'
 const SHA = `4f1c2a9${'0'.repeat(33)}`
 const at = (s: number) => new Date(Date.UTC(2026, 10, 10, 14, 2, s)).toISOString()
@@ -95,7 +101,7 @@ describe('the pipeline screen', () => {
 			() => FAILED_STEPS,
 		)
 		renderAt('/w1/deployments/d1')
-		const log = await screen.findByRole('region', { name: 'Step log' })
+		const log = await openLog()
 		expect(await within(log).findByText(/column "reminder_sent_at" already exists/)).toBeInTheDocument()
 		expect(within(log).getByRole('heading', { name: /^Release step/ })).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /^Release step/, pressed: true })).toBeInTheDocument()
@@ -118,7 +124,7 @@ describe('the pipeline screen', () => {
 			},
 		)
 		renderAt('/w1/deployments/d1')
-		const log = await screen.findByRole('region', { name: 'Step log' })
+		const log = await openLog()
 		await within(log).findByText(/column "reminder_sent_at" already exists/)
 		await userEvent.click(screen.getByRole('button', { name: /^GitHub checks/ }))
 		expect(await within(log).findByText('Reading the log…')).toBeInTheDocument()
@@ -133,7 +139,7 @@ describe('the pipeline screen', () => {
 			() => FAILED_STEPS,
 		)
 		renderAt('/w1/deployments/d1')
-		await screen.findByRole('region', { name: 'Step log' })
+		await openLog()
 		for (const b of screen.getAllByRole('button', { name: /^(GitHub checks|Release step)/ })) {
 			const label = b.querySelector('span.truncate') as HTMLElement
 			expect(label.getAttribute('title')).toBe(label.textContent)
@@ -147,6 +153,7 @@ describe('the pipeline screen', () => {
 			() => [step('build:s1', 'succeeded', 2, 20, 50), step('build:s2', 'waiting', 2, null, null)],
 		)
 		renderAt('/w1/deployments/d1')
+		await openLog()
 		const first = await screen.findByRole('button', { name: /^booking-api/ })
 		const second = screen.getByRole('button', { name: /^booking-web/ })
 		expect(first).toHaveTextContent('waited 18 s for a build slot')
@@ -161,7 +168,7 @@ describe('the pipeline screen', () => {
 			() => FAILED_STEPS,
 		)
 		renderAt('/w1/deployments/d1')
-		const log = await screen.findByRole('region', { name: 'Step log' })
+		const log = await openLog()
 		await userEvent.click(await within(log).findByRole('button', { name: 'Show every step' }))
 		expect(within(log).getByRole('heading', { name: 'Every step' })).toBeInTheDocument()
 		expect(within(log).getByText('whole log line two')).toBeInTheDocument()
@@ -288,5 +295,144 @@ describe('deployments in the redesign', () => {
 		renderAt('/w1/deployments/d1')
 		expect(await screen.findByRole('heading', { level: 1, name: /^8 · 56a1737/ })).toBeInTheDocument()
 		expect(screen.queryByText(/56a1737794e36c3e/)).toBeNull()
+	})
+})
+
+const settingsEntry = {
+	id: 'dep-1',
+	deploymentIds: ['d1'],
+	state: 'succeeded',
+	trigger: 'dashboard',
+	startedBy: 'Ada',
+	startedByUserId: ME.user.id,
+	createdAt: at(0),
+	startedAt: at(1),
+	finishedAt: at(9),
+	tag: 'latest',
+	source: 'registry',
+	commit: '',
+	commitMessage: '',
+	label: '',
+	rollbackOf: null,
+	live: false,
+	versionLive: true,
+	failedStep: '',
+	reason: '',
+	parts: [
+		{
+			serviceId: 's1',
+			name: 'booking-api',
+			kind: 'database',
+			deploymentId: 'd1',
+			state: 'live',
+			version: { image: 'postgres', tag: '18-trixie', memoryBytes: 512 << 20, cpu: 1 },
+			before: {
+				deployId: 'x',
+				deploymentId: 'x',
+				at: at(-100),
+				version: { image: 'postgres', tag: '18-trixie', memoryBytes: 384 << 20, cpu: 0.5 },
+			},
+		},
+	],
+}
+const DONE_STEPS = [
+	step('pull', 'succeeded', 0, 0, 1),
+	step('start', 'succeeded', 1, 1, 5),
+	step('switch', 'succeeded', 5, 5, 7),
+	step('stop', 'succeeded', 7, 7, 9),
+]
+const settingsDeployment = () =>
+	deployment({
+		status: 'succeeded',
+		failedStep: '',
+		reason: '',
+		trigger: 'dashboard',
+		source: 'registry',
+		commit: '',
+		finishedAt: at(9),
+		serviceIds: ['s1'],
+		services: [{ id: 's1', name: 'booking-api' }],
+		images: {},
+		entry: settingsEntry,
+	})
+
+describe('one deployment, in plain words (#1794)', () => {
+	it('says what happened and what changed, with the facts', async () => {
+		api('developer', settingsDeployment, () => DONE_STEPS)
+		renderAt('/w1/deployments/d1')
+		expect(
+			await screen.findByRole('heading', { level: 1, name: /^New memory and CPU for booking-api/ }),
+		).toBeInTheDocument()
+		expect(screen.getByText('Done · running now')).toBeInTheDocument()
+		expect(
+			screen.getByText(/^You gave booking-api more memory and CPU \(memory 384 MB → 512 MB, CPU 0.5 → 1\)\./),
+		).toBeInTheDocument()
+		const facts = screen.getByText('Started').closest('dl') as HTMLElement
+		expect(within(facts).getByText('memory 384 MB → 512 MB, CPU 0.5 → 1')).toBeInTheDocument()
+		expect(within(facts).getByText('booking-api runs')).toBeInTheDocument()
+		expect(within(facts).getByText('PostgreSQL 18, from the image', { exact: false })).toBeInTheDocument()
+		expect(within(facts).getByText('postgres:18-trixie')).toBeInTheDocument()
+		expect(within(facts).getByText('edge-01')).toBeInTheDocument()
+	})
+
+	it('tells the steps as sentences with their times', async () => {
+		api('developer', settingsDeployment, () => DONE_STEPS)
+		renderAt('/w1/deployments/d1')
+		const happened = await screen.findByRole('region', { name: 'What happened' })
+		expect(within(happened).getByText('Got the image')).toBeInTheDocument()
+		expect(within(happened).getByText('postgres:18-trixie was made ready on the server.')).toBeInTheDocument()
+		expect(within(happened).getByText('Started a new copy with the new size')).toBeInTheDocument()
+		expect(within(happened).getByText('Stopped the old copies')).toBeInTheDocument()
+		expect(within(happened).getAllByText(/^\d{2}:\d{2}:\d{2}$/)).toHaveLength(4)
+	})
+
+	it('hides the technical log until Show the log, and downloads it', async () => {
+		api('developer', settingsDeployment, () => DONE_STEPS)
+		renderAt('/w1/deployments/d1')
+		const show = await screen.findByRole('button', { name: 'Show the log' })
+		expect(screen.queryByRole('region', { name: 'Step log' })).toBeNull()
+		expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument()
+		await userEvent.click(show)
+		expect(await screen.findByRole('region', { name: 'Step log' })).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Hide the log' }))
+		expect(screen.queryByRole('region', { name: 'Step log' })).toBeNull()
+	})
+
+	it('offers Deploy this again to a developer, and the way back to the app', async () => {
+		const calls = api('developer', settingsDeployment, () => DONE_STEPS, {
+			[`POST ${W}/environments/e1/deploy`]: { body: { deployId: 'n1' } },
+		})
+		renderAt('/w1/deployments/d1')
+		expect(await screen.findByRole('link', { name: /deployments$/ })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/deployments',
+		)
+		await userEvent.click(await screen.findByRole('button', { name: 'Deploy this again' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/environments/e1/deploy`)).toBe(true),
+		)
+	})
+
+	it('offers a viewer no Deploy this again', async () => {
+		api('viewer', settingsDeployment, () => DONE_STEPS)
+		renderAt('/w1/deployments/d1')
+		await screen.findByRole('button', { name: 'Show the log' })
+		expect(screen.queryByRole('button', { name: 'Deploy this again' })).toBeNull()
+	})
+
+	it('retries a failed deploy when it is deployed again', async () => {
+		const calls = api(
+			'developer',
+			() => deployment(),
+			() => FAILED_STEPS,
+			{
+				[`POST ${W}/deployments/d1/retry`]: { body: { deploymentId: 'd2' } },
+			},
+		)
+		renderAt('/w1/deployments/d1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Deploy this again' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/deployments/d1/retry`)).toBe(true),
+		)
 	})
 })

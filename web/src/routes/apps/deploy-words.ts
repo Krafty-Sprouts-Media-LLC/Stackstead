@@ -58,7 +58,17 @@ export function memoryWords(bytes: number): string {
 }
 
 /** One thing a deploy changed about a part. */
-export type Change = { serviceId: string; what: 'memory' | 'CPU' | 'copies'; from: string; to: string }
+/** `up` is whether it got bigger (no limit counts as the biggest). */
+export type Change = {
+	serviceId: string
+	what: 'memory' | 'CPU' | 'copies'
+	from: string
+	to: string
+	up: boolean
+}
+
+/** Whether a size grew: 0 is no limit, the biggest of all. */
+const bigger = (was: number, now: number) => (now === 0 ? true : was === 0 ? false : now > was)
 
 /** What a deploy changed in its parts' sizes, from each version and the one before it. */
 export function changesOf(e: Entry): Change[] {
@@ -73,6 +83,7 @@ export function changesOf(e: Entry): Change[] {
 				what: 'memory',
 				from: memoryWords(was.memoryBytes ?? 0),
 				to: memoryWords(now.memoryBytes ?? 0),
+				up: bigger(was.memoryBytes ?? 0, now.memoryBytes ?? 0),
 			})
 		if ((was.cpu ?? 0) !== (now.cpu ?? 0))
 			out.push({
@@ -80,6 +91,7 @@ export function changesOf(e: Entry): Change[] {
 				what: 'CPU',
 				from: was.cpu ? String(was.cpu) : 'no limit',
 				to: now.cpu ? String(now.cpu) : 'no limit',
+				up: bigger(was.cpu ?? 0, now.cpu ?? 0),
 			})
 		if ((was.replicas ?? 0) !== (now.replicas ?? 0) && was.replicas && now.replicas)
 			out.push({
@@ -119,7 +131,7 @@ export function kindOf(e: Entry): 'code' | 'settings' {
 }
 
 /** The words for what changed, as the title and the second line use them: "memory and CPU". */
-function changedThings(changes: Change[]): string {
+export function changedThings(changes: Change[]): string {
 	const things = ['memory', 'CPU', 'copies'].filter((w) => changes.some((c) => c.what === w))
 	return joinNames(things)
 }
