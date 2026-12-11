@@ -247,13 +247,25 @@ export function AppLogs({
 	})
 
 	// The last lines of copies that stopped, kept by the control server for 7 days (#960).
-	// Asked for the time searched (#1786); Live has no end and reads it again as it runs.
-	const from0 = page.data?.from
+	// Asked for the time searched (#1786); Live has no end and reads it again as it runs. Live's
+	// start is pinned to when Live began, so a page read again does not move it and drop older stops.
 	const to0 = page.data?.to
+	const [liveStart, setLiveStart] = useState<string | null>(null)
+	useEffect(() => {
+		setLiveStart(live ? new Date(Date.now() - LIVE_MS).toISOString() : null)
+	}, [live])
+	const from0 = live ? (liveStart ?? page.data?.from) : page.data?.from
+	// Live reads this every few times its own interval: the answer is not cheap (secrets are opened
+	// for each part), and a stop shows within 20 s.
 	const stoppedQ = useQuery({
 		...stoppedCopiesQuery(w.id, project.id, env?.name ?? '', { from: from0, to: live ? undefined : to0 }),
 		enabled: !!env && !!from0,
-		refetchInterval: live ? LIVE_EVERY_MS : false,
+		refetchInterval: live ? LIVE_EVERY_MS * 5 : false,
+		// The last answer stays on screen while the next is read, for the same app and environment.
+		placeholderData: (prev, prevQuery) =>
+			prevQuery?.queryKey[2] === project.id && prevQuery?.queryKey[4] === (env?.name ?? '')
+				? prev
+				: undefined,
 	})
 	const kept = useCallback(
 		(found: Row[], serviceId?: string): Row[] =>

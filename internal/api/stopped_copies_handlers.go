@@ -128,7 +128,7 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.Pool.Query(ctx, `select p.service_id, p.name, p.container, p.stopped_at, p.exit_code, p.replaced, p.lines, pk.peak, pk.lim from (
 			select c.service_id, x.name, c.container, c.stopped_at, c.exit_code, c.replaced, c.lines,
-				row_number() over (partition by c.service_id order by c.stopped_at desc, c.container) as n
+				row_number() over (partition by c.service_id, c.lines = '[]'::jsonb order by c.stopped_at desc, c.container) as n
 			from stopped_copies c
 			join services x on x.id = c.service_id
 			where x.workspace_id = $1 and x.environment_id = $2 and c.stopped_at >= $3) p

@@ -601,3 +601,29 @@ func TestInsertPeakFinals_RaiseOnlyTheirRunsLatestMinute(t *testing.T) {
 		t.Fatalf("%d container samples, want 3: a final peak is no sample", samples)
 	}
 }
+
+// Copies that wrote nothing (replaced by a deploy) keep their own share: a part deployed often
+// must not push out the crash copies that have lines (#1786 review).
+func TestEmptyReplacedCopiesDoNotEvictCrashCopies(t *testing.T) {
+	ctx := context.Background()
+	pool, server := newServer(t)
+	svc := partOn(t, pool, server)
+	at := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
+	var cs []proto.StoppedCopy
+	for i := 0; i < 5; i++ {
+		cs = append(cs, proto.StoppedCopy{ServiceID: svc.String(), Container: fmt.Sprintf("ss-1-aaaaaaaa-%d", i+1),
+			At: at.Add(time.Duration(i) * time.Minute), Lines: []proto.LogLine{{At: at, Text: "boom"}}})
+	}
+	for i := 0; i < 50; i++ {
+		cs = append(cs, proto.StoppedCopy{ServiceID: svc.String(), Container: fmt.Sprintf("ss-1-aaaaaaaa-%d", i+100),
+			At: at.Add(time.Hour + time.Duration(i)*time.Minute), Replaced: true})
+	}
+	if err := metrics.InsertStoppedCopies(ctx, pool, server, cs, nil); err != nil {
+		t.Fatal(err)
+	}
+	var withLines, empty int
+	_ = pool.QueryRow(ctx, `select count(*) filter (where lines <> '[]'::jsonb), count(*) filter (where lines = '[]'::jsonb) from stopped_copies where service_id = $1`, svc).Scan(&withLines, &empty)
+	if withLines != 5 || empty == 0 || empty > proto.StoppedCopiesPerPart {
+		t.Fatalf("%d copies with lines and %d empty, want all 5 kept and a small number of empty ones", withLines, empty)
+	}
+}

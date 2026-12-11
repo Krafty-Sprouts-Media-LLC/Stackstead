@@ -184,6 +184,40 @@ func TestStoppedCopiesHaveACapPerPart(t *testing.T) {
 	}
 }
 
+// Replaced copies that wrote nothing have their own share of a part's rows, so a part deployed
+// often does not hide its older crash copy (#1786 review).
+func TestEmptyReplacedCopiesDoNotHideACrashCopy(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	proj, envID, svc, _ := e.project(t, c, ws)
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	for i := range 12 {
+		if _, err := e.deps.Pool.Exec(ctx, `insert into stopped_copies (service_id, container, stopped_at, server_id, replaced, lines, bytes)
+			values ($1, $2, $3, $4, true, '[]', 0)`, svc, "ss-1-aaaaaaaa-"+strconv.Itoa(i+10), now.Add(-time.Duration(i)*time.Minute), server); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.deps.Pool.Exec(ctx, `insert into stopped_copies (service_id, container, stopped_at, server_id, lines, bytes)
+		values ($1, 'ss-1-aaaaaaaa-1', $2, $3, '[{"at":"2026-11-29T00:00:00Z","text":"boom"}]', 4)`, svc, now.Add(-time.Hour), server); err != nil {
+		t.Fatal(err)
+	}
+	_, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/projects/"+proj+"/logs/stopped?env=production", nil)
+	crash := 0
+	for _, x := range out["copies"].([]any) {
+		if len(x.(map[string]any)["lines"].([]any)) > 0 {
+			crash++
+		}
+	}
+	if crash != 1 {
+		t.Fatalf("%d copies with lines in the answer, want the crash copy", crash)
+	}
+}
+
 // One part's older copies give way once its own bytes pass the per-part cap,
 // so a part with big output cannot fill the answer (#1032). Without the cap
 // all five 100 KB copies would be shown; with it only the newest two fit in 256 KB.

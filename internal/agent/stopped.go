@@ -54,6 +54,10 @@ func (r *Reconciler) noteStopped(ctx context.Context, c proto.ContainerState, re
 	if len(lines) == 0 && !replaced {
 		return
 	}
+	// A read that ran out of time saw nothing, which is not a copy that wrote nothing.
+	if len(lines) == 0 && ctx.Err() != nil {
+		return
+	}
 	sc := proto.StoppedCopy{ServiceID: c.ServiceID, Container: c.Name, At: r.Now(), Replaced: replaced, Lines: lines}
 	if !replaced {
 		code := c.ExitCode

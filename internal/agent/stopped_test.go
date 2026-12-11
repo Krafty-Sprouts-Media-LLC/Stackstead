@@ -176,3 +176,32 @@ func TestStoppedCopyReadsOnlyItsTail(t *testing.T) {
 		t.Fatalf("stopped = %+v", got)
 	}
 }
+
+// hangDocker is the fake Docker whose tail read never answers until it is cut off.
+type hangDocker struct{ *fakeDocker }
+
+func (h *hangDocker) LogsTail(ctx context.Context, id string, n int) (<-chan proto.LogLine, error) {
+	out := make(chan proto.LogLine)
+	go func() { <-ctx.Done(); close(out) }()
+	return out, nil
+}
+
+// A log read that runs out of time says nothing about the copy: it is not a replaced copy that
+// "wrote nothing" (#1786 review).
+func TestReplacedCopyWhoseLogReadTimedOutIsNotReported(t *testing.T) {
+	f := &hangDocker{fakeDocker: newFakeDocker()}
+	r, err := agent.NewReconciler(f, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1 := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, v1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Apply(context.Background(), desired(2, svc("aaaaaaaa-0000", "web:v2", 1))); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.TakeStopped(); len(got) != 0 {
+		t.Fatalf("stopped = %+v, want nothing for a read that timed out", got)
+	}
+}
