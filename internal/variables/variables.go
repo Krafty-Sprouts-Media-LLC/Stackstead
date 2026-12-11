@@ -33,6 +33,12 @@ type Which int
 const (
 	Next Which = iota
 	Live
+	// FirstDeploy is what a part's first deploy from CI, the registry or Git
+	// reads (#1653): its own variables as staged, and the environment's
+	// shared ones as they run now, so the part does not run on a shared
+	// change the owner has not deployed. A shared variable with no live
+	// value yet is read as staged.
+	FirstDeploy
 )
 
 type whichKey struct{}
@@ -179,7 +185,7 @@ func load(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) ([]row, erro
 }
 
 func (x row) pick(w Which) (*Meta, []byte) {
-	if w == Live {
+	if w == Live || w == FirstDeploy && x.ServiceID == nil && x.Live != nil {
 		return x.Live, x.LiveSealed
 	}
 	return x.Next, x.NextSealed

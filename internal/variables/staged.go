@@ -206,6 +206,30 @@ func ApplyVersions(ctx context.Context, q db.Querier, wsID uuid.UUID, refs []Ref
 	return nil
 }
 
+// ApplyFirstDeploy is ApplyVersions for a part's first deploy from CI, the
+// registry or Git (#1653): the part's own variables go live as planned, but a
+// shared one only when nothing has it live yet, since a shared variable has
+// one live value for every part and a change to it is the owner's to deploy.
+// Shared deletions are left staged.
+func ApplyFirstDeploy(ctx context.Context, q db.Querier, wsID uuid.UUID, refs []Ref, deleted []uuid.UUID) error {
+	for _, r := range refs {
+		extra := ""
+		if r.Shared {
+			extra = " and live is null"
+		}
+		if _, err := q.Exec(ctx, `update variables set live = next, live_value_sealed = next_value_sealed
+			where workspace_id = $1 and id = $2 and (next->>'version')::int = $3`+extra, wsID, r.ID, r.Version); err != nil {
+			return err
+		}
+	}
+	for _, id := range deleted {
+		if _, err := q.Exec(ctx, `delete from variables where workspace_id = $1 and id = $2 and next is null and service_id is not null`, wsID, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CopyVar is a variable to copy into another environment. Value is empty
 // for secrets, which are never copied.
 type CopyVar struct {

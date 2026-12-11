@@ -72,8 +72,8 @@ func TestPlan_AddressesStacksteadSetsAreNotRequired(t *testing.T) {
 // Review of #1688: STACKSTEAD_URL_<PART> is Stackstead's only for a part with
 // an address of its own. A part with no port, a scheduled one and a database
 // get none, so those stay variables to set, as before. A part with no port
-// reads PUBLIC_URL as its app's address. A bare $NAME is never filled in at
-// deploy, so it stays one to set.
+// reads PUBLIC_URL as its app's address. A bare $NAME is read as Compose does
+// (#1691), so $PUBLIC_URL is the part's address like ${PUBLIC_URL}.
 func TestPlan_OnlyAddressedPartsHaveAnAddress(t *testing.T) {
 	p := plan(t, []byte(`services:
   web:
@@ -100,7 +100,7 @@ func TestPlan_OnlyAddressedPartsHaveAnAddress(t *testing.T) {
 	if web == nil {
 		t.Fatal("web not imported")
 	}
-	for _, n := range []string{"STACKSTEAD_URL_WORKER", "STACKSTEAD_URL_DB", "STACKSTEAD_URL_NIGHTLY", "PUBLIC_URL"} {
+	for _, n := range []string{"STACKSTEAD_URL_WORKER", "STACKSTEAD_URL_DB", "STACKSTEAD_URL_NIGHTLY"} {
 		if !slices.Contains(web.Settings.RequiredVars, n) {
 			t.Errorf("web required = %v, want %s", web.Settings.RequiredVars, n)
 		}
@@ -116,7 +116,7 @@ func TestPlan_OnlyAddressedPartsHaveAnAddress(t *testing.T) {
 		"web: WK gets its value from STACKSTEAD_URL_WORKER, which you set in Stackstead.",
 		"web: DBU gets its value from STACKSTEAD_URL_DB, which you set in Stackstead.",
 		"web: JOB gets its value from STACKSTEAD_URL_NIGHTLY, which you set in Stackstead.",
-		"web: BARE gets its value from PUBLIC_URL, which you set in Stackstead.",
+		"web: BARE gets its value from PUBLIC_URL, which Stackstead sets: web's address.",
 		"worker: LINKS gets its value from PUBLIC_URL, which Stackstead sets: its app's address.",
 	} {
 		if !reportSays(lines, want) {

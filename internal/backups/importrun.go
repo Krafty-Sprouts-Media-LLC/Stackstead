@@ -318,7 +318,13 @@ func (w *importWork) letGo(ctx context.Context, started bool) error {
 	}
 	w.det = det
 	if len(live) > 0 && d.Deploy != nil {
-		if err := d.Deploy(ctx, w.ws, importActor, live); err != nil {
+		// What runs now, not what is staged (#1653, as #1649 did for a
+		// conversion): changes waiting for the owner's deploy stay waiting.
+		deploy := d.Deploy
+		if d.DeployLive != nil {
+			deploy = d.DeployLive
+		}
+		if err := deploy(ctx, w.ws, importActor, live); err != nil {
 			d.logf("backups: an import's apps did not deploy: %v", err)
 		}
 	}

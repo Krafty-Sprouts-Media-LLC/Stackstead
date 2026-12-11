@@ -20,6 +20,9 @@ type Reader struct {
 	// as typed, so a value with a $ in it (a password, a shell line) is
 	// never altered.
 	Compose bool
+	// KeepEscape, with Compose, keeps $${ as it is typed rather than reading
+	// it as ${: the form a deploy reads as the text ${ (#1691).
+	KeepEscape bool
 	// At gives what one reference becomes: name, then op (one of "", ":-",
 	// "-", ":?", "?", ":+" and "+") and arg, the text after op, as written.
 	At func(name, op, arg string) string
@@ -37,6 +40,9 @@ func (r Reader) Read(s string) string {
 			continue
 		}
 		switch c := s[i+1]; {
+		case c == '$' && r.Compose && r.KeepEscape && i+2 < len(s) && s[i+2] == '{':
+			b.WriteString("$${")
+			i += 3
 		case c == '$' && r.Compose:
 			b.WriteByte('$')
 			i += 2
@@ -157,4 +163,45 @@ func Fill(op, arg, v string, set bool, read func(string) string) (out string, mi
 		return "", false
 	}
 	return v, false
+}
+
+// ComposeToDeploy writes a Compose value, as the import meets it, in the form
+// a deploy reads so that it gives what Compose gives (#1691): a bare $NAME
+// becomes ${NAME} and $$ becomes $, except in $${, which stays. Values
+// people type in the dashboard never go through it. A value with no
+// reference comes back as the plain text Compose gives, and refs is false.
+// ok is false when the deploy's form cannot say what Compose reads (a $
+// right before a reference: $$$NAME), and the value is then to be kept as
+// written.
+func ComposeToDeploy(s string) (out string, refs, ok bool) {
+	r := Reader{Compose: true, KeepEscape: true}
+	r.At = func(name, op, arg string) string {
+		refs = true
+		if op == ":?" || op == "?" {
+			return "${" + name + op + arg + "}" // a message is not read
+		}
+		return "${" + name + op + r.Read(arg) + "}"
+	}
+	out = r.Read(s)
+	if !refs {
+		var plain Reader
+		plain.Compose = true
+		plain.At = r.At
+		return plain.Read(s), false, true
+	}
+	// The deploy must read out as Compose reads s: same references, same
+	// text between them.
+	probe := func(rd *Reader, in string) string {
+		rd.At = func(name, op, arg string) string {
+			if op == ":?" || op == "?" {
+				return "<" + name + op + arg + ">"
+			}
+			return "<" + name + op + rd.Read(arg) + ">"
+		}
+		return rd.Read(in)
+	}
+	if probe(&Reader{Compose: true}, s) != probe(&Reader{}, out) {
+		return s, true, false
+	}
+	return out, true, true
 }

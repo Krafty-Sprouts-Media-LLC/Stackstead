@@ -1250,6 +1250,29 @@ func failedParts(ctx context.Context, q db.Querier, d Deployment) []uuid.UUID {
 	return out
 }
 
+// readsOf is the variable set a deploy of s reads when it takes what is
+// staged: all of it for a dashboard deploy, and for a first deploy from CI,
+// the registry or Git the part's own, with the shared ones as they run now
+// (#1653).
+func readsOf(req Request, s services.Service) variables.Which {
+	switch {
+	case keepsSharedStaged(req, s):
+		return variables.FirstDeploy
+	case req.IncludeStaged:
+		return variables.Next
+	}
+	return variables.Live
+}
+
+// keepsSharedStaged says whether this deploy of s is its first and leaves the
+// environment's shared variable changes staged (#1653): any first deploy
+// that is not a dashboard one, a restore's or a conversion's new part
+// included (it is deployed with the staged changes included, but nobody chose
+// to deploy the shared ones with it).
+func keepsSharedStaged(req Request, s services.Service) bool {
+	return s.LiveSettings == nil && (!req.IncludeStaged || req.Trigger == TriggerRestore)
+}
+
 // plan works out what each service runs after the deploy. built names the
 // images built from Git, which run instead of a registry image.
 func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []services.Service, tag string, built map[uuid.UUID]BuiltImage) ([]Plan, error) {
@@ -1272,16 +1295,16 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		case req.fixed[s.ID].Image != "":
 			// A retry: what the attempt before planned.
 			snap = req.fixed[s.ID]
-			if req.IncludeStaged || s.LiveSettings == nil {
-				which = variables.Next
-			}
+			which = readsOf(req, s)
 		case req.IncludeStaged || s.LiveSettings == nil:
-			// A dashboard deploy, or the first deploy of a service: everything staged goes.
+			// A dashboard deploy, or the first deploy of a service: everything
+			// staged goes, except that a first deploy that is not a dashboard
+			// one leaves the shared variables' changes staged (#1653).
 			var err error
 			if snap, err = Snapshot(ctx, q, s.WorkspaceID, s.ID); err != nil {
 				return nil, err
 			}
-			which = variables.Next
+			which = readsOf(req, s)
 		default:
 			snap = ServiceSnapshot{Image: s.LiveImage, Tag: s.LiveTag, Settings: *s.LiveSettings}
 			if req.limits != nil && !req.retry {
@@ -2230,7 +2253,21 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 			}
 		}
 	case r.req.IncludeStaged:
-		if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, snaps); err != nil {
+		all, first := map[uuid.UUID]ServiceSnapshot{}, map[uuid.UUID]ServiceSnapshot{}
+		for _, p := range plans {
+			if keepsSharedStaged(r.req, p.Service) {
+				first[p.Service.ID] = snaps[p.Service.ID]
+			}
+		}
+		for id, snap := range snaps {
+			if _, ok := first[id]; !ok {
+				all[id] = snap
+			}
+		}
+		if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, all); err != nil {
+			return err
+		}
+		if err := ApplyFirstDeploy(ctx, tx, d.WorkspaceID, d.EnvironmentID, first); err != nil {
 			return err
 		}
 		if tag != "" && !r.req.keepTag {
@@ -2257,7 +2294,7 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 				}
 			}
 			if p.Service.LiveSettings == nil {
-				if err := ApplyStaged(ctx, tx, d.WorkspaceID, d.EnvironmentID, map[uuid.UUID]ServiceSnapshot{p.Service.ID: p.Snapshot}); err != nil {
+				if err := ApplyFirstDeploy(ctx, tx, d.WorkspaceID, d.EnvironmentID, map[uuid.UUID]ServiceSnapshot{p.Service.ID: p.Snapshot}); err != nil {
 					return err
 				}
 			}
