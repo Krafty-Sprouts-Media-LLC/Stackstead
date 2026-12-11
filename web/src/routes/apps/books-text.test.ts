@@ -58,9 +58,27 @@ describe('booksLine', () => {
 		)
 	})
 	it('none: no limit to halve', () => {
-		expect(booksLine({ ...base, bookedWhy: 'none', settings: set({}) }, 'biokpo').note).toBe(
+		expect(booksLine({ ...base, bookedWhy: 'no-ceiling', settings: set({}) }, 'biokpo').note).toBe(
 			`${KEEPS} It has no memory limit, so until it has run for a day this is a starting guess; then it follows what it really uses.`,
 		)
+	})
+	it('half: the 128 MB floor and the limit are said', () => {
+		const note = (limit: number, booked: number) =>
+			booksLine({ ...base, bookedBytes: booked * MB, settings: set({ memoryBytes: limit * MB }) }, 'biokpo')
+				.note
+		expect(note(200, 128)).toContain(
+			"that's half of its 200 MB limit, and never less than 128 MB; then it follows",
+		)
+		expect(note(128, 128)).toContain("that's all of its 128 MB limit; then it follows")
+		expect(note(512, 256)).toContain("that's half of its 512 MB limit; then it follows")
+		expect(booksLine({ ...base, settings: set({}) }, 'biokpo').note).toContain(
+			"that's half of its memory limit; then",
+		)
+	})
+	it('kind: held down by its limit says all of the limit', () => {
+		expect(
+			booksLine({ ...base, bookedWhy: 'kind', settings: set({ memoryBytes: 256 * MB }) }, 'biokpo').note,
+		).toContain("that's all of its 256 MB limit, as the usual figure for this kind of part is more;")
 	})
 	it('a paused part sets nothing aside, schedule or not', () => {
 		expect(booksLine({ ...base, settings: set({ paused: true, schedule: '0 * * * *' }) }, 'biokpo')).toEqual({

@@ -71,7 +71,7 @@ import { versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { LastBackup, Moments } from '@/routes/apps/app-backups'
 import { AppTile } from '@/routes/apps/app-header'
-import { keepsWords, startWords } from '@/routes/apps/books-words'
+import { keepsWords, limitWords, startWords } from '@/routes/apps/books-words'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
@@ -1497,12 +1497,8 @@ export function booksLine(
 	const on = server ?? 'its server'
 	if (v.paused) return { text: 'Nothing', note: `It's stopped, so nothing is set aside for it on ${on}.` }
 	const b = fmtMb(Math.round((s.bookedBytes ?? 0) / MB))
-	// The booking is half the limit (or the busiest moment's quarter above it), so without a saved limit the booking says it.
-	const limit = fmtMb(
-		Math.round(
-			(v.memoryBytes || (s.bookedWhy === 'half' ? (s.bookedBytes ?? 0) * 2 : (s.bookedBytes ?? 0))) / MB,
-		),
-	)
+	const limitMb = Math.round((v.memoryBytes ?? 0) / MB)
+	const bookedMb = Math.round((s.bookedBytes ?? 0) / MB)
 	const keeps = keepsWords(server)
 	let text = `about ${b}`
 	let why: string
@@ -1514,18 +1510,16 @@ export function booksLine(
 			const was = `its busiest moment this week was ${fmtMb(Math.round(peak / MB))}`
 			why =
 				(s.bookedBytes ?? 0) < quarter
-					? `It follows what the part really uses: ${was}, but a quarter more would pass its ${limit} limit, so the limit is what it keeps.`
+					? `It follows what the part really uses: ${was}, but a quarter more would pass ${limitWords(limitMb, fmtMb)}, so the limit is what it keeps.`
 					: `It follows what the part really uses: ${was}, and it keeps a quarter more for room.`
 			break
 		}
 		case 'kind':
-			why = startWords('kind', limit)
-			break
 		case 'half':
-			why = startWords('half', limit)
+			why = startWords(s.bookedWhy, limitMb, bookedMb, fmtMb)
 			break
 		default:
-			why = startWords('none', limit)
+			why = startWords('no-ceiling', limitMb, bookedMb, fmtMb)
 	}
 	let note = `${keeps} ${why}`
 	// A scheduled part counts one copy, as the server's total counts it (#1724).

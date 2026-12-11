@@ -299,7 +299,7 @@ export function ProfiledCard({ part, onKeep }: { part: Part; onKeep: (keep: bool
 /** What a new part sets aside of its server's memory, and why (#1619, #1808): the limit above is only its most. */
 export function booksLine(p: Part): string {
 	const b = bookMb(p)
-	const why = startWords(b.why === 'no-ceiling' ? 'none' : b.why, size(p.memoryMb))
+	const why = startWords(b.why, p.memoryMb, b.mb, size)
 	const each = (p.copies ?? 1) > 1 ? ` Each of its ${p.copies} copies has this much set aside.` : ''
 	return `Set aside on the server: about ${size(b.mb)}. ${keepsWords('the server')} ${why}${each}`
 }
