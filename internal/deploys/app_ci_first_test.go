@@ -215,7 +215,7 @@ func (g *gitFixture) builtOn(t *testing.T, id uuid.UUID) string {
 // runs the first deploy with the release step failing, then puts the
 // database back to "never started" (as a 1.14.0 first run left it) and
 // returns the failed deployment of the built parts.
-func (g *gitFixture) firstRunFailedAtRelease(t *testing.T, project uuid.UUID, tag string, database uuid.UUID) uuid.UUID {
+func (g *gitFixture) firstRunFailedAtRelease(t *testing.T, project uuid.UUID, tag string, database uuid.UUID, dropDatabaseDeployment bool) uuid.UUID {
 	t.Helper()
 	g.h.failFor["web/release"] = "the migration could not run"
 	g.h.failFor["worker/release"] = "the migration could not run"
@@ -230,6 +230,12 @@ func (g *gitFixture) firstRunFailedAtRelease(t *testing.T, project uuid.UUID, ta
 	if _, err := g.pool.Exec(context.Background(), `update services set live_settings = null, live_image = null, live_tag = null where id = $1`, database); err != nil {
 		t.Fatal(err)
 	}
+	// A 1.14.0 first run made no deployment for the database at all.
+	if dropDatabaseDeployment {
+		if _, err := g.pool.Exec(context.Background(), `delete from deployments where service_ids = array[$1::uuid]`, database); err != nil {
+			t.Fatal(err)
+		}
+	}
 	delete(g.h.failFor, "web/release")
 	delete(g.h.failFor, "worker/release")
 	return failed
@@ -240,7 +246,7 @@ func (g *gitFixture) firstRunFailedAtRelease(t *testing.T, project uuid.UUID, ta
 func TestAppDeploy_RetryFromTheReleaseStepStartsTheNeverStartedDatabase(t *testing.T) {
 	g := setupGit(t)
 	project, tag, database := g.twoBuiltAndADatabase(t)
-	failed := g.firstRunFailedAtRelease(t, project, tag, database)
+	failed := g.firstRunFailedAtRelease(t, project, tag, database, true)
 	startsBefore, jobsBefore := len(startedNames(g.h, proto.JobStart)), len(order(g.h))
 	releasesBefore := g.h.count(proto.JobRelease)
 
@@ -254,11 +260,15 @@ func TestAppDeploy_RetryFromTheReleaseStepStartsTheNeverStartedDatabase(t *testi
 	got := order(g.h)[jobsBefore:]
 	dbStart := slices.Index(got, "start:web-db")
 	rel := slices.IndexFunc(got, func(s string) bool { return s == "release:web" || s == "release:worker" })
-	if dbStart < 0 || rel < 0 || dbStart > rel || slices.Index(got, "health:web-db") > rel {
+	if dbStart < 0 || rel < 0 || dbStart > rel || slices.Index(got, "health:web-db") < 0 || slices.Index(got, "health:web-db") > rel {
 		t.Fatalf("order = %v, want the database started and healthy before the release step", got)
 	}
 	if g.h.count(proto.JobRelease) == releasesBefore {
 		t.Fatal("the release step did not run again")
+	}
+	if a := g.activity(t); len(a) == 0 || !strings.HasPrefix(a[0], "Retried the deploy of ") ||
+		!strings.Contains(a[0], " from its release step, and it also starts web-db first, which never ran before") || strings.HasSuffix(a[0], ".") {
+		t.Fatalf("activity = %q", a)
 	}
 	var live bool
 	if err := g.pool.QueryRow(context.Background(), `select live_settings is not null from services where id = $1`, database).Scan(&live); err != nil || !live {
@@ -324,5 +334,76 @@ func TestAppDeploy_TheEntryCarriesABuiltPartsTagNotTheDatabases(t *testing.T) {
 	e := l.Deploys[0]
 	if e.Tag != built.Tag || e.Commit != built.CommitSHA || e.Source != built.Source || e.Tag == "18" {
 		t.Fatalf("entry tag %q commit %q source %q, want the built part's %q %q %q", e.Tag, e.Commit, e.Source, built.Tag, built.CommitSHA, built.Source)
+	}
+}
+
+// The 1.14.1 shape: the database's own deployment failed to start it, and the
+// built parts' deployment was stopped before it ran (it would have started
+// against a database that is not there). Retry starts the database with the
+// built parts, where the database's own deployment is left as it was.
+func TestAppDeploy_RetryAfterTheDatabasesOwnDeploymentFailedStartsItWithTheBuiltParts(t *testing.T) {
+	g := setupGit(t)
+	project, tag, database := g.twoBuiltAndADatabase(t)
+	g.h.failFor["web-db/start"] = "the database could not start"
+	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		g.wait(t, id)
+	}
+	failed := out["deploymentId"].(uuid.UUID)
+	if d := g.get(t, failed); d.Status != deploys.StatusFailed || d.FailedStep != "checks" {
+		t.Fatalf("the built parts' deployment = %s at %q, want failed at checks", d.Status, d.FailedStep)
+	}
+	delete(g.h.failFor, "web-db/start")
+	before := len(startedNames(g.h, proto.JobStart))
+	g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": failed})
+	if d := g.wait(t, failed); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the retry = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+	}
+	if names := startedNames(g.h, proto.JobStart)[before:]; !slices.Contains(names, "web-db") || !slices.Contains(names, "web") {
+		t.Fatalf("the retry started %v, want the database and the built parts", names)
+	}
+	_ = database
+}
+
+// The retry takes a database along only for an app's first deploy from
+// GitHub. On a live app, a database linked since is left for the dashboard,
+// as the CI deploy itself leaves it.
+func TestAppDeploy_RetryOnALiveAppLeavesANewlyLinkedDatabaseAlone(t *testing.T) {
+	g := setupGit(t)
+	project, tag, _ := g.twoBuiltAndADatabase(t)
+	first := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range first["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); d.Status != deploys.StatusSucceeded {
+			t.Fatalf("first run: %s (%s)", d.Status, d.Reason)
+		}
+	}
+	g.h.failFor["web/release"] = "the migration could not run"
+	g.h.failFor["worker/release"] = "the migration could not run"
+	second := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range second["deploymentIds"].([]uuid.UUID) {
+		g.wait(t, id)
+	}
+	failed := second["deploymentId"].(uuid.UUID)
+	if d := g.get(t, failed); d.Status != deploys.StatusFailed {
+		t.Fatalf("the second run = %s, want failed", d.Status)
+	}
+	delete(g.h.failFor, "web/release")
+	delete(g.h.failFor, "worker/release")
+	g.addLinkedDB(t, "late-db")
+	ids := g.get(t, failed).ServiceIDs
+	before := len(startedNames(g.h, proto.JobStart))
+
+	g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": failed})
+	if d := g.wait(t, failed); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the retry = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+	}
+	if names := startedNames(g.h, proto.JobStart)[before:]; slices.Contains(names, "late-db") {
+		t.Fatalf("the retry started %v, want late-db left alone", names)
+	}
+	if got := g.get(t, failed).ServiceIDs; !slices.Equal(got, ids) {
+		t.Fatalf("the deployment covers %v after the retry, want %v", got, ids)
+	}
+	if a := g.activity(t); len(a) == 0 || strings.Contains(a[0], "It also starts") {
+		t.Fatalf("activity = %q", a)
 	}
 }

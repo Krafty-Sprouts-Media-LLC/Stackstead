@@ -9,9 +9,11 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Fixes
 
-- **Try again** from the release step on an app's first deploy from GitHub that failed before 1.14.1 now starts the app's database first, as the first deploy does, so the release step has a database to reach (#1845).
-- An app's first deploy from GitHub now starts the databases a part is linked to and the other ready-made parts, as the dashboard's first deploy of the app does, and leaves a database no part uses alone (#1846).
-- The Activity line of that first deploy now says "It also starts X first, which never ran before." when the deploy is requested, the app's entry in the deploy list shows the app's version and not the database's, and a workflow call that waits out its 30 minutes answers with one deployment id and the address of that same deployment (#1847).
+- **Try this deploy again** (on the deployment's page) and **Try again** (in the deploy list), from the release step of an app's first deploy from GitHub that failed before 1.14.1, now start the app's database first, as the first deploy does, so the release step has a database to reach. A deploy of an app that already runs is retried as before, and leaves a database linked since alone (#1845).
+- An app's first deploy from GitHub now starts the databases a part is linked to and the other ready-made parts, as the dashboard's first deploy of the app does. A database no part uses is left alone (#1846).
+- The Activity line of that first deploy now says "It also starts X first, which never ran before." when the deploy is requested (#1847).
+- The app's entry in the deploy list shows the app's version, not the database's (#1847).
+- A workflow call that waits out its 30 minutes while the database still starts now answers with one deployment id and the address of that same deployment (#1847).
 
 ## [1.14.1] - 2026-12-11
 

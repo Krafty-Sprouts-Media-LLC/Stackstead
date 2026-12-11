@@ -1036,12 +1036,22 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			for _, s := range more {
 				ids = append(ids, s.ID)
 			}
-			// A deploy from CI is not a dashboard deploy, so the databases
-			// its parts are linked to that never started (a first deploy
-			// from GitHub made before 1.14.1 left them so) go with the
-			// retry, as the first deploy takes them: started and healthy
-			// before the release step needs them (#1845).
+			// An app's first deploy from GitHub takes the databases its parts
+			// are linked to that never started; one made before 1.14.1 left
+			// them so, and a CI deployment is not a dashboard deploy, so the
+			// retry takes them along as the first deploy does: started and
+			// healthy before the release step needs them (#1845). A later
+			// deploy of a live app leaves a newly linked database alone, and
+			// so does its retry.
+			takeAlong := false
 			if old.Trigger == TriggerCI && len(more) > 0 {
+				on, _, err := RanOn(ctx, tx, c.WorkspaceID, old.ID)
+				if err != nil {
+					return actions.Result{}, err
+				}
+				takeAlong = on == BuiltOnGitHub && !slices.ContainsFunc(parts, func(s services.Service) bool { return s.LiveSettings != nil })
+			}
+			if takeAlong {
 				req.ServiceIDs = ids
 				req.along = map[uuid.UUID]bool{}
 				for _, s := range more {
@@ -1086,7 +1096,7 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			if tag.RowsAffected() == 0 {
 				return actions.Result{}, actions.Invalid("This deploy is already being retried.")
 			}
-			if old.Trigger == TriggerCI && len(more) > 0 {
+			if takeAlong {
 				if _, err := tx.Exec(ctx, `update deployments set service_ids = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, old.ID, ids); err != nil {
 					return actions.Result{}, err
 				}
@@ -1096,8 +1106,8 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			if old.FailedStep != "" {
 				summary += " from its " + stepName(old.FailedStep) + " step"
 			}
-			if old.Trigger == TriggerCI && len(more) > 0 {
-				summary += ". It also starts " + serviceNames(more) + " first, which never ran before."
+			if takeAlong {
+				summary += ", and it also starts " + serviceNames(more) + " first, which never ran before"
 			}
 			return actions.Result{
 				Output:   map[string]any{"deploymentId": old.ID},
