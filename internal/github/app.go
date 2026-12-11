@@ -39,11 +39,10 @@ var (
 	// new app's manifest but not required of an app that is taken over: an
 	// instance that builds only on its servers needs none of them. contents
 	// and workflows write add the workflow file in a branch, pull_requests
-	// write opens the pull request, secrets write sets the repository's
-	// deploy token, and packages read lets a pull of a private ghcr.io image
-	// use the installation token. They override Permissions where both name
+	// write opens the pull request, and packages read lets a pull of a
+	// private ghcr.io image use the installation token. They override Permissions where both name
 	// one (contents).
-	BuildPermissions = map[string]string{"contents": "write", "packages": "read", "pull_requests": "write", "secrets": "write", "workflows": "write"}
+	BuildPermissions = map[string]string{"contents": "write", "packages": "read", "pull_requests": "write", "workflows": "write"}
 )
 
 // MissingForBuild says what an installation has not granted that Build on

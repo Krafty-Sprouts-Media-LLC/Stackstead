@@ -34,9 +34,9 @@ func TestManifest_PermissionsAndEventsExactly(t *testing.T) {
 	// pull_requests write and the pull_request event: previews (#1306).
 	// Build on GitHub (#1800) adds packages read (pull the images its
 	// workflow pushes), contents write and workflows write (add the workflow
-	// as a pull request) and secrets write (the repository's deploy token).
+	// as a pull request).
 	want := map[string]string{"contents": "write", "metadata": "read", "statuses": "read", "checks": "write", "deployments": "write", "pull_requests": "write",
-		"packages": "read", "workflows": "write", "secrets": "write"}
+		"packages": "read", "workflows": "write"}
 	if len(m.DefaultPermissions) != len(want) {
 		t.Fatalf("permissions = %v, want exactly %v", m.DefaultPermissions, want)
 	}
@@ -452,14 +452,14 @@ func TestMissingForPreviews(t *testing.T) {
 // must accept (#1800). The required set for taking over an app is not wider.
 func TestMissingForBuild(t *testing.T) {
 	var inst github.Installation
-	if got := github.MissingForBuild(inst); got != "contents: write, packages: read, pull_requests: write, secrets: write and workflows: write" {
+	if got := github.MissingForBuild(inst); got != "contents: write, packages: read, pull_requests: write and workflows: write" {
 		t.Fatalf("an old installation lacks %q", got)
 	}
-	inst.Permissions = map[string]string{"contents": "read", "packages": "write", "pull_requests": "write", "secrets": "read", "workflows": "write"}
-	if got := github.MissingForBuild(inst); got != "contents: write and secrets: write" {
+	inst.Permissions = map[string]string{"contents": "read", "packages": "write", "pull_requests": "write", "workflows": "write"}
+	if got := github.MissingForBuild(inst); got != "contents: write" {
 		t.Fatalf("a partial installation lacks %q", got)
 	}
-	inst.Permissions["contents"], inst.Permissions["secrets"] = "write", "write"
+	inst.Permissions["contents"] = "write"
 	if got := github.MissingForBuild(inst); got != "" {
 		t.Fatalf("a full installation lacks %q (packages write covers read)", got)
 	}

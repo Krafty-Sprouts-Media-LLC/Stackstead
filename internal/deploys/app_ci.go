@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -59,6 +60,21 @@ func AppBuiltParts(ctx context.Context, q db.Querier, a actions.Actor, ws, proje
 	return p, built, nil
 }
 
+// OnGitHub says whether any of svcs is a part of an app's production
+// environment while the app builds on GitHub, and the app's name. Such a part
+// is deployed by the app's workflow only (#1800).
+func OnGitHub(ctx context.Context, q db.Querier, ws uuid.UUID, svcs []services.Service) (app string, on bool, err error) {
+	for _, s := range svcs {
+		err = q.QueryRow(ctx, `select p.name from services s join environments e on e.id = s.environment_id join projects p on p.id = e.project_id
+			where s.workspace_id = $1 and s.id = $2 and p.build_where = 'github' and `+projects.ProductionEnvSQL+` = e.id`, ws, s.ID).Scan(&app)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		return app, err == nil, err
+	}
+	return "", false, nil
+}
+
 // NotOnGitHubError says an app is not set to build on GitHub: a deploy call
 // for the whole app is refused, as a push already deploys it.
 type NotOnGitHubError struct{ App string }
@@ -69,7 +85,7 @@ func (e *NotOnGitHubError) Error() string {
 
 // requestApp is deploy.request for an app: one deployment for each deploy
 // group and each part on its own, the commit as the tag of every built part.
-func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, project uuid.UUID, tag, source, run string) (actions.Result, error) {
+func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, project uuid.UUID, tag, source, run string, digests map[string]string) (actions.Result, error) {
 	tag = strings.TrimSpace(tag)
 	if tag == "" {
 		return actions.Result{}, actions.Invalid("Give the image tag to deploy: the commit the workflow built, for example ${{ github.sha }}.")
@@ -79,12 +95,14 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 		return actions.Result{}, err
 	}
 	// Nothing is created until the commit and its images have been checked.
-	if err := e.checkAppBuild(ctx, tx, c.Actor, p, built, tag); err != nil {
+	if err := e.checkAppBuild(ctx, tx, c.Actor, p, built, tag, digests); err != nil {
 		return actions.Result{}, err
 	}
+	// Each part runs the exact image the run built: its tag is pinned to the
+	// digest the workflow reported.
 	tags := make(map[uuid.UUID]string, len(built))
 	for _, s := range built {
-		tags[s.ID] = tag
+		tags[s.ID] = tag + "@" + digests[s.Name]
 	}
 	batch := uuid.Must(uuid.NewV7())
 	var reqs []Request
@@ -111,18 +129,35 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 	}, nil
 }
 
-var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var (
+	fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	imageHash  = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
 
 // checkAppBuild is what an app built on GitHub checks before a deploy call
-// makes any deployment. The deploy token is a secret that any workflow of the
-// repository can read, so the commit must be one the app's deploy branch
-// holds, which a pull request from another branch cannot make; it must not be
-// older than the one running (a slow older run would otherwise replace a newer
-// one); and every image it names must be in the registry. A refusal changes
-// nothing.
-func (e *Engine) checkAppBuild(ctx context.Context, q db.Querier, a actions.Actor, p projects.Project, built []services.Service, tag string) error {
+// makes any deployment. The commit must be on the app's deploy branch: the
+// branch's head is read, and the commit must be that head or behind it. It
+// must not be older than the one running (a slow older run would otherwise
+// replace a newer one). Each built part needs the digest of the image the run
+// built, and the registry must hold that exact image under the commit's tag.
+// A refusal changes nothing.
+func (e *Engine) checkAppBuild(ctx context.Context, q db.Querier, a actions.Actor, p projects.Project, built []services.Service, tag string, digests map[string]string) error {
 	if !fullCommit.MatchString(tag) {
 		return actions.Invalid("The tag of an app built on GitHub is the commit's full id, 40 letters and digits (${{ github.sha }} in the workflow), not " + tag + ". Nothing was deployed.")
+	}
+	for _, s := range built {
+		d, ok := digests[s.Name]
+		if !ok {
+			return actions.Invalid("The call has no digest for " + s.Name + ", so Stackstead cannot tell which image the run built. Nothing was deployed.")
+		}
+		if !imageHash.MatchString(d) {
+			return actions.Invalid("The digest given for " + s.Name + " is not a sha256 digest. Nothing was deployed.")
+		}
+	}
+	for name := range digests {
+		if !slices.ContainsFunc(built, func(s services.Service) bool { return s.Name == name }) {
+			return actions.Invalid("The call gives a digest for " + name + ", which is not a part of " + p.Name + " built on GitHub. Nothing was deployed.")
+		}
 	}
 	g := built[0].Source.Git
 	envID, err := projects.ProductionEnvironment(ctx, q, p.WorkspaceID, p.ID)
@@ -147,43 +182,56 @@ func (e *Engine) checkAppBuild(ctx context.Context, q db.Querier, a actions.Acto
 	if err != nil {
 		return cantTell(err)
 	}
-	cmp, err := gh.Client.Compare(ctx, tok, g.FullName, env.GitBranch, tag)
+	offBranch := actions.Invalid("The commit " + short7(tag) + " is not on the branch " + env.GitBranch + " of " + g.FullName + ", so it was not deployed. Only a commit on the branch the app deploys from can be deployed.")
+	// The branch is asked for by name once, as the branch (not a tag of the
+	// same name); its head is what the commit is compared with.
+	head, err := gh.Client.BranchHead(ctx, tok, g.FullName, env.GitBranch)
 	switch {
 	case github.IsNotFound(err):
-		return actions.Invalid("The commit " + short7(tag) + " is not on the branch " + env.GitBranch + " of " + g.FullName + ", so it was not deployed. Only a commit on the branch the app deploys from can be deployed.")
+		return actions.Invalid("The branch " + env.GitBranch + " is not in " + g.FullName + ". Choose the branch this app deploys from in its settings. Nothing was deployed.")
 	case err != nil:
 		return cantTell(err)
-	case cmp.Status != "identical" && cmp.Status != "behind": // the branch is not ahead of or equal to the commit's history
-		return actions.Invalid("The commit " + short7(tag) + " is not on the branch " + env.GitBranch + " of " + g.FullName + ", so it was not deployed. Only a commit on the branch the app deploys from can be deployed.")
+	}
+	cmp, err := gh.Client.Compare(ctx, tok, g.FullName, head, tag)
+	switch {
+	case github.IsNotFound(err):
+		return offBranch
+	case err != nil:
+		return cantTell(err)
+	case cmp.Status != "identical" && cmp.Status != "behind":
+		return offBranch
 	}
 	// Older than what runs now.
 	seen := map[string]bool{tag: true}
 	for _, s := range built {
-		if s.LiveImage != s.Image || !fullCommit.MatchString(s.LiveTag) || seen[s.LiveTag] {
+		live, _, _ := strings.Cut(s.LiveTag, "@")
+		if s.LiveImage != s.Image || !fullCommit.MatchString(live) || seen[live] {
 			continue
 		}
-		seen[s.LiveTag] = true
-		cmp, err := gh.Client.Compare(ctx, tok, g.FullName, s.LiveTag, tag)
+		seen[live] = true
+		cmp, err := gh.Client.Compare(ctx, tok, g.FullName, live, tag)
 		switch {
 		case github.IsNotFound(err):
 			continue // the running commit is gone from GitHub (history rewritten): nothing to be older than
 		case err != nil:
 			return cantTell(err)
 		case cmp.Status == "behind":
-			return actions.Invalid("The commit " + short7(tag) + " is older than " + short7(s.LiveTag) + ", which " + s.Name + " runs now, so it was not deployed. Run the workflow for the newer commit, or deploy this one from the dashboard.")
+			return actions.Invalid("The commit " + short7(tag) + " is older than " + short7(live) + ", which " + s.Name + " runs now, so it was not deployed. Run the workflow for the newer commit, or deploy this one from the dashboard.")
 		}
 	}
-	if e.d.ImageExists == nil {
+	if e.d.ImageDigest == nil {
 		return nil
 	}
 	for _, s := range built {
 		image := s.Image + ":" + tag
-		ok, err := e.d.ImageExists(ctx, p.WorkspaceID, image)
+		have, found, err := e.d.ImageDigest(ctx, p.WorkspaceID, image)
 		switch {
 		case err != nil:
 			return actions.Invalid("Stackstead could not check that the image " + image + " is in the registry (" + err.Error() + "). Nothing was deployed; run the workflow again in a moment.")
-		case !ok:
+		case !found:
 			return actions.Invalid("The image " + image + " is not in the registry, so " + s.Name + " cannot be deployed. Check that the build of " + s.Name + " finished and pushed. Nothing was deployed.")
+		case have != digests[s.Name]:
+			return actions.Invalid("The registry's " + image + " is not the image this run built (it is " + have + ", the run built " + digests[s.Name] + "), so " + s.Name + " was not deployed. Something else pushed the same tag. Nothing was deployed.")
 		}
 	}
 	return nil
@@ -197,12 +245,7 @@ func short7(sha string) string {
 }
 
 // OwnsDeployment says whether a deploy token made for target may read
-// deployment d: the deployment is of its deploy group or service, or of its
-// app (any deployment in the app's production environment, #1800).
-func OwnsDeployment(ctx context.Context, q db.Querier, ws, target uuid.UUID, d Deployment) bool {
-	if d.GroupID != nil && *d.GroupID == target || d.ServiceID != nil && *d.ServiceID == target {
-		return true
-	}
-	env, err := projects.ProductionEnvironment(ctx, q, ws, target)
-	return err == nil && env == d.EnvironmentID
+// deployment d: the deployment is of its deploy group or service.
+func OwnsDeployment(target uuid.UUID, d Deployment) bool {
+	return d.GroupID != nil && *d.GroupID == target || d.ServiceID != nil && *d.ServiceID == target
 }

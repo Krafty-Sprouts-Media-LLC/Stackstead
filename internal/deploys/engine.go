@@ -123,12 +123,12 @@ type EngineDeps struct {
 	Auth func(ctx context.Context, q db.Querier, wsID uuid.UUID, image string) (*proto.RegistryAuth, error)
 	// Digest gives what an image's tag points at now (promote deploys exactly that).
 	Digest func(ctx context.Context, wsID uuid.UUID, image string) (string, error)
-	// ImageExists says whether image (name and tag) is in its registry, read
-	// with the login or the GitHub App's pull token. false with no error is
-	// "not there"; an error is "could not tell". A deploy call for an app
-	// built on GitHub (#1800) is refused unless every image it names is
-	// there. Nil does not check.
-	ImageExists func(ctx context.Context, wsID uuid.UUID, image string) (bool, error)
+	// ImageDigest gives what image (name and tag) points at in its registry,
+	// read with the login or the GitHub App's pull token. found false with no
+	// error is "not there"; an error is "could not tell". A deploy call for an
+	// app built on GitHub (#1800) is refused unless every image it names is
+	// there with the digest the run built. Nil does not check.
+	ImageDigest func(ctx context.Context, wsID uuid.UUID, image string) (digest string, found bool, err error)
 	// Routes, Certs and Dashboard fill in a server's web proxy.
 	Routes    func(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.DesiredService) ([]proto.Route, error)
 	Certs     func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.CertBundle, error)
@@ -2573,12 +2573,14 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 				Tag       string
 				Source    string
 				Run       string // the workflow run's link
+				// Digests are what the workflow built, by part name (#1800).
+				Digests map[string]string
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
 			if in.ProjectID != nil {
-				return e.requestApp(ctx, tx, c, *in.ProjectID, in.Tag, in.Source, in.Run)
+				return e.requestApp(ctx, tx, c, *in.ProjectID, in.Tag, in.Source, in.Run, in.Digests)
 			}
 			req := Request{WorkspaceID: c.WorkspaceID, GroupID: in.GroupID, ServiceID: in.ServiceID, Tag: in.Tag, Trigger: TriggerCI, Source: in.Source, CIRun: in.Run, Actor: c.Actor}
 			id, err := e.Create(ctx, tx, req)

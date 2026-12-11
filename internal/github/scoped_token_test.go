@@ -16,7 +16,7 @@ func TestScopedToken_AsksOnlyForWhatTheWorkNeeds(t *testing.T) {
 	gh := newFakeGitHub(t, "")
 	app := loadApp(t, gh, "https://github.com")
 
-	pull, err := app.ScopedToken(ctx, 42, github.PullScope)
+	pull, err := app.ScopedToken(ctx, 42, github.PullScopeFor([]string{"Acme/Shop", "Acme/Blog"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,9 +32,9 @@ func TestScopedToken_AsksOnlyForWhatTheWorkNeeds(t *testing.T) {
 		t.Fatalf("one token served different scopes: %q %q %q", pull, read, publish)
 	}
 	want := []map[string]any{
-		{"permissions": map[string]any{"packages": "read"}},
+		{"permissions": map[string]any{"packages": "read"}, "repositories": []any{"Shop", "Blog"}},
 		{"permissions": map[string]any{"contents": "read"}, "repositories": []any{"Shop"}},
-		{"permissions": map[string]any{"contents": "write", "workflows": "write", "pull_requests": "write", "secrets": "write"}, "repositories": []any{"Shop"}},
+		{"permissions": map[string]any{"contents": "write", "workflows": "write", "pull_requests": "write"}, "repositories": []any{"Shop"}},
 	}
 	if !reflect.DeepEqual(gh.tokenAsks, want) {
 		t.Fatalf("GitHub was asked for\n%v\nwant\n%v", gh.tokenAsks, want)

@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -38,12 +37,7 @@ func (s *server) mountApps(h func(string, http.HandlerFunc), reader apps.Reader)
 	// secret, as the GitHub App).
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/build/workflow", ws(s.buildWorkflow))
 	h("POST /api/v1/workspaces/{ws}/projects/{id}/build/github", ws(func(w http.ResponseWriter, r *http.Request) {
-		s.runWithPathThen(w, r, "app.build_github_setup", 200, map[string]string{"id": "projectId"}, func(out any) error {
-			if m, ok := out.(map[string]any); ok && m["setUpError"] != nil {
-				return invalid(fmt.Sprint(m["setUpError"]))
-			}
-			return nil
-		})
+		s.runWithPath(w, r, "app.build_github_setup", 200, map[string]string{"id": "projectId"})
 	}))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/notes", ws(s.appNotes))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/mail-offers", ws(s.mailOffers))
@@ -274,5 +268,5 @@ func (s *server) buildWorkflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"path": wf.Path, "content": wf.Content, "repo": wf.Repo, "branch": wf.Branch, "platform": wf.Platform,
-		"parts": wf.Parts, "secretName": apps.SecretFor(p.Slug), "buildWhere": p.BuildWhere, "setUp": p.BuildTokenID != nil, "pullRequestUrl": p.BuildPRURL})
+		"parts": wf.Parts, "buildWhere": p.BuildWhere, "setUp": p.BuildRepoID != nil, "pullRequestUrl": p.BuildPRURL})
 }

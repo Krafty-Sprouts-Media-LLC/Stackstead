@@ -47,14 +47,6 @@ func (s *server) mountProjects(h func(string, http.HandlerFunc)) {
 // runWithPath runs an action whose input is the JSON body plus ids from the
 // path (path value name -> input field).
 func (s *server) runWithPath(w http.ResponseWriter, r *http.Request, name string, status int, path map[string]string) {
-	s.runWithPathThen(w, r, name, status, path, nil)
-}
-
-// runWithPathThen is runWithPath that lets the caller turn a saved result into
-// an error answer: an action that kept part of its change (set-up that
-// changed the repository's secret before a later step failed) says so in its
-// output, and the person is told it failed.
-func (s *server) runWithPathThen(w http.ResponseWriter, r *http.Request, name string, status int, path map[string]string, then func(out any) error) {
 	in := map[string]any{}
 	if err := decode(r, &in); err != nil {
 		WriteError(w, err, s.Logf)
@@ -70,9 +62,6 @@ func (s *server) runWithPathThen(w http.ResponseWriter, r *http.Request, name st
 	}
 	raw, _ := json.Marshal(in)
 	out, err := s.Actions.Execute(r.Context(), name, callFor(r, raw))
-	if err == nil && then != nil {
-		err = then(out)
-	}
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -144,7 +133,7 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, map[string]any{"id": p.ID, "name": p.Name, "slug": p.Slug, "description": p.Description, "createdAt": p.CreatedAt, "environments": envItems,
 			// Where its images are built, and whether Build on GitHub is set up (#1800).
-			"buildWhere": p.BuildWhere, "buildWorkflowSetUp": p.BuildTokenID != nil, "buildPullRequestUrl": p.BuildPRURL})
+			"buildWhere": p.BuildWhere, "buildWorkflowSetUp": p.BuildRepoID != nil, "buildPullRequestUrl": p.BuildPRURL})
 	}
 	writeJSON(w, 200, map[string]any{"projects": items})
 }

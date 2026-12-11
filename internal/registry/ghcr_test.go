@@ -8,6 +8,7 @@ package registry_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/google/uuid"
@@ -20,10 +21,12 @@ type fakeTokens struct {
 	token string
 	err   error
 	asked []int64
+	repos [][]string
 }
 
-func (f *fakeTokens) PullToken(_ context.Context, installationID int64) (string, error) {
+func (f *fakeTokens) PullToken(_ context.Context, installationID int64, repos []string) (string, error) {
 	f.asked = append(f.asked, installationID)
+	f.repos = append(f.repos, repos)
 	return f.token, f.err
 }
 
@@ -36,10 +39,23 @@ func (f *fixture) installation(t *testing.T, id int64, login string, suspended, 
 	}
 }
 
+// onGitHub makes the fixture's app build on GitHub from repo, through
+// installation id: the only packages a pull token is made for.
+func (f *fixture) onGitHub(t *testing.T, id int64, repo string) {
+	t.Helper()
+	src := fmt.Sprintf(`{"active":"registry","git":{"installationId":%d,"repoId":7,"fullName":%q}}`, id, repo)
+	for _, q := range []string{`update projects set build_where = 'github'`, `update services set source = '` + src + `' where id = '` + f.web.String() + `'`} {
+		if _, err := f.pool.Exec(context.Background(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestGHCRPullUsesTheInstallationToken(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	f.installation(t, 42, "Acme-Org", false, false)
+	f.onGitHub(t, 42, "Acme-Org/booking")
 	tok := &fakeTokens{token: "ghs_installationtoken"}
 	logins := registry.Logins{Box: f.box, GitHub: tok}
 
@@ -47,8 +63,8 @@ func TestGHCRPullUsesTheInstallationToken(t *testing.T) {
 	if err != nil || auth == nil || auth.Server != "ghcr.io" || auth.Username != "x-access-token" || auth.Password != "ghs_installationtoken" {
 		t.Fatalf("auth = %+v, %v", auth, err)
 	}
-	if len(tok.asked) != 1 || tok.asked[0] != 42 {
-		t.Fatalf("token asked for installations %v, want [42]", tok.asked)
+	if len(tok.asked) != 1 || tok.asked[0] != 42 || len(tok.repos[0]) != 1 || tok.repos[0][0] != "Acme-Org/booking" {
+		t.Fatalf("token asked for installations %v, repositories %v, want [42] and only the app's repository", tok.asked, tok.repos)
 	}
 	// Not for another owner's images, another registry, or an image without an owner.
 	for _, image := range []string{"ghcr.io/other-org/app:v1", "nginx:1.27", "docker.io/acme-org/app:v1", "ghcr.io/solo:v1"} {
@@ -79,6 +95,7 @@ func TestGHCRPullWithoutAUsableInstallationIsAnonymous(t *testing.T) {
 	f.installation(t, 1, "gone-org", false, true)
 	f.installation(t, 2, "paused-org", true, false)
 	f.installation(t, 3, "acme-org", false, false)
+	f.onGitHub(t, 3, "acme-org/app")
 	tok := &fakeTokens{token: "ghs_x"}
 	logins := registry.Logins{Box: f.box, GitHub: tok}
 	for _, image := range []string{"ghcr.io/gone-org/app:v1", "ghcr.io/paused-org/app:v1"} {
@@ -111,5 +128,16 @@ func TestGHCRPullNeverUsesAnotherWorkspacesInstallation(t *testing.T) {
 	tok := &fakeTokens{token: "ghs_x"}
 	if auth, err := (registry.Logins{Box: f.box, GitHub: tok}).For(ctx, f.pool, f.ws, "ghcr.io/acme-org/app:v1"); err != nil || auth != nil || len(tok.asked) != 0 {
 		t.Fatalf("used another workspace's installation: %+v, %v, %v", auth, err, tok.asked)
+	}
+}
+
+// With no app that builds on GitHub from the installation, no token is made:
+// there is nothing a pull token could be for.
+func TestGHCRPullNeedsAnAppThatBuildsOnGitHub(t *testing.T) {
+	f := setup(t)
+	f.installation(t, 42, "acme-org", false, false)
+	tok := &fakeTokens{token: "ghs_x"}
+	if auth, err := (registry.Logins{Box: f.box, GitHub: tok}).For(context.Background(), f.pool, f.ws, "ghcr.io/acme-org/app:v1"); err != nil || auth != nil || len(tok.asked) != 0 {
+		t.Fatalf("auth = %+v, %v, token asked %v; want an anonymous pull and no token", auth, err, tok.asked)
 	}
 }

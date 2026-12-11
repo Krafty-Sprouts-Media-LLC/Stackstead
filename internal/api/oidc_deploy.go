@@ -1,0 +1,132 @@
+// A deploy call from an app's GitHub workflow (#1800, Build on GitHub). The
+// workflow keeps no secret: it asks GitHub for a sign-in token for its run
+// and sends that as the bearer. Stackstead checks the token itself (the
+// github package) and then that the run is this app's own workflow, running
+// from the branch the app deploys from, for a push of the commit it names.
+// Only then is the deploy asked for, with the checks of the deploys package.
+package api
+
+import (
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+)
+
+// looksLikeJWT says whether a bearer is a signed token rather than one of
+// Stackstead's own (ss_...).
+func looksLikeJWT(raw string) bool {
+	return !strings.HasPrefix(raw, "ss_") && strings.Count(raw, ".") == 2
+}
+
+// workflowRef is "owner/repo/.github/workflows/stackstead-<app>.yml@refs/heads/<branch>".
+var workflowRef = regexp.MustCompile(`^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/\.github/workflows/stackstead-([a-z0-9-]+)\.yml@(refs/heads/.+)$`)
+
+// controlOrigin is the control server's address without a path: the audience
+// the workflow asks GitHub's token for.
+func (s *server) controlOrigin() string {
+	u, err := url.Parse(strings.TrimRight(s.publicURL(), "/"))
+	if err != nil || u.Host == "" {
+		return strings.TrimRight(s.publicURL(), "/")
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+func refused(msg string) *Error {
+	return &Error{Status: http.StatusForbidden, Code: "forbidden", Message: msg}
+}
+
+// oidcDeploy answers POST /api/v1/deploy for a workflow run's GitHub token.
+func (s *server) oidcDeploy(w http.ResponseWriter, r *http.Request, raw string) {
+	ctx := r.Context()
+	var body struct {
+		Tag     string
+		Run     string
+		Digests map[string]string
+	}
+	if err := decode(r, &body); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	claims, err := s.OIDC.Verify(ctx, raw, s.controlOrigin())
+	if err != nil {
+		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "GitHub's sign-in for this run was not accepted: " + err.Error() + "."}, s.Logf)
+		return
+	}
+	ref := claims.JobWorkflowRef
+	if ref == "" {
+		ref = claims.WorkflowRef
+	}
+	m := workflowRef.FindStringSubmatch(ref)
+	if m == nil || !strings.EqualFold(m[1], claims.Repository) {
+		WriteError(w, refused("This run is not one of Stackstead's workflows (.github/workflows/stackstead-<app>.yml), so it cannot deploy."), s.Logf)
+		return
+	}
+	slug, workflowBranch := m[2], m[3]
+	// The app: built on GitHub, named by the workflow's file, in this repository.
+	rows, err := s.Pool.Query(ctx, `select p.workspace_id, p.id from projects p
+		where p.build_where = 'github' and p.slug = $1 and (
+			p.build_repo_id = nullif($2, '')::bigint
+			or (p.build_repo_id is null and exists (select 1 from services sv join environments e on e.id = sv.environment_id
+				where e.project_id = p.id and lower(sv.source->'git'->>'fullName') = lower($3))))`, slug, claims.RepositoryID, claims.Repository)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	type app struct{ ws, id uuid.UUID }
+	apps, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (app, error) {
+		var a app
+		return a, r.Scan(&a.ws, &a.id)
+	})
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	switch len(apps) {
+	case 0:
+		WriteError(w, refused("No app builds on GitHub from this workflow in this repository. Set Build on GitHub up for the app in Stackstead, then run the workflow it wrote."), s.Logf)
+		return
+	case 1:
+	default:
+		WriteError(w, &Error{Status: http.StatusConflict, Code: "ambiguous", Message: "More than one app matches this workflow. Ask an admin to check which apps build on GitHub from this repository."}, s.Logf)
+		return
+	}
+	a := apps[0]
+	sys := actions.Actor{Kind: actions.ActorSystem, Label: "GitHub Actions (" + claims.Repository + ")", Role: tenancy.RoleDeveloper}
+	envID, err := projects.ProductionEnvironment(ctx, s.Pool, a.ws, a.id)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	env, err := projects.GetEnvironment(ctx, s.Pool, sys, a.ws, envID)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	want := "refs/heads/" + env.GitBranch
+	switch {
+	case claims.RefType != "branch" || claims.Ref != want || workflowBranch != want:
+		WriteError(w, refused("Only a run on the branch "+env.GitBranch+" can deploy this app. This run is on "+claims.Ref+"."), s.Logf)
+		return
+	case claims.EventName != "push":
+		WriteError(w, refused("Only a run started by a push can deploy this app, not a "+claims.EventName+"."), s.Logf)
+		return
+	case body.Tag == "" || body.Tag != claims.SHA:
+		WriteError(w, refused("The deploy names a commit other than the one this run is for, so it was not deployed."), s.Logf)
+		return
+	}
+	run, err := runLink(body.Run, "")
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	in := map[string]any{"projectId": a.id, "tag": body.Tag, "source": run, "run": run, "digests": body.Digests}
+	s.runDeploy(w, r, a.ws, sys, in, nil, r.URL.Query().Get("wait") != "false")
+}

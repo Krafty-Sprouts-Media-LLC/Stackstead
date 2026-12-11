@@ -126,7 +126,8 @@ func TestBuildWorkflowForABiobeleLikeApp(t *testing.T) {
 	}
 	for _, want := range []string{
 		"ghcr.io/acme-org/biobele-v3/worker-video", "target: ${{ matrix.target }}", "type=gha,mode=max,scope=${{ matrix.part }}",
-		"packages: write", "needs: build", "${{ secrets.STACKSTEAD_TOKEN_BIOBELE_V3 }}", `"https://panel.example.com/api/v1/deploy"`,
+		"packages: write", "needs: build", "id-token: write", "ACTIONS_ID_TOKEN_REQUEST_URL", `audience="https://panel.example.com"`, `"https://panel.example.com/api/v1/deploy"`,
+		"id: build", "steps.build.outputs.digest", "actions/upload-artifact@v4", "actions/download-artifact@v4", "digest-${{ strategy.job-index }}", "digests: $digests", "sleep 60", "seq 1 20",
 		"STACKSTEAD_TAG: ${{ github.sha }}", "actions/runs/${{ github.run_id }}",
 		"group: stackstead-biobele-v3-${{ github.ref }}", "cancel-in-progress: true", "group: stackstead-biobele-v3\n",
 		"STACKSTEAD_COMMIT=${{ github.sha }}", "deploy_running", `!= "succeeded"`,
@@ -134,6 +135,13 @@ func TestBuildWorkflowForABiobeleLikeApp(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("workflow lacks %q", want)
 		}
+	}
+	// No repository secret is read: the run proves itself with GitHub's token.
+	if strings.Contains(got, "secrets.STACKSTEAD") || strings.Contains(got, "STACKSTEAD_TOKEN") {
+		t.Fatal("the workflow reads a repository secret")
+	}
+	if strings.Count(got, "secrets.") != 1 || !strings.Contains(got, "secrets.GITHUB_TOKEN") {
+		t.Fatal("the workflow reads a secret other than the run's own token")
 	}
 	// Called once, after every build: a single deploy step, none in the matrix.
 	if n := strings.Count(got, "/api/v1/deploy"); n != 1 {
@@ -222,11 +230,11 @@ func TestBuildWorkflowAllowsPlainHTTPOnlyOnLoopback(t *testing.T) {
 // concurrency group, so neither writes over the other.
 func TestTwoAppsInOneRepositoryShareNothing(t *testing.T) {
 	a, b := "shop", "Blog Engine"
-	if WorkflowFile(a) == WorkflowFile(b) || SecretFor(a) == SecretFor(b) || github.BuildBranchFor(a) == github.BuildBranchFor(b) {
-		t.Fatalf("shared names: %s %s %s", WorkflowFile(b), SecretFor(b), github.BuildBranchFor(b))
+	if WorkflowFile(a) == WorkflowFile(b) || github.BuildBranchFor(a) == github.BuildBranchFor(b) {
+		t.Fatalf("shared names: %s %s", WorkflowFile(b), github.BuildBranchFor(b))
 	}
-	if WorkflowFile(b) != ".github/workflows/stackstead-blog-engine.yml" || SecretFor(b) != "STACKSTEAD_TOKEN_BLOG_ENGINE" || github.BuildBranchFor(b) != "stackstead/build-on-github-blog-engine" {
-		t.Fatalf("names = %s %s %s", WorkflowFile(b), SecretFor(b), github.BuildBranchFor(b))
+	if WorkflowFile(b) != ".github/workflows/stackstead-blog-engine.yml" || github.BuildBranchFor(b) != "stackstead/build-on-github-blog-engine" {
+		t.Fatalf("names = %s %s", WorkflowFile(b), github.BuildBranchFor(b))
 	}
 	part := BuildPart{Name: "web", Image: "ghcr.io/a/b/web", Dockerfile: "Dockerfile"}
 	wa, err := BuildWorkflow(WorkflowInput{App: a, Branch: "main", ControlURL: "https://p.example.com", Parts: []BuildPart{part}})
@@ -237,8 +245,7 @@ func TestTwoAppsInOneRepositoryShareNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(wa, "BLOG") || !strings.Contains(wa, "secrets.STACKSTEAD_TOKEN_SHOP") || !strings.Contains(wb, "secrets.STACKSTEAD_TOKEN_BLOG_ENGINE") ||
-		strings.Contains(wb, "stackstead-shop") || !strings.Contains(wb, "group: stackstead-blog-engine") {
+	if strings.Contains(wa, "blog") || strings.Contains(wb, "stackstead-shop") || !strings.Contains(wb, "group: stackstead-blog-engine") {
 		t.Fatalf("one workflow names the other app:\n%s\n%s", wa, wb)
 	}
 }

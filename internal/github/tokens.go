@@ -46,8 +46,16 @@ type Scope struct {
 	Repositories []string
 }
 
-// PullScope is for pulling images from GitHub's registry and nothing else.
-var PullScope = Scope{Permissions: map[string]string{"packages": "read"}}
+// PullScopeFor is for pulling images from GitHub's registry and nothing else,
+// and only the packages of these repositories (owner/name): the ones whose
+// apps build on GitHub.
+func PullScopeFor(repos []string) Scope {
+	names := make([]string, 0, len(repos))
+	for _, r := range repos {
+		names = append(names, repoName(r))
+	}
+	return Scope{Permissions: map[string]string{"packages": "read"}, Repositories: names}
+}
 
 // repoName is the repository's name without its owner, as GitHub's token
 // request wants it.
@@ -66,10 +74,10 @@ func ReadScope(repo string) Scope {
 }
 
 // PublishScope is for putting Build on GitHub into one repository: the
-// workflow file, its branch and pull request, and its secret. Nothing else
-// holds these write permissions.
+// workflow file, its branch and pull request. Nothing else holds these write
+// permissions.
 func PublishScope(repo string) Scope {
-	return Scope{Permissions: map[string]string{"contents": "write", "workflows": "write", "pull_requests": "write", "secrets": "write"},
+	return Scope{Permissions: map[string]string{"contents": "write", "workflows": "write", "pull_requests": "write"},
 		Repositories: []string{repoName(repo)}}
 }
 

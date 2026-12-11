@@ -83,10 +83,10 @@ func (a *Access) ScopedToken(ctx context.Context, installationID int64, scope Sc
 	return tok, err
 }
 
-// PullToken is a token that can pull the installation's images from GitHub's
-// registry and do nothing else.
-func (a *Access) PullToken(ctx context.Context, installationID int64) (string, error) {
-	return a.ScopedToken(ctx, installationID, PullScope)
+// PullToken is a token that can pull the packages of repos (owner/name) from
+// GitHub's registry and do nothing else.
+func (a *Access) PullToken(ctx context.Context, installationID int64, repos []string) (string, error) {
+	return a.ScopedToken(ctx, installationID, PullScopeFor(repos))
 }
 
 // ReadToken is a token that can read the code of repo (owner/name) and

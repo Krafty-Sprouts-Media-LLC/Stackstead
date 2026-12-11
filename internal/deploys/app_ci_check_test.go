@@ -1,7 +1,7 @@
 // Tests for what an app built on GitHub checks before a deploy call changes
 // anything (#1800): the commit is on the app's deploy branch, it is not older
-// than the one running, and every built part's image is in the registry.
-// A refusal creates no deployment.
+// than the one running, and every built part's image is in the registry with
+// the digest the run built. A refusal creates no deployment.
 package deploys_test
 
 import (
@@ -16,6 +16,25 @@ import (
 )
 
 const ownImage = "ghcr.io/harbourpine/booking/web"
+
+// goodDigest is what the fixture's run built for web.
+const goodDigest = "sha256:" + "1111111111111111111111111111111111111111111111111111111111111111"
+
+// head is the commit at the tip of the deploy branch in these tests.
+var head = commit('b')
+
+// call is a deploy call of the workflow: the commit and the built digest.
+func call(project uuid.UUID, tag string) map[string]any {
+	return map[string]any{"projectId": project, "tag": tag, "digests": map[string]string{"web": goodDigest}}
+}
+
+// onBranch puts the deploy branch's tip at head and says how tag stands to it.
+func (g *gitFixture) onBranch(branch, tag, status string) {
+	g.gh.set(func() {
+		g.gh.heads[branch] = head
+		g.gh.compareBy[head+"..."+tag] = status
+	})
+}
 
 // onGitHub makes the fixture's app build on GitHub: web runs its own image.
 func (g *gitFixture) onGitHub(t *testing.T) (project uuid.UUID) {
@@ -56,24 +75,24 @@ func TestAppDeploy_OnlyACommitOnTheDeployBranchDeploys(t *testing.T) {
 	g := setupGit(t)
 	project := g.onGitHub(t)
 	tag := commit('a')
-	call := func() error { return g.try(dev, "deploy.request", map[string]any{"projectId": project, "tag": tag}) }
+	try := func() error { return g.try(dev, "deploy.request", call(project, tag)) }
 
 	// A branch that does not hold the commit (a fork's, a feature branch's):
 	// compared with main, the commit is ahead of it or has diverged.
 	for _, status := range []string{"ahead", "diverged"} {
-		g.gh.set(func() { g.gh.compareBy["main..."+tag] = status })
-		err := call()
+		g.onBranch("main", tag, status)
+		err := try()
 		if err == nil || !strings.Contains(err.Error(), "not on the branch main") {
 			t.Fatalf("status %s: %v, want a refusal that names the branch", status, err)
 		}
 	}
 	// A commit GitHub does not know.
-	g.gh.set(func() { delete(g.gh.compareBy, "main..."+tag) })
-	if err := call(); err == nil || !strings.Contains(err.Error(), "not on the branch main") {
+	g.gh.set(func() { delete(g.gh.compareBy, head+"..."+tag) })
+	if err := try(); err == nil || !strings.Contains(err.Error(), "not on the branch main") {
 		t.Fatalf("unknown commit: %v", err)
 	}
 	// A tag that is not a commit id is not a build of the workflow.
-	if err := g.try(dev, "deploy.request", map[string]any{"projectId": project, "tag": "v2"}); err == nil || !strings.Contains(err.Error(), "commit") {
+	if err := g.try(dev, "deploy.request", call(project, "v2")); err == nil || !strings.Contains(err.Error(), "commit") {
 		t.Fatalf("tag v2: %v", err)
 	}
 	if n := g.deploysCount(t); n != 0 {
@@ -81,8 +100,8 @@ func TestAppDeploy_OnlyACommitOnTheDeployBranchDeploys(t *testing.T) {
 	}
 	// On the branch (behind it, or at its head): deployed.
 	for _, status := range []string{"behind", "identical"} {
-		g.gh.set(func() { g.gh.compareBy["main..."+tag] = status })
-		out := g.must(t, dev, "deploy.request", map[string]any{"projectId": project, "tag": tag})
+		g.onBranch("main", tag, status)
+		out := g.must(t, dev, "deploy.request", call(project, tag))
 		g.wait(t, out["deploymentId"].(uuid.UUID))
 	}
 }
@@ -92,11 +111,9 @@ func TestAppDeploy_AnOlderCommitThanTheRunningOneIsRefused(t *testing.T) {
 	project := g.onGitHub(t)
 	older, running := commit('a'), commit('c')
 	g.runs(t, ownImage, running)
-	g.gh.set(func() {
-		g.gh.compareBy["main..."+older] = "behind"
-		g.gh.compareBy[running+"..."+older] = "behind" // the new commit is behind the live one
-	})
-	err := g.try(dev, "deploy.request", map[string]any{"projectId": project, "tag": older})
+	g.onBranch("main", older, "behind")
+	g.gh.set(func() { g.gh.compareBy[running+"..."+older] = "behind" }) // behind the live one
+	err := g.try(dev, "deploy.request", call(project, older))
 	if err == nil || !strings.Contains(err.Error(), "older") || !strings.Contains(err.Error(), "ccccccc") {
 		t.Fatalf("older commit: %v, want a refusal that says it is older than the running one", err)
 	}
@@ -106,7 +123,7 @@ func TestAppDeploy_AnOlderCommitThanTheRunningOneIsRefused(t *testing.T) {
 	// A newer commit, and the running one again, go ahead.
 	for _, status := range []string{"ahead", "identical"} {
 		g.gh.set(func() { g.gh.compareBy[running+"..."+older] = status })
-		out := g.must(t, dev, "deploy.request", map[string]any{"projectId": project, "tag": older})
+		out := g.must(t, dev, "deploy.request", call(project, older))
 		g.wait(t, out["deploymentId"].(uuid.UUID))
 	}
 }
@@ -115,16 +132,16 @@ func TestAppDeploy_AMissingImageRefusesTheWholeCall(t *testing.T) {
 	var asked []string
 	missing := map[string]bool{}
 	g := setupGit(t, func(d *deploys.EngineDeps) {
-		d.ImageExists = func(_ context.Context, _ uuid.UUID, image string) (bool, error) {
+		d.ImageDigest = func(_ context.Context, _ uuid.UUID, image string) (string, bool, error) {
 			asked = append(asked, image)
-			return !missing[image], nil
+			return goodDigest, !missing[image], nil
 		}
 	})
 	project := g.onGitHub(t)
 	tag := commit('a')
-	g.gh.set(func() { g.gh.compareBy["main..."+tag] = "behind" })
+	g.onBranch("main", tag, "behind")
 	missing[ownImage+":"+tag] = true
-	err := g.try(dev, "deploy.request", map[string]any{"projectId": project, "tag": tag})
+	err := g.try(dev, "deploy.request", call(project, tag))
 	if err == nil || !strings.Contains(err.Error(), ownImage+":"+tag) || !strings.Contains(err.Error(), "Nothing was deployed") {
 		t.Fatalf("missing image: %v", err)
 	}
@@ -132,9 +149,59 @@ func TestAppDeploy_AMissingImageRefusesTheWholeCall(t *testing.T) {
 		t.Fatalf("%d deployments were made", n)
 	}
 	delete(missing, ownImage+":"+tag)
-	g.must(t, dev, "deploy.request", map[string]any{"projectId": project, "tag": tag})
+	g.must(t, dev, "deploy.request", call(project, tag))
 	b, _ := json.Marshal(asked)
 	if len(asked) != 2 {
 		t.Fatalf("the registry was asked about %s", b)
 	}
+}
+
+func TestAppDeploy_ADigestThatIsNotTheRunsRefusesTheCall(t *testing.T) {
+	other := "sha256:" + strings.Repeat("2", 64)
+	g := setupGit(t, func(d *deploys.EngineDeps) {
+		d.ImageDigest = func(context.Context, uuid.UUID, string) (string, bool, error) { return other, true, nil }
+	})
+	project := g.onGitHub(t)
+	tag := commit('a')
+	g.onBranch("main", tag, "behind")
+	// The registry's tag is not what the run built: something else pushed it.
+	err := g.try(dev, "deploy.request", call(project, tag))
+	if err == nil || !strings.Contains(err.Error(), "not the image this run built") {
+		t.Fatalf("digest mismatch: %v", err)
+	}
+	if n := g.deploysCount(t); n != 0 {
+		t.Fatalf("%d deployments were made", n)
+	}
+}
+
+func TestAppDeploy_EveryBuiltPartNeedsItsDigest(t *testing.T) {
+	g := setupGit(t)
+	project := g.onGitHub(t)
+	tag := commit('a')
+	g.onBranch("main", tag, "behind")
+	for name, digests := range map[string]map[string]string{
+		"none":       {},
+		"not a hash": {"web": "latest"},
+		"unknown":    {"web": goodDigest, "worker": goodDigest},
+	} {
+		err := g.try(dev, "deploy.request", map[string]any{"projectId": project, "tag": tag, "digests": digests})
+		if err == nil || !strings.Contains(err.Error(), "Nothing was deployed") {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if n := g.deploysCount(t); n != 0 {
+		t.Fatalf("%d deployments were made", n)
+	}
+}
+
+func TestAppDeploy_TheBranchHeadIsAskedForByNameWithASlash(t *testing.T) {
+	g := setupGit(t)
+	project := g.onGitHub(t)
+	if _, err := g.pool.Exec(context.Background(), `update environments set git_branch = 'release/x' where id = $1`, g.env); err != nil {
+		t.Fatal(err)
+	}
+	tag := commit('a')
+	g.onBranch("release/x", tag, "behind")
+	out := g.must(t, dev, "deploy.request", call(project, tag))
+	g.wait(t, out["deploymentId"].(uuid.UUID))
 }

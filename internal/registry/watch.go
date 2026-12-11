@@ -54,7 +54,7 @@ func AuthFor(ctx context.Context, q db.Querier, box *secrets.Box, wsID uuid.UUID
 // images: tokens that can read packages and do nothing else, because the
 // token is sent to the server that pulls (the github package's Access does).
 type InstallationTokens interface {
-	PullToken(ctx context.Context, installationID int64) (string, error)
+	PullToken(ctx context.Context, installationID int64, repos []string) (string, error)
 }
 
 // GHCR is GitHub's container registry.
@@ -97,7 +97,23 @@ func (l Logins) For(ctx context.Context, q db.Querier, wsID uuid.UUID, image str
 	if err != nil {
 		return nil, err
 	}
-	tok, err := l.GitHub.PullToken(ctx, installation)
+	// Only for the repositories of apps that build on GitHub through this
+	// installation: the token reads those packages and nothing else.
+	rows, err := q.Query(ctx, `select distinct s.source->'git'->>'fullName' from services s
+		join environments e on e.id = s.environment_id join projects p on p.id = e.project_id
+		where s.workspace_id = $1 and p.build_where = 'github' and (s.source->'git'->>'installationId')::bigint = $2
+		and coalesce(s.source->'git'->>'fullName', '') <> ''`, wsID, installation)
+	if err != nil {
+		return nil, err
+	}
+	repos, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	if len(repos) == 0 {
+		return nil, nil
+	}
+	tok, err := l.GitHub.PullToken(ctx, installation, repos)
 	if err != nil || tok == "" {
 		return nil, nil
 	}

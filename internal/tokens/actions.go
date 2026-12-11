@@ -19,21 +19,18 @@ import (
 // MaxDays is the longest a token can be made to last; 0 means no expiry.
 const MaxDays = 3650
 
-// targetName checks a deploy token's target (a deploy group, a service or an
-// app the person may see) and names it. An app (#1800) is every part built
-// on GitHub, deployed with one call.
+// targetName checks a deploy token's target (a deploy group or service the
+// person may see) and names it. An app that builds on GitHub is not a target:
+// its workflow signs in with GitHub (#1800).
 func targetName(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (string, error) {
 	if g, err := services.GetGroup(ctx, tx, c.Actor, c.WorkspaceID, id); err == nil {
 		return "deploy group " + g.Name, nil
 	}
-	if s, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, id); err == nil {
-		return s.Name, nil
-	}
-	p, err := projects.Get(ctx, tx, c.Actor, c.WorkspaceID, id)
+	s, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, id)
 	if err != nil {
 		return "", projects.ErrNotFound
 	}
-	return "app " + p.Name, nil
+	return s.Name, nil
 }
 
 // mine loads a token the caller may change: their own, or any for admins.
@@ -84,7 +81,7 @@ func RegisterActions(reg *actions.Registry) {
 					return actions.Result{}, actions.ErrForbidden
 				}
 				if in.TargetID == nil {
-					return actions.Result{}, actions.Invalid("Choose the app, deploy group or service this token may deploy.")
+					return actions.Result{}, actions.Invalid("Choose the deploy group or service this token may deploy.")
 				}
 				n, err := targetName(ctx, tx, c, *in.TargetID)
 				if err != nil {
@@ -190,23 +187,4 @@ func RegisterActions(reg *actions.Registry) {
 				Activity: activity.Entry{Summary: "Rotated API token " + t.Name + ". The old one stopped working.", TargetKind: "token", TargetID: t.ID.String()}}, nil
 		},
 	})
-}
-
-// IssueDeploy makes a deploy token for target (an app, deploy group or
-// service the caller has already checked) that never expires, and returns
-// its id and its secret, which is shown to no one but whoever stores it
-// (#1800: Build on GitHub puts it into the repository's secrets). It runs in
-// the caller's transaction, so a step after it that fails takes it back.
-func IssueDeploy(ctx context.Context, tx pgx.Tx, ws, user uuid.UUID, name string, target uuid.UUID) (id uuid.UUID, secret string, err error) {
-	secret, id = New(ScopeDeploy), uuid.Must(uuid.NewV7())
-	_, err = tx.Exec(ctx, `insert into api_tokens (id, workspace_id, user_id, name, hash, scope, target_id)
-		values ($1, $2, $3, $4, $5, $6, $7)`, id, ws, user, name, tenancy.HashToken(secret), ScopeDeploy, target)
-	return id, secret, err
-}
-
-// Revoke ends a token now, the way token.revoke does. A token that is
-// already gone is not an error.
-func Revoke(ctx context.Context, tx pgx.Tx, ws, id uuid.UUID) error {
-	_, err := tx.Exec(ctx, `update api_tokens set revoked_at = now() where workspace_id = $1 and id = $2 and revoked_at is null`, ws, id)
-	return err
 }
