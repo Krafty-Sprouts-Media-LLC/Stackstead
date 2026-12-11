@@ -151,6 +151,9 @@ type Deps struct {
 	Certs *domains.Certs
 	// GitHubURL is GitHub's web address (GitHub Enterprise); empty means https://github.com.
 	GitHubURL string
+	// BuildPublisher puts the Build on GitHub workflow into a repository; nil
+	// uses the connected GitHub App (tests pass a fake).
+	BuildPublisher apps.BuildPublisher
 	// GitHubClient talks to GitHub's API; nil means one for GitHubURL (tests pass a fake).
 	GitHubClient *github.Client
 	// GitHubHandler is the pipeline's side of GitHub's webhook; nil records
@@ -384,6 +387,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		ghAccess := &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient}
 		services.RegisterSourceActions(d.Actions, ghAccess)
 		apps.RegisterActions(d.Actions, d.Box, ghAccess)
+		apps.RegisterBuildActions(d.Actions, apps.BuildDeps{ControlURL: s.publicURL, GitHub: d.BuildPublisher})
 		var pushPreviews previews.Push
 		if d.Engine != nil {
 			pushPreviews = func(ctx context.Context, server uuid.UUID) {

@@ -110,6 +110,11 @@ type Deployment struct {
 	// BatchID is shared by the deployments started together as one deploy
 	// of an app (#901); nil for one started on its own.
 	BatchID *uuid.UUID
+	// BuiltOn is "github" when the images were built by the app's GitHub
+	// workflow (#1800), else empty. CIRun is the link to the workflow run
+	// that asked for the deploy, when its call said which.
+	BuiltOn string
+	CIRun   string
 	// RollbackOf is the deployment a rollback brought back.
 	RollbackOf *uuid.UUID
 }
@@ -164,10 +169,10 @@ func Create(ctx context.Context, q db.Querier, d Deployment) (uuid.UUID, error) 
 			return uuid.Nil, err
 		}
 	}
-	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery, label, commit_message, started_by_user, batch_id, rollback_of, started_by_token, git_branch)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''), nullif($15, ''), $16, $17, $18, $19, $20, nullif($21, ''))`,
+	_, err := q.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, group_id, service_id, service_ids, trigger, tag, snapshot, started_by, source, commit_sha, image_digests, delivery, label, commit_message, started_by_user, batch_id, rollback_of, started_by_token, git_branch, built_on, ci_run)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, nullif($12, ''), $13, nullif($14, ''), nullif($15, ''), $16, $17, $18, $19, $20, nullif($21, ''), nullif($22, ''), nullif($23, ''))`,
 		id, d.WorkspaceID, d.EnvironmentID, d.GroupID, d.ServiceID, d.ServiceIDs, d.Trigger, d.Tag, d.Snapshot, d.StartedBy, d.Source, d.CommitSHA, images, d.Delivery, d.Label, FirstLine(d.CommitMessage), d.StartedByUser,
-		d.BatchID, d.RollbackOf, d.StartedByToken, d.Branch)
+		d.BatchID, d.RollbackOf, d.StartedByToken, d.Branch, d.BuiltOn, d.CIRun)
 	return id, err
 }
 
@@ -440,7 +445,7 @@ type TokenEntry struct {
 }
 
 // ForToken lists target's newest deployments for a deploy token, newest
-// first: those made for the target itself (its deploy group or service),
+// first: those made for the target itself (its deploy group or service, or, for an app, its production environment),
 // the same ones the token reads one by one.
 func ForToken(ctx context.Context, q db.Querier, ws, target, token uuid.UUID, limit int) ([]TokenEntry, error) {
 	rows, err := q.Query(ctx, `select id, status, tag, created_at, finished_at,
@@ -448,7 +453,9 @@ func ForToken(ctx context.Context, q db.Querier, ws, target, token uuid.UUID, li
 				when started_by_token is not null or trigger = 'ci' then 'anotherToken'
 				when trigger in ('git', 'registry', 'restore', 'refresh', 'preview') then 'automatic'
 				else 'person' end
-		from deployments where workspace_id = $1 and (group_id = $2 or service_id = $2)
+		from deployments where workspace_id = $1 and (group_id = $2 or service_id = $2
+			or environment_id = (select coalesce(p.production_env_id, (select e.id from environments e where e.project_id = p.id and e.pull_request is null
+				order by lower(e.name) = 'production' desc, e.created_at, e.id limit 1)) from projects p where p.workspace_id = $1 and p.id = $2))
 		order by created_at desc, id desc limit $4`, ws, target, token, limit)
 	if err != nil {
 		return nil, err

@@ -167,6 +167,16 @@ type Request struct {
 	Trigger       Trigger
 	IncludeStaged bool   // dashboard deploys apply staged changes; CI and registry deploys change only the image
 	Source        string // where a CI deploy came from (a run URL), for the trigger log
+	// CIRun is the link to the workflow run that asked for a CI deploy,
+	// kept on the deployment; BuiltOn is "github" when the images were
+	// built by the app's GitHub workflow (#1800).
+	CIRun   string
+	BuiltOn string
+	// ownImage: each part runs the image it is set to now (the one its
+	// GitHub workflow pushes) with the tag asked for, though it ran another
+	// before: the first CI deploy after an app moved its builds to GitHub
+	// (#1800). Staged settings and variables still stay staged.
+	ownImage      bool
 	Actor         actions.Actor
 	Commit        string // the commit a deploy from Git builds
 	CommitMessage string // the pushed commit's message, kept on the deployment
@@ -699,7 +709,7 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 		shown, source = short(req.Commit), services.SourceGit
 	}
 	id, err := Create(ctx, q, Deployment{WorkspaceID: req.WorkspaceID, EnvironmentID: envID, GroupID: req.GroupID, ServiceID: req.ServiceID,
-		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), StartedByToken: tokenBehind(req.Actor), Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage, Branch: req.Branch,
+		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), StartedByToken: tokenBehind(req.Actor), BuiltOn: req.BuiltOn, CIRun: req.CIRun, Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage, Branch: req.Branch,
 		Images: req.images, Delivery: req.Delivery, Label: req.label, BatchID: req.batch, RollbackOf: req.rollbackOf})
 	if err != nil {
 		return uuid.Nil, req, nil, err
@@ -1239,6 +1249,9 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 			if req.limits != nil && !req.retry {
 				snap.Settings.MemoryBytes, snap.Settings.CPU = req.limits.memoryBytes, req.limits.cpu
 			}
+		}
+		if req.ownImage && s.Image != "" {
+			snap.Image = s.Image
 		}
 		if tag != "" && !req.along[s.ID] {
 			snap.Tag = tag
@@ -2547,13 +2560,19 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 			var in struct {
 				GroupID   *uuid.UUID
 				ServiceID *uuid.UUID
+				// ProjectID deploys the whole app, built on GitHub (#1800).
+				ProjectID *uuid.UUID
 				Tag       string
 				Source    string
+				Run       string // the workflow run's link
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
-			req := Request{WorkspaceID: c.WorkspaceID, GroupID: in.GroupID, ServiceID: in.ServiceID, Tag: in.Tag, Trigger: TriggerCI, Source: in.Source, Actor: c.Actor}
+			if in.ProjectID != nil {
+				return e.requestApp(ctx, tx, c, *in.ProjectID, in.Tag, in.Source, in.Run)
+			}
+			req := Request{WorkspaceID: c.WorkspaceID, GroupID: in.GroupID, ServiceID: in.ServiceID, Tag: in.Tag, Trigger: TriggerCI, Source: in.Source, CIRun: in.Run, Actor: c.Actor}
 			id, err := e.Create(ctx, tx, req)
 			if err != nil {
 				return actions.Result{}, err

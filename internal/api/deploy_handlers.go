@@ -150,7 +150,8 @@ func (s *server) getDeployment(w http.ResponseWriter, r *http.Request) {
 	for sid, b := range d.Images {
 		images[sid.String()] = map[string]any{"image": b.Image, "digest": b.Digest, "commit": b.Commit, "repo": b.Repo}
 	}
-	writeJSON(w, 200, map[string]any{"id": d.ID, "groupId": d.GroupID, "serviceId": d.ServiceID, "serviceIds": d.ServiceIDs, "trigger": d.Trigger,
+	builtOn, ciRun, _ := deploys.RanOn(ctx, s.Pool, ws, d.ID)
+	writeJSON(w, 200, map[string]any{"builtOn": builtOn, "ciRun": ciRun, "id": d.ID, "groupId": d.GroupID, "serviceId": d.ServiceID, "serviceIds": d.ServiceIDs, "trigger": d.Trigger,
 		"tag": d.Tag, "status": d.Status, "failedStep": d.FailedStep, "reason": d.Reason, "log": d.Log, "startedBy": d.StartedBy,
 		"createdAt": d.CreatedAt, "startedAt": d.StartedAt, "finishedAt": d.FinishedAt, "source": d.Source, "commit": d.CommitSHA, "commitMessage": d.CommitMessage, "label": d.Label,
 		"environmentId": d.EnvironmentID, "environmentName": env.Name, "projectId": env.ProjectID, "serverName": serverName, "groupName": groupName,

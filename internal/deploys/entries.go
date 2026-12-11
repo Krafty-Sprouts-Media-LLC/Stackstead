@@ -7,6 +7,7 @@
 package deploys
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -113,8 +114,14 @@ type Entry struct {
 	Commit        string      `json:"commit"`
 	CommitMessage string      `json:"commitMessage"`
 	// Branch is the branch a push came from, as kept when it was made; empty otherwise.
-	Branch     string       `json:"branch"`
-	Label      string       `json:"label"`
+	Branch string `json:"branch"`
+	Label  string `json:"label"`
+	// BuiltOn is "github" when the app's GitHub workflow built the images
+	// (#1800: "built on GitHub"), and CIRun the link to the workflow run
+	// that asked for the deploy, when its call said which; both empty
+	// otherwise.
+	BuiltOn    string       `json:"builtOn"`
+	CIRun      string       `json:"ciRun"`
 	RollbackOf *RollbackRef `json:"rollbackOf"`
 	// Live is the deploy live now; VersionLive is an older deploy whose
 	// app parts all run its version now ("This version is live").
@@ -427,6 +434,10 @@ func build(ctx context.Context, q db.Querier, wsID uuid.UUID, keys []uuid.UUID, 
 	for _, d := range deps {
 		byKey[key(d)] = append(byKey[key(d)], d)
 	}
+	ran, err := ranOn(ctx, q, wsID, deps)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Entry, 0, len(keys))
 	for _, k := range keys {
 		group := byKey[k]
@@ -439,6 +450,9 @@ func build(ctx context.Context, q db.Querier, wsID uuid.UUID, keys []uuid.UUID, 
 		going := false
 		for _, d := range group {
 			e.DeploymentIDs = append(e.DeploymentIDs, d.ID)
+			if r := ran[d.ID]; e.BuiltOn == "" && r.builtOn != "" || e.CIRun == "" && r.ciRun != "" {
+				e.BuiltOn, e.CIRun = cmp.Or(e.BuiltOn, r.builtOn), cmp.Or(e.CIRun, r.ciRun)
+			}
 			if d.StartedAt != nil && (e.StartedAt == nil || d.StartedAt.Before(*e.StartedAt)) {
 				e.StartedAt = d.StartedAt
 			}
@@ -815,4 +829,39 @@ func AppTriggers(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, limit
 		out = []AppTrigger{}
 	}
 	return out, watches, nil
+}
+
+// ranOnNote is where a deployment's images were built and which CI run
+// asked for it (#1800).
+type ranOnNote struct{ builtOn, ciRun string }
+
+// ranOn reads built_on and ci_run of deps: separate from the columns every
+// other read takes, which they would change for no reason.
+func ranOn(ctx context.Context, q db.Querier, wsID uuid.UUID, deps []Deployment) (map[uuid.UUID]ranOnNote, error) {
+	ids := make([]uuid.UUID, 0, len(deps))
+	for _, d := range deps {
+		ids = append(ids, d.ID)
+	}
+	rows, err := q.Query(ctx, `select id, coalesce(built_on, ''), coalesce(ci_run, '') from deployments where workspace_id = $1 and id = any($2)`, wsID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]ranOnNote{}
+	for rows.Next() {
+		var id uuid.UUID
+		var n ranOnNote
+		if err := rows.Scan(&id, &n.builtOn, &n.ciRun); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// RanOn is the same for one deployment: "github" or "" for where it was
+// built, and the CI run's link or "".
+func RanOn(ctx context.Context, q db.Querier, wsID, id uuid.UUID) (builtOn, ciRun string, err error) {
+	m, err := ranOn(ctx, q, wsID, []Deployment{{ID: id}})
+	return m[id].builtOn, m[id].ciRun, err
 }

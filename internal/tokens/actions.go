@@ -19,17 +19,21 @@ import (
 // MaxDays is the longest a token can be made to last; 0 means no expiry.
 const MaxDays = 3650
 
-// targetName checks a deploy token's target (a deploy group or service the
-// person may see) and names it.
+// targetName checks a deploy token's target (a deploy group, a service or an
+// app the person may see) and names it. An app (#1800) is every part built
+// on GitHub, deployed with one call.
 func targetName(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (string, error) {
 	if g, err := services.GetGroup(ctx, tx, c.Actor, c.WorkspaceID, id); err == nil {
 		return "deploy group " + g.Name, nil
 	}
-	s, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, id)
+	if s, err := services.Get(ctx, tx, c.Actor, c.WorkspaceID, id); err == nil {
+		return s.Name, nil
+	}
+	p, err := projects.Get(ctx, tx, c.Actor, c.WorkspaceID, id)
 	if err != nil {
 		return "", projects.ErrNotFound
 	}
-	return s.Name, nil
+	return "app " + p.Name, nil
 }
 
 // mine loads a token the caller may change: their own, or any for admins.
@@ -80,7 +84,7 @@ func RegisterActions(reg *actions.Registry) {
 					return actions.Result{}, actions.ErrForbidden
 				}
 				if in.TargetID == nil {
-					return actions.Result{}, actions.Invalid("Choose the deploy group or service this token may deploy.")
+					return actions.Result{}, actions.Invalid("Choose the app, deploy group or service this token may deploy.")
 				}
 				n, err := targetName(ctx, tx, c, *in.TargetID)
 				if err != nil {

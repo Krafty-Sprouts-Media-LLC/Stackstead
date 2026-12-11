@@ -28,6 +28,10 @@ func (s *server) mountApps(h func(string, http.HandlerFunc), reader apps.Reader)
 	h("POST /api/v1/workspaces/{ws}/apps/{id}/cancel", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "app.cancel_new", 200, map[string]string{"id": "projectId"})
 	}))
+	// Where the app builds (#1800): its server or GitHub.
+	h("PUT /api/v1/workspaces/{ws}/projects/{id}/build-where", ws(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "app.set_build_where", 200, map[string]string{"id": "projectId"})
+	}))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/notes", ws(s.appNotes))
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/mail-offers", ws(s.mailOffers))
 	h("GET /api/v1/workspaces/{ws}/images/port", ws(s.imagePort))

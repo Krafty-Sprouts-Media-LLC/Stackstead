@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -97,19 +98,49 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 	var body struct {
 		Target *uuid.UUID
 		Tag    string
+		// Run is the link to the CI run that asks (#1800): the deployment
+		// records it, and says it was built on GitHub when the app is.
+		Run string
 	}
 	if err := decode(r, &body); err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	s.deployFor(w, r, t, pathTarget, body.Target, body.Tag, r.URL.Query().Get("wait") != "false")
+	s.deployFor(w, r, t, pathTarget, body.Target, body.Tag, body.Run, r.URL.Query().Get("wait") != "false")
+}
+
+// maxRunLink bounds the link to a CI run that a deployment keeps.
+const maxRunLink = 500
+
+// runLink is the link to the CI run a call names, in its body or in the
+// X-Stackstead-CI-Run header: an http or https address, or "" when none is
+// given. A deployment shows it as a link, so anything else (a script, a
+// scheme that opens an app) is refused rather than kept.
+func runLink(body, header string) (string, error) {
+	link := strings.TrimSpace(body)
+	if link == "" {
+		link = strings.TrimSpace(header)
+	}
+	if link == "" {
+		return "", nil
+	}
+	u, err := url.Parse(link)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(link) > maxRunLink || strings.ContainsAny(link, " \t\r\n\"<>") {
+		return "", invalid("The run link must be the address of the CI run, starting with https://, at most 500 characters. For GitHub Actions: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.")
+	}
+	return link, nil
 }
 
 // deployFor deploys tag to target (the webhook's, or the body's) for a token
 // already checked, and answers: the result when wait is set (up to CIWait),
 // otherwise at once with the deployment queued.
-func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Token, pathTarget uuid.UUID, bodyTarget *uuid.UUID, tag string, wait bool) {
+func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Token, pathTarget uuid.UUID, bodyTarget *uuid.UUID, tag, runBody string, wait bool) {
 	ctx := r.Context()
+	run, err := runLink(runBody, r.Header.Get("X-Stackstead-CI-Run"))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	body := struct {
 		Target *uuid.UUID
 		Tag    string
@@ -143,8 +174,10 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		creator := actions.Actor{Kind: actions.ActorPerson, UserID: t.UserID, Role: m.Role}
 		if _, err := services.GetGroup(ctx, s.Pool, creator, t.WorkspaceID, target); err != nil {
 			if _, err := services.Get(ctx, s.Pool, creator, t.WorkspaceID, target); err != nil {
-				WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy this project. Ask a developer who can to make a new one."}, s.Logf)
-				return
+				if _, err := projects.Get(ctx, s.Pool, creator, t.WorkspaceID, target); err != nil { // an app (#1800)
+					WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy this project. Ask a developer who can to make a new one."}, s.Logf)
+					return
+				}
 			}
 		}
 		// A service in a deploy group deploys with the whole group. A token
@@ -179,7 +212,7 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		return
 	}
 	actor.TokenID = t.ID // #1339: the deploy token's own list tells its deploys from others'
-	in := map[string]any{"tag": body.Tag, "source": r.Header.Get("X-Stackstead-CI-Run")}
+	in := map[string]any{"tag": body.Tag, "source": run, "run": run}
 	var targets []services.Service
 	if _, err := services.GetGroup(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil {
 		in["groupId"] = target
@@ -190,15 +223,32 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 	} else if svc, err := services.Get(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil {
 		in["serviceId"] = target
 		targets = []services.Service{svc}
+	} else if _, err := projects.Get(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil {
+		// An app built on GitHub (#1800): one call deploys every part the
+		// workflow built, each with its own image.
+		_, built, err := deploys.AppBuiltParts(ctx, s.Pool, actor, t.WorkspaceID, target)
+		var off *deploys.NotOnGitHubError
+		switch {
+		case errors.As(err, &off):
+			WriteError(w, &Error{Status: http.StatusConflict, Code: "builds_on_server", Message: off.Error()}, s.Logf)
+			return
+		case err != nil:
+			WriteError(w, err, s.Logf)
+			return
+		}
+		in["projectId"] = target
+		targets = built
 	} else {
 		WriteError(w, errNotFound, s.Logf)
 		return
 	}
 	// A service that builds from Git deploys on push; a tag from CI has
 	// nothing to say about it. One such service refuses its whole group.
-	if git := services.GitActive(targets); len(git) > 0 {
-		WriteError(w, &Error{Status: http.StatusConflict, Code: "builds_from_git", Message: git[0] + " builds from Git, so it deploys on push. Remove the Stackstead deploy step from your workflow, or switch the service back to an image from a registry."}, s.Logf)
-		return
+	if _, app := in["projectId"]; !app {
+		if git := services.GitActive(targets); len(git) > 0 {
+			WriteError(w, &Error{Status: http.StatusConflict, Code: "builds_from_git", Message: git[0] + " builds from Git, so it deploys on push. Remove the Stackstead deploy step from your workflow, or switch the service back to an image from a registry."}, s.Logf)
+			return
+		}
 	}
 	out, err := s.Actions.Execute(ctx, "deploy.request", actions.Call{Actor: actor, WorkspaceID: t.WorkspaceID, Input: mustJSON(in)})
 	var running *deploys.RunningError
@@ -211,7 +261,7 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		// (review of #1344).
 		if t.Scope == tokens.ScopeDeploy {
 			d, err := deploys.Get(ctx, s.Pool, t.WorkspaceID, running.DeploymentID)
-			own := err == nil && (d.GroupID != nil && *d.GroupID == *t.TargetID || d.ServiceID != nil && *d.ServiceID == *t.TargetID)
+			own := err == nil && deploys.OwnsDeployment(ctx, s.Pool, t.WorkspaceID, *t.TargetID, d)
 			if !own {
 				writeJSON(w, http.StatusConflict, map[string]any{
 					"error": map[string]any{"code": "deploy_running", "message": running.Error()}, "status": "refused",
@@ -230,30 +280,59 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		WriteError(w, err, s.Logf)
 		return
 	}
-	id := out.(map[string]any)["deploymentId"].(uuid.UUID)
+	res := out.(map[string]any)
+	id := res["deploymentId"].(uuid.UUID)
+	// An app's deploy is several deployments, one after another (#1800).
+	all := []uuid.UUID{id}
+	if ids, ok := res["deploymentIds"].([]uuid.UUID); ok && len(ids) > 0 {
+		all = ids
+	}
 	// The deployment's own page: its steps and log as they happen.
 	url := strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+t.WorkspaceID.String()+"/deployments/"+id.String())
+	answer := func(m map[string]any) map[string]any {
+		if len(all) > 1 {
+			m["deploymentIds"] = all
+		}
+		return m
+	}
 	if !wait {
-		writeJSON(w, http.StatusAccepted, map[string]any{"deploymentId": id, "status": "queued", "url": url})
+		writeJSON(w, http.StatusAccepted, answer(map[string]any{"deploymentId": id, "status": "queued", "url": url}))
 		return
 	}
 	wctx, cancel := context.WithTimeout(ctx, CIWait)
 	defer cancel()
-	d, err := s.Engine.Wait(wctx, id)
-	switch {
-	case errors.Is(err, context.DeadlineExceeded):
-		writeJSON(w, http.StatusAccepted, map[string]any{"deploymentId": id, "status": "running", "url": url,
-			"message": "The deploy is still running after 30 minutes. Follow it at the address given."})
-	case errors.Is(err, projects.ErrNotFound) || err != nil:
-		WriteError(w, err, s.Logf)
-	case d.Status == deploys.StatusSucceeded:
-		writeJSON(w, http.StatusOK, map[string]any{"deploymentId": id, "status": d.Status, "tag": d.Tag, "url": url})
-	default:
-		writeJSON(w, 422, map[string]any{
-			"error":        map[string]any{"code": "deploy_failed", "message": d.Reason, "detail": "Failed at " + d.FailedStep + ". The current version keeps running."},
-			"deploymentId": id, "status": d.Status, "url": url,
-		})
+	// Every deployment is waited for; the answer is the first that failed,
+	// else the first, so one failed part fails the CI step.
+	var first, failed *deploys.Deployment
+	for _, one := range all {
+		d, err := s.Engine.Wait(wctx, one)
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				writeJSON(w, http.StatusAccepted, answer(map[string]any{"deploymentId": one, "status": "running", "url": url,
+					"message": "The deploy is still running after 30 minutes. Follow it at the address given."}))
+				return
+			}
+			WriteError(w, err, s.Logf)
+			return
+		}
+		if first == nil {
+			first = &d
+		}
+		if failed == nil && d.Status != deploys.StatusSucceeded {
+			failed = &d
+		}
 	}
+	if failed == nil {
+		writeJSON(w, http.StatusOK, answer(map[string]any{"deploymentId": id, "status": first.Status, "tag": first.Tag, "url": url}))
+		return
+	}
+	if failed.ID != id {
+		url = strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+t.WorkspaceID.String()+"/deployments/"+failed.ID.String())
+	}
+	writeJSON(w, 422, answer(map[string]any{
+		"error":        map[string]any{"code": "deploy_failed", "message": failed.Reason, "detail": "Failed at " + failed.FailedStep + ". The current version keeps running."},
+		"deploymentId": failed.ID, "status": failed.Status, "url": url,
+	}))
 }
 
 // ciDeployments answers GET /api/v1/deploy for a deploy token (#1339): its
@@ -327,7 +406,7 @@ func (s *server) ciDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := deploys.Get(ctx, s.Pool, t.WorkspaceID, id)
-	own := err == nil && (d.GroupID != nil && *d.GroupID == *t.TargetID || d.ServiceID != nil && *d.ServiceID == *t.TargetID)
+	own := err == nil && deploys.OwnsDeployment(ctx, s.Pool, t.WorkspaceID, *t.TargetID, d)
 	if !own {
 		WriteError(w, errNotFound, s.Logf) // another target's, or none: never said which
 		return
