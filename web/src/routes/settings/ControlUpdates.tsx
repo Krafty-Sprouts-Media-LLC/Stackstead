@@ -20,7 +20,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { ago } from '@/lib/format'
+import { ago, day } from '@/lib/format'
 import { type Line, SettingLine } from '@/routes/settings/engine'
 
 const DAYS: [number, string][] = [
@@ -241,7 +241,7 @@ function Status({
 			{s.offer ? (
 				<div className="grid gap-2">
 					<b>
-						{s.offer.version}, released {s.offer.date}
+						{s.offer.version}, released {releasedOn(s.offer.date)}
 					</b>
 					{s.needsFirst && (
 						<p>
@@ -528,4 +528,9 @@ function SourceForm({ s }: { s: UpdatesState }) {
 			)}
 		</div>
 	)
+}
+
+/** A release's day: a manifest's plain date ("2026-11-22") is that day wherever you are (#1779). */
+function releasedOn(date: string): string {
+	return day(/^\d{4}-\d{2}-\d{2}$/.test(date) ? `${date}T12:00:00` : date) || date
 }
