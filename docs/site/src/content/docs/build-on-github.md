@@ -30,7 +30,7 @@ No secret or token is kept in the repository. The deploy job has `permissions: i
 ## What is checked before a deploy
 
 - The token is GitHub's, made for this control server, and not expired.
-- It is for this app's own workflow file in its repository (the repository's id is kept when set-up runs), running on the branch the app deploys from, started by a push, for the commit the call names. A workflow on another branch, a pull request, a fork or another repository cannot deploy.
+- It is for this app's own workflow file in its repository (the repository's id is kept when set-up runs; an app that was switched to GitHub but never set up deploys nothing), running on the branch the app deploys from, started by a push, for the commit the call names. A workflow on another branch, a pull request, a fork or another repository cannot deploy.
 - The commit is the head of the deploy branch or behind it, and not older than the one running.
 - Every part's image is in the registry with the digest the run reported. The app then runs `image:commit@digest`, so a tag pushed over afterwards changes nothing.
 - The control server must be reached by `https`.
