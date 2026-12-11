@@ -442,6 +442,31 @@ describe('Logs: copies that stopped (#960)', () => {
 		expect(await screen.findByText('No lines match.')).toBeTruthy()
 		expect(screen.queryByText('migrate failed, exiting')).toBeNull()
 	})
+	// #1786: the rail counts what a search found; a stop line that does not hold the text is not one.
+	it("leaves a stop line out of the rail's counts when the text searched is not in it", async () => {
+		api()
+		mockSearches({
+			[`${W}/projects/p1/logs/stopped`]: {
+				copies: [],
+				deaths: [
+					{
+						serviceId: 'web1',
+						part: 'Web',
+						container: 'ss-1-bbbbbbbb-1',
+						copy: 1,
+						at: new Date(Date.now() - 600_000).toISOString(),
+						exitCode: 1,
+						oomKilled: false,
+					},
+				],
+			},
+			[`${W}/projects/p1/logs?`]: projectPage,
+		})
+		renderAt('/w1/apps/telema/logs?part=all')
+		expect(await screen.findByRole('button', { name: 'Web, 1 line, 1 error' })).toBeTruthy()
+		await userEvent.type(screen.getByLabelText('Find text'), 'timeout{Enter}')
+		expect(await screen.findByRole('button', { name: 'Web, 0 lines' })).toBeTruthy()
+	})
 })
 
 describe('Logs: long lines wrap (#1050)', () => {
@@ -558,4 +583,48 @@ describe('Logs: Live follows the output as a stream (#962)', () => {
 		fireEvent.change(screen.getByLabelText('When'), { target: { value: '1h' } })
 		await waitFor(() => expect(live('/logs/stream')).toHaveLength(0))
 	})
+
+	// #1786: a crash while someone watches Live shows without leaving it: the stopped
+	// answer is read again and its stops are not cut at the end of the first read.
+	it('shows a stop that happens while Live is on', async () => {
+		Object.assign(globalThis, { EventSource: FakeSource })
+		api()
+		let reads = 0
+		const stop = new Date(Date.now() + 60_000).toISOString()
+		const real = globalThis.fetch
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = typeof input === 'string' ? input : input.toString()
+			if (path.startsWith(`${W}/projects/p1/logs/stopped`)) {
+				reads++
+				const deaths =
+					reads < 2
+						? []
+						: [
+								{
+									serviceId: 'web1',
+									part: 'Web',
+									container: 'ss-1-bbbbbbbb-1',
+									copy: 1,
+									at: stop,
+									exitCode: 1,
+									oomKilled: false,
+								},
+							]
+				return new Response(JSON.stringify({ copies: [], deaths }), { status: 200 })
+			}
+			if (path.startsWith(`${W}/projects/p1/logs?`))
+				return new Response(JSON.stringify({ ...projectPage, lines: [] }), { status: 200 })
+			return real(input, init)
+		}) as typeof fetch
+		renderAt('/w1/apps/telema/logs?part=all')
+		fireEvent.change(await screen.findByLabelText('When'), { target: { value: 'live' } })
+		await waitFor(() => expect(live('/logs/stream')).toHaveLength(2))
+		expect(
+			await screen.findByText(
+				"Stackstead: Web's copy 1 stopped on its own (exit code 1).",
+				{},
+				{ timeout: 9000 },
+			),
+		).toBeTruthy()
+	}, 15000)
 })

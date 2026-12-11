@@ -262,6 +262,36 @@ func TestStoppedAnswerSaysEachDeath(t *testing.T) {
 	}
 }
 
+// #1786: the deaths are asked for by time. A part that restarts every minute fills its 60
+// newest in an hour, so a search of an earlier time still gets the deaths of that time.
+func TestStoppedAnswerFollowsTheSearchedTime(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	proj, envID, svc, _ := e.project(t, c, ws)
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	var loop []proto.Death
+	for i := 1; i <= 70; i++ {
+		loop = append(loop, proto.Death{ServiceID: svc, Container: "ss-1-aaaaaaaa-1", At: now.Add(-time.Duration(i) * time.Minute), ExitCode: 1})
+	}
+	earlier := now.Add(-3 * 24 * time.Hour)
+	loop = append(loop, proto.Death{ServiceID: svc, Container: "ss-1-aaaaaaaa-1", At: earlier, ExitCode: 137})
+	if err := metrics.InsertDeaths(ctx, e.deps.Pool, server, loop); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/v1/workspaces/" + ws + "/projects/" + proj + "/logs/stopped?env=production"
+	q := "&from=" + earlier.Add(-5*time.Minute).Format(time.RFC3339) + "&to=" + earlier.Add(5*time.Minute).Format(time.RFC3339)
+	code, out := e.do(c, "GET", base+q, nil)
+	deaths, _ := out["deaths"].([]any)
+	if code != 200 || len(deaths) != 1 || deaths[0].(map[string]any)["exitCode"] != float64(137) {
+		t.Fatalf("deaths = %d %v, want the one death in the time asked for", code, out["deaths"])
+	}
+}
+
 // #1795: a stopped copy and a death say the copy's last peak and its limit
 // when the memory lines kept them, so Logs can say "after using 740 MB of its
 // 768 MB"; a copy with no memory line says neither.

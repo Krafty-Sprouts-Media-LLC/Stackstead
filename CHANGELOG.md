@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- Logs: the lines saying where a copy stopped now follow Live, a copy replaced by a deploy that wrote nothing is marked too, a search far back still shows its stops, several stops close together show as several lines, and a search's counts leave out stop lines without the text (#1786).
+
 ## [1.14.0] - 2026-12-11
 
 Apps can build on GitHub instead of on their server, Deployments speaks plainly, and the deploy group panel is organised by what you want to happen. Update with the **Update** button; helpers update themselves.

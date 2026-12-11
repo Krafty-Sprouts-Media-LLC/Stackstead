@@ -212,8 +212,13 @@ func InsertStoppedCopiesLogged(ctx context.Context, q db.Querier, serverID uuid.
 			continue // a part this server does not run: never another's
 		}
 		lines := proto.CutStoppedLines(c.Lines)
+		// A copy that wrote nothing is kept only when it was replaced: Logs says where it
+		// stopped (#1786). One that stopped on its own is told by its death.
 		if len(lines) == 0 {
-			continue
+			if !c.Replaced {
+				continue
+			}
+			lines = []proto.LogLine{}
 		}
 		var mask func(string) string
 		if clean != nil {

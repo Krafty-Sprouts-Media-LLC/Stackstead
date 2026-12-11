@@ -153,6 +153,23 @@ describe('stopMarks (#1785)', () => {
 		expect(out[0].text).toMatch(/killed for using all of its memory/)
 	})
 
+	it('says every death close to a stopped copy but one, which the copy already tells (#1786)', () => {
+		const out = stopMarks(
+			[copy([], { stoppedAt: '2026-12-11T03:18:55Z', container: 'c-1', exitCode: 1 })],
+			[
+				death({ at: '2026-12-11T03:18:53Z', oomKilled: false, exitCode: 1 }),
+				death({ at: '2026-12-11T03:19:40Z', oomKilled: false, exitCode: 1 }),
+				death({ at: '2026-12-11T03:20:20Z', oomKilled: false, exitCode: 1 }),
+			],
+			f,
+		)
+		expect(out.map((m) => m.at).sort()).toEqual([
+			'2026-12-11T03:18:55Z',
+			'2026-12-11T03:19:40Z',
+			'2026-12-11T03:20:20Z',
+		])
+	})
+
 	it('keeps to the time searched and the part chosen', () => {
 		expect(stopMarks([], [death({ at: '2026-12-11T01:00:00Z' })], f)).toEqual([])
 		expect(stopMarks([], [death()], { ...f, serviceId: 's2' })).toEqual([])

@@ -253,6 +253,14 @@ func TestInsertStoppedCopiesKeepsLimits(t *testing.T) {
 	if kept != proto.StoppedCopiesPerPart {
 		t.Fatalf("an empty copy was stored (%d rows)", kept)
 	}
+	// A replaced copy that wrote nothing is kept, with no lines: Logs says where it stopped (#1786).
+	if err := metrics.InsertStoppedCopies(ctx, pool, server, []proto.StoppedCopy{{ServiceID: svc.String(), Container: "ss-1-aaaaaaaa-98", At: at.Add(2 * time.Hour), Replaced: true}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	var lines string
+	if err := pool.QueryRow(ctx, `select lines::text from stopped_copies where service_id = $1 and container = 'ss-1-aaaaaaaa-98'`, svc).Scan(&lines); err != nil || lines != "[]" {
+		t.Fatalf("replaced empty copy: lines %q, err %v, want []", lines, err)
+	}
 }
 
 // The lines of a stopped copy go after 7 days, and not before.

@@ -98,11 +98,31 @@ export function stopMarks(copies: StoppedCopy[], deaths: CopyDeath[], f: Stopped
 		oom
 			? `: killed for using all of its memory${code != null ? ` (exit code ${code})` : ''}.`
 			: `${code != null ? ` (exit code ${code})` : ''}${used(peak, limit)}.`
+	// Each stopped copy tells one death, the nearest to it: several deaths close to one copy
+	// are several stops, and the others are said on their own (#1786).
+	const told = new Set<CopyDeath>()
+	const oomOf = new Map<StoppedCopy, boolean>()
+	for (const c of copies) {
+		let best: CopyDeath | undefined
+		for (const d of deaths) {
+			if (told.has(d) || !sameStop(d, c)) continue
+			if (
+				!best ||
+				Math.abs(Date.parse(d.at) - Date.parse(c.stoppedAt)) <
+					Math.abs(Date.parse(best.at) - Date.parse(c.stoppedAt))
+			)
+				best = d
+		}
+		if (best) {
+			told.add(best)
+			oomOf.set(c, best.oomKilled)
+		}
+	}
 	const out: StopMark[] = []
 	for (const c of copies) {
 		if (!inside(c.stoppedAt, c.serviceId)) continue
 		const name = copyName(c.part, c.copy)
-		const oom = deaths.some((d) => d.oomKilled && sameStop(d, c))
+		const oom = oomOf.get(c) ?? false
 		out.push({
 			at: c.stoppedAt,
 			stream: 'stackstead',
@@ -115,7 +135,7 @@ export function stopMarks(copies: StoppedCopy[], deaths: CopyDeath[], f: Stopped
 		})
 	}
 	for (const d of deaths) {
-		if (!inside(d.at, d.serviceId) || copies.some((c) => sameStop(d, c))) continue
+		if (!inside(d.at, d.serviceId) || told.has(d)) continue
 		out.push({
 			at: d.at,
 			stream: 'stackstead',

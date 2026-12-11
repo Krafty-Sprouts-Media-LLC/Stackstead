@@ -57,6 +57,28 @@ func TestReplacedCopyKeepsItsLastLines(t *testing.T) {
 	}
 }
 
+// A copy a deploy replaced that wrote nothing is still reported, replaced and
+// with no lines, so Logs can say where it stopped (#1786).
+func TestReplacedCopyThatWroteNothingIsReported(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	v1 := svc("aaaaaaaa-0000", "web:v1", 1)
+	if err := r.Apply(context.Background(), desired(1, v1)); err != nil {
+		t.Fatal(err)
+	}
+	old := proto.ContainerName(v1, 1)
+	f.mu.Lock()
+	f.said = map[string][]string{old: {}}
+	f.mu.Unlock()
+	if err := r.Apply(context.Background(), desired(2, svc("aaaaaaaa-0000", "web:v2", 1))); err != nil {
+		t.Fatal(err)
+	}
+	got := r.TakeStopped()
+	if len(got) != 1 || got[0].Container != old || !got[0].Replaced || len(got[0].Lines) != 0 {
+		t.Fatalf("stopped = %+v, want the old copy %s, replaced, with no lines", got, old)
+	}
+}
+
 // A long log is cut to the newest lines and bytes: a crash loop cannot send or store more.
 func TestStoppedCopyLinesAreCut(t *testing.T) {
 	f := newFakeDocker()

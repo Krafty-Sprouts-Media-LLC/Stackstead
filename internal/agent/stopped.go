@@ -1,7 +1,7 @@
 // What a helper reports about a copy that stopped: its last lines, kept by the
 // control server for 7 days so a crash can be read after the copy is gone
 // (#960). A copy is read just before it is removed; nothing is kept for a
-// copy that wrote nothing.
+// copy that wrote nothing, unless Stackstead replaced it (#1786).
 package agent
 
 import (
@@ -48,7 +48,10 @@ func (r *Reconciler) noteStopped(ctx context.Context, c proto.ContainerState, re
 		}
 	}
 	lines = proto.CutStoppedLines(lines)
-	if len(lines) == 0 {
+	// A copy that wrote nothing is kept only when Stackstead replaced it: a deploy's stop
+	// records no death, so this is Logs' only sign of where it stopped (#1786). One that
+	// stopped on its own has its death.
+	if len(lines) == 0 && !replaced {
 		return
 	}
 	sc := proto.StoppedCopy{ServiceID: c.ServiceID, Container: c.Name, At: r.Now(), Replaced: replaced, Lines: lines}

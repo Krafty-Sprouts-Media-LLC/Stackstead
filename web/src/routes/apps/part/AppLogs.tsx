@@ -247,12 +247,14 @@ export function AppLogs({
 	})
 
 	// The last lines of copies that stopped, kept by the control server for 7 days (#960).
-	const stoppedQ = useQuery({
-		...stoppedCopiesQuery(w.id, project.id, env?.name ?? ''),
-		enabled: !!env,
-	})
+	// Asked for the time searched (#1786); Live has no end and reads it again as it runs.
 	const from0 = page.data?.from
 	const to0 = page.data?.to
+	const stoppedQ = useQuery({
+		...stoppedCopiesQuery(w.id, project.id, env?.name ?? '', { from: from0, to: live ? undefined : to0 }),
+		enabled: !!env && !!from0,
+		refetchInterval: live ? LIVE_EVERY_MS : false,
+	})
 	const kept = useCallback(
 		(found: Row[], serviceId?: string): Row[] =>
 			from0 && to0
@@ -260,7 +262,7 @@ export function AppLogs({
 						...withStopped(
 							found,
 							stoppedQ.data?.copies ?? [],
-							{ from: from0, to: to0, text: query, serviceId },
+							{ from: from0, to: live ? undefined : to0, text: query, serviceId },
 							(l, c) => ({
 								...l,
 								part: byName(c.serviceId),
@@ -271,12 +273,12 @@ export function AppLogs({
 						// a stop is what explains the lines around it (#1785).
 						...stopMarks(stoppedQ.data?.copies ?? [], stoppedQ.data?.deaths ?? [], {
 							from: from0,
-							to: to0,
+							to: live ? undefined : to0,
 							serviceId,
 						}).map((m) => ({ ...m, part: byName(m.serviceId), partId: m.serviceId })),
 					]
 				: [],
-		[from0, to0, stoppedQ.data, query, byName],
+		[from0, to0, live, stoppedQ.data, query, byName],
 	)
 	const streamed = useLiveLines(
 		w.id,
@@ -311,8 +313,14 @@ export function AppLogs({
 	// Lines only the control server kept (a stopped copy's) count on the rail too.
 	const keptOnly = useMemo(() => {
 		const found = new Set((page.data?.lines ?? []).map((l) => `${l.at}|${l.text}`))
-		return kept([], undefined).filter((r) => !found.has(`${r.at}|${r.text}`))
-	}, [kept, page.data?.lines])
+		const q = query.toLowerCase()
+		// A stop line shows whatever the text searched, but is no match unless it holds the text (#1786).
+		return kept([], undefined).filter(
+			(r) =>
+				!found.has(`${r.at}|${r.text}`) &&
+				(r.stream !== 'stackstead' || !q || r.text.toLowerCase().includes(q)),
+		)
+	}, [kept, page.data?.lines, query])
 	const partCount = (id: string) => {
 		const c = counted.find((x) => x.serviceId === id)
 		const extra = keptOnly.filter((r) => r.partId === id)
