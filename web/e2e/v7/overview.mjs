@@ -6,10 +6,8 @@ export const overview = {
 	name: 'overview',
 	draw: '#/app/telema',
 	live: '/apps/telema',
-	// The seed's problem comes from its first checks: wait for it rather than race it. The drawing's
-	// first is the site being down; the disk's forecast (#1798) shows sooner, so wait for that one.
-	prepareLive: (p) =>
-		p.waitForSelector('[data-v7="v7c-alert"][data-tone="err"]', { timeout: 30000 }).catch(() => {}),
+	// The seed's problem comes from its first checks: wait for it rather than race it.
+	prepareLive: (p) => p.waitForSelector('[data-v7="v7c-alert"]', { timeout: 30000 }).catch(() => {}),
 	elements: [
 		{ name: 'v7c', data: SEED, draw: '.v7c', place: true },
 		{
@@ -17,6 +15,9 @@ export const overview = {
 			optional: 'shows only while the dev seed has a problem; its first checks may not have raised one yet',
 			data: SEED,
 			draw: '.v7c-alert',
+			// Its colour is its problem's: the seed's first is often its disk forecast, amber since
+			// #1798 (weeks away is not an outage); the drawing's is a site that is down, red.
+			skip: ['background-color'],
 		},
 		// Its columns follow how wide the fix's buttons are (the seed's fix is not the drawing's).
 		{
