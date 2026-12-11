@@ -99,6 +99,7 @@ type oomTarget struct {
 	lastKill         time.Time
 	readAt           time.Time // when its counters were last read
 	gone             time.Time
+	peak             int64 // its highest working set since TakePeak (#1795)
 }
 
 // oomCount is kills found in one container's counters.
@@ -168,6 +169,7 @@ func (w *OOMWatch) OnOOM(e docker.OOM) {
 	w.readKmsg()
 	if t := w.tracked[e.ID]; t != nil {
 		w.readCounters(t, e.At)
+		w.readPeak(t) // its memory at the end: the cgroup goes with its exit (#1795)
 	}
 }
 
@@ -473,6 +475,15 @@ func readKeyed(file string) (map[string]int64, error) {
 		}
 	}
 	return out, nil
+}
+
+// readKeyed1 reads a file holding one number, such as memory.current.
+func readKeyed1(file string) (int64, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return 0, err
+	}
+	return strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
 }
 
 // readKmsg takes the kernel log's new oom-kill lines.

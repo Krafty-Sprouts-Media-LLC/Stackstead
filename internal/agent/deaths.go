@@ -144,7 +144,6 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 	var order []string
 	marks := map[string]ioMark{}
 	running := 0
-	var ids []string        // running copies' Docker ids, for the peak reader
 	var own []proto.OwnPart // the proxy's and the builder's, for OwnUse (#781)
 	for _, c := range all {
 		if c.State == "running" {
@@ -157,7 +156,6 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 		if err != nil {
 			continue
 		}
-		ids = append(ids, st.ID)
 		if isProxy(c.ServiceID) || c.ServiceID == BuilderName {
 			name := "proxy"
 			if c.ServiceID == BuilderName {
@@ -177,9 +175,9 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 		s.CPUPct += st.CPUPct
 		s.MemBytes += st.MemBytes
 		if st.MemBytes >= 0 && !c.StartedAt.IsZero() {
-			// The kernel's own peak since the last sample, where it has one (#1795).
+			// Its highest working set since the last sample, where the watch could read it (#1795).
 			s.Copies = append(s.Copies, proto.CopyMem{Name: c.Name, StartedAt: c.StartedAt, MemBytes: st.MemBytes, MemLimitBytes: st.MemLimitBytes,
-				PeakBytes: r.peaks().Peak(st.ID)})
+				PeakBytes: r.OOM.TakePeak(st.ID)})
 		}
 		s.MemLimitBytes += st.MemLimitBytes
 		m := ioMark{at: now, rx: st.NetRxBytes, tx: st.NetTxBytes, read: st.DiskReadBytes, write: st.DiskWriteBytes}
@@ -194,7 +192,6 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 			s.DiskWriteBps += rate(prev.write, m.write, secs)
 		}
 	}
-	r.peaks().Forget(ids)
 	r.mu.Lock()
 	r.io = marks
 	r.ownContainers = own
@@ -215,14 +212,4 @@ func rate(from, to uint64, secs float64) uint64 {
 		return 0
 	}
 	return uint64(float64(to-from) / secs)
-}
-
-// peaks is the reader of copies' cgroup peaks (#1795), made on first use.
-func (r *Reconciler) peaks() *PeakReader {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.Peaks == nil {
-		r.Peaks = &PeakReader{}
-	}
-	return r.Peaks
 }

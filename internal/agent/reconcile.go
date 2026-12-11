@@ -78,10 +78,8 @@ type ProxyReporter interface {
 type Reconciler struct {
 	Driver   Driver
 	StateDir string
-	// Peaks reads copies' memory.peak (#1795); a reader of /sys/fs/cgroup when nil.
-	Peaks   *PeakReader
-	Proxy   ProxyApplier // optional
-	Builder *Builder     // optional: the builder container image builds run in
+	Proxy    ProxyApplier // optional
+	Builder  *Builder     // optional: the builder container image builds run in
 	// PreviewBuilder, optional, builds pull requests' previews (#1306),
 	// and nothing else: a preview build never runs in Builder.
 	PreviewBuilder *Builder
