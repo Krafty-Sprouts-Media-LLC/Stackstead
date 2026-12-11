@@ -2,7 +2,7 @@
 // address, server and last deploy, and its tabs, every one at the app's own
 // address. Every page of an app draws them through apps/AppTop.
 
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Role } from '@/api/types'
 import { Dot } from '@/components/dot'
 import { appHue, hueStyle } from '@/components/lane'
@@ -101,11 +101,44 @@ export function AppTabs({
 		['settings', 'Settings', dev],
 	]
 	const tabs = all.filter(([, , may]) => may)
+	// On a phone the tabs scroll sideways (#1779): the open one is brought into view, and an
+	// edge with more tabs past it fades, so the row reads as one that goes on.
+	const bar = useRef<HTMLElement>(null)
+	const [more, setMore] = useState({ before: false, after: false })
+	useEffect(() => {
+		const el = bar.current
+		if (!el) return
+		const on = el.querySelector<HTMLElement>('[aria-current="page"]')
+		if (
+			on &&
+			(on.offsetLeft < el.scrollLeft || on.offsetLeft + on.offsetWidth > el.scrollLeft + el.clientWidth)
+		)
+			el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2
+		const look = () =>
+			setMore({
+				before: el.scrollLeft > 1,
+				after: el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
+			})
+		look()
+		el.addEventListener('scroll', look, { passive: true })
+		window.addEventListener('resize', look)
+		return () => {
+			el.removeEventListener('scroll', look)
+			window.removeEventListener('resize', look)
+		}
+	}, [current])
 	return (
 		<nav
+			ref={bar}
 			aria-label="App sections"
 			data-v7="tabs"
-			className="mt-6.5 flex gap-0.5 overflow-x-auto border-b border-line [scrollbar-width:none]"
+			data-more-before={more.before || undefined}
+			data-more-after={more.after || undefined}
+			className={cn(
+				'mt-6.5 flex gap-0.5 overflow-x-auto border-b border-line [scrollbar-width:none]',
+				more.after && 'mask-r-from-85%',
+				more.before && 'mask-l-from-85%',
+			)}
 		>
 			{tabs.map(([id, name]) => (
 				<Go
