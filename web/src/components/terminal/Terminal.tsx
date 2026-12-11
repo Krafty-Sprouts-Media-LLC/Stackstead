@@ -190,7 +190,7 @@ export function TerminalBox({
 	const never = t.state.phase === 'closed' && !shown
 	const bar = 'h-6.5 rounded-7 px-2.5 text-note text-term-btn hover:bg-term-hover disabled:opacity-50'
 	const box =
-		'min-h-0 flex-1 overflow-auto px-4.5 py-3.5 font-mono text-more leading-term text-term-ink cursor-text'
+		'min-h-0 flex-1 overflow-hidden px-4.5 py-3.5 font-mono text-more leading-term text-term-ink cursor-text'
 	return (
 		<section
 			aria-label={label}
