@@ -253,5 +253,5 @@ More in [Troubleshooting](/troubleshooting/).
 
 ## An app that builds on GitHub
 
-A deploy token can also be made for a whole app (see [Build on GitHub](/build-on-github/)). One call deploys every part that builds on GitHub, each with its own image. Send `{"tag": "<sha>", "run": "<run URL>"}`; the optional `run` is shown on the deployment as **built on GitHub**. An app that builds on its own server answers `409` `builds_on_server`.
+A deploy token can also be made for a whole app (see [Build on GitHub](/build-on-github/)). One call deploys every part that builds on GitHub, each with its own image. Send `{"tag": "<sha>", "run": "<run URL>"}`; the tag must be the commit's full id, and the optional `run` (an https link) is shown on the deployment as **built on GitHub**. The commit must be on the app's deploy branch and not older than the one running, and every image must be in the registry, or the call is refused with `422` and nothing changes. While another deploy of the app runs, the call answers `409` `deploy_running`. An app that builds on its own server answers `409` `builds_on_server`.
 

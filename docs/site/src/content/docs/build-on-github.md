@@ -17,19 +17,23 @@ Building on GitHub needs more than before: **packages: read**, **contents: write
 
 ## Steps
 
-1. Open the app and choose **where it builds: GitHub**. Each part switches to the image `ghcr.io/<owner>/<app>-<part>`. Only the production environment moves.
-2. Choose **Set up in GitHub**. Stackstead creates a fresh deploy token for the app, stores it in the repository secret `STACKSTEAD_TOKEN`, commits `.github/workflows/stackstead.yml` to the branch `stackstead/build-on-github` and opens a pull request.
+1. Open the app and choose **where it builds: GitHub**. Each part switches to the image `ghcr.io/<owner>/<app>/<part>`. Only the production environment moves.
+2. Choose **Set up in GitHub**. Stackstead creates a fresh deploy token for the app, stores it in the repository secret `STACKSTEAD_TOKEN_<APP>`, commits `.github/workflows/stackstead-<app>.yml` to the branch `stackstead/build-on-github-<app>` and opens a pull request. Everything is named for the app, so two apps can share one repository.
 3. Merge the pull request.
 
 ## What the workflow does
 
 One build job per part, each pushing its own image tagged with the commit, then one deploy job that calls Stackstead once for the whole app. Ready-made parts (a database, say) are left alone. The deployment shows **built on GitHub** and a link to the run.
 
+## What is checked before a deploy
+
+Stackstead deploys only a commit that is on the branch the app deploys from, and not an older one than is running. Every part's image must already be in the registry. Otherwise the call is refused and nothing changes. The control server must be reached by `https`.
+
 ## Good to know
 
 - The token belongs to the person who set it up. If they lose the developer role, make a new one by setting up again.
 - Setting up again replaces the token and updates the pull request; an unchanged workflow opens nothing new.
-- Switching back to the server keeps the token and the workflow. Remove the workflow yourself.
+- Switching back to the server revokes the token and gives each part its earlier image back. The workflow stays in the repository (it can no longer deploy): remove it yourself.
 - A push to Git builds nothing on the server while the app builds on GitHub.
 - Parts built with Railpack, apps with several repositories, and parts with secret build arguments are refused.
 - If a part is added later, set up again so the workflow includes it.
