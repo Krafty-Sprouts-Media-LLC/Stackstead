@@ -29,7 +29,7 @@ export function PageSum({
 		<dl
 			aria-label={label}
 			data-v7={v7}
-			className={cn('m-0 grid grid-cols-2 gap-y-4 sm:flex sm:gap-0', className)}
+			className={cn('m-0 flex gap-0 max-sm:grid max-sm:grid-cols-2 max-sm:gap-y-4', className)}
 		>
 			{items.map((it) => (
 				<div

@@ -326,7 +326,7 @@ export function LineRow({
 		<div
 			data-line=""
 			className={cn(
-				'flex min-h-13 items-center justify-between gap-x-4.5 gap-y-1.5 border-line py-2 not-first:border-t',
+				'flex min-h-13 items-center justify-between gap-4.5 border-line py-2 not-first:border-t',
 				!beside && 'max-page:flex-wrap',
 				wrapValue && 'flex-wrap',
 				className,
@@ -366,7 +366,7 @@ export function SettingLine({ l }: { l: Line }) {
 			id={`set-${l.k}`}
 			data-line=""
 			className={cn(
-				'flex min-h-13 items-center justify-between gap-x-4.5 gap-y-1.5 border-line py-2 not-first:border-t max-page:flex-wrap',
+				'flex min-h-13 items-center justify-between gap-4.5 max-page:gap-y-1.5 border-line py-2 not-first:border-t max-page:flex-wrap',
 				l.wrapValue && 'flex-wrap',
 				l.soon && 'opacity-60',
 			)}
