@@ -207,3 +207,49 @@ func TestWorkflowTextCanBeShownBeforeItIsAdded(t *testing.T) {
 		t.Fatal("a workflow for an app that does not exist")
 	}
 }
+
+// Going back to the server takes the app's deploy token back (it is the key
+// of a workflow that no longer deploys) and gives every part the image it
+// had before the app moved to GitHub.
+func TestSwitchingBackRevokesTheTokenAndRestoresTheImages(t *testing.T) {
+	pub := &fakePublisher{}
+	w := buildWorldWith(t, apps.BuildDeps{ControlURL: func() string { return "https://panel.example.com" }, GitHub: pub})
+	user := uuid.New()
+	if _, err := w.pool.Exec(context.Background(), `insert into users (id, email, password_hash) values ($1, 'dev@example.com', 'x')`, user); err != nil {
+		t.Fatal(err)
+	}
+	person := dev
+	person.UserID = user
+	type img struct{ image, tag string }
+	before := map[uuid.UUID]img{}
+	for _, id := range []uuid.UUID{w.web, w.worker} {
+		_, image, tag := w.source(t, id)
+		before[id] = img{image, tag}
+	}
+	w.do(t, person, "app.set_build_where", map[string]any{"projectId": w.project, "where": "github"})
+	w.do(t, person, "app.build_github_setup", map[string]any{"projectId": w.project})
+	tokenID, _ := w.token(t)
+	if tokenID == nil {
+		t.Fatal("no token to take back")
+	}
+	if _, image, _ := w.source(t, w.web); image == before[w.web].image {
+		t.Fatalf("web did not move to its GitHub image: %s", image)
+	}
+	// A second round must not take the GitHub image for the earlier one.
+	w.do(t, person, "app.set_build_where", map[string]any{"projectId": w.project, "where": "server"})
+	w.do(t, person, "app.set_build_where", map[string]any{"projectId": w.project, "where": "github"})
+	w.do(t, person, "app.set_build_where", map[string]any{"projectId": w.project, "where": "server"})
+
+	for id, want := range before {
+		if _, image, tag := w.source(t, id); image != want.image || tag != want.tag {
+			t.Fatalf("part %s runs %s:%s after going back, want %s:%s", id, image, tag, want.image, want.tag)
+		}
+	}
+	if id, pr := w.token(t); id != nil || pr != "" {
+		t.Fatalf("build_token_id = %v, pr = %q, want both cleared", id, pr)
+	}
+	var revoked bool
+	if err := w.pool.QueryRow(context.Background(), `select revoked_at is not null from api_tokens where id = $1`, tokenID).Scan(&revoked); err != nil || !revoked {
+		t.Fatalf("the app's deploy token was not revoked (%v, %v)", revoked, err)
+	}
+}

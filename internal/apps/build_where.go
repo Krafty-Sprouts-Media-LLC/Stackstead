@@ -19,6 +19,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 )
 
 // BuildPlan is what building an app on GitHub would build: its production
@@ -166,12 +167,22 @@ func RegisterBuildActions(reg *actions.Registry, d BuildDeps) {
 					return actions.Result{}, err
 				}
 			}
+			if in.Where == projects.BuildServer && p.BuildTokenID != nil {
+				// The workflow's key goes with the workflow's job: nothing
+				// that is left in the repository can deploy any more.
+				if err := tokens.Revoke(ctx, tx, c.WorkspaceID, *p.BuildTokenID); err != nil {
+					return actions.Result{}, err
+				}
+				if _, err := tx.Exec(ctx, `update projects set build_token_id = null, build_pr_url = null where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID); err != nil {
+					return actions.Result{}, err
+				}
+			}
 			out := map[string]any{"where": in.Where, "parts": strings.Split(serviceNames(plan.Parts), ", ")}
 			if in.Where == projects.BuildGitHub {
 				summary = fmt.Sprintf("Changed %s to build on GitHub: %s now pull their images from ghcr.io instead of building on the server. Nothing changed yet: add the workflow to the repository, then push.", p.Name, serviceNames(plan.Parts))
 				out["workflowAdded"] = p.BuildTokenID != nil
 			} else {
-				summary = fmt.Sprintf("Changed %s to build on its server: %s build from Git on a push again. The workflow stays in the repository: remove it there so GitHub stops building.", p.Name, serviceNames(plan.Parts))
+				summary = fmt.Sprintf("Changed %s to build on its server: %s build from Git on a push again. The workflow stays in the repository: remove it there so GitHub stops building. Its deploy token was revoked, so it can no longer deploy.", p.Name, serviceNames(plan.Parts))
 			}
 			return actions.Result{Output: out, Activity: activity.Entry{Summary: summary, TargetKind: "project", TargetID: p.ID.String()}}, nil
 		},

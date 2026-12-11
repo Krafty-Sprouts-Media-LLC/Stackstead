@@ -54,6 +54,10 @@ type Source struct {
 	// in the source column.
 	Registry RegistrySource `json:"-"`
 	Git      GitSource      `json:"git"`
+	// BeforeGitHub is the image and tag the part had before its app moved to
+	// building on GitHub (#1800), so moving back restores them. Nil while the
+	// part has never moved.
+	BeforeGitHub *RegistrySource `json:"beforeGitHub,omitempty"`
 }
 
 // RegistrySource is an image from a registry.
