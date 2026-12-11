@@ -40,20 +40,23 @@ type fakeGitHub struct {
 	// comparison not listed is not found (its base is gone).
 	files         map[string][]string
 	compareStatus string // ahead unless set
-	compared      []string
-	runs          map[string][]github.CheckRun // other apps' checks, by commit
-	heads         map[string]string            // branch to commit
-	gone          bool                         // the repository was removed from the installation
-	down          bool                         // GitHub fails every write
-	created       []map[string]any             // check runs added
-	updated       []map[string]any             // check run changes, with "id"
-	deployments   []map[string]any
-	statuses      []map[string]any
-	nextID        int64
+	// compareBy is the status of a comparison by "base...head", answered
+	// whether or not files are listed for it.
+	compareBy   map[string]string
+	compared    []string
+	runs        map[string][]github.CheckRun // other apps' checks, by commit
+	heads       map[string]string            // branch to commit
+	gone        bool                         // the repository was removed from the installation
+	down        bool                         // GitHub fails every write
+	created     []map[string]any             // check runs added
+	updated     []map[string]any             // check run changes, with "id"
+	deployments []map[string]any
+	statuses    []map[string]any
+	nextID      int64
 }
 
 func newFakeGitHub(t *testing.T) *fakeGitHub {
-	g := &fakeGitHub{files: map[string][]string{}, runs: map[string][]github.CheckRun{}, heads: map[string]string{}, nextID: 900}
+	g := &fakeGitHub{files: map[string][]string{}, compareBy: map[string]string{}, runs: map[string][]github.CheckRun{}, heads: map[string]string{}, nextID: 900}
 	g.srv = httptest.NewServer(http.HandlerFunc(g.serve))
 	t.Cleanup(g.srv.Close)
 	g.client = &github.Client{API: g.srv.URL, Web: g.srv.URL, HTTP: g.srv.Client()}
@@ -85,11 +88,15 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimPrefix(p, "/compare/")
 		g.compared = append(g.compared, key)
 		files, ok := g.files[key]
-		if !ok {
+		by, byKey := g.compareBy[key]
+		if !ok && !byKey {
 			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 			return
 		}
 		status := g.compareStatus
+		if byKey {
+			status = by
+		}
 		if status == "" {
 			status = "ahead"
 		}

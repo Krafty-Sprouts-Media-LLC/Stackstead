@@ -447,6 +447,17 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			}
 			return registry.ClientFromEnv().Digest(ctx, image, auth)
 		},
+		ImageExists: func(ctx context.Context, ws uuid.UUID, image string) (bool, error) {
+			auth, err := logins.For(ctx, pool, ws, image)
+			if err != nil {
+				return false, err
+			}
+			_, err = registry.ClientFromEnv().Digest(ctx, image, auth)
+			if errors.Is(err, registry.ErrNotFound) {
+				return false, nil
+			}
+			return err == nil, err
+		},
 	})
 	if err != nil {
 		return err

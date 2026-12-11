@@ -8,12 +8,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 )
 
@@ -28,6 +30,51 @@ type buildApp struct {
 	ws, base           string
 	project, env       string
 	web, worker, cache string
+}
+
+// fakeBranchGitHub is the GitHub an app that builds on GitHub is checked
+// against: every comparison says the commit is behind the branch (on it),
+// unless compare names another answer.
+type fakeBranchGitHub struct {
+	compare func(path string) (status string, found bool)
+	asked   []string
+}
+
+type fakeTokenSource struct{}
+
+func (fakeTokenSource) Token(context.Context, int64) (string, error) { return "ghs_test", nil }
+
+func (f *fakeBranchGitHub) engine(t *testing.T) func(*deploys.EngineDeps) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.asked = append(f.asked, r.URL.Path)
+		if !strings.Contains(r.URL.Path, "/compare/") {
+			http.NotFound(w, r)
+			return
+		}
+		status, found := "behind", true
+		if f.compare != nil {
+			status, found = f.compare(r.URL.Path)
+		}
+		if !found {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": status})
+	}))
+	t.Cleanup(srv.Close)
+	return func(d *deploys.EngineDeps) {
+		d.GitHub = &deploys.GitHub{Client: &github.Client{API: srv.URL, Web: srv.URL, HTTP: srv.Client()}, Tokens: fakeTokenSource{}}
+	}
+}
+
+// newBuildEnv is a server environment whose helper is healthy and whose
+// GitHub answers like the fake.
+func newBuildEnv(t *testing.T, gh *fakeBranchGitHub, change func(*api.Deps)) *env {
+	t.Helper()
+	if gh == nil {
+		gh = &fakeBranchGitHub{}
+	}
+	return newServerEnvEngine(t, &healthyServer{}, change, gh.engine(t))
 }
 
 func (e *env) buildApp(t *testing.T) buildApp {
@@ -90,7 +137,7 @@ func TestAppBuildWhereIsInTheAppAndChangesThroughAnAction(t *testing.T) {
 // One call deploys every built part with its own image and the sha as its
 // tag; the ready-made part is not touched.
 func TestAppTokenDeploysEveryBuiltPartWithItsOwnImage(t *testing.T) {
-	e := newHealthyEnv(t)
+	e := newBuildEnv(t, nil, nil)
 	a := e.buildApp(t)
 	e.do(a.owner, "PUT", a.base+"/projects/"+a.project+"/build-where", map[string]any{"where": "github"})
 	_, tok := e.deployToken(t, a.owner, a.ws, a.project)
@@ -140,7 +187,7 @@ func TestAppTokenDeploysEveryBuiltPartWithItsOwnImage(t *testing.T) {
 }
 
 func TestAppDeployRefusedWhileTheAppBuildsOnItsServer(t *testing.T) {
-	e := newHealthyEnv(t)
+	e := newBuildEnv(t, nil, nil)
 	a := e.buildApp(t)
 	_, tok := e.deployToken(t, a.owner, a.ws, a.project)
 	code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"`+sha+`"}`)
@@ -150,7 +197,7 @@ func TestAppDeployRefusedWhileTheAppBuildsOnItsServer(t *testing.T) {
 }
 
 func TestAppDeployFailureFailsTheCall(t *testing.T) {
-	e := newServerEnv(t) // no helper connected: the deploy fails
+	e := newServerEnvEngine(t, nil, nil, (&fakeBranchGitHub{}).engine(t)) // no helper connected: the deploy fails
 	a := e.buildApp(t)
 	e.do(a.owner, "PUT", a.base+"/projects/"+a.project+"/build-where", map[string]any{"where": "github"})
 	_, tok := e.deployToken(t, a.owner, a.ws, a.project)
@@ -161,7 +208,7 @@ func TestAppDeployFailureFailsTheCall(t *testing.T) {
 }
 
 func TestAppTokenDeploysThatAppOnly(t *testing.T) {
-	e := newHealthyEnv(t)
+	e := newBuildEnv(t, nil, nil)
 	a := e.buildApp(t)
 	e.do(a.owner, "PUT", a.base+"/projects/"+a.project+"/build-where", map[string]any{"where": "github"})
 	_, tok := e.deployToken(t, a.owner, a.ws, a.project)
@@ -216,7 +263,7 @@ func (f *fakeGitHub) PublishWorkflow(_ context.Context, _ int64, _ string, in gi
 
 func TestBuildWorkflowIsShownAndSetUpIsAnEndpoint(t *testing.T) {
 	gh := &fakeGitHub{}
-	e := newServerEnvChange(t, &healthyServer{}, func(d *api.Deps) { d.BuildPublisher = gh })
+	e := newBuildEnv(t, nil, func(d *api.Deps) { d.BuildPublisher = gh })
 	a := e.buildApp(t)
 	url := a.base + "/projects/" + a.project
 	// The workflow can be read before it is added, whichever way the app builds.
@@ -281,7 +328,7 @@ func TestBuildSetUpNeedsTheAppsPermissionsAndAPerson(t *testing.T) {
 // with the group but keeps the image it runs now, even when another image is
 // staged for it: the workflow built nothing for it.
 func TestReadyMadePartInAGroupKeepsItsLiveImage(t *testing.T) {
-	e := newHealthyEnv(t)
+	e := newBuildEnv(t, nil, nil)
 	a := e.buildApp(t)
 	exec := func(q string, args ...any) {
 		t.Helper()
@@ -332,5 +379,23 @@ func TestLegacyRunHeaderIsDroppedWhenItIsNotALink(t *testing.T) {
 	var run *string
 	if err := e.deps.Pool.QueryRow(context.Background(), `select ci_run from deployments where trigger = 'ci'`).Scan(&run); err != nil || run != nil {
 		t.Fatalf("ci_run = %v, %v, want none", run, err)
+	}
+}
+
+// A commit that is not on the app's deploy branch is refused with a plain
+// message, whatever token asks, and nothing is deployed.
+func TestAppDeployRefusesACommitFromAnotherBranch(t *testing.T) {
+	gh := &fakeBranchGitHub{compare: func(string) (string, bool) { return "diverged", true }}
+	e := newBuildEnv(t, gh, nil)
+	a := e.buildApp(t)
+	e.do(a.owner, "PUT", a.base+"/projects/"+a.project+"/build-where", map[string]any{"where": "github"})
+	_, tok := e.deployToken(t, a.owner, a.ws, a.project)
+	code, out := e.ci(t, tok, "/api/v1/deploy", `{"tag":"`+sha+`","run":"`+runLink+`"}`)
+	if code != 422 || !strings.Contains(errMessage(out), "not on the branch main") {
+		t.Fatalf("deploy of a commit off the branch = %d %v", code, out)
+	}
+	var n int
+	if err := e.deps.Pool.QueryRow(context.Background(), `select count(*) from deployments`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d deployments, %v", n, err)
 	}
 }

@@ -123,6 +123,12 @@ type EngineDeps struct {
 	Auth func(ctx context.Context, q db.Querier, wsID uuid.UUID, image string) (*proto.RegistryAuth, error)
 	// Digest gives what an image's tag points at now (promote deploys exactly that).
 	Digest func(ctx context.Context, wsID uuid.UUID, image string) (string, error)
+	// ImageExists says whether image (name and tag) is in its registry, read
+	// with the login or the GitHub App's pull token. false with no error is
+	// "not there"; an error is "could not tell". A deploy call for an app
+	// built on GitHub (#1800) is refused unless every image it names is
+	// there. Nil does not check.
+	ImageExists func(ctx context.Context, wsID uuid.UUID, image string) (bool, error)
 	// Routes, Certs and Dashboard fill in a server's web proxy.
 	Routes    func(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.DesiredService) ([]proto.Route, error)
 	Certs     func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.CertBundle, error)

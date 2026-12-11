@@ -10,6 +10,8 @@ package deploys
 
 import (
 	"context"
+	"errors"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
@@ -75,6 +78,10 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 	if err != nil {
 		return actions.Result{}, err
 	}
+	// Nothing is created until the commit and its images have been checked.
+	if err := e.checkAppBuild(ctx, tx, c.Actor, p, built, tag); err != nil {
+		return actions.Result{}, err
+	}
 	tags := make(map[uuid.UUID]string, len(built))
 	for _, s := range built {
 		tags[s.ID] = tag
@@ -102,6 +109,91 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 		Activity:    activityEntry("Deploy of "+p.Name+" ("+strings.Join(names, ", ")+") to "+short+", built on GitHub, requested from CI", "deployment", ids[0]),
 		AfterCommit: func() { e.startInOrder(ids) },
 	}, nil
+}
+
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// checkAppBuild is what an app built on GitHub checks before a deploy call
+// makes any deployment. The deploy token is a secret that any workflow of the
+// repository can read, so the commit must be one the app's deploy branch
+// holds, which a pull request from another branch cannot make; it must not be
+// older than the one running (a slow older run would otherwise replace a newer
+// one); and every image it names must be in the registry. A refusal changes
+// nothing.
+func (e *Engine) checkAppBuild(ctx context.Context, q db.Querier, a actions.Actor, p projects.Project, built []services.Service, tag string) error {
+	if !fullCommit.MatchString(tag) {
+		return actions.Invalid("The tag of an app built on GitHub is the commit's full id, 40 letters and digits (${{ github.sha }} in the workflow), not " + tag + ". Nothing was deployed.")
+	}
+	g := built[0].Source.Git
+	envID, err := projects.ProductionEnvironment(ctx, q, p.WorkspaceID, p.ID)
+	if err != nil {
+		return err
+	}
+	env, err := projects.GetEnvironment(ctx, q, a, p.WorkspaceID, envID)
+	if err != nil {
+		return err
+	}
+	gh := e.d.GitHub
+	if gh == nil {
+		return actions.Invalid("GitHub is not connected on this control server, so Stackstead cannot check that " + short7(tag) + " is on the branch " + env.GitBranch + ". Nothing was deployed.")
+	}
+	cantTell := func(err error) error {
+		if errors.Is(err, github.ErrAccessRemoved) {
+			return actions.Invalid("GitHub access to " + g.FullName + " was removed, so Stackstead cannot check the commit. Install the Stackstead app on GitHub again. Nothing was deployed.")
+		}
+		return actions.Invalid("Stackstead could not ask GitHub about " + short7(tag) + " (" + err.Error() + "). Nothing was deployed; run the workflow again in a moment.")
+	}
+	tok, err := gh.cloneToken(ctx, g.InstallationID, g.FullName)
+	if err != nil {
+		return cantTell(err)
+	}
+	cmp, err := gh.Client.Compare(ctx, tok, g.FullName, env.GitBranch, tag)
+	switch {
+	case github.IsNotFound(err):
+		return actions.Invalid("The commit " + short7(tag) + " is not on the branch " + env.GitBranch + " of " + g.FullName + ", so it was not deployed. Only a commit on the branch the app deploys from can be deployed.")
+	case err != nil:
+		return cantTell(err)
+	case cmp.Status != "identical" && cmp.Status != "behind": // the branch is not ahead of or equal to the commit's history
+		return actions.Invalid("The commit " + short7(tag) + " is not on the branch " + env.GitBranch + " of " + g.FullName + ", so it was not deployed. Only a commit on the branch the app deploys from can be deployed.")
+	}
+	// Older than what runs now.
+	seen := map[string]bool{tag: true}
+	for _, s := range built {
+		if s.LiveImage != s.Image || !fullCommit.MatchString(s.LiveTag) || seen[s.LiveTag] {
+			continue
+		}
+		seen[s.LiveTag] = true
+		cmp, err := gh.Client.Compare(ctx, tok, g.FullName, s.LiveTag, tag)
+		switch {
+		case github.IsNotFound(err):
+			continue // the running commit is gone from GitHub (history rewritten): nothing to be older than
+		case err != nil:
+			return cantTell(err)
+		case cmp.Status == "behind":
+			return actions.Invalid("The commit " + short7(tag) + " is older than " + short7(s.LiveTag) + ", which " + s.Name + " runs now, so it was not deployed. Run the workflow for the newer commit, or deploy this one from the dashboard.")
+		}
+	}
+	if e.d.ImageExists == nil {
+		return nil
+	}
+	for _, s := range built {
+		image := s.Image + ":" + tag
+		ok, err := e.d.ImageExists(ctx, p.WorkspaceID, image)
+		switch {
+		case err != nil:
+			return actions.Invalid("Stackstead could not check that the image " + image + " is in the registry (" + err.Error() + "). Nothing was deployed; run the workflow again in a moment.")
+		case !ok:
+			return actions.Invalid("The image " + image + " is not in the registry, so " + s.Name + " cannot be deployed. Check that the build of " + s.Name + " finished and pushed. Nothing was deployed.")
+		}
+	}
+	return nil
+}
+
+func short7(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
 }
 
 // OwnsDeployment says whether a deploy token made for target may read

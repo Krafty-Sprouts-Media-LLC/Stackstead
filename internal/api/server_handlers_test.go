@@ -72,6 +72,13 @@ func newServerEnvWith(t *testing.T, healthy *healthyServer) *env {
 // dependencies before the router is made.
 func newServerEnvChange(t *testing.T, healthy *healthyServer, change func(*api.Deps)) *env {
 	t.Helper()
+	return newServerEnvEngine(t, healthy, change, nil)
+}
+
+// newServerEnvEngine is newServerEnvChange with engine applied to the deploy
+// engine's dependencies before it is made.
+func newServerEnvEngine(t *testing.T, healthy *healthyServer, change func(*api.Deps), engine func(*deploys.EngineDeps)) *env {
+	t.Helper()
 	e := newEnv(t)
 	e.srv.Close()
 	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "m"))
@@ -94,7 +101,11 @@ func newServerEnvChange(t *testing.T, healthy *healthyServer, change func(*api.D
 	if healthy != nil {
 		hub = healthy
 	}
-	eng, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: e.deps.Pool, Box: e.deps.Box, Hub: hub})
+	engDeps := deploys.EngineDeps{Pool: e.deps.Pool, Box: e.deps.Box, Hub: hub}
+	if engine != nil {
+		engine(&engDeps)
+	}
+	eng, err := deploys.NewEngine(context.Background(), engDeps)
 	if err != nil {
 		t.Fatal(err)
 	}
