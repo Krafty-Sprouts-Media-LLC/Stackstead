@@ -163,4 +163,26 @@ describe('coming back from GitHub', () => {
 			'/w1/settings/github',
 		)
 	})
+
+	it('finds the workspace by the id the server sends, not its short name (#1826)', async () => {
+		const U1 = '11111111-1111-4111-8111-111111111111'
+		const U2 = '22222222-2222-4222-8222-222222222222'
+		const calls = mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false } },
+			'GET /api/v1/me': {
+				body: {
+					...ME,
+					workspaces: [
+						{ id: U1, slug: 'first', name: 'First', role: 'owner' },
+						{ id: U2, slug: 'second', name: 'Second', role: 'owner' },
+					],
+				},
+			},
+			'GET /api/v1/workspaces/first/github': { body: { connected: false } },
+			'GET /api/v1/workspaces/second/github': { body: { connected: false } },
+		})
+		renderAt(`/github?step=installed&ws=${U2}`)
+		await waitFor(() => expect(calls.some((c) => c.path === '/api/v1/workspaces/second/github')).toBe(true))
+		expect(calls.some((c) => c.path === '/api/v1/workspaces/first/github')).toBe(false)
+	})
 })
