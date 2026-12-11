@@ -13,6 +13,8 @@ export interface Alert {
 	serviceId: string | null
 	name: string
 	severity: Severity
+	/** How loud it went out, from its route (data at risk wakes, a quiet app waits); falls back to the severity's. */
+	level?: 'wake' | 'today' | 'keep'
 	state: 'open' | 'resolved'
 	openedAt: string
 	resolvedAt: string | null

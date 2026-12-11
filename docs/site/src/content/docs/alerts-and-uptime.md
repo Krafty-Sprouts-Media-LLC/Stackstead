@@ -117,7 +117,7 @@ Not every alert is worth waking someone. Each one has a **level**:
 | **Tell me today** | What can wait for the morning: a failed deploy, slower than usual, more requests failing than usual (under 5%), a scheduled run failed or missed, a check-in missed, a disk full within 14 days, a part out of memory. | Every channel that takes it, and email. During quiet hours it waits for the morning. |
 | **Just keep it** | What Stackstead handles itself, such as a certificate it renews. | The bell and **Alerts**. A channel may take it; email never does. |
 
-**Data at risk always wakes**, whatever else is set.
+**Data at risk always wakes**, whatever else is set. The tag beside an alert on the Alerts page (**Wake me**, **Tell me today** or **Just keep it**) is the level it was sent at, so a failing backup shows **Wake me**.
 
 **Channels.** In **Settings, Where alerts go**, each channel has three switches, one per level. A Telegram chat starts with Wake me and Tell me today. A channel is used once its test message arrives. If it fails three times in a way trying again will not fix (a refused token or login, a chat that does not exist), it **pauses** itself and says why, and a **Not delivering** alert goes through your other channels. Put it right and send a test to turn it back on.
 
