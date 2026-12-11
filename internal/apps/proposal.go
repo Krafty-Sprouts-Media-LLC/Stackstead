@@ -99,6 +99,29 @@ type Part struct {
 	// changes, by the same rule as booking.Book.
 	EstimateMB int `json:"estimateMb,omitempty"`
 	Copies     int `json:"copies"`
+	// For a part that can be a Stackstead database or a plain part (it has
+	// an engine), what it would book each way, so the page follows the
+	// switch (#1733): the server counts a plain part by its image alone.
+	EstimateDatabaseMB int `json:"estimateDatabaseMb,omitempty"`
+	EstimatePlainMB    int `json:"estimatePlainMb,omitempty"`
+}
+
+// estimate is booking.Estimate for x as it is made: a plain part's engine
+// does not count, as the server reads none from its settings (#1733).
+func (x Part) estimate() int64 {
+	if x.madeAs() == KindDatabase {
+		return booking.Estimate(x.Image, x.Engine)
+	}
+	return booking.Estimate(x.plainImage(), "")
+}
+
+// plainImage is the image x runs as a plain part: a database part keeps its
+// Compose image in Planned, as create makes it when switched to plain.
+func (x Part) plainImage() string {
+	if x.Image == "" && x.Planned != nil {
+		return x.Planned.Image
+	}
+	return x.Image
 }
 
 // copies is how many copies of x book memory once made: one for a
@@ -118,7 +141,7 @@ func (x Part) copies() int {
 // BookMB is what one copy of x books while it is new: booking.Book with no
 // history.
 func (x Part) BookMB() int {
-	b, _ := booking.Book(int64(x.MemoryMB)<<20, nil, booking.Estimate(x.Image, x.Engine))
+	b, _ := booking.Book(int64(x.MemoryMB)<<20, nil, x.estimate())
 	return int(b >> 20)
 }
 
@@ -200,8 +223,13 @@ type Proposal struct {
 func (p *Proposal) FillBooking() {
 	for i := range p.Parts {
 		x := &p.Parts[i]
-		x.EstimateMB = int(booking.Estimate(x.Image, x.Engine) >> 20)
+		x.EstimateMB = int(x.estimate() >> 20)
 		x.Copies = x.copies()
+		x.EstimateDatabaseMB, x.EstimatePlainMB = 0, 0
+		if x.Engine != "" {
+			x.EstimateDatabaseMB = int(booking.Estimate(x.Image, x.Engine) >> 20)
+			x.EstimatePlainMB = int(booking.Estimate(x.plainImage(), "") >> 20)
+		}
 	}
 }
 

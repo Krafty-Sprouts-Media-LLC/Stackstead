@@ -255,8 +255,17 @@ export function ServerList({ ws }: { ws: string }) {
 						<span className="ml-auto inline-flex h-4.5 shrink-0 items-center rounded-md bg-brand-soft px-1.5 text-tag font-medium text-brand">
 							Update
 						</span>
+					) : !admin && info.data.updating ? (
+						// Its health is for instance admins: anyone else learns only that it updates (#1778).
+						<span className={cn(MARK, 'text-brand')} role="img" aria-label="Updating" data-tip="Updating">
+							<Dot tone="run" className="mx-1" />
+						</span>
 					) : (
-						<span className={MARK} role="img" aria-label={`Healthy, ${info.data.running}`}>
+						<span
+							className={MARK}
+							role="img"
+							aria-label={`${admin ? 'Healthy' : 'Running'}, ${info.data.running}`}
+						>
 							<Dot tone="ok" className="mx-1" />
 						</span>
 					)}

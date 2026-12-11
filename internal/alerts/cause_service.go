@@ -135,8 +135,9 @@ func (r *Rules) ServiceCause(ctx context.Context, ws, svc, server uuid.UUID, kin
 	if hasExit && limit > 0 {
 		_ = q.QueryRow(ctx, `select coalesce(max(mem_bytes::float8 / mem_limit_bytes), 0),
 			coalesce((array_agg(mem_bytes::float8 / mem_limit_bytes order by at desc))[1], 0)
-			from container_samples where service_id = $1 and mem_limit_bytes > 0 and at between $2 and $3`,
-			svc, died.Add(-5*time.Minute), died).Scan(&share, &last)
+			from container_samples where service_id = $1 and mem_limit_bytes > 0 and at between $2 and $3
+			and server_id in (select id from servers where workspace_id = $4)`,
+			svc, died.Add(-5*time.Minute), died, ws).Scan(&share, &last)
 	}
 	change, _ := RecentChange(ctx, q, ws, svc, began)
 	memoryTodo := "Give it more memory in its settings."
@@ -159,8 +160,9 @@ func (r *Rules) ServiceCause(ctx context.Context, ws, svc, server uuid.UUID, kin
 		if change != nil {
 			facts = append(facts, Fact{At: &change.At, Text: change.Sentence(began)})
 			var before float64
-			if err := q.QueryRow(ctx, `select avg(mem_bytes) from container_samples where service_id = $1 and at between $2 and $3`,
-				svc, change.At.Add(-time.Hour), change.At).Scan(&before); err == nil && before > 0 {
+			if err := q.QueryRow(ctx, `select avg(mem_bytes) from container_samples where service_id = $1 and at between $2 and $3
+				and server_id in (select id from servers where workspace_id = $4)`,
+				svc, change.At.Add(-time.Hour), change.At, ws).Scan(&before); err == nil && before > 0 {
 				facts = append(facts, Fact{Text: "Before that change it used about " + sizeWords(int64(before))})
 			}
 		}

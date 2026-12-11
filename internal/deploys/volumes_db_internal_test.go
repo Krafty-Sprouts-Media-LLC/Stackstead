@@ -97,3 +97,41 @@ func TestVolumeOwnersInDB(t *testing.T) {
 		t.Fatalf("moved away 31 days ago: %d parts, %v", len(o.parts), err)
 	}
 }
+
+// A report naming another workspace's part records nothing for it (#1775).
+func TestNoteVolumesOnlyForTheServersWorkspace(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	store := tenancy.NewStore(pool)
+	a, _ := store.CreateWorkspace(ctx, pool, "A")
+	b, _ := store.CreateWorkspace(ctx, pool, "B")
+	serverA, serverB, project, env, svc := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into servers (id, workspace_id, name) values ($1, $2, 'a-01')`, []any{serverA, a.ID}},
+		{`insert into servers (id, workspace_id, name) values ($1, $2, 'b-01')`, []any{serverB, b.ID}},
+		{`insert into projects (id, workspace_id, name) values ($1, $2, 'Shop')`, []any{project, a.ID}},
+		{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, []any{env, a.ID, project, serverA}},
+		{`insert into services (id, workspace_id, environment_id, kind, name, image) values ($1, $2, $3, 'app', 'web', 'nginx')`, []any{svc, a.ID, env}},
+	} {
+		if _, err := pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := proto.Actual{Services: []proto.ActualService{
+		{ID: svc.String(), Containers: []proto.ContainerState{{AnonVolumes: []proto.AnonMount{{Folder: "/data", Volume: anonName("d")}}}}},
+	}}
+	if err := NoteVolumes(ctx, pool, serverB, report, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := NoteVolumes(ctx, pool, serverA, report, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var fromB, fromA int
+	_ = pool.QueryRow(ctx, `select count(*) filter (where server_id = $1), count(*) filter (where server_id = $2) from part_volumes_seen`, serverB, serverA).Scan(&fromB, &fromA)
+	if fromB != 0 || fromA != 1 {
+		t.Fatalf("rows from B %d, from A %d; want only A's own", fromB, fromA)
+	}
+}

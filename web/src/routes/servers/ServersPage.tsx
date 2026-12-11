@@ -29,7 +29,7 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 type Row = {
 	id: string
 	s?: Server
-	control?: { name: string; running?: string; update: boolean; updating: boolean }
+	control?: { name: string; running?: string; update: boolean; updating: boolean; admin: boolean }
 }
 
 /** The size a row says under the name. */
@@ -75,9 +75,11 @@ export function ServersPage() {
 			id: 'control',
 			control: {
 				name: control.data?.name ?? 'The control server',
-				running: updates.data?.running,
+				running: updates.data?.running ?? control.data?.running,
 				update: admin && !!control.data?.newerReady,
-				updating: !!updates.data?.progress?.step,
+				// Its health is for instance admins: anyone else learns only whether it updates (#1778).
+				updating: admin ? !!updates.data?.progress?.step : !!control.data?.updating,
+				admin,
 			},
 		},
 		...list.map((s) => ({ id: s.id, s })),
@@ -192,7 +194,7 @@ export function ServersPage() {
 								return (
 									<span>
 										<StateWord tone={c.updating ? 'run' : 'ok'}>
-											{c.updating ? 'Updating' : 'Healthy'}
+											{c.updating ? 'Updating' : c.admin ? 'Healthy' : 'Running'}
 										</StateWord>
 										{c.update && !c.updating && (
 											<>

@@ -1,7 +1,7 @@
 // Tests for Servers, v6 (redesign/v6/views/servers.js VIEWS.servers): the
 // sentence on the fleet, a line per server with its size and its CPU, memory
 // and disk now, its helper and when it last reported.
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Server } from '@/api/types'
 import { ME, mockApi, renderAt } from '@/test/app'
@@ -35,13 +35,13 @@ const server = (over: Partial<Server> = {}): Server => ({
 	...over,
 })
 
-function api(servers: Server[], me: typeof ME = ME) {
+function api(servers: Server[], me: typeof ME = ME, updating = false) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: me },
 		[`GET ${W}/servers`]: { body: { servers } },
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
-		'GET /api/v1/control': { body: { name: 'control-01', running: 'v0.3.0', newerReady: true } },
+		'GET /api/v1/control': { body: { name: 'control-01', running: 'v0.3.0', newerReady: true, updating } },
 		'GET /api/v1/admin/updates': {
 			body: { running: 'v0.3.0', sourceSet: false, days: [], progress: { step: '' } },
 		},
@@ -133,6 +133,26 @@ describe('Servers', () => {
 		expect(within(main).queryByRole('link', { name: /control-01/ })).toBeNull()
 		// It is told an update is ready, but they could not do it.
 		expect(within(main).queryByText('Update')).toBeNull()
+	})
+
+	// #1778: a member who is not an instance admin can't read its health, so its state says only
+	// what they may know: Running, or Updating while an update runs.
+	it('says Running, or Updating, to a member who is not an instance admin, never Healthy (#1778)', async () => {
+		const notAdmin = { ...ME, user: { ...ME.user, instanceAdmin: false } }
+		api([server({})], notAdmin)
+		renderAt('/w1/servers')
+		const row = (await within(await screen.findByRole('main')).findByText('control-01')).closest(
+			'tr',
+		) as HTMLElement
+		expect(within(row).getByText('Running')).toBeInTheDocument()
+		expect(within(row).queryByText('Healthy')).toBeNull()
+		cleanup()
+		api([server({})], notAdmin, true)
+		renderAt('/w1/servers')
+		const busy = (await within(await screen.findByRole('main')).findByText('control-01')).closest(
+			'tr',
+		) as HTMLElement
+		expect(await within(busy).findByText('Updating')).toBeInTheDocument()
 	})
 
 	// #1731: each server's own booked total, not only the parts the viewer sees.
