@@ -84,6 +84,15 @@ describe('API tokens', () => {
 		).toBeInTheDocument()
 	})
 
+	it('the picker leaves out the production parts of an app that builds on GitHub (#1800)', async () => {
+		api('owner', () => [], { [`GET ${W}/projects`]: ON_GITHUB })
+		await openPanel()
+		await userEvent.click((await screen.findAllByRole('button', { name: 'New token' }))[0])
+		const dialog = await screen.findByRole('dialog')
+		await userEvent.click(within(dialog).getByRole('radio', { name: /Deploy/ }))
+		expect(within(dialog).queryByRole('radio', { name: /web/ })).not.toBeInTheDocument()
+	})
+
 	it('a deploy token of an app built on its server has no such note, and the picker never offers the app as a whole (#1800)', async () => {
 		api('owner', () => [THEIRS])
 		await openPanel()

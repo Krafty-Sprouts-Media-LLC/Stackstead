@@ -590,6 +590,8 @@ function Choose({
 	const [looking, setLooking] = useState(false)
 	// A successful switch to GitHub is remembered, so a retry does not repeat it.
 	const [whereSet, setWhereSet] = useState(false)
+	// The databases are deployed once, whatever is tried again after them.
+	const [dbsDone, setDbsDone] = useState(false)
 	// On GitHub the app is made and switched; the set-up is offered, nothing is deployed.
 	const [whereDone, setWhereDone] = useState(false)
 	const go = useMutation({
@@ -630,10 +632,15 @@ function Choose({
 			// Built on GitHub, it is switched before anything runs; a switch that
 			// worked once is not made again on a retry.
 			if (onGitHub && !whereSet) {
-				await api(`/api/v1/workspaces/${w.id}/projects/${m.projectId}/build-where`, {
-					method: 'PUT',
-					body: { where: 'github' },
-				})
+				try {
+					await api(`/api/v1/workspaces/${w.id}/projects/${m.projectId}/build-where`, {
+						method: 'PUT',
+						body: { where: 'github' },
+					})
+				} catch (err) {
+					// It was switched already (a reply that was lost): that is what was asked.
+					if (!(err instanceof Error && /already builds on GitHub/.test(err.message))) throw err
+				}
 				setWhereSet(true)
 			}
 			// A database made from a Compose file is held stopped while Stackstead
@@ -658,18 +665,16 @@ function Choose({
 				}
 			}
 			// Databases first, each once; then the app's parts as one group.
-			for (const id of m.databaseIds) {
-				await api(`/api/v1/workspaces/${w.id}/services/${id}/deploy`, { method: 'POST' })
+			// Once each, even when a later step is tried again.
+			if (!dbsDone) {
+				for (const id of m.databaseIds) {
+					await api(`/api/v1/workspaces/${w.id}/services/${id}/deploy`, { method: 'POST' })
+				}
+				setDbsDone(true)
 			}
 			// Built on GitHub, its parts have no image until the workflow has run:
 			// the set-up is offered instead of a first deploy of them.
 			if (onGitHub) {
-				// Ready-made parts (a Redis, say) have nothing to wait for: they start now, by id.
-				for (const x of sent.filter((q) => q.kind === 'image')) {
-					const id = m.services[x.name]
-					if (id && !m.databaseIds.includes(id))
-						await api(`/api/v1/workspaces/${w.id}/services/${id}/deploy`, { method: 'POST' })
-				}
 				setWhereDone(true)
 				return
 			}
@@ -738,7 +743,7 @@ function Choose({
 						{name} is made
 					</>
 				}
-				lead="It builds on GitHub. Add the workflow to the repository and merge it, and the next push builds and deploys it."
+				lead="It builds on GitHub. Add the workflow to the repository and merge it, and the next push builds and deploys it. Its ready-made parts start with the first run of the workflow."
 			>
 				<BuildSetUp ws={w.id} projectId={projectId} can />
 				<p className="mt-5">
@@ -1318,7 +1323,7 @@ function Choose({
 									aria-label={label}
 									className="mt-1"
 									checked={(onGitHub ? 'github' : 'server') === v}
-									disabled={v === 'github' && railpack.length > 0}
+									disabled={!!made || (v === 'github' && railpack.length > 0)}
 									onChange={() => setWhere(v)}
 								/>
 								<span>

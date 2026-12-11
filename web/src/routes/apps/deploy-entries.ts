@@ -4,7 +4,7 @@
 // the page itself only lays them out.
 import { queryOptions } from '@tanstack/react-query'
 import { api } from '@/api/client'
-import { updateWords, versionLabel } from '@/lib/version'
+import { isBuiltTag, updateWords, versionLabel } from '@/lib/version'
 import { wsPath } from '@/routes/services/queries'
 
 /** How one part did in a deploy (deploys/entries.go PartState). */
@@ -146,7 +146,7 @@ export function shortVersion(v: PartVersion | null, fallbackTag = ''): string {
 	if (!v) return fallbackTag
 	if (v.commit) return v.commit.slice(0, 7)
 	// A built part's tag is its sha, <sha>@sha256:...: the sha is its version, not the digest.
-	if (/^[0-9a-f]{40}(@|$)/i.test(v.tag)) return versionLabel(v.tag)
+	if (isBuiltTag(v.tag)) return versionLabel(v.tag)
 	const d = v.digest ?? ''
 	return d.length > 7 ? d.slice(7, 14) : versionLabel(v.tag)
 }

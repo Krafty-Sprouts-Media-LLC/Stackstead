@@ -240,7 +240,7 @@ describe('Add an app', () => {
 		])
 	})
 
-	it('on GitHub the ready-made parts start at once, by id, and only the built parts wait (#1800)', async () => {
+	it('on GitHub nothing is deployed but the databases: ready-made parts start with the first run of the workflow (#1800)', async () => {
 		const calls = api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
 				body: {
@@ -264,23 +264,69 @@ describe('Add an app', () => {
 				},
 			},
 			'POST /api/v1/workspaces/w1/apps': {
-				body: {
-					projectId: 'p1',
-					groupId: 'g1',
-					databaseIds: [],
-					services: { app: 'v1', cache: 'v2' },
-				},
+				body: { projectId: 'p1', groupId: 'g1', databaseIds: [], services: { app: 'v1', cache: 'v2' } },
 			},
 			'PUT /api/v1/workspaces/w1/projects/p1/build-where': { body: { where: 'github' } },
-			'POST /api/v1/workspaces/w1/services/v2/deploy': { body: { deploymentId: 'd2' } },
 		})
 		renderAt('/w1/new/app')
 		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
 		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
 		await userEvent.click(await screen.findByRole('button', { name: 'Add Happy' }))
 		expect(await screen.findByText('Happy is made')).toBeInTheDocument()
-		const sent = calls.filter((c) => c.method === 'POST' && /\/deploy$/.test(c.path)).map((c) => c.path)
-		expect(sent).toEqual(['/api/v1/workspaces/w1/services/v2/deploy'])
+		expect(screen.getByText(/ready-made parts start with the first run of the workflow/)).toBeInTheDocument()
+		expect(calls.filter((c) => c.method === 'POST' && /\/deploy$/.test(c.path))).toEqual([])
+	})
+
+	it('a switch that was made already counts as made, and the choice is fixed once the app is made (#1800)', async () => {
+		let puts = 0
+		api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: { projectId: 'p1', groupId: 'g1', databaseIds: [], services: { app: 'v1' } },
+			},
+			'PUT /api/v1/workspaces/w1/projects/p1/build-where': () =>
+				++puts === 1
+					? { status: 500, body: { error: { code: 'internal', message: 'The answer was lost.' } } }
+					: { status: 422, body: { error: { code: 'invalid', message: 'Happy already builds on GitHub.' } } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Add Happy' }))
+		expect(await screen.findByText(/The answer was lost\./)).toBeInTheDocument()
+		expect(screen.getByRole('radio', { name: 'On this server' })).toBeDisabled()
+		expect(screen.getByRole('radio', { name: 'On GitHub' })).toBeDisabled()
+		await userEvent.click(screen.getByRole('button', { name: 'Add Happy' }))
+		expect(await screen.findByText('Happy is made')).toBeInTheDocument()
+	})
+
+	it('a database is deployed once, even when the deploy after it is tried again (#1800)', async () => {
+		importWait.every = 5
+		let groups = 0
+		const calls = api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					groupId: 'g1',
+					databaseIds: ['db1'],
+					services: { app: 'v1', mariadb: 'db1' },
+				},
+			},
+			'GET /api/v1/workspaces/w1/services/db1/import': { body: { run: { state: 'passed', reason: '' } } },
+			'POST /api/v1/workspaces/w1/services/db1/deploy': { body: { deploymentId: 'd0' } },
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': () =>
+				++groups === 1
+					? { status: 500, body: { error: { code: 'internal', message: 'No answer.' } } }
+					: { body: { deploymentId: 'd1' } },
+			'GET /api/v1/workspaces/w1/deployments/d1': { body: { id: 'd1', status: 'running', log: '' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.type(await screen.findByLabelText('Repository'), 'hap')
+		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
+		await deployHere()
+		expect(await screen.findByText(/No answer\./)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Deploy Happy' }))
+		await waitFor(() => expect(groups).toBe(2))
+		expect(calls.filter((c) => c.path.endsWith('/services/db1/deploy'))).toHaveLength(1)
 	})
 
 	it('a refused switch says which button to press again, and the retry does not make the app twice or switch twice (#1800)', async () => {

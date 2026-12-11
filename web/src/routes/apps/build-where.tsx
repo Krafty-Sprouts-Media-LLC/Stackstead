@@ -26,20 +26,11 @@ export function runNumber(url?: string | null): string | null {
 }
 
 /** "Built on GitHub, run 1234", the run a link when the deploy knows it. Nothing for any other deploy. */
-export function BuiltOnGitHub({
-	builtOn,
-	ciRun,
-	plain,
-}: {
-	builtOn?: string
-	ciRun?: string
-	/** Words only, for a row that is itself a button, where a link cannot sit. */
-	plain?: boolean
-}) {
+export function BuiltOnGitHub({ builtOn, ciRun }: { builtOn?: string; ciRun?: string }) {
 	if (builtOn !== 'github') return null
 	const n = runNumber(ciRun)
 	const words = n ? `Built on GitHub, run ${n}` : 'Built on GitHub'
-	return onGitHubAddress(ciRun) && !plain ? (
+	return onGitHubAddress(ciRun) ? (
 		<a
 			href={ciRun}
 			target="_blank"
@@ -75,12 +66,15 @@ export function BuildSetUp({
 	ws,
 	projectId,
 	pullRequestUrl,
+	setUp,
 	can,
 	onChanged,
 }: {
 	ws: string
 	projectId: string
 	pullRequestUrl?: string | null
+	/** The repository is linked for the workflow (the project's buildWorkflowSetUp). */
+	setUp?: boolean
 	can: boolean
 	/** The page's own refresh, after any call that changes the app, whether it worked or not. */
 	onChanged?: () => unknown
@@ -114,14 +108,21 @@ export function BuildSetUp({
 	const url = opened ?? pullRequestUrl
 	return (
 		<div className="grid gap-2" data-v7="build-setup">
+			{setUp && <p className="font-medium">The workflow is set up</p>}
 			{url && <PullRequestLink url={url} />}
 			{can && (
 				<span className="flex flex-wrap items-center gap-2">
-					<Button variant="outline" size="sm" disabled={open.isPending} onClick={() => open.mutate()}>
-						{url ? 'Open it again' : 'Open the pull request'}
-					</Button>
-					<Button variant="ghost" size="sm" onClick={() => setShow((x) => !x)}>
+					{/* Set up, the file is what to look at; the pull request is the second thing. */}
+					<Button variant={setUp ? 'outline' : 'ghost'} size="sm" onClick={() => setShow((x) => !x)}>
 						{show ? 'Hide the file' : 'Show the file'}
+					</Button>
+					<Button
+						variant={setUp ? 'ghost' : 'outline'}
+						size="sm"
+						disabled={open.isPending}
+						onClick={() => open.mutate()}
+					>
+						{setUp ? 'Open the pull request again' : url ? 'Open it again' : 'Open the pull request'}
 					</Button>
 				</span>
 			)}
@@ -148,6 +149,7 @@ export function WhereItBuilds({
 	projectId,
 	where,
 	pullRequestUrl,
+	setUp,
 	can,
 	onChanged,
 }: {
@@ -155,6 +157,7 @@ export function WhereItBuilds({
 	projectId: string
 	where: BuildWhere
 	pullRequestUrl?: string | null
+	setUp?: boolean
 	can: boolean
 	onChanged?: () => unknown
 }) {
@@ -192,6 +195,7 @@ export function WhereItBuilds({
 					ws={ws}
 					projectId={projectId}
 					pullRequestUrl={pullRequestUrl}
+					setUp={setUp}
 					can={can}
 					onChanged={onChanged}
 				/>

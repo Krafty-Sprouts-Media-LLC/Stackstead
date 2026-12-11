@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import {
 	deployVersion,
+	isBuiltTag,
 	isUpdatingWords,
 	runningWords,
 	shortTag,
@@ -17,6 +18,12 @@ describe('a built part’s tag, <sha>@sha256:... (#1800)', () => {
 	it('is its first 7 characters, never the digest', () => {
 		expect(versionLabel(`${SHA}@sha256:${DIGEST}`)).toBe('4f1c2a9')
 		expect(deployVersion({ tag: `${SHA}@sha256:${DIGEST}`, source: 'registry' })).toBe('4f1c2a9')
+	})
+	it('isBuiltTag tells a commit tag from any other', () => {
+		expect(isBuiltTag(`${SHA}@sha256:${DIGEST}`)).toBe(true)
+		expect(isBuiltTag(SHA)).toBe(true)
+		expect(isBuiltTag('18-trixie')).toBe(false)
+		expect(isBuiltTag(`${SHA}0`)).toBe(false)
 	})
 	it('shortTag shortens a bare sha too, and leaves other tags alone', () => {
 		expect(shortTag(SHA)).toBe('4f1c2a9')

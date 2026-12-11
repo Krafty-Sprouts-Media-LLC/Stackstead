@@ -242,8 +242,9 @@ function addFinish() {
 function addMadeView() {
 	const name = nameOf()
 	return `<header><h1 class="h1 row-flex" style="gap:12px">${ic('okc', 'lg ok-t')}${esc(name)} is made</h1>
-		<p class="lead">It builds on GitHub. Add the workflow to the repository and merge it, and the next push builds and deploys it.</p></header>
-		<div class="row-flex" style="gap:8px;margin-top:16px"><button class="btn" data-act="addSetUp" data-a="Opened a pull request">Open the pull request</button><button class="btn ghost" data-act="addSetUp" data-a="The file is shown here">Show the file</button></div>`
+		<p class="lead">It builds on GitHub. Add the workflow to the repository and merge it, and the next push builds and deploys it. Its ready-made parts start with the first run of the workflow.</p></header>
+		<div class="row-flex" style="gap:8px;margin-top:16px"><button class="btn" data-act="addSetUp" data-a="Opened a pull request">Open the pull request</button><button class="btn ghost" data-act="addSetUp" data-a="The file is shown here">Show the file</button></div>
+		<p style="margin-top:14px"><a class="btn" href="#/apps">Open ${esc(name)}</a></p>`
 }
 
 function addDeployView() {

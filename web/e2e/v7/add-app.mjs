@@ -238,6 +238,7 @@ const step2 = [
 	{ name: 'tally', draw: `${P}:has(.vgroup) > p.small` },
 	{ name: 'vrow', draw: '.vrow', all: true },
 	{ name: 'show-all', draw: `${P}:has(.vgroup) .ulink` },
+	{ name: 'where h2', draw: `${P}:has(.where-pick) > .h2`, live: '[data-v7="where"] > h2' },
 	{ name: 'decided h2', draw: `${P}:has(.sline) > .h2`, live: '[data-v7="decided"] > h2' },
 	{ name: 'sline', draw: '.sline', all: true },
 	{ name: 'sum', draw: '.a-sum', hide: { draw: ':scope > *', live: ':scope > *' } },

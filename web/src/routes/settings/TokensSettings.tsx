@@ -84,6 +84,8 @@ function deployTargets(projects: Project[] | undefined): [id: string, label: str
 	const out: [string, string][] = []
 	for (const p of projects ?? [])
 		for (const e of p.environments) {
+			// A production part or group of an app on GitHub is deployed by its workflow, not a token (#1800).
+			if (p.buildWhere === 'github' && e.production) continue
 			for (const s of e.services) if (s.kind === 'app') out.push([s.id, `${s.name} (${p.name} / ${e.name})`])
 			for (const g of e.groups ?? []) out.push([g.id, `Group: ${g.name} (${p.name} / ${e.name})`])
 		}
