@@ -213,3 +213,42 @@ func TestStoppedCopiesHaveAByteCapPerPart(t *testing.T) {
 		t.Fatalf("code %d: %d copies, want the newest 2 under the 256 KB part cap", code, len(copies))
 	}
 }
+
+// A copy that dies is often restarted in place by Docker, or writes nothing as
+// it is killed for memory: no stopped copy is kept, so the answer also says
+// each death of the last 7 days, newest first, so Logs can say where it
+// stopped (#1785). Another environment's deaths are not shown.
+func TestStoppedAnswerSaysEachDeath(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	proj, envID, svc, _ := e.project(t, c, ws)
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := metrics.InsertDeaths(ctx, e.deps.Pool, server, []proto.Death{
+		{ServiceID: svc, Container: "ss-1-aaaaaaaa-1", At: now.Add(-time.Hour), ExitCode: 137, OOMKilled: true},
+		{ServiceID: svc, Container: "ss-1-aaaaaaaa-1", At: now.Add(-2 * time.Hour), ExitCode: 0, ExitUnknown: true},
+		{ServiceID: svc, Container: "ss-1-aaaaaaaa-1", At: now.Add(-8 * 24 * time.Hour), ExitCode: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/projects/"+proj+"/logs/stopped?env=production", nil)
+	deaths, _ := out["deaths"].([]any)
+	if code != 200 || len(deaths) != 2 {
+		t.Fatalf("stopped = %d %v, want the two deaths of the last 7 days", code, out)
+	}
+	d := deaths[0].(map[string]any)
+	if d["serviceId"] != svc || d["part"] != "web" || d["container"] != "ss-1-aaaaaaaa-1" || d["copy"] != float64(1) ||
+		d["exitCode"] != float64(137) || d["oomKilled"] != true {
+		t.Fatalf("newest death = %v", d)
+	}
+	if at, _ := time.Parse(time.RFC3339, d["at"].(string)); !at.Equal(now.Add(-time.Hour)) {
+		t.Fatalf("death at %v, want %v", d["at"], now.Add(-time.Hour))
+	}
+	if older := deaths[1].(map[string]any); older["exitCode"] != nil || older["oomKilled"] != false {
+		t.Fatalf("a death whose end was not seen = %v, want no exit code", older)
+	}
+}
