@@ -227,15 +227,24 @@ func TestStoppedAnswerSaysEachDeath(t *testing.T) {
 	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
 		t.Fatal(err)
 	}
+	// A part of the app's staging copy, on the same server, dies too: not production's.
+	base := "/api/v1/workspaces/" + ws
+	_, stg := e.do(c, "POST", base+"/projects/"+proj+"/environments", map[string]any{"name": "staging", "serverId": server.String()})
+	_, other := e.do(c, "POST", base+"/environments/"+stg["id"].(string)+"/services", map[string]any{"name": "web", "image": "nginx"})
+	otherID, _ := other["id"].(string)
+	if otherID == "" {
+		t.Fatalf("staging part = %v", other)
+	}
 	now := time.Now().UTC().Truncate(time.Second)
 	if err := metrics.InsertDeaths(ctx, e.deps.Pool, server, []proto.Death{
+		{ServiceID: otherID, Container: "ss-2-bbbbbbbb-1", At: now.Add(-time.Minute), ExitCode: 1},
 		{ServiceID: svc, Container: "ss-1-aaaaaaaa-1", At: now.Add(-time.Hour), ExitCode: 137, OOMKilled: true},
 		{ServiceID: svc, Container: "ss-1-aaaaaaaa-1", At: now.Add(-2 * time.Hour), ExitCode: 0, ExitUnknown: true},
 		{ServiceID: svc, Container: "ss-1-aaaaaaaa-1", At: now.Add(-8 * 24 * time.Hour), ExitCode: 1},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/projects/"+proj+"/logs/stopped?env=production", nil)
+	code, out := e.do(c, "GET", base+"/projects/"+proj+"/logs/stopped?env=production", nil)
 	deaths, _ := out["deaths"].([]any)
 	if code != 200 || len(deaths) != 2 {
 		t.Fatalf("stopped = %d %v, want the two deaths of the last 7 days", code, out)

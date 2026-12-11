@@ -63,8 +63,10 @@ export function withStopped<T extends KeptLine>(
 /** A line Stackstead adds to an app's output: a copy stopped here (#1785). */
 export type StopMark = KeptLine & { stream: 'stackstead'; serviceId: string }
 
-// A death and a stopped copy this close together, of the same copy, are one stop.
-const SAME_STOP_MS = 60_000
+// A death and a stopped copy this close together, of the same copy, are one stop. The
+// helper dates a death by Docker's exit, up to 2 minutes before it finds the copy
+// stopped (internal/agent/deaths.go exitFresh), and then reads its lines: 3 minutes.
+const SAME_STOP_MS = 180_000
 
 function copyName(part: string, copy?: number) {
 	return `${part}'s copy${copy ? ` ${copy}` : ''}`

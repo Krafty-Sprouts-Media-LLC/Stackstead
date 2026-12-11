@@ -33,9 +33,13 @@ const (
 	maxStoppedBytesPerPart = 256 << 10
 )
 
-// maxStoppedDeaths is how many deaths one answer says at most, newest first:
-// a part in a crash loop dies every few seconds.
-const maxStoppedDeaths = 200
+// How many deaths one answer says at most, newest first: a part in a crash
+// loop dies every few seconds, so each part has its own share and cannot push
+// out the others' deaths.
+const (
+	maxStoppedDeaths        = 300
+	maxStoppedDeathsPerPart = 60
+)
 
 // copyDeath is a copy that stopped on its own, as its server reported it
 // (#1785): a copy Docker restarts in place leaves no stopped copy, and one
@@ -174,12 +178,15 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 
 // copyDeaths returns the deaths of the environment's parts since since, newest first.
 func (s *server) copyDeaths(ctx context.Context, ws, envID uuid.UUID, since time.Time) ([]copyDeath, error) {
-	rows, err := s.Pool.Query(ctx, `select d.service_id, x.name, d.container, d.at, d.exit_code, d.oom_killed
-		from service_deaths d
-		join services x on x.id = d.service_id
-		where x.workspace_id = $1 and x.environment_id = $2 and d.at >= $3
-		order by d.at desc, d.container
-		limit $4`, ws, envID, since, maxStoppedDeaths)
+	rows, err := s.Pool.Query(ctx, `select service_id, name, container, at, exit_code, oom_killed from (
+			select d.service_id, x.name, d.container, d.at, d.exit_code, d.oom_killed,
+				row_number() over (partition by d.service_id order by d.at desc, d.container) as n
+			from service_deaths d
+			join services x on x.id = d.service_id
+			where x.workspace_id = $1 and x.environment_id = $2 and d.at >= $3) p
+		where n <= $5
+		order by at desc, container
+		limit $4`, ws, envID, since, maxStoppedDeaths, maxStoppedDeathsPerPart)
 	if err != nil {
 		return nil, err
 	}
