@@ -201,7 +201,7 @@ export function useMailLines(): { lines: Line[]; dialogs: ReactNode } {
 			k: 'mail-who',
 			label: 'Mail',
 			type: 'info',
-			text: 'Owners and admins set up the workspace’s mail.',
+			note: 'Owners and admins set up the workspace’s mail.',
 		})
 		return { lines, dialogs: null }
 	}
@@ -312,7 +312,8 @@ export function useMailLines(): { lines: Line[]; dialogs: ReactNode } {
 		k: 'mail-limits',
 		label: 'Its limits',
 		type: 'info',
-		text: `All of it shares ${m.provider ?? m.host}’s limits for this account.`,
+		text: 'Shared',
+		note: `All of it shares ${m.provider ?? m.host}’s limits for this account.`,
 	})
 	lines.push({
 		k: 'mail-test',

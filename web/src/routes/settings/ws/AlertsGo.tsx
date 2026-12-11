@@ -377,7 +377,8 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 			label: 'Who gets email',
 			type: 'info',
 			tip: 'Each person may move up or down under Your account; their role only sets where they start. Just keep it is never emailed.',
-			text: `Owners and admins: ${CHOICES.find(([c]) => c === s.roleDefaults.owner)?.[1]}. Developers and viewers: ${CHOICES.find(([c]) => c === s.roleDefaults.developer)?.[1]}.`,
+			text: 'By role',
+			note: `Owners and admins: ${CHOICES.find(([c]) => c === s.roleDefaults.owner)?.[1]}. Developers and viewers: ${CHOICES.find(([c]) => c === s.roleDefaults.developer)?.[1]}.`,
 		})
 
 	if (admin)

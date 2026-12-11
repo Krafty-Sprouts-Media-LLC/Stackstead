@@ -200,7 +200,7 @@ function TextControl({ l }: { l: Line }) {
 	)
 }
 
-function Control({ l }: { l: Line }) {
+function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 	if (l.soon)
 		return (
 			<span className="flex items-center gap-2 text-ink-3">
@@ -215,6 +215,7 @@ function Control({ l }: { l: Line }) {
 			return (
 				<Switch
 					aria-label={l.label}
+					aria-describedby={describedBy}
 					checked={!!l.value}
 					disabled={off}
 					onCheckedChange={(on: boolean) => void put(l, on)}
@@ -240,6 +241,7 @@ function Control({ l }: { l: Line }) {
 			return (
 				<select
 					aria-label={l.label}
+					aria-describedby={describedBy}
 					value={String(l.value)}
 					onChange={(e) => {
 						const o = opts.find((x) => String(x[0]) === e.target.value)
@@ -368,12 +370,21 @@ export function SettingLine({ l }: { l: Line }) {
 			id={`set-${l.k}`}
 			data-line=""
 			className={cn(
-				'flex min-h-13 items-center justify-between gap-4.5 max-page:gap-y-1.5 border-line py-2 not-first:border-t max-page:flex-wrap',
+				'flex min-h-13 items-center justify-between max-page:gap-y-1.5 border-line py-2 not-first:border-t max-page:flex-wrap',
+				// A note sits close under its row (#1808); the row's own gap stays 18 px sideways.
+				l.note ? 'gap-x-4.5 gap-y-1' : 'gap-4.5',
 				(l.wrapValue || l.note) && 'flex-wrap',
 				l.soon && 'opacity-60',
 			)}
 		>
-			<span className={cn('min-w-0', l.wrapValue ? 'flex-auto' : 'flex-1')}>
+			<span
+				className={cn(
+					'min-w-0',
+					l.wrapValue ? 'flex-auto' : 'flex-1',
+					// A long info text must not squeeze its label to nothing (#1808).
+					l.type === 'info' && 'min-w-2/5 max-page:min-w-0',
+				)}
+			>
 				<span className="inline-flex items-center gap-1.5">
 					<span className="min-w-0 break-words">{l.label}</span>
 					{tip && <InfoHint text={tip} />}
@@ -392,7 +403,12 @@ export function SettingLine({ l }: { l: Line }) {
 					</span>
 				)}
 			</span>
-			<span className="flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
+			<span
+				className={cn(
+					'flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start',
+					l.type === 'info' && 'max-w-3/5 max-page:max-w-full',
+				)}
+			>
 				{dirty && l.save && !l.readonly && l.def !== undefined && (
 					<button
 						type="button"
@@ -402,13 +418,14 @@ export function SettingLine({ l }: { l: Line }) {
 						Reset
 					</button>
 				)}
-				<Control l={l} />
+				<Control l={l} describedBy={l.note ? `note-${l.k}` : undefined} />
 				{l.after?.()}
 			</span>
 			{l.note && (
 				<span
+					id={`note-${l.k}`}
 					data-v7="s7-note"
-					className="order-last block w-full basis-full text-note leading-sh text-ink-3"
+					className="block w-full basis-full text-note leading-sh text-ink-3"
 				>
 					{l.note}
 				</span>

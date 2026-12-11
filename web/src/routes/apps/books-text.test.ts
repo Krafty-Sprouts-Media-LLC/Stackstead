@@ -2,7 +2,7 @@
 // counts one copy, as the server's total counts it; a paused part sets nothing aside, even
 // with a schedule. The value is short; the explanation is a note in plain words.
 import { describe, expect, it } from 'vitest'
-import { booksLine, volumesLine } from './AppSettings'
+import { booksLine, portsLine, volumesLine } from './AppSettings'
 
 const MB = 2 ** 20
 type Settings = Parameters<typeof booksLine>[0]['settings']
@@ -145,5 +145,20 @@ describe('volumesLine (#1808)', () => {
 		})
 		expect(volumesLine([{ name: 'data', path: '/d' }]).text).toBe('1 volume')
 		expect(volumesLine([])).toEqual({ text: 'None' })
+	})
+})
+
+describe('portsLine (#1808)', () => {
+	it('a count, with each port as a note', () => {
+		expect(
+			portsLine([
+				{ host: 25, container: 25 },
+				{ host: 1883, container: 1883, proto: 'udp' },
+			]),
+		).toEqual({
+			text: '2 ports',
+			note: '25 → 25/tcp, 1883 → 1883/udp',
+		})
+		expect(portsLine([])).toEqual({ text: 'None' })
 	})
 })

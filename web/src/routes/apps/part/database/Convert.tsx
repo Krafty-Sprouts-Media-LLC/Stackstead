@@ -112,9 +112,10 @@ export function convertLine({
 			text: (
 				<span className="inline-flex items-center gap-2">
 					<Spinner />
-					Becoming {run.newName}: {run.stepName || 'starting'}…
+					Becoming {run.newName}
 				</span>
 			),
+			note: `${run.stepName || 'Starting'}…`,
 			hint: undefined,
 		}
 	if (run.state === 'passed')
@@ -124,7 +125,8 @@ export function convertLine({
 			type: 'info',
 			cta: undefined,
 			run: undefined,
-			text: `Became the managed database ${run.newName} ${when(run.endedAt ?? run.startedAt)}`,
+			text: 'Done',
+			note: `Became the managed database ${run.newName} ${when(run.endedAt ?? run.startedAt)}`,
 			hint: run.keptUntil
 				? `This part is kept stopped with its data. Without restore points it is removed ${when(run.keptUntil)}; with them, it goes with its app.`
 				: 'This part is kept stopped with its data.',

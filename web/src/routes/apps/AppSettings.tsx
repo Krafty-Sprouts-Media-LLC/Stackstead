@@ -652,9 +652,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 						k: 'ports',
 						label: 'Published ports',
 						type: 'info',
-						text: (v.ports ?? []).length
-							? (v.ports ?? []).map((x) => `${x.host} → ${x.container}/${x.proto ?? 'tcp'}`).join(', ')
-							: 'None',
+						...portsLine(v.ports ?? []),
 						tip: 'A port opened on the server straight to the part, around the web proxy, for traffic that is not web (SMTP, MQTT).',
 					},
 				]
@@ -1529,6 +1527,16 @@ export function booksLine(
 	const copies = Math.max(v.replicas ?? 1, 1)
 	if (copies > 1) note += ` Each of its ${copies} copies has this much set aside.`
 	return { text, note }
+}
+
+/** Its published ports: a short count, with each as a note under the label (#1808). */
+export function portsLine(ports: { host: number; container: number; proto?: string }[]): {
+	text: string
+	note?: string
+} {
+	if (ports.length === 0) return { text: 'None' }
+	const each = ports.map((x) => `${x.host} → ${x.container}/${x.proto ?? 'tcp'}`).join(', ')
+	return { text: ports.length === 1 ? '1 port' : `${ports.length} ports`, note: each }
 }
 
 /** Its volumes: a short count, with where each is kept as a note under the label (#1808). */

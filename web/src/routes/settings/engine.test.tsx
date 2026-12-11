@@ -22,6 +22,42 @@ function pane(lines: Line[], more: SettingsSection[] = []) {
 }
 
 describe('the settings engine', () => {
+	it('a long info text cannot squeeze its label: the value is capped and the label keeps a share (#1808)', () => {
+		pane([
+			{
+				k: 'long',
+				label: 'Visitors',
+				type: 'info',
+				text: 'Only the other parts of this app reach it, and nothing from outside does at all, ever.',
+			},
+		])
+		const row = document.querySelector('[data-line]') as HTMLElement
+		const label = within(row).getByText('Visitors').parentElement?.parentElement as HTMLElement
+		const value = within(row).getByText(/Only the other parts/).parentElement as HTMLElement
+		expect(value.className).toContain('max-w-3/5')
+		expect(value.className).toContain('max-page:max-w-full')
+		expect(label.className).toContain('min-w-2/5')
+		expect(within(row).getByText(/Only the other parts/).className).toContain('text-right')
+	})
+	it('a note sits close under its row and the control points at it (#1808)', () => {
+		pane([
+			{
+				k: 'sw',
+				label: 'Keep it',
+				type: 'switch',
+				value: true,
+				save: async () => {},
+				note: 'Why it is kept.',
+			},
+		])
+		const row = document.querySelector('[data-line]') as HTMLElement
+		expect(row.className).toContain('gap-y-1')
+		expect(row.className).not.toMatch(/(^| )gap-4\.5/)
+		const note = within(row).getByText('Why it is kept.')
+		expect(note.id).toBeTruthy()
+		expect(note.className).not.toContain('order-last')
+		expect(within(row).getByRole('switch')).toHaveAttribute('aria-describedby', note.id)
+	})
 	it('an info line keeps its value short and puts the explanation under the label, never in the label or value slot (#1808)', () => {
 		const long =
 			'Stackstead keeps this much of the server free for it, so other apps cannot take it. '.repeat(3)
