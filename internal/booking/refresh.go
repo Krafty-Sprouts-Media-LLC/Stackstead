@@ -52,7 +52,7 @@ func Of(ctx context.Context, q db.Querier, id uuid.UUID) (Booked, error) {
 	var peak *int64
 	if err := q.QueryRow(ctx, `select `+Ceiling("s", "e")+`, e.pull_request is not null, s.image, coalesce(s.settings -> 'database' ->> 'engine', ''),
 			coalesce(s.booked_why, ''), s.booked_peak_bytes
-		from services s join environments e on e.id = s.environment_id where s.id = $1`, id).Scan(&ceiling, &preview, &image, &engine, &why, &peak); err != nil {
+		from services s join environments e on e.id = s.environment_id and e.workspace_id = s.workspace_id where s.id = $1`, id).Scan(&ceiling, &preview, &image, &engine, &why, &peak); err != nil {
 		return Booked{}, err
 	}
 	var h *History
@@ -167,7 +167,7 @@ func ForService(ctx context.Context, q db.Querier, id uuid.UUID, now time.Time) 
 		return 0, err
 	}
 	var b int64
-	err := q.QueryRow(ctx, `select `+Part("s", "e")+` from services s join environments e on e.id = s.environment_id where s.id = $1`, id).Scan(&b)
+	err := q.QueryRow(ctx, `select `+Part("s", "e")+` from services s join environments e on e.id = s.environment_id and e.workspace_id = s.workspace_id where s.id = $1`, id).Scan(&b)
 	return b, err
 }
 
@@ -175,13 +175,16 @@ func refresh(ctx context.Context, q db.Querier, now time.Time, only *uuid.UUID) 
 	// A part's time sampled is the minutes its hour rows cover (#1723): each
 	// hour counts the most minutes any one copy was sampled in it, so two
 	// hours a day apart are two hours, and copies side by side count once.
+	// Only rows from a server of the part's own workspace count (#1727).
 	rows, err := q.Query(ctx, `with c as (
-			select service_id, at, max(peak_bytes) as peak, max(samples) as minutes from copy_memory
-			where step = 3600 and at >= $1 and ($2::uuid is null or service_id = $2)
-			group by service_id, at),
-		h as (select service_id, max(peak) as peak, sum(minutes)::bigint as minutes, max(at) as last from c group by service_id)
+			select m.service_id, v.workspace_id, m.at, max(m.peak_bytes) as peak, max(m.samples) as minutes from copy_memory m
+			join servers v on v.id = m.server_id
+			where m.step = 3600 and m.at >= $1 and ($2::uuid is null or m.service_id = $2)
+			group by m.service_id, v.workspace_id, m.at),
+		h as (select service_id, workspace_id, max(peak) as peak, sum(minutes)::bigint as minutes, max(at) as last from c group by service_id, workspace_id)
 		select s.id, `+Ceiling("s", "e")+`, e.pull_request is not null, s.image, coalesce(s.settings -> 'database' ->> 'engine', ''), h.peak, h.minutes, h.last
-		from services s join environments e on e.id = s.environment_id join h on h.service_id = s.id`, now.Add(-Window), only)
+		from services s join environments e on e.id = s.environment_id and e.workspace_id = s.workspace_id
+		join h on h.service_id = s.id and h.workspace_id = s.workspace_id`, now.Add(-Window), only)
 	if err != nil {
 		return err
 	}

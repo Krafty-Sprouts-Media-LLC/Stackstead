@@ -395,3 +395,28 @@ func TestServerSQLBooksACopyWhereItRuns(t *testing.T) {
 		t.Fatalf("apps-01 books %d MiB, apps-02 %d MiB; want the part and the copy beside it (%d each) on apps-01, the moved copy on apps-02", onA/mib, onBBytes/mib, one/mib)
 	}
 }
+
+// #1727: memory reported by a server in another workspace never counts
+// toward a part's booking.
+func TestRefreshIgnoresAnotherWorkspacesServer(t *testing.T) {
+	w := setup(t)
+	other, otherServer := uuid.New(), uuid.New()
+	w.exec(`insert into workspaces (id, name) values ($1, 'Other')`, other)
+	w.exec(`insert into servers (id, workspace_id, name, mem_total_bytes) values ($1, $2, 'theirs', 12240000000)`, otherServer, other)
+	svc := w.part(w.env, "web", "nginx", `{"replicas":1,"memoryMb":1024}`, false)
+	for i := range 48 {
+		at := w.now.Add(-time.Duration(48-i) * time.Hour)
+		w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, samples) values ($1, $2, 'c1', $3, 3600, $4, $5, $5, 60)`,
+			svc, otherServer, w.now.Add(-30*24*time.Hour), at, 900*mib)
+	}
+	w.refresh()
+	if s := w.stored(svc); s.why != nil && *s.why == "measured" || s.peak != nil {
+		t.Fatalf("booked from another workspace's server: %+v", s)
+	}
+	// The same rows from its own workspace's server do count.
+	w.exec(`update copy_memory set server_id = $1 where service_id = $2`, w.server, svc)
+	w.refresh()
+	if s := w.stored(svc); s.peak == nil || *s.peak != 900*mib {
+		t.Fatalf("its own server's rows: %+v", s)
+	}
+}

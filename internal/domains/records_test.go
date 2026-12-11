@@ -288,3 +288,70 @@ func TestDomainRecordMoveRetriesAFailedDelete(t *testing.T) {
 		t.Fatalf("tracking ip %q (%v)", ip, err)
 	}
 }
+
+// #1376: a part with no name it may answer at (every form held) has no
+// record, and it no longer stops the workspace's stale records going.
+func TestNamelessPartDoesNotStopTheSweep(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "workspace.set_app_domain", map[string]any{"domain": "apps.example.com"})
+	certs.SyncAppRecords(ctx)
+	if recs := z.find("web.apps.example.com"); len(recs) != 1 {
+		t.Fatalf("records = %v", recs)
+	}
+	// Blog's api can have no name: web holds every form of it.
+	blog, _, api := f.app(t, "Blog", "production", "api")
+	id := api.String()
+	for _, l := range []string{"api", "api-" + short(blog), "api-" + id[len(id)-8:]} {
+		if _, err := f.pool.Exec(ctx, `insert into address_labels (workspace_id, label, service_id, kept) values ($1, $2, $3, true)`, f.ws, l, f.web); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// web stops having an address: its record is stale.
+	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"port":0}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	certs.SyncAppRecords(ctx)
+	if recs := z.find("web.apps.example.com"); len(recs) != 0 {
+		t.Fatalf("a nameless part kept a stale record: %v", recs)
+	}
+}
+
+// #1376: a renamed part with no name of its new one keeps only the record
+// of the label it still has stored; other stale records still go.
+func TestRenamedNamelessPartKeepsOnlyItsOwnRecord(t *testing.T) {
+	f, certs, z := setupZone(t)
+	ctx := context.Background()
+	f.must(t, admin, "workspace.set_app_domain", map[string]any{"domain": "apps.example.com"})
+	_, _, api := f.app(t, "Blog", "production", "api")
+	certs.SyncAppRecords(ctx)
+	if len(z.find("web.apps.example.com")) != 1 || len(z.find("api.apps.example.com")) != 1 {
+		t.Fatalf("records = %v", z.records)
+	}
+	// web becomes site, every form of which another part holds; its
+	// stored label stays web.
+	var project uuid.UUID
+	if err := f.pool.QueryRow(ctx, `select e.project_id from services s join environments e on e.id = s.environment_id where s.id = $1`, f.web).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	id := f.web.String()
+	for _, l := range []string{"site", "site-" + short(project), "site-" + id[len(id)-8:]} {
+		if _, err := f.pool.Exec(ctx, `insert into address_labels (workspace_id, label, service_id, kept) values ($1, $2, $3, true)`, f.ws, l, api); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.pool.Exec(ctx, `update services set name = 'site' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	// api stops having an address: its record is stale.
+	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"port":0}' where id = $1`, api); err != nil {
+		t.Fatal(err)
+	}
+	certs.SyncAppRecords(ctx)
+	if recs := z.find("api.apps.example.com"); len(recs) != 0 {
+		t.Fatalf("a renamed nameless part kept another stale record: %v", recs)
+	}
+	if recs := z.find("web.apps.example.com"); len(recs) != 1 {
+		t.Fatalf("the renamed part's own record went: %v", z.records)
+	}
+}
