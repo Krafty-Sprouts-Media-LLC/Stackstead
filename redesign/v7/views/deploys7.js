@@ -1,145 +1,119 @@
-// An app's Deployments, V7 (#1039). The content is deployments-2's, approved
-// 2026-11-29 (one list for the app, each deploy once with how each part did, a
-// rollback as its own entry, one trigger log). V7 changes how it uses the screen:
-//   - what is live now leads, in one line with where new versions come from;
-//   - the list is one line per deploy, columns that line up, so twenty fit;
-//   - the chosen deploy opens beside the list: its steps, each part, the last
-//     lines when it failed, and what can be done, next to the row, not 1,500px
-//     away from it. On a narrow screen it opens under its row instead.
-// Opens at #/app/<app>/deployments. The second version stays at deployments-2,
-// the first at deployments-1.
+// An app's Deployments, V7, plainer (#1794; the design the owner approved on
+// 2026-12-11). It replaces the split list-and-detail of #1039 with five things
+// in plain words:
+//   - Live now says what each part runs ("postgres runs PostgreSQL 18 (image
+//     postgres:18-trixie)") and when a push to main deploys by itself;
+//     Roll back and Deploy now sit beside it;
+//   - a deploy that is going is a strip: progress, the step in words, Watch
+//     it, Cancel;
+//   - Earlier deploys are grouped by day, with All / Code / Settings filters;
+//     each row has a title in words, what started it, its parts as chips, the
+//     time, how long it took, and Live now / Replaced / Failed;
+//   - one footnote explains Replaced and says times are in the viewer's zone;
+//   - "What asked for a deploy" and its digests are gone: each row's second
+//     line says what started it. A row opens its deployment (views/deploy.js).
+// Opens at #/app/<app>/deployments. The sample is Telema's, as the design drew it.
 
-const D7_TAIL = {
-	d7: 'Web   pulled latest (7c41f02), 2 copies\nWeb   copy 1 starting, waiting for /healthz\nWeb   copy 1: GET /healthz 200 in 41 ms',
-	d6: 'Web   switched back to 3a9d0b1\nWeb   2 of 2 copies answer /healthz\nproxy visitors moved to 3a9d0b1',
-	d4: 'pg    PostgreSQL 18 ready, 2.1 GB\nredis Redis 8 ready\nWeb   2 of 2 copies answer /healthz\nproxy visitors moved to 3a9d0b1',
-}
+/** The steps a running deploy shows, in words (the design's six). */
+const D7_STEPS = ['getting the images', 'backing up the databases', 'starting postgres', 'starting redis', 'checking they answer', 'moving visitors over']
 
-/** The steps a deploy went through, each with how it did. */
-function d7Steps(a, d) {
-	if (d.rollback) return [...d.parts.map(([id, t, what]) => [d2Name(a, id) + ' ' + what, t]), ['Visitors moved', 'ok']]
-	const bad = d.parts.some(([, t]) => t === 'bad')
-	const allBad = d.parts.every(([, t]) => t === 'bad')
-	return [
-		[d.built ? 'Built from Git' : 'Pulled the image', 'ok'],
-		['Backed up the databases', 'ok'],
-		['Release step', 'ok'],
-		...d.parts.map(([id, t]) => ['Started ' + d2Name(a, id), t]),
-		['Visitors moved', d.state === 'running' ? 'wait' : allBad ? 'skip' : bad ? 'ok' : 'ok'],
-	]
-}
-const D7_MARK = { ok: ['check', 'ok-t'], bad: ['x', 'bad-t'], run: ['spin', 'brand-t spin'], wait: ['clock', 'muted'], skip: ['minus', 'muted'] }
+/**
+ * Telema's deploys as the design drew them, newest first. `facts` and `steps`
+ * are what the deployment page (views/deploy.js) says of each; `kind` is
+ * which filter it belongs to (code or settings).
+ */
+const D7_DEPLOYS = [
+	{ id: 'x5', day: 'Today', kind: 'settings', state: 'done', title: 'New memory and CPU for redis', why: 'You changed its memory and CPU', parts: ['redis'], at: '05:02', took: '6 s',
+		started: 'today 05:02, by you', on: 'biokposerver', runs: ['redis runs', 'Redis 8, from the image <span class="mono">redis:8</span>'], changed: 'memory 192 MB → 256 MB',
+		said: 'You gave redis more memory. Stackstead started a new copy of it with the new size, checked it answered, then stopped the old one. Nothing else changed: same image, same data.',
+		steps: [['Got the image', 'redis:8 was already on the server, so nothing was downloaded.', '05:02:00'], ['Started a new copy with the new size', 'It started and answered its health check.', '05:02:01'], ['Moved redis over', 'web and worker now talk to the new copy. The old one is kept for a moment in case you roll back.', '05:02:02'], ['Stopped the old copy', 'It was given up to 1 minute to finish what it was doing.', '05:02:02']],
+		log: [['05:02:00', 'Using redis:8 (already here)'], ['05:02:00', 'Starting redis with 256 MB and 0.5 CPU'], ['05:02:01', 'redis answered on 6379'], ['05:02:02', 'Moving redis to the new copy'], ['05:02:02', 'Stopping the old copies of redis (up to 1m0s each)'], ['05:02:02', 'Done']] },
+	{ id: 'x4', day: 'Today', kind: 'settings', state: 'done', title: 'New memory and CPU for postgres', why: 'You changed its memory and CPU', parts: ['postgres'], at: '05:02', took: '9 s',
+		started: 'today 05:02, by you', on: 'biokposerver', runs: ['postgres runs', 'PostgreSQL 18, from the image <span class="mono">postgres:18-trixie</span>'], changed: 'memory 384 MB → 512 MB, CPU 0.5 → 1',
+		said: 'You gave postgres more memory and CPU. Stackstead started a new copy of it with the new size, checked it answered, then stopped the old one. Nothing else changed: same image, same data.',
+		steps: [['Got the image', 'postgres:18-trixie was already on the server, so nothing was downloaded.', '05:02:00'], ['Started a new copy with the new size', 'It started and answered its health check.', '05:02:05'], ['Moved postgres over', 'web and worker now talk to the new copy. The old one is kept for a moment in case you roll back.', '05:02:07'], ['Stopped the old copy', 'It was given up to 1 minute to finish what it was doing.', '05:02:09']],
+		log: [['05:02:00', 'Using postgres:18-trixie (already here)'], ['05:02:00', 'Starting postgres with 512 MB and 1 CPU'], ['05:02:05', 'postgres answered on 5432'], ['05:02:07', 'Moving postgres to the new copy'], ['05:02:09', 'Stopping the old copies of postgres (up to 1m0s each)'], ['05:02:09', 'Done']] },
+	{ id: 'x3', day: 'Today', kind: 'code', state: 'live', title: 'fix(move): name the export where today’s Telema keeps it', why: 'You pressed Deploy · code 6045517', parts: ['web', 'worker'], at: '04:26', took: '43 s',
+		started: 'today 04:26, by you', on: 'biokposerver', runs: ['web and worker run', 'your code, <span class="mono">6045517</span>'], changed: null,
+		said: 'You pressed Deploy. Stackstead built your code at 6045517, started new copies of web and worker, checked they answered, then moved visitors over. Nothing was lost.',
+		steps: [['Built your code', 'Commit 6045517 was built into one image for web and worker.', '04:26:00'], ['Started new copies', 'web and worker started and answered their health checks.', '04:26:30'], ['Moved visitors over', 'Visitors now reach the new copies.', '04:26:42'], ['Stopped the old copies', 'They were given up to 1 minute to finish what they were doing.', '04:26:43']],
+		log: [['04:26:00', 'Building 6045517'], ['04:26:28', 'Image built'], ['04:26:30', 'Starting web and worker'], ['04:26:41', 'web answered GET /healthz 200'], ['04:26:42', 'Moving visitors to 6045517'], ['04:26:43', 'Done']] },
+	{ id: 'x2', day: 'Yesterday', kind: 'code', state: 'done', title: 'fix(move): name the export where today’s Telema keeps it', why: 'A push to main, after GitHub’s checks passed · code 6045517', parts: ['web', 'worker'], at: '20:28', took: '1 min 28 s',
+		started: 'yesterday 20:28, by a push to main', on: 'biokposerver', runs: ['web and worker run', 'your code, <span class="mono">6045517</span>'], changed: null,
+		said: 'A push to main started this deploy once GitHub’s checks passed. Stackstead built your code at 6045517, started new copies of web and worker, checked they answered, then moved visitors over.',
+		steps: [['Waited for GitHub’s checks', 'Every check passed.', '20:28:00'], ['Built your code', 'Commit 6045517 was built into one image for web and worker.', '20:28:20'], ['Started new copies', 'web and worker started and answered their health checks.', '20:29:05'], ['Moved visitors over', 'Visitors now reach the new copies.', '20:29:27']],
+		log: [['20:28:00', 'Waiting for the checks of 6045517 on GitHub: test, lint'], ['20:28:20', 'Every check passed'], ['20:29:05', 'Starting web and worker'], ['20:29:27', 'Done']] },
+	{ id: 'x1', day: 'Yesterday', kind: 'code', state: 'done', title: 'First deploy of every part', why: 'You pressed Deploy · code 09b93d5', parts: ['postgres', 'redis', 'web', 'worker'], at: '19:52', took: '2 min 4 s',
+		started: 'yesterday 19:52, by you', on: 'biokposerver', runs: ['web and worker run', 'your code, <span class="mono">09b93d5</span>'], changed: null,
+		said: 'You pressed Deploy for the first time. Stackstead started postgres and redis, built your code at 09b93d5, started web and worker, then moved visitors over.',
+		steps: [['Got the images', 'postgres:18-trixie and redis:8 were downloaded.', '19:52:00'], ['Started postgres and redis', 'Both answered their health checks.', '19:52:40'], ['Built your code', 'Commit 09b93d5 was built into one image for web and worker.', '19:53:10'], ['Moved visitors over', 'Visitors now reach web and worker.', '19:54:04']],
+		log: [['19:52:00', 'Pulling postgres:18-trixie and redis:8'], ['19:52:40', 'postgres answered on 5432'], ['19:53:10', 'Building 09b93d5'], ['19:54:04', 'Done']] },
+]
+const D7_STATE = { live: ['ok', 'Live now'], done: ['', 'Replaced'], failed: ['bad', 'Failed'] }
 
-ACT.d7Sel = (id) => { S.ui.d7Sel = id; S.ui.d2Back = null; render() }
+/** The deploy a deployment page shows (views/deploy.js). */
+const d7Find = (id) => D7_DEPLOYS.find((d) => d.id === id)
 
-function d7Icon(d) {
-	return d.state === 'running' ? `<span class="spin" style="color:var(--brand);display:inline-flex">${ic('spin')}</span>`
-		: d.state === 'failed' ? ic('badc', 'bad-t') : d.state === 'partial' ? ic('alert', 'warn-t') : ic('okc', d.state === 'live' ? 'ok-t' : 'muted')
-}
+ACT.d7Filter = (f) => { S.ui.d7Filter = f; render() }
+ACT.d7Watch = () => { S.ui.d7Step = (S.ui.d7Step || 4) >= D7_STEPS.length ? 1 : (S.ui.d7Step || 4) + 1; render() }
+ACT.d7Cancel = () => toast('Cancelling', 'What is live now keeps running.')
 
-function d7Row(a, d, on) {
-	const [tone, word] = D2_STATE[d.state]
-	const parts = d.parts.map(([id, t, what]) => `<span class="d7-p is-${t}" data-tip="${esc(d2Name(a, id) + ': ' + what)}"><i></i>${esc(d2Name(a, id))}</span>`).join('')
-	return `<button class="d7-row ${on ? 'on' : ''}" data-act="d7Sel" data-a="${d.id}" aria-pressed="${on}">
-		<span class="d7-ic">${d7Icon(d)}</span>
-		<span class="d7-ver">${d.rollback ? `<b>Rolled back</b> <span class="mono">to ${esc(d2Short(d.ver))}</span>` : d.ver.commit ? `<span class="mono">${esc(d.ver.commit)}</span> <span class="msg">${esc(d.ver.msg)}</span>` : `<span class="mono">${esc(d.ver.tag)} · ${esc(d2Short(d.ver))}</span>`}</span>
-		<span class="d7-st ${tone}-t">${d.state === 'live' ? '<span class="tag ok">Live now</span>' : esc(word)}</span>
-		<span class="d7-ps">${parts}</span>
-		<span class="d7-by">${esc(d.from)}</span>
-		<span class="d7-at num">${esc(d.when.replace('Started ', ''))}</span>
-		<span class="d7-took num">${d.took ? esc(d.took) : '<span class="muted">…</span>'}</span>
-	</button>`
-}
-
-function d7Detail(a, d) {
-	const [tone, word] = D2_STATE[d.state]
-	const liveNow = d2Deploys(a).find((x) => x.state === 'live')
-	const isLive = d.state !== 'live' && liveNow && d2Short(liveNow.ver) === d2Short(d.ver)
-	const canBack = ['done', 'partial'].includes(d.state) && !d.built && !isLive
-	const steps = d7Steps(a, d)
-	const tail = d.why ? d.why.out : D7_TAIL[d.id]
-	const confirm = S.ui.d2Back === d.id ? `<div class="d7-confirm">
-			<p><b>Roll ${esc(a.name)} back to the ${esc(d.when)} deploy?</b></p>
-			<dl>
-				<div><dt>Web, Worker</dt><dd><span class="mono">${esc(d2Short(liveNow.ver))}</span> → <span class="mono">${esc(d2Short(d.ver))}</span></dd></div>
-				<div><dt>PostgreSQL 18, Redis 8</dt><dd class="muted">Not touched: data is never rolled back</dd></div>
-				<div><dt>Variables</dt><dd class="muted">Keep their current values</dd></div>
-			</dl>
-			<div class="row-flex" style="gap:8px;margin-top:12px"><button class="btn primary sm" data-act="d2BackGo" data-a="${d.id}">Roll back</button><button class="btn ghost sm" data-act="d2BackNo">Cancel</button></div>
-		</div>` : ''
-	return `<div class="d7-detail">
-		<div class="d7-dh">
-			<span class="d7-ic">${d7Icon(d)}</span>
-			<div style="min-width:0">
-				<p class="d7-dt">${d.rollback ? 'Rolled back to ' + esc(d.rollback) : d.ver.commit ? esc(d.ver.msg) : `<span class="mono">${esc(d.ver.tag)} · ${esc(d2Short(d.ver))}</span>`}</p>
-				<p class="d7-dm"><span class="${tone}-t" style="font-weight:500">${esc(word)}</span> · ${esc(d.from)}${d.built ? ', built here from Git' : ''} · ${esc(d.when)}${d.took ? ' · took ' + esc(d.took) : ''}</p>
-			</div>
-		</div>
-		${d.why ? `<p class="d7-why">${ic('alert', 'sm bad-t')}<span>${esc(d.why.text.replace(/ Its last lines:$/, ''))}</span></p>` : ''}
-		<ol class="d7-steps">${steps.map(([s, t]) => { const [i, c] = D7_MARK[t] || D7_MARK.ok; return `<li class="is-${t}"><span class="m">${ic(i, 'sm ' + c)}</span>${esc(s)}</li>` }).join('')}</ol>
-		${tail ? `<div class="d7-tail"><p class="lbl">${d.why ? 'Its last lines' : 'The last lines'}</p><pre class="term">${esc(tail)}</pre></div>` : ''}
-		<div class="d7-acts">
-			${d.state === 'running' ? `<button class="btn sm">${ic('x', 'sm')}Cancel</button>` : ''}
-			${d.why ? `<button class="btn ghost sm ai" data-act="d2Explain">${ic('sparkle', 'sm')}Explain</button>` : ''}
-			${canBack ? `<button class="btn sm" data-act="d2Back" data-a="${d.id}">${ic('undo', 'sm')}Roll back to this</button>` : isLive ? '<span class="small muted">This version is live</span>' : ''}
-			<a class="btn ghost sm" href="#/deploy/telema" style="margin-left:auto">Every step and log ${ic('arrow', 'sm')}</a>
-		</div>
-		${confirm}
+function d7Row(d) {
+	const [tone, word] = D7_STATE[d.state]
+	return `<div class="d7-row">
+		<div class="d7-rt"><a class="d7-title" href="#/deploy/${d.id}">${esc(d.title)}</a><p class="d7-sub">${esc(d.why)}</p></div>
+		<div class="d7-chips">${d.parts.map((p) => `<span class="d7-chip">${esc(p)}</span>`).join('')}</div>
+		<span class="d7-at num">${esc(d.at)} · ${esc(d.took)}</span>
+		<span class="tag ${tone}">${word}</span>
 	</div>`
 }
 
 function tabDeploys7(a) {
-	const all = d2Deploys(a)
-	const part = S.ui.d2Part || 'all', state = S.ui.d2State || 'all'
-	const covers = (d) => part === 'all' || d.parts.some(([id]) => id === part)
-	const list = all.filter((d) => covers(d) && (state === 'all' || (state === 'failed' ? ['failed', 'partial'].includes(d.state) : d.state === state)))
-	const sel = list.find((d) => d.id === S.ui.d7Sel) || list[0]
-	const live = all.find((d) => d.state === 'live')
-	const running = all.find((d) => d.state === 'running')
-	const failed = all.filter((d) => ['failed', 'partial'].includes(d.state)).length
-	const trig = [
-		['9:24 PM', 'Web, Worker', 'Registry', 'Started: a new latest (7c41f02)'],
-		['9:20 PM', 'Web, Worker', 'You', 'Rolled back to the 9:07 PM deploy'],
-		['9:15 PM', 'Web, Worker', 'Registry', 'Deployed latest (9f2e7aa); Worker failed'],
-		['9:07 PM', 'Everything', 'You', 'Deployed, with the new databases'],
-	]
+	const f = S.ui.d7Filter || 'all'
+	const shown = D7_DEPLOYS.filter((d) => f === 'all' || d.kind === f)
+	const days = ['Today', 'Yesterday'].map((name) => [name, shown.filter((d) => d.day === name)]).filter(([, l]) => l.length)
+	const step = S.ui.d7Step || 4
 	return `<div class="d7">
-		<header class="d7-top">
-			<div class="d7-now">
-				<p class="k">Live now</p>
-				<p class="v"><span class="mono">${esc(live.ver.tag)} · ${esc(d2Short(live.ver))}</span><span class="d7-since">since ${esc(live.when)}${live.rollback ? ', rolled back' : ''}</span></p>
-				<p class="src">New versions come from <span class="mono">ghcr.io/krafty-sprouts-media-llc/telema</span>, tag <span class="mono">latest</span>, checked every minute.</p>
+		<section class="d7-live" aria-label="Live now">
+			<div class="d7-lh">
+				<div style="min-width:0">
+					<p class="d7-lk">● Live now</p>
+					<h2 class="d7-lt">fix(move): name the export where today’s Telema keeps it</h2>
+					<p class="d7-lm">Your code at <span class="mono">6045517</span>, deployed today at 04:27 by you · took 43 s</p>
+				</div>
+				<div class="d7-la"><a class="btn" href="#/app/${a.id}/deployments">Roll back…</a><button class="btn primary">${ic('rocket')}Deploy now</button></div>
 			</div>
-			<dl class="d7-sum">
-				<div><dt>Today</dt><dd class="num">${all.length} deploys</dd></div>
-				<div><dt>Failed</dt><dd class="num ${failed ? 'bad-t' : ''}">${failed}</dd></div>
-				<div><dt>Usually takes</dt><dd class="num">38 s</dd></div>
+			<dl class="d7-runs">
+				<div><dt>web and worker run</dt><dd>your code, <span class="mono">6045517</span></dd></div>
+				<div><dt>postgres runs</dt><dd>PostgreSQL 18 <span class="note">(image postgres:18-trixie)</span></dd></div>
+				<div><dt>redis runs</dt><dd>Redis 8 <span class="note">(image redis:8)</span></dd></div>
+				<div><dt>When you push to main</dt><dd>web and worker deploy by themselves, once GitHub’s checks pass</dd></div>
 			</dl>
-			<button class="btn primary" ${running ? 'disabled data-tip="A deploy is running; another waits until it ends"' : ''}>${ic('rocket')}Deploy</button>
-		</header>
+		</section>
 
-		<div class="d7-grid">
-			<section class="d7-list" aria-label="Deploys">
-				<div class="d7-bar">
-					${partPick(partsOf2(a), part, 'd2Part')}
-					<select id="d2-state" class="input" style="width:auto;height:32px" onchange="ACT.d2State()" aria-label="State">
-						${[['all', 'Every state'], ['failed', 'Failed or partly'], ['done', 'Replaced']].map(([v, l]) => `<option value="${v}" ${state === v ? 'selected' : ''}>${l}</option>`).join('')}
-					</select>
+		<section class="d7-going" aria-label="Deploying now">
+			<div class="d7-gh">
+				<div>
+					<p class="d7-gt">Deploying now: new memory and CPU for postgres and redis</p>
+					<p class="d7-gm">Started 19 s ago by you · step ${step} of ${D7_STEPS.length}: ${D7_STEPS[step - 1]}</p>
 				</div>
-				<div class="d7-table">
-					<div class="d7-head" aria-hidden="true"><span></span><span>Version</span><span>State</span><span>Parts</span><span>By</span><span>At</span><span>Took</span></div>
-					${list.map((d) => d7Row(a, d, d === sel) + (d === sel ? `<div class="d7-inline">${d7Detail(a, d)}</div>` : '')).join('') || '<p class="empty">No deploys of this part yet.</p>'}
-				</div>
-				<p class="small muted" style="margin-top:10px">Times in your time zone (${tzOffset()}).</p>
-			</section>
-			<aside class="d7-side">${sel ? d7Detail(a, sel) : ''}</aside>
-		</div>
+				<div class="d7-ga"><button class="btn" data-act="d7Watch">Watch it</button><button class="btn" data-act="d7Cancel">Cancel</button></div>
+			</div>
+			<div class="d7-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(step / D7_STEPS.length * 100)}"><i style="width:${Math.round(step / D7_STEPS.length * 100)}%"></i></div>
+			<p class="d7-gn">Visitors keep using the live version until the new copies pass their checks.</p>
+		</section>
 
-		<section class="d7-trig">
-			<div class="sec-h"><h2 class="h2">What asked for a deploy</h2><span class="small muted">Registry last checked 9:24 PM. Checks that found nothing new are not listed.</span></div>
-			<table class="d2tl"><thead><tr><th>At</th><th>Parts</th><th>From</th><th>What happened</th></tr></thead><tbody>
-				${trig.map(([at, p, f, w]) => `<tr><td class="num">${at}</td><td>${esc(p)}</td><td>${esc(f)}</td><td>${esc(w)}</td></tr>`).join('')}
-			</tbody></table>
+		<section aria-label="Earlier deploys">
+			<div class="d7-hh">
+				<h2 class="h2">Earlier deploys</h2>
+				<div class="seg" role="radiogroup" aria-label="Which deploys">
+					${[['all', 'All'], ['code', 'Code'], ['settings', 'Settings']].map(([id, l]) => `<button role="radio" aria-checked="${f === id}" class="${f === id ? 'on' : ''}" data-act="d7Filter" data-a="${id}">${l}</button>`).join('')}
+				</div>
+			</div>
+			<div class="d7-list">
+				${days.map(([name, l]) => `<p class="d7-day">${name}</p>${l.map(d7Row).join('')}`).join('') || '<p class="d7-empty">No deploys of this kind yet.</p>'}
+			</div>
+			<p class="d7-foot">Replaced means a newer deploy took its place; you can roll back to it. Times are in your time (${tzOffset()}). Checks of GitHub that found nothing new are not listed.</p>
 		</section>
 	</div>`
 }

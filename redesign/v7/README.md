@@ -34,7 +34,7 @@ The content is deployments-2's (approved 2026-11-29: each deploy once with how e
 | 2 | `/v7/index.html#/app/telema/deployments-2` | One list, each deploy as a tall block across the full width | Approved 2026-11-29; on a wide screen its actions sit 1,500px from the row |
 | 7 | `/v7/index.html#/app/telema/deployments` | What is live now first, with today's numbers; one line per deploy in lined-up columns; the chosen deploy opens beside the list (steps, each part, last lines, roll back), or under its row on a narrow screen | "Next" (taken as accepted, 2026-11-30) |
 
-Code: `views/deploys7.js` (`tabDeploys7`), styles `.d7-*` in `app.css`.
+Code: `views/deploys7.js` (`tabDeploys7`) and `views/deploy.js` (one deployment), styles `.d7-*` and `.d7p-*` in `app.css`. Plainer since #1794.
 
 ## App logs
 
