@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
 import type { WorkspaceDeployment } from '@/api/apps'
-import { partTrouble } from '@/routes/apps/trouble'
+import { groupStrips, partTrouble } from '@/routes/apps/trouble'
 
 const dep = (over: Partial<WorkspaceDeployment>) =>
 	({ id: 'd', status: 'succeeded', serviceIds: [], ...over }) as WorkspaceDeployment
@@ -56,5 +56,90 @@ describe('parts in trouble', () => {
 			tone: 'err',
 			why: 'web does not answer on /health',
 		})
+	})
+})
+
+/** An open alert on a part, the fields grouping reads. */
+const al = (id: string, kind: string, name: string, detail = 'no key') =>
+	({
+		id,
+		kind,
+		name,
+		serviceId: id,
+		state: 'open',
+		severity: 'action',
+		title: `${kind}: ${name}`,
+		what: `About ${name}.`,
+		detail,
+		link: `/w1/backups?app=p1&part=${id}`,
+	}) as Alert
+
+describe('one strip per backup cause (#1637)', () => {
+	it('folds the parts whose backups fail for the same reason into one strip', () => {
+		const got = groupStrips([al('a', 'backup-failing', 'worker'), al('b', 'backup-failing', 'web')])
+		expect(got).toHaveLength(1)
+		expect(got[0]).toMatchObject({
+			title: 'Backups failing for 2 parts: worker, web',
+			cause: 'no key',
+			link: '/w1/backups?app=p1',
+			backup: true,
+		})
+		expect(got[0].alerts.map((a) => a.id)).toEqual(['a', 'b'])
+	})
+
+	it('keeps different reasons, kinds and other alerts apart, in their order', () => {
+		const got = groupStrips([
+			al('a', 'backup-failing', 'worker', 'no key'),
+			al('c', 'part-down', 'redis'),
+			al('b', 'backup-failing', 'web', 'disk full'),
+			al('d', 'backup-late', 'db'),
+			al('e', 'backup-late', 'cache'),
+		])
+		expect(got.map((s) => s.title)).toEqual([
+			'backup-failing: worker',
+			'part-down: redis',
+			'backup-failing: web',
+			'Backups late for 2 parts: db, cache',
+		])
+		expect(got[1].backup).toBe(false)
+		expect(got[0].cause).toBe('About worker.')
+	})
+
+	it('never folds parts of different apps together', () => {
+		const other = { ...al('b', 'backup-failing', 'web'), link: '/w1/backups?app=p2&part=b' }
+		expect(groupStrips([al('a', 'backup-failing', 'web'), other])).toHaveLength(2)
+	})
+
+	it('keeps apart skipped restore tests whose reasons differ, saying each (#1637 review)', () => {
+		const skipped = (id: string, name: string, short: string) =>
+			({
+				...al(id, 'restore-test-skipped', name, ''),
+				what: `The restore test of ${name} was skipped: ${short}.`,
+				cause: { strength: 'known', text: `${short}.`, short },
+			}) as Alert
+		const apart = groupStrips([
+			skipped('a', 'db', 'not enough disk'),
+			skipped('b', 'cache', 'a restore was running'),
+		])
+		expect(apart.map((s) => s.cause)).toEqual([
+			'The restore test of db was skipped: not enough disk.',
+			'The restore test of cache was skipped: a restore was running.',
+		])
+		const together = groupStrips([
+			skipped('a', 'db', 'not enough disk'),
+			skipped('b', 'cache', 'not enough disk'),
+		])
+		expect(together).toHaveLength(1)
+		expect(together[0].cause).toBe('not enough disk.')
+	})
+
+	it('says late backups in one sentence, not the title again', () => {
+		const got = groupStrips([al('d', 'backup-late', 'db', ''), al('e', 'backup-late', 'cache', '')])
+		expect(got[0].cause).toBe('Neither part has been backed up on time.')
+	})
+
+	it('names restore tests in their own words', () => {
+		const got = groupStrips([al('a', 'restore-test-failed', 'db'), al('b', 'restore-test-failed', 'db2')])
+		expect(got[0].title).toBe('Restore tests failed for 2 parts: db, db2')
 	})
 })
