@@ -662,3 +662,38 @@ func TestOwnUserTrustForADeploy(t *testing.T) {
 		})
 	}
 }
+
+// An app linked to a PostgreSQL that is stopped or paused is not warned of
+// at every deploy that its own user is not made yet (#1872): that database
+// is not running, so there is nothing to make it in. A database never
+// deployed is not skipped: a new one deploys with the app (#1825).
+func TestMakeForAppSkipsAPostgresThatIsNotRunning(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		sql  string
+		skip bool
+	}{
+		{name: "stopped", sql: `status = 'stopped', live_settings = '{}'`, skip: true},
+		{name: "paused", sql: `status = 'running', live_settings = '{"paused": true}'::jsonb, settings = jsonb_set(settings, '{paused}', 'true')`, skip: true},
+		{name: "new, deploying with the app", sql: `status = 'stopped', live_settings = null`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newUsersWorld(t)
+			ctx := context.Background()
+			if _, err := w.pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, w.db, w.web); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.pool.Exec(ctx, `update services set `+c.sql+` where id = $1`, w.db); err != nil {
+				t.Fatal(err)
+			}
+			w.h.starting = true // a stopped database answers that it is not up
+			err := w.u.MakeForApp(ctx, w.ws, w.web)
+			if c.skip && (err != nil || w.h.ops() != "") {
+				t.Fatalf("err %v, jobs %q: a database that is not running was tried", err, w.h.ops())
+			}
+			if !c.skip && (err == nil || !strings.Contains(err.Error(), "starting up")) {
+				t.Fatalf("err = %v, want the new database's own start-up wait", err)
+			}
+		})
+	}
+}

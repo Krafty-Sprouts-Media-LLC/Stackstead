@@ -622,12 +622,17 @@ func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID) error {
 
 // makePostgresForApp makes app's own user in each linked PostgreSQL part
 // that has none made, without proving it (#1825). An app that sets its own
-// address is left alone, as everywhere. A part whose user could not be made
+// address is left alone, as everywhere, and so is a database that is stopped
+// or paused. A part whose user could not be made
 // (still starting up after the helper's wait) is an error.
 func (u *Users) makePostgresForApp(ctx context.Context, ws, appID uuid.UUID) error {
 	rows, err := u.Pool.Query(ctx, `select l.database_id, d.name from database_links l
 		join services d on d.id = l.database_id
 		where l.service_id = $2 and d.workspace_id = $1 and d.settings->'database'->>'engine' = 'postgres'
+		-- A database that ran and is stopped or paused has nothing to make a
+		-- user in; the minute's loop makes it once the database runs (#1872).
+		-- One never deployed is not skipped: it deploys with the app (#1825).
+		and (d.live_settings is null or (d.status = 'running' and not coalesce((d.live_settings->>'paused')::boolean, false)))
 		and not exists (select 1 from database_users x where x.database_id = l.database_id and x.service_id = l.service_id
 			and x.active and x.made_at is not null and x.unlinked_at is null)
 		and `+moves.NotMovingSQL("d.environment_id")+`
