@@ -48,7 +48,9 @@ function tabLogs7(a) {
 
 	const count = (ls, lv) => ls.filter((l) => l.lv === lv).length
 	const facet = (on, act, label, n, err, dot) => `<button class="l7-f ${on ? 'on' : ''}" data-act="l2Set" data-a="${act}">${dot ? `<i style="background:${dot}"></i>` : ''}<span class="nm">${label}</span>${err ? `<span class="e">${err}</span>` : ''}<span class="n num">${n}</span></button>`
-	const pl = (id) => byQ(all.filter((l) => l.p === id))
+	// The part counts: a stop line shows whatever the text found, but is no match unless it holds the text (#1786).
+	const hits = (ls) => byQ(ls).filter((l) => !l.mark || !u.q || l.m.toLowerCase().includes(u.q.toLowerCase()))
+	const pl = (id) => hits(all.filter((l) => l.p === id))
 	return `<div class="l7">
 		<aside class="l7-rail" aria-label="Filters">
 			<select class="input" aria-label="When" onchange="ACT.l2Set('time=' + this.value)">
@@ -56,7 +58,7 @@ function tabLogs7(a) {
 			</select>
 			<div class="l7-fs">
 				<p class="l7-cap">Parts</p>
-				${facet(u.part === 'all', 'part=all', 'Every part', byQ(all).length, count(byQ(all), 'error'))}
+				${facet(u.part === 'all', 'part=all', 'Every part', hits(all).length, count(hits(all), 'error'))}
 				${parts.map((p) => facet(u.part === p.id, 'part=' + p.id, esc(p.name), pl(p.id).length, count(pl(p.id), 'error'), L2_HUE[p.id] || '#999')).join('')}
 			</div>
 			<div class="l7-fs">
