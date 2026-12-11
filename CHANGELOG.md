@@ -7,6 +7,11 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- An app built on GitHub now starts its ready-made parts (a database, Redis) on its first deploy from the workflow, before the parts built on GitHub, as the dashboard's first deploy does (#1841). Before, the workflow's first run deployed only the built parts, the ready-made ones never started, and the release step had no database to reach. Later runs leave the ready-made parts alone.
+- A release step that is the first thing to run on an app's network no longer fails with "network ss-env-… not found". The helper now makes the network for the release step, as it does for a start (#1842). Helpers update themselves.
+
 ## [1.14.0] - 2026-12-11
 
 Apps can build on GitHub instead of on their server, Deployments speaks plainly, and the deploy group panel is organised by what you want to happen. Update with the **Update** button; helpers update themselves.
