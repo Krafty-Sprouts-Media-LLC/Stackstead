@@ -349,6 +349,26 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		expect(within(nav).queryByText('Update')).toBeNull()
 	})
 
+	// #1778: to someone who is not an instance admin it says Running, never a Healthy nobody checked,
+	// and that it updates while it does.
+	it('says Running, or that it updates, to someone who is not an instance admin (#1778)', async () => {
+		api('owner', {
+			'GET /api/v1/me': {
+				body: {
+					user: { ...ME.user, instanceAdmin: false },
+					workspaces: [{ id: 'w1', name: 'Harbour & Pine', role: 'owner' }],
+				},
+			},
+			'GET /api/v1/control': {
+				body: { name: 'control-01', running: '0.8.0', newerReady: false, updating: false },
+			},
+		})
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		expect(await within(nav).findByRole('img', { name: 'Running, 0.8.0' })).toBeInTheDocument()
+		expect(within(nav).queryByRole('img', { name: /Healthy/ })).toBeNull()
+	})
+
 	it('has you and a Settings gear at its foot', async () => {
 		api('owner')
 		renderAt('/w1')

@@ -53,7 +53,8 @@ export const updatesQuery = queryOptions({
 })
 
 /** GET /api/v1/control: what any signed-in member sees of the control server (ruling 2026-11-26). */
-export type ControlInfo = { name: string; running: string; newerReady: boolean }
+/** What any member may read about the control server; updating says an update is running (#1778). */
+export type ControlInfo = { name: string; running: string; newerReady: boolean; updating?: boolean }
 
 export const controlInfoQuery = queryOptions({
 	queryKey: ['control', 'info'],
