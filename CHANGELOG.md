@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- **Try again** from the release step on an app's first deploy from GitHub that failed before 1.14.1 now starts the app's database first, as the first deploy does, so the release step has a database to reach (#1845).
+
 ## [1.14.1] - 2026-12-11
 
 An app built on GitHub now starts its database on its first deploy, plus database fixes. Update with the **Update** button; helpers update themselves.
