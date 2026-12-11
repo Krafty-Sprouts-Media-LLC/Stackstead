@@ -333,7 +333,8 @@ describe('Apply with changes waiting (#1099)', () => {
 
 describe('Home', () => {
 	it('home counts a failing backup as needing attention', async () => {
-		api('owner')
+		// An app that has deployed, so Home is the main one, not the first-run guide (#1801).
+		api('owner', { [`GET ${W}/deployments?limit=50`]: { body: { deployments: [{ id: 'd0', projectId: 'p1', environmentId: 'e1', serviceIds: [], serviceNames: [], status: 'succeeded', trigger: 'manual', createdAt: '2026-11-10T22:00:00Z' }] } } })
 		renderAt('/w1')
 		expect(await screen.findByRole('article', { name: /shop-web's backups: failing/ })).toBeInTheDocument()
 	})

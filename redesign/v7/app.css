@@ -1515,6 +1515,18 @@ a.line:hover, .line.hit:hover { background: var(--fill); }
 .sv7-upd .t .num { margin-left: 6px; color: var(--brand); }
 .sv7-upd .c { margin-top: 2px; font-size: 13px; color: var(--ink-2); max-width: 760px; }
 .sv7-upd .spacer { flex: 0; }
+/* The step list the server update uses. It was shared with the old Deployments drawing, which
+   #1794 replaced, so it lives here now. */
+.d7-steps { list-style: none; margin: 16px 0 0; padding: 0; position: relative; }
+.d7-steps::before { content: ""; position: absolute; left: 10px; top: 14px; bottom: 14px; width: 1px; background: var(--line); }
+.d7-steps li { position: relative; display: flex; align-items: center; gap: 12px; height: 32px; font-size: 13.5px; }
+.d7-steps .m { position: relative; display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.d7-steps .m .i { width: 12px; height: 12px; }
+.d7-steps li.is-ok .m { background: var(--ok-soft); box-shadow: none; }
+.d7-steps li.is-bad { color: var(--bad-t); font-weight: 500; }
+.d7-steps li.is-bad .m { background: var(--bad-soft); box-shadow: none; }
+.d7-steps li.is-run { font-weight: 600; }
+.d7-steps li.is-run .m { background: var(--brand-soft); box-shadow: none; }
 .sv7-steps { margin: 12px 0 0 34px; }
 .sv7-steps li .m { background: var(--bg); }
 .sv7-sum { margin-top: 22px; }
