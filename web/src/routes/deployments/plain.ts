@@ -28,6 +28,18 @@ export function changesText(e: Entry, nameOf: (p: PartResult) => string): string
 		.join('; ')
 }
 
+/** What a failed or part-failed deploy left running, part by part, from what was live before it. */
+function leftWords(e: Entry, nameOf: (p: PartResult) => string): string {
+	const failed = e.parts.filter((p) => p.state === 'failed')
+	return (failed.length > 0 ? failed : e.parts)
+		.map((p) =>
+			p.before?.version
+				? `${nameOf(p)} kept the ${whenIn(p.before.at)} version.`
+				: `Nothing was live for ${nameOf(p)} before, so it is not running.`,
+		)
+		.join(' ')
+}
+
 /** The sentence under the title: what happened, and what changed. */
 export function saidOf(
 	e: Entry,
@@ -36,16 +48,42 @@ export function saidOf(
 	const who = e.startedByUserId && e.startedByUserId === o.me ? 'You' : e.startedBy || 'Someone'
 	const names = joinNames(e.parts.map(o.nameOf))
 	const many = e.parts.length > 1
+	const going = e.state === 'running' || e.state === 'queued' || e.state === 'waiting'
 	const ending =
 		e.state === 'failed'
-			? ` It stopped${e.failedStep ? ` at the ${stepWord(e.failedStep)} step` : ''}. The version before is still live.`
+			? ` It stopped${e.failedStep ? ` at the ${stepWord(e.failedStep)} step` : ''}. ${leftWords(e, o.nameOf)}`
 			: e.state === 'partial'
 				? ' Some parts went live; the ones that failed kept the version before.'
 				: e.state === 'cancelled'
 					? ' It was cancelled before it finished. What was live is still live.'
 					: ''
-	if (e.rollbackOf)
-		return `${who} rolled back. Stackstead put ${names} back on the version from the ${whenIn(e.rollbackOf.at)} deploy: new copies were started and checked, then visitors were moved over. Data was not rolled back.${ending}`
+	const stopped = e.state === 'failed' || e.state === 'cancelled'
+	const wait =
+		e.state === 'queued'
+			? ' It is waiting for its turn: another deploy is running.'
+			: e.state === 'waiting'
+				? ' It is waiting for a go-ahead before it goes on.'
+				: ''
+	if (e.rollbackOf) {
+		const back = `${whenIn(e.rollbackOf.at)} deploy`
+		if (going)
+			return `${who} is rolling back. Stackstead is putting ${names} back on the version from the ${back}: new copies are started and checked, then visitors are moved over.${wait}`
+		if (stopped) return `${who} tried to roll back ${names} to the version from the ${back}.${ending}`
+		return `${who} rolled back. Stackstead put ${names} back on the version from the ${back}: new copies were started and checked, then visitors were moved over. Data was not rolled back.${ending}`
+	}
+	const copy = many ? 'new copies of them' : 'a new copy of it'
+	if (e.label === 'Started again')
+		return stopped
+			? `${who} tried to start ${names} again.${ending}`
+			: going
+				? `${who} started ${names} again. Stackstead is starting ${copy}; the old ${many ? 'ones keep' : 'one keeps'} serving until ${many ? 'they answer' : 'it answers'}.${wait}`
+				: `${who} started ${names} again. Stackstead started ${copy}, checked ${many ? 'they answered' : 'it answered'}, then stopped the old ${many ? 'ones' : 'one'}. Nothing else changed: same image, same data.${ending}`
+	if (e.label === 'Turned on pgvector')
+		return stopped
+			? `${who} tried to turn on pgvector for ${names}.${ending}`
+			: going
+				? `${who} turned on pgvector for ${names}. Stackstead is starting ${copy} on an image that has it; the old ${many ? 'ones keep' : 'one keeps'} serving until ${many ? 'they answer' : 'it answers'}.${wait}`
+				: `${who} turned on pgvector for ${names}. Stackstead started ${copy} on an image that has it, checked ${many ? 'they answered' : 'it answered'}, then stopped the old ${many ? 'ones' : 'one'}. The data stays as it was.${ending}`
 	const changes = changesOf(e)
 	if (kindOf(e) === 'settings') {
 		const things = changes.length > 0 ? changedThings(changes) : 'memory and CPU'
@@ -61,7 +99,10 @@ export function saidOf(
 		const head = dir
 			? `${who} gave ${names} ${dir} ${things}${changed}.`
 			: `${who} changed the ${things} of ${names}${changed}.`
-		return `${head} Stackstead started ${many ? 'new copies of them' : 'a new copy of it'} with the new size, checked ${many ? 'they answered' : 'it answered'}, then stopped the old ${many ? 'ones' : 'one'}. Nothing else changed: same image, same data.${ending}`
+		if (stopped) return `${head}${ending}`
+		if (going)
+			return `${head} Stackstead is starting ${copy} with the new size; the old ${many ? 'ones keep' : 'one keeps'} serving until ${many ? 'they answer' : 'it answers'}.${wait}`
+		return `${head} Stackstead started ${copy} with the new size, checked ${many ? 'they answered' : 'it answered'}, then stopped the old ${many ? 'ones' : 'one'}. Nothing else changed: same image, same data.${ending}`
 	}
 	const head =
 		e.trigger === 'git'
@@ -71,6 +112,9 @@ export function saidOf(
 				: e.trigger === 'ci'
 					? 'CI started this deploy with a deploy token.'
 					: `${who} pressed Deploy.`
+	if (stopped) return `${head}${ending}`
+	if (going)
+		return `${head} Stackstead is ${e.commit ? `building your code at ${e.commit.slice(0, 7)}` : 'getting the new version'} and starting new copies of ${names}. Visitors keep using what is live until the new copies pass their checks.${wait}`
 	const got = e.commit ? `built your code at ${e.commit.slice(0, 7)}` : 'got the new version'
 	return `${head} Stackstead ${got}, started new copies of ${names}, checked they answered, then moved visitors over.${ending}`
 }

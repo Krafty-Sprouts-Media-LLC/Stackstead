@@ -3,7 +3,7 @@
 // offer what the state allows, and the tab title follows the state.
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
@@ -11,7 +11,9 @@ afterEach(() => localStorage.clear())
 
 /** The technical log is hidden until it is asked for (#1794). */
 async function openLog() {
-	await userEvent.click(await screen.findByRole('button', { name: 'Show the log' }))
+	// A failed deploy opens its log by itself.
+	const show = await screen.findByRole('button', { name: /^(Show|Hide) the log$/ })
+	if (show.textContent === 'Show the log') await userEvent.click(show)
 	return screen.findByRole('region', { name: 'Step log' })
 }
 
@@ -372,7 +374,7 @@ describe('one deployment, in plain words (#1794)', () => {
 		expect(within(facts).getByText('booking-api runs')).toBeInTheDocument()
 		expect(within(facts).getByText('PostgreSQL 18, from the image', { exact: false })).toBeInTheDocument()
 		expect(within(facts).getByText('postgres:18-trixie')).toBeInTheDocument()
-		expect(within(facts).getByText('edge-01')).toBeInTheDocument()
+		expect(within(facts).getByText('production, on edge-01')).toBeInTheDocument()
 	})
 
 	it('tells the steps as sentences with their times', async () => {
@@ -405,12 +407,15 @@ describe('one deployment, in plain words (#1794)', () => {
 		renderAt('/w1/deployments/d1')
 		expect(await screen.findByRole('link', { name: /deployments$/ })).toHaveAttribute(
 			'href',
-			'/w1/apps/p1/deployments',
+			'/w1/apps/p1/deployments?env=production',
 		)
 		await userEvent.click(await screen.findByRole('button', { name: 'Deploy this again' }))
 		await waitFor(() =>
 			expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/environments/e1/deploy`)).toBe(true),
 		)
+		// Only this deployment's parts deploy again.
+		const post = calls.find((c) => c.method === 'POST' && c.path === `${W}/environments/e1/deploy`)
+		expect(post?.body).toEqual({ serviceIds: ['s1'] })
 	})
 
 	it('offers a viewer no Deploy this again', async () => {
@@ -430,9 +435,114 @@ describe('one deployment, in plain words (#1794)', () => {
 			},
 		)
 		renderAt('/w1/deployments/d1')
-		await userEvent.click(await screen.findByRole('button', { name: 'Deploy this again' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Try this deploy again' }))
 		await waitFor(() =>
 			expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/deployments/d1/retry`)).toBe(true),
 		)
+		expect(screen.queryByRole('button', { name: 'Deploy this again' })).toBeNull()
+	})
+
+	const older =
+		(over: object = {}) =>
+		() =>
+			deployment({
+				status: 'succeeded',
+				failedStep: '',
+				reason: '',
+				trigger: 'dashboard',
+				source: 'registry',
+				commit: '',
+				serviceIds: ['s1'],
+				services: [{ id: 's1', name: 'booking-api' }],
+				images: {},
+				entry: { ...settingsEntry, versionLive: false, live: false, ...over },
+			})
+
+	it('an older deploy that can be rolled back to says so, and opens the tab’s question rather than posting', async () => {
+		const calls = api('developer', older(), () => DONE_STEPS)
+		renderAt('/w1/deployments/d1')
+		const link = await screen.findByRole('link', { name: 'Roll back to this…' })
+		expect(link).toHaveAttribute('href', '/w1/apps/p1/deployments?env=production&roll=dep-1')
+		expect(screen.queryByRole('button', { name: 'Deploy this again' })).toBeNull()
+		expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0)
+	})
+
+	it('an older Git deploy that cannot be rolled back has no button to deploy it again', async () => {
+		api('developer', older({ source: 'git' }), () => DONE_STEPS)
+		renderAt('/w1/deployments/d1')
+		await screen.findByRole('button', { name: 'Show the log' })
+		expect(screen.queryByRole('link', { name: 'Roll back to this…' })).toBeNull()
+		expect(screen.queryByRole('button', { name: /this (deploy )?again/ })).toBeNull()
+	})
+
+	it('names the environment and server, and keeps the state tag out of the title', async () => {
+		api('developer', settingsDeployment, () => DONE_STEPS)
+		renderAt('/w1/deployments/d1')
+		const h1 = await screen.findByRole('heading', { level: 1 })
+		expect(h1.textContent).not.toMatch(/Done/)
+		expect(screen.getByText('Done · running now')).toBeInTheDocument()
+		expect(screen.getByText('production, on edge-01')).toBeInTheDocument()
+	})
+
+	it('opens the log on a failed deploy, and Show the log says what it controls', async () => {
+		api(
+			'developer',
+			() => deployment(),
+			() => FAILED_STEPS,
+		)
+		renderAt('/w1/deployments/d1')
+		const hide = await screen.findByRole('button', { name: 'Hide the log' })
+		expect(hide).toHaveAttribute('aria-controls', 'deployment-log')
+		expect(document.getElementById('deployment-log')).not.toBeNull()
+		expect(await screen.findByRole('region', { name: 'Step log' })).toBeInTheDocument()
+	})
+
+	it('uses the whole deploy’s parts when none is this deployment’s, and its title', async () => {
+		api(
+			'developer',
+			() => ({
+				...settingsDeployment(),
+				entry: {
+					...settingsEntry,
+					parts: [{ ...settingsEntry.parts[0], deploymentId: 'someone-else' }],
+				},
+			}),
+			() => DONE_STEPS,
+		)
+		renderAt('/w1/deployments/d1')
+		expect(await screen.findByText(/booking-api more memory and CPU/)).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
+			'New memory and CPU for booking-api',
+		)
+	})
+
+	it('downloads the log as a file with the time-zone note', async () => {
+		api('developer', settingsDeployment, () => DONE_STEPS)
+		let blob: Blob | undefined
+		const create = vi.fn((b: Blob) => {
+			blob = b
+			return 'blob:log'
+		})
+		const revoke = vi.fn()
+		vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }))
+		let name = ''
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+			this: HTMLAnchorElement,
+		) {
+			name = this.download
+		})
+		renderAt('/w1/deployments/d1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Download' }))
+		expect(name).toBe('deployment-d1.log')
+		expect(blob?.type).toBe('text/plain')
+		const text = await new Promise<string>((ok) => {
+			const r = new FileReader()
+			r.onload = () => ok(String(r.result))
+			r.readAsText(blob as Blob)
+		})
+		expect(text).toMatch(/^# Times are in your local time \(/)
+		expect(revoke).toHaveBeenCalledWith('blob:log')
+		click.mockRestore()
+		vi.unstubAllGlobals()
 	})
 })

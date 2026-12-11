@@ -20,6 +20,7 @@ import { Seg } from '@/components/seg'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { clock, whenIn, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { updateWords } from '@/lib/version'
 import {
 	type AppTrigger,
 	appDeploysQuery,
@@ -27,6 +28,7 @@ import {
 	canRollBack,
 	type Entry,
 	entryWord,
+	failedDeploymentId,
 	isGoing,
 	type PartResult,
 } from '@/routes/apps/deploy-entries'
@@ -95,6 +97,7 @@ function Going({
 	busy,
 	onStop,
 	href,
+	envParts,
 }: {
 	e: Entry
 	me: string | undefined
@@ -103,11 +106,20 @@ function Going({
 	busy: boolean
 	onStop: () => void
 	href: string
+	envParts: number
 }) {
 	const { list, at } = goingSteps(e, names)
 	const pct = Math.round((at / list.length) * 100)
 	const who = e.startedByUserId && e.startedByUserId === me ? 'you' : e.startedBy || 'Stackstead'
-	const title = titleOf(e, names)
+	const title = titleOf(e, names, envParts)
+	// "updating Redis 8 → 9" for an image update (#1638); only a title Stackstead wrote is lowered, never a commit message.
+	const update = updateWords(e)
+	const wrote = !(e.commit && e.commitMessage && title === e.commitMessage)
+	const said = update
+		? update.replace(/^Update /, 'updating ')
+		: wrote
+			? title.charAt(0).toLowerCase() + title.slice(1)
+			: title
 	return (
 		<section
 			aria-label="Deploying now"
@@ -117,8 +129,7 @@ function Going({
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div>
 					<p data-v7="d7-gt" className="text-h2 font-semibold">
-						Deploying now: {title.charAt(0).toLowerCase()}
-						{title.slice(1)}
+						Deploying now: {said}
 					</p>
 					<p data-v7="d7-gm" className="mt-1 text-ui text-ink-2">
 						Started {ago(e.startedAt ?? e.createdAt)} by {who} · step {at} of {list.length}: {list[at - 1]}
@@ -169,13 +180,13 @@ function Row({
 	const word = entryWord(e)
 	const t = took(e.startedAt, e.finishedAt)
 	return (
-		<div
+		<li
 			data-v7="d7-row"
 			className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-5 py-4 first:border-t-0"
 		>
 			<div data-v7="d7-rt" className="grid min-w-0 flex-deploy-words gap-1">
 				<Go
-					href={`/${w.id}/deployments/${e.deploymentIds[0]}`}
+					href={`/${w.id}/deployments/${failedDeploymentId(e)}`}
 					data-v7="d7-title"
 					className="text-h2 font-medium wrap-anywhere text-ink hover:underline hover:underline-offset-3"
 				>
@@ -209,7 +220,7 @@ function Row({
 			>
 				{word.text}
 			</span>
-		</div>
+		</li>
 	)
 }
 
@@ -333,11 +344,18 @@ function RollBack({
 	onGo: (e: Entry) => void
 	onClose: () => void
 }) {
+	// The question is new on the page: move focus into it, so a keyboard or a reader lands there.
+	const box = useRef<HTMLElement>(null)
+	useEffect(() => {
+		box.current?.focus()
+	}, [])
 	return (
 		<section
+			ref={box}
+			tabIndex={-1}
 			aria-label="Roll back"
 			data-v7="d7-roll"
-			className="grid gap-3 rounded-14 px-6 py-4.5 shadow-line"
+			className="grid gap-3 rounded-14 px-6 py-4.5 shadow-line outline-none"
 		>
 			<p className="text-h2 font-semibold">Roll {appName} back to which deploy?</p>
 			<div className="grid gap-1.5">
@@ -432,7 +450,7 @@ export function AppDeployments({
 	const going = everything.filter(isGoing)
 	const earlier = everything.filter((e) => !isGoing(e))
 	const shown = earlier.filter((e) => filter === 'all' || kindOf(e) === filter)
-	const titles = new Map(everything.map((e) => [e.id, titleOf(e, nameOf)]))
+	const titles = new Map(everything.map((e) => [e.id, titleOf(e, nameOf, env?.services.length)]))
 	const back = earlier.filter(canRollBack)
 	const rollTarget = back.find((e) => e.id === pick)
 	const rows = runsRows(
@@ -616,7 +634,8 @@ export function AppDeployments({
 					names={nameOf}
 					canAct={canDeploy}
 					busy={busy}
-					href={`/${w.id}/deployments/${e.deploymentIds[0]}`}
+					href={`/${w.id}/deployments/${failedDeploymentId(e)}`}
+					envParts={env?.services.length ?? 0}
 					onStop={() =>
 						act(
 							'cancel',
@@ -642,26 +661,30 @@ export function AppDeployments({
 						]}
 					/>
 				</div>
-				<div data-v7="d7-list" className="overflow-hidden rounded-14 shadow-line">
+				<ul
+					aria-label="Deploys"
+					data-v7="d7-list"
+					className="m-0 list-none overflow-hidden rounded-14 p-0 shadow-line"
+				>
 					{shown.length === 0 && all.isSuccess && (
-						<p data-v7="d7-empty" className="py-9 text-center text-ink-3">
+						<li data-v7="d7-empty" className="py-9 text-center text-ink-3">
 							No deploys of this kind yet.
-						</p>
+						</li>
 					)}
 					{shown.map((e, i) => (
 						<Fragment key={e.id}>
 							{(i === 0 || dayName(shown[i - 1].createdAt) !== dayName(e.createdAt)) && (
-								<p
+								<li
 									data-v7="d7-day"
-									className="border-t border-line bg-side px-5 py-2.5 text-note font-medium text-ink-2 first:border-t-0"
+									className="block border-t border-line bg-side px-5 py-2.5 text-note font-medium text-ink-2 first:border-t-0"
 								>
-									{dayName(e.createdAt)}
-								</p>
+									<h3 className="font-medium">{dayName(e.createdAt)}</h3>
+								</li>
 							)}
 							<Row e={e} title={titles.get(e.id) ?? ''} why={startedWords(e, startedCtx)} names={nameOf} />
 						</Fragment>
 					))}
-				</div>
+				</ul>
 				<p data-v7="d7-foot" className="mt-2.5 text-note text-ink-3">
 					Replaced means a newer deploy took its place; you can roll back to it. Times are in your time (
 					{zoneName()}). Checks of GitHub that found nothing new are not listed.
@@ -671,7 +694,10 @@ export function AppDeployments({
 			<Requests
 				triggers={trig.data?.triggers ?? []}
 				names={names}
-				deploymentOf={(id) => everything.find((e) => e.id === id)?.deploymentIds[0]}
+				deploymentOf={(id) => {
+					const e = everything.find((x) => x.id === id)
+					return e ? failedDeploymentId(e) : undefined
+				}}
 			/>
 		</div>
 	)

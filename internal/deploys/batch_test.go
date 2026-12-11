@@ -427,3 +427,38 @@ func TestEntryOf_IsTheDeployOfADeployment(t *testing.T) {
 		t.Fatal("an unknown deployment gave an entry")
 	}
 }
+
+// #1794: another workspace's deployment is not read, whatever its id.
+func TestEntryOf_NeverReadsAnotherWorkspacesDeployment(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	f.worker(t)
+	_, deps := f.deployApp(t, e, "deploy.start_app", map[string]any{"environmentId": f.env})
+	if _, err := deploys.EntryOf(context.Background(), f.pool, uuid.New(), deps[0].ID); err == nil {
+		t.Fatal("a deployment was read through another workspace")
+	}
+}
+
+// #1794: a deploy made before versions carried their size still reads, with no size.
+func TestEntries_AnOlderSnapshotWithoutSettingsStillReads(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	f.worker(t)
+	id, deps := f.deployApp(t, e, "deploy.start_app", map[string]any{"environmentId": f.env})
+	if _, err := f.pool.Exec(context.Background(), `update deployments set snapshot =
+		(select jsonb_object_agg(k, v - 'settings') from jsonb_each(snapshot) as s(k, v)) where workspace_id = $1`, f.ws); err != nil {
+		t.Fatal(err)
+	}
+	en, err := deploys.EntryOf(context.Background(), f.pool, f.ws, deps[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if en.ID != id || len(en.Parts) == 0 {
+		t.Fatalf("entry %+v", en)
+	}
+	for _, p := range en.Parts {
+		if p.Version != nil && (p.Version.MemoryBytes != 0 || p.Version.CPU != 0 || p.Version.Replicas != 0) {
+			t.Fatalf("a snapshot without settings gave a size: %+v", p.Version)
+		}
+	}
+}

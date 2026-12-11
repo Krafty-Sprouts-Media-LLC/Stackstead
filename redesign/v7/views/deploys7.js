@@ -67,12 +67,12 @@ const D7_REQ = [
 
 function d7Row(d) {
 	const [tone, word] = D7_STATE[d.state]
-	return `<div class="d7-row">
+	return `<li class="d7-row">
 		<div class="d7-rt"><a class="d7-title" href="#/deploy/${d.id}">${esc(d.title)}</a><p class="d7-sub">${esc(d.why)}</p></div>
 		<div class="d7-chips">${d.parts.map((p) => `<span class="d7-chip">${esc(p)}</span>`).join('')}</div>
 		<span class="d7-at num">${esc(d.at)} · ${esc(d.took)}</span>
 		<span class="tag ${tone}">${word}</span>
-	</div>`
+	</li>`
 }
 
 function tabDeploys7(a) {
@@ -117,9 +117,9 @@ function tabDeploys7(a) {
 					${[['all', 'All'], ['code', 'Code'], ['settings', 'Settings']].map(([id, l]) => `<button role="radio" aria-checked="${f === id}" class="${f === id ? 'on' : ''}" data-act="d7Filter" data-a="${id}">${l}</button>`).join('')}
 				</div>
 			</div>
-			<div class="d7-list">
-				${days.map(([name, l]) => `<p class="d7-day">${name}</p>${l.map(d7Row).join('')}`).join('') || '<p class="d7-empty">No deploys of this kind yet.</p>'}
-			</div>
+			<ul class="d7-list" aria-label="Deploys">
+				${days.map(([name, l]) => `<li class="d7-day"><h3>${name}</h3></li>${l.map(d7Row).join('')}`).join('') || '<li class="d7-empty">No deploys of this kind yet.</li>'}
+			</ul>
 			<p class="d7-foot">Replaced means a newer deploy took its place; you can roll back to it. Times are in your time (${tzOffset()}). Checks of GitHub that found nothing new are not listed.</p>
 		</section>
 

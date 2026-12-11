@@ -112,7 +112,8 @@ export function joinNames(names: string[]): string {
 }
 
 /** The labels the server puts on a deploy that changes no code. */
-const SETTINGS_LABELS = ['Changed its memory and CPU', 'Started again', 'Turned on pgvector']
+/** Turning on pgvector changes the image, so it is a Code deploy and not in this list. */
+const SETTINGS_LABELS = ['Changed its memory and CPU', 'Started again']
 
 const sameImage = (a: PartVersion, b: PartVersion) =>
 	a.image === b.image &&
@@ -138,13 +139,22 @@ export function changedThings(changes: Change[]): string {
 }
 
 /** A deploy's title in words: the commit message, or what it changed. */
-export function titleOf(e: Entry, nameOf: (p: PartResult) => string): string {
+export function titleOf(
+	e: Entry,
+	nameOf: (p: PartResult) => string,
+	/** How many parts the environment has, so "every part" is only said when every one was new. */
+	envParts?: number,
+): string {
 	const rb = rollbackLine(e, whenIn)
 	if (rb) return rb
 	const update = updateWords(e)
 	if (update) return update
-	if (e.commit && e.commitMessage) return e.commitMessage
 	const all = joinNames(e.parts.map(nameOf))
+	if (!e.label && e.parts.length > 0 && e.parts.every((p) => !p.before)) {
+		const every = e.parts.length > 1 && (envParts === undefined || e.parts.length >= envParts)
+		return every ? 'First deploy of every part' : `First deploy of ${all}`
+	}
+	if (e.commit && e.commitMessage) return e.commitMessage
 	if (e.label === 'Changed its memory and CPU') return `New memory and CPU for ${all}`
 	if (e.label === 'Started again') return `Started ${all} again`
 	if (e.label === 'Turned on pgvector') return `Turned on pgvector for ${all}`
@@ -155,8 +165,6 @@ export function titleOf(e: Entry, nameOf: (p: PartResult) => string): string {
 		const who = joinNames(e.parts.filter((p) => ids.has(p.serviceId)).map(nameOf))
 		return `New ${changedThings(changes).replace('copies', 'number of copies')} for ${who}`
 	}
-	if (e.parts.length > 0 && e.parts.every((p) => !p.before))
-		return e.parts.length === 1 ? `First deploy of ${all}` : 'First deploy of every part'
 	return e.commit ? `New code for ${all}` : `New version of ${all}`
 }
 
@@ -282,10 +290,8 @@ export function runsRows(
 			.find((p) => p.serviceId === s.id && p.state === 'live' && p.version)?.version
 		let row: RunsBody
 		if (s.git) {
-			const code =
-				live?.commit ??
-				entries.find((e) => e.commit && e.parts.some((p) => p.serviceId === s.id))?.commit ??
-				''
+			// Only what is live says which code runs; a deploy that failed never does.
+			const code = live?.commit ?? ''
 			row = { kind: 'code', code: code.slice(0, 7) }
 		} else {
 			row = { kind: 'software', ...softwareWords(live?.image ?? s.image, live?.tag ?? s.tag) }

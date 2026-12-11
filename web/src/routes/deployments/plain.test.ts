@@ -84,10 +84,51 @@ describe('saidOf', () => {
 	})
 	it('says when it stopped, and when it was cancelled', () => {
 		const e = entry({ state: 'failed', failedStep: 'release', parts: [part('web')] })
-		expect(saidOf(e, o)).toMatch(/It stopped at the release step\. The version before is still live\.$/)
+		expect(saidOf(e, o)).toMatch(/It stopped at the release step\./)
 		expect(saidOf(entry({ state: 'cancelled', parts: [part('web')] }), o)).toMatch(
 			/It was cancelled before it finished\./,
 		)
+	})
+	it('a failed code deploy says what failed first, then what each part kept', () => {
+		const e = entry({
+			state: 'failed',
+			failedStep: 'release',
+			commit: '6045517aaa',
+			parts: [part('web', { state: 'failed', before: prior(v({ tag: '1' })) })],
+		})
+		const said = saidOf(e, o)
+		expect(said).toMatch(/^You pressed Deploy\. It stopped at the release step\. web kept the .+ version\.$/)
+		expect(said).not.toMatch(/moved visitors over|still live/)
+	})
+	it('a failed first deploy says nothing was live before, never that the version before is live', () => {
+		const e = entry({ state: 'failed', failedStep: 'build', parts: [part('web', { state: 'failed' })] })
+		const said = saidOf(e, o)
+		expect(said).toMatch(/Nothing was live for web before, so it is not running\.$/)
+		expect(said).not.toMatch(/version before is still live/)
+	})
+	it('a deploy that is running, queued or waiting is said in the present', () => {
+		const run = entry({ state: 'running', commit: '6045517aaa', parts: [part('web')] })
+		expect(saidOf(run, o)).toBe(
+			'You pressed Deploy. Stackstead is building your code at 6045517 and starting new copies of web. Visitors keep using what is live until the new copies pass their checks.',
+		)
+		expect(saidOf({ ...run, state: 'queued' }, o)).toMatch(/It is waiting for its turn/)
+		expect(saidOf({ ...run, state: 'waiting' }, o)).toMatch(/It is waiting for a go-ahead/)
+		expect(saidOf({ ...run, state: 'running' }, o)).not.toMatch(/checked they answered/)
+	})
+	it('has its own sentence for Started again', () => {
+		const e = entry({ label: 'Started again', parts: [part('redis')] })
+		expect(saidOf(e, o)).toBe(
+			'You started redis again. Stackstead started a new copy of it, checked it answered, then stopped the old one. Nothing else changed: same image, same data.',
+		)
+		expect(saidOf(e, o)).not.toMatch(/memory|CPU/)
+	})
+	it('has its own sentence for pgvector, which changes the image', () => {
+		const e = entry({ label: 'Turned on pgvector', parts: [part('postgres')] })
+		const said = saidOf(e, o)
+		expect(said).toBe(
+			'You turned on pgvector for postgres. Stackstead started a new copy of it on an image that has it, checked it answered, then stopped the old one. The data stays as it was.',
+		)
+		expect(said).not.toMatch(/same image|memory|CPU/)
 	})
 })
 

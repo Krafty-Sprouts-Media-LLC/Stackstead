@@ -853,7 +853,12 @@ describe('one app', () => {
 					deploymentId: id,
 					state: live ? 'live' : 'kept',
 					version: { image: 'ghcr.io/hp/web', tag: '1.4', commit: 'a41c9e2000' },
-					before: null,
+					before: {
+						deployId: 'old',
+						deploymentId: 'dep-old',
+						at: '2026-11-01T10:00:00Z',
+						version: { image: 'ghcr.io/hp/web', tag: '1.3' },
+					},
 				},
 			],
 		})

@@ -136,13 +136,24 @@ describe('kindOf', () => {
 	})
 })
 
+describe('kindOf, pgvector', () => {
+	it('puts turning on pgvector under Code, as it changes the image; starting again stays under Settings', () => {
+		expect(kindOf(entry({ label: 'Turned on pgvector', parts: [part('postgres')] }))).toBe('code')
+		expect(kindOf(entry({ label: 'Started again', parts: [part('redis')] }))).toBe('settings')
+	})
+})
+
 describe('titleOf', () => {
 	const sized = (id: string, mem: number, cpu?: number) =>
 		part(id, { version: v({ memoryBytes: mem, cpu }), before: prior(v({ memoryBytes: mem / 2, cpu })) })
 	it('is the commit message for code', () => {
 		expect(
 			titleOf(
-				entry({ commit: '6045517aa', commitMessage: 'fix(move): name it', parts: [part('web')] }),
+				entry({
+					commit: '6045517aa',
+					commitMessage: 'fix(move): name it',
+					parts: [part('web', { before: prior(v({ tag: '1' })) })],
+				}),
 				name,
 			),
 		).toBe('fix(move): name it')
@@ -179,6 +190,15 @@ describe('titleOf', () => {
 			),
 		).toBe('New code for web')
 		expect(titleOf(entry({ commit: '6045517aa', parts: [part('web')] }), name)).toBe('First deploy of web')
+	})
+
+	it('says every part only when every part of the environment was new, and before the commit message', () => {
+		const two = [part('a'), part('b')]
+		expect(titleOf(entry({ parts: two }), name, 2)).toBe('First deploy of every part')
+		expect(titleOf(entry({ parts: two }), name, 3)).toBe('First deploy of a and b')
+		expect(
+			titleOf(entry({ commit: '6045517aa', commitMessage: 'feat: first', parts: [part('a')] }), name, 1),
+		).toBe('First deploy of a')
 	})
 
 	it('says first deploy, a rollback, or a new version', () => {
@@ -323,6 +343,23 @@ describe('runsRows', () => {
 			{ label: 'postgres runs', kind: 'software', text: 'PostgreSQL 18', image: 'postgres:18-trixie' },
 			{ label: 'mine runs', kind: 'software', text: 'ghcr.io/o/mine:v2', image: null },
 		])
+	})
+})
+
+describe('runsRows, only what is live', () => {
+	it('never reads the code from a deploy that failed', () => {
+		const failed = entry({
+			state: 'failed',
+			commit: 'deadbee1234',
+			parts: [
+				part('web', { state: 'failed', version: v({ image: 'reg/web', tag: 'x', commit: 'deadbee1234' }) }),
+			],
+		})
+		const rows = runsRows(
+			[{ id: 'web', name: 'web', kind: 'app', image: 'reg/web', tag: 'x', git: true }],
+			[failed],
+		)
+		expect(rows).toEqual([{ label: 'web runs', kind: 'code', code: '' }])
 	})
 })
 

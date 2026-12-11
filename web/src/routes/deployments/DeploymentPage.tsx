@@ -16,7 +16,7 @@ import { Empty } from '@/components/empty'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { Tag } from '@/components/tag'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { LOCAL_TIMES_NOTE, localLogLines, when, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -111,7 +111,8 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const list = useMemo(() => rows(d, steps), [d, steps])
 	const [picked, setPicked] = useState<string>()
 	const [whole, setWhole] = useState(false)
-	const [showLog, setShowLog] = useState(false)
+	// A failed deploy opens its log: that is what the person came for.
+	const [showLog, setShowLog] = useState(d.status === 'failed')
 	const first = chosen(list)
 	const selected = list.find((r) => r.key === picked) ?? first
 	const name = d.groupName || d.services.map((s) => s.name).join(', ') || 'Deployment'
@@ -154,10 +155,15 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const parent = list.find((r) => r.key === selected?.parent)
 	const logTitle = selected ? (parent ? `${parent.label} · ${selected.label}` : selected.label) : 'Log'
 
-	// The deploy this deployment belongs to, cut to this deployment's own parts.
+	// The deploy this deployment belongs to, cut to this deployment's own parts (all of them when none match).
 	const nameOf = (p: PartResult) => d.services.find((s) => s.id === p.serviceId)?.name ?? p.name
-	const mine = d.entry ? { ...d.entry, parts: d.entry.parts.filter((p) => p.deploymentId === d.id) } : null
-	const heading = mine ? titleOf(mine, nameOf) : (updateWords(d) ?? (d.commitMessage || deployVersion(d)))
+	const envParts = project?.environments.find((e) => e.id === d.environmentId)?.services.length
+	const own = d.entry?.parts.filter((p) => p.deploymentId === d.id) ?? []
+	const mine = d.entry ? { ...d.entry, parts: own.length > 0 ? own : d.entry.parts } : null
+	// The title is the whole deploy's, so the page and its row in the list agree.
+	const heading = d.entry
+		? titleOf(d.entry, nameOf, envParts)
+		: (updateWords(d) ?? (d.commitMessage || deployVersion(d)))
 	const said = mine ? saidOf(mine, { me: me.data?.user.id, nameOf }) : ''
 	const changes = mine ? changesText(mine, nameOf) : ''
 	const runs = mine
@@ -184,17 +190,27 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const by = mine
 		? byWords(mine, me.data?.user.id, undefined)
 		: d.startedBy || (TRIGGER[d.trigger] ?? d.trigger)
+	const envQuery = `?env=${encodeURIComponent(d.environmentName)}`
 	const appPage = `/${w.id}/apps/${appKey(d.projectId)}/deployments`
 
-	// The same version again: a failed or cancelled deploy is retried, an older one that went live is rolled back to,
-	// and the one live now is deployed once more.
+	// What "again" means for this deployment, said once and labelled to match: a failed or cancelled one is tried
+	// again, an older one is rolled back to (the tab asks first), and the one live now deploys its parts once more.
+	const action =
+		d.status === 'failed' || d.status === 'cancelled'
+			? ({ kind: 'retry', label: 'Try this deploy again' } as const)
+			: d.entry && canRollBack(d.entry)
+				? ({ kind: 'roll', label: 'Roll back to this…' } as const)
+				: d.entry && (d.entry.live || d.entry.versionLive) && d.status === 'succeeded'
+					? ({ kind: 'again', label: 'Deploy this again' } as const)
+					: null
 	const again = useMutation({
 		mutationFn: async () => {
-			if (d.status === 'failed' || d.status === 'cancelled')
+			if (action?.kind === 'retry')
 				return api(`${wsPath(w.id)}/deployments/${d.id}/retry`, { method: 'POST', body: {} })
-			if (mine && canRollBack(mine))
-				return api(`${wsPath(w.id)}/deploys/${mine.id}/rollback`, { method: 'POST', body: {} })
-			return api(`${wsPath(w.id)}/environments/${d.environmentId}/deploy`, { method: 'POST', body: {} })
+			return api(`${wsPath(w.id)}/environments/${d.environmentId}/deploy`, {
+				method: 'POST',
+				body: { serviceIds: d.serviceIds },
+			})
 		},
 		onSuccess: async () => {
 			toast('Deploying again. It is added to the list.')
@@ -202,7 +218,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 				qc.invalidateQueries({ queryKey: ['app-deploys'] }),
 				qc.invalidateQueries({ queryKey: ['pipeline', w.id, d.id] }),
 			])
-			navigate({ href: appPage })
+			navigate({ href: `${appPage}${envQuery}` })
 		},
 	})
 	const download = () => {
@@ -220,16 +236,19 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	return (
 		<div className="mx-auto grid max-w-270 gap-7 py-3">
 			<header className="grid gap-2">
-				<Go href={appPage} className="text-ui text-brand hover:underline hover:underline-offset-3">
+				<Go
+					href={`${appPage}${envQuery}`}
+					className="text-ui text-brand hover:underline hover:underline-offset-3"
+				>
 					← {appName ?? name} deployments
 				</Go>
 				<div className="flex flex-wrap items-center justify-between gap-4">
-					<h1 className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight">
-						<span className="min-w-0 break-words" title={heading}>
+					<div className="flex min-w-0 flex-wrap items-center gap-3">
+						<h1 className="min-w-0 text-title font-semibold tracking-tight break-words" title={heading}>
 							{heading}
-						</span>
+						</h1>
 						<Tag className={TAG[tone]}>{state}</Tag>
-					</h1>
+					</div>
 					{can &&
 						(live ? (
 							<Button
@@ -265,7 +284,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 					{when(d.createdAt)}, by {by}
 				</Fact>
 				<Fact k={live ? 'Running for' : 'Took'}>{elapsed}</Fact>
-				<Fact k="On">{d.serverName || 'its server'}</Fact>
+				<Fact k="On">{d.serverName ? `${d.environmentName}, on ${d.serverName}` : d.environmentName}</Fact>
 				{mine ? (
 					runs.map((r) => (
 						<Fact key={r.label} k={r.label}>
@@ -359,7 +378,12 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 						</p>
 					</div>
 					<div className="flex flex-wrap gap-2.5">
-						<Button variant="outline" aria-expanded={showLog} onClick={() => setShowLog((v) => !v)}>
+						<Button
+							variant="outline"
+							aria-expanded={showLog}
+							aria-controls="deployment-log"
+							onClick={() => setShowLog((v) => !v)}
+						>
 							{showLog ? 'Hide the log' : 'Show the log'}
 						</Button>
 						<Button variant="outline" onClick={download}>
@@ -368,47 +392,58 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 						</Button>
 					</div>
 				</div>
-				{showLog &&
-					(list.length === 0 ? (
-						<p className="rounded-xl bg-sunken px-4 py-3.5 text-ui text-ink-2">
-							{d.status === 'queued'
-								? 'Waiting for its turn: another deploy of these services is running.'
-								: 'No steps recorded for this deploy.'}
-						</p>
-					) : (
-						<div className="mt-2 grid items-start gap-8 lg:flex">
-							<div className="lg:w-80 lg:shrink-0">
-								<Steps
-									list={list}
-									now={end}
-									selected={whole ? undefined : selected?.key}
-									onSelect={(k) => {
-										setPicked(k)
-										setWhole(false)
-									}}
-								/>
+				<div id="deployment-log" hidden={!showLog}>
+					{showLog &&
+						(list.length === 0 ? (
+							<p className="rounded-xl bg-sunken px-4 py-3.5 text-ui text-ink-2">
+								{d.status === 'queued'
+									? 'Waiting for its turn: another deploy of these services is running.'
+									: 'No steps recorded for this deploy.'}
+							</p>
+						) : (
+							<div className="mt-2 grid items-start gap-8 lg:flex">
+								<div className="lg:w-80 lg:shrink-0">
+									<Steps
+										list={list}
+										now={end}
+										selected={whole ? undefined : selected?.key}
+										onSelect={(k) => {
+											setPicked(k)
+											setWhole(false)
+										}}
+									/>
+								</div>
+								<div className="min-w-0 lg:flex-1">
+									<StepLog
+										ws={w.id}
+										d={d}
+										row={selected}
+										title={logTitle}
+										whole={whole}
+										onWhole={setWhole}
+										automatic={picked === undefined}
+									/>
+								</div>
 							</div>
-							<div className="min-w-0 lg:flex-1">
-								<StepLog
-									ws={w.id}
-									d={d}
-									row={selected}
-									title={logTitle}
-									whole={whole}
-									onWhole={setWhole}
-									automatic={picked === undefined}
-								/>
-							</div>
-						</div>
-					))}
+						))}
+				</div>
 			</section>
 
 			<section className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-				{can && !live && d.status !== 'queued' && d.status !== 'waiting' && (
-					<Button variant="outline" disabled={again.isPending} onClick={() => again.mutate()}>
-						Deploy this again
-					</Button>
-				)}
+				{can &&
+					!live &&
+					(action?.kind === 'roll' ? (
+						<Go
+							href={`${appPage}${envQuery}&roll=${d.entry?.id}`}
+							className={buttonVariants({ variant: 'outline' })}
+						>
+							{action.label}
+						</Go>
+					) : action ? (
+						<Button variant="outline" disabled={again.isPending} onClick={() => again.mutate()}>
+							{action.label}
+						</Button>
+					) : null)}
 				<AskButton
 					label="Ask the assistant about it"
 					question="What happened in this deploy, and is anything wrong?"

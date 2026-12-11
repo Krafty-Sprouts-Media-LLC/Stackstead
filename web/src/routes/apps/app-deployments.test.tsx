@@ -67,7 +67,13 @@ const part = (id: string, name: string, state: string, deploymentId: string, ext
 	deploymentId,
 	state,
 	version: { image: 'ghcr.io/a/x', tag: 'latest', digest: `sha256:${'a'.repeat(7)}bcdef0123456789` },
-	before: null,
+	// Something ran before, so this is not the part's first deploy.
+	before: {
+		deployId: 'old',
+		deploymentId: 'dep-old',
+		at: '2026-11-01T10:00:00Z',
+		version: { image: 'ghcr.io/a/x', tag: 'old' },
+	},
 	...extra,
 })
 
@@ -270,6 +276,20 @@ describe('Deployments tab, Live now', () => {
 	})
 })
 
+describe('Deployments tab, the roll back question from a link', () => {
+	it('?roll= opens the roll back question on the deploy, and moves focus into it', async () => {
+		api('developer', [code, settings])
+		renderAt('/w1/apps/telema/deployments?roll=d1')
+		const panel = await screen.findByRole('region', { name: 'Roll back' })
+		expect(within(panel).getByText(/Roll Telema back to the .* deploy\?/)).toBeTruthy()
+		expect(within(panel).getByRole('button', { name: /New memory for Web/ })).toHaveAttribute(
+			'aria-pressed',
+			'true',
+		)
+		await waitFor(() => expect(document.activeElement).toBe(panel))
+	})
+})
+
 describe('Deployments tab, Deploying now', () => {
 	it('is a strip with the step in words, Watch it and Cancel', async () => {
 		const calls = api('developer', [going, code])
@@ -286,6 +306,32 @@ describe('Deployments tab, Deploying now', () => {
 		await waitFor(() =>
 			expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/deploys/d4/cancel`)).toBe(true),
 		)
+	})
+
+	it('says an image update as updating, and keeps a commit message as it was written', async () => {
+		const update = entry('d7', 'running', [part('wk1', 'Worker', 'starting', 'dep-wk-7')], {
+			label: 'Update Redis 8.12.1 → 8.12.2',
+		})
+		api('developer', [update, code])
+		renderAt('/w1/apps/telema/deployments')
+		const strip = await screen.findByRole('region', { name: 'Deploying now' })
+		expect(within(strip).getByText(/Deploying now: updating Redis 8\.12\.1 → 8\.12\.2/)).toBeTruthy()
+	})
+
+	it('does not lower a commit message', async () => {
+		const pushing = entry(
+			'd8',
+			'running',
+			[part('web1', 'Web', 'starting', 'dep-web-8', { before: code.parts[0].version })],
+			{
+				commit: 'abc1234def',
+				commitMessage: 'Fix the Thing',
+			},
+		)
+		api('developer', [pushing, code])
+		renderAt('/w1/apps/telema/deployments')
+		const strip = await screen.findByRole('region', { name: 'Deploying now' })
+		expect(within(strip).getByText('Deploying now: Fix the Thing')).toBeTruthy()
 	})
 
 	it('keeps a running deploy out of the earlier ones', async () => {
@@ -314,6 +360,23 @@ describe('Deployments tab, Earlier deploys', () => {
 		expect(within(list).getByText('Replaced')).toBeTruthy()
 		expect(within(list).getByText('Failed')).toBeTruthy()
 		expect(within(list).getAllByText('Worker').length).toBe(1)
+	})
+
+	it('links a part-failed deploy to the part that failed, and lists rows with day headings', async () => {
+		const partly = entry(
+			'd3',
+			'partial',
+			[part('web1', 'Web', 'live', 'dep-web-3'), part('wk1', 'Worker', 'failed', 'dep-wk-3')],
+			{ label: 'Partly done one' },
+		)
+		api('developer', [partly, code])
+		renderAt('/w1/apps/telema/deployments')
+		const list = await screen.findByRole('list', { name: 'Deploys' })
+		const link = await within(list).findByRole('link', { name: 'Partly done one' })
+		expect(link.getAttribute('href')).toBe('/w1/deployments/dep-wk-3')
+		expect(within(list).getAllByRole('heading', { level: 3 }).length).toBeGreaterThan(0)
+		expect(list.tagName).toBe('UL')
+		expect(within(list).getAllByRole('listitem').length).toBeGreaterThan(1)
 	})
 
 	it('filters by All, Code and Settings', async () => {
