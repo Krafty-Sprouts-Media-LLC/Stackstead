@@ -7,6 +7,7 @@ package apps
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -98,7 +99,7 @@ func TestBuildWorkflowForABiobeleLikeApp(t *testing.T) {
 	if targets["worker-video"] != "video" || targets["worker-audio"] != "audio" || targets["web"] != "" {
 		t.Fatalf("targets = %v", targets)
 	}
-	got, err := BuildWorkflow(WorkflowInput{App: "biobele-v3", Branch: "main", ControlURL: "https://panel.example.com/", Parts: parts})
+	got, err := BuildWorkflow(WorkflowInput{App: "biobele-v3", Branch: "main", DefaultBranch: "main", ControlURL: "https://panel.example.com/", Parts: parts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +128,7 @@ func TestBuildWorkflowForABiobeleLikeApp(t *testing.T) {
 	for _, want := range []string{
 		"ghcr.io/acme-org/biobele-v3/worker-video", "target: ${{ matrix.target }}", "type=gha,mode=max,scope=${{ matrix.part }}",
 		"packages: write", "needs: build", "id-token: write", "ACTIONS_ID_TOKEN_REQUEST_URL", `audience="https://panel.example.com"`, `"https://panel.example.com/api/v1/deploy"`,
-		"id: build", "steps.build.outputs.digest", "actions/upload-artifact@v4", "actions/download-artifact@v4", "digest-${{ strategy.job-index }}", "digests: $digests", "sleep 60", "seq 1 20",
+		"id: build", "steps.build.outputs.digest", "actions/upload-artifact@", "actions/download-artifact@", "type=gha,scope", "digest-${{ strategy.job-index }}", "digests: $digests", "sleep 60", "seq 1 20",
 		"STACKSTEAD_TAG: ${{ github.sha }}", "actions/runs/${{ github.run_id }}",
 		"group: stackstead-biobele-v3-${{ github.ref }}", "cancel-in-progress: true", "group: stackstead-biobele-v3\n",
 		"STACKSTEAD_COMMIT=${{ github.sha }}", "deploy_running", `!= "succeeded"`,
@@ -150,12 +151,16 @@ func TestBuildWorkflowForABiobeleLikeApp(t *testing.T) {
 }
 
 func TestBuildWorkflowSmallAppOnAnotherBranchAndProcessor(t *testing.T) {
-	got, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "release/2.x", ControlURL: "https://10.0.0.5:8080", Platform: "linux/arm64",
+	got, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "release/2.x", DefaultBranch: "main", ControlURL: "https://10.0.0.5:8080", Platform: "linux/arm64",
 		Parts: []BuildPart{{Name: "api", Image: "ghcr.io/acme/shop/api", Dockerfile: "docker/Dockerfile.api", Context: "services/api"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	golden(t, "small-arm64.yml", got)
+	// The deploy branch is not the default one: no build cache is read or written.
+	if strings.Contains(got, "cache-from") || strings.Contains(got, "cache-to") {
+		t.Fatalf("a deploy branch that is not the default uses the build cache:\n%s", got)
+	}
 	if !strings.Contains(got, "docker/setup-qemu-action") || !strings.Contains(got, `platforms: "linux/arm64"`) {
 		t.Fatal("an arm64 server's images are built for arm64")
 	}
@@ -247,5 +252,30 @@ func TestTwoAppsInOneRepositoryShareNothing(t *testing.T) {
 	}
 	if strings.Contains(wa, "blog") || strings.Contains(wb, "stackstead-shop") || !strings.Contains(wb, "group: stackstead-blog-engine") {
 		t.Fatalf("one workflow names the other app:\n%s\n%s", wa, wb)
+	}
+}
+
+// Every action is pinned to a commit, with its version in a comment.
+func TestBuildWorkflowPinsEveryActionToACommit(t *testing.T) {
+	got, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "main", DefaultBranch: "main", ControlURL: "https://panel.example.com", Platform: "linux/arm64",
+		Parts: []BuildPart{{Name: "api", Image: "ghcr.io/acme/shop/api", Dockerfile: "Dockerfile", Context: "."}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned := regexp.MustCompile(`^\s*(- )?uses: [\w./-]+@[0-9a-f]{40} # v\d+$`)
+	n := 0
+	for _, l := range strings.Split(got, "\n") {
+		if strings.Contains(l, "uses:") {
+			n++
+			if !pinned.MatchString(l) {
+				t.Errorf("not pinned to a commit: %q", l)
+			}
+		}
+	}
+	if n != 7 {
+		t.Fatalf("%d actions, want 7", n)
+	}
+	if !strings.Contains(got, "cache-from") {
+		t.Fatal("the default branch does not use the build cache")
 	}
 }

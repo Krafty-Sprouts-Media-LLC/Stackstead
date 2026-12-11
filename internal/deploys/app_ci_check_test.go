@@ -44,7 +44,7 @@ func (g *gitFixture) onGitHub(t *testing.T) (project uuid.UUID) {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
-		`update projects set build_where = 'github', production_env_id = $1 where id = (select project_id from environments where id = $1)`,
+		`update projects set build_where = 'github', build_repo_id = 7, production_env_id = $1 where id = (select project_id from environments where id = $1)`,
 		`update environments set git_branch = 'main' where id = $1`,
 		`update services set image = '` + ownImage + `', tag = 'latest', source = jsonb_set(source, '{active}', '"registry"') where id = (select id from services where environment_id = $1 and name = 'web')`,
 	} {
@@ -204,4 +204,21 @@ func TestAppDeploy_TheBranchHeadIsAskedForByNameWithASlash(t *testing.T) {
 	g.onBranch("release/x", tag, "behind")
 	out := g.must(t, dev, "deploy.request", call(project, tag))
 	g.wait(t, out["deploymentId"].(uuid.UUID))
+}
+
+func TestAppDeploy_APartFromAnotherRepositoryRefusesTheCall(t *testing.T) {
+	g := setupGit(t)
+	project := g.onGitHub(t)
+	tag := commit('a')
+	g.onBranch("main", tag, "behind")
+	if _, err := g.pool.Exec(context.Background(), `update projects set build_repo_id = 8 where id = $1`, project); err != nil {
+		t.Fatal(err)
+	}
+	err := g.try(dev, "deploy.request", call(project, tag))
+	if err == nil || !strings.Contains(err.Error(), "set up to build on GitHub from") {
+		t.Fatalf("a part from another repository: %v", err)
+	}
+	if n := g.deploysCount(t); n != 0 {
+		t.Fatalf("%d deployments were made", n)
+	}
 }

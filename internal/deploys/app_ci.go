@@ -1,11 +1,13 @@
 // One deploy for a whole app built on GitHub (#1800): the workflow calls
 // Stackstead once with the commit, and every part built from the repository
-// is deployed with its own image, ghcr.io/<owner>/<app>-<part>:<commit>.
+// is deployed with its own image, ghcr.io/<owner>/<app>/<part>:<commit>@<digest>.
 // Parts that run a ready-made image (PostgreSQL, Redis) are left alone. The
 // deploys are one batch, run one after another like any deploy of an app
 // (#901), and each deploy group is one deployment, so its release step runs
-// once. This is the deploy token's "app" target; the design's alternative
-// of one deploy group for all built parts was not taken (decision 0022).
+// once. The call comes from the app's workflow, which signs in with GitHub's
+// token for its run; a deploy token cannot target an app. The design's
+// alternative of one deploy group for all built parts was not taken
+// (decision 0022).
 package deploys
 
 import (
@@ -157,6 +159,13 @@ func (e *Engine) checkAppBuild(ctx context.Context, q db.Querier, a actions.Acto
 	for name := range digests {
 		if !slices.ContainsFunc(built, func(s services.Service) bool { return s.Name == name }) {
 			return actions.Invalid("The call gives a digest for " + name + ", which is not a part of " + p.Name + " built on GitHub. Nothing was deployed.")
+		}
+	}
+	// Every built part must come from the repository the workflow was set up
+	// for: the one whose sign-in is accepted for this app.
+	for _, s := range built {
+		if p.BuildRepoID == nil || s.Source.Git.RepoID != *p.BuildRepoID {
+			return actions.Invalid(s.Name + " is not built from the repository " + p.Name + " was set up to build on GitHub from, so nothing was deployed. Set Build on GitHub up again from the dashboard.")
 		}
 	}
 	g := built[0].Source.Git

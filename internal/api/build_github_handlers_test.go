@@ -89,12 +89,13 @@ func (e *env) buildApp(t *testing.T) buildApp {
 	_, worker := e.do(owner, "POST", base+"/environments/"+env+"/services", map[string]any{"name": "worker", "image": "nginx"})
 	_, cache := e.do(owner, "POST", base+"/environments/"+env+"/services", map[string]any{"name": "cache", "image": "redis", "tag": "7"})
 	git := func(extra string) string {
-		return `{"active":"git","git":{"installationId":7,"repoId":11,"fullName":"Acme/booking","dockerfile":"Dockerfile","context":"."` + extra + `}}`
+		return `{"active":"git","git":{"installationId":7,"repoId":4242,"fullName":"Acme/booking","dockerfile":"Dockerfile","context":"."` + extra + `}}`
 	}
 	for _, q := range []struct {
 		sql  string
 		args []any
 	}{
+		{`insert into github_installations (id, workspace_id, installation_id, account_login, account_type) values (gen_random_uuid(), $1, 7, 'Acme', 'Organization')`, []any{ws}},
 		{`update projects set production_env_id = $2 where id = $1`, []any{project, env}},
 		{`update services set source = $2 where id = $1`, []any{web, git("")}},
 		{`update services set source = $2 where id = $1`, []any{worker["id"], git(`,"target":"light"`)}},

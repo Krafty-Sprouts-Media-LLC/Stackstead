@@ -5,6 +5,7 @@ package github_test
 
 import (
 	"crypto"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -13,6 +14,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,16 +28,32 @@ type fakeJWKS struct {
 	srv   *httptest.Server
 	keys  map[string]*rsa.PublicKey
 	reads int
+	fail  bool          // answer 500
+	hold  chan struct{} // when set, answer only once it is closed
+	empty bool          // answer a key set with no keys
 }
 
 func newFakeJWKS(t *testing.T) *fakeJWKS {
 	f := &fakeJWKS{keys: map[string]*rsa.PublicKey{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
-		defer f.mu.Unlock()
 		f.reads++
+		fail, hold, empty := f.fail, f.hold, f.empty
+		f.mu.Unlock()
+		if hold != nil {
+			<-hold
+		}
+		if fail {
+			http.Error(w, "down", http.StatusInternalServerError)
+			return
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
 		var list []map[string]string
 		for kid, k := range f.keys {
+			if empty {
+				break
+			}
 			list = append(list, map[string]string{"kty": "RSA", "alg": "RS256", "use": "sig", "kid": kid,
 				"n": base64.RawURLEncoding.EncodeToString(k.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(k.E)).Bytes())})
 		}
@@ -172,5 +190,98 @@ func TestOIDC_AnUnknownKeyReadsTheKeySetAgain(t *testing.T) {
 	now = now.Add(2 * time.Minute)
 	if _, err := v.Verify(t.Context(), signJWT(t, fresh, "new", goodClaims(now)), audience); err != nil || f.count() != reads+1 {
 		t.Fatalf("after a minute: %v (reads %d, was %d)", err, f.count(), reads)
+	}
+}
+
+// An HS256 token, even one signed with a key GitHub published, is refused: the
+// algorithm is never taken from the token.
+func TestOIDC_RefusesHS256(t *testing.T) {
+	now := time.Now()
+	key, f := newRSAKey(t), newFakeJWKS(t)
+	f.set("k1", &key.PublicKey)
+	v := newVerifier(f, &now)
+	head := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT","kid":"k1"}`))
+	body, _ := json.Marshal(goodClaims(now))
+	signing := head + "." + base64.RawURLEncoding.EncodeToString(body)
+	mac := hmac.New(sha256.New, key.PublicKey.N.Bytes())
+	mac.Write([]byte(signing))
+	tok := signing + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	if c, err := v.Verify(t.Context(), tok, audience); err == nil || !strings.Contains(err.Error(), "RS256") {
+		t.Fatalf("an HS256 token = %+v, %v", c, err)
+	}
+}
+
+// GitHub's keys failing: unknown key ids make one read a minute, not one each;
+// tokens whose key is held do not wait for the read; and an empty key set does
+// not throw the held keys away.
+func TestOIDC_AFailingKeySetIsReadOncePerWindowAndBlocksNobody(t *testing.T) {
+	now := time.Now()
+	key, f := newRSAKey(t), newFakeJWKS(t)
+	f.set("k1", &key.PublicKey)
+	v := newVerifier(f, &now)
+	if _, err := v.Verify(t.Context(), signJWT(t, key, "k1", goodClaims(now)), audience); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(2 * time.Minute)
+	f.mu.Lock()
+	f.fail, f.hold = true, make(chan struct{})
+	hold := f.hold
+	f.mu.Unlock()
+	reads := f.count()
+
+	// The first unknown key starts the (slow, failing) read.
+	first := make(chan error, 1)
+	go func() {
+		_, err := v.Verify(t.Context(), signJWT(t, key, "unknown-0", goodClaims(now)), audience)
+		first <- err
+	}()
+	for f.count() == reads {
+		time.Sleep(5 * time.Millisecond)
+	}
+	// A token with a held key is verified while it hangs.
+	done := make(chan error, 1)
+	go func() {
+		_, err := v.Verify(t.Context(), signJWT(t, key, "k1", goodClaims(now)), audience)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a token with a held key waited for the key set to be read")
+	}
+	// Many more unknown keys wait for the same read.
+	var wg sync.WaitGroup
+	for i := 1; i <= 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = v.Verify(t.Context(), signJWT(t, key, "unknown-x", goodClaims(now)), audience)
+		}()
+	}
+	close(hold)
+	wg.Wait()
+	if err := <-first; err == nil {
+		t.Fatal("an unknown key was accepted")
+	}
+	// The read failed, and a failed read backs off like any other.
+	for i := 0; i < 30; i++ {
+		if _, err := v.Verify(t.Context(), signJWT(t, key, "unknown-y", goodClaims(now)), audience); err == nil {
+			t.Fatal("an unknown key was accepted")
+		}
+	}
+	if got := f.count() - reads; got != 1 {
+		t.Fatalf("the key set was read %d times for a window, want 1", got)
+	}
+	// An empty key set later keeps what is held.
+	now = now.Add(2 * time.Minute)
+	f.mu.Lock()
+	f.fail, f.hold, f.empty = false, nil, true
+	f.mu.Unlock()
+	_, _ = v.Verify(t.Context(), signJWT(t, key, "unknown-z", goodClaims(now)), audience)
+	if _, err := v.Verify(t.Context(), signJWT(t, key, "k1", goodClaims(now)), audience); err != nil {
+		t.Fatalf("the held key was lost to an empty key set: %v", err)
 	}
 }

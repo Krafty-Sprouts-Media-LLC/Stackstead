@@ -111,7 +111,7 @@ type BuildDeps struct {
 	// ControlURL is the control server's public address, written into the
 	// workflow.
 	ControlURL func() string
-	// GitHub puts the workflow into the repository and its secret.
+	// GitHub puts the workflow into the repository as a pull request.
 	GitHub BuildPublisher
 }
 

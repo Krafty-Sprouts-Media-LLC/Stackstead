@@ -46,9 +46,11 @@ type OIDC struct {
 	HTTP    *http.Client
 	Now     func() time.Time
 
-	mu      sync.Mutex
-	keys    map[string]*rsa.PublicKey
-	fetched time.Time
+	mu       sync.Mutex
+	keys     map[string]*rsa.PublicKey
+	fetched  time.Time
+	lastErr  error
+	inflight chan struct{}
 }
 
 // ActionsClaims are the claims of a run's token that Stackstead relies on.
@@ -60,7 +62,6 @@ type ActionsClaims struct {
 	EventName      string
 	SHA            string
 	JobWorkflowRef string
-	WorkflowRef    string
 }
 
 func (o *OIDC) now() time.Time {
@@ -114,7 +115,6 @@ func (o *OIDC) Verify(ctx context.Context, raw, audience string) (ActionsClaims,
 		EventName    string          `json:"event_name"`
 		SHA          string          `json:"sha"`
 		JobWorkflow  string          `json:"job_workflow_ref"`
-		Workflow     string          `json:"workflow_ref"`
 	}
 	if err := decodePart(parts[1], &c); err != nil {
 		return none, errors.New("its claims cannot be read")
@@ -140,7 +140,7 @@ func (o *OIDC) Verify(ctx context.Context, raw, audience string) (ActionsClaims,
 		return none, errors.New("it was issued in the future")
 	}
 	return ActionsClaims{Repository: c.Repository, RepositoryID: strings.Trim(string(c.RepositoryID), `"`), Ref: c.Ref, RefType: c.RefType,
-		EventName: c.EventName, SHA: c.SHA, JobWorkflowRef: c.JobWorkflow, WorkflowRef: c.Workflow}, nil
+		EventName: c.EventName, SHA: c.SHA, JobWorkflowRef: c.JobWorkflow}, nil
 }
 
 func decodePart(s string, v any) error {
@@ -168,17 +168,72 @@ func audienceHas(aud json.RawMessage, want string) bool {
 	return false
 }
 
+// errUnknownKey is what a token signed with a key that is not held gets.
+var errUnknownKey = errors.New("it is signed with a key GitHub has not published")
+
 // key is the public key named kid: kept, or found by reading the key set
-// again when it is not held and the last read was more than a minute ago.
+// again when it is not held. A read is made at most once a minute, whether
+// it worked or not, so unknown key ids (or GitHub being down) cannot make
+// the control server call GitHub for every request. The read is made outside
+// the lock, by one caller at a time; the others wait for it, and tokens whose
+// key is held are never held up. An empty key set keeps the keys held.
 func (o *OIDC) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
+	o.mu.Lock()
+	if k, ok := o.keys[kid]; ok {
+		o.mu.Unlock()
+		return k, nil
+	}
+	if wait := o.inflight; wait != nil {
+		o.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return o.held(kid)
+	}
+	if !o.fetched.IsZero() && o.now().Sub(o.fetched) < jwksRefetch {
+		err := o.lastErr
+		o.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return nil, errUnknownKey
+	}
+	done := make(chan struct{})
+	o.inflight, o.fetched = done, o.now()
+	o.mu.Unlock()
+
+	keys, err := o.fetchKeys(ctx)
+
+	o.mu.Lock()
+	if err == nil && len(keys) > 0 {
+		o.keys = keys
+	}
+	o.lastErr = err
+	o.inflight = nil
+	close(done)
+	o.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return o.held(kid)
+}
+
+func (o *OIDC) held(kid string) (*rsa.PublicKey, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if k, ok := o.keys[kid]; ok {
 		return k, nil
 	}
-	if !o.fetched.IsZero() && o.now().Sub(o.fetched) < jwksRefetch {
-		return nil, errors.New("it is signed with a key GitHub has not published")
+	if o.lastErr != nil {
+		return nil, o.lastErr
 	}
+	return nil, errUnknownKey
+}
+
+// fetchKeys reads GitHub's key set.
+func (o *OIDC) fetchKeys(ctx context.Context) (map[string]*rsa.PublicKey, error) {
 	url := o.JWKSURL
 	if url == "" {
 		url = ActionsJWKS
@@ -226,9 +281,5 @@ func (o *OIDC) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 		}
 		keys[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(n), E: exp}
 	}
-	o.keys, o.fetched = keys, o.now()
-	if k, ok := keys[kid]; ok {
-		return k, nil
-	}
-	return nil, errors.New("it is signed with a key GitHub has not published")
+	return keys, nil
 }

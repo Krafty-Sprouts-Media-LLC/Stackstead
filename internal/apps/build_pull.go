@@ -1,7 +1,8 @@
 // Setting Build on GitHub up in the repository (#1800): the workflow goes in
-// as a pull request through the GitHub App, and the app's deploy token goes
-// into the repository's secrets. The same text can be read first, so the
-// dashboard shows the file before anything is added.
+// as a pull request through the GitHub App. No secret or token is made: the
+// workflow signs in to Stackstead with GitHub's own token for its run. The
+// same text can be read first, so the dashboard shows the file before
+// anything is added.
 package apps
 
 import (
@@ -50,7 +51,10 @@ func RenderWorkflow(ctx context.Context, q db.Querier, a actions.Actor, ws, proj
 	}
 	var arch string
 	_ = q.QueryRow(ctx, `select coalesce(arch, '') from servers where id = $1`, plan.Environment.ServerID).Scan(&arch)
-	in := WorkflowInput{App: plan.Project.Slug, Branch: plan.Environment.GitBranch, ControlURL: controlURL}
+	var defaultBranch string
+	_ = q.QueryRow(ctx, `select coalesce(default_branch, '') from github_repositories where installation_id = $1 and repo_id = $2`,
+		plan.InstallationID, plan.RepoID).Scan(&defaultBranch)
+	in := WorkflowInput{DefaultBranch: defaultBranch, App: plan.Project.Slug, Branch: plan.Environment.GitBranch, ControlURL: controlURL}
 	if arch == "arm64" {
 		in.Platform = "linux/arm64"
 	}

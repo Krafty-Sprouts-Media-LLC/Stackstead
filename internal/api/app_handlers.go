@@ -33,8 +33,8 @@ func (s *server) mountApps(h func(string, http.HandlerFunc), reader apps.Reader)
 		s.runWithPath(w, r, "app.set_build_where", 200, map[string]string{"id": "projectId"})
 	}))
 	// Build on GitHub (#1800): the workflow as it would be written, and
-	// setting it up in the repository (a pull request and the repository's
-	// secret, as the GitHub App).
+	// setting it up in the repository (a pull request, as the
+	// GitHub App).
 	h("GET /api/v1/workspaces/{ws}/projects/{id}/build/workflow", ws(s.buildWorkflow))
 	h("POST /api/v1/workspaces/{ws}/projects/{id}/build/github", ws(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "app.build_github_setup", 200, map[string]string{"id": "projectId"})
@@ -243,9 +243,9 @@ func (s *server) pushedImages(w http.ResponseWriter, r *http.Request, reader app
 
 // buildWorkflow answers the workflow Build on GitHub would add for an app,
 // as text with what it is made of, so the dashboard can show the file before
-// it is added (#1800). It holds no secret: the token is made at set-up and
-// goes only into the repository's secrets. Developers and up, as for
-// changing where the app builds.
+// it is added (#1800). It holds no secret: the workflow keeps none and signs
+// in with GitHub's token for its run. Developers and up, as for changing
+// where the app builds.
 func (s *server) buildWorkflow(w http.ResponseWriter, r *http.Request) {
 	if !actorFrom(r).Role.AtLeast(tenancy.RoleDeveloper) {
 		WriteError(w, actions.ErrForbidden, s.Logf)

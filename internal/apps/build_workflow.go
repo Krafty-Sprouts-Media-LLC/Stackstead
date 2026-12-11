@@ -1,6 +1,6 @@
 // The GitHub Actions workflow that builds an app's images (#1800, Build on
 // GitHub): one parallel job for each built part, which pushes
-// ghcr.io/<owner>/<app>-<part>:<commit>, and a last job that asks Stackstead
+// ghcr.io/<owner>/<app>/<part>:<commit>, and a last job that asks Stackstead
 // once to deploy the whole app at that commit. It is a pure function of the
 // app's parts, so the dashboard can show the file before it is added to the
 // repository and the tests can hold it against golden files.
@@ -46,11 +46,17 @@ type BuildPart struct {
 
 // WorkflowInput is what the workflow is made from.
 type WorkflowInput struct {
-	// App is the app's short name (its slug). It names the workflow's secret
+	// App is the app's short name (its slug). It names the workflow's file
 	// and concurrency groups.
 	App string
 	// Branch is the branch a push to deploys: the production environment's.
 	Branch string
+	// DefaultBranch is the repository's default branch. The build cache of
+	// GitHub Actions is read only when the deploy branch is the default one:
+	// a cache written by a run on another branch (a pull request, say) is not
+	// something a deploy of the branch should build from. Empty (not known)
+	// reads none.
+	DefaultBranch string
 	// ControlURL is the control server's public address, no path.
 	ControlURL string
 	// Platform is the processor the app's server has (linux/arm64): when it
@@ -95,8 +101,8 @@ func ImageName(owner, app, part string) (string, error) {
 	return Registry + "/" + o + "/" + name, nil
 }
 
-// loopback reports whether host is this machine: the one place the deploy
-// token may be sent without TLS.
+// loopback reports whether host is this machine: the one place the run's
+// sign-in token may be sent without TLS.
 func loopback(host string) bool {
 	if host == "localhost" {
 		return true
@@ -125,8 +131,8 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 		return "", errors.New("the workflow needs the app's name")
 	}
 	u, err := url.Parse(in.ControlURL)
-	// The deploy token travels to this address: https, except for a control
-	// server on the same machine.
+	// The run's sign-in token travels to this address: https, except for a
+	// control server on the same machine.
 	plainOK := u != nil && u.Scheme == "http" && loopback(u.Hostname())
 	if err != nil || (u.Scheme != "https" && !plainOK) || u.Host == "" || u.RawQuery != "" || u.Fragment != "" ||
 		strings.ContainsAny(in.ControlURL, " \t\r\n\"'`$\\;&|<>(){}") {
@@ -208,19 +214,19 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 		w("            args: %s", quote(strings.Join(lines, "\n")))
 	}
 	w("    steps:")
-	w("      - uses: actions/checkout@v7")
+	w("      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7")
 	if qemu {
-		w("      - uses: docker/setup-qemu-action@v4")
+		w("      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4")
 	}
-	w("      - uses: docker/setup-buildx-action@v4")
-	w("      - uses: docker/login-action@v4")
+	w("      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4")
+	w("      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4")
 	w("        with:")
 	w("          registry: %s", Registry)
 	w("          username: ${{ github.actor }}")
 	w("          password: ${{ secrets.GITHUB_TOKEN }}")
 	w("      - name: Build and push ${{ matrix.part }}")
 	w("        id: build")
-	w("        uses: docker/build-push-action@v7")
+	w("        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7")
 	w("        with:")
 	w("          context: ${{ matrix.context }}")
 	w("          file: ${{ matrix.file }}")
@@ -235,8 +241,10 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	w("          provenance: false")
 	w("          tags: ${{ matrix.image }}:${{ github.sha }}")
 	w("          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}")
-	w("          cache-from: type=gha,scope=${{ matrix.part }}")
-	w("          cache-to: type=gha,mode=max,scope=${{ matrix.part }}")
+	if in.DefaultBranch == in.Branch {
+		w("          cache-from: type=gha,scope=${{ matrix.part }}")
+		w("          cache-to: type=gha,mode=max,scope=${{ matrix.part }}")
+	}
 	// The digest of what this run pushed travels to the deploy job in an
 	// artifact of this run, which no other workflow can change.
 	w("      - name: Keep the digest")
@@ -245,7 +253,7 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	w("          DIGEST: ${{ steps.build.outputs.digest }}")
 	w("        run: |")
 	w("          jq -n --arg part \"$PART\" --arg digest \"$DIGEST\" '{($part): $digest}' > digest.json")
-	w("      - uses: actions/upload-artifact@v4")
+	w("      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4")
 	w("        with:")
 	w("          name: digest-${{ strategy.job-index }}")
 	w("          path: digest.json")
@@ -263,7 +271,7 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	w("      group: stackstead-%s", app)
 	w("      cancel-in-progress: false")
 	w("    steps:")
-	w("      - uses: actions/download-artifact@v4")
+	w("      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4")
 	w("        with:")
 	w("          pattern: digest-*")
 	w("          path: digests")
