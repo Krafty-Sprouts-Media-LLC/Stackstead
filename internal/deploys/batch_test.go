@@ -462,3 +462,24 @@ func TestEntries_AnOlderSnapshotWithoutSettingsStillReads(t *testing.T) {
 		}
 	}
 }
+
+// #1827: the release step runs once for the app, so when it fails the
+// deployment is told once, not once for every part it took.
+func TestDeployApp_ReleaseFailureIsToldOnce(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	worker := f.worker(t)
+	g := f.group(t, []string{"migrate"}, f.web, worker)
+	w := &watcher{}
+	e.Watch(w)
+	h.fail[proto.JobRelease] = "the command exited with code 1"
+	d := f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "release" {
+		t.Fatalf("deployment = %s at %s", d.Status, d.FailedStep)
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.failedFor) != 1 {
+		t.Fatalf("failure told about %v, want once for the app", w.failedFor)
+	}
+}

@@ -10,6 +10,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ### Fixes
 
 - **Settings, Your account** shows **Alerts by email** again, so you can choose **None** (#1826). It was hidden because the dashboard looked for your choice under the workspace's short name instead of its id. If your choice cannot be read, the line now says so and offers **Try again**. **Settings, Where alerts go** has a new line, **Your own alerts by email**, that shows your choice and leads to it.
+- One failed deploy of an app with several parts raises one **Deploy failed** alert for the app when the release step fails, not one per part (#1827). A part that fails on its own still has its own alert.
 
 ## [1.14.0] - 2026-12-11
 

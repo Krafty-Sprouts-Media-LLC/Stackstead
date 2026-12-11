@@ -670,7 +670,25 @@ func (r *Rules) serviceName(ctx context.Context, svc uuid.UUID) string {
 
 // DeployFailed raises Deploy failed for a service.
 func (r *Rules) DeployFailed(ctx context.Context, ws, svc, deployment uuid.UUID, step, reason string) {
+	r.deployFailed(ctx, ws, svc, r.serviceName(ctx, svc), deployment, step, reason)
+}
+
+// AppDeployFailed raises one Deploy failed for a whole deployment of an app,
+// named for the app, when it failed at a step that runs once for the app
+// (the release step). The alert is held by the first of its parts, so the
+// next successful deploy of it clears it (#1827).
+func (r *Rules) AppDeployFailed(ctx context.Context, ws, svc, deployment uuid.UUID, step, reason string) {
 	name := r.serviceName(ctx, svc)
+	var app string
+	if err := r.pool().QueryRow(ctx, `select p.name from services s join environments en on en.id = s.environment_id
+		join projects p on p.id = en.project_id where s.id = $1`, svc).Scan(&app); err == nil && app != "" {
+		name = app
+	}
+	r.deployFailed(ctx, ws, svc, name, deployment, step, reason)
+}
+
+// deployFailed raises Deploy failed about svc under the name given.
+func (r *Rules) deployFailed(ctx context.Context, ws, svc uuid.UUID, name string, deployment uuid.UUID, step, reason string) {
 	err := r.E.Raise(ctx, Alert{WorkspaceID: &ws, Kind: KindDeployFailed, SubjectKind: "service", SubjectID: svc, Name: name, Severity: Action,
 		Title:   "Deploy failed: " + name,
 		What:    "The deploy of " + name + " failed at the " + step + " step.",

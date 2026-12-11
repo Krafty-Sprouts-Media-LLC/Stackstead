@@ -244,6 +244,10 @@ type Engine struct {
 // Watcher hears how deploys and scheduled runs end (the alert rules).
 type Watcher interface {
 	DeployFailed(ctx context.Context, ws, service, deployment uuid.UUID, step, reason string)
+	// AppDeployFailed is a failure of the whole deployment, at a step that
+	// runs once for the app (the release step): one alert for the app, held
+	// by service, not one for each part (#1827).
+	AppDeployFailed(ctx context.Context, ws, service, deployment uuid.UUID, step, reason string)
 	DeploySucceeded(ctx context.Context, ws, service uuid.UUID)
 	RunFinished(ctx context.Context, ws, service uuid.UUID, outcome string, exitCode int, at time.Time)
 }
@@ -1143,6 +1147,13 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 			for _, sid := range d.ServiceIDs {
 				w.DeploySucceeded(bg, d.WorkspaceID, sid)
 			}
+			return
+		}
+		// The release step runs once for the app: its failure is the
+		// deployment's, so one alert says it, and the parts that did not
+		// start because of it are not failures of their own (#1827).
+		if step == "release" && len(d.ServiceIDs) > 1 {
+			w.AppDeployFailed(bg, d.WorkspaceID, d.ServiceIDs[0], id, step, reason)
 			return
 		}
 		for _, sid := range failedParts(bg, e.d.Pool, d) {
