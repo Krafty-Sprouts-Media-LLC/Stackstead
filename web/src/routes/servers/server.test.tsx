@@ -105,6 +105,86 @@ describe('one server', () => {
 		expect(within(figs).getByText('85')).toBeInTheDocument()
 	})
 
+	// #1798: the header cannot say Healthy beside an open disk alert.
+	it('says Healthy · disk filling, in amber, beside an open disk forecast', async () => {
+		api(server({ latest: { ...server().latest, diskUsedBytes: 28 * GB } as Server['latest'] }), {
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						{
+							id: 'a1',
+							kind: 'disk-filling',
+							subjectKind: 'server',
+							subjectId: 's1',
+							state: 'open',
+							severity: 'action',
+							name: 'main-01',
+							title: 'Disk filling: main-01',
+							what: "main-01's disk will be full in about 12 days at its pace (28% now).",
+							link: '/w1/servers/s1',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/servers/s1')
+		const word = await screen.findByText('Healthy · disk filling')
+		expect(word).toHaveClass('text-warn')
+		expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
+	})
+
+	it('says Disk full in about 2 days, in red, once the forecast is an outage', async () => {
+		api(server({ latest: { ...server().latest, diskUsedBytes: 28 * GB } as Server['latest'] }), {
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						{
+							id: 'a1',
+							kind: 'disk-filling',
+							subjectKind: 'server',
+							subjectId: 's1',
+							state: 'open',
+							severity: 'outage',
+							name: 'main-01',
+							fullInDays: 2.2,
+							what: 'x',
+							link: '/w1/servers/s1',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText('Disk full in about 2 days')).toHaveClass('text-err')
+		expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
+	})
+
+	// The percentage never turns a red forecast amber; and no figure still says it is fast.
+	it('stays red at 85% full, and says Disk filling fast when the alert carries no days', async () => {
+		api(server(), {
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						{
+							id: 'a1',
+							kind: 'disk-filling',
+							subjectKind: 'server',
+							subjectId: 's1',
+							state: 'open',
+							severity: 'outage',
+							name: 'main-01',
+							what: 'x',
+							link: '/w1/servers/s1',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText('Disk filling fast')).toHaveClass('text-err')
+		expect(screen.queryByText('Running, disk 85% full')).not.toBeInTheDocument()
+	})
+
 	it('words each card as drawn: CPUs, steady, free to set aside, MB/s in and out', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')

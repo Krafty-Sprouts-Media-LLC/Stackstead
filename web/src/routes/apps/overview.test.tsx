@@ -271,6 +271,61 @@ describe("an app's Overview, V7", () => {
 		expect(screen.getAllByText('Not known: its server is not reporting').length).toBeGreaterThan(0)
 	})
 
+	// #1798: a forecast weeks away is amber, the server's own, with the way out one click away.
+	it("shows its server's disk forecast in amber, in the server's words, with Clear the build cache", async () => {
+		const filling = {
+			...alert,
+			id: 'a5',
+			kind: 'disk-filling',
+			subjectKind: 'server',
+			subjectId: 's1',
+			serviceId: null,
+			name: 'main-01',
+			severity: 'action',
+			title: 'Disk filling: main-01',
+			what: "main-01's disk will be full in about 12 days at its pace (28% now). 8.6 GB of it is build cache, safe to clear.",
+			link: '/w1/servers/s1',
+			cause: { action: { label: 'Clear the build cache', link: '/w1/servers/s1/settings?sec=builds' } },
+		}
+		api({
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [filling] } },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+		})
+		renderAt('/w1/apps/p1')
+		const strip = await screen.findByRole('article', { name: "main-01's disk is filling" })
+		expect(strip).toHaveAttribute('data-tone', 'warn')
+		expect(strip).toHaveTextContent("main-01's disk will be full in about 12 days")
+		expect(within(strip).getByRole('link', { name: 'Clear the build cache' })).toHaveAttribute(
+			'href',
+			'/w1/servers/s1/settings?sec=builds',
+		)
+	})
+
+	// #1798: red comes first, so the page's first strip is the one that affects visitors.
+	it("puts a red strip before its server's amber disk forecast", async () => {
+		const filling = {
+			...alert,
+			id: 'a5',
+			kind: 'disk-filling',
+			subjectKind: 'server',
+			subjectId: 's1',
+			serviceId: null,
+			name: 'main-01',
+			severity: 'action',
+			title: 'Disk filling: main-01',
+			what: "main-01's disk will be full in about 12 days at its pace (28% now).",
+			link: '/w1/servers/s1',
+		}
+		api({
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [filling, alert] } },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+		})
+		renderAt('/w1/apps/p1')
+		await screen.findByRole('article', { name: "main-01's disk is filling" })
+		const tones = screen.getAllByRole('article').map((x) => x.getAttribute('data-tone'))
+		expect(tones.slice(0, 2)).toEqual(['err', 'warn'])
+	})
+
 	it('counts a part that has an open alert as running, as Metrics does', async () => {
 		api({ [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert] } } })
 		renderAt('/w1/apps/p1')

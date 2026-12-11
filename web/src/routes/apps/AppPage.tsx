@@ -38,6 +38,7 @@ import { HowItIsDoing } from '@/routes/apps/overview-how'
 import { PartPanel } from '@/routes/apps/part-panel'
 import { PartsMap } from '@/routes/apps/parts-map'
 import {
+	alertStrip,
 	groupStrips,
 	healthLine,
 	partBackups,
@@ -108,12 +109,13 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const set = parts.reduce((t, x) => t + (x.limitBytes || x.memBytes), 0)
 	// What needs you in the copy shown: the open alerts of its parts, as on Home.
 	// Its server's own alerts are its trouble too (#1712).
+	// Red first: an amber one (a disk forecast weeks away) never comes before one that affects visitors (#1798).
 	const mine = [
 		...serverAlerts(alerts.data ?? [], serverId),
 		...(alerts.data ?? []).filter(
 			(a) => a.state === 'open' && a.serviceId && parts.some((x) => x.id === a.serviceId),
 		),
-	]
+	].sort((a, b) => Number(alertStrip(a).tone === 'warn') - Number(alertStrip(b).tone === 'warn'))
 	const todos = (notes.data ?? []).filter((n) => n.kind === 'todo')
 	const todoLeft = todos.filter((n) => !n.doneAt).length
 	const exceptions = (notes.data ?? []).filter((n) => n.kind === 'exception')
@@ -144,29 +146,39 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 				<div data-v7="v7c" className="@container mt-1.5 grid gap-8.5">
 					{mine.length > 0 && (
 						<div className="grid gap-2">
-							{/* One strip per cause: parts whose backups fail for one reason share it (#1637). */}
-							{groupStrips(mine).map((s) => (
-								<ProblemStrip
-									key={s.key}
-									tone={s.alerts[0].severity === 'advisory' || s.backup ? 'warn' : 'err'}
-									title={s.title}
-									cause={s.cause}
-								>
-									{dev && s.alerts.length === 1 && (
-										<WrongPortFix
-											ws={w.id}
-											alert={s.alerts[0]}
-											onDone={() => {
-												void alerts.refetch()
-												void deps.refetch()
-											}}
-										/>
-									)}
-									<Go href={s.link} className={OUTLINE}>
-										Open it
-									</Go>
-								</ProblemStrip>
-							))}
+							{/* One strip per cause: parts whose backups fail for one reason share it (#1637).
+							    A strip of one alert reads as that alert does: a disk forecast is the server's,
+							    amber until it is an outage, with its own action (#1798). */}
+							{groupStrips(mine).map((s) => {
+								const one = s.alerts.length === 1 ? alertStrip(s.alerts[0]) : null
+								return (
+									<ProblemStrip
+										key={s.key}
+										tone={one ? one.tone : s.alerts[0].severity === 'advisory' || s.backup ? 'warn' : 'err'}
+										title={one ? one.title : s.title}
+										cause={one ? one.cause : s.cause}
+									>
+										{dev && s.alerts.length === 1 && (
+											<WrongPortFix
+												ws={w.id}
+												alert={s.alerts[0]}
+												onDone={() => {
+													void alerts.refetch()
+													void deps.refetch()
+												}}
+											/>
+										)}
+										{one?.action && (
+											<Go href={one.action.link} className={OUTLINE}>
+												{one.action.label}
+											</Go>
+										)}
+										<Go href={s.link} className={OUTLINE}>
+											Open it
+										</Go>
+									</ProblemStrip>
+								)
+							})}
 						</div>
 					)}
 

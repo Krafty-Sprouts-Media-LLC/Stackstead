@@ -121,9 +121,10 @@ func (s *seeder) addAlerts(ctx context.Context) error {
 			Matters: "The previous version is still live, so the site is fine, but the new digest emails are not out.", Todo: "Give builds on apps-01 more memory, then deploy again.",
 			Link: link("Beleteye"), Cause: &alerts.Cause{Strength: alerts.Likely, Text: "Builds on apps-01 get 1 GB, and next build needs more.", Short: "Build ran out of memory"}},
 		{WorkspaceID: &ws, Kind: alerts.KindDiskFilling, SubjectKind: "server", SubjectID: s.server["apps-01"], Name: "apps-01", Severity: alerts.Action,
-			Title: "apps-01 disk is 81% full", What: "apps-01's disk is 81% full. It grew 4.1 GB this week, so it is full in about 21 days.",
-			Matters: "When it is full, deploys and backups on apps-01 stop.", Todo: "Clear the 9.4 GB of old images nothing uses.",
-			Link: fmt.Sprintf("/w/%s/servers/%s", s.ws, s.server["apps-01"]), Cause: &alerts.Cause{Strength: alerts.Known, Text: "9.4 GB is old images nothing uses.", Short: "Old images"}},
+			Title: "Disk filling: apps-01", What: "apps-01's disk will be full in about 21 days at its pace (81% now). 9.4 GB of it is build cache, safe to clear.",
+			Matters: "When it is full, apps on it cannot write and may stop.", Todo: "Clear the build cache in the server's Settings, Builds, or give it a bigger disk.",
+			Link: fmt.Sprintf("/w/%s/servers/%s", s.ws, s.server["apps-01"]), Cause: &alerts.Cause{Strength: alerts.Known, Text: "9.4 GB of it is build cache, safe to clear.", Short: "Build cache",
+				Action: &alerts.CauseAction{Label: "Clear the build cache", Link: fmt.Sprintf("/w/%s/servers/%s/settings?sec=builds", s.ws, s.server["apps-01"])}}},
 	}
 	times := []time.Duration{41 * time.Minute, 26 * time.Minute, 7 * time.Hour}
 	for i, a := range open {

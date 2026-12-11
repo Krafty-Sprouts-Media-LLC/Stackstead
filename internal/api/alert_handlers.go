@@ -75,7 +75,7 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.Pool.Query(r.Context(), `select a.id, a.kind, a.subject_kind, a.subject_id, a.name, a.severity, a.state, a.opened_at, a.resolved_at,
 			a.snoozed_until, a.snoozed_till_resolved, a.title, a.what, a.matters, a.todo, a.detail, a.link, sv.id,
-			a.cause_strength, a.cause_text, a.cause_short, a.cause_facts, a.cause_action, a.caused_by, a.held
+			a.cause_strength, a.cause_text, a.cause_short, a.cause_facts, a.cause_action, a.caused_by, a.held, a.full_in_days
 		`+alertScope+` and a.state = $4 and (a.state = 'open' or a.resolved_at > $5)
 		order by `+order+` limit $6`, workspaceFrom(r), all, ids, state, s.Now().Add(-90*24*time.Hour), limit)
 	if err != nil {
@@ -94,8 +94,9 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		var strength, causeText, short string
 		var facts, action []byte
 		var causedBy *uuid.UUID
+		var fullIn *float64
 		if err := rows.Scan(&id, &kind, &subjectKind, &subject, &name, &severity, &st, &opened, &resolved, &snoozedUntil, &tillResolved,
-			&title, &what, &matters, &todo, &detail, &link, &svc, &strength, &causeText, &short, &facts, &action, &causedBy, &held); err != nil {
+			&title, &what, &matters, &todo, &detail, &link, &svc, &strength, &causeText, &short, &facts, &action, &causedBy, &held, &fullIn); err != nil {
 			WriteError(w, err, s.Logf)
 			return
 		}
@@ -109,6 +110,10 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 			if fix := alerts.FixFor(r.Context(), s.Pool, s.Servers, workspaceFrom(r), kind, subject, short); fix != nil {
 				item["fix"] = fix
 			}
+		}
+		// What a filling disk's alert said when it was last raised, so the header and the strip agree (#1798).
+		if st == "open" && fullIn != nil {
+			item["fullInDays"] = *fullIn
 		}
 		list = append(list, item)
 	}

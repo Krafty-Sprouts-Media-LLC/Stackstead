@@ -35,7 +35,12 @@ const server = (over: Partial<Server> = {}): Server => ({
 	...over,
 })
 
-function api(servers: Server[], me: typeof ME = ME, updating = false) {
+function api(
+	servers: Server[],
+	me: typeof ME = ME,
+	updating = false,
+	extra: Record<string, { body: unknown }> = {},
+) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: me },
@@ -78,6 +83,7 @@ function api(servers: Server[], me: typeof ME = ME, updating = false) {
 			},
 		},
 		'GET /api/v1/admin/helper-updates': { body: { target: '0.8.0', paused: false, servers: [] } },
+		...extra,
 	})
 }
 
@@ -194,5 +200,32 @@ describe('Servers', () => {
 		// The control server is told it has an update; the disk of a full one warns.
 		expect(within(rows[0]).getByText('Update')).toBeInTheDocument()
 		expect(within(rows[1]).getByText('Disk 85% full')).toBeInTheDocument()
+	})
+
+	// #1798: the list says the same as the header: never Healthy beside an open disk forecast.
+	it('says Healthy · disk filling in amber on a row with an open disk forecast', async () => {
+		api([server({ latest: { ...server().latest, diskUsedBytes: 28 * GB } as Server['latest'] })], ME, false, {
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						{
+							id: 'a1',
+							kind: 'disk-filling',
+							subjectKind: 'server',
+							subjectId: 's1',
+							state: 'open',
+							severity: 'action',
+							name: 'edge-01',
+							title: 'Disk filling: edge-01',
+							what: "edge-01's disk will be full in about 12 days at its pace (28% now).",
+							link: '/w1/servers/s1',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/servers')
+		const word = await screen.findByText('Healthy · disk filling')
+		expect(word).toHaveClass('text-warn')
 	})
 })

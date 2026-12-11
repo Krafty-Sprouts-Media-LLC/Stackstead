@@ -190,7 +190,7 @@ func TestServerAPI_MetricsRange(t *testing.T) {
 	if code, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/servers/"+id.String()+"/metrics?range=2y", nil); code != 422 {
 		t.Fatalf("bad range = %d %v", code, out)
 	}
-	// Not filling yet: no forecast. Then 10 GB a day on a 100 GB disk at 50 GB: about 5 days.
+	// Not filling yet: no forecast. Then 8 days of 10 GB a day on a 100 GB disk at 50 GB: about 5 days.
 	if v, ok := out["fullInDays"]; !ok || v != nil {
 		t.Fatalf("fullInDays without history = %v %v", v, ok)
 	}
@@ -199,9 +199,9 @@ func TestServerAPI_MetricsRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	day := time.Now().UTC().Truncate(24 * time.Hour)
-	for i := range 5 {
+	for i := range 8 {
 		if _, err := e.deps.Pool.Exec(ctx, `insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum)
-			values (3600, 'server', $1, 'disk', $2, $3, $3, $3)`, id.String(), day.Add(time.Duration(i-4)*24*time.Hour), float64(10e9+i*10e9)); err != nil {
+			values (3600, 'server', $1, 'disk', $2, $3, $3, $3)`, id.String(), day.Add(time.Duration(i-7)*24*time.Hour), float64(10e9+i*10e9)); err != nil {
 			t.Fatal(err)
 		}
 	}
