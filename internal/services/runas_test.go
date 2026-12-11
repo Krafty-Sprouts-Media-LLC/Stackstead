@@ -48,3 +48,12 @@ func TestShmRefusalSaysTheSizes(t *testing.T) {
 		}
 	}
 }
+
+// Just under 1 GB says 1 GB, never 1024 MB (#1719 review).
+func TestSizeWordsRounds(t *testing.T) {
+	for b, want := range map[int64]string{1<<30 - 1<<18: "1 GB", 256 << 20: "256 MB", 3 << 29: "1.5 GB"} {
+		if got := services.SizeWords(b); got != want {
+			t.Fatalf("SizeWords(%d) = %q, want %q", b, got, want)
+		}
+	}
+}

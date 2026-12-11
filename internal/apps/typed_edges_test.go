@@ -146,3 +146,15 @@ func TestMemoryOfferedAboveSharedMemory(t *testing.T) {
 		t.Fatalf("graphics shm %d MB from %q, want 256 from CHROME_WORKER_SHM", g.ShmMB, g.ShmVar)
 	}
 }
+
+// A database Stackstead runs never gets the file's shared memory, so it is
+// not raised for it (#1719 review).
+func TestDatabaseSharedMemoryRaisesNothing(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  db:\n    image: postgres:16\n    shm_size: 1g\n",
+		"Dockerfile":   dockerfileApp,
+	}))
+	if d := part(t, p, "db"); d.Kind != KindDatabase || d.MemoryMB != 512 || d.ShmMB != 0 {
+		t.Fatalf("db = kind %s, %d MB, shm %d MB; want a database at 512 MB with no shared memory said", d.Kind, d.MemoryMB, d.ShmMB)
+	}
+}

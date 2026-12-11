@@ -1800,7 +1800,7 @@ describe('Add an app, memory booked beside the ceilings (#1619)', () => {
 		expect(within(picker).queryByRole('radio', { name: '128 MB' })).toBeNull()
 		expect(
 			screen.getByText(
-				'Its 256 MB of shared memory (CHROME_WORKER_SHM) counts inside this, so it gets more.',
+				'Its 256 MB of shared memory counts inside this: pick more than 256 MB, or lower CHROME_WORKER_SHM.',
 			),
 		).toBeInTheDocument()
 	})

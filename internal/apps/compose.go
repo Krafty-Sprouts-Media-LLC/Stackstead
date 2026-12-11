@@ -197,8 +197,9 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 			}
 		}
 		// Shared memory counts inside the memory limit, so a part is offered
-		// more memory than its shared memory, never as much (#1719).
-		if ps.Settings.ShmBytes > 0 {
+		// more memory than its shared memory, never as much (#1719). A
+		// database Stackstead runs never gets the file's shared memory.
+		if ps.Settings.ShmBytes > 0 && x.Kind != KindDatabase {
 			x.ShmMB, x.ShmVar = memoryMB(ps.Settings.ShmBytes), services.VarNameOf(ps.Settings.FromVars[services.FromShm])
 			if x.MemoryMB <= x.ShmMB {
 				x.MemoryMB = sizeAbove(x.ShmMB)

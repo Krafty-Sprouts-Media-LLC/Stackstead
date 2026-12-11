@@ -379,9 +379,9 @@ var refName = regexp.MustCompile(`^\$\{([A-Za-z_][A-Za-z0-9_]*)`)
 // SizeWords says a size in bytes as people read it: "256 MB", "1 GB",
 // "1.5 GB".
 func SizeWords(b int64) string {
-	mb := float64(b) / (1 << 20)
+	mb := math.Round(float64(b) / (1 << 20))
 	if mb < 1024 {
-		return strconv.FormatFloat(math.Round(mb), 'f', -1, 64) + " MB"
+		return strconv.FormatFloat(mb, 'f', -1, 64) + " MB"
 	}
 	return strconv.FormatFloat(math.Round(mb/1024*10)/10, 'f', -1, 64) + " GB"
 }

@@ -131,8 +131,7 @@ export function PartRow({
 				</div>
 				{!!p.shmMb && (
 					<p className="mt-1 text-note text-ink-3">
-						Its {size(p.shmMb)} of shared memory{p.shmVar ? ` (${p.shmVar})` : ''} counts inside this, so it
-						gets more.
+						{`Its ${size(p.shmMb)} of shared memory counts inside this: pick more than ${size(p.shmMb)}${p.shmVar ? `, or lower ${p.shmVar}` : ''}.`}
 					</p>
 				)}
 				<p data-v7="part-books" className="mt-1 text-note text-ink-3">
