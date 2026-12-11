@@ -45,7 +45,7 @@ import { EVERY_PART } from '@/components/part-pick'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { FailedDeployOutput } from '@/routes/apps/part/Logs'
-import { bannerText, withStopped } from '@/routes/apps/part/stopped'
+import { bannerText, stopMarks, withStopped } from '@/routes/apps/part/stopped'
 import { canStream, type LogLine, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -253,18 +253,27 @@ export function AppLogs({
 	const from0 = page.data?.from
 	const to0 = page.data?.to
 	const kept = useCallback(
-		(found: Row[], serviceId?: string) =>
+		(found: Row[], serviceId?: string): Row[] =>
 			from0 && to0
-				? withStopped(
-						found,
-						stoppedQ.data ?? [],
-						{ from: from0, to: to0, text: query, serviceId },
-						(l, c) => ({
-							...l,
-							part: byName(c.serviceId),
-							partId: c.serviceId,
-						}),
-					)
+				? [
+						...withStopped(
+							found,
+							stoppedQ.data?.copies ?? [],
+							{ from: from0, to: to0, text: query, serviceId },
+							(l, c) => ({
+								...l,
+								part: byName(c.serviceId),
+								partId: c.serviceId,
+							}),
+						),
+						// A line from Stackstead where each copy stopped, whatever the text searched:
+						// a stop is what explains the lines around it (#1785).
+						...stopMarks(stoppedQ.data?.copies ?? [], stoppedQ.data?.deaths ?? [], {
+							from: from0,
+							to: to0,
+							serviceId,
+						}).map((m) => ({ ...m, part: byName(m.serviceId), partId: m.serviceId })),
+					]
 				: [],
 		[from0, to0, stoppedQ.data, query, byName],
 	)

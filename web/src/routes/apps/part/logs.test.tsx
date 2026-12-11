@@ -1,7 +1,8 @@
 // Phase 8 rest Task 5: Every part search on the Logs tab — matches over time,
 // counts per part, missing servers, and address parameters for Find anything.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -360,6 +361,37 @@ describe('Logs: copies that stopped (#960)', () => {
 		).toBeTruthy()
 		const line = screen.getByText('starting').closest('[data-v7^="l7-line"]') as HTMLElement
 		expect(line.className).toContain('shadow-log-old')
+	})
+
+	it('says where a copy died silently, killed for memory, on screen and in what is copied (#1785)', async () => {
+		api()
+		const at = minutesAgo(10)
+		mockSearches({
+			[`${W}/projects/p1/logs/stopped`]: {
+				copies: [],
+				deaths: [
+					{
+						serviceId: 'web1',
+						part: 'Web',
+						container: 'ss-1-bbbbbbbb-1',
+						copy: 1,
+						at,
+						exitCode: 137,
+						oomKilled: true,
+					},
+				],
+			},
+			[`${W}/projects/p1/logs?`]: { ...projectPage, lines: [] },
+		})
+		const writeText = vi.fn(async () => {})
+		Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+		renderAt('/w1/apps/telema/logs?part=all')
+		const said =
+			"Stackstead: Web's copy 1 stopped on its own: killed for using all of its memory (exit code 137)."
+		expect(await screen.findByText(said)).toBeTruthy()
+		await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
+		await waitFor(() => expect(writeText).toHaveBeenCalled())
+		expect(String((writeText.mock.calls[0] as unknown[])[0])).toContain(`${at} Web error ${said}`)
 	})
 
 	it('says a replaced copy was replaced, with no exit code', async () => {
