@@ -168,6 +168,19 @@ describe('titleOf', () => {
 			'Updated Redis to 8.12.2',
 		)
 	})
+	it('says new code when a commit has no message', () => {
+		expect(
+			titleOf(
+				entry({
+					commit: '6045517aa',
+					parts: [part('web', { before: prior(v({ tag: '1' })), version: v({ tag: '2' }) })],
+				}),
+				name,
+			),
+		).toBe('New code for web')
+		expect(titleOf(entry({ commit: '6045517aa', parts: [part('web')] }), name)).toBe('First deploy of web')
+	})
+
 	it('says first deploy, a rollback, or a new version', () => {
 		expect(titleOf(entry({ parts: [part('a'), part('b')] }), name)).toBe('First deploy of every part')
 		expect(titleOf(entry({ parts: [part('a')] }), name)).toBe('First deploy of a')

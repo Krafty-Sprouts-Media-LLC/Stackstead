@@ -142,7 +142,7 @@ export function titleOf(e: Entry, nameOf: (p: PartResult) => string): string {
 	if (rb) return rb
 	const update = updateWords(e)
 	if (update) return update
-	if (e.commit) return e.commitMessage || `Code ${e.commit.slice(0, 7)}`
+	if (e.commit && e.commitMessage) return e.commitMessage
 	const all = joinNames(e.parts.map(nameOf))
 	if (e.label === 'Changed its memory and CPU') return `New memory and CPU for ${all}`
 	if (e.label === 'Started again') return `Started ${all} again`
@@ -156,7 +156,7 @@ export function titleOf(e: Entry, nameOf: (p: PartResult) => string): string {
 	}
 	if (e.parts.length > 0 && e.parts.every((p) => !p.before))
 		return e.parts.length === 1 ? `First deploy of ${all}` : 'First deploy of every part'
-	return `New version of ${all}`
+	return e.commit ? `New code for ${all}` : `New version of ${all}`
 }
 
 /** What a deploy changed, said after "You": "changed its memory and CPU". */

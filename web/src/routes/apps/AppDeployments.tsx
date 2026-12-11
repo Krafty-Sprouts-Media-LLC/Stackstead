@@ -171,7 +171,7 @@ function Row({
 			data-v7="d7-row"
 			className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-5 py-4 first:border-t-0"
 		>
-			<div className="grid min-w-0 flex-deploy-words gap-1">
+			<div data-v7="d7-rt" className="grid min-w-0 flex-deploy-words gap-1">
 				<Go
 					href={`/${w.id}/deployments/${e.deploymentIds[0]}`}
 					data-v7="d7-title"
@@ -183,7 +183,7 @@ function Row({
 					{why}
 				</p>
 			</div>
-			<div className="flex flex-deploy-chips flex-wrap gap-1.5">
+			<div data-v7="d7-chips" className="flex flex-deploy-chips flex-wrap gap-1.5">
 				{e.parts.map((p) => (
 					<span
 						key={p.serviceId}
@@ -402,7 +402,7 @@ export function AppDeployments({
 	return (
 		<div data-v7="d7" className="mt-6.5 grid min-h-0 gap-7">
 			<section aria-label="Live now" data-v7="d7-live" className="overflow-hidden rounded-14 shadow-line">
-				<div className="flex flex-wrap justify-between gap-4 bg-side px-6 py-5">
+				<div data-v7="d7-lh" className="flex flex-wrap justify-between gap-4 bg-side px-6 py-5">
 					<div className="min-w-0">
 						<p data-v7="d7-lk" className="text-note font-medium text-ok-ink">
 							● Live now
@@ -429,7 +429,7 @@ export function AppDeployments({
 						)}
 					</div>
 					{canDeploy ? (
-						<div className="flex items-center gap-2.5">
+						<div data-v7="d7-la" className="flex items-center gap-2.5">
 							<Button
 								variant="outline"
 								disabled={back.length === 0}
@@ -457,8 +457,10 @@ export function AppDeployments({
 				<dl data-v7="d7-runs" className="m-0 grid grid-cols-runs gap-x-6 gap-y-3.5 px-6 py-4.5">
 					{rows.map((r) => (
 						<div key={r.label}>
-							<dt className="text-note text-ink-3">{r.label}</dt>
-							<dd className="m-0 mt-1 text-sline">
+							<dt data-v7="d7-runs-dt" className="text-note text-ink-3">
+								{r.label}
+							</dt>
+							<dd data-v7="d7-runs-dd" className="m-0 mt-1 text-sline">
 								{r.kind === 'code' ? (
 									<>
 										your code{r.code && ', '}
@@ -527,8 +529,8 @@ export function AppDeployments({
 			))}
 
 			<section aria-label="Earlier deploys">
-				<div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-					<h2 className="text-h2 font-semibold tracking-h2">Earlier deploys</h2>
+				<div data-v7="d7-hh" className="mb-3 flex flex-wrap items-center justify-between gap-3">
+					<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">Earlier deploys</h2>
 					<Seg
 						label="Which deploys"
 						value={filter}
