@@ -191,6 +191,11 @@ type Metrics struct {
 	Sites []SiteSample `json:"sites,omitempty"`
 	// Deaths lists the copies that stopped or were restarted since the last sample.
 	Deaths []Death `json:"deaths,omitempty"`
+	// PeakFinals are the last peaks of runs that ended since the last sample (#1795),
+	// each under its own run: a copy that restarts in place keeps its name and gets
+	// a new start. They are sent whether or not the part still runs a copy. An older
+	// helper sends none.
+	PeakFinals []PeakFinal `json:"peakFinals,omitempty"`
 	// LogCounts is each service's errors and warnings per minute.
 	LogCounts []LogCount `json:"logCounts,omitempty"`
 	// StoppedCopies are the last lines of copies that stopped or were
@@ -268,6 +273,15 @@ type StatementRow struct {
 	WholeTable bool    `json:"wholeTable,omitempty"`
 }
 
+// PeakFinal is the highest working set of one run of a copy (its name and
+// start name the run), the last the helper measured before it ended (#1795).
+type PeakFinal struct {
+	ServiceID string    `json:"serviceId"`
+	Name      string    `json:"name"`
+	StartedAt time.Time `json:"startedAt"`
+	PeakBytes int64     `json:"peakBytes"`
+}
+
 // ContainerSample is one service's resource use on one server: its copies
 // summed. CPU is a share of the whole server (100 is every core busy).
 type ContainerSample struct {
@@ -291,6 +305,13 @@ type CopyMem struct {
 	StartedAt     time.Time `json:"startedAt"`
 	MemBytes      int64     `json:"memBytes"`
 	MemLimitBytes int64     `json:"memLimitBytes"`
+	// PeakBytes is the copy's highest working set since the last sample (#1795),
+	// counted as MemBytes is (memory.current minus inactive_file) and read about
+	// every 2 s, so a climb and a crash inside one sample's 15 seconds still
+	// show. 0 is not known (cgroup v1, a file missing, or no copy followed yet):
+	// the control server then takes MemBytes as the peak. An older helper
+	// sends none.
+	PeakBytes int64 `json:"peakBytes,omitempty"`
 }
 
 // SiteSample is one address's requests since the previous sample, read from

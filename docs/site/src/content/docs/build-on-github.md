@@ -1,0 +1,54 @@
+---
+title: Build on GitHub
+description: Build every part of an app on GitHub Actions instead of on your server, and let Stackstead deploy the images in one step.
+---
+
+**What you will do:** tell Stackstead that an app builds on GitHub, let it open a pull request in your repository with a workflow, merge the pull request, and from then on every push to the branch builds each part on GitHub and deploys all of them together.
+
+## Before you start
+
+- The app is built from Git (see [Build from Git](/build-from-git/)), from one repository, with Dockerfile builds.
+- You are a **developer, admin or owner**, signed in as a person.
+- Your GitHub App installation has accepted the permissions below.
+
+### Permissions existing installations must accept
+
+Building on GitHub needs more than before: **packages: read**, **contents: write**, **workflows: write** and **pull requests: write**. A new GitHub App gets them automatically. An installation made earlier keeps its old permissions until GitHub's owner accepts the new request on the GitHub App's installation page. Until then, setting up stops with a message naming what is missing. Taking over an existing app does not require them.
+
+## Steps
+
+1. Open the app and choose **where it builds: GitHub**. Each part switches to the image `ghcr.io/<owner>/<app>/<part>`. Only the production environment moves.
+2. Choose **Set up in GitHub**. Stackstead commits `.github/workflows/stackstead-<app>.yml` to the branch `stackstead/build-on-github-<app>` and opens a pull request. Everything is named for the app, so two apps can share one repository.
+3. Merge the pull request.
+
+## What the workflow does
+
+One build job per part, each pushing its own image tagged with the commit, then one deploy job that calls Stackstead once for the whole app, with the digest of each image the run built. Ready-made parts (a database, say) are left alone. The deployment shows **built on GitHub** and a link to the run.
+
+No secret or token is kept in the repository. The deploy job has `permissions: id-token: write`, asks GitHub for a sign-in token for the run (for your control server's address) and sends it. Stackstead checks the token itself against GitHub's published keys.
+
+## What is checked before a deploy
+
+- The token is GitHub's, made for this control server, and not expired.
+- It is for this app's own workflow file in its repository (the repository's id is kept when set-up runs; an app that was switched to GitHub but never set up deploys nothing), running on the branch the app deploys from, started by a push, for the commit the call names. A workflow on another branch, a pull request, a fork or another repository cannot deploy.
+- The commit is the head of the deploy branch or behind it, and not older than the one running.
+- Every part's image is in the registry with the digest the run reported. The app then runs `image:commit@digest`, so a tag pushed over afterwards changes nothing.
+- The control server must be reached by `https`.
+
+A refused call changes nothing.
+
+## Good to know
+
+- Setting up again updates the pull request (the branch is reset to Stackstead's file); an unchanged workflow opens nothing new.
+- Switching back to the server gives each part its earlier image back. The workflow stays in the repository (it can no longer deploy): remove it yourself.
+- A deploy token for a service or deploy group of the app cannot deploy its production parts; they answer `builds_on_github`. An app is not a deploy token target.
+- A push to Git builds nothing on the server while the app builds on GitHub.
+- Parts built with Railpack, apps with several repositories, and parts with secret build arguments are refused.
+- If a part is added later, set up again so the workflow includes it.
+- A private image is pulled with the GitHub App's token (for the repositories of apps that build on GitHub) when no `ghcr.io` login is saved.
+
+## What remains
+
+Anyone who can push to the deploy branch can deploy, the same as when the app builds on the server from that branch. Protect the branch. Stackstead no longer relies on who can read a secret or on pull requests from forks.
+
+See [Deploy from CI](/deploy-from-ci/) for the deploy call itself.

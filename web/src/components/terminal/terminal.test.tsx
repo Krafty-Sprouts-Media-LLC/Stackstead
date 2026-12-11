@@ -41,6 +41,16 @@ describe('the terminal box', () => {
 		expect(s.sent).toContainEqual({ type: 'end' })
 	})
 
+	// #1799: xterm scrolls its own lines; the box around it clips, so a row rounded a pixel over
+	// never draws empty scrollbars.
+	it('clips the screen instead of scrolling it', async () => {
+		box()
+		openIt()
+		const host = await screen.findByRole('application', { name: 'Terminal' })
+		expect(host).toHaveClass('overflow-hidden')
+		expect(host).not.toHaveClass('overflow-auto')
+	})
+
 	it('writes the first line and the output to the screen, and sends what is typed and its size', async () => {
 		box()
 		const s = openIt()

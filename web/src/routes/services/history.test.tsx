@@ -170,7 +170,12 @@ describe('a service without tabs', () => {
 								deploymentId: 'd2',
 								state: 'live',
 								version: { image: 'ghcr.io/hp/booking-api', tag: 'v2', commit: '8c41f0e2' },
-								before: null,
+								before: {
+									deployId: 'd1',
+									deploymentId: 'd1',
+									at: '2026-11-01T10:00:00Z',
+									version: { image: 'ghcr.io/hp/booking-api', tag: 'v1' },
+								},
 							},
 						],
 					},

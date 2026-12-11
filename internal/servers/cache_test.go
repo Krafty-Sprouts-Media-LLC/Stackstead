@@ -134,3 +134,81 @@ func TestSaveCacheUsed_ShownOnTheServer(t *testing.T) {
 		t.Fatalf("build cache %d, %v; want 7 GiB", s.BuildCacheBytes, err)
 	}
 }
+
+// #1798: the cache is also kept as an hourly figure, so the disk forecast can leave it out of each
+// day it forecasts from, not just of today.
+func TestSaveCacheUsed_KeptAsAnHourlyFigure(t *testing.T) {
+	f := newFixture(t)
+	id := f.sized(t, f.wsA, "edge-01", 8, 16*gib, 200*gib)
+	ctx := context.Background()
+	for _, b := range []int64{3 * gib, 7 * gib} {
+		if err := f.store.SaveCacheUsed(ctx, id, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n int
+	var avg float64
+	if err := f.pool.QueryRow(ctx, `select count(*), coalesce(max(avg), 0) from metric_rollups
+		where step = 3600 and kind = 'server' and subject = $1 and name = 'cache'`, id.String()).Scan(&n, &avg); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || avg != float64(7*gib) {
+		t.Fatalf("%d hourly figures, newest %.0f; want 1 of 7 GiB", n, avg)
+	}
+}
+
+// #1798: a helper that has just restarted says 0 until it has looked: that does not wipe the hour's
+// real figure. The hour is the UTC hour of now, worked out in Go.
+func TestSaveCacheUsed_ZeroDoesNotOverwriteTheHour(t *testing.T) {
+	f := newFixture(t)
+	id := f.sized(t, f.wsA, "edge-01", 8, 16*gib, 200*gib)
+	ctx := context.Background()
+	for _, b := range []int64{7 * gib, 0} {
+		if err := f.store.SaveCacheUsed(ctx, id, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var avg float64
+	var at time.Time
+	if err := f.pool.QueryRow(ctx, `select avg, at from metric_rollups where step = 3600 and kind = 'server' and subject = $1 and name = 'cache'`, id.String()).Scan(&avg, &at); err != nil {
+		t.Fatal(err)
+	}
+	if avg != float64(7*gib) {
+		t.Fatalf("the hour holds %.0f after a 0; want 7 GiB", avg)
+	}
+	if want := time.Now().UTC().Truncate(time.Hour); !at.Equal(want) && !at.Equal(want.Add(-time.Hour)) {
+		t.Fatalf("hour row at %v, want %v", at, want)
+	}
+}
+
+// #1798: a helper that has just restarted says 0 before it has looked: that does not replace the
+// server's figure either, nor start a new hour at 0. Clearing the cache does say 0.
+func TestSaveCacheUsed_ZeroKeepsTheFigureUntilCleared(t *testing.T) {
+	f := newFixture(t)
+	id := f.sized(t, f.wsA, "edge-01", 8, 16*gib, 200*gib)
+	ctx := context.Background()
+	if err := f.store.SaveCacheUsed(ctx, id, 7*gib); err != nil {
+		t.Fatal(err)
+	}
+	// A new hour: no row yet, and the helper's first word is 0.
+	if _, err := f.pool.Exec(ctx, `delete from metric_rollups where name = 'cache'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.SaveCacheUsed(ctx, id, 0); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := f.store.Get(ctx, f.wsA, id); s.BuildCacheBytes != 7*gib {
+		t.Fatalf("a 0 replaced the figure: %d", s.BuildCacheBytes)
+	}
+	var n int
+	_ = f.pool.QueryRow(ctx, `select count(*) from metric_rollups where name = 'cache'`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("a 0 began a new hour: %d rows", n)
+	}
+	if err := f.store.ForgetCacheUsed(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := f.store.Get(ctx, f.wsA, id); s.BuildCacheBytes != 0 {
+		t.Fatalf("cleared, and still %d", s.BuildCacheBytes)
+	}
+}

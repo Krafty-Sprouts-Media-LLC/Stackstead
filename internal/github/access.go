@@ -68,6 +68,33 @@ func (a *Access) Token(ctx context.Context, installationID int64) (string, error
 	return tok, err
 }
 
+// ScopedToken is an installation token that can do only what scope says,
+// made or reused. ErrAccessRemoved when GitHub no longer knows the
+// installation.
+func (a *Access) ScopedToken(ctx context.Context, installationID int64, scope Scope) (string, error) {
+	app, err := a.App(ctx)
+	if err != nil {
+		return "", err
+	}
+	tok, err := app.ScopedToken(ctx, installationID, scope)
+	if accessGone(err) {
+		return "", fmt.Errorf("%w: %v", ErrAccessRemoved, err)
+	}
+	return tok, err
+}
+
+// PullToken is a token that can pull the packages of repos (owner/name) from
+// GitHub's registry and do nothing else.
+func (a *Access) PullToken(ctx context.Context, installationID int64, repos []string) (string, error) {
+	return a.ScopedToken(ctx, installationID, PullScopeFor(repos))
+}
+
+// ReadToken is a token that can read the code of repo (owner/name) and
+// nothing else: the one a builder clones with.
+func (a *Access) ReadToken(ctx context.Context, installationID int64, repo string) (string, error) {
+	return a.ScopedToken(ctx, installationID, ReadScope(repo))
+}
+
 // Exists reports whether path is a file at ref in repo. An empty path asks
 // whether the branch ref exists; an empty ref and path ask whether the
 // repository can be read at all. Something that is not there is false with
@@ -156,4 +183,19 @@ func (a *Access) PreviewsMissing(ctx context.Context, id int64) (string, error) 
 		return "", err
 	}
 	return app.PreviewsMissing(ctx, id)
+}
+
+// Missing says what installation id still lacks for Build on GitHub (#1800,
+// MissingForBuild), asking GitHub as the app. ErrAccessRemoved when GitHub
+// no longer knows the installation.
+func (a *Access) Missing(ctx context.Context, id int64) (string, error) {
+	app, err := a.App(ctx)
+	if err != nil {
+		return "", err
+	}
+	miss, err := app.BuildMissing(ctx, id)
+	if IsNotFound(err) {
+		return "", fmt.Errorf("%w: %v", ErrAccessRemoved, err)
+	}
+	return miss, err
 }

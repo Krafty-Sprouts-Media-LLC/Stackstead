@@ -146,7 +146,7 @@ describe('the Settings line', () => {
 			admin: true,
 			open: () => {},
 		})
-		expect(String(done.text)).toMatch(/Became the managed database shopdb-managed/)
+		expect(String(done.note)).toMatch(/Became the managed database shopdb-managed/)
 		expect(String(done.hint)).toMatch(/kept stopped with its data/)
 	})
 

@@ -238,6 +238,7 @@ const step2 = [
 	{ name: 'tally', draw: `${P}:has(.vgroup) > p.small` },
 	{ name: 'vrow', draw: '.vrow', all: true },
 	{ name: 'show-all', draw: `${P}:has(.vgroup) .ulink` },
+	{ name: 'where h2', draw: `${P}:has(.where-pick) > .h2`, live: '[data-v7="where"] > h2' },
 	{ name: 'decided h2', draw: `${P}:has(.sline) > .h2`, live: '[data-v7="decided"] > h2' },
 	{ name: 'sline', draw: '.sline', all: true },
 	{ name: 'sum', draw: '.a-sum', hide: { draw: ':scope > *', live: ':scope > *' } },
@@ -338,6 +339,8 @@ function deployRoutes(done) {
 const deployDraw = (live) => async (p) => {
 	await openHappyDraw(p)
 	await p.fill('#v-FAL_KEY', 'fal-key')
+	// The first deploy is compared on this server: On GitHub shows the set-up instead.
+	await p.click('.where-pick input[data-a="server"]')
 	await p.click('#add-sum .go-btn')
 	await p.waitForSelector('.dstep.at')
 	if (live) await p.waitForSelector('.h1 .ok-t', { timeout: 30000 })
@@ -346,6 +349,7 @@ const deployDraw = (live) => async (p) => {
 const deployLive = (live) => async (p) => {
 	await openHappyLive(p)
 	await p.fill('#var-FAL_KEY', 'fal-key')
+	await p.click('input[name="build-where"][aria-label="On this server"]')
 	await p.click('[data-v7="go"]')
 	await p.waitForSelector(live ? 'h1 svg' : '[data-v7="dstep"]')
 	await p.waitForTimeout(500)

@@ -9,6 +9,7 @@ import { Tag } from '@/components/tag'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import { bookMb, type Part, size } from '@/routes/apps/add-app-queries'
+import { keepsWords, startWords } from '@/routes/apps/books-words'
 
 /** The memory choices a part offers, as the drawing does. */
 const MEMORY = [128, 256, 384, 512, 768, 1024, 2048]
@@ -76,9 +77,11 @@ export function PartRow({
 			: exception
 				? 'Exception'
 				: 'Private'
+	// Shared memory counts inside the limit: no size at or under it is offered (#1719).
+	const holds = (m: number) => !p.shmMb || m > p.shmMb
 	const sizes = [
-		...MEMORY.filter((m) => room === null || room(m) || m === p.memoryMb),
-		...(room === null ? [] : LARGE.filter(room)),
+		...MEMORY.filter((m) => holds(m) && (room === null || room(m) || m === p.memoryMb)),
+		...(room === null ? [] : LARGE.filter((m) => holds(m) && room(m))),
 	]
 	if (!sizes.includes(p.memoryMb)) sizes.push(p.memoryMb)
 	sizes.sort((a, b) => a - b)
@@ -127,6 +130,11 @@ export function PartRow({
 						</label>
 					)}
 				</div>
+				{!!p.shmMb && (
+					<p className="mt-1 text-note text-ink-3">
+						{`Its ${size(p.shmMb)} of shared memory counts inside this: pick more than ${size(p.shmMb)}${p.shmVar ? `, or lower ${p.shmVar}` : ''}.`}
+					</p>
+				)}
 				<p data-v7="part-books" className="mt-1 text-note text-ink-3">
 					{booksLine(p)}
 				</p>
@@ -295,15 +303,10 @@ export function ProfiledCard({ part, onKeep }: { part: Part; onKeep: (keep: bool
 	)
 }
 
-/** What a new part books of its server's memory, and why (#1619): the ceiling above is only its most. */
+/** What a new part sets aside of its server's memory, and why (#1619, #1808): the limit above is only its most. */
 export function booksLine(p: Part): string {
 	const b = bookMb(p)
-	const why =
-		b.why === 'kind'
-			? "Stackstead's measured figure for this kind of part."
-			: b.why === 'half'
-				? 'half its ceiling, until it has run a day.'
-				: 'it has no ceiling, until it has run a day.'
-	const each = (p.copies ?? 1) > 1 ? ` Each of its ${p.copies} copies books this.` : ''
-	return `Books about ${size(b.mb)}: ${why}${each}`
+	const why = startWords(b.why, p.memoryMb, b.mb, size)
+	const each = (p.copies ?? 1) > 1 ? ` Each of its ${p.copies} copies has this much set aside.` : ''
+	return `Set aside on the server: about ${size(b.mb)}. ${keepsWords('the server')} ${why}${each}`
 }

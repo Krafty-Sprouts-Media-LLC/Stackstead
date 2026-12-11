@@ -319,12 +319,12 @@ func (s *server) signedWebhook(w http.ResponseWriter, r *http.Request, target uu
 			return
 		}
 		rec := &statusOf{ResponseWriter: w, code: http.StatusOK}
-		s.deployFor(rec, r, t, target, nil, tag, false)
+		s.deployFor(rec, r, t, target, nil, tag, "", false)
 		if rec.code >= 300 {
 			deliveriesSeen.forget(key) // it did not deploy: it may be sent again
 		}
 	default:
-		s.deployFor(w, r, t, target, nil, tag, false)
+		s.deployFor(w, r, t, target, nil, tag, "", false)
 	}
 }
 

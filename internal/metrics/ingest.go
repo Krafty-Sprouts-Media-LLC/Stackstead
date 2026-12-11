@@ -66,6 +66,31 @@ func InsertContainers(ctx context.Context, q db.Querier, serverID uuid.UUID, at 
 	return nil
 }
 
+// InsertPeakFinals raises the peak of each ended run's newest minute (#1795): a
+// run is its container and start, and its part is this server's. It never adds a
+// row and never touches the average, the count or the limit; a run with no row is
+// left alone. It does not depend on the part having a copy in the sample.
+func InsertPeakFinals(ctx context.Context, q db.Querier, serverID uuid.UUID, fs []proto.PeakFinal) error {
+	ours, err := ownParts(ctx, q, serverID, ids(fs, func(f proto.PeakFinal) string { return f.ServiceID }))
+	if err != nil {
+		return err
+	}
+	for _, f := range fs {
+		svc, err := uuid.Parse(f.ServiceID)
+		if err != nil || !ours[svc] || f.Name == "" || len(f.Name) > 255 || f.StartedAt.IsZero() || f.PeakBytes <= 0 {
+			continue
+		}
+		if _, err := q.Exec(ctx, `update copy_memory set peak_bytes = greatest(peak_bytes, $5)
+			where service_id = $1 and server_id = $2 and container = $3 and started_at = $4 and step = 60
+				and at = (select max(m.at) from copy_memory m
+					where m.service_id = $1 and m.server_id = $2 and m.container = $3 and m.started_at = $4 and m.step = 60)`,
+			svc, serverID, f.Name, f.StartedAt, f.PeakBytes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // insertCopies folds each copy's memory into its minute row (#308).
 func insertCopies(ctx context.Context, q db.Querier, svc, serverID uuid.UUID, at time.Time, cs []proto.CopyMem) error {
 	for _, c := range cs {
@@ -73,12 +98,13 @@ func insertCopies(ctx context.Context, q db.Querier, svc, serverID uuid.UUID, at
 			continue
 		}
 		if _, err := q.Exec(ctx, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes, samples)
-			values ($1, $2, $3, $4, 60, date_trunc('minute', $5::timestamptz), $6, $6, $7, 1)
+			values ($1, $2, $3, $4, 60, date_trunc('minute', $5::timestamptz), $6, $8, $7, 1)
 			on conflict (service_id, container, started_at, step, at) do update set
 				avg_bytes = (copy_memory.avg_bytes * copy_memory.samples + excluded.avg_bytes) / (copy_memory.samples + 1),
 				peak_bytes = greatest(copy_memory.peak_bytes, excluded.peak_bytes),
 				limit_bytes = excluded.limit_bytes, samples = copy_memory.samples + 1`,
-			svc, serverID, c.Name, c.StartedAt, at, c.MemBytes, max(c.MemLimitBytes, 0)); err != nil {
+			// The helper's highest working set between samples (#1795), when it sent one above the sample.
+			svc, serverID, c.Name, c.StartedAt, at, c.MemBytes, max(c.MemLimitBytes, 0), max(c.MemBytes, c.PeakBytes)); err != nil {
 			return err
 		}
 	}

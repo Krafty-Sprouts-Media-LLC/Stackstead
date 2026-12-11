@@ -649,6 +649,7 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 			}
 			_ = metrics.Insert(ctx, h.d.Pool, id, m)
 			_ = metrics.InsertContainers(ctx, h.d.Pool, id, m.At, m.Containers)
+			_ = metrics.InsertPeakFinals(ctx, h.d.Pool, id, m.PeakFinals)
 			_ = metrics.InsertDeaths(ctx, h.d.Pool, id, m.Deaths)
 			_ = metrics.InsertOOMKills(ctx, h.d.Pool, id, m.At, time.Now(), m.OOMKills)
 			_ = metrics.InsertStoppedCopiesLogged(ctx, h.d.Pool, id, m.StoppedCopies, h.d.StoppedCleaner, h.d.Logf)

@@ -234,6 +234,7 @@ describe('Where alerts go: who hears about which alert', () => {
 		expect(screen.getByRole('combobox', { name: 'Quiet hours' })).toHaveValue('23')
 		expect(screen.queryByText('Quiet now')).not.toBeInTheDocument()
 		expect(screen.queryByText('Quiet hours are in')).not.toBeInTheDocument()
+		expect(screen.getByText('By role')).toBeInTheDocument()
 		expect(
 			screen.getByText(/Owners and admins: Everything\. Developers and viewers: Only what is mine\./),
 		).toBeInTheDocument()

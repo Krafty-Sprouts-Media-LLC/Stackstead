@@ -51,7 +51,7 @@ After the step that pushes the image, add:
 - `STACKSTEAD_URL` is your dashboard's address.
 - `tag` is the image tag your CI pushed, for example `v2.3.1`. The image name is the one the service already has.
 - `Content-Type: application/json` is required; without it the call is refused.
-- `X-Stackstead-CI-Run` is optional. Set to the run's address, it is added to the reason in the trigger log, so you can find the run that asked for a deploy.
+- `X-Stackstead-CI-Run` is optional. Set to the run's address, it is added to the reason in the deploy requests, so you can find the run that asked for a deploy.
 
 ## What you should see
 
@@ -143,7 +143,7 @@ What it cannot read or do:
 
 ## What a CI deploy changes
 
-A deploy from CI changes only the image tag. Settings and variables staged in the dashboard stay staged and wait for a deploy from the dashboard. The trigger log says how many were left out, for example *deployed v2.3.1; 1 staged change was not included*. The tag deployed from CI becomes the tag later dashboard deploys use.
+A deploy from CI changes only the image tag. Settings and variables staged in the dashboard stay staged and wait for a deploy from the dashboard. The deploy requests list says how many were left out, for example *deployed v2.3.1; 1 staged change was not included*. The tag deployed from CI becomes the tag later dashboard deploys use.
 
 ## Other ways to call it
 
@@ -202,17 +202,19 @@ Webhooks made before signed deliveries carry the deploy token in their address, 
 
 Stackstead can check your registry and deploy new images by itself, with nothing in CI. Watching belongs to a deploy group.
 
-1. Open the app, **Settings**, and under **Deploy behaviour** choose **Change** on the **Deploy group** line. In the **Deploy group** panel, give the group an image repository (for example `ghcr.io/your-org/booking-api`). A part that is already in a group skips making one.
-2. Under **Registry watching**, write what to follow under **Watch for**:
+1. Open the app, **Settings**, and under **Deploy behaviour** choose **Change** on the **Deploy group** line. In the **Deploy group** panel, under **How new versions arrive**, choose **When a new image is published**, and give the group an image repository (for example `ghcr.io/your-org/booking-api`). If the part is in no group yet, choose **Make a group** first, with its image repository, then reopen the panel's **How new versions arrive**. A part that is already in a group skips this. The panel's other two choices only explain: **When I push to GitHub** (an app built from Git) and **When my CI says so** (a deploy token, above).
+2. Write what to follow under **Watch for**. Stackstead suggests a pattern from the running tag: `1.*` when it runs `1.2.0`, `v2.*` when it runs `v2.4.0`:
    - a tag, such as `latest`: a new image is deployed whenever the tag points at a new one;
    - a version pattern, such as `v*` or `v2.*`: the newest release version that matches and is newer than the running one is deployed. Pre-releases (`v2.4.0-rc.1`) are skipped.
-3. Choose how often to **check every**: 1 minute (the default) up to 1 hour. Then choose **Watch**.
+3. Choose how often to **check every**: 1 minute (the default) up to 1 hour. Then choose **Save how new versions arrive**.
 
-It says *Watching for v2.\*. New images deploy by themselves.* Like a CI deploy, it changes only the image; staged changes wait for a deploy from the dashboard. **Stop watching** ends it.
+A sentence says what happens now, for example *New 1.x images of ghcr.io/your-org/booking-api deploy by themselves, checked every minute.* A new major version (a `2.0.0` while you follow `1.*`) is skipped, and the trigger log on **Deployments** lists it when nothing matching is newer. Like a CI deploy, it changes only the image; staged changes wait for a deploy from the dashboard. **Stop watching** ends it.
+
+A pattern stops at its major version. With `v2.*`, a `v3.0.0` image is left alone and the trigger log says *ignored: tag v3.0.0 does not match v2.\**. To move to a new major version, deploy it once from the dashboard, then change **Watch for** to `v3.*`. A pattern such as `v*` (or `*` for tags without a `v`) follows every release, major versions included. Write the pattern the way your tags are written: tags like `1.4.0` need `1.*`, not `v1.*`.
 
 ## The trigger log
 
-Every request to deploy is listed in the **Trigger log** in the service's **Deployments** section, with what happened and why, including requests that changed nothing. The last 500 are kept.
+Every request to deploy is listed under **Deploy requests**, below **Earlier deploys** in the app's **Deployments** tab (press **Show deploy requests**), with what happened and why, including requests that changed nothing. The last 500 are kept.
 
 - **Source**: Dashboard, CI, Registry, Rollback or Promote.
 - **Outcome**:
@@ -250,3 +252,8 @@ A deploy token acts with its creator's access as it is now. If that person leave
 | `Check the registry every 1 minute at least, and at most every hour.` | Nothing was changed. | Pick an interval from the list. |
 
 More in [Troubleshooting](/troubleshooting/).
+
+## An app that builds on GitHub
+
+An app that builds on GitHub is not deployed with a deploy token (see [Build on GitHub](/build-on-github/)). Its workflow signs in with GitHub's own token for the run, which Stackstead checks itself, so no secret is kept in the repository. The workflow sends `{"tag": "<sha>", "run": "<run URL>", "digests": {"<part>": "sha256:..."}}`: the tag must be the commit's full id, and every built part needs the digest of the image the run built. The commit must be on the app's deploy branch and not older than the one running, and every image must be in the registry with that digest, or the call is refused with `422` and nothing changes. While another deploy of the app runs, the call answers `409` `deploy_running`. A deploy token for a service or deploy group of such an app answers `409` `builds_on_github` for its production parts.
+

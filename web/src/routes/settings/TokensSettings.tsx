@@ -79,11 +79,13 @@ function Choices({
 	)
 }
 
-/** What a deploy token may deploy: app parts and deploy groups, each by its own name. */
+/** What a deploy token may deploy: one part or one deploy group, each by its own name. An app as a whole is not a target. */
 function deployTargets(projects: Project[] | undefined): [id: string, label: string][] {
 	const out: [string, string][] = []
 	for (const p of projects ?? [])
 		for (const e of p.environments) {
+			// A production part or group of an app on GitHub is deployed by its workflow, not a token (#1800).
+			if (p.buildWhere === 'github' && e.production) continue
 			for (const s of e.services) if (s.kind === 'app') out.push([s.id, `${s.name} (${p.name} / ${e.name})`])
 			for (const g of e.groups ?? []) out.push([g.id, `Group: ${g.name} (${p.name} / ${e.name})`])
 		}
@@ -100,6 +102,18 @@ function targetName(projects: Project[] | undefined, id: string | null): string 
 			if (g) return `the deploy group ${g.name}`
 		}
 	return 'one deploy group or service'
+}
+
+/** Whether a deploy token's target is a production part or group of an app that builds on GitHub (#1800): its workflow deploys it, not a token. */
+function buildsOnGitHub(projects: Project[] | undefined, id: string | null): boolean {
+	return (projects ?? []).some(
+		(p) =>
+			p.buildWhere === 'github' &&
+			p.environments.some(
+				(e) =>
+					e.production && (e.services.some((x) => x.id === id) || (e.groups ?? []).some((g) => g.id === id)),
+			),
+	)
 }
 
 /** API tokens settings. */
@@ -169,6 +183,12 @@ export function TokensSettings() {
 												? 'Acts as you, with your role, in this workspace'
 												: 'Acts as its owner, with their role, in this workspace'}
 									</span>
+									{deploy && buildsOnGitHub(projects.data, t.targetId) && (
+										<>
+											{' · '}
+											<span>This app builds on GitHub; its workflow deploys it.</span>
+										</>
+									)}
 									{' · '}
 									{admin && (
 										<>

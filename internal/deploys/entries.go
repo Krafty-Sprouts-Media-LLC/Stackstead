@@ -7,6 +7,7 @@
 package deploys
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -47,7 +48,12 @@ type PartVersion struct {
 	Tag    string `json:"tag"`              // without the digest
 	Digest string `json:"digest,omitempty"` // sha256:..., when the tag was pinned to one
 	Commit string `json:"commit,omitempty"` // the commit an image built here came from
-	raw    string // image:tag as deployed, to compare versions
+	// MemoryBytes, CPU and Replicas are the size it was deployed at (0 when
+	// none was set), so a settings deploy can say what it changed (#1794).
+	MemoryBytes int64   `json:"memoryBytes,omitempty"`
+	CPU         float64 `json:"cpu,omitempty"`
+	Replicas    int     `json:"replicas,omitempty"`
+	raw         string  // image:tag as deployed, to compare versions
 }
 
 // Same reports whether two versions are the same image.
@@ -113,8 +119,14 @@ type Entry struct {
 	Commit        string      `json:"commit"`
 	CommitMessage string      `json:"commitMessage"`
 	// Branch is the branch a push came from, as kept when it was made; empty otherwise.
-	Branch     string       `json:"branch"`
-	Label      string       `json:"label"`
+	Branch string `json:"branch"`
+	Label  string `json:"label"`
+	// BuiltOn is "github" when the app's GitHub workflow built the images
+	// (#1800: "built on GitHub"), and CIRun the link to the workflow run
+	// that asked for the deploy, when its call said which; both empty
+	// otherwise.
+	BuiltOn    string       `json:"builtOn"`
+	CIRun      string       `json:"ciRun"`
 	RollbackOf *RollbackRef `json:"rollbackOf"`
 	// Live is the deploy live now; VersionLive is an older deploy whose
 	// app parts all run its version now ("This version is live").
@@ -157,7 +169,8 @@ type EntryList struct {
 // entryCols are depCols without the log, and with only each part's image and
 // tag from the settings snapshot.
 var entryCols = strings.Replace(depCols, "snapshot, log,",
-	`(select jsonb_object_agg(k, jsonb_build_object('image', v->'image', 'tag', v->'tag')) from jsonb_each(snapshot) as s(k, v)), ''::text,`, 1)
+	`(select jsonb_object_agg(k, jsonb_build_object('image', v->'image', 'tag', v->'tag', 'settings', jsonb_build_object(
+		'memoryBytes', v->'settings'->'memoryBytes', 'cpu', v->'settings'->'cpu', 'replicas', v->'settings'->'replicas'))) from jsonb_each(snapshot) as s(k, v)), ''::text,`, 1)
 
 func key(d Deployment) uuid.UUID {
 	if d.BatchID != nil {
@@ -170,8 +183,13 @@ func key(d Deployment) uuid.UUID {
 // images it built.
 func versionOf(snap json.RawMessage, images []byte, sid uuid.UUID) *PartVersion {
 	var s map[string]struct {
-		Image string `json:"image"`
-		Tag   string `json:"tag"`
+		Image    string `json:"image"`
+		Tag      string `json:"tag"`
+		Settings struct {
+			MemoryBytes int64   `json:"memoryBytes"`
+			CPU         float64 `json:"cpu"`
+			Replicas    int     `json:"replicas"`
+		} `json:"settings"`
 	}
 	if len(snap) == 0 || json.Unmarshal(snap, &s) != nil {
 		return nil
@@ -180,7 +198,8 @@ func versionOf(snap json.RawMessage, images []byte, sid uuid.UUID) *PartVersion 
 	if !ok {
 		return nil
 	}
-	v := &PartVersion{Image: p.Image, raw: p.Image + ":" + p.Tag}
+	v := &PartVersion{Image: p.Image, raw: p.Image + ":" + p.Tag,
+		MemoryBytes: p.Settings.MemoryBytes, CPU: p.Settings.CPU, Replicas: p.Settings.Replicas}
 	v.Tag, v.Digest, _ = strings.Cut(p.Tag, "@")
 	var built map[string]BuiltImage
 	if len(images) > 0 && json.Unmarshal(images, &built) == nil {
@@ -377,6 +396,29 @@ func liveNow(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, kinds map
 	return live, &newest.DeployID, nil
 }
 
+// EntryOf is the deploy that one deployment belongs to, read as the app's list
+// reads it, so a deployment's own page can say what it ran and changed (#1794).
+func EntryOf(ctx context.Context, q db.Querier, wsID, deploymentID uuid.UUID) (Entry, error) {
+	var envID, k uuid.UUID
+	if err := q.QueryRow(ctx, `select environment_id, coalesce(batch_id, id) from deployments where workspace_id = $1 and id = $2`,
+		wsID, deploymentID).Scan(&envID, &k); err != nil {
+		return Entry{}, err
+	}
+	kinds, names, err := partsOf(ctx, q, wsID, envID)
+	if err != nil {
+		return Entry{}, err
+	}
+	live, liveKey, err := liveNow(ctx, q, wsID, envID, kinds)
+	if err != nil {
+		return Entry{}, err
+	}
+	list, err := build(ctx, q, wsID, []uuid.UUID{k}, kinds, names, live, liveKey)
+	if err != nil || len(list) == 0 {
+		return Entry{}, err
+	}
+	return list[0], nil
+}
+
 // build makes the entries for the given deploys, in that order.
 func build(ctx context.Context, q db.Querier, wsID uuid.UUID, keys []uuid.UUID, kinds, names map[uuid.UUID]string, live map[uuid.UUID]LivePart, liveKey *uuid.UUID) ([]Entry, error) {
 	if len(keys) == 0 {
@@ -427,6 +469,10 @@ func build(ctx context.Context, q db.Querier, wsID uuid.UUID, keys []uuid.UUID, 
 	for _, d := range deps {
 		byKey[key(d)] = append(byKey[key(d)], d)
 	}
+	ran, err := ranOn(ctx, q, wsID, deps)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Entry, 0, len(keys))
 	for _, k := range keys {
 		group := byKey[k]
@@ -439,6 +485,9 @@ func build(ctx context.Context, q db.Querier, wsID uuid.UUID, keys []uuid.UUID, 
 		going := false
 		for _, d := range group {
 			e.DeploymentIDs = append(e.DeploymentIDs, d.ID)
+			if r := ran[d.ID]; e.BuiltOn == "" && r.builtOn != "" || e.CIRun == "" && r.ciRun != "" {
+				e.BuiltOn, e.CIRun = cmp.Or(e.BuiltOn, r.builtOn), cmp.Or(e.CIRun, r.ciRun)
+			}
 			if d.StartedAt != nil && (e.StartedAt == nil || d.StartedAt.Before(*e.StartedAt)) {
 				e.StartedAt = d.StartedAt
 			}
@@ -815,4 +864,39 @@ func AppTriggers(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, limit
 		out = []AppTrigger{}
 	}
 	return out, watches, nil
+}
+
+// ranOnNote is where a deployment's images were built and which CI run
+// asked for it (#1800).
+type ranOnNote struct{ builtOn, ciRun string }
+
+// ranOn reads built_on and ci_run of deps: separate from the columns every
+// other read takes, which they would change for no reason.
+func ranOn(ctx context.Context, q db.Querier, wsID uuid.UUID, deps []Deployment) (map[uuid.UUID]ranOnNote, error) {
+	ids := make([]uuid.UUID, 0, len(deps))
+	for _, d := range deps {
+		ids = append(ids, d.ID)
+	}
+	rows, err := q.Query(ctx, `select id, coalesce(built_on, ''), coalesce(ci_run, '') from deployments where workspace_id = $1 and id = any($2)`, wsID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]ranOnNote{}
+	for rows.Next() {
+		var id uuid.UUID
+		var n ranOnNote
+		if err := rows.Scan(&id, &n.builtOn, &n.ciRun); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// RanOn is the same for one deployment: "github" or "" for where it was
+// built, and the CI run's link or "".
+func RanOn(ctx context.Context, q db.Querier, wsID, id uuid.UUID) (builtOn, ciRun string, err error) {
+	m, err := ranOn(ctx, q, wsID, []Deployment{{ID: id}})
+	return m[id].builtOn, m[id].ciRun, err
 }

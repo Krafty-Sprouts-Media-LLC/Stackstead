@@ -20,11 +20,27 @@ export function deployVersion(d: {
 	return updateWords(d) ?? versionLabel(d.tag, d.source === 'git' ? d.commit : null)
 }
 
+/**
+ * A tag as people read it: a built part's tag is `<40-character sha>@sha256:...`
+ * (#1800) and reads as the sha's first 7 characters; any other tag loses only
+ * its digest. The digest stays in a title, where one is given.
+ */
+export function shortTag(tag: string): string {
+	const name = tag.split('@')[0]
+	return isBuiltTag(name) ? name.slice(0, 7) : name
+}
+
+/** Whether a tag is a built part's: its commit (40 hex characters), alone or pinned with its digest (#1800). */
+export function isBuiltTag(tag: string): boolean {
+	return /^[0-9a-f]{40}(@|$)/i.test(tag)
+}
+
 /** The short form of a deploy's version. `tag` is `name@sha256:digest` or just `name`. */
 export function versionLabel(tag: string, commit?: string | null): string {
 	if (commit) return commit.slice(0, 7)
 	const at = tag.indexOf('@')
 	const name = at < 0 ? tag : tag.slice(0, at)
+	if (isBuiltTag(name)) return name.slice(0, 7)
 	const digest = at < 0 ? '' : tag.slice(at + 1).replace(/^sha256:/, '')
 	if (!digest) return name
 	const short = digest.slice(0, 7)

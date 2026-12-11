@@ -5,6 +5,7 @@
 // A server not reporting shows no numbers. Owners and admins add a server from here.
 import { useQuery } from '@tanstack/react-query'
 import { PlusIcon, ServerIcon } from 'lucide-react'
+import { alertsQuery } from '@/api/alerts'
 import { overviewQuery } from '@/api/overview'
 import type { Server } from '@/api/types'
 import { controlInfoQuery, updatesQuery } from '@/api/updates'
@@ -20,7 +21,7 @@ import { Tag } from '@/components/tag'
 import { buttonVariants } from '@/components/ui/button'
 import { mem } from '@/lib/format'
 import { HelperUpdates } from '@/routes/servers/HelperUpdates'
-import { serverState } from '@/routes/servers/head'
+import { diskForecast, serverState } from '@/routes/servers/head'
 import { type Software, usage } from '@/routes/servers/parts'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -44,6 +45,7 @@ export function ServersPage() {
 	const canAdd = atLeast(w.role, 'admin')
 	const list = servers.data ?? []
 	const ov = useQuery(overviewQuery(w.id, '1h'))
+	const alerts = useQuery(alertsQuery(w.id))
 	const updates = useQuery(updatesQuery)
 	const control = useQuery(controlInfoQuery)
 	const admin = !!useMe().data?.user.instanceAdmin
@@ -68,7 +70,9 @@ export function ServersPage() {
 		0,
 	)
 	const memory = list.reduce((n, s) => n + s.memTotalBytes, 0)
-	const needYou = list.filter((s) => serverState(s).tone !== 'ok').length
+	const needYou = list.filter(
+		(s) => serverState(s, 'row', diskForecast(alerts.data, s.id)).tone !== 'ok',
+	).length
 	const apps = ov.data ? ov.data.servers.reduce((n, x) => n + x.apps.length, 0) : undefined
 	const rows: Row[] = [
 		{
@@ -204,7 +208,7 @@ export function ServersPage() {
 										)}
 									</span>
 								)
-							const st = serverState(s as Server)
+							const st = serverState(s as Server, 'row', diskForecast(alerts.data, (s as Server).id))
 							return <StateWord tone={st.tone}>{st.word}</StateWord>
 						},
 					},

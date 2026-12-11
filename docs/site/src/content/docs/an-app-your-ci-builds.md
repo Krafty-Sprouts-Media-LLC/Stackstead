@@ -78,7 +78,7 @@ A release step is a command that runs once per deploy, in the new image and befo
 
 Add an app asks for it before **Deploy**, under **Release step**, and saves it on the app's deploy group. It suggests one when it finds migrations in the repository (Prisma, Rails, Django, Laravel, a `migrate` script) or reads one from `x-stackstead: release-step` in your Compose file. With only ready images there is nothing to find in the images, so type the command yourself. Leave it empty for none.
 
-To change it later, open the app, **Settings**, and under **Deploy behaviour** edit **Release command**. **Change** on the **Deploy group** line opens the **Deploy group** panel, which has a **Release step** section and **Registry watching**. The step belongs to the deploy group, so the parts that deploy together run it once.
+To change it later, open the app, **Settings**, and under **Deploy behaviour** edit **Release command**. **Change** on the **Deploy group** line opens the **Deploy group** panel, which has **Commands around a deploy** (the release step) and **How new versions arrive** (registry watching). The step belongs to the deploy group, so the parts that deploy together run it once.
 
 Without one, a migration your new image needs never runs, and the app starts against tables that do not exist.
 
@@ -86,7 +86,7 @@ Without one, a migration your new image needs never runs, and the app starts aga
 
 CI pushes an image; something has to tell Stackstead. Pick one:
 
-- **Registry watching.** Nothing to add to CI. Stackstead checks the registry and deploys a new image by itself, either a tag such as `latest` pointing at a new image, or the newest version matching a pattern such as `v*`. In the **Deploy group** panel (**Settings**, **Deploy behaviour**, **Change** on **Deploy group**), under **Registry watching**, write what to follow under **Watch for**, choose how often to **check every**, then **Watch**. See [Deploy from CI](/deploy-from-ci/#watch-the-registry-instead).
+- **Registry watching.** Nothing to add to CI. Stackstead checks the registry and deploys a new image by itself, either a tag such as `latest` pointing at a new image, or the newest version matching a pattern such as `v*`. In the **Deploy group** panel (**Settings**, **Deploy behaviour**, **Change** on **Deploy group**), under **How new versions arrive**, choose **When a new image is published**, write what to follow under **Watch for**, choose how often to **check every**, then **Save how new versions arrive**. See [Deploy from CI](/deploy-from-ci/#watch-the-registry-instead).
 - **A signed webhook.** The registry or GitHub tells Stackstead the moment it publishes a release or a package. The webhook proves itself with a secret, and no token goes in its address. See [Deploy from CI](/deploy-from-ci/#github-and-gitlab-webhooks) for the secret and the events that deploy.
 - **A deploy step in CI.** The workflow calls Stackstead after its push and waits for the deploy, so a deploy that fails also fails the run. See [Deploy from CI](/deploy-from-ci/).
 

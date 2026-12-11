@@ -289,6 +289,10 @@ func (d ActionDeps) clearCache(name string, c actions.Call, s Server) {
 	case freed == 0:
 		summary = "Cleared the build cache on " + s.Name + ". It was already empty."
 	}
+	if err == nil {
+		// Cleared: a 0 the helper reports from now is believed (#1798).
+		_ = d.Store.ForgetCacheUsed(context.WithoutCancel(ctx), s.ID)
+	}
 	e := actions.Followup(name, c, activity.Entry{Summary: summary, TargetKind: "server", TargetID: s.ID.String()})
 	// Nothing is left to tell if even this fails: the helper's own log has it.
 	_ = activity.Insert(context.WithoutCancel(ctx), d.Store.pool, e)

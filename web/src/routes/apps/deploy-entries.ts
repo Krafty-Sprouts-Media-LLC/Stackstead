@@ -4,7 +4,7 @@
 // the page itself only lays them out.
 import { queryOptions } from '@tanstack/react-query'
 import { api } from '@/api/client'
-import { updateWords, versionLabel } from '@/lib/version'
+import { isBuiltTag, updateWords, versionLabel } from '@/lib/version'
 import { wsPath } from '@/routes/services/queries'
 
 /** How one part did in a deploy (deploys/entries.go PartState). */
@@ -18,7 +18,16 @@ export type PartState =
 	| 'notStarted'
 	| 'cancelled'
 
-export type PartVersion = { image: string; tag: string; digest?: string; commit?: string }
+export type PartVersion = {
+	image: string
+	tag: string
+	digest?: string
+	commit?: string
+	/** The size it was deployed at (0 or absent: none set), so a settings deploy can say what changed (#1794). */
+	memoryBytes?: number
+	cpu?: number
+	replicas?: number
+}
 
 export type PartResult = {
 	serviceId: string
@@ -51,6 +60,9 @@ export type Entry = {
 	/** The branch a push came from, kept when it was made; empty for older ones and for anything not a push. */
 	branch?: string
 	label: string
+	/** "github" when GitHub built the images (#1800), and the link to the run that asked for the deploy. */
+	builtOn?: string
+	ciRun?: string
 	rollbackOf: { deployId: string; deploymentId: string; at: string } | null
 	live: boolean
 	versionLive: boolean
@@ -133,6 +145,8 @@ export const canRollBack = (e: Entry) =>
 export function shortVersion(v: PartVersion | null, fallbackTag = ''): string {
 	if (!v) return fallbackTag
 	if (v.commit) return v.commit.slice(0, 7)
+	// A built part's tag is its sha, <sha>@sha256:...: the sha is its version, not the digest.
+	if (isBuiltTag(v.tag)) return versionLabel(v.tag)
 	const d = v.digest ?? ''
 	return d.length > 7 ? d.slice(7, 14) : versionLabel(v.tag)
 }
@@ -226,31 +240,4 @@ export function everyWords(seconds: number): string {
 	if (seconds < 90) return 'every minute'
 	if (seconds < 5400) return `every ${Math.round(seconds / 60)} minutes`
 	return `every ${Math.round(seconds / 3600)} hours`
-}
-
-/**
- * The top line: how new versions reach the app, from each part's real source and
- * the registry watches, never from what past deploys came by (#890). Always ends
- * with the dashboard, because Deploy always works.
- */
-export function arrivalsLine(a: Arrival, branch: string | undefined): string {
-	// Only a registry: the drawing's own sentence (deploys7.js).
-	if (a.registry.length > 0 && a.git.names.length === 0 && a.lost.length === 0 && !a.ci)
-		return `${a.registry.map((r) => `New versions come from ${r.image}, tag ${r.tag}, ${everyWords(r.everySeconds).replace('every', 'checked every')}`).join('; ')}.`
-	const how: string[] = []
-	if (a.git.names.length > 0 && branch) {
-		how.push(
-			a.git.waitsForChecks
-				? `every push to ${branch} deploys ${a.git.names.join(', ')} by itself, once GitHub's checks pass`
-				: `every push to ${branch} deploys ${a.git.names.join(', ')} by itself`,
-		)
-	}
-	for (const r of a.registry)
-		how.push(`Stackstead checks ${r.image} ${everyWords(r.everySeconds)} for a new image`)
-	if (a.ci) how.push('CI can deploy with a deploy token')
-	if (a.lost.length > 0)
-		how.push(`${a.lost.join(', ')} cannot be read on GitHub any more, so its pushes do not deploy`)
-	how.push('you can always press Deploy')
-	const text = how.join('; ')
-	return `${text[0].toUpperCase()}${text.slice(1)}.`
 }

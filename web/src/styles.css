@@ -329,6 +329,8 @@
 	--container-split: 1060px;
 	/* V7's strip: the fix moves to the right from 1100px of the page's own width (redesign/v7 .v7c-alert). */
 	--container-strip: 1100px;
+	/* V7's first-run steps (redesign/v7 .h7e-steps): three across above 760px of the page's own width. */
+	--container-steps: 761px;
 	/* V7's one-line notice (redesign/v7 .e7o): 12px corners. */
 	--radius-note: 12px;
 	/* V7's large tile (redesign/v7 .mono-tile.lg): 13px corners. */
@@ -588,11 +590,6 @@
 	grid-template-columns: 10px minmax(0, 1fr) auto;
 }
 
-/* V7's Deployments (redesign/v7 .d7-grid): the list, and the chosen deploy beside it. */
-@utility grid-cols-split {
-	grid-template-columns: minmax(0, 1fr) minmax(400px, 460px);
-}
-
 /* V7's hover tint (redesign/v7 .d7-row): only the background moves, in .14s. */
 /* A rail's line under the pointer: its background and words fade (.14s, as drawn). */
 @utility transition-tint {
@@ -694,33 +691,22 @@
 	grid-template-columns: 22px minmax(0, 1fr) auto;
 }
 
-/* V7's detail heading (redesign/v7 .d7-dh): the state icon, then the words. */
-@utility grid-cols-detail-head {
-	grid-template-columns: 22px minmax(0, 1fr);
+/* V7's Live now facts (redesign/v7 .d7-runs): as many columns of 230px as fit. */
+@utility grid-cols-runs {
+	grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
 }
 
-/* V7's step markers' thread (redesign/v7 .d7-steps::before): a hairline from the first marker to the last. */
-@utility steps-thread {
-	position: relative;
-	&::before {
-		content: "";
-		position: absolute;
-		left: 10px;
-		top: 14px;
-		bottom: 14px;
-		width: 1px;
-		background: var(--line);
-	}
+/* V7's deployment facts (redesign/v7 .d7p-facts): as many columns of 200px as fit. */
+@utility grid-cols-facts {
+	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 
-/* V7's deploy line (redesign/v7 .d7-row): icon, version, state, parts, by, at, took. */
-@utility grid-cols-deploy {
-	grid-template-columns: 22px minmax(0, 1.5fr) 108px minmax(0, 1.4fr) 76px 74px 64px;
+/* V7's earlier deploy row (redesign/v7 .d7-row): the words take what is left, then the part chips, the time, the state. */
+@utility flex-deploy-words {
+	flex: 999 1 380px;
 }
-
-/* The same line folded on a narrow screen: icon, version and state, the time. */
-@utility grid-cols-deploy-fold {
-	grid-template-columns: 22px minmax(0, 1fr) auto;
+@utility flex-deploy-chips {
+	flex: 1 1 200px;
 }
 
 /* v6 (app.css, max-width 760px): page titles are 23px on a phone. */
@@ -884,6 +870,16 @@
 }
 @utility shadow-edge {
 	box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+/* V7's first-run step number (redesign/v7 .h7e-n): a 1.5px inset ring, ticked, to do, or waiting. */
+@utility shadow-step-done {
+	box-shadow: inset 0 0 0 1.5px var(--ok);
+}
+@utility shadow-step-now {
+	box-shadow: inset 0 0 0 1.5px var(--brand);
+}
+@utility shadow-step-wait {
+	box-shadow: inset 0 0 0 1.5px var(--line-strong);
 }
 @utility shadow-dot-wait {
 	box-shadow: inset 0 0 0 1.5px var(--ink-3);

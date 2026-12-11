@@ -21,3 +21,6 @@ func (r *Rules) GrowthCheck(ctx context.Context) error {
 	}
 	return r.growthRule(ctx, svcs, r.now())
 }
+
+// DiskCacheLine is diskCacheLine, for tests.
+func DiskCacheLine(bytes int64) string { return diskCacheLine(bytes) }

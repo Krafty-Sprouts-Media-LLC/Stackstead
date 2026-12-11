@@ -54,6 +54,10 @@ type Source struct {
 	// in the source column.
 	Registry RegistrySource `json:"-"`
 	Git      GitSource      `json:"git"`
+	// BeforeGitHub is the image and tag the part had before its app moved to
+	// building on GitHub (#1800), so moving back restores them. Nil while the
+	// part has never moved.
+	BeforeGitHub *RegistrySource `json:"beforeGitHub,omitempty"`
 }
 
 // RegistrySource is an image from a registry.
@@ -340,6 +344,11 @@ func RegisterSourceActions(reg *actions.Registry, repos Repos) {
 					return actions.Result{}, actions.Invalid(s.Name + " already builds from Git.")
 				}
 				return actions.Result{}, actions.Invalid(s.Name + " already uses an image from a registry.")
+			}
+			if to == SourceGit {
+				if err := refuseWhileOnGitHub(ctx, tx, s); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			src.Active = to
 			summary := "Switched " + s.Name + " to an image from a registry (" + s.Image + ":" + s.Tag + ")."
