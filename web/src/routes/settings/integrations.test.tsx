@@ -108,6 +108,60 @@ describe('integrations', () => {
 		)
 	})
 
+	it('the Registry example reads as an example, not a typed value (#1802)', async () => {
+		api('owner', () => [])
+		await connections()
+		await userEvent.click(await screen.findByRole('button', { name: 'Add registry login' }))
+		const dialog = await screen.findByRole('dialog')
+		const box = within(dialog).getByLabelText('Registry')
+		expect(box).toHaveAttribute('placeholder', 'e.g. ghcr.io')
+		expect(box).toHaveClass('placeholder:text-ink-3')
+	})
+
+	it('Save says what is missing until the login is complete (#1802)', async () => {
+		api('owner', () => [])
+		await connections()
+		await userEvent.click(await screen.findByRole('button', { name: 'Add registry login' }))
+		const dialog = await screen.findByRole('dialog')
+		const save = within(dialog).getByRole('button', { name: 'Save' })
+		expect(save).toBeDisabled()
+		expect(
+			within(dialog).getByText('To save, add the registry, the username and the token.'),
+		).toBeInTheDocument()
+		await userEvent.type(within(dialog).getByLabelText('Registry'), 'ghcr.io')
+		await userEvent.type(within(dialog).getByLabelText('Username'), 'acme-bot')
+		expect(within(dialog).getByText('To save, add the token.')).toBeInTheDocument()
+		await userEvent.type(within(dialog).getByLabelText('Token or password'), 'ghp_x')
+		expect(within(dialog).queryByText(/^To save, add/)).not.toBeInTheDocument()
+		expect(save).toBeEnabled()
+	})
+
+	it('asks for a classic GitHub token with read:packages under the token, for ghcr.io only (#1802)', async () => {
+		api('owner', () => [])
+		await connections()
+		await userEvent.click(await screen.findByRole('button', { name: 'Add registry login' }))
+		const dialog = await screen.findByRole('dialog')
+		const hint = 'A GitHub token (classic) with read:packages'
+		expect(within(dialog).queryByText(hint, { exact: false })).not.toBeInTheDocument()
+		await userEvent.type(within(dialog).getByLabelText('Registry'), 'ghcr.io')
+		expect(within(dialog).getByText(hint, { exact: false })).toBeInTheDocument()
+	})
+
+	it('says Push every build to is not how you build on GitHub (#1802)', async () => {
+		api('owner', () => [])
+		await connections()
+		await userEvent.click(await screen.findByRole('button', { name: 'Add registry login' }))
+		const dialog = await screen.findByRole('dialog')
+		expect(
+			within(dialog).getByText(
+				'This keeps a copy of builds made on your server. It is not how you build on GitHub.',
+				{
+					exact: false,
+				},
+			),
+		).toBeInTheDocument()
+	})
+
 	it('adds a registry login with a test image, and removes one', async () => {
 		let list: object[] = [REG]
 		const calls = api('owner', () => list, {

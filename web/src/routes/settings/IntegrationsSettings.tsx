@@ -500,6 +500,14 @@ function AddRegistry({
 		onOpenChange(o)
 	}
 	const ok = !!server.trim() && !!username.trim() && !!token
+	const isGhcr = server.trim().toLowerCase() === 'ghcr.io'
+	const missing = [
+		!server.trim() && 'the registry',
+		!username.trim() && 'the username',
+		!token && 'the token',
+	].filter(Boolean) as string[]
+	const missingText =
+		missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}` : missing[0]
 	const field = (
 		id: string,
 		label: string,
@@ -540,7 +548,7 @@ function AddRegistry({
 						'Registry',
 						server,
 						setServer,
-						{ placeholder: 'ghcr.io', className: 'font-mono' },
+						{ placeholder: 'e.g. ghcr.io', className: 'placeholder:text-ink-3' },
 						'For example ghcr.io, docker.io or registry.gitlab.com. A second login for the same registry replaces the first.',
 					)}
 					{field('reg-user', 'Username', username, setUsername, { placeholder: 'your-github-user' })}
@@ -550,7 +558,9 @@ function AddRegistry({
 						token,
 						setToken,
 						{ secret: true, placeholder: 'Paste a token with pull access' },
-						'Stored encrypted and never shown again after saving.',
+						isGhcr
+							? 'A GitHub token (classic) with read:packages. Stored encrypted and never shown again after saving.'
+							: 'Stored encrypted and never shown again after saving.',
 					)}
 					{field(
 						'reg-image',
@@ -566,7 +576,7 @@ function AddRegistry({
 						repo,
 						setRepo,
 						{ placeholder: 'ghcr.io/your-org/stackstead', className: 'font-mono' },
-						'Every image built from Git is also pushed to this repository, under its own tag, never latest. The login must be able to push there; it is checked before saving.',
+						'This keeps a copy of builds made on your server. It is not how you build on GitHub. Every image built from Git is also pushed to this repository, under its own tag, never latest. The login must be able to push there; it is checked before saving.',
 					)}
 					{save.error && (
 						<Alert variant="destructive">
@@ -575,6 +585,9 @@ function AddRegistry({
 						</Alert>
 					)}
 					<DialogFooter>
+						{!ok && (
+							<p className="text-note text-ink-3 sm:mr-auto sm:self-center">To save, add {missingText}.</p>
+						)}
 						<Button type="button" variant="outline" onClick={() => close(false)}>
 							Cancel
 						</Button>
