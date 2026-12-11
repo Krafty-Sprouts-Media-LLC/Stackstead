@@ -142,3 +142,55 @@ func TestUpdateOfAPinnedDatabaseReadsNothing(t *testing.T) {
 		t.Fatalf("steps = %v: a pinned database was asked its release", h.kinds())
 	}
 }
+
+// Review of #1656: the decision to pin follows what runs (live settings),
+// not what is staged: a release staged but not live is still pinned.
+func TestUpdatePinsWhenOnlyTheStagedSettingsNameARelease(t *testing.T) {
+	f := setup(t)
+	e, h := pinWorld(t, f, "PostgreSQL 18.1 (Debian 18.1-1.pgdg12+2) on x86_64-pc-linux-gnu", true)
+	ctx := context.Background()
+	db := oldDatabase(t, f, "db", "postgres")
+	admin := dev
+	admin.Role = tenancy.RoleAdmin
+	if _, err := f.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database,base}', '"trixie"') where id = $1`, db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into database_versions (service_id, running, newest, newest_ref) values ($1, '18.1', '18.2', '18@sha256:aa')`, db); err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.call(admin, "database.update", map[string]any{"databaseId": db})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if d, err := e.Wait(wctx, out["deploymentId"].(uuid.UUID)); err != nil || d.Status != deploys.StatusSucceeded {
+		t.Fatalf("deploy = %+v %v", d, err)
+	}
+	if !slices.Contains(h.kinds(), string(proto.JobDBQuery)) {
+		t.Fatalf("steps = %v: the release was not read", h.kinds())
+	}
+	s, _ := services.Get(ctx, f.pool, admin, f.ws, db)
+	if !strings.HasPrefix(s.LiveTag, "18-bookworm@") || dbSettings(t, s.LiveSettings.Database).Base != "bookworm" {
+		t.Fatalf("live tag %q, base %q: pinned to the running release", s.LiveTag, dbSettings(t, s.LiveSettings.Database).Base)
+	}
+}
+
+// Review of #1656: why the helper could not read the release (a stopped
+// database, say) is said, not hidden.
+func TestUpdateSaysWhyTheHelperCouldNotReadTheRelease(t *testing.T) {
+	f := setup(t)
+	_, h := pinWorld(t, f, "", true)
+	h.fail[proto.JobDBQuery] = "The database is not running, so its version cannot be read."
+	ctx := context.Background()
+	db := oldDatabase(t, f, "db", "postgres")
+	admin := dev
+	admin.Role = tenancy.RoleAdmin
+	if _, err := f.pool.Exec(ctx, `insert into database_versions (service_id, running, newest, newest_ref) values ($1, '18.1', '18.2', '18@sha256:aa')`, db); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.call(admin, "database.update", map[string]any{"databaseId": db})
+	if err == nil || !strings.Contains(err.Error(), "The database is not running") || !strings.Contains(err.Error(), "dump") {
+		t.Fatalf("err = %v, want the helper's reason and the dump way", err)
+	}
+}

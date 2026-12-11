@@ -69,7 +69,7 @@ func (e *Engine) registerDBUpdateActions(reg *actions.Registry) {
 			// can move to another Debian release and change how its text sorts
 			// under its indexes (#1656). Its release is read from the database
 			// and pinned first; if it can't be told, nothing changes.
-			if d.Engine == databases.Postgres && d.Base == "" && (s.LiveImage == "postgres" || proto.PGVectorImage(s.LiveImage)) {
+			if d.Engine == databases.Postgres && liveBase(s) == "" && (s.LiveImage == "postgres" || proto.PGVectorImage(s.LiveImage)) {
 				pinned, err := e.pinRelease(ctx, tx, s, d)
 				if err != nil {
 					return actions.Result{}, err
@@ -187,7 +187,13 @@ func (e *Engine) pinRelease(ctx context.Context, tx pgx.Tx, s services.Service, 
 	switch {
 	case err != nil:
 		return pinnedRelease{}, cannotTellRelease(s.Name, " (its server did not answer)")
-	case !res.OK || res.DBQuery == nil:
+	case !res.OK:
+		why := ""
+		if m := strings.TrimSuffix(strings.TrimSpace(res.Message), "."); m != "" {
+			why = " (" + m + ")"
+		}
+		return pinnedRelease{}, cannotTellRelease(s.Name, why)
+	case res.DBQuery == nil:
 		return pinnedRelease{}, cannotTellRelease(s.Name, "")
 	}
 	base, ok := databases.ReleaseOf(res.DBQuery.Version)
@@ -196,4 +202,14 @@ func (e *Engine) pinRelease(ctx context.Context, tx pgx.Tx, s services.Service, 
 	}
 	settings, image, tag := databases.WithRelease(live, base)
 	return pinnedRelease{settings: settings, image: image, tag: tag}, nil
+}
+
+// liveBase is the Debian release a database's live settings name, or "": what
+// runs decides whether it is pinned, not what is staged (review of #1656).
+func liveBase(s services.Service) string {
+	var l databases.Settings
+	if s.LiveSettings == nil || json.Unmarshal(s.LiveSettings.Database, &l) != nil {
+		return ""
+	}
+	return l.Base
 }
