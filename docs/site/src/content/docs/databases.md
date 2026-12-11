@@ -116,6 +116,8 @@ If any check fails, everything is put back as it was: the apps start again on th
 3. The database restarts on it; its apps wait a few seconds and sign in again by themselves.
 4. If the new version does not start, it goes back to the old one on the same data: a newer patch of the same line reads the same files. If anything is missing after that, restore the backup or snapshot from step 1.
 
+A PostgreSQL database made before 1.11.4 follows a plain tag such as `postgres:18`, which can move to another Debian release and change how its text sorts under its indexes. So before its first update Stackstead reads the release it runs on from the database itself, pins it (`18-bookworm` or `18-trixie`), and only then updates; the update stays on that release from then on. If the release can't be told (the server's helper is older or away, or the database says nothing about it), nothing is changed: the update is refused, and the message suggests a dump and restore into a new database instead.
+
 Activity says how it ended: *Updated*, or *Put back* with why. **Not now** hides the line until a newer version is out. The database's **Settings** say the exact version it runs and when Stackstead last looked.
 
 A **major** version is tried on a copy first, then upgraded. Owners only.

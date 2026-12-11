@@ -7,7 +7,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+- A PostgreSQL database made before 1.11.4 is pinned to the Debian release it runs on before its first update, so an update never changes it. If the release can't be told, the update is refused and a dump and restore is suggested (#1656).
 - An owner can ask a helper to let go of an old part it still holds stopped after an undone conversion: **Let the helper start it…** on the part's Settings (#1574).
+- A new part's database user no longer logs a warning at every make about a role it was never given (#1804).
 
 ## [1.14.0] - 2026-12-11
 
