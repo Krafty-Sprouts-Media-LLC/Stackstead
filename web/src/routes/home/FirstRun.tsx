@@ -17,15 +17,21 @@ type StepState = 'done' | 'now' | 'wait'
 export function FirstRun({
 	ws,
 	role,
+	servers,
 	hasServer,
 	hasProject,
 	hasDeploy,
+	appHref,
 }: {
 	ws: string
 	role: Role
+	/** Whether the servers have been read: until they have, nothing is ticked. */
+	servers: 'loading' | 'error' | 'ready'
 	hasServer: boolean
 	hasProject: boolean
 	hasDeploy: boolean
+	/** The added app's page, where its first deploy is followed. */
+	appHref?: string
 }) {
 	const admin = atLeast(role, 'admin')
 	const steps: {
@@ -33,7 +39,7 @@ export function FirstRun({
 		title: string
 		text: string
 		/** The button, when this step is the one to do and the person may do it. */
-		action?: { href: string; label: string }
+		action?: { href: string; label: string; plus?: boolean }
 		/** What a step that is not the one to do says instead (who may, or what it waits for). */
 		note: string
 	}[] = [
@@ -41,26 +47,30 @@ export function FirstRun({
 			done: hasServer,
 			title: 'Join your first server',
 			text: 'One command on any Ubuntu or Debian machine. It joins in about a minute.',
-			action: admin ? { href: `/${ws}/new/server`, label: 'Add a server' } : undefined,
+			action: admin ? { href: `/${ws}/new/server`, label: 'Add a server', plus: true } : undefined,
 			note: 'An owner or admin of this workspace adds servers.',
 		},
 		{
 			done: hasProject,
 			title: 'Add your first app',
 			text: 'Pick its GitHub repository. Stackstead reads it and proposes its parts, server and variables.',
-			action: admin && hasServer ? { href: `/${ws}/new/app`, label: 'Add an app' } : undefined,
+			action: admin && hasServer ? { href: `/${ws}/new/app`, label: 'Add an app', plus: true } : undefined,
 			note: hasServer ? 'An owner or admin of this workspace adds apps.' : 'Once a server has joined.',
 		},
 		{
 			done: hasDeploy,
 			title: 'Deploy it',
 			text: 'Adding an app ends with its first deploy. Stackstead starts it and checks it is answering.',
+			action: appHref ? { href: appHref, label: 'Open the app' } : undefined,
 			note: 'Ticks when the app is live.',
 		},
 	]
 	// The first step not done is the one to do; the others wait.
-	const at = steps.findIndex((s) => !s.done)
-	const stateOf = (i: number): StepState => (steps[i].done ? 'done' : i === at ? 'now' : 'wait')
+	// While the servers are unread nothing is ticked and nothing is the one to do.
+	const read = servers === 'ready'
+	const at = read ? steps.findIndex((s) => !s.done) : -1
+	const stateOf = (i: number): StepState =>
+		!read ? 'wait' : steps[i].done ? 'done' : i === at ? 'now' : 'wait'
 
 	return (
 		<div className="@container mt-1.5 grid gap-8.5" data-v7="h7e">
@@ -80,7 +90,13 @@ export function FirstRun({
 					{steps.map((s, i) => {
 						const state = stateOf(i)
 						let foot: ReactNode
-						if (state === 'done')
+						if (!read && i === 0)
+							foot = (
+								<span data-v7="h7e-note" className="text-note text-ink-3">
+									{servers === 'error' ? 'The servers could not be read.' : 'Looking at the servers…'}
+								</span>
+							)
+						else if (state === 'done')
 							foot = (
 								<span data-v7="h7e-ok" className="text-note font-medium text-ok-ink">
 									Done
@@ -89,7 +105,7 @@ export function FirstRun({
 						else if (state === 'now' && s.action)
 							foot = (
 								<Go data-v7="h7e-btn" href={s.action.href} className={buttonVariants({ size: 'sm' })}>
-									<Glyph name="plus" size="sm" aria-hidden="true" />
+									{s.action.plus && <Glyph name="plus" size="sm" aria-hidden="true" />}
 									{s.action.label}
 								</Go>
 							)

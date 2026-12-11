@@ -1,9 +1,9 @@
-// Home, v6 (redesign/v6/views/home.js): the whole installation as a control
+// Home, v7 (redesign/v7/views/home7.js): the whole installation as a control
 // system. The headline is the state; live figures and the traffic line; what
 // needs you, each with its cause and where to fix it, beside what is happening
 // now; where everything runs, each server a lane of app blocks; then the
 // Stackstead way, backups and Stackstead itself. No number is made up: no data
-// says so. A workspace with no app yet gets the first-run guide.
+// says so. A workspace whose first app has not deployed yet gets the first-run guide.
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { ArrowRightIcon, CheckIcon, PlusIcon, ServerIcon, SparklesIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -346,16 +346,22 @@ export function HomePage() {
 	const hasTraffic = !!ov && ov.traffic.requests.some((v) => v != null)
 	const noTraffic = overview.isError ? 'Could not be read' : ov ? 'No traffic yet' : 'Looking…'
 
-	// The first-run guide: no app yet (#414), and alone while there is no server either.
-	if (projects.data?.length === 0) {
-		const noServer = servers.data?.length === 0
+	// The first-run guide (#414, #1801): until an app has been deployed. Any deploy ends it, even a
+	// failed one: its failure is what needs you, and the main Home says so. The deploys are read
+	// before the guide replaces the main Home, so a normal workspace never flashes it.
+	const hasProject = list.length > 0
+	const ofApps = deps.filter((d) => list.some((p) => p.id === d.projectId))
+	const deployed = hasProject && ofApps.some((d) => d.status === 'succeeded')
+	if (projects.isSuccess && (!hasProject || (recent.isSuccess && ofApps.length === 0))) {
 		return (
 			<FirstRun
 				ws={w.id}
 				role={w.role}
-				hasServer={!noServer}
-				hasProject={false}
-				hasDeploy={deps.length > 0}
+				servers={servers.isError ? 'error' : servers.isSuccess ? 'ready' : 'loading'}
+				hasServer={(servers.data?.length ?? 0) > 0}
+				hasProject={hasProject}
+				hasDeploy={deployed}
+				appHref={hasProject ? `/${w.id}/apps/${list[0].id}` : undefined}
 			/>
 		)
 	}
