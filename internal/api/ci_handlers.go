@@ -83,6 +83,11 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "Send a deploy token: Authorization: Bearer ss_d_... (create one in Settings, API tokens)."}, s.Logf)
 		return
 	}
+	// A workflow of an app built on GitHub signs in with GitHub's token for its run.
+	if !inAddress && looksLikeJWT(raw) {
+		s.oidcDeploy(w, r, raw)
+		return
+	}
 	t, err := tokens.Lookup(ctx, s.Pool, raw)
 	if err != nil {
 		WriteError(w, errBadToken, s.Logf)
@@ -181,10 +186,8 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		creator := actions.Actor{Kind: actions.ActorPerson, UserID: t.UserID, Role: m.Role}
 		if _, err := services.GetGroup(ctx, s.Pool, creator, t.WorkspaceID, target); err != nil {
 			if _, err := services.Get(ctx, s.Pool, creator, t.WorkspaceID, target); err != nil {
-				if _, err := projects.Get(ctx, s.Pool, creator, t.WorkspaceID, target); err != nil { // an app (#1800)
-					WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy this project. Ask a developer who can to make a new one."}, s.Logf)
-					return
-				}
+				WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy this project. Ask a developer who can to make a new one."}, s.Logf)
+				return
 			}
 		}
 		// A service in a deploy group deploys with the whole group. A token
@@ -231,33 +234,38 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		in["serviceId"] = target
 		targets = []services.Service{svc}
 	} else if _, err := projects.Get(ctx, s.Pool, actor, t.WorkspaceID, target); err == nil {
-		// An app built on GitHub (#1800): one call deploys every part the
-		// workflow built, each with its own image.
-		_, built, err := deploys.AppBuiltParts(ctx, s.Pool, actor, t.WorkspaceID, target)
-		var off *deploys.NotOnGitHubError
-		switch {
-		case errors.As(err, &off):
-			WriteError(w, &Error{Status: http.StatusConflict, Code: "builds_on_server", Message: off.Error()}, s.Logf)
-			return
-		case err != nil:
-			WriteError(w, err, s.Logf)
-			return
-		}
-		in["projectId"] = target
-		targets = built
+		// An app that builds on GitHub deploys from its workflow, which
+		// signs in with GitHub; no token deploys it (#1800).
+		WriteError(w, invalid("An app is deployed from its GitHub workflow, which signs in with GitHub, so a token cannot deploy it. Deploy a service or a deploy group with a token, or run the app's workflow."), s.Logf)
+		return
 	} else {
 		WriteError(w, errNotFound, s.Logf)
 		return
 	}
 	// A service that builds from Git deploys on push; a tag from CI has
 	// nothing to say about it. One such service refuses its whole group.
-	if _, app := in["projectId"]; !app {
-		if git := services.GitActive(targets); len(git) > 0 {
-			WriteError(w, &Error{Status: http.StatusConflict, Code: "builds_from_git", Message: git[0] + " builds from Git, so it deploys on push. Remove the Stackstead deploy step from your workflow, or switch the service back to an image from a registry."}, s.Logf)
-			return
-		}
+	if git := services.GitActive(targets); len(git) > 0 {
+		WriteError(w, &Error{Status: http.StatusConflict, Code: "builds_from_git", Message: git[0] + " builds from Git, so it deploys on push. Remove the Stackstead deploy step from your workflow, or switch the service back to an image from a registry."}, s.Logf)
+		return
 	}
-	out, err := s.Actions.Execute(ctx, "deploy.request", actions.Call{Actor: actor, WorkspaceID: t.WorkspaceID, Input: mustJSON(in)})
+	// A part of an app that builds on GitHub is deployed by the app's
+	// workflow, not by an older token for the part or its group (#1800).
+	if app, on, err := deploys.OnGitHub(ctx, s.Pool, t.WorkspaceID, targets); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	} else if on {
+		WriteError(w, &Error{Status: http.StatusConflict, Code: "builds_on_github", Message: app + " builds on GitHub, so its production parts are deployed by its GitHub workflow, which signs in with GitHub. Remove the Stackstead deploy step that uses this token, or change where the app builds (Settings, Code & build)."}, s.Logf)
+		return
+	}
+	s.runDeploy(w, r, t.WorkspaceID, actor, in, &t, wait)
+}
+
+// runDeploy asks deploy.request to deploy and answers: the result when wait
+// is set (up to CIWait), otherwise at once with the deployment queued. tok is
+// the deploy token that asked, nil for a workflow that signed in with GitHub.
+func (s *server) runDeploy(w http.ResponseWriter, r *http.Request, ws uuid.UUID, actor actions.Actor, in map[string]any, tok *tokens.Token, wait bool) {
+	ctx := r.Context()
+	out, err := s.Actions.Execute(ctx, "deploy.request", actions.Call{Actor: actor, WorkspaceID: ws, Input: mustJSON(in)})
 	var running *deploys.RunningError
 	if errors.As(err, &running) {
 		// #1341: the running deployment's id and page, beside the error, as
@@ -266,9 +274,9 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		// own target, as GET /api/v1/deploy/{id} checks); for another, such
 		// as one part's deploy under a group's token, only the refusal
 		// (review of #1344).
-		if t.Scope == tokens.ScopeDeploy {
-			d, err := deploys.Get(ctx, s.Pool, t.WorkspaceID, running.DeploymentID)
-			own := err == nil && deploys.OwnsDeployment(ctx, s.Pool, t.WorkspaceID, *t.TargetID, d)
+		if tok != nil && tok.Scope == tokens.ScopeDeploy {
+			d, err := deploys.Get(ctx, s.Pool, ws, running.DeploymentID)
+			own := err == nil && deploys.OwnsDeployment(*tok.TargetID, d)
 			if !own {
 				writeJSON(w, http.StatusConflict, map[string]any{
 					"error": map[string]any{"code": "deploy_running", "message": running.Error()}, "status": "refused",
@@ -276,7 +284,7 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 				return
 			}
 		}
-		url := strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+t.WorkspaceID.String()+"/deployments/"+running.DeploymentID.String())
+		url := strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+ws.String()+"/deployments/"+running.DeploymentID.String())
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":        map[string]any{"code": "deploy_running", "message": running.Error(), "deploymentId": running.DeploymentID},
 			"deploymentId": running.DeploymentID, "status": "refused", "url": url,
@@ -295,7 +303,7 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		all = ids
 	}
 	// The deployment's own page: its steps and log as they happen.
-	url := strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+t.WorkspaceID.String()+"/deployments/"+id.String())
+	url := strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+ws.String()+"/deployments/"+id.String())
 	answer := func(m map[string]any) map[string]any {
 		if len(all) > 1 {
 			m["deploymentIds"] = all
@@ -334,7 +342,7 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		return
 	}
 	if failed.ID != id {
-		url = strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+t.WorkspaceID.String()+"/deployments/"+failed.ID.String())
+		url = strings.TrimRight(s.publicURL(), "/") + links.Named(ctx, s.Pool, "/w/"+ws.String()+"/deployments/"+failed.ID.String())
 	}
 	writeJSON(w, 422, answer(map[string]any{
 		"error":        map[string]any{"code": "deploy_failed", "message": failed.Reason, "detail": "Failed at " + failed.FailedStep + ". The current version keeps running."},
@@ -413,7 +421,7 @@ func (s *server) ciDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := deploys.Get(ctx, s.Pool, t.WorkspaceID, id)
-	own := err == nil && deploys.OwnsDeployment(ctx, s.Pool, t.WorkspaceID, *t.TargetID, d)
+	own := err == nil && deploys.OwnsDeployment(*t.TargetID, d)
 	if !own {
 		WriteError(w, errNotFound, s.Logf) // another target's, or none: never said which
 		return

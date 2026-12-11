@@ -154,6 +154,9 @@ type Deps struct {
 	// BuildPublisher puts the Build on GitHub workflow into a repository; nil
 	// uses the connected GitHub App (tests pass a fake).
 	BuildPublisher apps.BuildPublisher
+	// OIDC verifies the sign-in a GitHub Actions run gives a deploy call
+	// (#1800); nil reads GitHub.com's keys. Tests pass a fake key set.
+	OIDC *github.OIDC
 	// GitHubClient talks to GitHub's API; nil means one for GitHubURL (tests pass a fake).
 	GitHubClient *github.Client
 	// GitHubHandler is the pipeline's side of GitHub's webhook; nil records
@@ -225,6 +228,9 @@ type server struct {
 func NewRouter(d Deps) *http.ServeMux {
 	if d.Now == nil {
 		d.Now = time.Now
+	}
+	if d.OIDC == nil {
+		d.OIDC = &github.OIDC{} // one, so GitHub's keys are kept between calls
 	}
 	if d.Logf == nil {
 		d.Logf = func(string, ...any) {}
