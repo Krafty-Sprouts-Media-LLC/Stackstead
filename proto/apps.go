@@ -400,6 +400,9 @@ func IsAnonVolume(name string) bool {
 // ContainerStats is one reading of a copy's use: CPU as a share of the whole
 // server, memory and its limit, and byte totals since the copy started.
 type ContainerStats struct {
+	// ID is the copy's full Docker id, which names its cgroup (#1795); empty
+	// where the driver does not know it.
+	ID             string
 	CPUPct         float64
 	MemBytes       int64
 	MemLimitBytes  int64

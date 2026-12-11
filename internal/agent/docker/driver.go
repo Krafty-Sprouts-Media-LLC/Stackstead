@@ -947,7 +947,7 @@ func (d *Driver) Stats(ctx context.Context, id string) (proto.ContainerStats, er
 	if err := json.NewDecoder(res.Body).Decode(&st); err != nil {
 		return proto.ContainerStats{}, err
 	}
-	var out proto.ContainerStats
+	out := proto.ContainerStats{ID: st.ID}
 	cpuDelta := float64(st.CPUStats.CPUUsage.TotalUsage) - float64(st.PreCPUStats.CPUUsage.TotalUsage)
 	sysDelta := float64(st.CPUStats.SystemUsage) - float64(st.PreCPUStats.SystemUsage)
 	if cpuDelta > 0 && sysDelta > 0 {

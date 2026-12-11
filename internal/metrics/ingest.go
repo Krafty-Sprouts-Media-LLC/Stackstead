@@ -73,12 +73,13 @@ func insertCopies(ctx context.Context, q db.Querier, svc, serverID uuid.UUID, at
 			continue
 		}
 		if _, err := q.Exec(ctx, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes, samples)
-			values ($1, $2, $3, $4, 60, date_trunc('minute', $5::timestamptz), $6, $6, $7, 1)
+			values ($1, $2, $3, $4, 60, date_trunc('minute', $5::timestamptz), $6, $8, $7, 1)
 			on conflict (service_id, container, started_at, step, at) do update set
 				avg_bytes = (copy_memory.avg_bytes * copy_memory.samples + excluded.avg_bytes) / (copy_memory.samples + 1),
 				peak_bytes = greatest(copy_memory.peak_bytes, excluded.peak_bytes),
 				limit_bytes = excluded.limit_bytes, samples = copy_memory.samples + 1`,
-			svc, serverID, c.Name, c.StartedAt, at, c.MemBytes, max(c.MemLimitBytes, 0)); err != nil {
+			// The kernel's peak between samples (#1795), when the helper sent one above the sample.
+			svc, serverID, c.Name, c.StartedAt, at, c.MemBytes, max(c.MemLimitBytes, 0), max(c.MemBytes, c.PeakBytes)); err != nil {
 			return err
 		}
 	}

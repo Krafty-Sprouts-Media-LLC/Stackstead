@@ -497,3 +497,34 @@ func TestSamplesOnlyForTheServersWorkspace(t *testing.T) {
 		}
 	}
 }
+
+// #1795: a copy's true peak between samples (cgroup memory.peak) is kept as
+// the minute's peak when it is above the sampled memory; without one, the
+// sample is the peak, as an older helper sends.
+func TestInsertContainers_KeepsTheCopyPeakBetweenSamples(t *testing.T) {
+	ctx := context.Background()
+	pool, server := newServer(t)
+	svc := partOn(t, pool, server)
+	at := time.Now().UTC().Truncate(time.Minute).Add(5 * time.Second)
+	start := at.Add(-time.Hour)
+	send := func(at time.Time, mem, peak int64) {
+		t.Helper()
+		cs := []proto.CopyMem{{Name: "c-1", StartedAt: start, MemBytes: mem, MemLimitBytes: 768 << 20, PeakBytes: peak}}
+		if err := metrics.InsertContainers(ctx, pool, server, at, []proto.ContainerSample{{ServiceID: svc.String(), MemBytes: mem, Copies: cs}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(at, 146<<20, 690<<20)                    // a spike the sample missed
+	send(at.Add(15*time.Second), 150<<20, 0)      // no peak sent: the sample counts
+	send(at.Add(30*time.Second), 100<<20, 50<<20) // a peak below the sample is no peak
+	var peak, avg int64
+	if err := pool.QueryRow(ctx, `select peak_bytes, avg_bytes from copy_memory where service_id = $1 and step = 60`, svc).Scan(&peak, &avg); err != nil {
+		t.Fatal(err)
+	}
+	if peak != 690<<20 {
+		t.Fatalf("peak = %d MB, want 690", peak>>20)
+	}
+	if avg > 200<<20 {
+		t.Fatalf("average = %d MB: the spike must not count into the average", avg>>20)
+	}
+}

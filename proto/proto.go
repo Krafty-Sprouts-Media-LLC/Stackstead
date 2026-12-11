@@ -291,6 +291,12 @@ type CopyMem struct {
 	StartedAt     time.Time `json:"startedAt"`
 	MemBytes      int64     `json:"memBytes"`
 	MemLimitBytes int64     `json:"memLimitBytes"`
+	// PeakBytes is the copy's highest memory since the last sample, from its
+	// cgroup's memory.peak (#1795): a climb and a crash inside one sample's 15
+	// seconds still show. 0 is not known (cgroup v1, an older kernel, or no
+	// new peak): the control server then takes MemBytes as the peak. An older
+	// helper sends none.
+	PeakBytes int64 `json:"peakBytes,omitempty"`
 }
 
 // SiteSample is one address's requests since the previous sample, read from
