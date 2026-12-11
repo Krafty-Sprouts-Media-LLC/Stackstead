@@ -200,6 +200,20 @@ export function localLogLines(lines: string[], createdAt: string): string[] {
 	})
 }
 
+/**
+ * A moment as the viewer's own clock, with its offset: "2026-12-11 06:03:02.123+01:00". For a log
+ * taken out of the page, whose first line says so (LOCAL_TIMES_NOTE). Not a date it can read: it
+ * is returned as it came.
+ */
+export function localStamp(iso: string): string {
+	const d = new Date(iso)
+	if (Number.isNaN(d.getTime())) return iso
+	const off = -d.getTimezoneOffset()
+	const p = (n: number, w = 2) => String(Math.abs(n)).padStart(w, '0')
+	const ms = /\.\d+/.test(iso) ? `.${p(d.getMilliseconds(), 3)}` : ''
+	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${ms}${off < 0 ? '-' : '+'}${p(Math.trunc(off / 60))}:${p(off % 60)}`
+}
+
 /** The first line of a log taken out of the page: it says whose clock the times are on. */
 export const LOCAL_TIMES_NOTE = () => `# Times are in your local time (${zoneName()}).`
 

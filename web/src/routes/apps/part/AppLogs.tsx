@@ -34,6 +34,7 @@ import {
 	LogFind,
 	LogFoot,
 	LogRow,
+	logsAsText,
 	SPAN_MS,
 	TIMES,
 	type Time,
@@ -371,10 +372,7 @@ export function AppLogs({
 
 	const partName = (r: Row) => (every ? r.part : (chosen?.name ?? ''))
 	const exportRows = () => (around ? rows : shown)
-	const asText = () =>
-		exportRows()
-			.map((r) => `${r.at} ${partName(r)} ${r.level ?? ''} ${r.text}`)
-			.join('\n')
+	const asText = () => logsAsText(exportRows(), partName)
 	const fresh = frozen ? Math.max(0, all.length - frozen.length) : 0
 	const hueFor = (id: string) => {
 		const s = services.find((x) => x.id === id)
