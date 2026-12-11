@@ -108,12 +108,13 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const set = parts.reduce((t, x) => t + (x.limitBytes || x.memBytes), 0)
 	// What needs you in the copy shown: the open alerts of its parts, as on Home.
 	// Its server's own alerts are its trouble too (#1712).
+	// Red first: an amber one (a disk forecast weeks away) never comes before one that affects visitors (#1798).
 	const mine = [
 		...serverAlerts(alerts.data ?? [], serverId),
 		...(alerts.data ?? []).filter(
 			(a) => a.state === 'open' && a.serviceId && parts.some((x) => x.id === a.serviceId),
 		),
-	]
+	].sort((a, b) => Number(alertStrip(a).tone === 'warn') - Number(alertStrip(b).tone === 'warn'))
 	const todos = (notes.data ?? []).filter((n) => n.kind === 'todo')
 	const todoLeft = todos.filter((n) => !n.doneAt).length
 	const exceptions = (notes.data ?? []).filter((n) => n.kind === 'exception')
@@ -158,9 +159,9 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 												}}
 											/>
 										)}
-										{strip.clearCache && (
-											<Go href={`${a.link}/settings?sec=builds`} className={OUTLINE}>
-												Clear the build cache
+										{strip.action && (
+											<Go href={strip.action.link} className={OUTLINE}>
+												{strip.action.label}
 											</Go>
 										)}
 										<Go href={a.link} className={OUTLINE}>

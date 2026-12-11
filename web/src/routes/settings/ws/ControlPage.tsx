@@ -15,6 +15,7 @@ import {
 	SparklesIcon,
 } from 'lucide-react'
 import { useState } from 'react'
+import { alertsQuery } from '@/api/alerts'
 import type { ServiceCoverage } from '@/api/backups'
 import { api } from '@/api/client'
 import { controlMachineQuery } from '@/api/control'
@@ -36,7 +37,7 @@ import { Tabs } from '@/components/tabs'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ago, gb, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { serverState } from '@/routes/servers/head'
+import { diskForecast, serverState } from '@/routes/servers/head'
 import { OwnLogs } from '@/routes/servers/OwnLogs'
 import { version } from '@/routes/servers/parts'
 import { serversQuery } from '@/routes/servers/queries'
@@ -208,6 +209,7 @@ function Overview({
 		refetchInterval: (q) => (q.state.data?.progress?.step ? 2000 : false),
 	})
 	const control = useQuery(controlQuery)
+	const alerts = useQuery(alertsQuery(w.id))
 	const backup = useQuery({
 		queryKey: ['platform-backup'],
 		queryFn: () =>
@@ -446,7 +448,7 @@ function Overview({
 								h: 'State',
 								w: 'minmax(150px, 1fr)',
 								cell: (s) => {
-									const st = serverState(s)
+									const st = serverState(s, 'row', diskForecast(alerts.data, s.id))
 									return <StateWord tone={st.tone}>{st.word}</StateWord>
 								},
 							},

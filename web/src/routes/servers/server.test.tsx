@@ -129,7 +129,32 @@ describe('one server', () => {
 		})
 		renderAt('/w1/servers/s1')
 		const word = await screen.findByText('Healthy · disk filling')
-		expect(word).toBeInTheDocument()
+		expect(word).toHaveClass('text-warn')
+		expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
+	})
+
+	it('says Disk full in about 2 days, in red, once the forecast is an outage', async () => {
+		api(server({ latest: { ...server().latest, diskUsedBytes: 28 * GB } as Server['latest'] }), {
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						{
+							id: 'a1',
+							kind: 'disk-filling',
+							subjectKind: 'server',
+							subjectId: 's1',
+							state: 'open',
+							severity: 'outage',
+							name: 'main-01',
+							what: "main-01's disk will be full in about 2 days at its pace (28% now).",
+							link: '/w1/servers/s1',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText('Disk full in about 2 days')).toHaveClass('text-err')
 		expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
 	})
 

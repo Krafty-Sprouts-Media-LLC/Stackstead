@@ -71,6 +71,9 @@ describe('a disk forecast on an app page', () => {
 			title: 'Disk filling: biokposerver',
 			what: "biokposerver's disk will be full in about 12 days at its pace (28% now). 8.6 GB of it is build cache, safe to clear.",
 			link: '/w1/servers/s1',
+			cause: {
+				action: { label: 'Clear the build cache', link: '/w1/servers/s1/settings?sec=builds' },
+			},
 			...over,
 		}) as Alert
 
@@ -78,7 +81,7 @@ describe('a disk forecast on an app page', () => {
 		expect(alertStrip(disk())).toMatchObject({
 			tone: 'warn',
 			title: "biokposerver's disk is filling",
-			clearCache: true,
+			action: { label: 'Clear the build cache', link: '/w1/servers/s1/settings?sec=builds' },
 		})
 	})
 
@@ -86,16 +89,13 @@ describe('a disk forecast on an app page', () => {
 		expect(alertStrip(disk({ severity: 'outage' })).tone).toBe('err')
 	})
 
-	it('offers the build cache only when the alert says how much of it is cache', () => {
-		expect(
-			alertStrip(disk({ what: "biokposerver's disk will be full in about 12 days at its pace (28% now)." }))
-				.clearCache,
-		).toBe(false)
+	it('offers the way out only when the alert carries one, whatever its words say', () => {
+		expect(alertStrip(disk({ cause: null })).action).toBeNull()
 	})
 
 	it('leaves other alerts as they were: action is red, advisory amber, own words', () => {
 		const a = { kind: 'server-silent', severity: 'action', title: 'x stopped reporting', what: 'w' } as Alert
-		expect(alertStrip(a)).toMatchObject({ tone: 'err', title: 'x stopped reporting', clearCache: false })
+		expect(alertStrip(a)).toMatchObject({ tone: 'err', title: 'x stopped reporting', action: null })
 		expect(alertStrip({ ...a, severity: 'advisory' } as Alert).tone).toBe('warn')
 	})
 })

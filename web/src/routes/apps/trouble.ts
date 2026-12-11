@@ -147,27 +147,27 @@ export const isDiskForecast = (a: Pick<Alert, 'kind'>) => a.kind === 'disk-filli
 /**
  * How an alert reads as a strip on an app page: its tone, its title and its words (#1798). A disk
  * forecast that is not yet an outage is amber, since red means visitors are affected, and it is the
- * server's: "main-01's disk is filling", with Clear the build cache offered when the alert says part
- * of the disk is build cache.
+ * server's: "main-01's disk is filling". Its cause's action, when it has one (Clear the build cache),
+ * is offered beside Open it; the page sends it, no words are matched.
  */
 export function alertStrip(a: Alert): {
 	tone: 'err' | 'warn'
 	title: string
 	cause: string
-	clearCache: boolean
+	action: { label: string; link: string } | null
 } {
 	if (isDiskForecast(a))
 		return {
 			tone: a.severity === 'outage' ? 'err' : 'warn',
 			title: `${a.name}'s disk is filling`,
 			cause: a.what,
-			clearCache: /of it is build cache/.test(a.what),
+			action: a.cause?.action ?? null,
 		}
 	return {
 		tone: a.severity === 'advisory' || isBackupAlert(a) ? 'warn' : 'err',
 		title: a.title,
 		cause: a.what,
-		clearCache: false,
+		action: null,
 	}
 }
 

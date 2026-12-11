@@ -4,7 +4,7 @@
 // tabs Overview, Logs (the helper's own log, #880), Terminal and Settings (redesign/v6 views/servers.js).
 import { useQuery } from '@tanstack/react-query'
 import { CopyIcon, ServerIcon, SparklesIcon, TerminalSquareIcon } from 'lucide-react'
-import { alertsQuery } from '@/api/alerts'
+import { type Alert, alertsQuery } from '@/api/alerts'
 import { overviewQuery } from '@/api/overview'
 import type { Server } from '@/api/types'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
@@ -29,7 +29,7 @@ export type ServerTab = 'overview' | 'logs' | 'terminal' | 'settings'
 export function serverState(
 	s: Server,
 	where: 'head' | 'row' = 'row',
-	filling = false,
+	forecast?: Pick<Alert, 'severity' | 'what'>,
 ): { tone: DotTone; word: string } {
 	const head = where === 'head'
 	if (s.status === 'online' && unreachable(s as Server & Software))
@@ -38,20 +38,27 @@ export function serverState(
 	if (u && u.disk >= 80)
 		return { tone: 'warn', word: head ? `Running, disk ${u.disk}% full` : `Disk ${u.disk}% full` }
 	const [tone, word] = CONN[s.status]
-	// One story (#1798): never Healthy beside an open disk forecast.
-	if (s.status === 'online' && filling) return { tone: 'warn', word: 'Healthy · disk filling' }
+	// One story (#1798): never Healthy beside an open disk forecast. Within days it is red and says when.
+	if (s.status === 'online' && forecast) {
+		if (forecast.severity === 'outage') {
+			const when = /will be full in (about \d+ days?|less than a day)/.exec(forecast.what)?.[1]
+			return { tone: 'err', word: when ? `Disk full in ${when}` : 'Disk filling fast' }
+		}
+		return { tone: 'warn', word: 'Healthy · disk filling' }
+	}
 	return s.status === 'online' ? { tone, word: 'Healthy' } : { tone, word }
 }
+
+/** The open disk forecast of one server among the open alerts, if there is one (#1798). */
+export const diskForecast = (alerts: Alert[] | undefined, serverId: string): Alert | undefined =>
+	alerts?.find((a) => a.state === 'open' && a.kind === 'disk-filling' && a.subjectId === serverId)
 
 /** The header and tabs. onInstall opens the install command. */
 export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; onInstall: () => void }) {
 	const w = useCurrentWorkspace()
 	const assistant = useOptionalAssistant()
 	const alerts = useQuery(alertsQuery(w.id))
-	const filling = (alerts.data ?? []).some(
-		(a) => a.state === 'open' && a.kind === 'disk-filling' && a.subjectId === s.id,
-	)
-	const st = serverState(s, 'head', filling)
+	const st = serverState(s, 'head', diskForecast(alerts.data, s.id))
 	const ov = useQuery(overviewQuery(w.id, '1h'))
 	const apps = ov.data?.servers.find((x) => x.id === s.id)?.apps.length
 	const sw = s as Server & Software
