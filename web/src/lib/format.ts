@@ -9,6 +9,20 @@ export function gb(bytes: number): string {
 	return `${v < 10 ? v.toFixed(1) : Math.round(v)} GB`
 }
 
+/**
+ * How old a figure is, for numbers that are re-read often (#1795): "as of 12 s ago",
+ * then minutes and hours. `readAt` is when the figure was current, in ms on the browser's clock
+ * (a sample's time, or the moment of a read); 0 is no figure yet and says nothing.
+ */
+export function asOf(readAt: number, now = Date.now()): string {
+	if (!readAt) return ''
+	const s = Math.max(0, Math.round((now - readAt) / 1000))
+	if (s < 3) return 'as of just now'
+	if (s < 60) return `as of ${s} s ago`
+	if (s < 3600) return `as of ${Math.round(s / 60)} min ago`
+	return `as of ${Math.round(s / 3600)} h ago`
+}
+
 /** Memory as V7's lists say it (redesign/v7 fmtMb): "512 MB" below a gigabyte, else gigabytes to one decimal, a whole one without it: "2 GB", "1.5 GB". */
 export function mem(bytes: number): string {
 	const mb = bytes / 1024 ** 2
@@ -156,6 +170,18 @@ export function whenIn(iso: string, now = new Date()): string {
 	return d.toDateString() === now.toDateString() ? clock(iso) : `${day(iso, now)} ${clock(iso)}`
 }
 
+/** A local clock time with seconds: "14:32:07"; empty for no time. */
+export function clockSeconds(iso?: string | null): string {
+	return iso
+		? new Date(iso).toLocaleTimeString([], {
+				hour: '2-digit',
+				minute: '2-digit',
+				second: '2-digit',
+				hour12: false,
+			})
+		: ''
+}
+
 /** A local clock time: "14:32". */
 export function clock(iso: string): string {
 	return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
@@ -198,6 +224,20 @@ export function localLogLines(lines: string[], createdAt: string): string[] {
 		prev = secs
 		return localLogLine(line, zoneOffset(new Date(day + secs * 1000).toISOString()))
 	})
+}
+
+/**
+ * A moment as the viewer's own clock, with its offset: "2026-12-11 06:03:02.123+01:00". For a log
+ * taken out of the page, whose first line says so (LOCAL_TIMES_NOTE). Not a date it can read: it
+ * is returned as it came.
+ */
+export function localStamp(iso: string): string {
+	const d = new Date(iso)
+	if (Number.isNaN(d.getTime())) return iso
+	const off = -d.getTimezoneOffset()
+	const p = (n: number, w = 2) => String(Math.abs(n)).padStart(w, '0')
+	const ms = /\.\d+/.test(iso) ? `.${p(d.getMilliseconds(), 3)}` : ''
+	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}${ms}${off < 0 ? '-' : '+'}${p(Math.trunc(off / 60))}:${p(off % 60)}`
 }
 
 /** The first line of a log taken out of the page: it says whose clock the times are on. */

@@ -8,6 +8,7 @@ import { addresses7 } from './addresses.mjs'
 import { deployments } from './deployments.mjs'
 import { files7, filesNone7 } from './files.mjs'
 import { frame } from './frame.mjs'
+import { homeEmpty7 } from './home-empty.mjs'
 import { logs } from './logs.mjs'
 import { map7, mapProxy7 } from './map.mjs'
 import { metrics7 } from './metrics.mjs'
@@ -38,4 +39,5 @@ export const PAGES = [
 	mapProxy7,
 	restore7,
 	addApp7,
+	homeEmpty7,
 ]

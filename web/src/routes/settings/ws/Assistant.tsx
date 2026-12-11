@@ -39,7 +39,8 @@ export function useAssistantLines(): { lines: Line[]; dialogs: ReactNode; detail
 			k: 'ai-installation',
 			label: 'For this installation',
 			type: 'info',
-			text: 'Off: an instance admin turned the assistant off for every workspace.',
+			text: 'Off',
+			note: 'An instance admin turned the assistant off for every workspace.',
 		})
 	lines.push(
 		{

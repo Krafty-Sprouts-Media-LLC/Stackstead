@@ -39,6 +39,8 @@ export interface Line {
 	opts?: [Value, string][]
 	apply?: Apply
 	mono?: boolean
+	/** How a text value reads in the line, when it is long; the whole value stays in its title and in the editor. */
+	shown?: (v: string) => string
 	/** Shown for an empty text value. */
 	empty?: string
 	min?: number
@@ -46,8 +48,10 @@ export interface Line {
 	/** For action: the button's word. */
 	cta?: string
 	danger?: boolean
-	/** For info: what it says. */
+	/** For info: what it says. Keep it short, a figure or a few words (#1808); an explanation goes in `note`. */
 	text?: ReactNode
+	/** An explanation, drawn under the label at the row's full width, so it never shares the label's line or the value's (#1808). */
+	note?: ReactNode
 	/** A second line under its name (V7 .sline .sh), such as where a value comes from. */
 	hint?: ReactNode
 	/** Move the value down when it needs more room than the label can spare. */
@@ -137,7 +141,7 @@ async function put(l: Line, v: Value) {
 	}
 }
 
-function TextControl({ l }: { l: Line }) {
+function TextControl({ l, describedBy }: { l: Line; describedBy?: string }) {
 	const [editing, setEditing] = useState(false)
 	const [draft, setDraft] = useState(String(l.value ?? ''))
 	const [busy, setBusy] = useState(false)
@@ -157,6 +161,7 @@ function TextControl({ l }: { l: Line }) {
 					// biome-ignore lint/a11y/noAutofocus: Change opens the field for typing.
 					autoFocus
 					aria-label={l.label}
+					aria-describedby={describedBy}
 					value={draft}
 					onChange={(e) => setDraft(e.target.value)}
 					className={cn('h-8 w-60 max-w-full', l.mono && 'font-mono')}
@@ -178,14 +183,16 @@ function TextControl({ l }: { l: Line }) {
 					l.mono && 'font-mono text-mono',
 					!v && 'text-ink-3',
 				)}
+				title={v && l.shown && l.shown(v) !== v ? v : undefined}
 			>
-				{v || l.empty || 'Empty'}
+				{v ? (l.shown?.(v) ?? v) : l.empty || 'Empty'}
 			</span>
 			{l.save && !l.readonly && (
 				<button
 					type="button"
 					className="shrink-0 text-note font-medium text-brand underline-offset-3 hover:underline"
 					aria-label={`Change ${l.label}`}
+					aria-describedby={describedBy}
 					onClick={() => {
 						setDraft(v)
 						setEditing(true)
@@ -198,7 +205,7 @@ function TextControl({ l }: { l: Line }) {
 	)
 }
 
-function Control({ l }: { l: Line }) {
+function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 	if (l.soon)
 		return (
 			<span className="flex items-center gap-2 text-ink-3">
@@ -213,6 +220,7 @@ function Control({ l }: { l: Line }) {
 			return (
 				<Switch
 					aria-label={l.label}
+					aria-describedby={describedBy}
 					checked={!!l.value}
 					disabled={off}
 					onCheckedChange={(on: boolean) => void put(l, on)}
@@ -238,6 +246,7 @@ function Control({ l }: { l: Line }) {
 			return (
 				<select
 					aria-label={l.label}
+					aria-describedby={describedBy}
 					value={String(l.value)}
 					onChange={(e) => {
 						const o = opts.find((x) => String(x[0]) === e.target.value)
@@ -264,6 +273,7 @@ function Control({ l }: { l: Line }) {
 						size="icon-sm"
 						variant="ghost"
 						aria-label={`Fewer: ${l.label}`}
+						aria-describedby={describedBy}
 						disabled={n <= min}
 						onClick={() => void put(l, n - 1)}
 					>
@@ -274,6 +284,7 @@ function Control({ l }: { l: Line }) {
 						size="icon-sm"
 						variant="ghost"
 						aria-label={`More: ${l.label}`}
+						aria-describedby={describedBy}
 						disabled={n >= max}
 						onClick={() => void put(l, n + 1)}
 					>
@@ -283,13 +294,14 @@ function Control({ l }: { l: Line }) {
 			)
 		}
 		case 'text':
-			return <TextControl l={l} />
+			return <TextControl l={l} describedBy={describedBy} />
 		case 'action':
 			return (
 				<Button
 					size="sm"
 					variant={l.danger ? 'destructive' : 'outline'}
 					className={l.danger ? 'bg-bg' : undefined}
+					aria-describedby={describedBy}
 					disabled={!!l.readonly || !l.run}
 					onClick={l.run}
 				>
@@ -361,17 +373,27 @@ export function LineRow({
 export function SettingLine({ l }: { l: Line }) {
 	const tip = tipOf(l)
 	const dirty = changed(l)
+	const noteId = useId()
 	return (
 		<div
 			id={`set-${l.k}`}
 			data-line=""
 			className={cn(
-				'flex min-h-13 items-center justify-between gap-4.5 max-page:gap-y-1.5 border-line py-2 not-first:border-t max-page:flex-wrap',
-				l.wrapValue && 'flex-wrap',
+				'flex min-h-13 items-center justify-between max-page:gap-y-1.5 border-line py-2 not-first:border-t max-page:flex-wrap',
+				// A note sits close under its row (#1808); the row's own gap stays 18 px sideways.
+				l.note ? 'gap-x-4.5 gap-y-1' : 'gap-4.5',
+				(l.wrapValue || l.note) && 'flex-wrap',
 				l.soon && 'opacity-60',
 			)}
 		>
-			<span className={cn('min-w-0', l.wrapValue ? 'flex-auto' : 'flex-1')}>
+			<span
+				className={cn(
+					'min-w-0',
+					l.wrapValue ? 'flex-auto' : 'flex-1',
+					// A long info text must not squeeze its label to nothing (#1808).
+					l.type === 'info' && 'min-w-2/5 max-page:min-w-0',
+				)}
+			>
 				<span className="inline-flex items-center gap-1.5">
 					<span className="min-w-0 break-words">{l.label}</span>
 					{tip && <InfoHint text={tip} />}
@@ -390,7 +412,11 @@ export function SettingLine({ l }: { l: Line }) {
 					</span>
 				)}
 			</span>
-			<span className="flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start">
+			<span
+				className={cn(
+					'flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start',
+				)}
+			>
 				{dirty && l.save && !l.readonly && l.def !== undefined && (
 					<button
 						type="button"
@@ -400,9 +426,18 @@ export function SettingLine({ l }: { l: Line }) {
 						Reset
 					</button>
 				)}
-				<Control l={l} />
+				<Control l={l} describedBy={l.note ? noteId : undefined} />
 				{l.after?.()}
 			</span>
+			{l.note && (
+				<span
+					id={noteId}
+					data-v7="s7-note"
+					className="block w-full basis-full text-note leading-sh text-ink-3"
+				>
+					{l.note}
+				</span>
+			)}
 		</div>
 	)
 }

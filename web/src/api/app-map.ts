@@ -33,6 +33,14 @@ export interface MapPart {
 	domains: string[]
 	memBytes: number
 	limitBytes: number
+	/**
+	 * The highest one copy of it reached in a minute of the last five, and that minute (#1795):
+	 * a climb between two samples shows here. One copy, not the sum. Absent with no figures then.
+	 */
+	peakBytes?: number
+	peakAt?: string
+	/** When its newest sample was taken on the server (#1795); absent with none in the last 5 minutes. */
+	sampledAt?: string
 	cpuPct: number | null
 	reaches: string[]
 	/** How its new copies show they are ready; `stays-up` is no check: only running is known. */
@@ -52,6 +60,8 @@ export interface AppMap {
 	environment: { id: string; name: string; serverId: string; serverName: string } | null
 	environments: { id: string; name: string }[]
 	parts: MapPart[]
+	/** The server's own time when it answered (#1795), to count a sample's age without the browser's clock. */
+	now?: string
 }
 
 /** The map of one app, in the given environment or its default (production first). */
@@ -59,7 +69,11 @@ export const appMapQuery = (ws: string, id: string, env?: string) =>
 	queryOptions({
 		queryKey: ['projects', ws, id, 'map', env ?? ''],
 		queryFn: () => api<AppMap>(`/api/v1/workspaces/${ws}/projects/${id}/map${env ? `?env=${env}` : ''}`),
-		refetchInterval: 15_000,
+		// Every 5 s while the page is visible (#1795): the helper samples every 15 s, but a
+		// climb and a crash inside half a minute must not wait for a reload. A hidden tab
+		// does not read (react-query pauses its interval then) and catches up when shown.
+		refetchInterval: 5_000,
+		refetchIntervalInBackground: false,
 		// Switching environment keeps the last map on screen until the next one comes.
 		placeholderData: keepPreviousData,
 	})

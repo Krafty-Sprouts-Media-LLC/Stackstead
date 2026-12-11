@@ -274,6 +274,7 @@ func Run(ctx context.Context, o RunOptions) error {
 			if m, err := o.Collector.Sample(ctx); err == nil {
 				if rec != nil {
 					m.Containers = rec.Containers(ctx)
+					m.PeakFinals = rec.PeakFinals()
 					m.Deaths = rec.TakeDeaths()
 					m.StoppedCopies = rec.TakeStopped()
 					if sites != nil {

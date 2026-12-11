@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -52,18 +53,37 @@ type copyDeath struct {
 	At        time.Time `json:"at"`
 	ExitCode  *int      `json:"exitCode"`
 	OOMKilled bool      `json:"oomKilled"`
+	// PeakBytes and LimitBytes are the copy's highest memory on its last run
+	// and its limit, when its memory was kept (#1795); left out otherwise.
+	PeakBytes  int64 `json:"peakBytes,omitempty"`
+	LimitBytes int64 `json:"limitBytes,omitempty"`
 }
+
+// lastPeakSQL is a lateral join that finds, for a copy named by columns of
+// the row it joins to, its highest memory and its limit on its last run
+// (#1795): the copy_memory lines of its latest start up to when it stopped,
+// minute and hour rows alike. from is the table alias, at its stop time column.
+const lastPeakSQL = `left join lateral (
+		select max(m.peak_bytes) as peak, (array_agg(m.limit_bytes order by m.at desc))[1] as lim
+		from copy_memory m
+		where m.service_id = %[1]s.service_id and m.container = %[1]s.container
+			and m.started_at = (select max(s.started_at) from copy_memory s
+				where s.service_id = %[1]s.service_id and s.container = %[1]s.container and s.started_at <= %[1]s.%[2]s)
+	) pk on true`
 
 // stoppedCopy is one stopped copy as the dashboard reads it.
 type stoppedCopy struct {
-	ServiceID string          `json:"serviceId"`
-	Part      string          `json:"part"`
-	Container string          `json:"container"`
-	Copy      int             `json:"copy,omitempty"`
-	StoppedAt time.Time       `json:"stoppedAt"`
-	ExitCode  *int            `json:"exitCode"`
-	Replaced  bool            `json:"replaced"`
-	Lines     []proto.LogLine `json:"lines"`
+	ServiceID string    `json:"serviceId"`
+	Part      string    `json:"part"`
+	Container string    `json:"container"`
+	Copy      int       `json:"copy,omitempty"`
+	StoppedAt time.Time `json:"stoppedAt"`
+	ExitCode  *int      `json:"exitCode"`
+	Replaced  bool      `json:"replaced"`
+	// PeakBytes and LimitBytes: see copyDeath (#1795).
+	PeakBytes  int64           `json:"peakBytes,omitempty"`
+	LimitBytes int64           `json:"limitBytes,omitempty"`
+	Lines      []proto.LogLine `json:"lines"`
 }
 
 // stoppedCopies answers GET .../projects/{id}/logs/stopped?env=: the copies
@@ -106,14 +126,15 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	rows, err := s.Pool.Query(ctx, `select service_id, name, container, stopped_at, exit_code, replaced, lines from (
+	rows, err := s.Pool.Query(ctx, `select p.service_id, p.name, p.container, p.stopped_at, p.exit_code, p.replaced, p.lines, pk.peak, pk.lim from (
 			select c.service_id, x.name, c.container, c.stopped_at, c.exit_code, c.replaced, c.lines,
 				row_number() over (partition by c.service_id order by c.stopped_at desc, c.container) as n
 			from stopped_copies c
 			join services x on x.id = c.service_id
 			where x.workspace_id = $1 and x.environment_id = $2 and c.stopped_at >= $3) p
-		where n <= $5
-		order by stopped_at desc, container
+		`+fmt.Sprintf(lastPeakSQL, "p", "stopped_at")+`
+		where p.n <= $5
+		order by p.stopped_at desc, p.container
 		limit $4`, ws, envID, since, maxStoppedRows, maxStoppedRowsPerPart)
 	if err != nil {
 		WriteError(w, err, s.Logf)
@@ -128,10 +149,12 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 		var c stoppedCopy
 		var svc uuid.UUID
 		var raw []byte
-		if err := rows.Scan(&svc, &c.Part, &c.Container, &c.StoppedAt, &c.ExitCode, &c.Replaced, &raw); err != nil {
+		var peak, lim *int64
+		if err := rows.Scan(&svc, &c.Part, &c.Container, &c.StoppedAt, &c.ExitCode, &c.Replaced, &raw, &peak, &lim); err != nil {
 			WriteError(w, err, s.Logf)
 			return
 		}
+		c.PeakBytes, c.LimitBytes = positive(peak), positive(lim)
 		// Past the byte cap the older copies are left out, never cut in half.
 		if size += len(raw); size > maxStoppedBytes && len(out) > 0 {
 			break
@@ -178,14 +201,15 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 
 // copyDeaths returns the deaths of the environment's parts since since, newest first.
 func (s *server) copyDeaths(ctx context.Context, ws, envID uuid.UUID, since time.Time) ([]copyDeath, error) {
-	rows, err := s.Pool.Query(ctx, `select service_id, name, container, at, exit_code, oom_killed from (
+	rows, err := s.Pool.Query(ctx, `select p.service_id, p.name, p.container, p.at, p.exit_code, p.oom_killed, pk.peak, pk.lim from (
 			select d.service_id, x.name, d.container, d.at, d.exit_code, d.oom_killed,
 				row_number() over (partition by d.service_id order by d.at desc, d.container) as n
 			from service_deaths d
 			join services x on x.id = d.service_id
 			where x.workspace_id = $1 and x.environment_id = $2 and d.at >= $3) p
-		where n <= $5
-		order by at desc, container
+		`+fmt.Sprintf(lastPeakSQL, "p", "at")+`
+		where p.n <= $5
+		order by p.at desc, p.container
 		limit $4`, ws, envID, since, maxStoppedDeaths, maxStoppedDeathsPerPart)
 	if err != nil {
 		return nil, err
@@ -195,9 +219,11 @@ func (s *server) copyDeaths(ctx context.Context, ws, envID uuid.UUID, since time
 	for rows.Next() {
 		var d copyDeath
 		var svc uuid.UUID
-		if err := rows.Scan(&svc, &d.Part, &d.Container, &d.At, &d.ExitCode, &d.OOMKilled); err != nil {
+		var peak, lim *int64
+		if err := rows.Scan(&svc, &d.Part, &d.Container, &d.At, &d.ExitCode, &d.OOMKilled, &peak, &lim); err != nil {
 			return nil, err
 		}
+		d.PeakBytes, d.LimitBytes = positive(peak), positive(lim)
 		d.ServiceID = svc.String()
 		if _, n, ok := proto.ParseContainerName(d.Container); ok {
 			d.Copy = n
@@ -205,4 +231,12 @@ func (s *server) copyDeaths(ctx context.Context, ws, envID uuid.UUID, since time
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+// positive is *n when it is there and above 0, else 0 (left out of the answer).
+func positive(n *int64) int64 {
+	if n == nil || *n < 0 {
+		return 0
+	}
+	return *n
 }

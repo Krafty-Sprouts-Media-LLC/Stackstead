@@ -570,7 +570,23 @@ describe('Home', () => {
 			[`GET ${W}/projects`]: {
 				body: { projects: [{ id: 'p1', name: 'Shop', createdAt: '', environments: [] }] },
 			},
-			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+			// An app that has deployed, so Home is the main one, not the first-run guide (#1801).
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						{
+							id: 'd0',
+							projectId: 'p1',
+							environmentId: 'e1',
+							serviceIds: [],
+							serviceNames: [],
+							status: 'succeeded',
+							trigger: 'manual',
+							createdAt: '2026-11-10T22:00:00Z',
+						},
+					],
+				},
+			},
 		})
 		renderAt('/w1')
 		const items = await screen.findAllByRole('article')
@@ -600,7 +616,23 @@ describe('Paused checks', () => {
 			[`GET ${W}/projects`]: {
 				body: { projects: [{ id: 'p1', name: 'Shop', createdAt: '', environments: [] }] },
 			},
-			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+			// An app that has deployed, so Home is the main one, not the first-run guide (#1801).
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						{
+							id: 'd0',
+							projectId: 'p1',
+							environmentId: 'e1',
+							serviceIds: [],
+							serviceNames: [],
+							status: 'succeeded',
+							trigger: 'manual',
+							createdAt: '2026-11-10T22:00:00Z',
+						},
+					],
+				},
+			},
 		})
 		renderAt('/w1')
 		expect(await screen.findByRole('heading', { name: 'Checks are paused' })).toBeInTheDocument()

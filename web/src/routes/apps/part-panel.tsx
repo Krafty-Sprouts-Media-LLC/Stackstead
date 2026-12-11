@@ -24,7 +24,7 @@ import { mysqlLike } from '@/routes/apps/part/database/queries'
 import { UpdateLine } from '@/routes/apps/part/database/Update'
 import { UserLines } from '@/routes/apps/part/database/Users'
 import { useServiceLogs } from '@/routes/apps/part/Logs'
-import { partState, partUse } from '@/routes/apps/parts-map'
+import { fmt, partState, partUse, peakLine } from '@/routes/apps/parts-map'
 
 const LINK = cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-ink-2')
 
@@ -192,6 +192,9 @@ export function PartPanel({
 				<div>
 					<p className="text-note text-ink-3">Memory</p>
 					<p className="text-lg font-semibold tabular-nums">{partUse(part).split(',')[0]}</p>
+					{peakLine(part) && (
+						<p className="text-note text-ink-3">{`${fmt(part.memBytes)} now · ${peakLine(part)}`}</p>
+					)}
 					{memPct != null && <Meter pct={memPct} label={`${part.name} memory`} className="mt-1" />}
 					{!db && metrics.data && (
 						<Spark

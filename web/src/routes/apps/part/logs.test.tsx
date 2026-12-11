@@ -3,6 +3,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LOCAL_TIMES_NOTE, localStamp } from '@/lib/format'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -391,7 +392,9 @@ describe('Logs: copies that stopped (#960)', () => {
 		expect(await screen.findByText(said)).toBeTruthy()
 		await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
 		await waitFor(() => expect(writeText).toHaveBeenCalled())
-		expect(String((writeText.mock.calls[0] as unknown[])[0])).toContain(`${at} Web error ${said}`)
+		const copied = String((writeText.mock.calls[0] as unknown[])[0])
+		expect(copied.startsWith(`${LOCAL_TIMES_NOTE()}\n`)).toBe(true)
+		expect(copied).toContain(`${localStamp(at)} Web error ${said}`)
 	})
 
 	it('says a replaced copy was replaced, with no exit code', async () => {

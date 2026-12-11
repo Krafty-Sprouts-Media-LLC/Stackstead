@@ -223,6 +223,9 @@ export interface StoppedCopy {
 	/** How it ended; null when Stackstead stopped it to replace it. */
 	exitCode: number | null
 	replaced: boolean
+	/** Its highest memory on its last run and its limit, in bytes, when they were kept (#1795). */
+	peakBytes?: number
+	limitBytes?: number
 	lines: KeptLine[]
 }
 
@@ -241,6 +244,9 @@ export interface CopyDeath {
 	exitCode: number | null
 	/** Killed for using all of its memory. */
 	oomKilled: boolean
+	/** Its highest memory on its last run and its limit, in bytes, when they were kept (#1795). */
+	peakBytes?: number
+	limitBytes?: number
 }
 
 /** GET .../projects/{id}/logs/stopped: the stopped copies of one environment, newest first. */

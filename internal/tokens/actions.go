@@ -20,7 +20,8 @@ import (
 const MaxDays = 3650
 
 // targetName checks a deploy token's target (a deploy group or service the
-// person may see) and names it.
+// person may see) and names it. An app that builds on GitHub is not a target:
+// its workflow signs in with GitHub (#1800).
 func targetName(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (string, error) {
 	if g, err := services.GetGroup(ctx, tx, c.Actor, c.WorkspaceID, id); err == nil {
 		return "deploy group " + g.Name, nil

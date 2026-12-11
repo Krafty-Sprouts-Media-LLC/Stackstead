@@ -151,6 +151,12 @@ type Deps struct {
 	Certs *domains.Certs
 	// GitHubURL is GitHub's web address (GitHub Enterprise); empty means https://github.com.
 	GitHubURL string
+	// BuildPublisher puts the Build on GitHub workflow into a repository; nil
+	// uses the connected GitHub App (tests pass a fake).
+	BuildPublisher apps.BuildPublisher
+	// OIDC verifies the sign-in a GitHub Actions run gives a deploy call
+	// (#1800); nil reads GitHub.com's keys. Tests pass a fake key set.
+	OIDC *github.OIDC
 	// GitHubClient talks to GitHub's API; nil means one for GitHubURL (tests pass a fake).
 	GitHubClient *github.Client
 	// GitHubHandler is the pipeline's side of GitHub's webhook; nil records
@@ -222,6 +228,9 @@ type server struct {
 func NewRouter(d Deps) *http.ServeMux {
 	if d.Now == nil {
 		d.Now = time.Now
+	}
+	if d.OIDC == nil {
+		d.OIDC = &github.OIDC{} // one, so GitHub's keys are kept between calls
 	}
 	if d.Logf == nil {
 		d.Logf = func(string, ...any) {}
@@ -384,6 +393,11 @@ func NewRouter(d Deps) *http.ServeMux {
 		ghAccess := &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient}
 		services.RegisterSourceActions(d.Actions, ghAccess)
 		apps.RegisterActions(d.Actions, d.Box, ghAccess)
+		var publisher apps.BuildPublisher = ghAccess
+		if d.BuildPublisher != nil {
+			publisher = d.BuildPublisher
+		}
+		apps.RegisterBuildActions(d.Actions, apps.BuildDeps{ControlURL: s.publicURL, GitHub: publisher})
 		var pushPreviews previews.Push
 		if d.Engine != nil {
 			pushPreviews = func(ctx context.Context, server uuid.UUID) {

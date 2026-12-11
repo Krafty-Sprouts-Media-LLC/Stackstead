@@ -4,7 +4,7 @@
 // variables. One Deploy, which streams on the same page, then "Open it".
 
 function resetAdd() {
-	S.add = { q: '', repo: null, shown: 0, reading: false, server: null, from: null, keep: {}, managed: {}, mem: {}, vals: {}, addr: 'stackstead', own: '', auto: true, gate: true, backup: null, showAll: false, phase: 'pick', dep: null }
+	S.add = { q: '', repo: null, shown: 0, reading: false, server: null, from: null, keep: {}, managed: {}, mem: {}, vals: {}, addr: 'stackstead', own: '', auto: true, gate: true, where: 'github', backup: null, showAll: false, phase: 'pick', dep: null }
 }
 resetAdd()
 INPUT.addQ = (v) => { S.add.q = v; render() }
@@ -57,6 +57,8 @@ ACT.addServer = (id) => { if (freeMb(srvOf(id)) < addBooked()) return; S.add.ser
 ACT.addAddr = (v) => { S.add.addr = v; render() }
 ACT.addMem = (v) => { const [pid, mb] = v.split(':'); S.add.mem[pid] = +mb; render() }
 ACT.addFlag = (k) => { S.add[k] = !S.add[k]; render() }
+ACT.addSetUp = (m) => toast(m, 'In the full build', 'brand')
+ACT.addWhere = (v) => { S.add.where = v; render() }
 ACT.addShowAll = () => { S.add.showAll = !S.add.showAll; render() }
 ACT.addFocusNeed = () => { const el = $$('[data-in="addVal"]').find((x) => !x.value.trim()); if (el) { el.focus(); el.scrollIntoView({ block: 'center', behavior: 'smooth' }) } }
 
@@ -77,7 +79,7 @@ function summaryHTML() {
 	const rows = [
 		['Parts', parts.length + (managed ? ', ' + managed + ' run by Stackstead' : '') + (rd.leftOut.length && !exc ? ', ' + rd.leftOut.map((l) => l.name).join(', ') + ' left out' : '')],
 		['Server', srv ? srv.name + ' · ' + fmtMb(freeMb(srv) - addBooked()) + ' left after' : 'None fits'],
-		['Memory', fmtMb(addTotal()) + ' ceilings · books about ' + fmtMb(addBooked())],
+		['Memory', fmtMb(addTotal()) + ' limits · sets aside about ' + fmtMb(addBooked())],
 		['Address', addr],
 		['Variables', miss.length ? miss.length + ' still need you' : 'All set'],
 	]
@@ -86,7 +88,7 @@ function summaryHTML() {
 	const ready = !miss.length && srv && !(S.add.addr === 'own' && !S.add.own.trim())
 	return `<h2 class="h2">Summary</h2>
 		<div style="margin-top:6px">${rows.map(([k, v]) => `<div class="kv" style="border-top:1px solid var(--line)"><span>${k}</span><span>${esc(v)}</span></div>`).join('')}</div>
-		${ready ? `<button class="btn primary go-btn" data-act="addDeploy">${ic('rocket')}Deploy ${esc(name)}</button><p class="small muted" style="text-align:center;margin-top:8px">Everything else is ready.</p>`
+		${ready ? `<button class="btn primary go-btn" data-act="addDeploy">${ic('rocket')}${S.add.where === 'github' ? 'Add' : 'Deploy'} ${esc(name)}</button><p class="small muted" style="text-align:center;margin-top:8px">Everything else is ready.</p>`
 			: `<button class="btn go-btn" data-act="addFocusNeed">${!srv ? 'No server has room' : miss.length ? esc(miss[0].k) + ' still needs a value' : 'Type your domain'}</button><p class="small muted" style="text-align:center;margin-top:8px">${!srv ? 'Add a server, or leave out a part.' : 'Everything else is ready.'}</p>`}`
 }
 
@@ -100,6 +102,7 @@ function memSeg(p, srv) {
 VIEWS.new = (r) => (r.id === 'server' ? VIEWS.joinServer() : addAppView())
 function addAppView() {
 	const A = S.add, rd = chosenRead(), name = nameOf()
+	if (A.phase === 'made') return addMadeView()
 	if (A.phase === 'deploying' || A.phase === 'live') return addDeployView()
 	const q = A.q.trim().toLowerCase()
 	const repos = S.repos.filter((r) => !q || (r.name + ' ' + r.full).toLowerCase().includes(q)).sort((x, y) => !!x.added - !!y.added || y.pushed - x.pushed)
@@ -125,7 +128,7 @@ function addAppView() {
 	for (const v of rd.vars) counts[v.to] = (counts[v.to] || 0) + 1
 	const toWord = { need: 'need you', set: 'set by Stackstead', default: 'keep their defaults', empty: 'left empty', out: 'left out' }
 	const goesIcon = { proxy: ['shield', 'ok-t', "Stackstead's proxy"], address: ['globe', 'ok-t', 'Its address'], todo: ['list', 'brand-t', 'Its To do'], none: ['check', 'muted', 'Not needed'], stackstead: ['shield', 'ok-t', 'Stackstead'] }
-	const fitTxt = (h) => { const need = addBooked(), free = freeMb(h); return free >= need ? `<span class="ok-t">Fits.</span> ${fmtMb(free - need)} left after` : `<span class="warn-t">Does not fit: ${esc(name)} books about ${fmtMb(need)}.</span>` }
+	const fitTxt = (h) => { const need = addBooked(), free = freeMb(h); return free >= need ? `<span class="ok-t">Fits.</span> ${fmtMb(free - need)} left after` : `<span class="warn-t">Does not fit: ${esc(name)} needs about ${fmtMb(need)} set aside.</span>` }
 
 	return `<header><h1 class="h1">Add ${esc(name)}</h1><p class="lead">What Stackstead found, and what it would do the Stackstead way. Everything is chosen; change a line only if it is wrong.</p></header>
 	<div class="a-grid" style="margin-top:28px">
@@ -135,7 +138,7 @@ function addAppView() {
 			<section class="sec"><h2 class="h2">What it is <span class="sub num">${parts.length} ${parts.length === 1 ? 'part' : 'parts'}</span></h2>
 				${parts.map((p) => `<div class="a-part"><span class="pi">${ic(partIcon({ kind: p.kind }))}</span>
 					<div style="flex:1;min-width:0"><p><b>${esc(p.name)}</b> ${p.public ? '<span class="tag">Public</span>' : p.managed ? '<span class="tag ok">Run by Stackstead</span>' : p.kept ? '<span class="tag warn">Exception</span>' : '<span class="tag">Private</span>'}</p><p class="small muted" style="margin-top:2px">${p.line}</p>
-						<div class="row-flex small" style="margin-top:8px;gap:8px"><span class="muted">Memory</span>${memSeg(p, srv)}${p.mem === (rd.parts.find((x) => x.id === p.id) || {}).mem ? '<span class="tag brand" style="height:18px">suggested</span>' : ''}</div><p class="small muted" style="margin-top:4px">Books about ${fmtMb(bookOf(p))}: half its ceiling, until it has run a day.</p></div></div>`).join('')}
+						<div class="row-flex small" style="margin-top:8px;gap:8px"><span class="muted">Memory</span>${memSeg(p, srv)}${p.mem === (rd.parts.find((x) => x.id === p.id) || {}).mem ? '<span class="tag brand" style="height:18px">suggested</span>' : ''}</div><p class="small muted" style="margin-top:4px">Set aside on the server: about ${fmtMb(bookOf(p))}. Stackstead keeps this much of the server's memory free for it, so other apps can't take it. Until it has run for a day, that's half of its ${fmtMb(p.mem)} limit; then it follows what it really uses.</p></div></div>`).join('')}
 			</section>
 
 			${rd.leftOut.length ? `<section class="sec"><h2 class="h2">Left out, the Stackstead way ${hint('A part whose only job Stackstead already does, once, for every app, is left out. Each thing it did is shown with where it goes now. Keeping it is allowed; it is then an exception, marked on the app and counted on Home.')}</h2>
@@ -147,7 +150,7 @@ function addAppView() {
 			</section>` : ''}
 
 			<section class="sec"><h2 class="h2">Where it runs</h2>
-				${fromSrv && freeMb(fromSrv) < addBooked() ? `<p class="small warn-t" style="margin-top:6px">${esc(fromSrv.name)} was chosen from Home, but ${esc(name)} books about ${fmtMb(addBooked())} and it has ${fmtMb(freeMb(fromSrv))}. ${srv ? esc(srv.name) + ' is chosen instead.' : ''}</p>` : ''}
+				${fromSrv && freeMb(fromSrv) < addBooked() ? `<p class="small warn-t" style="margin-top:6px">${esc(fromSrv.name)} was chosen from Home, but ${esc(name)} needs about ${fmtMb(addBooked())} set aside and it has ${fmtMb(freeMb(fromSrv))} free. ${srv ? esc(srv.name) + ' is chosen instead.' : ''}</p>` : ''}
 				<div class="srv-pick">${hosts().map((h) => { const fits = freeMb(h) >= addBooked(); return `<button class="srv ${S.add.server === h.id ? 'on' : ''} ${fits ? '' : 'no'}" data-act="addServer" data-a="${h.id}" ${fits ? '' : 'aria-disabled="true"'}><b>${h.name}</b><span class="small muted" style="display:block">${h.vcpu} vCPU, ${fmtMb(h.ramMb)}, ${fmtMb(freeMb(h))} free</span><span class="small" style="display:block;margin-top:4px">${fitTxt(h)}</span></button>` }).join('')}</div>
 				${srv && srv.vcpu === 1 ? `<p class="small muted" style="margin-top:8px">${esc(srv.name)} has one CPU, so ${esc(name)} is built on apps-01 and only runs here. No CPU limit is offered.</p>` : ''}
 			</section>
@@ -167,6 +170,10 @@ function addAppView() {
 				<p style="margin-top:10px"><button class="ulink small" data-act="addShowAll">${S.add.showAll ? 'Show only what needs you' : 'Show all ' + rd.vars.length}</button></p>
 			</section>
 
+			<section class="sec"><h2 class="h2">Where it builds <span class="sub">Settings, Code &amp; build changes it later.</span></h2>
+				<div class="where-pick" role="radiogroup" aria-label="Where it builds" style="display:grid;gap:8px;margin-top:12px">${[['github', 'On GitHub', 'GitHub builds it and your server only runs it. No building on the server.'], ['server', 'On this server', 'Stackstead builds it here on every push.']].map(([v, t, n]) => `<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="radio" name="build-where" aria-label="${t}" ${S.add.where === v ? 'checked' : ''} data-act="addWhere" data-a="${v}" style="margin-top:4px"><span><b style="font-weight:500">${t}</b><span class="small muted" style="display:block">${n}</span></span></label>`).join('')}</div>
+			</section>
+
 			<section class="sec"><h2 class="h2">Decided for you</h2>
 				<div style="margin-top:4px">
 					<div class="sline" style="border-top:0"><div class="sl"><span>Deploys again on every push to <code>main</code></span><span class="sh">Off means it changes only when you press Deploy.</span></div>${sw(S.add.auto, 'addFlag', 'auto')}</div>
@@ -184,6 +191,8 @@ ACT.codeFrom = (v) => { if (v === 'dokploy') return go('moves'); if (v !== 'gh')
 // ---------------------------------------------------------------- deploying, on the same page
 ACT.addDeploy = () => {
 	const rd = chosenRead(), name = nameOf(), srv = srvOf(S.add.server)
+	// On GitHub nothing is deployed yet: its parts have no image until the workflow has run.
+	if (S.add.where === 'github') { S.add.phase = 'made'; render(); return }
 	const steps = [
 		['Build the image' + (rd.parts[0].line.includes('app/Dockerfile') ? ' from app/Dockerfile' : ''), ['#1 load build definition from ' + (rd.parts[0].line.includes('app/') ? 'app/Dockerfile' : 'Dockerfile'), '#4 FROM node:22-alpine', '#7 RUN npm ci --omit=dev', 'added 68 packages in 4s', '#9 exporting to image done']],
 	]
@@ -229,6 +238,15 @@ function addFinish() {
 	toast(name + ' is live', 'https://' + app.address)
 	render()
 }
+// On GitHub: the app is made and the set-up is offered; the first build runs on GitHub.
+function addMadeView() {
+	const name = nameOf()
+	return `<header><h1 class="h1 row-flex" style="gap:12px">${ic('okc', 'lg ok-t')}${esc(name)} is made</h1>
+		<p class="lead">It builds on GitHub. Add the workflow to the repository and merge it, and the next push builds and deploys it. Its ready-made parts start with the first run of the workflow.</p></header>
+		<div class="row-flex" style="gap:8px;margin-top:16px"><button class="btn" data-act="addSetUp" data-a="Opened a pull request">Open the pull request</button><button class="btn ghost" data-act="addSetUp" data-a="The file is shown here">Show the file</button></div>
+		<p style="margin-top:14px"><a class="btn" href="#/apps">Open ${esc(name)}</a></p>`
+}
+
 function addDeployView() {
 	const D = S.add.dep, name = nameOf(), id = S.add.repo
 	const isLive = S.add.phase === 'live'
@@ -243,7 +261,7 @@ function addDeployView() {
 		<p class="lead">${isLive ? `In ${dur((Date.now() - D.at) / 1000)}, on ${esc(S.add.server)}.` : 'On ' + esc(S.add.server) + '. You can leave this page; it carries on.'}</p></header>
 	<div style="max-width:720px;margin-top:26px">
 		<div class="dsteps" style="margin-left:0">${rows}</div>
-		<div class="term" style="margin-top:14px;max-height:220px">${D.log.slice(-8).map((l) => `<div class="ln"><span>${esc(l)}</span></div>`).join('')}</div>
+		<div class="term" style="margin-top:14px;height:220px">${D.log.slice(-8).map((l) => `<div class="ln"><span>${esc(l)}</span></div>`).join('')}</div>
 		${isLive ? `<div class="sec" style="margin-top:30px">
 			<div class="row-flex" style="gap:10px">
 				<a class="btn primary" href="#/app/${id}">${ic('arrow')}Open ${esc(name)}</a>

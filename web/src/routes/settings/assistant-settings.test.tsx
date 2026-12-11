@@ -78,6 +78,16 @@ describe('AI assistant settings', () => {
 		expect(within(dialog).getByLabelText('Key')).toHaveAttribute('data-1p-ignore', 'true')
 	})
 
+	it('says the installation is off with a short value and the reason as a note (#1808)', async () => {
+		api(settings({ installationOn: false }))
+		section()
+		const row = (await screen.findByText('For this installation')).closest('[data-line]') as HTMLElement
+		expect(within(row).getByText('Off')).toBeInTheDocument()
+		expect(
+			screen.getByText('An instance admin turned the assistant off for every workspace.'),
+		).toBeInTheDocument()
+	})
+
 	it('turning on needs a key and a cap', async () => {
 		const calls = api(settings())
 		const form = await providerForm('Choose')

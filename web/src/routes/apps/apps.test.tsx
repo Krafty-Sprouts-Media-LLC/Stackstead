@@ -395,6 +395,15 @@ describe('an app whose backups fail but whose parts run (#1637)', () => {
 		for (const strip of strips) expect(strip).toHaveAttribute('data-tone', 'warn')
 	})
 
+	it('says one cause once: a single strip for both parts, naming them (#1637)', async () => {
+		api('owner', [booking], failing)
+		renderAt('/w1/apps/p1')
+		await screen.findByRole('heading', { level: 1, name: /Booking/ })
+		const strip = await screen.findByText('Backups failing for 2 parts: v1, v2')
+		expect(document.querySelectorAll('[data-tone]')).toHaveLength(1)
+		expect(strip.closest('[data-tone]')).toHaveTextContent('The backup key is missing on this server.')
+	})
+
 	it('keeps the part List view green, with the backup line amber', async () => {
 		api('owner', [booking], failing)
 		renderAt('/w1/apps/p1')
@@ -853,7 +862,12 @@ describe('one app', () => {
 					deploymentId: id,
 					state: live ? 'live' : 'kept',
 					version: { image: 'ghcr.io/hp/web', tag: '1.4', commit: 'a41c9e2000' },
-					before: null,
+					before: {
+						deployId: 'old',
+						deploymentId: 'dep-old',
+						at: '2026-11-01T10:00:00Z',
+						version: { image: 'ghcr.io/hp/web', tag: '1.3' },
+					},
 				},
 			],
 		})
@@ -865,8 +879,8 @@ describe('one app', () => {
 		})
 		renderAt('/w1/apps/p1/deployments')
 		expect((await screen.findAllByText('Live now')).length).toBeGreaterThan(0)
-		const rows = await screen.findByRole('list', { name: 'Deploys' })
-		await waitFor(() => expect(rows.textContent).toMatch(/a41c9e2 Newer.*a41c9e2 Older/))
+		const list = await screen.findByRole('region', { name: 'Earlier deploys' })
+		await waitFor(() => expect(list.textContent).toMatch(/Newer.*Older/))
 		expect(screen.getAllByText('Replaced').length).toBeGreaterThan(0)
 	})
 
@@ -987,8 +1001,8 @@ describe('one app', () => {
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		})
 		renderAt('/w1/apps/p1/deployments')
-		expect(await screen.findByText(/You can always press Deploy\./)).toBeInTheDocument()
-		expect(screen.queryByText(/Every push to/)).toBeNull()
+		expect(await screen.findByRole('button', { name: /Deploy now/ })).toBeInTheDocument()
+		expect(screen.queryByText(/When you push to/)).toBeNull()
 		expect(screen.queryByRole('button', { name: 'Deploy main' })).toBeNull()
 	})
 
@@ -1314,6 +1328,70 @@ describe('review fixes', () => {
 		expect(within(panel).getByRole('link', { name: 'Deployments' })).toBeInTheDocument()
 		expect(within(panel).queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument()
 		expect(within(panel).queryByRole('link', { name: 'Settings' })).not.toBeInTheDocument()
+	})
+
+	it('reads the map every 5 seconds, and only while the page is visible (#1795)', () => {
+		const q = appMapQuery('w1', 'p1')
+		expect(q.refetchInterval).toBe(5_000)
+		expect(q.refetchIntervalInBackground).toBe(false)
+	})
+
+	it('says how old the newest sample is, not when the map was fetched (#1795)', async () => {
+		const sampledAt = new Date(Date.now() - 2 * 60_000).toISOString()
+		const map = {
+			...prodMap,
+			now: new Date().toISOString(),
+			parts: prodMap.parts.map((x) => ({ ...x, sampledAt })),
+		}
+		api('owner', [booking], {
+			[`GET ${W}/projects/p1/map`]: { body: map },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByText('as of 2 min ago')).toBeInTheDocument()
+		expect(screen.getByRole('heading', { name: /^Its parts/ }).textContent).not.toContain('as of')
+	})
+
+	it('the part panel says the memory now and the peak on one line (#1795)', async () => {
+		const at = new Date()
+		at.setHours(5, 31, 0, 0)
+		const map = {
+			...prodMap,
+			parts: prodMap.parts.map((x) =>
+				x.name === 'web' ? { ...x, peakBytes: 450 * 1024 ** 2, peakAt: at.toISOString() } : x,
+			),
+		}
+		api('owner', [booking], {
+			[`GET ${W}/projects/p1/map`]: { body: map },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+		})
+		renderAt('/w1/apps/p1')
+		const group = await screen.findByRole('group', { name: /parts and what reaches what/ })
+		await userEvent.click(within(group).getByRole('button', { name: /^web/ }))
+		const panel = screen.getByRole('region', { name: 'web' })
+		expect(within(panel).getByText('300 MB now · peaked 450 MB at 05:31')).toBeInTheDocument()
+	})
+
+	it('counts a sample’s age on the server’s clock, whatever the browser’s says (#1795)', async () => {
+		// A sample 2 minutes before the server's now, years before this browser's clock.
+		const map = {
+			...prodMap,
+			now: '2020-01-01T10:02:00Z',
+			parts: prodMap.parts.map((x) => ({ ...x, sampledAt: '2020-01-01T10:00:00Z' })),
+		}
+		api('owner', [booking], {
+			[`GET ${W}/projects/p1/map`]: { body: map },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByText('as of 2 min ago')).toBeInTheDocument()
+	})
+
+	it('says nothing of age when no part has a sample', async () => {
+		api('owner', [booking])
+		renderAt('/w1/apps/p1')
+		await screen.findByRole('heading', { name: /^Its parts/ })
+		expect(screen.queryByText(/^as of /)).not.toBeInTheDocument()
 	})
 
 	it('switching environment keeps the last map on screen while the next one loads', () => {

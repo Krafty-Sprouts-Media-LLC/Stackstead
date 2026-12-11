@@ -6,6 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
+import { LOCAL_TIMES_NOTE, localStamp } from '@/lib/format'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -113,6 +114,22 @@ describe("a server's helper log", () => {
 		await within(box).findByText('Connected to the control server.')
 		await userEvent.click(screen.getByRole('button', { name: '.csv' }))
 		await waitFor(() => expect(said).toEqual({ format: 'csv', lines: 2 }))
+	})
+
+	it("copies the lines in the viewer's time, under a note that says so (#1792)", async () => {
+		routes('admin', `${W}/servers/sv1/logs`, { body: PAGE })
+		const writeText = vi.fn(async () => {})
+		Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+		renderAt('/w1/servers/sv1/logs')
+		const box = await screen.findByRole('log', { name: 'Lines' })
+		await within(box).findByText('Connected to the control server.')
+		await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
+		await waitFor(() => expect(writeText).toHaveBeenCalled())
+		const copied = String((writeText.mock.calls[0] as unknown[])[0])
+		expect(copied.startsWith(`${LOCAL_TIMES_NOTE()}\n`)).toBe(true)
+		expect(copied).toContain(`${localStamp(now)} `)
+		expect(copied).toContain('Connected to the control server.')
+		expect(copied).not.toContain(now)
 	})
 
 	it('is not a tab for developers', async () => {

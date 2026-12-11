@@ -1,0 +1,145 @@
+# Written and kept by Stackstead (Build on GitHub). It builds each part of the app
+# here, in parallel, pushes the images to GitHub's registry, then asks Stackstead
+# once to deploy them. Change where the app builds in Stackstead, not here: the
+# next time Stackstead writes this file, edits made here are replaced.
+name: Stackstead
+
+on:
+  push:
+    branches:
+      - "main"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: stackstead-biobele-v3-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - part: "web"
+            image: "ghcr.io/acme-org/biobele-v3/web"
+            context: "."
+            file: "apps/web/Dockerfile"
+            target: ""
+            args: "NEXT_PUBLIC_SITE=https://biobele.example.com\nNODE_ENV=production"
+          - part: "worker-audio"
+            image: "ghcr.io/acme-org/biobele-v3/worker-audio"
+            context: "."
+            file: "apps/workers/Dockerfile"
+            target: "audio"
+            args: ""
+          - part: "worker-graphics"
+            image: "ghcr.io/acme-org/biobele-v3/worker-graphics"
+            context: "."
+            file: "apps/workers/Dockerfile"
+            target: "graphics"
+            args: ""
+          - part: "worker-light"
+            image: "ghcr.io/acme-org/biobele-v3/worker-light"
+            context: "."
+            file: "apps/workers/Dockerfile"
+            target: "light"
+            args: ""
+          - part: "worker-video"
+            image: "ghcr.io/acme-org/biobele-v3/worker-video"
+            context: "."
+            file: "apps/workers/Dockerfile"
+            target: "video"
+            args: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push ${{ matrix.part }}
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          build-args: |
+            ${{ matrix.args }}
+            STACKSTEAD_COMMIT=${{ github.sha }}
+          push: true
+          provenance: false
+          tags: ${{ matrix.image }}:${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.part }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.part }}
+      - name: Keep the digest
+        env:
+          PART: ${{ matrix.part }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          jq -n --arg part "$PART" --arg digest "$DIGEST" '{($part): $digest}' > digest.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: digest-${{ strategy.job-index }}
+          path: digest.json
+
+  deploy:
+    name: Deploy to Stackstead
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # The run proves itself to Stackstead with GitHub's own sign-in for it:
+    # no secret is kept in the repository.
+    permissions:
+      id-token: write
+    concurrency:
+      group: stackstead-biobele-v3
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: digest-*
+          path: digests
+      - name: Deploy every part
+        env:
+          STACKSTEAD_TAG: ${{ github.sha }}
+          STACKSTEAD_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          audience="https://panel.example.com"
+          digests=$(jq -s 'add' digests/*/digest.json)
+          body=$(jq -n --arg tag "$STACKSTEAD_TAG" --arg run "$STACKSTEAD_RUN" --argjson digests "$digests" '{tag: $tag, run: $run, digests: $digests}')
+          echo "digests: $digests"
+          # Another deploy of the app may be running: wait for it, up to 20 minutes.
+          for attempt in $(seq 1 20); do
+            # A fresh sign-in each time: one lasts only a few minutes.
+            oidc=$(curl --silent --show-error --fail-with-body -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$(jq -rn --arg a "$audience" '$a|@uri')" | jq -r '.value // empty')
+            if [ -z "$oidc" ]; then
+              echo "::error::GitHub gave no sign-in token for this run. The workflow needs the permission id-token: write."
+              exit 1
+            fi
+            code=$(curl --silent --show-error --max-time 1900 --output response.json --write-out '%{http_code}' \
+              -X POST "https://panel.example.com/api/v1/deploy" \
+              -H "Authorization: Bearer $oidc" \
+              -H "Content-Type: application/json" \
+              -d "$body")
+            if [ "$code" = 409 ] && [ "$(jq -r '.error.code // empty' response.json 2>/dev/null || true)" = deploy_running ]; then
+              echo "Another deploy is running (attempt $attempt of 20). Waiting a minute."
+              sleep 60
+              continue
+            fi
+            break
+          done
+          cat response.json; echo
+          status=$(jq -r '.status // empty' response.json 2>/dev/null || true)
+          if [ "$status" != "succeeded" ]; then
+            echo "::error::The deploy did not finish as succeeded (HTTP $code, status: ${status:-none}). A deploy that is still running or was refused is not a success. Open the deployment in Stackstead."
+            exit 1
+          fi

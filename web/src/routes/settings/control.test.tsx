@@ -195,6 +195,41 @@ describe('control server', () => {
 		expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()
 	})
 
+	// #1798: its servers table says the same as the Servers list.
+	it('says Healthy · disk filling in its servers table beside an open disk forecast', async () => {
+		api(SSLIP, {
+			'GET /api/v1/workspaces/w1/servers': {
+				body: {
+					servers: [
+						{ id: 'sv1', name: 'edge-01', status: 'online', agentVersion: 'v0.3.0', lastSeenAt: null },
+					],
+				},
+			},
+			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
+			'GET /api/v1/workspaces/w1/alerts?state=open': {
+				body: {
+					alerts: [
+						{
+							id: 'a1',
+							kind: 'disk-filling',
+							subjectKind: 'server',
+							subjectId: 'sv1',
+							state: 'open',
+							severity: 'action',
+							name: 'edge-01',
+							title: 'Disk filling: edge-01',
+							what: "edge-01's disk will be full in about 12 days at its pace (28% now).",
+							link: '/w1/servers/sv1',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/control')
+		const talks = await screen.findByRole('region', { name: 'Servers it looks after' })
+		expect(await within(talks).findByText('Healthy · disk filling')).toHaveClass('text-warn')
+	})
+
 	it('measures its own machine like any server: four figures over a range, and what the machine is (#827)', async () => {
 		const series = (last: number) => [...Array(59).fill(null), last]
 		const chart = {

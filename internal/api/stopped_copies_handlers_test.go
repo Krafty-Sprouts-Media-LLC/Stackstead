@@ -261,3 +261,101 @@ func TestStoppedAnswerSaysEachDeath(t *testing.T) {
 		t.Fatalf("a death whose end was not seen = %v, want no exit code", older)
 	}
 }
+
+// #1795: a stopped copy and a death say the copy's last peak and its limit
+// when the memory lines kept them, so Logs can say "after using 740 MB of its
+// 768 MB"; a copy with no memory line says neither.
+func TestStoppedAnswerSaysTheCopysPeakAndLimit(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	proj, envID, svc, _ := e.project(t, c, ws)
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	code := 1
+	if err := metrics.InsertStoppedCopies(ctx, e.deps.Pool, server, []proto.StoppedCopy{
+		{ServiceID: svc, Container: "ss-1-aaaaaaaa-1", At: now.Add(-time.Hour), ExitCode: &code, Lines: []proto.LogLine{{At: now.Add(-time.Hour), Text: "bye"}}},
+		{ServiceID: svc, Container: "ss-1-aaaaaaaa-2", At: now.Add(-2 * time.Hour), ExitCode: &code, Lines: []proto.LogLine{{At: now.Add(-2 * time.Hour), Text: "bye"}}},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := metrics.InsertDeaths(ctx, e.deps.Pool, server, []proto.Death{
+		{ServiceID: svc, Container: "ss-1-aaaaaaaa-1", At: now.Add(-time.Hour), ExitCode: 1},
+		{ServiceID: svc, Container: "ss-1-aaaaaaaa-3", At: now.Add(-3 * time.Hour), ExitCode: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mem := func(container string, started time.Time, at time.Time, peak int64) {
+		if _, err := e.deps.Pool.Exec(ctx, `insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, limit_bytes)
+			values ($1, $2, $3, $4, 60, date_trunc('minute', $5::timestamptz), 100, $6, 805306368)`, svc, server, container, started, at, peak); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// -1: a run before the one that died (its own start), then the dying run's two minutes.
+	mem("ss-1-aaaaaaaa-1", now.Add(-5*time.Hour), now.Add(-4*time.Hour), 900<<20)
+	mem("ss-1-aaaaaaaa-1", now.Add(-90*time.Minute), now.Add(-70*time.Minute), 500<<20)
+	mem("ss-1-aaaaaaaa-1", now.Add(-90*time.Minute), now.Add(-61*time.Minute), 740<<20)
+	base := "/api/v1/workspaces/" + ws
+	status, out := e.do(c, "GET", base+"/projects/"+proj+"/logs/stopped?env=production", nil)
+	if status != 200 {
+		t.Fatalf("stopped = %d %v", status, out)
+	}
+	byName := func(list []any, container string) map[string]any {
+		for _, x := range list {
+			if m := x.(map[string]any); m["container"] == container {
+				return m
+			}
+		}
+		t.Fatalf("no %s in %v", container, list)
+		return nil
+	}
+	copies, deaths := out["copies"].([]any), out["deaths"].([]any)
+	cp := byName(copies, "ss-1-aaaaaaaa-1")
+	if cp["peakBytes"] != float64(740<<20) || cp["limitBytes"] != float64(768<<20) {
+		t.Fatalf("copy = %v, want the last run's 740 MB peak of 768 MB", cp)
+	}
+	if d := byName(deaths, "ss-1-aaaaaaaa-1"); d["peakBytes"] != float64(740<<20) || d["limitBytes"] != float64(768<<20) {
+		t.Fatalf("death = %v, want the same", d)
+	}
+	for _, m := range []map[string]any{byName(copies, "ss-1-aaaaaaaa-2"), byName(deaths, "ss-1-aaaaaaaa-3")} {
+		if _, ok := m["peakBytes"]; ok {
+			t.Fatalf("%v: a copy with no memory lines says no peak", m)
+		}
+	}
+}
+
+// #1795: the peak of a copy that died and never came back arrives as a final
+// peak after its last sample, and the stopped answer says it for that run.
+func TestStoppedAnswerSaysAFinalPeak(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	proj, envID, svc, _ := e.project(t, c, ws)
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Minute)
+	started := now.Add(-time.Hour)
+	code := 1
+	if err := metrics.InsertStoppedCopies(ctx, e.deps.Pool, server, []proto.StoppedCopy{
+		{ServiceID: svc, Container: "ss-1-aaaaaaaa-1", At: now.Add(-time.Minute), ExitCode: &code, Lines: []proto.LogLine{{At: now.Add(-time.Minute), Text: "bye"}}},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs := []proto.CopyMem{{Name: "ss-1-aaaaaaaa-1", StartedAt: started, MemBytes: 200 << 20, MemLimitBytes: 768 << 20}}
+	if err := metrics.InsertContainers(ctx, e.deps.Pool, server, now.Add(-2*time.Minute), []proto.ContainerSample{{ServiceID: svc, MemBytes: 200 << 20, Copies: cs}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := metrics.InsertPeakFinals(ctx, e.deps.Pool, server, []proto.PeakFinal{{ServiceID: svc, Name: "ss-1-aaaaaaaa-1", StartedAt: started, PeakBytes: 740 << 20}}); err != nil {
+		t.Fatal(err)
+	}
+	_, out := e.do(c, "GET", "/api/v1/workspaces/"+ws+"/projects/"+proj+"/logs/stopped?env=production", nil)
+	cp := out["copies"].([]any)[0].(map[string]any)
+	if cp["peakBytes"] != float64(740<<20) || cp["limitBytes"] != float64(768<<20) {
+		t.Fatalf("copy = %v, want the final 740 MB of 768 MB", cp)
+	}
+}

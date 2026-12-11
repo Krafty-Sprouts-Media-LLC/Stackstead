@@ -99,6 +99,9 @@ const railNarrow = rail.map((x) =>
 	['l7-cap', 'l7-note'].includes(x.name) ? { ...x, optional: 'hidden below 1100px, as drawn' } : x,
 )
 
+/** The box clips the screen, which scrolls on its own (#1799); the drawing's plain lines scroll in the box itself. */
+const CLIPS = ['overflow-x', 'overflow-y']
+
 /** The panel and its bar. */
 const panel = [
 	{ name: 't7-panel', draw: '.t7-panel' },
@@ -128,7 +131,7 @@ export const terminal7 = {
 		...rail,
 		...panel,
 		{ name: 't7-b-end', draw: '.t7-b[data-act="termEnd"]' },
-		{ name: 't7-box', draw: '.t7-box' },
+		{ name: 't7-box', draw: '.t7-box', skip: CLIPS },
 	],
 	states: [
 		{
@@ -145,7 +148,7 @@ export const terminal7 = {
 				{ name: 't7-st-connecting', draw: '.t7-st', live: '[data-v7="t7-st"]' },
 				{ name: 't7-b', draw: '.t7-b' },
 				{ name: 't7-b-end-connecting', draw: '.t7-b[data-act="termEnd"]', live: '[data-v7="t7-b-end"]' },
-				{ name: 't7-box-connecting', draw: '.t7-box', live: '[data-v7="t7-box"]' },
+				{ name: 't7-box-connecting', draw: '.t7-box', live: '[data-v7="t7-box"]', skip: CLIPS },
 			],
 		},
 		{
@@ -158,7 +161,7 @@ export const terminal7 = {
 				TOP,
 				{ name: 't7-st', draw: '.t7-st' },
 				{ name: 't7-b', draw: '.t7-b' },
-				{ name: 't7-box-ended', draw: '.t7-box', live: '[data-v7="t7-box"]' },
+				{ name: 't7-box-ended', draw: '.t7-box', live: '[data-v7="t7-box"]', skip: CLIPS },
 			],
 		},
 		{
@@ -178,6 +181,7 @@ export const terminal7 = {
 					draw: '.t7-box',
 					live: '[data-v7="t7-box"]',
 					except: { draw: '.t7-box > *', live: '[data-v7="t7-t"]' },
+					skip: CLIPS,
 				},
 				{ name: 't7-t-refused', draw: '.t7-box > .t', live: '[data-v7="t7-t"]' },
 			],
@@ -187,7 +191,7 @@ export const terminal7 = {
 			// and below 720px its choices stack.
 			name: 'narrow',
 			widths: [1024, 700],
-			elements: [...railNarrow, ...panel, { name: 't7-box', draw: '.t7-box' }],
+			elements: [...railNarrow, ...panel, { name: 't7-box', draw: '.t7-box', skip: CLIPS }],
 		},
 	],
 	deliberate: {

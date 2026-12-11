@@ -202,13 +202,26 @@ func (c *Client) Installation(ctx context.Context, appJWT string, id int64) (Ins
 	return out, err
 }
 
-// AccessToken makes an installation token (app JWT).
-func (c *Client) AccessToken(ctx context.Context, appJWT string, id int64) (string, time.Time, error) {
+// AccessToken makes an installation token (app JWT). With a scope the token
+// can do only that: GitHub gives an unscoped one every permission the
+// installation has, on every repository it covers.
+func (c *Client) AccessToken(ctx context.Context, appJWT string, id int64, scope Scope) (string, time.Time, error) {
 	var out struct {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	err := c.do(ctx, http.MethodPost, "/app/installations/"+strconv.FormatInt(id, 10)+"/access_tokens", bearer(appJWT), nil, &out)
+	var body any
+	if len(scope.Permissions) > 0 || len(scope.Repositories) > 0 {
+		in := map[string]any{}
+		if len(scope.Permissions) > 0 {
+			in["permissions"] = scope.Permissions
+		}
+		if len(scope.Repositories) > 0 {
+			in["repositories"] = scope.Repositories
+		}
+		body = in
+	}
+	err := c.do(ctx, http.MethodPost, "/app/installations/"+strconv.FormatInt(id, 10)+"/access_tokens", bearer(appJWT), body, &out)
 	return out.Token, out.ExpiresAt, err
 }
 

@@ -47,6 +47,9 @@ export type DeploymentDetail = Deployment & {
 	serviceId: string | null
 	serviceIds: string[]
 	log: string
+	/** "github" when GitHub built the images (#1800), and the link to its run. */
+	builtOn?: string
+	ciRun?: string
 }
 
 /** One request to deploy and what happened to it (internal/deploys TriggerEvent). */

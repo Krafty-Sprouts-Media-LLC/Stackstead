@@ -5,6 +5,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
+import type { Alert } from '@/api/alerts'
 import type { WorkspaceDeployment } from '@/api/apps'
 import type { Server } from '@/api/types'
 import { attention } from '@/routes/home/attention'
@@ -61,6 +62,41 @@ const dep = (over: Partial<WorkspaceDeployment>): WorkspaceDeployment => ({
 })
 
 describe('attention', () => {
+	it('says one backup cause once per app, naming its parts (#1637)', () => {
+		const backup = (id: string, name: string, app = 'p1') =>
+			({
+				id,
+				kind: 'backup-failing',
+				subjectKind: 'service',
+				subjectId: id,
+				serviceId: id,
+				name,
+				severity: 'action',
+				state: 'open',
+				title: `Backup failing: ${name}`,
+				what: `The backup of ${name} failed.`,
+				detail: 'serverla does not hold the backup key',
+				link: `/w/w1/backups?app=${app}&part=${id}`,
+			}) as Alert
+		const items = attention(
+			[],
+			[],
+			[],
+			[],
+			[backup('a', 'worker'), backup('b', 'web'), backup('c', 'db', 'p2')],
+		)
+		expect(items.map((i) => i.title)).toEqual([
+			'Backups failing for 2 parts: worker, web',
+			'Backup failing: db',
+		])
+		expect(items[0]).toMatchObject({
+			tone: 'warn',
+			body: 'serverla does not hold the backup key',
+			href: '/backups?app=p1',
+		})
+		expect(items[0].alert).toBeUndefined()
+	})
+
 	it('gives each failed deploy and silent server what "Ask why" needs, ids only', () => {
 		const items = attention(
 			[server({ id: 'a', name: 'old-web-02', status: 'offline' })],
@@ -166,7 +202,7 @@ const overview = (over: Record<string, unknown> = {}) => ({
 	...over,
 })
 
-function api(extra: Record<string, Reply> = {}) {
+function api(extra: Parameters<typeof mockApi>[0] = {}) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: ME },
@@ -379,6 +415,131 @@ describe('Home', () => {
 		renderAt('/w1')
 		expect(await screen.findByText('Join your first server')).toBeInTheDocument()
 		expect(screen.queryByRole('region', { name: 'How everything is doing' })).not.toBeInTheDocument()
+	})
+
+	it('draws the guide as v7 does (#1801): three step cards, the first thing to do marked, the rest waiting', async () => {
+		api({
+			[`GET ${W}/servers`]: { body: { servers: [] } },
+			[`GET ${W}/projects`]: { body: { projects: [] } },
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		})
+		renderAt('/w1')
+		expect(
+			await screen.findByRole('heading', {
+				level: 1,
+				name: 'Welcome to Stackstead. Three steps to your first app.',
+			}),
+		).toBeInTheDocument()
+		const guide = screen.getByRole('region', { name: 'Getting started' })
+		const cards = within(guide).getAllByRole('listitem')
+		expect(cards.map((c) => within(c).getByRole('heading', { level: 2 }).textContent)).toEqual([
+			'Join your first server',
+			'Add your first app',
+			'Deploy it',
+		])
+		expect(cards.map((c) => c.dataset.state)).toEqual(['now', 'wait', 'wait'])
+		expect(within(cards[0]).getByRole('link', { name: 'Add a server' })).toHaveAttribute(
+			'href',
+			'/w1/new/server',
+		)
+		// With no server, the app step says what it waits for and offers nothing.
+		expect(within(cards[1]).getByText('Once a server has joined.')).toBeInTheDocument()
+		expect(within(cards[1]).queryByRole('link')).not.toBeInTheDocument()
+	})
+
+	const states = () =>
+		within(screen.getByRole('region', { name: 'Getting started' }))
+			.getAllByRole('listitem')
+			.map((c) => c.dataset.state)
+
+	it('keeps the guide after the app is added, until its first deploy has succeeded (#1801)', async () => {
+		api({ [`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } } })
+		renderAt('/w1')
+		const open = await screen.findByRole('link', { name: 'Open the app' })
+		expect(open).toHaveAttribute('href', '/w1/apps/p1')
+		expect(states()).toEqual(['done', 'done', 'now'])
+		expect(screen.queryByRole('region', { name: 'How everything is doing' })).not.toBeInTheDocument()
+	})
+
+	it('a first deploy that failed ends the guide: its failure is what needs you (#1801)', async () => {
+		api({ [`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({ status: 'failed' })] } } })
+		renderAt('/w1')
+		expect(await screen.findByRole('region', { name: 'How everything is doing' })).toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument()
+	})
+
+	it('an old deploy of a deleted app does not tick the deploy step (#1801)', async () => {
+		api({
+			[`GET ${W}/projects`]: { body: { projects: [] } },
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({ status: 'succeeded' })] } },
+		})
+		renderAt('/w1')
+		await screen.findByRole('link', { name: 'Add an app' })
+		expect(states()).toEqual(['done', 'now', 'wait'])
+	})
+
+	it('a workspace whose app has deployed gets the main Home, not the guide (#1801)', async () => {
+		api()
+		renderAt('/w1')
+		expect(await screen.findByRole('region', { name: 'How everything is doing' })).toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument()
+	})
+
+	it('ticks no step while the servers are being read (#1801)', async () => {
+		api({
+			[`GET ${W}/servers`]: (): Promise<Reply> => new Promise(() => {}),
+			[`GET ${W}/projects`]: { body: { projects: [] } },
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		})
+		renderAt('/w1')
+		await screen.findByRole('region', { name: 'Getting started' })
+		expect(states()).toEqual(['wait', 'wait', 'wait'])
+		expect(screen.queryByRole('link', { name: 'Add a server' })).not.toBeInTheDocument()
+	})
+
+	it('says the servers could not be read, and ticks nothing (#1801)', async () => {
+		api({
+			[`GET ${W}/servers`]: {
+				status: 500,
+				body: { error: { code: 'internal', message: 'Something went wrong.' } },
+			},
+			[`GET ${W}/projects`]: { body: { projects: [] } },
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		})
+		renderAt('/w1')
+		expect(await screen.findByText('The servers could not be read.')).toBeInTheDocument()
+		expect(states()).toEqual(['wait', 'wait', 'wait'])
+	})
+
+	it('a viewer in a workspace with a server sees step 2 as the one to do, with no link (#1801)', async () => {
+		mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false } },
+			'GET /api/v1/me': {
+				body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role: 'viewer' }] },
+			},
+			[`GET ${W}/servers`]: { body: { servers: [server()] } },
+			[`GET ${W}/projects`]: { body: { projects: [] } },
+			[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		})
+		renderAt('/w1')
+		expect(await screen.findByText('An owner or admin of this workspace adds apps.')).toBeInTheDocument()
+		expect(states()).toEqual(['done', 'now', 'wait'])
+		expect(screen.queryByRole('link', { name: 'Add an app' })).not.toBeInTheDocument()
+	})
+
+	it('a workspace with a server and no app has step 1 ticked and Add an app as the thing to do (#1801)', async () => {
+		api({
+			[`GET ${W}/projects`]: { body: { projects: [] } },
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
+		})
+		renderAt('/w1')
+		await screen.findByRole('link', { name: 'Add an app' })
+		const cards = within(screen.getByRole('region', { name: 'Getting started' })).getAllByRole('listitem')
+		expect(cards.map((c) => c.dataset.state)).toEqual(['done', 'now', 'wait'])
+		expect(within(cards[0]).getByText('Done')).toBeInTheDocument()
+		expect(within(cards[0]).queryByRole('link')).not.toBeInTheDocument()
+		expect(within(cards[2]).getByText('Ticks when the app is live.')).toBeInTheDocument()
 	})
 
 	it('the guide stays after the server joins, until there is an app (#414)', async () => {

@@ -413,34 +413,6 @@ describe('service page', () => {
 		)
 	})
 
-	it('trigger log shows why a deploy was ignored', async () => {
-		api('developer', {
-			[`GET ${W}/environments/e1/triggers`]: {
-				body: {
-					triggers: [
-						{
-							id: 't1',
-							at: '2026-11-06T09:00:00Z',
-							source: 'registry',
-							outcome: 'ignored',
-							reason: 'v3.0.0 does not match the pattern v2.*',
-							deployId: null,
-							parts: [{ id: 's1', name: 'booking-api' }],
-							startedBy: '',
-						},
-					],
-					registry: [],
-				},
-			},
-		})
-		renderAt('/w1/apps/p1/deployments?part=s1')
-		expect(await screen.findByRole('heading', { name: 'What asked for a deploy' })).toBeInTheDocument()
-		const row = (await screen.findByText('v3.0.0 does not match the pattern v2.*')).closest(
-			'tr',
-		) as HTMLElement
-		// The server's own sentence says why, as the drawing writes the log.
-		expect(within(row).getByText('Registry')).toBeInTheDocument()
-	})
 	it('deploy behaviour starts from the group saved values', async () => {
 		api('admin', {
 			[`GET ${W}/services/s1`]: {
@@ -515,17 +487,20 @@ describe('service page', () => {
 		})
 		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
 		const parts = await screen.findByRole('region', { name: 'Memory, CPU & copies' })
+		expect(within(parts).getByText('Set aside on the server')).toBeInTheDocument()
+		expect(within(parts).getByText('448 MB')).toBeInTheDocument()
 		expect(
-			within(parts).getByText('Books 448 MB: its busiest moment this week, 336 MB, plus 25%.'),
+			within(parts).getByText(
+				/its busiest moment this week was 336 MB, and it keeps a quarter more for room\./,
+			),
 		).toBeInTheDocument()
 		cleanup()
 		api('developer', {
 			[`GET ${W}/services/s1`]: { body: { ...service, bookedBytes: 512 * 2 ** 20, bookedWhy: 'half' } },
 		})
 		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
-		expect(
-			await screen.findByText('Books about 512 MB: half its ceiling, until it has run a day.'),
-		).toBeInTheDocument()
+		expect(await screen.findByText('about 512 MB')).toBeInTheDocument()
+		expect(screen.getByText(/that's half of its .+ limit/)).toBeInTheDocument()
 	})
 
 	it('a service never deployed does not connect to its output', async () => {

@@ -5,6 +5,7 @@
 // the last ones for 7 days even when that server is away. A line that is in
 // both is shown once.
 import type { CopyDeath, KeptLine, StoppedCopy } from '@/api/observe'
+import { mem } from '@/lib/format'
 
 /** What decides which stopped lines belong in the result on screen. */
 export interface StoppedFilter {
@@ -89,12 +90,14 @@ export function stopMarks(copies: StoppedCopy[], deaths: CopyDeath[], f: Stopped
 		d.serviceId === c.serviceId &&
 		d.container === c.container &&
 		Math.abs(Date.parse(d.at) - Date.parse(c.stoppedAt)) <= SAME_STOP_MS
-	const ended = (code: number | null, oom: boolean) =>
+	// What it had used at the most, when its server kept it (#1795): said only for a stop that
+	// is not a memory kill (that one already says why) and not a replaced copy.
+	const used = (peak?: number, limit?: number) =>
+		peak && peak > 0 ? `, after using ${mem(peak)}${limit && limit > 0 ? ` of its ${mem(limit)}` : ''}` : ''
+	const ended = (code: number | null, oom: boolean, peak?: number, limit?: number) =>
 		oom
 			? `: killed for using all of its memory${code != null ? ` (exit code ${code})` : ''}.`
-			: code != null
-				? ` (exit code ${code}).`
-				: '.'
+			: `${code != null ? ` (exit code ${code})` : ''}${used(peak, limit)}.`
 	const out: StopMark[] = []
 	for (const c of copies) {
 		if (!inside(c.stoppedAt, c.serviceId)) continue
@@ -107,7 +110,7 @@ export function stopMarks(copies: StoppedCopy[], deaths: CopyDeath[], f: Stopped
 			serviceId: c.serviceId,
 			text: c.replaced
 				? `Stackstead: ${name} was stopped by Stackstead to be replaced.`
-				: `Stackstead: ${name} stopped on its own${ended(c.exitCode, oom)}`,
+				: `Stackstead: ${name} stopped on its own${ended(c.exitCode, oom, c.peakBytes, c.limitBytes)}`,
 			level: c.replaced ? undefined : 'error',
 		})
 	}
@@ -118,7 +121,7 @@ export function stopMarks(copies: StoppedCopy[], deaths: CopyDeath[], f: Stopped
 			stream: 'stackstead',
 			container: d.container,
 			serviceId: d.serviceId,
-			text: `Stackstead: ${copyName(d.part, d.copy)} stopped on its own${ended(d.exitCode, d.oomKilled)}`,
+			text: `Stackstead: ${copyName(d.part, d.copy)} stopped on its own${ended(d.exitCode, d.oomKilled, d.peakBytes, d.limitBytes)}`,
 			level: 'error',
 		})
 	}

@@ -15,6 +15,9 @@ export const overview = {
 			optional: 'shows only while the dev seed has a problem; its first checks may not have raised one yet',
 			data: SEED,
 			draw: '.v7c-alert',
+			// Its colour is its problem's: the seed's first is often its disk forecast, amber since
+			// #1798 (weeks away is not an outage); the drawing's is a site that is down, red.
+			skip: ['background-color'],
 		},
 		// Its columns follow how wide the fix's buttons are (the seed's fix is not the drawing's).
 		{

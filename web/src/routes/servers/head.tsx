@@ -4,6 +4,7 @@
 // tabs Overview, Logs (the helper's own log, #880), Terminal and Settings (redesign/v6 views/servers.js).
 import { useQuery } from '@tanstack/react-query'
 import { CopyIcon, ServerIcon, SparklesIcon, TerminalSquareIcon } from 'lucide-react'
+import { type Alert, alertsQuery } from '@/api/alerts'
 import { overviewQuery } from '@/api/overview'
 import type { Server } from '@/api/types'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
@@ -25,22 +26,45 @@ export type ServerTab = 'overview' | 'logs' | 'terminal' | 'settings'
  * the drawing says "Running, disk 81% full" and "Running, but visitors cannot reach it"; in a row of
  * a list it says "Disk 81% full" and "Visitors cannot reach it".
  */
-export function serverState(s: Server, where: 'head' | 'row' = 'row'): { tone: DotTone; word: string } {
+export function serverState(
+	s: Server,
+	where: 'head' | 'row' = 'row',
+	forecast?: Pick<Alert, 'severity' | 'fullInDays'>,
+): { tone: DotTone; word: string } {
 	const head = where === 'head'
-	if (s.status === 'online' && unreachable(s as Server & Software))
+	const online = s.status === 'online'
+	if (online && unreachable(s as Server & Software))
 		return { tone: 'warn', word: head ? 'Running, but visitors cannot reach it' : 'Visitors cannot reach it' }
+	// A forecast within days is red whatever the percentage says; one weeks away is amber (#1798).
+	if (online && forecast?.severity === 'outage')
+		return {
+			tone: 'err',
+			word:
+				forecast.fullInDays == null ? 'Disk filling fast' : `Disk full in ${daysLeft(forecast.fullInDays)}`,
+		}
 	const u = usage(s)
 	if (u && u.disk >= 80)
 		return { tone: 'warn', word: head ? `Running, disk ${u.disk}% full` : `Disk ${u.disk}% full` }
 	const [tone, word] = CONN[s.status]
-	return s.status === 'online' ? { tone, word: 'Healthy' } : { tone, word }
+	// One story (#1798): never Healthy beside an open disk forecast.
+	if (online && forecast) return { tone: 'warn', word: 'Healthy · disk filling' }
+	return online ? { tone, word: 'Healthy' } : { tone, word }
 }
+
+/** Days left as people say it: "about 2 days", "about 1 day", "less than a day". */
+const daysLeft = (days: number) =>
+	days < 1 ? 'less than a day' : Math.round(days) === 1 ? 'about 1 day' : `about ${Math.round(days)} days`
+
+/** The open disk forecast of one server among the open alerts, if there is one (#1798). */
+export const diskForecast = (alerts: Alert[] | undefined, serverId: string): Alert | undefined =>
+	alerts?.find((a) => a.state === 'open' && a.kind === 'disk-filling' && a.subjectId === serverId)
 
 /** The header and tabs. onInstall opens the install command. */
 export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; onInstall: () => void }) {
 	const w = useCurrentWorkspace()
 	const assistant = useOptionalAssistant()
-	const st = serverState(s, 'head')
+	const alerts = useQuery(alertsQuery(w.id))
+	const st = serverState(s, 'head', diskForecast(alerts.data, s.id))
 	const ov = useQuery(overviewQuery(w.id, '1h'))
 	const apps = ov.data?.servers.find((x) => x.id === s.id)?.apps.length
 	const sw = s as Server & Software

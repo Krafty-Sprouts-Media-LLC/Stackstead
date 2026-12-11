@@ -142,6 +142,8 @@ type Alert struct {
 	Todo        string
 	Detail      string
 	Link        string
+	// FullInDays is the days a Disk filling alert says are left; 0 for every other kind.
+	FullInDays float64
 	// Cause is why it happened, as far as Stackstead can tell; nil for
 	// kinds that take none.
 	Cause *Cause
@@ -277,11 +279,11 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		tag, err := tx.Exec(ctx, `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, last_sent_at,
-			title, what, matters, todo, detail, link, cause_strength, cause_text, cause_short, cause_facts, cause_todo, cause_action, caused_by, held)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+			title, what, matters, todo, detail, link, cause_strength, cause_text, cause_short, cause_facts, cause_todo, cause_action, caused_by, held, full_in_days)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, nullif($23::float8, 0))
 			on conflict ((coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'::uuid)), kind, subject_id) where state = 'open' do nothing`,
 			id, a.WorkspaceID, a.Kind, a.SubjectKind, a.SubjectID, a.Name, a.Severity, now, a.Title, a.What, a.Matters, a.todo(), a.Detail, a.Link,
-			strength, text, short, facts, todoOf(a.Cause), action, causedBy, hold)
+			strength, text, short, facts, todoOf(a.Cause), action, causedBy, hold, a.FullInDays)
 		if err != nil {
 			return err
 		}
@@ -299,9 +301,9 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 		}
 	default:
 		if _, err := tx.Exec(ctx, `update alerts set name = $2, severity = $3, title = $4, what = $5, matters = $6, todo = $7, detail = $8, link = $9,
-			cause_strength = $10, cause_text = $11, cause_short = $12, cause_facts = $13, cause_todo = $14, cause_action = $15, caused_by = $16, held = $17
+			cause_strength = $10, cause_text = $11, cause_short = $12, cause_facts = $13, cause_todo = $14, cause_action = $15, caused_by = $16, held = $17, full_in_days = nullif($18::float8, 0)
 			where id = $1`, id, a.Name, a.Severity, a.Title, a.What, a.Matters, a.todo(), a.Detail, a.Link,
-			strength, text, short, facts, todoOf(a.Cause), action, causedBy, hold && wasHeld); err != nil {
+			strength, text, short, facts, todoOf(a.Cause), action, causedBy, hold && wasHeld, a.FullInDays); err != nil {
 			return err
 		}
 		switch {

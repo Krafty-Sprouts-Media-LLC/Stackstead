@@ -355,7 +355,7 @@ async function runScreen(pg, state, width, screen, trackers) {
 		const draw = await ctx.newPage()
 		trackers.push(track(draw, 'drawing'))
 		step = 'open the drawing'
-		await open(draw, `${DRAW}/v7/index.html${pg.draw}`)
+		await open(draw, `${DRAW}/v7/index.html${state.draw ?? pg.draw}`)
 		await draw.waitForTimeout(1500)
 		step = 'prepareDraw of the page'
 		if (pg.prepareDraw) await pg.prepareDraw(draw)

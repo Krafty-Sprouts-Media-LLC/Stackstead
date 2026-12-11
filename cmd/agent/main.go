@@ -264,6 +264,7 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 		// containers' cgroup counters, the kernel log and the server's count.
 		oom := &agent.OOMWatch{Targets: d.Running, Kmsg: agent.OpenKmsg(logger.Printf), Capped: rec.PartCapped, Logf: logger.Printf}
 		rec.OOM = oom
+		go oom.RunPeaks(ctx) // each copy's highest memory between samples (#1795)
 		// How each copy ended comes from Docker's own events (exit code and
 		// the out-of-memory flag); restart counts are the fallback.
 		go d.FollowExits(ctx, func(e docker.Exit) { rec.Exited(e); oom.Exited(e) }, oom.OnOOM, logger.Printf)
