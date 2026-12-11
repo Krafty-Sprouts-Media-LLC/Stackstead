@@ -1,13 +1,16 @@
 // The pipeline screen (demo/pipeline-v2.html): the step that failed is
 // chosen with its log, what a part waited for is said in words, the banners
 // offer what the state allows, and the tab title follows the state.
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
-afterEach(() => localStorage.clear())
+afterEach(() => {
+	localStorage.clear()
+	vi.useRealTimers()
+})
 
 /** The technical log is hidden until it is asked for (#1794). */
 async function openLog() {
@@ -642,15 +645,58 @@ describe('one deployment, in plain words (#1794)', () => {
 		expect(await screen.findByRole('button', { name: 'Try this deploy again' })).toBeInTheDocument()
 	})
 
-	it('hides Try this deploy again when a newer deploy has gone live since', async () => {
-		const calls = api('developer', failedDeployment(failedEntry()), () => FAILED_STEPS, {
-			[`GET ${W}/environments/e1/deploys`]: { body: [newer, failedEntry()] },
+	it('hides Try this deploy again once a newer deploy has gone live: seen first, then gone', async () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true })
+		let list: object[] = [failedEntry()]
+		api('developer', failedDeployment(failedEntry()), () => FAILED_STEPS, {
+			[`GET ${W}/environments/e1/deploys`]: () => ({ body: list }),
 		})
 		renderAt('/w1/deployments/d1')
-		await screen.findByRole('button', { name: 'Hide the log' })
-		await waitFor(() => expect(calls.some((c) => c.path === `${W}/environments/e1/deploys`)).toBe(true))
-		await new Promise((r) => setTimeout(r, 100))
-		expect(screen.queryByRole('button', { name: 'Try this deploy again' })).toBeNull()
+		expect(await screen.findByRole('button', { name: 'Try this deploy again' })).toBeInTheDocument()
+		list = [newer, failedEntry()]
+		// The list is read again every 30 seconds.
+		await act(async () => {
+			vi.advanceTimersByTime(31_000)
+		})
+		await waitFor(() => expect(screen.queryByRole('button', { name: 'Try this deploy again' })).toBeNull())
+		vi.useRealTimers()
+	})
+
+	it('a newer deploy that only went live for a part that was not in this deployment does not hide it', async () => {
+		const sibling = {
+			...newer,
+			parts: [webPart({ serviceId: 's2', name: 'booking-web', deploymentId: 'd9' })],
+		}
+		api('developer', failedDeployment(failedEntry()), () => FAILED_STEPS, {
+			[`GET ${W}/environments/e1/deploys`]: { body: [sibling, failedEntry()] },
+		})
+		renderAt('/w1/deployments/d1')
+		expect(await screen.findByRole('button', { name: 'Try this deploy again' })).toBeInTheDocument()
+	})
+
+	it('in a mixed batch, only the overlapping part’s state counts, not the entry’s', async () => {
+		// The newer deploy is "partial": its part that overlaps failed, another one went live.
+		const mixed = {
+			...newer,
+			state: 'partial',
+			parts: [
+				webPart({ deploymentId: 'd9', state: 'failed' }),
+				webPart({ serviceId: 's2', name: 'booking-web', deploymentId: 'd9b' }),
+			],
+		}
+		api('developer', failedDeployment(failedEntry()), () => FAILED_STEPS, {
+			[`GET ${W}/environments/e1/deploys`]: { body: [mixed, failedEntry()] },
+		})
+		renderAt('/w1/deployments/d1')
+		expect(await screen.findByRole('button', { name: 'Try this deploy again' })).toBeInTheDocument()
+	})
+
+	it('leaves the server to decide when the list of deploys could not be read', async () => {
+		api('developer', failedDeployment(failedEntry()), () => FAILED_STEPS, {
+			[`GET ${W}/environments/e1/deploys`]: { status: 500, body: { error: 'down' } },
+		})
+		renderAt('/w1/deployments/d1')
+		expect(await screen.findByRole('button', { name: 'Try this deploy again' })).toBeInTheDocument()
 	})
 
 	it('hides Try this deploy again for a pull request preview', async () => {

@@ -213,16 +213,17 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 		)
 			return false
 		if (!d.entry) return true
-		if (d.entry.live) return true
 		const list = everyDeploy.data
-		if (!list) return false
-		const mine = new Set(d.entry.parts.map((p) => p.serviceId))
+		// Not read: the server decides when the person presses it.
+		if (!list) return everyDeploy.isError
+		// This deployment row's own parts, not the whole deploy's: a sibling's newer deploy does not pass it.
+		const mine = new Set(d.serviceIds)
 		return !list.some(
 			(x) =>
 				x.id !== d.entry?.id &&
 				x.createdAt > (d.entry?.createdAt ?? '') &&
-				(isGoing(x) || x.state === 'succeeded' || x.state === 'partial') &&
-				x.parts.some((p) => mine.has(p.serviceId)),
+				x.parts.some((p) => mine.has(p.serviceId)) &&
+				(isGoing(x) || x.parts.some((p) => mine.has(p.serviceId) && p.state === 'live')),
 		)
 	})()
 	const [asking, setAsking] = useState(false)
