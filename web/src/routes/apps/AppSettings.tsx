@@ -20,6 +20,7 @@
 // Each line saves by itself: lines that wait for a deploy are staged, and the
 // bar over the page says how many wait and deploys them (issue 457). Each
 // part's lines come from partLines (databaseLines for a database).
+
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import {
@@ -70,6 +71,7 @@ import { versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { LastBackup, Moments } from '@/routes/apps/app-backups'
 import { AppTile } from '@/routes/apps/app-header'
+import { keepsWords, startWords } from '@/routes/apps/books-words'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
@@ -1501,7 +1503,7 @@ export function booksLine(
 			(v.memoryBytes || (s.bookedWhy === 'half' ? (s.bookedBytes ?? 0) * 2 : (s.bookedBytes ?? 0))) / MB,
 		),
 	)
-	const keeps = `Stackstead keeps this much of ${server ? server : 'its server'}'s memory free for it, so other apps can't take it.`
+	const keeps = keepsWords(server)
 	let text = `about ${b}`
 	let why: string
 	switch (s.bookedWhy) {
@@ -1517,15 +1519,13 @@ export function booksLine(
 			break
 		}
 		case 'kind':
-			why =
-				"Until it has run for a day, that's the usual figure for this kind of part; then it follows what it really uses."
+			why = startWords('kind', limit)
 			break
 		case 'half':
-			why = `Until it has run for a day, that's half of its ${limit} limit; then it follows what it really uses.`
+			why = startWords('half', limit)
 			break
 		default:
-			why =
-				'It has no memory limit, so until it has run for a day this is a starting guess; then it follows what it really uses.'
+			why = startWords('none', limit)
 	}
 	let note = `${keeps} ${why}`
 	// A scheduled part counts one copy, as the server's total counts it (#1724).
