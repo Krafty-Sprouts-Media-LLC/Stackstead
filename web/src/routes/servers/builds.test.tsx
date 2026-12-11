@@ -62,6 +62,13 @@ describe("a server's Settings", () => {
 		expect(within(panel).queryByRole('button', { name: 'Clear' })).toBeDisabled()
 	})
 
+	it('a line of plain text reads from the left once it wraps under its name on a phone (#1779)', async () => {
+		api('developer')
+		renderAt('/w1/servers/sv1/settings?sec=security')
+		const said = await screen.findByText(/^Set by the helper/)
+		expect(said).toHaveClass('text-right', 'max-page:text-left')
+	})
+
 	it('an admin changes a limit, resets it, and clears the cache', async () => {
 		const calls = api('admin')
 		renderAt('/w1/servers/sv1/settings?sec=builds')

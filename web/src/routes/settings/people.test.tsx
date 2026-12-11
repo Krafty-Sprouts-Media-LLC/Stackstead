@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Account, Member, Role } from '@/api/types'
@@ -80,6 +80,18 @@ describe('members', () => {
 		const dialog = await screen.findByRole('dialog')
 		expect(within(dialog).queryByText('Owner')).not.toBeInTheDocument()
 		expect(within(dialog).getByText('Only owners can grant or remove the owner role.')).toBeInTheDocument()
+	})
+
+	it('says where instance admins are made, with a link for an instance admin (#1779)', async () => {
+		api('owner', team, {}, true)
+		renderAt('/w1/settings/people')
+		const link = await screen.findByRole('link', { name: 'People on this installation' })
+		expect(link).toHaveAttribute('href', expect.stringMatching(/\/control\/settings\?sec=people$/))
+		cleanup()
+		api('owner', team)
+		renderAt('/w1/settings/people')
+		expect(await screen.findByText(/An instance admin makes another/)).toBeInTheDocument()
+		expect(screen.queryByRole('link', { name: 'People on this installation' })).not.toBeInTheDocument()
 	})
 
 	it('the last owner cannot leave', async () => {
@@ -210,6 +222,19 @@ describe('people (instance admins)', () => {
 		await userEvent.click(within(row).getByRole('button', { name: 'Actions for zed@example.com' }))
 		await userEvent.click(await screen.findByRole('menuitem', { name: 'Password link' }))
 		expect(await screen.findByText('https://ctl.example/reset/abc')).toBeInTheDocument()
+	})
+
+	it("keeps each person's menu beside them on a phone, with Make instance admin in it (#1779)", async () => {
+		api('owner', team, { 'GET /api/v1/admin/users': { body: { users: accounts } } }, true)
+		renderAt('/w1/control/settings?sec=people')
+		const row = (await screen.findByText('zed@example.com')).closest('li') as HTMLElement
+		const line = row.querySelector('[data-line]') as HTMLElement
+		// A phone wraps a settings line onto two; this one stays on one, the menu at its end.
+		expect(line.className).not.toMatch(/(^|\s)(max-page:)?flex-wrap(\s|$)/)
+		const menu = within(row).getByRole('button', { name: 'Actions for zed@example.com' })
+		expect(menu.parentElement).toHaveClass('shrink-0')
+		await userEvent.click(menu)
+		expect(await screen.findByRole('menuitem', { name: 'Make instance admin' })).toBeInTheDocument()
 	})
 
 	it('is not offered to people who are not instance admins', async () => {

@@ -4,7 +4,7 @@
 // A server keeps its own lines of a copy for 14 days; the control server keeps
 // the last ones for 7 days even when that server is away. A line that is in
 // both is shown once.
-import type { KeptLine, StoppedCopy } from '@/api/observe'
+import type { CopyDeath, KeptLine, StoppedCopy } from '@/api/observe'
 
 /** What decides which stopped lines belong in the result on screen. */
 export interface StoppedFilter {
@@ -56,6 +56,71 @@ export function withStopped<T extends KeptLine>(
 			if (text && !l.text.toLowerCase().includes(text)) continue
 			out.push({ ...make({ ...l, container: c.container, serviceId: c.serviceId }, c), copy: c })
 		}
+	}
+	return out
+}
+
+/** A line Stackstead adds to an app's output: a copy stopped here (#1785). */
+export type StopMark = KeptLine & { stream: 'stackstead'; serviceId: string }
+
+// A death and a stopped copy this close together, of the same copy, are one stop. The
+// helper dates a death by Docker's exit, up to 2 minutes before it finds the copy
+// stopped (internal/agent/deaths.go exitFresh), and then reads its lines: 3 minutes.
+const SAME_STOP_MS = 180_000
+
+function copyName(part: string, copy?: number) {
+	return `${part}'s copy${copy ? ` ${copy}` : ''}`
+}
+
+/**
+ * One line from Stackstead for every copy that stopped in the time searched
+ * (#1785): one killed for memory usually writes nothing, and one Docker restarts
+ * in place leaves no stopped copy, so without these a crash leaves no trace in
+ * Logs or in its download. A death and a stopped copy of the same stop are said once.
+ */
+export function stopMarks(copies: StoppedCopy[], deaths: CopyDeath[], f: StoppedFilter): StopMark[] {
+	const from = f.from ? Date.parse(f.from) : -Infinity
+	const to = f.to ? Date.parse(f.to) : Infinity
+	const inside = (at: string, serviceId: string) => {
+		const t = Date.parse(at)
+		return t >= from && t < to && (!f.serviceId || serviceId === f.serviceId)
+	}
+	const sameStop = (d: CopyDeath, c: StoppedCopy) =>
+		d.serviceId === c.serviceId &&
+		d.container === c.container &&
+		Math.abs(Date.parse(d.at) - Date.parse(c.stoppedAt)) <= SAME_STOP_MS
+	const ended = (code: number | null, oom: boolean) =>
+		oom
+			? `: killed for using all of its memory${code != null ? ` (exit code ${code})` : ''}.`
+			: code != null
+				? ` (exit code ${code}).`
+				: '.'
+	const out: StopMark[] = []
+	for (const c of copies) {
+		if (!inside(c.stoppedAt, c.serviceId)) continue
+		const name = copyName(c.part, c.copy)
+		const oom = deaths.some((d) => d.oomKilled && sameStop(d, c))
+		out.push({
+			at: c.stoppedAt,
+			stream: 'stackstead',
+			container: c.container,
+			serviceId: c.serviceId,
+			text: c.replaced
+				? `Stackstead: ${name} was stopped by Stackstead to be replaced.`
+				: `Stackstead: ${name} stopped on its own${ended(c.exitCode, oom)}`,
+			level: c.replaced ? undefined : 'error',
+		})
+	}
+	for (const d of deaths) {
+		if (!inside(d.at, d.serviceId) || copies.some((c) => sameStop(d, c))) continue
+		out.push({
+			at: d.at,
+			stream: 'stackstead',
+			container: d.container,
+			serviceId: d.serviceId,
+			text: `Stackstead: ${copyName(d.part, d.copy)} stopped on its own${ended(d.exitCode, d.oomKilled)}`,
+			level: 'error',
+		})
 	}
 	return out
 }

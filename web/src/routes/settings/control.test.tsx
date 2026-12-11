@@ -325,6 +325,22 @@ describe('control server', () => {
 		expect(screen.queryByText(/keeps working for servers that joined/)).not.toBeInTheDocument()
 	})
 
+	it('keeps each copy button beside its address, however long, on a phone (#1779)', async () => {
+		api({
+			...SSLIP,
+			helperUrl: 'wss://a-very-long-control-server-name.example-company.com:8443',
+			helperOlderUrls: [],
+		})
+		renderAt('/w1/control/settings?sec=address')
+		for (const name of ['Copy the dashboard address', 'Copy the helper address']) {
+			const button = await screen.findByRole('button', { name })
+			// The row never wraps: the address shrinks and breaks, the button keeps its place.
+			expect(button.parentElement).not.toHaveClass('flex-wrap')
+			expect(button).toHaveClass('shrink-0')
+			expect(button.previousElementSibling).toHaveClass('min-w-0')
+		}
+	})
+
 	it("shows the server's reason when DNS does not point here, with Try again", async () => {
 		const msg =
 			'panel.example.com points to 203.0.113.9, not this server (49.12.188.31). Add an A record for panel.example.com pointing to 49.12.188.31, then try again.'

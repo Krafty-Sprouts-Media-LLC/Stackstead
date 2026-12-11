@@ -112,14 +112,15 @@ export function PeopleSettings() {
 						<li key={a.id} className="not-first:border-t border-line">
 							<LineRow
 								label={
-									<span className="inline-flex min-w-0 items-center gap-1.5">
-										<span className="font-medium break-all">{a.email}</span>
+									<span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+										<span className="min-w-0 font-medium break-all">{a.email}</span>
 										{a.id === myId && <Tag>You</Tag>}
+										{a.instanceAdmin && <Tag>Instance admin</Tag>}
 									</span>
 								}
+								beside
 								sub={`${a.workspaces === 1 ? '1 workspace' : `${a.workspaces} workspaces`} · Two-step ${a.totpEnabled ? 'on' : 'off'} · Last sign-in ${a.lastLoginAt ? ago(a.lastLoginAt) : 'never'}`}
 							>
-								{a.instanceAdmin && <Tag>Instance admin</Tag>}
 								{actions(a)}
 							</LineRow>
 						</li>

@@ -41,7 +41,7 @@ function Answer({ a }: { a: InsideAnswer }) {
 		<div className="mt-2">
 			{a.columns && (
 				<div className="max-h-72 overflow-auto rounded-lg bg-sunken">
-					<table className="w-full font-mono text-tag">
+					<table className="w-full font-mono text-tag break-normal">
 						<thead>
 							<tr>
 								{a.columns.map((c, i) => (

@@ -25,12 +25,17 @@ export function PageSum({
 	v7?: string
 }) {
 	return (
-		<dl aria-label={label} data-v7={v7} className={cn('m-0 flex gap-0', className)}>
+		// On a phone, two by two, so a figure like "2.9 GB of 25 GB" keeps its line (#1779).
+		<dl
+			aria-label={label}
+			data-v7={v7}
+			className={cn('m-0 grid grid-cols-2 gap-y-4 sm:flex sm:gap-0', className)}
+		>
 			{items.map((it) => (
 				<div
 					key={it.label}
 					data-v7={v7 && `${v7}-cell`}
-					className="border-l border-line px-6 first:border-l-0 first:pl-0"
+					className="border-l border-line px-6 first:border-l-0 first:pl-0 max-sm:odd:border-l-0 max-sm:odd:pl-0"
 				>
 					<dt data-v7={v7 && `${v7}-dt`} className="text-note text-ink-3">
 						{it.label}

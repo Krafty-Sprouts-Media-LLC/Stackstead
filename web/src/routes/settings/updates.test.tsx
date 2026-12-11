@@ -92,6 +92,8 @@ describe('control server updates', () => {
 		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
 		expect(within(p).getByText('A backup that was late is told once.')).toBeInTheDocument()
+		// The day it came out, as a day, not the manifest's raw text (#1779).
+		expect(within(p).getByText(/^v0\.3\.0-rc\.2, released Nov 22( 2026)?$/)).toBeInTheDocument()
 		await userEvent.click(within(p).getByRole('button', { name: 'Update to v0.3.0-rc.2' }))
 		await waitFor(() =>
 			expect(

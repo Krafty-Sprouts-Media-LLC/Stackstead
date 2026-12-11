@@ -565,3 +565,38 @@ describe('a service, final review', () => {
 		expect(within(jobs).getByText('Not scheduled: kept running')).toBeInTheDocument()
 	})
 })
+
+describe('the app tabs on a phone (#1779)', () => {
+	it('bring the open tab into view and fade the edge that has more tabs past it', async () => {
+		// jsdom has no layout: a row of 9 tabs 80px wide, in a bar 300px wide.
+		const props = ['offsetLeft', 'offsetWidth', 'clientWidth', 'scrollWidth'] as const
+		const saved = props.map((p) => [p, Object.getOwnPropertyDescriptor(HTMLElement.prototype, p)] as const)
+		Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 80 })
+		Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 300 })
+		Object.defineProperty(HTMLElement.prototype, 'scrollWidth', {
+			configurable: true,
+			get(this: HTMLElement) {
+				return this.children.length * 80
+			},
+		})
+		Object.defineProperty(HTMLElement.prototype, 'offsetLeft', {
+			configurable: true,
+			get(this: HTMLElement) {
+				return this.parentElement ? [...this.parentElement.children].indexOf(this) * 80 : 0
+			},
+		})
+		try {
+			api('owner')
+			renderAt('/w1/apps/p1/settings')
+			const nav = await screen.findByRole('navigation', { name: 'App sections' })
+			const on = within(nav).getByRole('link', { current: 'page' })
+			const at = [...nav.children].indexOf(on) * 80
+			await waitFor(() => expect(nav.scrollLeft).toBeGreaterThan(0))
+			expect(at).toBeGreaterThanOrEqual(nav.scrollLeft)
+			expect(at + 80).toBeLessThanOrEqual(nav.scrollLeft + 300)
+			expect(nav).toHaveAttribute('data-more-before')
+		} finally {
+			for (const [p, d] of saved) if (d) Object.defineProperty(HTMLElement.prototype, p, d)
+		}
+	})
+})

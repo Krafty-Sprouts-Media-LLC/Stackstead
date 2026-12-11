@@ -17,6 +17,7 @@ export function Seg<T extends string>({
 	disabled,
 	current,
 	tint,
+	fit,
 }: {
 	label: string
 	value: T
@@ -32,6 +33,8 @@ export function Seg<T extends string>({
 	current?: T
 	/** On a strip tinted by its state (redesign/v7 .v7c-alert .seg): the ground is the page's, seen through. */
 	tint?: boolean
+	/** Many choices or long ones: on a phone they sit two to a row, each as wide as the other, instead of one left over on a line of its own (#1779). */
+	fit?: boolean
 }) {
 	const off = (v: T) => (disabled?.includes(v) ?? false) || v === current
 	const move = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
@@ -59,6 +62,7 @@ export function Seg<T extends string>({
 				'inline-flex flex-wrap gap-0.5 rounded-10 p-0.75',
 				tint ? 'seg-tint' : 'bg-fill',
 				dark && 'bg-term-seg',
+				fit && 'max-sm:grid max-sm:w-full max-sm:grid-cols-2',
 			)}
 		>
 			{options.map(([v, name], i) => (
@@ -76,6 +80,7 @@ export function Seg<T extends string>({
 					className={cn(
 						'inline-flex items-center gap-1.5 rounded-7 font-medium whitespace-nowrap transition-seg aria-disabled:cursor-not-allowed aria-disabled:text-ink-3 aria-disabled:opacity-70 aria-disabled:hover:text-ink-3',
 						small ? 'h-6 px-2.25 text-note' : 'h-7 px-2.75 text-more',
+						fit && 'justify-center',
 						dark
 							? 'text-term-seg-ink aria-checked:bg-term-seg-on aria-checked:text-term-seg-on-ink'
 							: 'text-ink-2 hover:text-ink aria-checked:bg-bg aria-checked:text-ink aria-checked:shadow-seg',

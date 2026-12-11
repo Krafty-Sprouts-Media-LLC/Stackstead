@@ -1,7 +1,7 @@
 // Tests for putting a stopped copy's kept lines among found lines (#960).
 import { describe, expect, it } from 'vitest'
-import type { KeptLine, StoppedCopy } from '@/api/observe'
-import { bannerText, withStopped } from '@/routes/apps/part/stopped'
+import type { CopyDeath, KeptLine, StoppedCopy } from '@/api/observe'
+import { bannerText, stopMarks, withStopped } from '@/routes/apps/part/stopped'
 
 const line = (at: string, text: string, container = 'c-1'): KeptLine => ({
 	at,
@@ -81,5 +81,79 @@ describe('bannerText', () => {
 		expect(bannerText(copy([], { replaced: true, exitCode: null }), 'Worker')).toMatch(
 			/^From Worker's copy 1, which was replaced at [^(]*$/,
 		)
+	})
+})
+
+describe('stopMarks (#1785)', () => {
+	const death = (over: Partial<CopyDeath> = {}): CopyDeath => ({
+		serviceId: 's1',
+		part: 'web',
+		container: 'c-1',
+		copy: 1,
+		at: '2026-12-11T03:18:53Z',
+		exitCode: 137,
+		oomKilled: true,
+		...over,
+	})
+	const f = { from: '2026-12-11T02:30:00Z', to: '2026-12-11T03:30:00Z' }
+
+	it('says a copy that died silently stopped, and that it was killed for memory', () => {
+		const out = stopMarks([], [death()], f)
+		expect(out).toHaveLength(1)
+		expect(out[0]).toMatchObject({
+			at: '2026-12-11T03:18:53Z',
+			stream: 'stackstead',
+			level: 'error',
+			serviceId: 's1',
+		})
+		expect(out[0].text).toMatch(
+			/^Stackstead: web's copy 1 stopped on its own: killed for using all of its memory \(exit code 137\)\.$/,
+		)
+	})
+
+	it('says how a copy ended when it was not memory, and when its end is unknown', () => {
+		expect(stopMarks([], [death({ oomKilled: false, exitCode: 1 })], f)[0].text).toBe(
+			"Stackstead: web's copy 1 stopped on its own (exit code 1).",
+		)
+		expect(stopMarks([], [death({ oomKilled: false, exitCode: null })], f)[0].text).toBe(
+			"Stackstead: web's copy 1 stopped on its own.",
+		)
+	})
+
+	it('marks a stopped copy, even one that wrote nothing, and a replaced one as Stackstead stopping it', () => {
+		const out = stopMarks(
+			[
+				copy([], { part: 'web', stoppedAt: '2026-12-11T03:00:00Z', exitCode: 1 }),
+				copy([], {
+					part: 'web',
+					container: 'c-2',
+					copy: 2,
+					stoppedAt: '2026-12-11T03:10:00Z',
+					replaced: true,
+					exitCode: null,
+				}),
+			],
+			[],
+			f,
+		)
+		expect(out.map((m) => [m.text, m.level])).toEqual([
+			["Stackstead: web's copy 1 stopped on its own (exit code 1).", 'error'],
+			["Stackstead: web's copy 2 was stopped by Stackstead to be replaced.", undefined],
+		])
+	})
+
+	it('says a copy once when both its death and its kept lines are known, with the memory kill', () => {
+		const out = stopMarks(
+			[copy([], { part: 'web', stoppedAt: '2026-12-11T03:18:55Z', exitCode: 137 })],
+			[death({ at: '2026-12-11T03:18:53Z' })],
+			f,
+		)
+		expect(out).toHaveLength(1)
+		expect(out[0].text).toMatch(/killed for using all of its memory/)
+	})
+
+	it('keeps to the time searched and the part chosen', () => {
+		expect(stopMarks([], [death({ at: '2026-12-11T01:00:00Z' })], f)).toEqual([])
+		expect(stopMarks([], [death()], { ...f, serviceId: 's2' })).toEqual([])
 	})
 })

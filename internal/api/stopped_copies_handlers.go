@@ -5,6 +5,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -31,6 +32,27 @@ const (
 	maxStoppedRowsPerPart  = 10
 	maxStoppedBytesPerPart = 256 << 10
 )
+
+// How many deaths one answer says at most, newest first: a part in a crash
+// loop dies every few seconds, so each part has its own share and cannot push
+// out the others' deaths.
+const (
+	maxStoppedDeaths        = 300
+	maxStoppedDeathsPerPart = 60
+)
+
+// copyDeath is a copy that stopped on its own, as its server reported it
+// (#1785): a copy Docker restarts in place leaves no stopped copy, and one
+// killed for memory usually writes nothing, so this is Logs' only sign of it.
+type copyDeath struct {
+	ServiceID string    `json:"serviceId"`
+	Part      string    `json:"part"`
+	Container string    `json:"container"`
+	Copy      int       `json:"copy,omitempty"`
+	At        time.Time `json:"at"`
+	ExitCode  *int      `json:"exitCode"`
+	OOMKilled bool      `json:"oomKilled"`
+}
 
 // stoppedCopy is one stopped copy as the dashboard reads it.
 type stoppedCopy struct {
@@ -146,5 +168,41 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"copies": out, "truncated": len(out) < total})
+	deaths, err := s.copyDeaths(r.Context(), ws, envID, since)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"copies": out, "truncated": len(out) < total, "deaths": deaths})
+}
+
+// copyDeaths returns the deaths of the environment's parts since since, newest first.
+func (s *server) copyDeaths(ctx context.Context, ws, envID uuid.UUID, since time.Time) ([]copyDeath, error) {
+	rows, err := s.Pool.Query(ctx, `select service_id, name, container, at, exit_code, oom_killed from (
+			select d.service_id, x.name, d.container, d.at, d.exit_code, d.oom_killed,
+				row_number() over (partition by d.service_id order by d.at desc, d.container) as n
+			from service_deaths d
+			join services x on x.id = d.service_id
+			where x.workspace_id = $1 and x.environment_id = $2 and d.at >= $3) p
+		where n <= $5
+		order by at desc, container
+		limit $4`, ws, envID, since, maxStoppedDeaths, maxStoppedDeathsPerPart)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []copyDeath{}
+	for rows.Next() {
+		var d copyDeath
+		var svc uuid.UUID
+		if err := rows.Scan(&svc, &d.Part, &d.Container, &d.At, &d.ExitCode, &d.OOMKilled); err != nil {
+			return nil, err
+		}
+		d.ServiceID = svc.String()
+		if _, n, ok := proto.ParseContainerName(d.Container); ok {
+			d.Copy = n
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }

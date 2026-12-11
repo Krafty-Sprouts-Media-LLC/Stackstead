@@ -226,14 +226,31 @@ export interface StoppedCopy {
 	lines: KeptLine[]
 }
 
+/**
+ * A copy that stopped on its own (#1785), from what its server reported when it died: a
+ * copy Docker restarts in place leaves no stopped copy, and one killed for memory
+ * usually writes nothing, so this is the only sign of it.
+ */
+export interface CopyDeath {
+	serviceId: string
+	part: string
+	container: string
+	copy?: number
+	at: string
+	/** How it ended; null when the server did not see it. */
+	exitCode: number | null
+	/** Killed for using all of its memory. */
+	oomKilled: boolean
+}
+
 /** GET .../projects/{id}/logs/stopped: the stopped copies of one environment, newest first. */
 export const stoppedCopiesQuery = (ws: string, projectId: string, env: string) =>
 	queryOptions({
 		queryKey: ['projects', ws, projectId, 'stopped-copies', env],
 		queryFn: () =>
-			api<{ copies: StoppedCopy[] | null }>(
+			api<{ copies: StoppedCopy[] | null; deaths?: CopyDeath[] | null }>(
 				`${project(ws, projectId)}/logs/stopped?env=${encodeURIComponent(env)}`,
-			).then((r) => r.copies ?? []),
+			).then((r) => ({ copies: r.copies ?? [], deaths: r.deaths ?? [] })),
 		staleTime: 30_000,
 	})
 

@@ -173,7 +173,13 @@ describe('LinedTable', () => {
 		expect(
 			within(all[2])
 				.getAllByRole('cell')
-				.map((c) => c.textContent),
+				// A narrow table labels each cell (#1779); the value is what follows.
+				.map((c) =>
+					[...c.childNodes]
+						.filter((n) => !(n as HTMLElement).dataset?.narrowLabel)
+						.map((n) => n.textContent)
+						.join(''),
+				),
 		).toEqual(['worker', '512 MB'])
 	})
 

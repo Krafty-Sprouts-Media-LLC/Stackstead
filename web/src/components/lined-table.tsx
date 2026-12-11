@@ -28,6 +28,11 @@ export interface LinedCol<T> {
 const NARROW_ROW = '@max-row:grid-cols-(--cols-narrow) @max-row:gap-x-3.5 @max-row:gap-y-1.5'
 const NARROW_CELL = { name: '', end: '@max-row:col-2 @max-row:row-1' } as const
 const narrowCell = (role?: 'name' | 'end') => (role ? NARROW_CELL[role] : '@max-row:col-1')
+// A stacked cell's label (#1779): beside its value, in a column of its own,
+// so the values line up; only when the table is narrow.
+const NARROW_LABELLED =
+	'@max-row:col-span-full @max-row:grid @max-row:grid-cols-(--cols-label) @max-row:items-baseline @max-row:gap-x-3'
+const NARROW_LABEL = 'hidden text-note text-ink-3 @max-row:block'
 
 /** The table. An empty one says what is missing instead. */
 export function LinedTable<T>({
@@ -43,6 +48,7 @@ export function LinedTable<T>({
 	detail,
 	rowClass,
 	emptyInside,
+	narrowCols,
 }: {
 	label: string
 	cols: LinedCol<T>[]
@@ -62,11 +68,20 @@ export function LinedTable<T>({
 	rowClass?: (row: T) => string | undefined
 	/** An empty table keeps its header and says so inside it (redesign/v7 .empty), not in place of it. */
 	emptyInside?: boolean
+	/**
+	 * The narrow row's columns, for a table that lays its cells out its own way on a phone
+	 * (Activity: the face beside what happened, the time under it) with each column's className (#1779).
+	 */
+	narrowCols?: string
 }) {
 	if (rows.length === 0 && !emptyInside) return <p className="py-9 text-center text-ink-3">{empty}</p>
 	const gridTemplateColumns = cols.map((c) => c.w).join(' ')
 	// The template rides in a variable, so the narrow layout can replace it.
-	const lineStyle = { '--cols': gridTemplateColumns, '--cols-narrow': 'minmax(0, 1fr) auto' } as CSSProperties
+	const lineStyle = {
+		'--cols': gridTemplateColumns,
+		'--cols-narrow': narrowCols ?? 'minmax(0, 1fr) auto',
+		'--cols-label': '7rem minmax(0, 1fr)',
+	} as CSSProperties
 	const line = 'grid grid-cols-(--cols) items-center gap-4 px-4.5'
 	return (
 		// A real table laid out as a grid: every row uses the header's column template.
@@ -121,11 +136,25 @@ export function LinedTable<T>({
 										rowClass?.(r),
 									)}
 								>
-									{cols.map((c) => (
-										<td key={c.id} className={cn('min-w-0', narrowCell(c.role), c.className)}>
-											{c.cell(r)}
-										</td>
-									))}
+									{cols.map((c) => {
+										// Narrow, the header row goes: a stacked cell says what it is (#1779). Its
+										// column's header already names it for screen readers.
+										const said = !hideHead && !c.role && c.h ? c.h : null
+										return (
+											<td
+												key={c.id}
+												className={cn('min-w-0', said ? NARROW_LABELLED : narrowCell(c.role), c.className)}
+											>
+												{said && (
+													<span data-narrow-label aria-hidden="true" className={NARROW_LABEL}>
+														{said}
+													</span>
+												)}
+												{/* One block for the value, so a tag keeps its own width beside its label and a cell of several parts stays in the value's column. */}
+												{said ? <div className="min-w-0">{c.cell(r)}</div> : c.cell(r)}
+											</td>
+										)
+									})}
 								</tr>
 								{open && (
 									<tr className="block border-t border-line bg-side">
