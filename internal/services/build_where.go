@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 )
 
 // BuiltFromGit is the parts among ss that are built from a repository: an
@@ -51,7 +52,7 @@ func UseServerBuild(ctx context.Context, tx pgx.Tx, s Service) error {
 func refuseWhileOnGitHub(ctx context.Context, tx pgx.Tx, s Service) error {
 	var where string
 	var production bool
-	if err := tx.QueryRow(ctx, `select p.build_where, p.production_env_id is not distinct from e.id
+	if err := tx.QueryRow(ctx, `select p.build_where, `+projects.ProductionEnvSQL+` is not distinct from e.id
 		from environments e join projects p on p.id = e.project_id where e.id = $1`, s.EnvironmentID).Scan(&where, &production); err != nil {
 		return err
 	}

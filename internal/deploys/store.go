@@ -454,8 +454,7 @@ func ForToken(ctx context.Context, q db.Querier, ws, target, token uuid.UUID, li
 				when trigger in ('git', 'registry', 'restore', 'refresh', 'preview') then 'automatic'
 				else 'person' end
 		from deployments where workspace_id = $1 and (group_id = $2 or service_id = $2
-			or environment_id = (select coalesce(p.production_env_id, (select e.id from environments e where e.project_id = p.id and e.pull_request is null
-				order by lower(e.name) = 'production' desc, e.created_at, e.id limit 1)) from projects p where p.workspace_id = $1 and p.id = $2))
+			or environment_id = (select `+projects.ProductionEnvSQL+` from projects p where p.workspace_id = $1 and p.id = $2))
 		order by created_at desc, id desc limit $4`, ws, target, token, limit)
 	if err != nil {
 		return nil, err

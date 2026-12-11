@@ -51,15 +51,21 @@ const (
 
 const projectCols = `id, workspace_id, name, slug, created_at, description, build_where, build_token_id, coalesce(build_pr_url, '')`
 
+// ProductionEnvSQL is the SQL expression for the id of the production
+// environment of the project aliased p: ProductionEnvironment's rule, for a
+// query that has the project in hand (one place, so a guard and the deploy
+// agree on which environment moved to GitHub).
+const ProductionEnvSQL = `coalesce(p.production_env_id, (
+		select pe.id from environments pe where pe.project_id = p.id and pe.pull_request is null
+		order by lower(pe.name) = 'production' desc, pe.created_at, pe.id limit 1))`
+
 // ProductionEnvironment is the id of the app's production copy: the stored
 // mark, or, for an app made before there was one, the environment named
 // production, else the first made (the order migration 00039 used). The
 // ids are checked against workspace wsID.
 func ProductionEnvironment(ctx context.Context, q db.Querier, wsID, projectID uuid.UUID) (uuid.UUID, error) {
 	var id uuid.UUID
-	err := q.QueryRow(ctx, `select coalesce(p.production_env_id, (
-			select e.id from environments e where e.project_id = p.id and e.pull_request is null
-			order by lower(e.name) = 'production' desc, e.created_at, e.id limit 1))
+	err := q.QueryRow(ctx, `select `+ProductionEnvSQL+`
 		from projects p where p.workspace_id = $1 and p.id = $2`, wsID, projectID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrNotFound

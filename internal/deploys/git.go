@@ -18,6 +18,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -94,7 +95,7 @@ func (e *Engine) candidates(ctx context.Context, q db.Querier, p github.Push) (u
 	// environment moved; its other copies still build on their server.
 	rows, err := q.Query(ctx, `select s.id, s.workspace_id, s.environment_id, e.git_branch,
 			exists (select 1 from projects p where p.id = e.project_id and p.build_where = 'github'
-				and p.production_env_id is not distinct from e.id), s.name
+				and `+projects.ProductionEnvSQL+` is not distinct from e.id), s.name
 		from services s join environments e on e.id = s.environment_id
 		where s.source->>'active' = 'git' and s.source_access_lost_at is null
 		and e.pull_request is null -- a preview deploys its pull request's commit, never a push (#1306)

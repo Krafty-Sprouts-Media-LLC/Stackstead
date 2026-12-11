@@ -186,3 +186,22 @@ func TestOnePartCannotBuildOnTheServerWhileTheAppBuildsOnGitHub(t *testing.T) {
 		t.Fatalf("web = %s", active)
 	}
 }
+
+// An app whose production mark was never stored still has a production
+// environment (the one named production), and the same guard holds there.
+func TestGuardFindsTheProductionEnvironmentWithoutAStoredMark(t *testing.T) {
+	w := buildWorld(t)
+	w.do(t, dev, "app.set_build_where", map[string]any{"projectId": w.project, "where": "github"})
+	for _, q := range []string{
+		`update environments set name = 'production' where id = $1`,
+		`update projects set production_env_id = null where id = (select project_id from environments where id = $1)`,
+	} {
+		if _, err := w.pool.Exec(context.Background(), q, w.env); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := w.try(dev, "service.switch_source", map[string]any{"serviceId": w.web, "to": "git"})
+	if err == nil || !strings.Contains(err.Error(), "builds on GitHub") {
+		t.Fatalf("switch to git = %v, want a refusal that says the app builds on GitHub", err)
+	}
+}
