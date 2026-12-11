@@ -134,3 +134,25 @@ func TestSaveCacheUsed_ShownOnTheServer(t *testing.T) {
 		t.Fatalf("build cache %d, %v; want 7 GiB", s.BuildCacheBytes, err)
 	}
 }
+
+// #1798: the cache is also kept as an hourly figure, so the disk forecast can leave it out of each
+// day it forecasts from, not just of today.
+func TestSaveCacheUsed_KeptAsAnHourlyFigure(t *testing.T) {
+	f := newFixture(t)
+	id := f.sized(t, f.wsA, "edge-01", 8, 16*gib, 200*gib)
+	ctx := context.Background()
+	for _, b := range []int64{3 * gib, 7 * gib} {
+		if err := f.store.SaveCacheUsed(ctx, id, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n int
+	var avg float64
+	if err := f.pool.QueryRow(ctx, `select count(*), coalesce(max(avg), 0) from metric_rollups
+		where step = 3600 and kind = 'server' and subject = $1 and name = 'cache'`, id.String()).Scan(&n, &avg); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || avg != float64(7*gib) {
+		t.Fatalf("%d hourly figures, newest %.0f; want 1 of 7 GiB", n, avg)
+	}
+}

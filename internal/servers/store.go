@@ -232,9 +232,18 @@ func (st *Store) Touch(ctx context.Context, id uuid.UUID, now time.Time) (bool, 
 }
 
 // SaveCacheUsed records how big a server's build cache is, as its helper last
-// reported it.
+// reported it, and keeps it as an hourly figure beside the disk's (#1798), so the disk
+// forecast can leave the cache out of every day, not only of now.
 func (st *Store) SaveCacheUsed(ctx context.Context, id uuid.UUID, bytes int64) error {
-	_, err := st.pool.Exec(ctx, `update servers set build_cache_bytes = $2 where id = $1 and build_cache_bytes <> $2`, id, max(bytes, 0))
+	bytes = max(bytes, 0)
+	if _, err := st.pool.Exec(ctx, `update servers set build_cache_bytes = $2 where id = $1 and build_cache_bytes <> $2`, id, bytes); err != nil {
+		return err
+	}
+	_, err := st.pool.Exec(ctx, `insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum)
+		values (3600, 'server', $1::text, 'cache', date_trunc('hour', now()), $2::float8, $2::float8, $2::float8)
+		on conflict (step, kind, subject, name, at) do update
+		set avg = excluded.avg, peak = excluded.peak, sum = excluded.sum
+		where metric_rollups.avg is distinct from excluded.avg`, id.String(), float64(bytes))
 	return err
 }
 

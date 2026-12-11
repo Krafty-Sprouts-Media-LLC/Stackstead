@@ -14,6 +14,14 @@ import (
 // the newest as the latest sample.
 func (w *rworld) diskDays(t *testing.T, used ...float64) {
 	t.Helper()
+	w.diskDaysCache(t, used, nil)
+}
+
+// diskDaysCache is diskDays with the server's build cache a day (#1798), kept as its own
+// roll-up the way the helper's report is, and the newest as what it holds now. cache may be
+// nil (nothing known) or as long as used.
+func (w *rworld) diskDaysCache(t *testing.T, used, cache []float64) {
+	t.Helper()
 	ctx := context.Background()
 	if _, err := w.pool.Exec(ctx, `delete from metric_rollups; delete from server_metrics`); err != nil {
 		t.Fatal(err)
@@ -29,7 +37,20 @@ func (w *rworld) diskDays(t *testing.T, used ...float64) {
 				values (3600, 'server', $1, 'disk', $2, $3, $3, $3)`, w.server.String(), at, u); err != nil {
 				t.Fatal(err)
 			}
+			if cache != nil {
+				if _, err := w.pool.Exec(ctx, `insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum)
+					values (3600, 'server', $1, 'cache', $2, $3, $3, $3)`, w.server.String(), at, cache[i]); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
+	}
+	var now float64
+	if cache != nil {
+		now = cache[len(cache)-1]
+	}
+	if _, err := w.pool.Exec(ctx, `update servers set build_cache_bytes = $2 where id = $1`, w.server, int64(now)); err != nil {
+		t.Fatal(err)
 	}
 	w.disk(t, int64(used[len(used)-1]/10))
 }
@@ -49,8 +70,11 @@ func TestDiskFullIn(t *testing.T) {
 		{"too little history", []float64{800, 900}, 0, false},
 		// Review Focus 5: a cleanup on one day does not hide the growth.
 		{"a cleanup day", []float64{700, 720, 740, 600, 620, 640, 660, 680}, 16, true},
-		// #1798: a server's first days of builds are not a pace. Under 7 full days of history says nothing.
-		{"a week of first builds, 6 days of history", []float64{100, 280, 460, 640, 820, 900, 960}, 0, false},
+		// #1798: a server's first days of builds are not a pace. Under 4 full days of history says nothing.
+		{"first builds, 3 full days of history", []float64{100, 300, 500, 700}, 0, false},
+		// Growth on 3 days of 7, at a real pace, is still a forecast: the 2 biggest steps are left
+		// out of the pace, the rest stand.
+		{"growth on 3 days of 7", []float64{100, 190, 190, 190, 280, 280, 370, 370}, 28, true},
 		// Two big jumps (two first builds) in a week, the rest flat: not steady growth.
 		{"two first builds then flat", []float64{300, 300, 480, 480, 480, 700, 700, 700}, 0, false},
 	} {
@@ -153,5 +177,63 @@ func TestDiskCacheLine(t *testing.T) {
 		if got := alerts.DiskCacheLine(c.bytes); got != c.want {
 			t.Errorf("%d: %q", c.bytes, got)
 		}
+	}
+}
+
+// #1798: build jumps, an app's first deploy and cache growth are not a pace, however long the
+// server has been here.
+func TestDiskForecastRaisesNothingForOneOffs(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		used, cache []float64
+	}{
+		{"two build jumps and small noise", []float64{300, 300.5, 420, 420.6, 540, 540.5, 541, 541.5}, nil},
+		{"an older server's new app", []float64{300, 300.4, 301, 301.2, 302, 522, 522.5, 523}, nil},
+		{"cache growth alone", []float64{200, 270, 340, 410, 480, 550, 620, 690}, []float64{0, 70, 140, 210, 280, 350, 420, 490}},
+		{"jumps that are cache", []float64{500, 580, 580, 660, 660, 660, 662, 664}, []float64{100, 180, 180, 260, 260, 260, 260, 260}},
+	} {
+		w := newRWorld(t)
+		w.diskDaysCache(t, c.used, c.cache)
+		w.step(t)
+		if w.ever(t, alerts.KindDiskFilling) != 0 {
+			t.Errorf("%s: raised", c.name)
+		}
+	}
+}
+
+// #1798: hour roll-ups exist only for finished hours, so from midnight to 1am today has no row.
+// That is not "not enough history": an open alert stays open, and does not reopen an hour later.
+func TestDiskForecastHoldsThroughMidnightAndAMissingDay(t *testing.T) {
+	w := newRWorld(t)
+	w.diskDays(t, 663, 684, 705, 726, 747, 768, 789, 810)
+	w.step(t)
+	if w.open(t, alerts.KindDiskFilling) != 1 {
+		t.Fatal("not raised")
+	}
+	// The next midnight, half past: today has no row yet, the days before it are the same pace.
+	w.now = w.now.UTC().Truncate(24 * time.Hour).Add(24*time.Hour + 30*time.Minute)
+	w.diskDays(t, 663, 684, 705, 726, 747, 768, 789, 810)
+	if _, err := w.pool.Exec(context.Background(), `delete from metric_rollups where at >= date_trunc('day', $1::timestamptz)`, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.step(t)
+	if w.open(t, alerts.KindDiskFilling) != 1 {
+		t.Fatal("cleared at 00:30")
+	}
+	// A day the helper was offline: no rows for it, the pace stands.
+	w.now = w.now.Add(10 * time.Hour)
+	w.diskDays(t, 663, 684, 705, 726, 747, 768, 789, 810)
+	if _, err := w.pool.Exec(context.Background(), `delete from metric_rollups where at >= date_trunc('day', $1::timestamptz) - interval '3 days' and at < date_trunc('day', $1::timestamptz) - interval '2 days'`, w.now); err != nil {
+		t.Fatal(err)
+	}
+	w.step(t)
+	if w.open(t, alerts.KindDiskFilling) != 1 {
+		t.Fatal("cleared with a day missing")
+	}
+	// Too little history says nothing: it neither raises nor clears.
+	w.diskDays(t, 100, 300, 500, 700)
+	w.step(t)
+	if w.open(t, alerts.KindDiskFilling) != 1 {
+		t.Fatal("cleared for want of history")
 	}
 }

@@ -1,21 +1,24 @@
 package alerts
 
 // When a disk will be full (Phase 8, usual levels, design section 4, rule 4):
-// at its pace over the last 7 days, the slope of its daily averages. A day
-// that shrank (a cleanup) is left out of the pace rather than cancelling the
-// growth around it, so a cleanup does not make a filling disk look "not
-// filling" for a week.
+// at its pace over the last 7 days, from its daily averages of what is kept
+// (the disk used less the build cache). A day that shrank (a cleanup) is left
+// out of the pace rather than cancelling the growth around it.
 //
-// A server's first days are not a pace (#1798): its first builds leave images
-// kept for rollback and build cache, which read as steady growth for a week.
-// So a pace needs 7 full days of history and growth on most of them, and the
-// build cache the helper last reported, which Stackstead gives back itself,
-// is left out of what the disk holds when working out the room that is left.
+// A one-off step is not a pace (#1798): an app's first build, or a new app on an
+// older server, leaves images kept for rollback that would read as steady
+// growth. So the pace is the mean of the daily steps without the two biggest
+// (one when there are few), build cache, which Stackstead gives back itself,
+// is taken out of each day and of what the disk holds now, and a server with
+// under 4 full days of history is not forecast at all. Only finished days
+// count, because hour roll-ups exist only for finished hours: from midnight
+// to 1am today has no row.
 
 import (
 	"context"
 	"fmt"
 	"math"
+	"sort"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,83 +33,140 @@ const (
 	diskUrgentDays  = 3  // Wake me
 	diskClearDays   = 21 // clears beyond this, under diskClearPct
 	diskClearPct    = 90
-	diskMinDays     = 8 // daily averages needed for a pace: 7 full days and today
-	diskMinGrowDays = 4 // of which days that grew: most of the week, not two builds
+	diskMinHistory  = 4 // full days of history before there is a pace
+	diskMinPoints   = 3 // finished days with a figure, of those
+	diskTrimTop     = 2 // the biggest daily steps left out of the pace
+	diskTrimFromN   = 6 // ... when there are at least this many steps (else one)
+	diskTrimMinStep = 3 // ... and none under this many steps
 )
+
+// DiskState is what a forecast can say.
+type DiskState int
+
+// The three outcomes: there is not enough history to say, the disk is not filling, it is filling.
+// Not enough history neither raises nor clears an alert.
+const (
+	DiskUnknown DiskState = iota
+	DiskSteady
+	DiskFilling
+)
+
+// DiskForecast is a server's disk forecast: its state, the days left when it is filling,
+// and the build cache the helper last reported.
+type DiskForecast struct {
+	State DiskState
+	Days  float64
+	Cache int64
+}
 
 // DiskFullIn is how many days until server's disk is full at its pace over
 // the last 7 days. growing is false when it is not filling, or there is not
 // yet enough history to say (then days is 0).
 func DiskFullIn(ctx context.Context, q db.Querier, server uuid.UUID, now time.Time) (days float64, growing bool, err error) {
+	f, err := ForecastDisk(ctx, q, server, now)
+	if err != nil || f.State != DiskFilling {
+		return 0, false, err
+	}
+	return f.Days, true, nil
+}
+
+// ForecastDisk is DiskFullIn with its three outcomes and the build cache it left out.
+func ForecastDisk(ctx context.Context, q db.Querier, server uuid.UUID, now time.Time) (DiskForecast, error) {
 	var total, cache int64
 	var used *float64
 	if err := q.QueryRow(ctx, `select v.disk_total_bytes, v.build_cache_bytes, (select m.disk_used_bytes::float8 from server_metrics m
 			where m.server_id = v.id and m.disk_used_bytes is not null order by m.at desc limit 1)
 		from servers v where v.id = $1`, server).Scan(&total, &cache, &used); err != nil {
-		return 0, false, err
+		return DiskForecast{}, err
 	}
-	if used != nil && cache > 0 {
+	if used != nil {
 		u := math.Max(*used-float64(cache), 0)
 		used = &u
 	}
-	return fullIn(ctx, q, "server", server.String(), total, used, now)
+	f, err := fullIn(ctx, q, "server", server.String(), total, used, now)
+	f.Cache = cache
+	return f, err
 }
 
 // ControlDiskFullIn is DiskFullIn for the control server's own disk (#827),
 // from its own rows: total is its size and used what it holds now.
 func ControlDiskFullIn(ctx context.Context, q db.Querier, total, used uint64, now time.Time) (days float64, growing bool, err error) {
 	u := float64(used)
-	return fullIn(ctx, q, "control", "control", int64(total), &u, now)
+	f, err := fullIn(ctx, q, "control", "control", int64(total), &u, now)
+	if err != nil || f.State != DiskFilling {
+		return 0, false, err
+	}
+	return f.Days, true, nil
 }
 
-// fullIn is how many days until a disk of total bytes, used bytes full now (nil: its
-// last daily average), is full at the pace of one subject's daily disk averages.
-func fullIn(ctx context.Context, q db.Querier, kind, subject string, total int64, used *float64, now time.Time) (days float64, growing bool, err error) {
-	rows, err := q.Query(ctx, `select avg(avg) from metric_rollups
-		where step = 3600 and kind = $1 and subject = $2 and name = 'disk' and at >= $3 and at < $4 and avg is not null
-		group by date_trunc('day', at) order by date_trunc('day', at)`,
-		kind, subject, now.UTC().Truncate(24*time.Hour).Add(-diskPaceDays*24*time.Hour), now)
+// fullIn is the forecast for a disk of total bytes, used bytes full now (nil: its
+// last daily average), at the pace of one subject's daily disk averages less its daily
+// build cache (the control server has none).
+func fullIn(ctx context.Context, q db.Querier, kind, subject string, total int64, used *float64, now time.Time) (DiskForecast, error) {
+	today := now.UTC().Truncate(24 * time.Hour)
+	rows, err := q.Query(ctx, `select date_trunc('day', at),
+			avg(avg) filter (where name = 'disk'), coalesce(avg(avg) filter (where name = 'cache'), 0)
+		from metric_rollups
+		where step = 3600 and kind = $1 and subject = $2 and name in ('disk', 'cache') and at >= $3 and at < $4 and avg is not null
+		group by 1 having count(*) filter (where name = 'disk') > 0 order by 1`,
+		kind, subject, today.Add(-diskPaceDays*24*time.Hour), today)
 	if err != nil {
-		return 0, false, err
+		return DiskForecast{}, err
 	}
 	defer rows.Close()
-	var daily []float64
+	var days []time.Time
+	var kept []float64
 	for rows.Next() {
-		var v float64
-		if err := rows.Scan(&v); err != nil {
-			return 0, false, err
+		var d time.Time
+		var disk, cache float64
+		if err := rows.Scan(&d, &disk, &cache); err != nil {
+			return DiskForecast{}, err
 		}
-		daily = append(daily, v)
+		days = append(days, d)
+		kept = append(kept, math.Max(disk-cache, 0))
 	}
 	if err := rows.Err(); err != nil {
-		return 0, false, err
+		return DiskForecast{}, err
 	}
-	if used == nil && len(daily) > 0 {
-		used = &daily[len(daily)-1]
+	// By age, not by rows: the oldest finished day must be 4 days back or more.
+	if total <= 0 || len(days) < diskMinPoints || days[0].After(today.Add(-diskMinHistory*24*time.Hour)) {
+		return DiskForecast{}, nil
 	}
-	if total <= 0 || used == nil || len(daily) < diskMinDays {
-		return 0, false, nil
+	if used == nil {
+		u := kept[len(kept)-1]
+		used = &u
 	}
-	var grew float64
-	var n, up int
-	for i := 1; i < len(daily); i++ {
-		if d := daily[i] - daily[i-1]; d >= 0 {
-			grew += d
-			n++
-			if d > 0 {
-				up++
-			}
+	// A step is per day: across a day with no rows it is spread over the days it spans.
+	var steps []float64
+	n := 0
+	for i := 1; i < len(kept); i++ {
+		n++
+		gap := days[i].Sub(days[i-1]).Hours() / 24
+		if d := (kept[i] - kept[i-1]) / gap; d >= 0 {
+			steps = append(steps, d)
 		}
 	}
-	if up < diskMinGrowDays || grew <= 0 {
-		return 0, false, nil
+	sort.Float64s(steps)
+	drop := 1
+	if n >= diskTrimFromN {
+		drop = diskTrimTop
 	}
-	perDay := grew / float64(n)
-	left := float64(total) - *used
-	if left < 0 {
-		left = 0
+	if n < diskTrimMinStep {
+		drop = 0
 	}
-	return left / perDay, true, nil
+	if drop >= len(steps) {
+		return DiskForecast{State: DiskSteady}, nil
+	}
+	var grew float64
+	for _, d := range steps[:len(steps)-drop] {
+		grew += d
+	}
+	if grew <= 0 {
+		return DiskForecast{State: DiskSteady}, nil
+	}
+	perDay := grew / float64(len(steps)-drop)
+	left := math.Max(float64(total)-*used, 0)
+	return DiskForecast{State: DiskFilling, Days: left / perDay}, nil
 }
 
 // daysWords says a forecast: "about 9 days", "about 1 day", "less than a day".
@@ -136,15 +196,15 @@ func diskCacheLine(bytes int64) string {
 // the forecast is beyond 21 days, or it is not filling, and it is under 90%.
 // Past 95% whatever the pace is Disk nearly full, its own rule.
 func (r *Rules) diskForecastRule(ctx context.Context, ws, server uuid.UUID, name string, pct float64, now time.Time) error {
-	days, growing, err := DiskFullIn(ctx, r.pool(), server, now)
+	f, err := ForecastDisk(ctx, r.pool(), server, now)
 	if err != nil {
 		return err
 	}
-	var cache int64
-	if err := r.pool().QueryRow(ctx, `select build_cache_bytes from servers where id = $1`, server).Scan(&cache); err != nil {
-		return err
-	}
+	days, growing, cache := f.Days, f.State == DiskFilling, f.Cache
 	switch {
+	case f.State == DiskUnknown:
+		// Not enough history to say: neither raise nor clear, or it would flap at midnight.
+		return nil
 	case growing && days <= diskSoonDays:
 		sev := Action
 		if days <= diskUrgentDays {
@@ -157,7 +217,7 @@ func (r *Rules) diskForecastRule(ctx context.Context, ws, server uuid.UUID, name
 			Title:   "Disk filling: " + name,
 			What:    fmt.Sprintf("%s's disk will be full in %s at its pace (%.0f%% now).", name, daysWords(days), pct) + diskCacheLine(cache),
 			Matters: "When it is full, apps on it cannot write and may stop.",
-			Todo:    "Remove old images and build cache from the server's page, or give it a bigger disk.",
+			Todo:    "Clear the build cache in the server's Settings, Builds, or give it a bigger disk.",
 			Link:    "/w/" + ws.String() + "/servers/" + server.String(),
 		})
 	case (!growing || days > diskClearDays) && pct < diskClearPct:
