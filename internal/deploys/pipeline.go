@@ -1036,36 +1036,21 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			for _, s := range more {
 				ids = append(ids, s.ID)
 			}
-			// A deploy from GitHub takes along the new linked databases of
-			// every built part that never ran, as the request does (#1878): a
-			// first deploy of the whole app takes the databases of all its
-			// parts; when some built parts already run, only the never-run
-			// ones' databases come, and a failing one holds back the rest of
-			// the group. A part that does not build on GitHub never takes
-			// databases along on a retry, and a deploy of a part that already
-			// runs leaves a newly linked database alone, and so does its retry.
+			// A deploy from GitHub takes along exactly the new databases the
+			// unit waited for on the request (#1878): the one rule both use
+			// (waitedDatabases). A deploy of a part that already runs leaves a
+			// newly linked database alone, and so does its retry.
 			var take []services.Service
 			if old.Trigger == TriggerCI && len(more) > 0 {
 				on, _, err := RanOn(ctx, tx, c.WorkspaceID, old.ID)
 				if err != nil {
 					return actions.Result{}, err
 				}
-				if on == BuiltOnGitHub {
-					built := services.BuiltFromGit(parts)
-					var neverRan []services.Service
-					for _, b := range built {
-						if b.LiveSettings == nil {
-							neverRan = append(neverRan, b)
-						}
-					}
-					src := parts
-					if len(neverRan) < len(built) {
-						src = neverRan
-					}
-					if len(neverRan) > 0 {
-						if take, err = newLinkedDatabases(ctx, tx, c.WorkspaceID, src); err != nil {
-							return actions.Result{}, err
-						}
+				// A unit of ready-made parts only (a part the first deploy starts
+				// too) has no built-on record; its batch says it is part of the deploy.
+				if on == BuiltOnGitHub || old.BatchID != nil && len(services.BuiltFromGit(parts)) == 0 {
+					if take, err = retryWaitedDatabases(ctx, tx, c.WorkspaceID, old, parts); err != nil {
+						return actions.Result{}, err
 					}
 				}
 			}

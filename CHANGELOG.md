@@ -9,7 +9,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Fixes
 
-- A new part added to an app that already runs now starts its new database on its first deploy from GitHub, and Retry does the same. If that database cannot start, only that part and the rest of its own deploy group wait for it instead of starting without it. Another part linked to the same database deploys as before (#1878).
+- A new part added to an app that already runs now starts its new database on its first deploy from GitHub, and Retry does the same. If that database cannot start, only the deploy group (or part on its own) that holds a new part linked to that database waits for it instead of starting without it. Every other group or part deploys as before, even when it is linked to the same database, and Retry starts exactly the databases that deploy waited for (#1878).
 
 ## [1.14.4] - 2026-12-12
 

@@ -205,8 +205,11 @@ type Request struct {
 	setImage      bool                 // with rollback: the image becomes the service's own too (pgvector turned on, #1453)
 	batch         *uuid.UUID           // the deploy of an app this deployment is one of (#901)
 	rollbackOf    *uuid.UUID           // the deployment a rollback brings back
-	takenAlong    map[uuid.UUID]bool   // new databases an earlier deployment of the same batch takes along
-	noTakenAlong  bool                 // this deployment is not held back by those databases: it has no part that never ran (#1878)
+	// takenAlong is the new databases this deployment waits for. A batch
+	// that sets it (nil or not) gives each deployment its own set, and
+	// createAll keeps what the batch actually takes along (#1878); left nil,
+	// a deployment waits for every database an earlier one took along.
+	takenAlong map[uuid.UUID]bool
 	// keepTag: the tag is the live one only to run the same version; a tag
 	// staged for the part stays staged (a Redis settings change, #116 review).
 	keepTag bool
@@ -568,7 +571,15 @@ func (e *Engine) createAll(ctx context.Context, q db.Querier, reqs []Request) ([
 		// A new database an earlier deployment of the same deploy takes
 		// along is not taken again by a later one: it is up by the time
 		// the later one runs (decision 0011, point 4).
-		if len(out) > 0 && !req.noTakenAlong {
+		if req.takenAlong != nil {
+			own := map[uuid.UUID]bool{}
+			for id := range req.takenAlong {
+				if taken[id] {
+					own[id] = true
+				}
+			}
+			req.takenAlong = own
+		} else if len(out) > 0 {
 			req.takenAlong = maps.Clone(taken)
 		}
 		id, req, covered, err := e.create(ctx, tx, req)
@@ -3158,7 +3169,9 @@ func newLinkedDatabases(ctx context.Context, q db.Querier, ws uuid.UUID, svcs []
 // alongStarted stops a later deployment of an app's deploy when a new
 // database an earlier one was taking along never started (that one failed
 // or was cancelled first): its parts would start against a database that is
-// not there (#977). Nothing changes for them; they keep what they run.
+// not there (#977). Nothing changes for them; they keep what they run. Only
+// the databases in the deployment's own takenAlong set count, never every
+// database a part of it is linked to (#1878).
 func (r *deployRun) alongStarted(ctx context.Context, svcs []services.Service) error {
 	if len(r.req.takenAlong) == 0 {
 		return nil
