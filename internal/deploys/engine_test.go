@@ -44,6 +44,9 @@ type fakeHelper struct {
 	// image it makes.
 	buildLines []string
 	digest     string
+	// failCommand makes a release job fail when it runs a command that starts
+	// with this word: a hook, not the release step.
+	failCommand string
 	// desiredErr, when set, is what sending a desired state returns.
 	desiredErr error
 	// servers is the server each job went to; lacking lists servers that do
@@ -102,6 +105,9 @@ func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, bod
 		res := proto.JobResult{ID: j.ID, OK: h.fail[j.Kind] == "", Step: string(j.Kind), Message: h.fail[j.Kind], Output: h.output[j.Kind], Detail: h.detail[j.Kind], FreedBytes: h.freed[j.Kind]}
 		if msg := h.failFor[j.Service.Name+"/"+string(j.Kind)]; msg != "" {
 			res.OK, res.Message = false, msg
+		}
+		if h.failCommand != "" && j.Kind == proto.JobRelease && len(j.Service.Command) > 0 && j.Service.Command[0] == h.failCommand {
+			res.OK, res.Message = false, "the command exited with code 1"
 		}
 		var logs []proto.JobLog
 		if j.Kind == proto.JobBuild {
@@ -436,6 +442,7 @@ func TestDeploy_LogMasksSecrets(t *testing.T) {
 }
 
 func TestRollback_RedeploysSnapshot(t *testing.T) {
+	inZone(t, time.FixedZone("WAT", 3600)) // the database hands times back in the server's zone (#1806)
 	f := setup(t)
 	e, h := newEngine(t, f)
 	ctx := context.Background()
@@ -457,7 +464,8 @@ func TestRollback_RedeploysSnapshot(t *testing.T) {
 	}
 	acts, _ := activity.List(ctx, f.pool, f.ws, activity.Filter{})
 	if !slices.ContainsFunc(acts, func(a activity.Row) bool {
-		return strings.HasPrefix(a.Summary, "Rolled back web to v1") && strings.Contains(a.Summary, "Database changes were not undone")
+		return strings.HasPrefix(a.Summary, "Rolled back web to v1") && strings.Contains(a.Summary, "Database changes were not undone") &&
+			strings.Contains(a.Summary, "(deployment of "+v1.CreatedAt.UTC().Format("2 Jan 15:04")+" UTC)")
 	}) {
 		t.Fatal("rollback is not in Activity with its warning")
 	}
@@ -668,7 +676,12 @@ func (f *fixture) serverID(t *testing.T) uuid.UUID {
 type watcher struct {
 	mu        sync.Mutex
 	failed    []string    // step: reason
-	failedFor []uuid.UUID // the part each failure was told about
+	failedFor []uuid.UUID // the part each per-part failure was told about
+	// app is the app's one alert (AppDeployFailed): step: reason, and the
+	// part it was held by. It is kept apart from the per-part ones, so a test
+	// can tell which kind was raised (#1862).
+	app       []string
+	appFor    []uuid.UUID
 	succeeded int
 }
 
@@ -679,8 +692,11 @@ func (w *watcher) DeployFailed(_ context.Context, _, svc, _ uuid.UUID, step, rea
 	w.failedFor = append(w.failedFor, svc)
 }
 
-func (w *watcher) AppDeployFailed(ctx context.Context, ws, svc, dep uuid.UUID, step, reason string) {
-	w.DeployFailed(ctx, ws, svc, dep, step, reason)
+func (w *watcher) AppDeployFailed(_ context.Context, _, svc, _ uuid.UUID, step, reason string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.app = append(w.app, step+": "+reason)
+	w.appFor = append(w.appFor, svc)
 }
 
 func (w *watcher) DeploySucceeded(context.Context, uuid.UUID, uuid.UUID) {

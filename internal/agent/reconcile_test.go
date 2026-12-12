@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -33,6 +34,7 @@ type fakeDocker struct {
 	listening  []int
 	stats      map[string]agent.ContainerStats // by name; Stats returns these
 	said       map[string][]string             // by name; what Logs returns instead of one hello line
+	volumes    map[string]map[string]string    // named volumes that exist, with their labels (#1902)
 }
 
 func newFakeDocker() *fakeDocker {
@@ -63,10 +65,27 @@ func (f *fakeDocker) EnsureNetwork(_ context.Context, name string, _ map[string]
 	f.note("network " + name)
 	return nil
 }
-func (f *fakeDocker) EnsureVolume(_ context.Context, name string, _ map[string]string) error {
+
+// EnsureVolume behaves as the real driver: a missing volume is made labelled,
+// one Stackstead did not label is refused.
+func (f *fakeDocker) EnsureVolume(_ context.Context, name string, labels map[string]string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.note("volume " + name)
+	if have, ok := f.volumes[name]; ok {
+		if have[docker.LabelManaged] != "true" {
+			return fmt.Errorf("volume %s: %w", name, docker.ErrNotManaged)
+		}
+		return nil
+	}
+	if f.volumes == nil {
+		f.volumes = map[string]map[string]string{}
+	}
+	l := map[string]string{docker.LabelManaged: "true"}
+	for k, v := range labels {
+		l[k] = v
+	}
+	f.volumes[name] = l
 	return nil
 }
 func (f *fakeDocker) Start(_ context.Context, s proto.DesiredService, name string) (string, error) {
@@ -127,6 +146,16 @@ func (f *fakeDocker) List(_ context.Context, serviceID string) ([]proto.Containe
 func (f *fakeDocker) Exec(ctx context.Context, image string, s proto.DesiredService, cmd []string, timeout time.Duration) (string, int, error) {
 	f.mu.Lock()
 	f.note("exec " + s.ID)
+	// Docker makes a named volume a container mounts but does not have yet,
+	// with no labels (#1902).
+	for _, m := range s.Volumes {
+		if _, ok := f.volumes[m.Volume]; !ok {
+			if f.volumes == nil {
+				f.volumes = map[string]map[string]string{}
+			}
+			f.volumes[m.Volume] = map[string]string{}
+		}
+	}
 	gate := f.execGate
 	f.mu.Unlock()
 	if gate != nil {
@@ -639,5 +668,29 @@ func TestSchedule_ADateThatNeverComesNeverRuns(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if n := f.countCalls("exec " + job.ID); n != 0 || len(r.PendingRuns()) != 0 {
 		t.Fatalf("a schedule that never comes ran %d times, with %d runs recorded", n, len(r.PendingRuns()))
+	}
+}
+
+// #1902: a scheduled run can be the first to touch the app's volumes, so it
+// makes them, labelled, before its container is made.
+func TestSchedule_RunMakesTheVolumesFirst(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	now := time.Date(2026, 11, 6, 3, 0, 30, 0, time.UTC)
+	r.Now = func() time.Time { return now }
+	ctx := context.Background()
+	job := svc("cccccccc-0000", "app:v1", 1)
+	job.Schedule = "* * * * *"
+	job.Command = []string{"php", "artisan", "schedule:run"}
+	job.Volumes = []proto.Mount{{Volume: "ss-vol-aaaa-uploads", Path: "/app/uploads"}}
+	_ = r.Apply(ctx, desired(1, job))
+	now = now.Add(time.Minute)
+	r.RunDue(ctx)
+	waitUntil(t, func() bool { return len(r.PendingRuns()) == 1 })
+	f.mu.Lock()
+	got := f.volumes["ss-vol-aaaa-uploads"]
+	f.mu.Unlock()
+	if got["stackstead.managed"] != "true" {
+		t.Fatalf("volume labels = %v, want it made labelled before the run", got)
 	}
 }

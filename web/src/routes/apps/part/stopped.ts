@@ -45,14 +45,25 @@ export function withStopped<T extends KeptLine>(
 		const copy = byContainer.get(`${l.serviceId ?? f.serviceId ?? ''}|${l.container}`)
 		return copy ? { ...l, copy } : l
 	})
-	const have = new Set(found.map((l) => `${l.container}|${lineKey(l)}`))
+	// Counted, not a set: a copy that kept two identical lines when the search found one
+	// still shows the other (#1836).
+	const have = new Map<string, number>()
+	for (const l of found) {
+		const k = `${l.container}|${lineKey(l)}`
+		have.set(k, (have.get(k) ?? 0) + 1)
+	}
 	const from = f.from ? Date.parse(f.from) : -Infinity
 	const to = f.to ? Date.parse(f.to) : Infinity
 	const text = f.text?.toLowerCase()
 	for (const c of mine) {
 		for (const l of c.lines) {
 			const at = Date.parse(l.at)
-			if (have.has(`${c.container}|${lineKey(l)}`)) continue
+			const k = `${c.container}|${lineKey(l)}`
+			const n = have.get(k) ?? 0
+			if (n > 0) {
+				have.set(k, n - 1)
+				continue
+			}
 			if (at < from || at >= to) continue
 			if (text && !l.text.toLowerCase().includes(text)) continue
 			out.push({ ...make({ ...l, container: c.container, serviceId: c.serviceId }, c), copy: c })
@@ -64,7 +75,7 @@ export function withStopped<T extends KeptLine>(
 /** A line Stackstead adds to an app's output: a copy stopped here (#1785). */
 export type StopMark = KeptLine & { stream: 'stackstead'; serviceId: string }
 
-// A death and a stopped copy this close together, of the same copy, are one stop. The
+// A death and a stopped copy (not a replaced one) this close together, of the same copy, are one stop. The
 // helper dates a death by Docker's exit, up to 2 minutes before it finds the copy
 // stopped (internal/agent/deaths.go exitFresh), and then reads its lines: 3 minutes.
 const SAME_STOP_MS = 180_000
@@ -103,6 +114,9 @@ export function stopMarks(copies: StoppedCopy[], deaths: CopyDeath[], f: Stopped
 	const told = new Set<CopyDeath>()
 	const oomOf = new Map<StoppedCopy, boolean>()
 	for (const c of copies) {
+		// A replaced copy is stopped by Stackstead, so no death belongs to it: a crash just before
+		// a deploy replaced the copy is its own stop (#1851).
+		if (c.replaced) continue
 		let best: CopyDeath | undefined
 		for (const d of deaths) {
 			if (told.has(d) || !sameStop(d, c)) continue

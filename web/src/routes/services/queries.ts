@@ -78,7 +78,36 @@ export type JobRun = {
 }
 
 /** A setup mistake a deploy would hit (internal/deploys Problem). */
-export type Problem = { what: string; matters: string; todo: string; warning?: boolean }
+export type Problem = {
+	what: string
+	matters: string
+	todo: string
+	warning?: boolean
+	/** The part the problem is about; empty for the whole deploy (#1906). */
+	part?: string
+	/** A problem the dashboard words itself: first_deploy_on_github (#1906). */
+	code?: string
+}
+
+/**
+ * The problems of each deploy unit, each headed with what it is about: its own
+ * part when it names one, else the unit when several units deploy together
+ * (#1906: not the deploy group's first part for every card).
+ */
+export function headProblems(perUnit: Problem[][], units: { name: string }[]): Problem[] {
+	return perUnit.flatMap((ps, i) =>
+		ps.map((p) => {
+			if (p.part) return p.what.startsWith(p.part) ? p : { ...p, what: `${p.part}: ${p.what}` }
+			return units.length > 1 ? { ...p, what: `${units[i].name}: ${p.what}` } : p
+		}),
+	)
+}
+
+/** True when what blocks the deploy is only parts whose first deploy comes from GitHub (#1906). */
+export function waitsOnGitHub(problems: Problem[]): boolean {
+	const blocking = problems.filter((p) => !p.warning)
+	return blocking.length > 0 && blocking.every((p) => p.code === 'first_deploy_on_github')
+}
 
 /** Where a variable's value comes from (internal/variables Source). */
 export type VarSource = 'automatic' | 'environment' | 'service'

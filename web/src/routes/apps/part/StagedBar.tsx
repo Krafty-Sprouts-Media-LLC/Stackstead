@@ -45,7 +45,14 @@ import {
 } from '@/routes/apps/changes'
 import { appDeploysQuery, failedDeploymentId } from '@/routes/apps/deploy-entries'
 import { ProblemRows } from '@/routes/apps/part/DeployDialog'
-import { deployCheckQuery, unitsOf, useRefreshService, wsPath } from '@/routes/services/queries'
+import {
+	deployCheckQuery,
+	headProblems,
+	unitsOf,
+	useRefreshService,
+	waitsOnGitHub,
+	wsPath,
+} from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** How long "Your changes are live" shows before the bar goes. */
@@ -473,10 +480,9 @@ function Review(p: ReviewProps) {
 		queries: units.map((u) => ({ ...deployCheckQuery(w.id, u, ''), enabled: p.open })),
 	})
 	const loading = checks.some((c) => c.isPending)
-	const problems = checks.flatMap((c, i) =>
-		(c.data?.problems ?? []).map((x) =>
-			units.length > 1 ? { ...x, what: `${units[i].name}: ${x.what}` } : x,
-		),
+	const problems = headProblems(
+		checks.map((c) => c.data?.problems ?? []),
+		units,
 	)
 	const blocked = problems.some((x) => !x.warning)
 
@@ -631,7 +637,11 @@ function Review(p: ReviewProps) {
 					{p.running ? (
 						<span className="text-note text-ink-3">A deploy is running; these wait for it.</span>
 					) : blocked ? (
-						<span className="text-note text-ink-3">Fix what blocks it first.</span>
+						<span className="text-note text-ink-3">
+							{waitsOnGitHub(problems)
+								? 'The first deploy comes from GitHub, not from this button.'
+								: 'Fix what blocks it first.'}
+						</span>
 					) : null}
 				</SheetFooter>
 			</SheetContent>
