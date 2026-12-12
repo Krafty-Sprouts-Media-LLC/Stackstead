@@ -633,6 +633,9 @@ func TestOwnUserTrustForADeploy(t *testing.T) {
 	}{
 		{name: "never tried", deployed: true, sql: `proof_error = ''`, own: true},
 		{name: "the app was not on the server", deployed: true, sql: `proof_error = '` + notOnServer + `'`, own: true},
+		{name: "the proof could not try signing in", deployed: true, sql: `proof_error = 'Could not try signing in: docker exec failed'`, own: true},
+		{name: "the database was not on the server", deployed: true, sql: `proof_error = '` + strings.TrimSuffix(proto.DBUserDatabaseNotOnServer, ".") + `'`, own: true},
+		{name: "the app had no private network", deployed: true, sql: `proof_error = '` + strings.TrimSuffix(proto.DBUserAppNoNetwork, ".") + `'`, own: true},
 		{name: "a real failure", deployed: true, sql: `proof_error = 'password authentication failed'`},
 		{name: "a real failure of a user made during the deploy", deployed: true,
 			sql: `proof_error = 'password authentication failed', made_at = now() + interval '1 hour'`},
@@ -730,6 +733,88 @@ func TestProofNotOnServerAfterAnEnsureThatWorked(t *testing.T) {
 	w.tick(t)
 	if us := w.users(t); !strings.HasPrefix(us[0].ProofError, strings.TrimSuffix(proto.DBUserAppNotOnServer, ".")) {
 		t.Fatalf("proof error = %q, want the not-on-server words", us[0].ProofError)
+	}
+}
+
+// An Ensure that could not run at all (the database stopped, its environment
+// moving, a helper with no way into containers) says nothing about the user
+// (#1883). A proof that really ran and failed is still stored, so a deploy does
+// not trust a broken user; a proof that tested nothing is not stored as a
+// failure, and neither is Ensure's own text.
+func TestProofWhenEnsureCouldNotRun(t *testing.T) {
+	for _, why := range []string{
+		proto.DBUserNotRunning + ", so its users cannot be changed now.",
+		"web is moving; its database users are left as they are until the move ends.",
+		proto.DBUserNoContainers,
+	} {
+		t.Run(why, func(t *testing.T) {
+			// The proof really failed: that is stored.
+			w := newUsersWorld(t)
+			w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+			w.h.signInErr, w.h.ensureErr = "password authentication failed", why
+			w.tick(t)
+			if us := w.users(t); len(us) != 1 || !strings.Contains(us[0].ProofError, "password authentication failed") {
+				t.Fatalf("users = %+v: a real failure was dropped", us)
+			}
+			// The proof tested nothing: Ensure's words are not a failure.
+			w = newUsersWorld(t)
+			w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+			w.h.needsDeploy, w.h.ensureErr = true, why
+			w.tick(t)
+			w.now = w.now.Add(10 * time.Minute)
+			w.tick(t)
+			us := w.users(t)
+			if len(us) != 1 || strings.Contains(us[0].ProofError, "cannot be changed") || strings.Contains(us[0].ProofError, "moving") || strings.Contains(us[0].ProofError, "reach into") {
+				t.Fatalf("users = %+v: Ensure's words were stored as a failure", us)
+			}
+			if a, ok := w.a.open[alerts.KindDatabaseSignIn+w.web.String()]; ok {
+				t.Fatalf("alert raised: %+v", a)
+			}
+		})
+	}
+}
+
+// A stored real failure is not replaced by a later proof that tested nothing
+// when Ensure fails for a real reason (the untested text would make a deploy
+// trust a broken user), whichever way it tested nothing (#1882, #1883).
+func TestUntestedProofDoesNotReplaceARealFailure(t *testing.T) {
+	for _, untested := range []string{
+		proto.DBUserCouldNotTry + " docker run failed",
+		proto.DBUserDatabaseNotOnServer,
+		proto.DBUserAppNoNetwork,
+	} {
+		t.Run(untested, func(t *testing.T) {
+			w := newUsersWorld(t)
+			w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+			w.h.signInErr = "password authentication failed"
+			w.tick(t)
+			w.h.signInErr, w.h.ensureErr = untested, "could not set the password"
+			w.now = w.now.Add(10 * time.Minute)
+			w.tick(t)
+			us := w.users(t)
+			if len(us) != 1 || proto.DBUserProofUntested(us[0].ProofError) || us[0].ProofError == "" {
+				t.Fatalf("proof error = %+v, want a real failure", us)
+			}
+		})
+	}
+}
+
+// A check that finds the app not on its server tested nothing, so it never
+// raises the sign-in outage alert, even after a stored failure: the alert's
+// only detail would be that the app is not on the server yet (#1884).
+func TestNotOnServerAnswerRaisesNoAlert(t *testing.T) {
+	w := newUsersWorld(t)
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	w.h.signInErr = "password authentication failed"
+	w.tick(t) // a first failure is only recorded
+	if us := w.users(t); len(us) != 1 || us[0].ProofError == "" {
+		t.Fatalf("users = %+v", us)
+	}
+	w.h.signInErr, w.h.needsDeploy = "", true
+	w.now = w.now.Add(10 * time.Minute)
+	w.tick(t)
+	if a, ok := w.a.open[alerts.KindDatabaseSignIn+w.web.String()]; ok {
+		t.Fatalf("an alert was raised on a not-on-server answer: %+v", a)
 	}
 }
 

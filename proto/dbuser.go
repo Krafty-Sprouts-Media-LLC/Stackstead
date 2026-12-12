@@ -5,6 +5,8 @@
 // password travels only in this job, to the helper, and is never logged.
 package proto
 
+import "strings"
+
 // JobDBUser makes, removes or proves an app's database user.
 const JobDBUser JobKind = "dbUser"
 
@@ -69,3 +71,62 @@ type DBMakeJob struct {
 // It says the user could not be tested, not that it is broken: the control
 // server trusts such a user for a deploy (#1867).
 const DBUserAppNotOnServer = "The app is not on this server yet, so it could not sign in. It is tried again after its deploy."
+
+// The words of a proof that tested nothing, and of a user job that could not
+// run at all. The helper says them and the control server reads them back
+// (DBUserProofUntested, DBUserEnsureCouldNotRun), so both sides share the
+// text (#1882, #1883).
+const (
+	// DBUserDatabaseNotOnServer is what a proof says when the database is
+	// not in the helper's desired list yet.
+	DBUserDatabaseNotOnServer = "The database is not on this server yet."
+	// DBUserAppNoNetwork is what a proof says when the app has no private
+	// network to sign in from.
+	DBUserAppNoNetwork = "The app has no private network to sign in from."
+	// DBUserCouldNotTry starts what a proof says when the sign-in could not
+	// be tried (the helper's own command failed), followed by why.
+	DBUserCouldNotTry = "Could not try signing in:"
+	// DBUserNotRunning is what a user job says when the database is stopped.
+	DBUserNotRunning = "The database is not running"
+	// DBUserNoContainers is what a user job says when the helper has no way
+	// into containers.
+	DBUserNoContainers = "This helper cannot reach into containers."
+	// DBUserMoving is the middle of what a user job says while the part's
+	// environment is moving; the app's name comes before it.
+	DBUserMoving = " is moving"
+)
+
+// DBUserProofUntested says a proof's error means the sign-in was not really
+// tried (the app or database is not on the server yet, no network, the
+// helper's command failed), not that the user is broken. A deploy trusts a
+// user whose only proof error is one of these. Only the not-on-server answer
+// raises no alert; the others still alert on a second try.
+func DBUserProofUntested(msg string) bool {
+	for _, p := range DBUserProofUntestedPrefixes() {
+		if strings.HasPrefix(msg, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// DBUserProofUntestedPrefixes are the starts of the proof errors that
+// DBUserProofUntested accepts, for a SQL "like any" test.
+func DBUserProofUntestedPrefixes() []string {
+	return []string{
+		strings.TrimSuffix(DBUserAppNotOnServer, "."),
+		strings.TrimSuffix(DBUserDatabaseNotOnServer, "."),
+		strings.TrimSuffix(DBUserAppNoNetwork, "."),
+		DBUserCouldNotTry,
+	}
+}
+
+// DBUserEnsureCouldNotRun says an Ensure's error means the user could not be
+// set up at all (the database is stopped, its environment is moving, the
+// helper cannot reach into containers), so it says nothing about the user.
+// The control server drops a message's last full stop before it keeps one, so
+// that is not matched.
+func DBUserEnsureCouldNotRun(msg string) bool {
+	return strings.HasPrefix(msg, DBUserNotRunning) || strings.HasPrefix(msg, strings.TrimSuffix(DBUserNoContainers, ".")) ||
+		strings.Contains(msg, DBUserMoving+";")
+}

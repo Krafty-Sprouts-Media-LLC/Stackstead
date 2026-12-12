@@ -78,6 +78,10 @@ type Automatic struct {
 	// user or the owner's, which a deploy reads again once that user is made
 	// (#1873). Nothing else about the value changes in that step.
 	OwnUser bool
+	// Unproved is the name of the app's own user the address carries when a
+	// deploy trusts it before it has signed in from the app's network, else
+	// empty. A failing step says so (#1869). Never a password.
+	Unproved string
 }
 
 // Meta is a variable's attributes; it never holds the value.
