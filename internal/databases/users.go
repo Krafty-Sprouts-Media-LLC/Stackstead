@@ -99,8 +99,10 @@ func UsersOf(ctx context.Context, q db.Querier, wsID, databaseID uuid.UUID) ([]A
 // but not proved, as the proof cannot pass before the app's first switch
 // (#1825), unless its proof failed for a real reason: the owner would have
 // worked where such a user fails (#1868). What it takes:
-//   - a user never tried, or whose only proof error is that the app was not
-//     on the server yet: the proof could not test it, and it is not broken.
+//   - a user never tried, or whose only proof error says the proof tested
+//     nothing (proto.DBUserProofUntested: the app or database not on the
+//     server yet, no private network, the helper's command failing): it is
+//     not broken.
 //     That holds for every deploy until the minute's loop proves it, so a
 //     redeploy in that window keeps the app's own user too (#1867);
 //   - for a part never deployed, any unproved user: the minute's loop made
@@ -111,9 +113,9 @@ func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, database
 	inDeploy := TrustsForDeploy(ctx)
 	err = q.QueryRow(ctx, `select id, name, password_sealed from database_users where workspace_id = $1 and database_id = $2
 		and service_id = $3 and active and made_at is not null and unlinked_at is null
-		and (proved_at is not null or ($4 and (proof_error = '' or proof_error like $5 || '%'
+		and (proved_at is not null or ($4 and (proof_error = '' or proof_error like any ($5)
 			or exists (select 1 from services a where a.id = $3 and a.live_settings is null))))`,
-		wsID, databaseID, appID, inDeploy, strings.TrimSuffix(proto.DBUserAppNotOnServer, ".")).Scan(&id, &name, &sealed)
+		wsID, databaseID, appID, inDeploy, untestedLike()).Scan(&id, &name, &sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", false, nil
 	}
@@ -125,6 +127,15 @@ func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, database
 		return "", "", false, err
 	}
 	return name, string(pw), true, nil
+}
+
+// untestedLike is proto.DBUserProofUntested as patterns for a SQL like.
+func untestedLike() []string {
+	var out []string
+	for _, p := range proto.DBUserProofUntestedPrefixes() {
+		out = append(out, p+"%")
+	}
+	return out
 }
 
 type trustKey struct{}
@@ -904,6 +915,14 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 		switch {
 		case eerr == nil:
 			_, err = u.job(ctx, t, j)
+		case !notOnServer(err) && (errors.Is(eerr, errStarting) || proto.DBUserEnsureCouldNotRun(eerr.Error())):
+			// The user could not be set up at all (the database is stopped or
+			// moving, the helper cannot reach into containers): nothing was
+			// tried, so the proof's failure is not stored as the user's (#1883).
+			if errors.Is(eerr, errStarting) {
+				return errStarting
+			}
+			return nil
 		case notOnServer(err) && !errors.Is(eerr, errStarting) && !strings.Contains(eerr.Error(), "not connected"):
 			err = eerr // the real reason, not that the app is absent
 		default:
@@ -934,7 +953,10 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 		if _, xerr := u.Pool.Exec(ctx, `update database_users set proof_at = $2, proof_error = $3 where id = $1`, id, at, msg); xerr != nil {
 			return xerr
 		}
-		if u.Alerts != nil && (now || before != "") {
+		// A proof that found the app absent tested nothing: no outage, and its
+		// only detail would say so (#1884). A real failure kept in its place
+		// (msg = before) still alerts.
+		if u.Alerts != nil && (now || before != "") && !notOnServerText(msg) {
 			if aerr := u.Alerts.Raise(ctx, signInAlert(t, name, msg)); aerr != nil {
 				u.logf("database users: could not raise the sign-in alert: %v", aerr)
 			}
@@ -955,7 +977,12 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 // notOnServer says a proof could not be tried because the app is not in its
 // server's desired list.
 func notOnServer(err error) bool {
-	return err != nil && strings.HasPrefix(err.Error(), strings.TrimSuffix(proto.DBUserAppNotOnServer, "."))
+	return err != nil && notOnServerText(err.Error())
+}
+
+// notOnServerText is notOnServer for a stored or built message.
+func notOnServerText(msg string) bool {
+	return strings.HasPrefix(msg, strings.TrimSuffix(proto.DBUserAppNotOnServer, "."))
 }
 
 // signInAlert says an app cannot sign in to its database: an outage, as
