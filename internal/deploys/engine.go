@@ -51,7 +51,18 @@ type Problem struct {
 	ToDo    string `json:"todo"`
 	// Warning problems are shown and logged but do not stop the deploy.
 	Warning bool `json:"warning,omitempty"`
+	// Part is the name of the part the problem is about, so the dashboard
+	// heads each card with its own part and not with the deploy group's
+	// first one (#1906). Empty when the problem is about the whole deploy.
+	Part string `json:"part,omitempty"`
+	// Code names a problem the dashboard words itself: CodeFirstOnGitHub.
+	Code string `json:"code,omitempty"`
 }
+
+// CodeFirstOnGitHub is Problem.Code of a part whose app builds on GitHub and
+// that GitHub has never built (#1906): its first deploy comes from GitHub,
+// so the dashboard's deploy button is not the way forward.
+const CodeFirstOnGitHub = "first_deploy_on_github"
 
 // Check looks for problems in a deploy before it starts.
 type Check func(ctx context.Context, q db.Querier, plan Plan) []Problem
@@ -66,6 +77,13 @@ type Plan struct {
 	// Built is true when the image is built from Git for this deploy: it is
 	// on the server once built, never pulled from a registry.
 	Built bool
+	// FirstOnGitHub is the branch whose push (or a run of the workflow)
+	// makes GitHub build and deploy this part for the first time (#1906). It
+	// is set for a part of an app built on GitHub that has never run: there
+	// is no image yet in any registry, so the registry is not asked, and a
+	// deploy from the dashboard has nothing to start. A deploy the workflow
+	// asked for names its images and never sets it.
+	FirstOnGitHub string
 	// Unreadable says each setting written with a variable (an imported
 	// Compose file's shm_size: ${SHM:-1g}) whose value at this deploy cannot
 	// be read; the deploy is held on them (#1236).
@@ -958,12 +976,12 @@ type deployRun struct {
 	tail    []string             // the last lines a copy wrote before it failed its health check (#896)
 }
 
-// stepStamp is a step line's clock. It is always UTC, whatever zone the control server is in,
-// because the dashboard reads it as UTC and moves it to the viewer's zone (#1792).
 // utcWhen is a moment for an Activity line: UTC, said as UTC. The database hands times back in the
 // control server's own zone, which the reader is not told (#1806).
 func utcWhen(t time.Time) string { return t.UTC().Format("2 Jan 15:04") + " UTC" }
 
+// stepStamp is a step line's clock. It is always UTC, whatever zone the control server is in,
+// because the dashboard reads it as UTC and moves it to the viewer's zone (#1792).
 func stepStamp(t time.Time) string { return t.UTC().Format("15:04:05") }
 
 func (r *deployRun) log(format string, args ...any) {
@@ -1166,7 +1184,8 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 	var se stepError
 	reason, isStopped := stopReason(ctx, err)
 	w := e.watcher()
-	tell := func(failed bool, step, reason string) {
+	tell := func(failed bool, key, reason string) {
+		step := stepName(key)
 		if w == nil {
 			return
 		}
@@ -1179,8 +1198,8 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		// The release step runs once for the app: its failure is the
 		// deployment's, so one alert says it, and the parts that did not
 		// start because of it are not failures of their own (#1827).
-		if wholeDeployStep(step) && len(d.ServiceIDs) > 1 {
-			w.AppDeployFailed(bg, d.WorkspaceID, d.ServiceIDs[0], id, step, reason)
+		if wholeDeployStep(key) && len(d.ServiceIDs) > 1 {
+			w.AppDeployFailed(bg, d.WorkspaceID, appAlertPart(bg, e.d.Pool, d), id, step, reason)
 			return
 		}
 		for _, sid := range failedParts(bg, e.d.Pool, d) {
@@ -1198,7 +1217,7 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		r.trigger(OutcomeIgnored, "cancelled: "+reason)
 		r.reportCancel(bg, reason+" Nothing changed.")
 	case errors.As(err, &se):
-		r.log("Failed at %s: %s", se.step, se.msg)
+		r.log("Failed at %s: %s", stepName(se.step), se.msg)
 		why := se.msg
 		if tail := r.failTailText(8); tail != "" {
 			why += "\n\nIts last output:\n" + tail
@@ -1206,7 +1225,7 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusFailed, se.step, variables.MaskValues(r.secret, why))
 		r.trigger(OutcomeFailed, "failed at "+stepName(se.step)+": "+se.msg)
 		r.reportFinish(bg, false, "Failed at the "+stepName(se.step)+" step: "+se.msg+" The version that was running keeps running.")
-		tell(true, stepName(se.step), variables.MaskValues(r.secret, se.msg))
+		tell(true, se.step, variables.MaskValues(r.secret, se.msg))
 	default:
 		r.log("Failed: %v", err)
 		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusFailed, "deploy", "Something went wrong on the control server. It has been logged.")
@@ -1218,16 +1237,43 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 }
 
 // wholeDeployStep reports whether a step that failed runs once for the
-// whole deployment, before any part starts (checks, pull, folders, the
-// before hook, snapshots, the release step), so its failure is the
-// deployment's, not each part's (#1827). A build is its own part's, and the
-// steps from start on are told about the parts they failed for.
+// whole deployment, before any part starts (checks, pull, the folders its
+// images keep, the before hook, snapshots and backups, the release step), so
+// its failure is the deployment's, not each part's (#1827). It takes the
+// step's key, not its name. The after hook runs once the deploy ends and
+// never fails it; it is listed so that it could not become a part's own. It is an
+// allow-list (#1862): a step added later is a part's own until it is named
+// here, so it never joins the app's alert unnoticed. A build is its own
+// part's, and the steps from start on are told about the parts they failed
+// for.
 func wholeDeployStep(step string) bool {
 	switch step {
-	case "start", "health", "desired", "switch", "stop":
-		return false
+	case "checks", "pull", "folders", "before", "after", "release", "deploy":
+		return true
 	}
-	return !strings.HasPrefix(step, "build") && !strings.HasPrefix(step, "start:")
+	// Taken once for each database, before anything stops.
+	for _, p := range []string{"snapshot:", "backup:", "moment:"} {
+		if strings.HasPrefix(step, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// appAlertPart is the part an app's one Deploy failed alert is held by (#1856):
+// the first of the deployment's parts that is on the web and not a database
+// (as an app's limits are held), else the first that is not a database, else
+// the first one left. Its card, mutes and "Only what is mine" follow it, so
+// it must not be a database put first by a new link, nor a part that is gone.
+func appAlertPart(ctx context.Context, q db.Querier, d Deployment) uuid.UUID {
+	var id uuid.UUID
+	err := q.QueryRow(ctx, `select id from services where workspace_id = $1 and id = any($2)
+		order by kind = 'database', coalesce((coalesce(live_settings, settings) ->> 'port')::int, 0) = 0, created_at, id limit 1`,
+		d.WorkspaceID, d.ServiceIDs).Scan(&id)
+	if err != nil {
+		return d.ServiceIDs[0]
+	}
+	return id
 }
 
 // failedParts are the parts a failed deployment's alert is about (#1199):
@@ -1404,9 +1450,44 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 			// container, before any desired state has named its network.
 			ds = AsPreview(ds)
 		}
-		out = append(out, Plan{Service: s, Desired: ds, Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, Unreadable: unreadable, Reads: which})
+		firstGH, err := e.firstOnGitHub(ctx, q, req, s, snap)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Plan{Service: s, Desired: ds, Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, FirstOnGitHub: firstGH, Unreadable: unreadable, Reads: which})
 	}
 	return out, nil
+}
+
+// firstOnGitHub is the deploy branch of a part that is waiting for GitHub's
+// first build (#1906), and empty for every other part. Such a part is built
+// from a repository, runs the image its app's workflow pushes, has never
+// run, and this deploy names no image for it: nothing can be pulled yet.
+func (e *Engine) firstOnGitHub(ctx context.Context, q db.Querier, req Request, s services.Service, snap ServiceSnapshot) (string, error) {
+	if s.LiveSettings != nil || s.Kind == services.KindDatabase || s.Source.Git.RepoID == 0 || s.Source.Active != services.SourceRegistry ||
+		req.rollback != nil || req.retry || req.Tag != "" || req.tags[s.ID] != "" || req.fixed[s.ID].Image != "" || len(req.images) > 0 {
+		return "", nil
+	}
+	_, on, err := OnGitHub(ctx, q, s.WorkspaceID, []services.Service{s})
+	if err != nil || !on {
+		return "", err
+	}
+	var branch string
+	if err := q.QueryRow(ctx, `select coalesce(git_branch, '') from environments where id = $1`, s.EnvironmentID).Scan(&branch); err != nil {
+		return "", err
+	}
+	return cmp.Or(branch, "the deploy branch"), nil
+}
+
+// firstOnGitHubProblem says a part's first deploy comes from GitHub (#1906),
+// in the dialog's three parts.
+func firstOnGitHubProblem(p Plan) Problem {
+	return Problem{
+		What:    p.Service.Name + " is built on GitHub, and GitHub has not built it yet.",
+		Matters: "The first deploy comes from GitHub, not from this button: there is no image to start until GitHub builds one.",
+		ToDo:    "Push to " + p.FirstOnGitHub + ", or run the Stackstead workflow on GitHub (the repository's Actions tab, then Stackstead, then Run workflow). GitHub builds it and deploys it.",
+		Code:    CodeFirstOnGitHub,
+	}
 }
 
 // filledBy names the variables Stackstead filled, sorted; never nil, so a
@@ -1529,10 +1610,22 @@ func (e *Engine) Along(ctx context.Context, req Request) ([]string, error) {
 func (e *Engine) problems(ctx context.Context, plans []Plan) []Problem {
 	var out []Problem
 	for _, p := range plans {
+		mine := len(out)
 		out = append(out, requiredVars(p)...)
 		out = append(out, copiesShareFiles(p)...)
-		for _, c := range e.d.Checks {
-			out = append(out, c(ctx, e.d.Pool, p)...)
+		if p.FirstOnGitHub != "" {
+			// Nothing is in a registry yet: the registry checks would only say
+			// that "ghcr.io/…/web:" is not an image name (#1906).
+			out = append(out, firstOnGitHubProblem(p))
+		} else {
+			for _, c := range e.d.Checks {
+				out = append(out, c(ctx, e.d.Pool, p)...)
+			}
+		}
+		for i := mine; i < len(out); i++ {
+			if out[i].Part == "" {
+				out[i].Part = p.Service.Name
+			}
 		}
 	}
 	out = append(out, e.waitWarnings(ctx, plans)...)
@@ -2490,6 +2583,14 @@ func (r *deployRun) runHook(ctx context.Context, job hookJob, rels []release, wh
 			rd := releaseSpec(rel.plan, cmd)
 			r.log("Running the %s command in %s: %s", map[string]string{"before": "before-release", "after": "after-deploy"}[which], rel.plan.Service.Name, strings.Join(cmd, " "))
 			if _, err := job(proto.JobRelease, rd, nil, 10*time.Minute); err != nil {
+				// The job is a release job, but the hook is its own step:
+				// the deployment failed there, not at the release step
+				// (#1863).
+				var se stepError
+				if errors.As(err, &se) {
+					se.step = which
+					return se
+				}
 				return err
 			}
 		}

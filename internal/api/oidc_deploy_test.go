@@ -142,6 +142,25 @@ func TestWorkflowDeploysTheAppWithItsOwnSignIn(t *testing.T) {
 	}
 }
 
+// A run started by hand from GitHub's Actions tab (workflow_dispatch, #1907)
+// is the same run as a push: it is on the branch, at the branch's head.
+func TestWorkflowDeploysARunStartedByHand(t *testing.T) {
+	e, signer := newOIDCEnv(t, nil, nil)
+	e.githubApp(t)
+	code, out := e.ci(t, signer.token(t, func(c map[string]any) { c["event_name"] = "workflow_dispatch" }), "/api/v1/deploy", workflowBody(sha))
+	if code != 200 || out["status"] != "succeeded" {
+		t.Fatalf("deploy of a run started by hand = %d %v", code, out)
+	}
+	// Run from another branch, it is refused all the same.
+	code, out = e.ci(t, signer.token(t, func(c map[string]any) {
+		c["event_name"] = "workflow_dispatch"
+		c["ref"] = "refs/heads/feature"
+	}), "/api/v1/deploy", workflowBody(sha))
+	if code != 403 || !strings.Contains(errMessage(out), "branch main") {
+		t.Fatalf("a run started by hand on another branch = %d %v", code, out)
+	}
+}
+
 func TestWorkflowDeployRefusesWhatIsNotTheAppsOwnRun(t *testing.T) {
 	e, signer := newOIDCEnv(t, nil, nil)
 	a := e.githubApp(t)
@@ -161,7 +180,7 @@ func TestWorkflowDeployRefusesWhatIsNotTheAppsOwnRun(t *testing.T) {
 		}, 403, "Set Build on GitHub up"},
 		"another branch": {func(c map[string]any) { c["ref"] = "refs/heads/feature" }, 403, "branch main"},
 		"a tag":          {func(c map[string]any) { c["ref"] = "refs/tags/v1"; c["ref_type"] = "tag" }, 403, "branch main"},
-		"not a push":     {func(c map[string]any) { c["event_name"] = "workflow_dispatch" }, 403, "push"},
+		"not a push":     {func(c map[string]any) { c["event_name"] = "pull_request" }, 403, "push"},
 		"another commit": {func(c map[string]any) { c["sha"] = other }, 403, "other than the one"},
 		"another workflow": {func(c map[string]any) {
 			c["job_workflow_ref"] = "Acme/booking/.github/workflows/ci.yml@refs/heads/main"

@@ -57,6 +57,14 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 				return fail("The release step did not start: %v. Nothing was changed.", err)
 			}
 		}
+		// The step mounts the app's volumes, and Docker would make a missing
+		// one itself with no labels, which the start then refuses (#1902).
+		// Made here, labelled, an unlabelled one that exists is still refused.
+		for _, m := range s.Volumes {
+			if err := r.ensureVolume(ctx, m.Volume, s.Labels, m.Adopted); err != nil {
+				return fail("The release step did not start: %v. Nothing was changed.", err)
+			}
+		}
 		out, code, err := r.Driver.Exec(ctx, s.Image, Prepare(s), s.Command, timeout)
 		res.Output = out
 		if err != nil {

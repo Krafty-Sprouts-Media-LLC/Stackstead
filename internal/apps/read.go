@@ -685,9 +685,7 @@ func withComposeVars(env []envLine, parts []Part) []envLine {
 		}
 		names := append([]string{}, x.Planned.Settings.RequiredVars...)
 		for _, v := range x.Planned.Vars {
-			for _, m := range refName.FindAllStringSubmatch(v.Value, -1) {
-				names = append(names, m[1])
-			}
+			names = append(names, mentioned(v)...)
 		}
 		// A setting the file writes with a variable (mem_limit:
 		// ${VIDEO_WORKER_MEMORY:-3g}) is read from it at each deploy: the

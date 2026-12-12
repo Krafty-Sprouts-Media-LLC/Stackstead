@@ -174,6 +174,10 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	w("  push:")
 	w("    branches:")
 	w("      - %s", quote(in.Branch))
+	// Run by hand from GitHub's Actions tab, on the branch picked there: the
+	// first build of an app whose workflow is already on the branch needs no
+	// push (#1907).
+	w("  workflow_dispatch:")
 	w("")
 	w("permissions:")
 	w("  contents: read")
