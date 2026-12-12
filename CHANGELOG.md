@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.14.3] - 2026-12-12
+
+Retrying a failed first deploy from GitHub starts its database, and an app keeps its own database user on every deploy. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **Retry from the release step** (or **Try this deploy again**) on the deployment's page, for an app's first deploy from GitHub that failed before 1.14.1, now starts the app's database first, as the first deploy does, so the release step has a database to reach. A deploy of a part that already runs is retried as before, and leaves a database linked since alone (#1845).
