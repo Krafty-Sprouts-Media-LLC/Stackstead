@@ -246,6 +246,43 @@ describe('Home', () => {
 		)
 	})
 
+	it("an alert's 'Open it' goes to its link as given, with the workspace once (#1941)", async () => {
+		api({
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						{
+							id: 'a1',
+							kind: 'restore-test-failed',
+							subjectKind: 'service',
+							subjectId: 's1',
+							serviceId: 's1',
+							name: 'redis',
+							severity: 'action',
+							state: 'open',
+							openedAt: new Date().toISOString(),
+							resolvedAt: null,
+							snoozedUntil: null,
+							snoozedTillResolved: false,
+							title: 'Restore test failed: redis',
+							what: 'A restore test of redis failed.',
+							matters: '',
+							todo: '',
+							detail: '',
+							// Alert links are stored named: the workspace's slug, not /w/<id>.
+							link: '/w1/backups?app=p1&part=redis',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1')
+		expect(await screen.findByRole('link', { name: 'Open it' })).toHaveAttribute(
+			'href',
+			'/w1/backups?app=p1&part=redis',
+		)
+	})
+
 	it("an open alert with a fix shows it in place of 'Open it', and applies it", async () => {
 		const MB = 1024 * 1024
 		const calls = api({

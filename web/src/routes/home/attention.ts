@@ -21,6 +21,8 @@ export interface AttentionItem {
 	title: string
 	body: string
 	href: string
+	/** A link used as it is, workspace included: an alert's, stored already named (#1941). */
+	to?: string
 	action: string
 	/** What "Ask why" gives the assistant: ids only, never screen text. */
 	about?: PageContext
@@ -105,6 +107,8 @@ export function attention(
 			title: g.title,
 			body: g.cause,
 			href: g.link.replace(/^\/w\/[^/]+/, '') || '/',
+			// Named links (/<workspace>/…) are not workspace-free: Home must not prefix them again.
+			...(!g.link.startsWith('/w/') && g.link.startsWith('/') && { to: g.link }),
 			action: 'Open it',
 			about: { kind: 'explain', alertId: a.id },
 			...(one && { alert: a }),

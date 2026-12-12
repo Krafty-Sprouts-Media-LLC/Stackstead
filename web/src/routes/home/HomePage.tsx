@@ -536,7 +536,7 @@ export function HomePage() {
 							{fixes.get(i.key) ? (
 								<AlertFix ws={w.id} alert={i.alert as Alert} fix={fixes.get(i.key) as Fix} />
 							) : (
-								<Go href={`/${w.id}${i.href}`} className={OUTLINE}>
+								<Go href={i.to ?? `/${w.id}${i.href}`} className={OUTLINE}>
 									{i.action}
 								</Go>
 							)}

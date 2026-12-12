@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- On Home, an alert's **Open it** goes to the right page again, not to "Nothing lives at this address" (#1941).
+
 ## [2.0.0] - 2026-12-12
 
 Add an app can start an app from an image or a pasted Compose file, so a workspace without GitHub can run apps too. Nothing changes for apps you already have. Update with the **Update** button; helpers update themselves.
