@@ -7,6 +7,13 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- In an app's Logs, a stopped copy that kept two identical lines shows both when the search found only one of them; the second was hidden (#1836).
+- In an app's Logs, a crash up to 3 minutes before Stackstead replaced the same copy in a deploy is now said on its own line, not folded into the "replaced" line (#1851).
+- A search far back in an app's Logs now also shows the stopped and replaced copies of the time searched, not only the newest 10 of each part (#1852).
+- The stopped copies in an app's Logs are chosen so that copies that wrote lines come first: the many replaced copies of parts that write nothing can no longer push an older crash copy out of the answer (#1859).
+
 ## [1.14.4] - 2026-12-12
 
 An app's own database user is trusted only when nothing has really failed, and a failed step says when it used that user. Update with the **Update** button; helpers update themselves.
