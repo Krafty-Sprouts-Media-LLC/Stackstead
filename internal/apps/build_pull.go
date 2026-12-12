@@ -133,13 +133,14 @@ func (d BuildDeps) setUp(ctx context.Context, tx pgx.Tx, c actions.Call) (action
 	}
 	summary := "Set up Build on GitHub for " + p.Name + " in " + plan.Repo
 	if res.Unchanged {
-		summary += ": the workflow is on " + wf.Branch + " already, so no pull request was opened."
+		summary += ": the workflow is already on " + wf.Branch + ", so no pull request was opened. Push to " + wf.Branch +
+			", or run the Stackstead workflow on GitHub, and the first deploy starts."
 	} else {
 		summary += ": the workflow is a pull request, " + res.URL + ". Nothing builds on GitHub until it is merged."
 	}
 	return actions.Result{
 		Output: map[string]any{"pullRequestUrl": res.URL, "pullRequestNumber": res.Number, "unchanged": res.Unchanged, "branch": github.BuildBranchFor(p.Slug),
-			"baseBranch": wf.Branch, "workflowPath": wf.Path, "parts": wf.Parts},
+			"baseBranch": wf.Branch, "workflowPath": wf.Path, "repo": plan.Repo, "parts": wf.Parts},
 		Activity: activity.Entry{Summary: summary, TargetKind: "project", TargetID: p.ID.String()},
 	}, nil
 }
