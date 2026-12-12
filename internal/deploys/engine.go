@@ -1180,7 +1180,7 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		// deployment's, so one alert says it, and the parts that did not
 		// start because of it are not failures of their own (#1827).
 		if wholeDeployStep(step) && len(d.ServiceIDs) > 1 {
-			w.AppDeployFailed(bg, d.WorkspaceID, d.ServiceIDs[0], id, step, reason)
+			w.AppDeployFailed(bg, d.WorkspaceID, appAlertPart(bg, e.d.Pool, d), id, step, reason)
 			return
 		}
 		for _, sid := range failedParts(bg, e.d.Pool, d) {
@@ -1218,16 +1218,41 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 }
 
 // wholeDeployStep reports whether a step that failed runs once for the
-// whole deployment, before any part starts (checks, pull, folders, the
-// before hook, snapshots, the release step), so its failure is the
-// deployment's, not each part's (#1827). A build is its own part's, and the
-// steps from start on are told about the parts they failed for.
+// whole deployment, before any part starts (checks, pull, the folders its
+// images keep, the before hook, snapshots and backups, the release step), so
+// its failure is the deployment's, not each part's (#1827). It is an
+// allow-list (#1862): a step added later is a part's own until it is named
+// here, so it never joins the app's alert unnoticed. A build is its own
+// part's, and the steps from start on are told about the parts they failed
+// for.
 func wholeDeployStep(step string) bool {
 	switch step {
-	case "start", "health", "desired", "switch", "stop":
-		return false
+	case "checks", "pull", "folders", "before", "after", "release", "deploy":
+		return true
 	}
-	return !strings.HasPrefix(step, "build") && !strings.HasPrefix(step, "start:")
+	// Taken once for each database, before anything stops.
+	for _, p := range []string{"snapshot:", "backup:", "moment:"} {
+		if strings.HasPrefix(step, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// appAlertPart is the part an app's one Deploy failed alert is held by (#1856):
+// the first of the deployment's parts that is on the web and not a database
+// (as an app's limits are held), else the first that is not a database, else
+// the first one left. Its card, mutes and "Only what is mine" follow it, so
+// it must not be a database put first by a new link, nor a part that is gone.
+func appAlertPart(ctx context.Context, q db.Querier, d Deployment) uuid.UUID {
+	var id uuid.UUID
+	err := q.QueryRow(ctx, `select id from services where workspace_id = $1 and id = any($2)
+		order by kind = 'database', coalesce((coalesce(live_settings, settings) ->> 'port')::int, 0) = 0, created_at, id limit 1`,
+		d.WorkspaceID, d.ServiceIDs).Scan(&id)
+	if err != nil {
+		return d.ServiceIDs[0]
+	}
+	return id
 }
 
 // failedParts are the parts a failed deployment's alert is about (#1199):
@@ -2490,6 +2515,14 @@ func (r *deployRun) runHook(ctx context.Context, job hookJob, rels []release, wh
 			rd := releaseSpec(rel.plan, cmd)
 			r.log("Running the %s command in %s: %s", map[string]string{"before": "before-release", "after": "after-deploy"}[which], rel.plan.Service.Name, strings.Join(cmd, " "))
 			if _, err := job(proto.JobRelease, rd, nil, 10*time.Minute); err != nil {
+				// The job is a release job, but the hook is its own step:
+				// the deployment failed there, not at the release step
+				// (#1863).
+				var se stepError
+				if errors.As(err, &se) {
+					se.step = which
+					return se
+				}
 				return err
 			}
 		}

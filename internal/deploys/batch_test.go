@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -250,8 +251,8 @@ func TestDeployApp_FailedBeforeAnyStartIsToldOnce(t *testing.T) {
 	f.deploy(t, e, deploys.Request{ServiceIDs: []uuid.UUID{db, f.web}, Trigger: deploys.TriggerDashboard, IncludeStaged: true})
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if len(w.failedFor) != 1 {
-		t.Fatalf("failure told about %v, want once for the deployment (#1827)", w.failedFor)
+	if len(w.app) != 1 || len(w.failedFor) != 0 {
+		t.Fatalf("app alerts %v, part alerts %v, want one alert for the deployment (#1827)", w.app, w.failedFor)
 	}
 }
 
@@ -479,8 +480,8 @@ func TestDeployApp_ReleaseFailureIsToldOnce(t *testing.T) {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if len(w.failedFor) != 1 {
-		t.Fatalf("failure told about %v, want once for the app", w.failedFor)
+	if len(w.app) != 1 || len(w.failedFor) != 0 {
+		t.Fatalf("app alerts %v, part alerts %v, want one alert for the app", w.app, w.failedFor)
 	}
 }
 
@@ -500,7 +501,60 @@ func TestDeployApp_FirstDeployPullFailureIsToldOnce(t *testing.T) {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if len(w.failedFor) != 1 {
-		t.Fatalf("failure told about %v, want once for the app", w.failedFor)
+	if len(w.app) != 1 || len(w.failedFor) != 0 {
+		t.Fatalf("app alerts %v, part alerts %v, want one alert for the app", w.app, w.failedFor)
+	}
+}
+
+// #1856: the app's one alert is held by its first web part, not by whichever
+// part comes first: a database put first must not hold it, or it would clear
+// only when a later deploy took the database.
+func TestDeployApp_TheAppAlertIsHeldByTheFirstWebPart(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	worker := f.worker(t)
+	db := f.addLinkedDB(t, "web-db")
+	w := &watcher{}
+	e.Watch(w)
+	h.fail[proto.JobPull] = "the registry said no"
+	f.deploy(t, e, deploys.Request{ServiceIDs: []uuid.UUID{db, worker, f.web}, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.appFor) != 1 || w.appFor[0] != f.web {
+		t.Fatalf("the app alert is held by %v, want the first web part %s (worker %s, database %s)", w.appFor, f.web, worker, db)
+	}
+}
+
+// #1863: a failing before hook says it failed at its own step, not at the
+// release step it runs before.
+func TestDeployApp_FailingBeforeHookFailsAtItsOwnStep(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	worker := f.worker(t)
+	g := f.group(t, []string{"migrate"}, f.web, worker)
+	f.must(t, dev, "group.set_release", map[string]any{"groupId": g, "before": []string{"maintenance-on"}})
+	h.failCommand = "maintenance-on"
+	w := &watcher{}
+	e.Watch(w)
+	d := f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusFailed || d.FailedStep != "before" {
+		t.Fatalf("deployment = %s at %q, want failed at the before step", d.Status, d.FailedStep)
+	}
+	steps, err := deploys.StepsOf(context.Background(), f.pool, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range steps {
+		if st.Key == "release" && st.State == deploys.StepFailed {
+			t.Errorf("the release step is marked failed, but it never ran")
+		}
+		if st.Key == "before" && st.State != deploys.StepFailed {
+			t.Errorf("the before step is %s, want failed", st.State)
+		}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.app) != 1 || !strings.HasPrefix(w.app[0], "before") || len(w.failedFor) != 0 {
+		t.Fatalf("app alerts %v, part alerts %v, want one for the app, at the before step", w.app, w.failedFor)
 	}
 }
