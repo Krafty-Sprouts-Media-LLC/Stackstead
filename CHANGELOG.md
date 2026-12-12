@@ -15,7 +15,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 - The Stackstead workflow can now also be run by hand from GitHub's **Actions** tab (`workflow_dispatch`), so the first build needs no push (#1907). Stackstead accepts such a run only on the branch the app deploys from, at that branch's latest commit, as it does a push.
 - When setting up Build on GitHub opens no pull request because the workflow is already on the branch, the app's page and Add an app now say: "The workflow is already on main. Push to main, or run the Stackstead workflow on GitHub, and the first deploy starts.", with a link to the workflow on GitHub (#1907).
-- Because the workflow file gained `workflow_dispatch`, an app that already builds on GitHub gets a pull request with the new file the next time you open **Open the pull request** (set it up again). Until it is merged, the old workflow keeps working as before; it just cannot be run by hand.
+- Because the workflow file gained `workflow_dispatch`, an app that already builds on GitHub gets a pull request with the new file the next time you choose **Open the pull request again**. Until it is merged, the old workflow keeps working as before; it just cannot be run by hand.
 
 ## [1.14.4] - 2026-12-12
 
