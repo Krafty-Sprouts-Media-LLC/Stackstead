@@ -67,6 +67,21 @@ describe('withStopped', () => {
 		expect(out.find((l) => l.text === 'ok')?.copy).toBeUndefined()
 	})
 
+	it('shows both of two identical kept lines when the search found only one (#1836)', () => {
+		const twice = [line('2026-11-29T20:43:12Z', 'retrying'), line('2026-11-29T20:43:12Z', 'retrying')]
+		const found = [{ ...line('2026-11-29T20:43:12Z', 'retrying'), serviceId: 's1' }]
+		const out = withStopped(
+			found,
+			[copy(twice)],
+			{ from: '2026-11-29T20:00:00Z', to: '2026-11-29T21:00:00Z' },
+			make,
+		)
+		expect(out.filter((l) => l.text === 'retrying')).toHaveLength(2)
+		// Both found: still two, not four.
+		const both = [found[0], { ...found[0] }]
+		expect(withStopped(both, [copy(twice)], {}, make).filter((l) => l.text === 'retrying')).toHaveLength(2)
+	})
+
 	it("takes only the chosen part's copies", () => {
 		const out = withStopped([], [copy(kept, { serviceId: 's2' })], { serviceId: 's1' }, make)
 		expect(out).toEqual([])
@@ -167,6 +182,18 @@ describe('stopMarks (#1785)', () => {
 			'2026-12-11T03:18:55Z',
 			'2026-12-11T03:19:40Z',
 			'2026-12-11T03:20:20Z',
+		])
+	})
+
+	it('says a crash up to 3 minutes before a replaced copy on its own (#1851)', () => {
+		const out = stopMarks(
+			[copy([], { part: 'web', stoppedAt: '2026-12-11T03:20:00Z', replaced: true, exitCode: null })],
+			[death({ at: '2026-12-11T03:18:53Z', oomKilled: false, exitCode: 1 })],
+			f,
+		)
+		expect(out.map((m) => m.text).sort()).toEqual([
+			"Stackstead: web's copy 1 stopped on its own (exit code 1).",
+			"Stackstead: web's copy 1 was stopped by Stackstead to be replaced.",
 		])
 	})
 

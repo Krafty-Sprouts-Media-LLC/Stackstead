@@ -249,6 +249,15 @@ export interface CopyDeath {
 	limitBytes?: number
 }
 
+/**
+ * What to show of the stopped answer while the next is read: the last answer, but only for the
+ * same app and environment (#1786), never another's stops (#1861). Matches the query key above.
+ */
+export const stoppedPlaceholder =
+	(projectId: string, env: string) =>
+	<T>(prev: T | undefined, prevQuery: { queryKey: readonly unknown[] } | undefined): T | undefined =>
+		prevQuery?.queryKey[2] === projectId && prevQuery?.queryKey[4] === env ? prev : undefined
+
 /** GET .../projects/{id}/logs/stopped: the stopped copies of one environment, newest first. */
 export const stoppedCopiesQuery = (
 	ws: string,

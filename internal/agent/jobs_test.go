@@ -411,3 +411,42 @@ func TestJobs_CrashedCopyStoppedWhileStarting(t *testing.T) {
 		t.Fatalf("message %q, want %q", res.Message, want)
 	}
 }
+
+// #1902: the release step mounts the app's volumes; Docker would make a
+// missing one itself with no labels, and the start then refuses it. The step
+// makes each volume first, labelled, so the start that follows succeeds.
+func TestJobs_ReleaseMakesTheVolumesFirst(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	ctx := context.Background()
+	s := svc("aaaaaaaa-0000", "app:v2", 1)
+	s.Labels = map[string]string{"stackstead.service": s.ID}
+	s.Command = []string{"php", "artisan", "migrate", "--force"}
+	s.Volumes = []proto.Mount{{Volume: "ss-vol-ec80f514eedb-extensions", Path: "/app/extensions"}}
+	if res := r.RunJob(ctx, job(proto.JobRelease, s)); !res.OK {
+		t.Fatalf("release = %+v", res)
+	}
+	got := f.volumes["ss-vol-ec80f514eedb-extensions"]
+	if got["stackstead.managed"] != "true" || got["stackstead.service"] != s.ID {
+		t.Fatalf("volume labels = %v, want it made labelled by the release step", got)
+	}
+	if res := r.RunJob(ctx, job(proto.JobStart, s)); !res.OK {
+		t.Fatalf("start after release = %+v", res)
+	}
+}
+
+// A volume the release step cannot make stops it before anything runs.
+func TestJobs_ReleaseStopsWhenAVolumeIsSomeoneElses(t *testing.T) {
+	f := newFakeDocker()
+	f.volumes = map[string]map[string]string{"data": {}}
+	r := newReconciler(t, f, t.TempDir())
+	s := svc("aaaaaaaa-0000", "app:v2", 1)
+	s.Volumes = []proto.Mount{{Volume: "data", Path: "/data"}}
+	res := r.RunJob(context.Background(), job(proto.JobRelease, s))
+	if res.OK || !strings.HasPrefix(res.Message, "The release step did not start: ") || !strings.HasSuffix(res.Message, "Nothing was changed.") {
+		t.Fatalf("release = %+v", res)
+	}
+	if f.countCalls("exec "+s.ID) != 0 {
+		t.Fatal("the step ran on a volume it does not own")
+	}
+}

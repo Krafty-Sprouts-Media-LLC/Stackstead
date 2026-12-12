@@ -205,3 +205,27 @@ func ComposeToDeploy(s string) (out string, refs, ok bool) {
 	}
 	return out, true, true
 }
+
+// Mentioned lists every variable a value reads, required or optional, as a
+// deploy reads it (only ${...}; $${ and a bare $ are text). Add an app uses
+// it to offer the variables a part's values need (#1833).
+func Mentioned(value string) []string {
+	required, optional := References(value)
+	return append(required, optional...)
+}
+
+// MentionedInCompose lists every variable a Compose file's own text reads,
+// as Compose reads it: a bare $NAME counts, $$ is a plain $ and $${ is text.
+func MentionedInCompose(text string) []string {
+	var names []string
+	r := Reader{Compose: true}
+	r.At = func(name, op, arg string) string {
+		names = append(names, name)
+		if op != ":?" && op != "?" {
+			r.Read(arg)
+		}
+		return ""
+	}
+	r.Read(text)
+	return names
+}

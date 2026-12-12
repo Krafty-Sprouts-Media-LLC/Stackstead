@@ -2,7 +2,7 @@
 // pages share: the line in Code & build, the set-up (the workflow as a pull
 // request, and a look at the file first), and "Built on GitHub, run N" on a deploy.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm7 } from '@/components/confirm7'
@@ -58,6 +58,42 @@ export function PullRequestLink({ url }: { url: string }) {
 
 type Preview = { path: string; content: string }
 
+/** What the set-up answer says when the workflow is on the branch already (#1907). */
+export function workflowThere(r: {
+	baseBranch?: string
+	branch?: string
+	repo?: string
+	workflowPath?: string
+}) {
+	const branch = r.baseBranch ?? r.branch ?? 'the branch'
+	const file = r.workflowPath?.split('/').pop()
+	return {
+		branch,
+		url: r.repo && file ? `https://github.com/${r.repo}/actions/workflows/${file}` : undefined,
+	}
+}
+
+/**
+ * No pull request is opened when the workflow is on the branch already: the
+ * first build starts from GitHub, with a push or by running the workflow.
+ */
+export function WorkflowThere({ branch, url }: { branch: string; url?: string }) {
+	return (
+		<>
+			The workflow is already on {branch}. Push to {branch}, or run the Stackstead workflow on GitHub, and the
+			first deploy starts.
+			{url && (
+				<>
+					{' '}
+					<a href={url} target="_blank" rel="noreferrer" className="text-brand underline">
+						Open the workflow on GitHub
+					</a>
+				</>
+			)}
+		</>
+	)
+}
+
 /**
  * Setting Build on GitHub up: look at the file, and open the pull request that
  * adds it. Viewers see the pull request's link and nothing to press.
@@ -80,7 +116,7 @@ export function BuildSetUp({
 	onChanged?: () => unknown
 }) {
 	const qc = useQueryClient()
-	const [note, setNote] = useState('')
+	const [note, setNote] = useState<ReactNode>(null)
 	const [show, setShow] = useState(false)
 	const [opened, setOpened] = useState<string | null>(null)
 	const file = useQuery({
@@ -91,15 +127,19 @@ export function BuildSetUp({
 	})
 	const open = useMutation({
 		mutationFn: () =>
-			api<{ pullRequestUrl?: string; unchanged?: boolean; baseBranch?: string; branch?: string }>(
-				`${base(ws, projectId)}/build/github`,
-				{ method: 'POST', body: {} },
-			),
+			api<{
+				pullRequestUrl?: string
+				unchanged?: boolean
+				baseBranch?: string
+				branch?: string
+				repo?: string
+				workflowPath?: string
+			}>(`${base(ws, projectId)}/build/github`, { method: 'POST', body: {} }),
 		onSuccess: (r) => {
 			setOpened(r.pullRequestUrl ?? null)
-			setNote(r.unchanged ? `The workflow is on ${r.baseBranch ?? r.branch ?? 'the branch'} already.` : '')
+			setNote(r.unchanged ? <WorkflowThere {...workflowThere(r)} /> : null)
 		},
-		onError: () => setNote(''),
+		onError: () => setNote(null),
 		onSettled: () => {
 			void qc.invalidateQueries({ queryKey: ['projects', ws] })
 			void onChanged?.()
