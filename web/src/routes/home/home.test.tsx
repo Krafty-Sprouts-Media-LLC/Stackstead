@@ -97,6 +97,29 @@ describe('attention', () => {
 		expect(items[0].alert).toBeUndefined()
 	})
 
+	it("a grouped strip's named link is used as it is, without its part (#1941)", () => {
+		const named = (id: string, name: string) =>
+			({
+				id,
+				kind: 'backup-failing',
+				subjectKind: 'service',
+				subjectId: id,
+				serviceId: id,
+				name,
+				severity: 'action',
+				state: 'open',
+				title: `Backup failing: ${name}`,
+				what: `The backup of ${name} failed.`,
+				detail: 'serverla does not hold the backup key',
+				link: `/w1/backups?app=p1&part=${name}`,
+			}) as Alert
+		const items = attention([], [], [], [], [named('a', 'worker'), named('b', 'web')])
+		expect(items[0]).toMatchObject({
+			title: 'Backups failing for 2 parts: worker, web',
+			to: '/w1/backups?app=p1',
+		})
+	})
+
 	it('gives each failed deploy and silent server what "Ask why" needs, ids only', () => {
 		const items = attention(
 			[server({ id: 'a', name: 'old-web-02', status: 'offline' })],
@@ -243,6 +266,43 @@ describe('Home', () => {
 		expect(screen.getByRole('link', { name: /Choose where alerts go/ })).toHaveAttribute(
 			'href',
 			'/w1/settings/alerts',
+		)
+	})
+
+	it("an alert's 'Open it' goes to its link as given, with the workspace once (#1941)", async () => {
+		api({
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						{
+							id: 'a1',
+							kind: 'restore-test-failed',
+							subjectKind: 'service',
+							subjectId: 's1',
+							serviceId: 's1',
+							name: 'redis',
+							severity: 'action',
+							state: 'open',
+							openedAt: new Date().toISOString(),
+							resolvedAt: null,
+							snoozedUntil: null,
+							snoozedTillResolved: false,
+							title: 'Restore test failed: redis',
+							what: 'A restore test of redis failed.',
+							matters: '',
+							todo: '',
+							detail: '',
+							// Alert links are stored named: the workspace's slug, not /w/<id>.
+							link: '/w1/backups?app=p1&part=redis',
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1')
+		expect(await screen.findByRole('link', { name: 'Open it' })).toHaveAttribute(
+			'href',
+			'/w1/backups?app=p1&part=redis',
 		)
 	})
 
