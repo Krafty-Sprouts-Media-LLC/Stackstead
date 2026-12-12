@@ -504,6 +504,14 @@ func TestAppDeploy_RetryOfANewBuiltPartTakesItsNewDatabaseAlong(t *testing.T) {
 		t.Fatalf("the new part's deploy = %s at %q, want failed at release", d.Status, d.FailedStep)
 	}
 	delete(g.h.failFor, "api/release")
+	// What 1.14.3 left: the request did not start the new database (it does
+	// since #1878), so the retry has to.
+	if _, err := g.pool.Exec(ctx, `update services set live_settings = null, live_image = null, live_tag = null where id = $1`, apiDB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.Exec(ctx, `delete from deployments where service_ids = array[$1::uuid]`, apiDB); err != nil {
+		t.Fatal(err)
+	}
 	before := len(startedNames(g.h, proto.JobStart))
 	g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": failed})
 	if d := g.wait(t, failed); d.Status != deploys.StatusSucceeded {
