@@ -152,7 +152,7 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 		for _, s := range fresh {
 			ready = append(ready, s.Name)
 		}
-		alongside = " It also started " + strings.Join(ready, ", ") + ", not started before."
+		alongside = " It also starts " + strings.Join(ready, ", ") + " first, which never ran before."
 	}
 	short := tag
 	if len(short) > 7 {
@@ -165,12 +165,14 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 	}, nil
 }
 
-// neverDeployedReadyMade is the app's production parts that are not built
-// from the repository (PostgreSQL, Redis) and that have never been deployed:
-// the ones an app's first deploy from GitHub starts before the built parts.
-// It is empty unless the app was never deployed (no built part has run), and
-// leaves out a part that builds on the server (a Git part, whose repository
-// may not be set yet), which the workflow cannot deploy.
+// neverDeployedReadyMade is what an app's first deploy from GitHub starts
+// before the built parts, as the dashboard's whole-app first deploy does
+// (deploy.start_app): the never-deployed ready-made parts that are not
+// databases, and the new databases a part is linked to (databases first, so
+// they are up before the release step). A database no part is linked to is
+// left alone (#1846). It is empty unless the app was never deployed (no built
+// part has run), and leaves out a part that builds on the server (a Git part,
+// whose repository may not be set yet), which the workflow cannot deploy.
 func neverDeployedReadyMade(ctx context.Context, q db.Querier, ws, project uuid.UUID, built []services.Service) ([]services.Service, error) {
 	env, err := projects.ProductionEnvironment(ctx, q, ws, project)
 	if err != nil {
@@ -183,13 +185,19 @@ func neverDeployedReadyMade(ctx context.Context, q db.Querier, ws, project uuid.
 	if slices.ContainsFunc(built, func(b services.Service) bool { return b.LiveSettings != nil }) {
 		return nil, nil
 	}
-	var out []services.Service
+	var parts []services.Service
 	for _, s := range all {
-		if s.LiveSettings == nil && s.Source.Active != services.SourceGit && !slices.ContainsFunc(built, func(b services.Service) bool { return b.ID == s.ID }) {
-			out = append(out, s)
+		if s.Kind != services.KindDatabase && s.LiveSettings == nil && s.Source.Active != services.SourceGit && !slices.ContainsFunc(built, func(b services.Service) bool { return b.ID == s.ID }) {
+			parts = append(parts, s)
 		}
 	}
-	return out, nil
+	// The new databases the app's parts are linked to, as a dashboard deploy
+	// of the whole app takes them along.
+	linked, err := newLinkedDatabases(ctx, q, ws, append(slices.Clone(built), parts...))
+	if err != nil {
+		return nil, err
+	}
+	return append(linked, parts...), nil
 }
 
 var (

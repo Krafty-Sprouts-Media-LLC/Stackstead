@@ -29,8 +29,9 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-// CIWait is how long the deploy call waits before answering 202.
-const CIWait = 30 * time.Minute
+// CIWait is how long the deploy call waits before answering 202. It is a
+// variable only so a test need not wait half an hour.
+var CIWait = 30 * time.Minute
 
 func (s *server) mountCI(h, hook func(string, http.HandlerFunc)) {
 	h("POST /api/v1/deploy", func(w http.ResponseWriter, r *http.Request) {
@@ -323,7 +324,9 @@ func (s *server) runDeploy(w http.ResponseWriter, r *http.Request, ws uuid.UUID,
 		d, err := s.Engine.Wait(wctx, one)
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
-				writeJSON(w, http.StatusAccepted, answer(map[string]any{"deploymentId": one, "status": "running", "url": url,
+				// The id and the address name the same deployment: the app's
+				// answer (a built part's), whichever one is still running.
+				writeJSON(w, http.StatusAccepted, answer(map[string]any{"deploymentId": id, "status": "running", "url": url,
 					"message": "The deploy is still running after 30 minutes. Follow it at the address given."}))
 				return
 			}
