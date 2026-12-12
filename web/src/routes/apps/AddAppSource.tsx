@@ -15,6 +15,11 @@ import { type Proposal, type ServerFit, withLists } from '@/routes/apps/add-app-
 import { registryOf } from '@/routes/projects/queries'
 
 const EXAMPLE_IMAGE = 'louislam/uptime-kuma:1'
+/**
+ * The commit of plausible/community-edition that Plausible's example files are read from.
+ * Its release v3.0.1 is a branch there, not a tag, which can move; a commit cannot.
+ */
+const PLAUSIBLE_COMMIT = '33a33aae8838e77f2fd6d318ca5d68c59473368d'
 const PLAUSIBLE_YAML = `services:
   plausible_db:
     image: postgres:16-alpine
@@ -273,17 +278,14 @@ function ImageLook({ ws, image }: { ws: string; image: string }) {
 				<>
 					<Glyph name="check" size="sm" className="shrink-0 text-ok" />
 					<span>
-						<b>
-							{image === EXAMPLE_IMAGE
-								? 'Public on Docker Hub.'
-								: `Found on ${hub ? 'Docker Hub' : registry}.`}
-						</b>{' '}
-						The image answers on port {found.port}.{withoutTag}
+						<b>Found on {hub ? 'Docker Hub' : registry}.</b> The image answers on port {found.port}.
+						{withoutTag}
 					</span>
 				</>
 			) : image ? (
 				<span className="text-warn-ink">
-					{error.replace(/\.$/, '')}. Choose Read it to continue and give its port.
+					{error.replace(/\.$/, '')}. Choose Read it to check again: the app can be added only while
+					Stackstead can read its registry.
 					{withoutTag}
 				</span>
 			) : null}
@@ -311,7 +313,7 @@ export function SourceFiles({
 				await Promise.all(
 					paths.map(async (path) => {
 						const reply = await fetch(
-							`https://raw.githubusercontent.com/plausible/community-edition/v3.0.1/${path}`,
+							`https://raw.githubusercontent.com/plausible/community-edition/${PLAUSIBLE_COMMIT}/${path}`,
 							{
 								credentials: 'omit',
 								signal: AbortSignal.timeout(10_000),

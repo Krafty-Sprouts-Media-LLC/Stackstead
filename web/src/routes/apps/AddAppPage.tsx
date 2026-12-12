@@ -628,6 +628,8 @@ function Choose({
 	const missingFiles = needFiles.filter(({ path }) => !fileValue(files, path).trim())
 	const firstFile = missingFiles[0]
 	const [domain, setDomain] = useState('')
+	// Registry watching for an image the server says it watches: on unless the person turns it off (#192).
+	const [watching, setWatching] = useState(true)
 	// The release step, as proposed; the person can change or clear it (#1195).
 	const [release, setRelease] = useState(joinCommand(proposal.releaseStep ?? []))
 	// Another Compose file read: its parts and release step are the new
@@ -698,6 +700,10 @@ function Choose({
 	const missingImagePort =
 		!!portPart &&
 		(!Number.isInteger(portPart.port) || (portPart.port ?? 0) < 1 || (portPart.port ?? 0) > 65535)
+	// An image the registry could not be read for, or keeps data in a folder Stackstead cannot keep: the
+	// server says "nothing can be made from it" in its warning, and create refuses (#192).
+	const unmakable =
+		source?.kind === 'image' && (proposal.warnings ?? []).some((w) => /nothing can be made from it/i.test(w))
 	const [deploymentId, setDeploymentId] = useState<string | null>(null)
 	// What is already done, so a step that fails (the domain, say) is tried
 	// again on its own, without making the app twice.
@@ -730,6 +736,7 @@ function Choose({
 						empty: emptied.map((v) => v.name),
 						share: shareable.filter((v) => !unshared.has(v.name)).map((v) => v.name),
 						releaseStep: splitCommand(release),
+						...(source?.kind === 'image' && proposal.watch && !watching ? { watch: false } : {}),
 					},
 				})
 				setMade(m)
@@ -807,6 +814,8 @@ function Choose({
 	})
 	const projectId = made?.projectId ?? null
 	const hasData = parts.some((p) => p.kind === 'database')
+	// Folders an image keeps its data in: the server says so in what it found (`VOLUME` in the image) (#192).
+	const folders = source?.kind === 'image' && proposal.found.some((f) => f.includes('`VOLUME` in the image'))
 	// Left out, and kept anyway (an exception): both have a card under "Left out".
 	// A service only in a Compose profile has its own list, to keep (#1278).
 	const out = parts.filter((p) => !p.keepAs && (p.kind === 'left-out' || isException(p)))
@@ -924,14 +933,14 @@ function Choose({
 			: null
 	// What the button does while something is missing: take the person to it.
 	const focus = (id: string) => document.getElementById(id)?.focus()
-	const ready = !missing && !noPort && !firstFile && !missingImagePort && !!server
+	const ready = !missing && !noPort && !firstFile && !missingImagePort && !unmakable && !!server
 	const deploy = (
 		<Button
 			data-v7="go"
 			// A long variable name wraps inside the button, never past it (#803).
 			className="mt-4 h-11 w-full rounded-11 py-0 text-center text-go break-words whitespace-normal"
 			variant={ready ? 'default' : 'outline'}
-			disabled={!server || go.isPending || kept.length === 0 || !!firstFile || missingImagePort}
+			disabled={!server || go.isPending || kept.length === 0 || !!firstFile || missingImagePort || unmakable}
 			onClick={() => {
 				if (noPort) return focus(`port-${noPort.name}`)
 				if (missing) return focus(`var-${missing.name}`)
@@ -944,6 +953,8 @@ function Choose({
 				'No server has room'
 			) : firstFile ? (
 				`${fileName(firstFile.path)} still needs pasting`
+			) : unmakable ? (
+				'Nothing can be made from it yet'
 			) : missingImagePort ? (
 				'Give its port'
 			) : noPort ? (
@@ -1047,13 +1058,15 @@ function Choose({
 						? 'Add a server, or make its parts smaller.'
 						: firstFile
 							? 'Paste the files it reads to deploy.'
-							: missingImagePort
-								? 'Give the port the image listens on.'
-								: noPort
-									? `Say which port ${noPort.name} answers on, and it is ready.`
-									: missing
-										? `Give ${left === 1 ? 'it' : 'them'} a value and it is ready to deploy.`
-										: 'Everything else is ready.'}
+							: unmakable
+								? 'Read the note under Read just now: nothing can be made from this image yet.'
+								: missingImagePort
+									? 'Give the port the image listens on.'
+									: noPort
+										? `Say which port ${noPort.name} answers on, and it is ready.`
+										: missing
+											? `Give ${left === 1 ? 'it' : 'them'} a value and it is ready to deploy.`
+											: 'Everything else is ready.'}
 				</p>
 			)}
 		</>
@@ -1525,7 +1538,13 @@ function Choose({
 			<Sec title="Decided for you" v7="decided">
 				<ul className="mt-1">
 					{source ? (
-						<SourceDecision source={source} />
+						<SourceDecision
+							source={source}
+							watch={proposal.watch}
+							on={watching}
+							disabled={!!made}
+							onChange={setWatching}
+						/>
 					) : (
 						<Decided
 							title={
@@ -1542,20 +1561,20 @@ function Choose({
 						note="The version before keeps serving until the new one does."
 						on
 					/>
-					{source && !hasData ? (
+					{source?.kind === 'compose' && !hasData ? (
 						<Decided
 							title="Volume backups"
 							note="Any volumes follow the workspace's backup policy. Change it later in Backups."
 						/>
 					) : (
 						<Decided
-							title={hasData ? 'Its data is backed up every night' : 'No backup'}
+							title={hasData || folders ? 'Its data is backed up every night' : 'No backup'}
 							note={
-								hasData
-									? "Its databases, by the workspace's backup policy. Change it later in Backups."
+								hasData || folders
+									? `${hasData && folders ? 'Its databases and folders' : hasData ? 'Its databases' : 'Its folders'}, by the workspace's backup policy. Change it later in Backups.`
 									: `${name} keeps no data on the server.`
 							}
-							on={hasData}
+							on={hasData || folders}
 						/>
 					)}
 				</ul>
@@ -1585,7 +1604,17 @@ const WORD: Record<string, string> = {
  * line under it, and On or Off in words where the drawing has a switch: it
  * cannot be changed here, only later in the app's Settings (#803).
  */
-function Decided({ title, note, on }: { title: React.ReactNode; note: string; on?: boolean }) {
+function Decided({
+	title,
+	note,
+	on,
+	control,
+}: {
+	title: React.ReactNode
+	note: string
+	on?: boolean
+	control?: React.ReactNode
+}) {
 	return (
 		<li
 			data-v7="sline"
@@ -1595,36 +1624,62 @@ function Decided({ title, note, on }: { title: React.ReactNode; note: string; on
 				<span className="inline-flex items-center gap-1.5">{title}</span>
 				<span className="block text-note leading-sh text-ink-3">{note}</span>
 			</span>
-			{on != null && <Tag className={on ? 'bg-ok-soft text-ok' : undefined}>{on ? 'On' : 'Off'}</Tag>}
+			{control ??
+				(on != null && <Tag className={on ? 'bg-ok-soft text-ok' : undefined}>{on ? 'On' : 'Off'}</Tag>)}
 		</li>
 	)
 }
 
-/** The registry defaults the control server applies to this source. */
-function SourceDecision({ source }: { source: AppSource }) {
+/**
+ * What the control server does about new versions for this source. An image
+ * is watched only when the server says so (watch): then a switch, on, turns
+ * it off. A Compose file is not watched yet (#1918).
+ */
+function SourceDecision({
+	source,
+	watch,
+	on,
+	disabled,
+	onChange,
+}: {
+	source: AppSource
+	watch?: { pattern: string; line: string }
+	on: boolean
+	disabled: boolean
+	onChange: (on: boolean) => void
+}) {
 	if (source.kind === 'compose')
 		return (
 			<Decided
-				title="Watches its images for new versions"
-				note="It says when one is out; you deploy it. Changes to the file come in with Import a Compose file again."
-				on
+				title="Its images are not watched yet"
+				note="A new version of one changes nothing until you press Deploy."
 			/>
 		)
 	const tag = imageTag(source.image)
-	const watching = !!tag && tag !== 'latest'
+	if (!watch)
+		return (
+			<Decided
+				title="Does not follow new versions"
+				note={
+					tag
+						? `:${tag} names no version, so a new image under it is not told apart from a new version. Name one, such as :1, to follow its line.`
+						: 'It is pinned to one image, so it never changes by itself.'
+				}
+				on={false}
+			/>
+		)
 	return (
 		<Decided
-			title={
-				tag && /^\d+$/.test(tag)
-					? `Deploys a new ${tag}.x version when the image gets one`
-					: 'Deploys a new version when the image gets one'
+			title={`Deploys a new ${watch.line} version when the image gets one`}
+			note={`Stackstead watches the registry for :${tag}. Off means it changes only when you press Deploy.`}
+			control={
+				<Switch
+					aria-label="Deploys a new version when the image gets one"
+					checked={on}
+					disabled={disabled}
+					onCheckedChange={onChange}
+				/>
 			}
-			note={
-				watching
-					? `Stackstead watches the registry for :${tag}. Off means it changes only when you press Deploy.`
-					: 'Choose a version tag to watch for new versions.'
-			}
-			on={watching}
 		/>
 	)
 }

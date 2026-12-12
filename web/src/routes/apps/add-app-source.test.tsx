@@ -12,7 +12,11 @@ const needFiles = ['logs.xml', 'ipv4-only.xml', 'low-resources.xml'].map((name) 
 	target: `/etc/clickhouse-server/config.d/${name}`,
 }))
 
-function api(proposal: Reply | ((body: unknown) => Reply), repositories: unknown[] = []) {
+function api(
+	proposal: Reply | ((body: unknown) => Reply),
+	repositories: unknown[] = [],
+	extra: Record<string, Reply> = {},
+) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: ME },
@@ -24,22 +28,46 @@ function api(proposal: Reply | ((body: unknown) => Reply), repositories: unknown
 		},
 		[`POST ${workspace}/apps/proposal/source`]: proposal,
 		[`POST ${workspace}/apps`]: { body: { projectId: 'p1', groupId: 'g1', databaseIds: [], services: {} } },
+		...extra,
 	})
 }
 
-function proposal(name: string, source: unknown, { files = false, needPort = false } = {}): Reply {
+const volumeLine = 'It keeps its data in `/app/data` (`VOLUME` in the image)'
+const watch = { pattern: '1.*', line: '1.x' }
+
+function proposal(
+	name: string,
+	source: unknown,
+	{
+		files = false,
+		needPort = false,
+		unread = false,
+		watch: watching,
+		found = ['A ready image'],
+		warnings,
+	}: {
+		files?: boolean
+		needPort?: boolean
+		unread?: boolean
+		watch?: typeof watch
+		found?: string[]
+		warnings?: string[]
+	} = {},
+): Reply {
 	return {
 		body: {
 			proposal: {
 				source,
 				name,
-				found: ['A ready image'],
+				found,
+				warnings,
+				watch: watching,
 				parts: [
 					{
 						name: name === 'Uptime Kuma' ? 'uptime-kuma' : 'plausible',
 						kind: 'image',
 						what: 'A ready image',
-						port: needPort ? 0 : 3001,
+						port: needPort || unread ? 0 : 3001,
 						memoryMb: 256,
 						public: !needPort,
 					},
@@ -69,19 +97,27 @@ it('offers all four sources and sends From Dokploy to imports', async () => {
 
 it('looks up an image while typing and opens its proposal with registry watching on', async () => {
 	const source = { kind: 'image', image }
-	const calls = api(proposal('Uptime Kuma', source))
+	const calls = api(proposal('Uptime Kuma', source, { watch, found: ['A ready image', volumeLine] }))
 	renderAt('/w1/new/app')
 	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
 	const box = screen.getByRole('textbox', { name: 'Image' })
 	await userEvent.type(box, image)
-	expect(await screen.findByText('Public on Docker Hub.')).toBeInTheDocument()
+	expect(await screen.findByText('Found on Docker Hub.')).toBeInTheDocument()
 	expect(screen.getByText(/answers on port 3001/)).toBeInTheDocument()
 	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
 	expect(await screen.findByRole('heading', { name: 'Add Uptime Kuma' })).toBeInTheDocument()
 	expect(screen.queryByRole('heading', { name: /Where it builds/ })).not.toBeInTheDocument()
-	expect(screen.getByText('Volume backups')).toBeInTheDocument()
+	expect(screen.queryByText('Volume backups')).not.toBeInTheDocument()
+	const backup = screen.getByText('Its data is backed up every night')
+	expect(
+		within(backup.closest('li') as HTMLElement).getByText(/Its folders, by the workspace/),
+	).toBeInTheDocument()
 	const setting = screen.getByText('Deploys a new 1.x version when the image gets one')
-	expect(within(setting.closest('li') as HTMLElement).getByText('On')).toBeInTheDocument()
+	expect(
+		within(setting.closest('li') as HTMLElement).getByRole('switch', {
+			name: 'Deploys a new version when the image gets one',
+		}),
+	).toBeChecked()
 	expect(calls.find((call) => call.path.endsWith('/apps/proposal/source'))?.body).toEqual({ source })
 	await userEvent.click(screen.getByRole('button', { name: 'Change' }))
 	const changed = screen.getByRole('textbox', { name: 'Image' })
@@ -105,7 +141,8 @@ it('counts lines and services, then sends all three required files with the Comp
 	expect(await screen.findByRole('heading', { name: 'Add Plausible' })).toBeInTheDocument()
 	expect(screen.getByRole('heading', { name: 'Files it reads 3 to paste' })).toBeInTheDocument()
 	expect(screen.getByRole('button', { name: 'logs.xml still needs pasting' })).toBeDisabled()
-	expect(screen.getByText('Watches its images for new versions')).toBeInTheDocument()
+	expect(screen.getByText('Its images are not watched yet')).toBeInTheDocument()
+	expect(screen.queryByRole('switch', { name: /new version/ })).not.toBeInTheDocument()
 	for (const { path } of needFiles) {
 		fireEvent.change(screen.getByRole('textbox', { name: path }), { target: { value: '<clickhouse/>\n' } })
 	}
@@ -125,7 +162,7 @@ it('counts lines and services, then sends all three required files with the Comp
 
 it('shows the proposal error beneath the Compose file', async () => {
 	const message = 'The Compose file could not be read. Check its YAML, then try again.'
-	api(apiError(400, 'invalid', message))
+	api(apiError(422, 'invalid', message))
 	renderAt('/w1/new/app')
 	await userEvent.click(await screen.findByRole('radio', { name: 'A Compose file' }))
 	const box = screen.getByRole('textbox', { name: 'Compose file' })
@@ -163,4 +200,72 @@ it('offers images and Compose even when GitHub needs connecting', async () => {
 	expect(await screen.findByRole('link', { name: 'Connect GitHub' })).toBeInTheDocument()
 	expect(screen.getByRole('radio', { name: 'An image' })).toBeEnabled()
 	expect(screen.getByRole('radio', { name: 'A Compose file' })).toBeEnabled()
+})
+
+/** Reads the image, then presses Deploy; resolves to the body of the create call. */
+async function deployImage(calls: ReturnType<typeof api>, turnOff: boolean) {
+	renderAt('/w1/new/app')
+	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
+	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
+	const toggle = await screen.findByRole('switch', { name: 'Deploys a new version when the image gets one' })
+	expect(screen.getByText('Deploys a new 1.x version when the image gets one')).toBeInTheDocument()
+	if (turnOff) {
+		await userEvent.click(toggle)
+		expect(toggle).not.toBeChecked()
+	}
+	await userEvent.click(screen.getByRole('button', { name: 'Deploy Uptime Kuma' }))
+	await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/apps'))).toBe(true))
+	return calls.find((c) => c.method === 'POST' && c.path.endsWith('/apps'))?.body as Record<string, unknown>
+}
+
+it('sends nothing about watching while the switch stays on', async () => {
+	const calls = api(proposal('Uptime Kuma', { kind: 'image', image }, { watch }))
+	const body = await deployImage(calls, false)
+	expect(body).not.toHaveProperty('watch')
+})
+
+it('sends watch: false once the switch is turned off', async () => {
+	const calls = api(proposal('Uptime Kuma', { kind: 'image', image }, { watch }))
+	const body = await deployImage(calls, true)
+	expect(body).toMatchObject({ watch: false, source: { kind: 'image', image } })
+})
+
+it('says a tag that names no version is not followed, and says no backup for an image with no folders', async () => {
+	api(proposal('Uptime Kuma', { kind: 'image', image }))
+	renderAt('/w1/new/app')
+	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
+	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
+	const line = await screen.findByText('Does not follow new versions')
+	expect(within(line.closest('li') as HTMLElement).getByText('Off')).toBeInTheDocument()
+	expect(screen.queryByRole('switch', { name: /new version/ })).not.toBeInTheDocument()
+	expect(screen.getByText('No backup')).toBeInTheDocument()
+})
+
+it('the registry could not be read: a warning is shown, there is no port box, and Deploy is held', async () => {
+	const unread =
+		'Docker Hub is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, Integrations, which lifts the limit. Nothing can be made from it until it reads: try again in a few minutes.'
+	const looked = proposal('Uptime Kuma', { kind: 'image', image }, { warnings: [unread], unread: true })
+	api(looked, [], {
+		[`GET ${workspace}/images/port?image=${encodeURIComponent(image)}`]: {
+			body: {
+				found: false,
+				port: 3000,
+				note: 'Its port could not be read from the registry, so 3000 is proposed.',
+			},
+		},
+	})
+	renderAt('/w1/new/app')
+	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
+	const look = await screen.findByRole('status')
+	await waitFor(() =>
+		expect(look).toHaveTextContent('the app can be added only while Stackstead can read its registry'),
+	)
+	expect(look).not.toHaveTextContent('give its port')
+	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
+	expect(await screen.findByText(unread)).toBeInTheDocument()
+	expect(screen.queryByRole('spinbutton', { name: 'Port' })).not.toBeInTheDocument()
+	expect(screen.getByRole('button', { name: 'Nothing can be made from it yet' })).toBeDisabled()
 })

@@ -195,4 +195,6 @@ export type AppSourceProposal = {
 	source?: AppSource
 	needFiles?: AppSourceFile[]
 	needPort?: boolean
+	/** Registry watching, set only for an image named with a version: its pattern and the line it follows, such as "1.x". */
+	watch?: { pattern: string; line: string }
 }
