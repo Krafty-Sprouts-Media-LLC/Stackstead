@@ -497,3 +497,67 @@ func TestCreateRepoAndSource(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The proposal says whether anything can be made (#1925), from the same
+// state app.create refuses on: they cannot disagree.
+func TestProposalCanMakeMatchesCreate(t *testing.T) {
+	good := registry.ImageConfig{Ports: []int{3001}, Volumes: []string{"/app/data"}}
+	for name, c := range map[string]struct {
+		cfg     registry.ImageConfig
+		err     error
+		canMake bool
+		says    string
+	}{
+		"readable":   {cfg: good, canMake: true},
+		"no port":    {cfg: registry.ImageConfig{}, canMake: true},
+		"login":      {err: registry.ErrAuth, says: "asked for a login"},
+		"not found":  {err: registry.ErrNotFound, says: "cannot be found on Docker Hub"},
+		"down":       {err: errors.New("500"), says: "just now"},
+		"cannotKeep": {cfg: registry.ImageConfig{Ports: []int{3001}, Volumes: []string{"/app/my data"}}, says: "cannot keep the folder `/app/my data`"},
+	} {
+		c := c
+		reader := func(context.Context, uuid.UUID, string) (registry.ImageConfig, error) { return c.cfg, c.err }
+		w := newSourceWorld(t, reader)
+		p, err := ReadSource(context.Background(), Source{Kind: "image", Image: "louislam/uptime-kuma:1"}, func(context.Context, string) (registry.ImageConfig, error) { return c.cfg, c.err })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.CanMake != c.canMake {
+			t.Fatalf("%s: canMake = %v", name, p.CanMake)
+		}
+		raw, _ := json.Marshal(p)
+		var got map[string]any
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		if v, ok := got["canMake"].(bool); !ok || v != c.canMake {
+			t.Fatalf("%s: json canMake = %v", name, got["canMake"])
+		}
+		if c.canMake {
+			if p.CantMakeWhy != "" || got["cantMakeWhy"] != nil {
+				t.Fatalf("%s: a reason with canMake true: %q", name, p.CantMakeWhy)
+			}
+		} else if !strings.Contains(p.CantMakeWhy, c.says) {
+			t.Fatalf("%s: cantMakeWhy = %q", name, p.CantMakeWhy)
+		}
+		in := kumaInput(w)
+		in.Parts[0].Port = 3001
+		_, err = w.create(in)
+		var inv *actions.InvalidError
+		refused := errors.As(err, &inv) && strings.Contains(strings.ToLower(err.Error()), "nothing was made")
+		if refused == p.CanMake {
+			t.Fatalf("%s: canMake = %v but create err = %v", name, p.CanMake, err)
+		}
+		if refused && err.Error() != p.CantMakeWhy {
+			t.Fatalf("%s: create says %q, proposal says %q", name, err.Error(), p.CantMakeWhy)
+		}
+	}
+	// A pasted Compose file is made whatever the registry says.
+	p, err := ReadSource(context.Background(), Source{Kind: "compose", File: "services:\n  web:\n    image: nginx:1\n    expose: ['80']\n"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.CanMake || p.CantMakeWhy != "" {
+		t.Fatalf("compose: %v %q", p.CanMake, p.CantMakeWhy)
+	}
+}

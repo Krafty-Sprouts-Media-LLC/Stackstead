@@ -26,7 +26,7 @@ The design says that when the registry is down or refuses, the page shows a port
 
 ### A folder Stackstead cannot keep stops the app
 
-The folders listed as "It keeps its data in" are exactly the folders the part gets. A folder that only needs tidying (`/data/` is `/data`) is tidied. One that cannot be kept (a space or `:` in its name, `/`, a relative path, more than 200 characters) is named in a warning, and `app.create` refuses, so no app is made without a folder it was shown.
+The folders listed as "It keeps its data in" are exactly the folders the part gets. A folder that only needs tidying (`/data/` is `/data`) is tidied. One that cannot be kept (a space or `:` in its name, `/`, a relative path, more than 200 characters) is named in a warning, and `app.create` refuses, so no app is made without a folder it was shown. The proposal carries `canMake` and, when it is false, `cantMakeWhy` (the refusal's own words), set by the one function `app.create` refuses on, so the page disables Deploy without reading warning text (#1925).
 
 ### Smaller choices
 

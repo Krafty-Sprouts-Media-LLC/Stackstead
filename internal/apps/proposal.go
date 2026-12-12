@@ -10,6 +10,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
@@ -190,12 +191,17 @@ type Proposal struct {
 	// cannotKeep are the image's data folders Stackstead cannot keep; the
 	// app is not made without them.
 	cannotKeep []string
-	Repo       Repo                 `json:"repo"`
-	Name       string               `json:"name"`
-	Found      []string             `json:"found"`
-	Parts      []Part               `json:"parts"`
-	Vars       []Var                `json:"variables"`
-	Notes      []compose.ReportLine `json:"notes"`
+	// CanMake is false when app.create would refuse this proposal whatever
+	// the person fills in; CantMakeWhy then says why in plain words (#1925).
+	// Both come from cantMake, the one place app.create reads too.
+	CanMake     bool                 `json:"canMake"`
+	CantMakeWhy string               `json:"cantMakeWhy,omitempty"`
+	Repo        Repo                 `json:"repo"`
+	Name        string               `json:"name"`
+	Found       []string             `json:"found"`
+	Parts       []Part               `json:"parts"`
+	Vars        []Var                `json:"variables"`
+	Notes       []compose.ReportLine `json:"notes"`
 	// ComposeFile is the Compose file that was read ("" when none could be);
 	// ComposeFiles lists every one found, so another can be chosen (#1094).
 	ComposeFile  string   `json:"composeFile"`
@@ -240,6 +246,30 @@ type Proposal struct {
 	releasePart string
 	// migrationsAt is where fromFiles found the migrations.
 	migrationsAt string
+}
+
+// cantMake is why nothing can be made from an image's proposal, or "" when
+// something can: the registry could not be read, or a folder it keeps data in
+// cannot be kept. app.create refuses with exactly this text and the proposal
+// carries it as cantMakeWhy, so the two never disagree. image is the name as
+// the person gave it.
+func (p *Proposal) cantMake(image string) string {
+	if p.unread != nil {
+		if !transient(p.unread) {
+			return whyUnread(image, p.unread) + " Nothing was made."
+		}
+		return "Stackstead could not read " + serverName(registry.ServerOf(image)) + " just now, so nothing was made. Try again in a few minutes."
+	}
+	if len(p.cannotKeep) > 0 {
+		return "Stackstead cannot keep the folder " + quoteAll(cutAll(p.cannotKeep)) + " the image keeps data in, so nothing was made. Use another image or tag."
+	}
+	return ""
+}
+
+// setCanMake fills CanMake and CantMakeWhy from cantMake.
+func (p *Proposal) setCanMake(image string) {
+	p.CantMakeWhy = p.cantMake(image)
+	p.CanMake = p.CantMakeWhy == ""
 }
 
 // FillBooking sets each part's EstimateMB and Copies, for the page.

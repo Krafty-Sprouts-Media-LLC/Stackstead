@@ -102,6 +102,7 @@ func ReadSource(ctx context.Context, src Source, look ImageLook) (Proposal, erro
 	if p.Shared, _ = sharedVars(p); p.Shared == nil {
 		p.Shared = []SharedVar{}
 	}
+	p.setCanMake(src.Image)
 	p.FillBooking()
 	return p, nil
 }
