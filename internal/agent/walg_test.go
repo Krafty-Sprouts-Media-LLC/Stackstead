@@ -601,3 +601,47 @@ func TestWALGKeyOnlyInASettingsFile(t *testing.T) {
 		t.Fatalf("settings files left behind: %v", left)
 	}
 }
+
+// #1939 (and #1750): a new database's first deploy starts it with a start
+// job before the switch lists it, so every state pushed or healed in
+// between lacks it. Its folder must stay while the deploy holds it: the
+// running container is bound to that folder, and a removed folder is never
+// seen again from inside.
+func TestNewDatabaseKeepsItsFolderUntilItsDeploySwitches(t *testing.T) {
+	state, spool, w, desired, _ := archiveWorld(t)
+	r, _ := newArchiver(t, w, state, spool)
+	db := desired.Services[0]
+	folder := filepath.Join(spool, "db1", "0a1")
+	// The start job made the folder; the database is not listed yet.
+	if err := agent.MakeSpoolDir(folder); err != nil {
+		t.Fatal(err)
+	}
+	r.Hold(db, agent.DeployHold)
+	other := proto.DesiredService{ID: "web1", Name: "web", Image: "nginx", Replicas: 1}
+	for rev := int64(1); rev <= 2; rev++ {
+		st := proto.Desired{Revision: rev, Services: []proto.DesiredService{other}}
+		if err := r.Apply(context.Background(), st); err != nil {
+			t.Fatal(err)
+		}
+		if fi, err := os.Stat(folder); err != nil || !fi.IsDir() {
+			t.Fatalf("revision %d removed the folder of a database its deploy still holds: %v", rev, err)
+		}
+	}
+	// The switch lists it with its place: the folder is the same one.
+	desired.Revision = 3
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(folder); err != nil {
+		t.Fatalf("the folder went at the switch: %v", err)
+	}
+	// Without the hold, a database that is not listed still loses its folder.
+	r.Release("db1")
+	desired.Revision, desired.Services, desired.Archives = 4, nil, nil
+	if err := r.Apply(context.Background(), desired); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(spool, "db1")); !os.IsNotExist(err) {
+		t.Fatal("a database no longer held or listed kept its folder")
+	}
+}

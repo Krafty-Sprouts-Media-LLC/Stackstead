@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- A new app's database no longer loses the folder where it keeps its changes until they are sent while the app's first deploy is still running, so it no longer has to be restarted a few minutes after it starts, which cut off the first requests (#1939, #1750). If a restart for that folder is still needed, it is now written in the app's Activity ("Restarted the database so it can reach its spool folder"), and the "Changes piling up" alert no longer opens for a problem that restart has just cleared; one still there 5 minutes after it does open.
+
 ## [2.0.0] - 2026-12-12
 
 Add an app can start an app from an image or a pasted Compose file, so a workspace without GitHub can run apps too. Nothing changes for apps you already have. Update with the **Update** button; helpers update themselves.

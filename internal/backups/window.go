@@ -263,6 +263,30 @@ func nextByKey(gens []sendState, g sendState) *sendState {
 	return next
 }
 
+// spoolRestarted records in the app's activity that the helper restarted its
+// database so it reaches its spool folder (#1939), once for each restart:
+// the helper says it with every report until it is replaced.
+func (d *Deps) spoolRestarted(ctx context.Context, ws, svc uuid.UUID, at time.Time) {
+	stamp := at.UTC().Format(time.RFC3339)
+	var seen bool
+	if err := d.Pool.QueryRow(ctx, `select exists (select 1 from activity where workspace_id = $1 and action = $2
+		and target_id = $3 and detail->>'restartedAt' = $4)`, ws, ActivitySpoolRestart, svc.String(), stamp).Scan(&seen); err != nil || seen {
+		if err != nil {
+			d.logf("backups: could not check the activity of the restart of %s: %v", svc, err)
+		}
+		return
+	}
+	if err := activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead",
+		Action: ActivitySpoolRestart, TargetKind: "service", TargetID: svc.String(),
+		Summary: "Restarted the database so it can reach its spool folder (where it keeps its changes until they are sent)",
+		Detail:  map[string]any{"restartedAt": stamp}}); err != nil {
+		d.logf("backups: could not record the restart of %s: %v", svc, err)
+	}
+}
+
+// ActivitySpoolRestart is the activity action of that restart.
+const ActivitySpoolRestart = "database.spool-restart"
+
 // WALReport keeps what a server's helper says about each database's
 // sending on the generation it belongs to, and acts on the disk guard's
 // drops.
@@ -284,6 +308,9 @@ func (d *Deps) WALReport(ctx context.Context, server uuid.UUID, a proto.Actual) 
 			if err := d.dropped(ctx, server, ws, svc, name, st); err != nil {
 				d.logf("backups: the disk guard's drop of %s: %v", name, err)
 			}
+		}
+		if !st.RestartedAt.IsZero() {
+			d.spoolRestarted(ctx, ws, svc, st.RestartedAt)
 		}
 		// Ages, not the helper's times, so the two clocks are never
 		// compared.

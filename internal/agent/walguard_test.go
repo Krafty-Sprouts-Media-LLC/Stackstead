@@ -580,3 +580,26 @@ func TestGuardLeavesAReachableSpoolAlone(t *testing.T) {
 		}
 	}
 }
+
+// #1939: after the guard restarted the database to bind its folder, it
+// says so, and what PostgreSQL still shows of the failed copies is left
+// unsaid for the grace (the repair cleared it, so no alert is needed); a
+// copy still failing after the grace is said.
+func TestRestartForSpoolIsSaidAndItsAftermathHeldBack(t *testing.T) {
+	r, _, dir, _, _, _, pg := guardWorld(t)
+	if err := os.RemoveAll(filepath.Dir(dir)); err != nil {
+		t.Fatal(err)
+	}
+	*pg = agent.PGArchive{WALBytes: 64 << 20, Ready: 3, OldestReady: 2 * time.Minute, Failing: true, SpoolDir: proto.WALSpoolPath("0a1"), SpoolMissing: true}
+	r.GuardSpools(context.Background())
+	st := walState(t, r)
+	if !st.RestartedAt.Equal(guardNow) || st.ArchiveFailing || st.ArchiveReady != 0 || st.ArchiveOldestSecs != 0 {
+		t.Fatalf("right after the restart: %+v", st)
+	}
+	// Still the same trouble after the grace: it is said.
+	r.Now = func() time.Time { return guardNow.Add(10 * time.Minute) }
+	r.GuardSpools(context.Background())
+	if st := walState(t, r); !st.ArchiveFailing || st.ArchiveReady != 3 {
+		t.Fatalf("after the grace: %+v", st)
+	}
+}
