@@ -78,7 +78,8 @@ export function GitHubLanding({ step, ws, ref }: GitHubReturn) {
 	const me = useMe()
 	// The address is anyone's to write: only one of this person's own workspaces is used.
 	const mine = me.data?.workspaces ?? []
-	const target = mine.find((w) => w.id === ws)?.id ?? mine[0]?.id
+	// The server sends the workspace's real id; the dashboard's id for it is its short name (#1826).
+	const target = mine.find((w) => (w.uuid ?? w.id) === ws)?.id ?? mine[0]?.id
 	const wsPath = `/api/v1/workspaces/${encodeURIComponent(target ?? '')}`
 	const failed = !['created', 'installed', 'requested'].includes(step ?? '')
 	const reason = useQuery({

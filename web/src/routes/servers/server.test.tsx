@@ -554,6 +554,22 @@ describe('one server', () => {
 		expect(screen.getAllByText('No live data').length).toBeGreaterThan(0)
 	})
 
+	it("shows the time in the sentence on the viewer's clock, not as UTC (#1806)", async () => {
+		const lastSeenAt = '2026-11-05T14:02:00Z'
+		api(
+			server({
+				status: 'offline',
+				latest: null,
+				lastSeenAt,
+				statusSentence: 'Not reporting since 14:02 UTC (4 minutes).',
+			}),
+		)
+		renderAt('/w1/servers/s1')
+		expect(
+			await screen.findByText(`Not reporting since ${clock(lastSeenAt)} (4 minutes).`),
+		).toBeInTheDocument()
+	})
+
 	it('its tabs lead to Terminal and Settings', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')

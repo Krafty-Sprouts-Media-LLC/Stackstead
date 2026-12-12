@@ -1,6 +1,6 @@
 // Phase 8 rest Task 5: Every part search on the Logs tab — matches over time,
 // counts per part, missing servers, and address parameters for Find anything.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LOCAL_TIMES_NOTE, localStamp } from '@/lib/format'
@@ -447,6 +447,31 @@ describe('Logs: copies that stopped (#960)', () => {
 		expect(await screen.findByText('No lines match.')).toBeTruthy()
 		expect(screen.queryByText('migrate failed, exiting')).toBeNull()
 	})
+	// #1786: the rail counts what a search found; a stop line that does not hold the text is not one.
+	it("leaves a stop line out of the rail's counts when the text searched is not in it", async () => {
+		api()
+		mockSearches({
+			[`${W}/projects/p1/logs/stopped`]: {
+				copies: [],
+				deaths: [
+					{
+						serviceId: 'web1',
+						part: 'Web',
+						container: 'ss-1-bbbbbbbb-1',
+						copy: 1,
+						at: new Date(Date.now() - 600_000).toISOString(),
+						exitCode: 1,
+						oomKilled: false,
+					},
+				],
+			},
+			[`${W}/projects/p1/logs?`]: projectPage,
+		})
+		renderAt('/w1/apps/telema/logs?part=all')
+		expect(await screen.findByRole('button', { name: 'Web, 1 line, 1 error' })).toBeTruthy()
+		await userEvent.type(screen.getByLabelText('Find text'), 'timeout{Enter}')
+		expect(await screen.findByRole('button', { name: 'Web, 0 lines' })).toBeTruthy()
+	})
 })
 
 describe('Logs: long lines wrap (#1050)', () => {
@@ -562,5 +587,99 @@ describe('Logs: Live follows the output as a stream (#962)', () => {
 		expect(await screen.findByText('from the worker part')).toBeTruthy()
 		fireEvent.change(screen.getByLabelText('When'), { target: { value: '1h' } })
 		await waitFor(() => expect(live('/logs/stream')).toHaveLength(0))
+	})
+
+	// #1786: a crash while someone watches Live shows without leaving it: the stopped answer is
+	// read again, not often (it is not a cheap read), and its stops are not cut at the first read's end.
+	// #1786 review: without streams Live reads the page again every 4 s and its window moves; the
+	// stop lines must not follow it (that would drop older stops and read the answer anew each time).
+	it('asks for the same time of stops in Live while the page is read again', async () => {
+		api()
+		const froms: string[] = []
+		const real = globalThis.fetch
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = typeof input === 'string' ? input : input.toString()
+			if (path.startsWith(`${W}/projects/p1/logs/stopped`)) {
+				froms.push(new URL(path, 'http://x').searchParams.get('from') ?? '')
+				return new Response(JSON.stringify({ copies: [], deaths: [] }), { status: 200 })
+			}
+			if (path.startsWith(`${W}/projects/p1/logs?`))
+				return new Response(JSON.stringify({ ...projectPage, lines: [] }), { status: 200 })
+			return real(input, init)
+		}) as typeof fetch
+		renderAt('/w1/apps/telema/logs?part=all')
+		await screen.findByLabelText('When')
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+		try {
+			fireEvent.change(screen.getByLabelText('When'), { target: { value: 'live' } })
+			await waitFor(() => expect(froms.length).toBeGreaterThan(0))
+			await new Promise((r) => setTimeout(r, 100))
+			const seen = froms.length
+			// Three page reads; the stopped answer is read once more, at 20 s.
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(20_000)
+			})
+			await waitFor(() => expect(froms.length).toBeGreaterThan(seen))
+			expect(new Set(froms.slice(seen - 1)).size).toBe(1)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it('reads the stopped answer again every 20 s in Live and shows a stop that happens meanwhile', async () => {
+		Object.assign(globalThis, { EventSource: FakeSource })
+		api()
+		let reads = 0
+		let crashed = false
+		const stop = new Date(Date.now() + 60_000).toISOString()
+		const real = globalThis.fetch
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = typeof input === 'string' ? input : input.toString()
+			if (path.startsWith(`${W}/projects/p1/logs/stopped`)) {
+				reads++
+				const deaths = crashed
+					? [
+							{
+								serviceId: 'web1',
+								part: 'Web',
+								container: 'ss-1-bbbbbbbb-1',
+								copy: 1,
+								at: stop,
+								exitCode: 1,
+								oomKilled: false,
+							},
+						]
+					: []
+				return new Response(JSON.stringify({ copies: [], deaths }), { status: 200 })
+			}
+			if (path.startsWith(`${W}/projects/p1/logs?`))
+				return new Response(JSON.stringify({ ...projectPage, lines: [] }), { status: 200 })
+			return real(input, init)
+		}) as typeof fetch
+		renderAt('/w1/apps/telema/logs?part=all')
+		await screen.findByLabelText('When')
+		// Only intervals are faked, so the page's own waiting still works.
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+		try {
+			fireEvent.change(screen.getByLabelText('When'), { target: { value: 'live' } })
+			await waitFor(() => expect(live('/logs/stream')).toHaveLength(2))
+			await waitFor(() => expect(reads).toBeGreaterThan(0))
+			await new Promise((r) => setTimeout(r, 100))
+			const settled = reads
+			crashed = true
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(16_000)
+			})
+			expect(reads).toBe(settled)
+			await act(async () => {
+				await vi.advanceTimersByTimeAsync(4_000)
+			})
+			await waitFor(() => expect(reads).toBe(settled + 1))
+			expect(
+				await screen.findByText("Stackstead: Web's copy 1 stopped on its own (exit code 1)."),
+			).toBeTruthy()
+		} finally {
+			vi.useRealTimers()
+		}
 	})
 })

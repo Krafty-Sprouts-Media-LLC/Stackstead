@@ -19,7 +19,7 @@ import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { Seg } from '@/components/seg'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { clock, whenIn, zoneName } from '@/lib/format'
+import { clock, localUtcClocks, whenIn, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { updateWords } from '@/lib/version'
 import { BuiltOnGitHub } from '@/routes/apps/build-where'
@@ -299,7 +299,7 @@ function Requests({
 										{OUTCOME[t.outcome] ?? t.outcome}
 									</span>
 									<span className="min-w-0 flex-deploy-words text-more text-ink-2 wrap-anywhere">
-										{t.reason}
+										{localUtcClocks(t.reason, t.at)}
 										{t.parts.length > 0 && (
 											<span className="text-ink-3">
 												{' '}

@@ -250,12 +250,18 @@ export interface CopyDeath {
 }
 
 /** GET .../projects/{id}/logs/stopped: the stopped copies of one environment, newest first. */
-export const stoppedCopiesQuery = (ws: string, projectId: string, env: string) =>
+export const stoppedCopiesQuery = (
+	ws: string,
+	projectId: string,
+	env: string,
+	/** The deaths are asked for by this time (#1786); no `to` follows Live on. */
+	range?: { from?: string; to?: string },
+) =>
 	queryOptions({
-		queryKey: ['projects', ws, projectId, 'stopped-copies', env],
+		queryKey: ['projects', ws, projectId, 'stopped-copies', env, range?.from ?? '', range?.to ?? ''],
 		queryFn: () =>
 			api<{ copies: StoppedCopy[] | null; deaths?: CopyDeath[] | null }>(
-				`${project(ws, projectId)}/logs/stopped?env=${encodeURIComponent(env)}`,
+				`${project(ws, projectId)}/logs/stopped?env=${encodeURIComponent(env)}${range?.from ? `&from=${encodeURIComponent(range.from)}` : ''}${range?.to ? `&to=${encodeURIComponent(range.to)}` : ''}`,
 			).then((r) => ({ copies: r.copies ?? [], deaths: r.deaths ?? [] })),
 		staleTime: 30_000,
 	})

@@ -44,7 +44,7 @@ func StatusSentence(s servers.Server, now time.Time) string {
 		return fmt.Sprintf("Online. The helper checked in %d s ago.", secs)
 	default:
 		return fmt.Sprintf("Not reporting since %s (%s). Apps on it may still be running. Check that the server is on and can reach the control server.",
-			s.LastSeenAt.Format("15:04"), ago(now.Sub(*s.LastSeenAt)))
+			utcClock(*s.LastSeenAt), ago(now.Sub(*s.LastSeenAt)))
 	}
 }
 
@@ -58,11 +58,16 @@ func StatusSentenceWith(s servers.Server, now time.Time, ref *Refusal) string {
 	}
 	first := "Waiting for this server to call in."
 	if s.LastSeenAt != nil {
-		first = fmt.Sprintf("Not reporting since %s (%s).", s.LastSeenAt.Format("15:04"), ago(now.Sub(*s.LastSeenAt)))
+		first = fmt.Sprintf("Not reporting since %s (%s).", utcClock(*s.LastSeenAt), ago(now.Sub(*s.LastSeenAt)))
 	}
 	return fmt.Sprintf("%s The control server turned its helper's connection away at %s: %s. Apps on it may still be running. %s",
-		first, ref.At.Format("15:04"), ref.Why, ref.Do)
+		first, utcClock(ref.At), ref.Why, ref.Do)
 }
+
+// utcClock is a time of day in UTC, said as UTC. The sentences are read far from the control
+// server, and a database hands times back in the server's own zone, so a bare clock would be
+// in a zone nobody is told (#1806). The dashboard shows it in the viewer's own time.
+func utcClock(t time.Time) string { return t.UTC().Format("15:04") + " UTC" }
 
 // ago says a time since in words: never "0 min" (#26).
 func ago(d time.Duration) string {

@@ -92,6 +92,28 @@ describe('Alerts', () => {
 		expect(all[1]).toContain('Disk filling: edge-01')
 	})
 
+	it('the level on a row is the route\u2019s: Backup failing wakes though it is an action (#1828)', async () => {
+		api('owner', {
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						alert({
+							kind: 'backup-failing',
+							severity: 'action',
+							level: 'wake',
+							title: 'Backup failing: web',
+							name: 'web',
+						}),
+					],
+				},
+			},
+		})
+		renderAt('/w1/alerts')
+		const p = await problem('Backup failing: web')
+		expect(within(p).getByText('Wake me')).toBeInTheDocument()
+		expect(within(p).queryByText('Tell me today')).not.toBeInTheDocument()
+	})
+
 	it('a developer quiets a problem for an hour from its row, and has no rule to turn off', async () => {
 		const calls = api('developer', { [`POST ${W}/alerts/a1/snooze`]: { body: { id: 'a1' } } })
 		renderAt('/w1/alerts')
