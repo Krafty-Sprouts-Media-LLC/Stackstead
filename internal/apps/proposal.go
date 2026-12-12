@@ -211,6 +211,19 @@ type Proposal struct {
 	// Shared are the variables every app part sets the same, offered as
 	// one value for the app (#1088).
 	Shared []SharedVar `json:"shared"`
+	// Source is what an app from an image or a pasted Compose file was read
+	// from, as normalised (#192); nil for a repository. The page sends it
+	// back to make the app, and the control server reads it again.
+	Source *Source `json:"source,omitempty"`
+	// NeedFiles are the files a pasted Compose file mounts from beside it
+	// that are not pasted yet: the app cannot be made until each is.
+	NeedFiles []compose.NeedFile `json:"needFiles,omitempty"`
+	// NeedPort is set when an image's port could not be read, or it says
+	// none: the person says it, and no port is ever guessed (#192).
+	NeedPort bool `json:"needPort,omitempty"`
+	// Watch is registry watching, on by default for an image named with a
+	// version: its tag's line (:1 follows 1.*). Nil when it is off (#192).
+	Watch *Watch `json:"watch,omitempty"`
 	// declared is a step the repository names itself (x-stackstead), as
 	// opposed to one Stackstead suggests from what it found.
 	declared bool
