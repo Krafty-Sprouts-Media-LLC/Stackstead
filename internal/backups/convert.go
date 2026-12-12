@@ -413,11 +413,13 @@ func (w *convertWork) finish(ctx context.Context) error {
 	if start := w.toStart(); len(start) > 0 && d.Deploy != nil {
 		// What runs now, not what is staged (#1463 item 31): changes waiting
 		// for the owner's deploy stay waiting.
-		deploy := d.Deploy
+		var err error
 		if d.DeployLive != nil {
-			deploy = d.DeployLive
+			err = d.DeployLive(ctx, w.ws, convertActor, start, "Moved to its managed database")
+		} else {
+			err = d.Deploy(ctx, w.ws, convertActor, start)
 		}
-		if err := deploy(ctx, w.ws, convertActor, start); err != nil {
+		if err != nil {
 			d.logf("backups: a conversion's apps did not deploy: %v", err)
 		}
 	}
