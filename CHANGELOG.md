@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- A new part added to an app that already runs now starts its new database on its first deploy from GitHub, and Retry does the same. If that database cannot start, the rest of the part's deploy group waits for it instead of starting without it (#1878).
+
 ## [1.14.4] - 2026-12-12
 
 An app's own database user is trusted only when nothing has really failed, and a failed step says when it used that user. Update with the **Update** button; helpers update themselves.

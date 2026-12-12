@@ -23,7 +23,7 @@ Building on GitHub needs more than before: **packages: read**, **contents: write
 
 ## What the workflow does
 
-One build job per part, each pushing its own image tagged with the commit, then one deploy job that calls Stackstead once for the whole app, with the digest of each image the run built. Ready-made parts (a database, say) are left alone, except on the app's first deploy: the ones that never started are started first, so the release step has its database. Later runs leave them alone. The deployment shows **built on GitHub** and a link to the run.
+One build job per part, each pushing its own image tagged with the commit, then one deploy job that calls Stackstead once for the whole app, with the digest of each image the run built. Ready-made parts (a database, say) are left alone, except on the app's first deploy: the ones that never started are started first, so the release step has its database. Later runs leave them alone. A new part you add to an app that already runs is the exception: its first deploy from GitHub also starts the new database it is linked to, before the part. If that database cannot start, the rest of the part's deploy group waits for it, so fix the database and press **Retry**. The deployment shows **built on GitHub** and a link to the run.
 
 No secret or token is kept in the repository. The deploy job has `permissions: id-token: write`, asks GitHub for a sign-in token for the run (for your control server's address) and sends it. Stackstead checks the token itself against GitHub's published keys.
 
