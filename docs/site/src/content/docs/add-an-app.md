@@ -1,21 +1,27 @@
 ---
 title: Add an app
-description: Pick a GitHub repository; Stackstead reads it, proposes the app's parts, server, address and variables, and deploys it in one go.
+description: Start an app from a GitHub repository, an image, or a Compose file. Review its parts, server, address and variables before deploying.
 ---
 
-**What you will do:** pick your app's repository. Stackstead reads it (its Compose file, Dockerfiles and `.env.example`), proposes everything the app needs with every field already filled, and deploys it when you choose **Deploy**. You change only what you want different.
+**What you will do:** choose where the app's code is. Stackstead reads the source, proposes the app's parts, server, address and variables, and deploys it when you choose **Deploy**. You can change the choices before deploying.
 
 ## Before you start
 
 - A [server](/add-a-server/) shows **Online**.
-- GitHub is connected and shares the repository (see [Build from Git](/build-from-git/), *Connect GitHub*).
+- For **GitHub**, connect it and share the repository. See [Build from Git](/build-from-git/#connect-github).
 - You are an **owner or admin**: adding an app makes the app and the databases Stackstead runs.
 
 ## Steps
 
 1. Choose **New**, **App** (or **Add an app** on the **Apps** page, or on Home's guide).
-2. Under **Where its code is**, keep **GitHub**, type part of the repository's name and choose it. The only other way in is **From Dokploy**, which starts [a move](/move-from-dokploy/). An app whose image your CI builds goes in through its repository too, see [An app your CI builds](/an-app-your-ci-builds/). If you came from a server's page, step 1 says which server, with its vCPU and memory.
-3. Read **Read just now**: the Compose file and its services, the Dockerfile and its folder, the port it answers on, and the variables in `.env.example`. A part built from your repository says what it is from its files, for example "Express on Node 20, built from `app/Dockerfile`". An amber note names anything that makes the Compose file look like a local development setup.
+2. Under **Where its code is**, choose how to start:
+   - **GitHub**. Type part of the repository's name and choose it. See [An app your CI builds](/an-app-your-ci-builds/) to set up deploys from your CI.
+   - **An image**. Enter an image and its version, then choose **Read it**.
+   - **A Compose file**. Paste the file and choose **Read it**.
+   - **From Dokploy**. Start [a move from Dokploy](/move-from-dokploy/).
+
+   If you came from a server's page, the page shows that server's vCPU and memory.
+3. Under **Read just now**, check what Stackstead found. For a repository, this can include the Compose file and its services, the Dockerfile and its folder, the port it answers on, and the variables in `.env.example`. A part built from your repository says what it is from its files, for example "Express on Node 20, built from `app/Dockerfile`". An amber note names anything that makes the Compose file look like a local development setup.
    - **The Compose file it reads:** when the repository has more than one Compose file, pick the one to read. Stackstead reads it again with the one you pick, and keeps what you already changed. If GitHub cannot read the file you pick, the proposal of the file read before stays, with the error beside the pick.
 4. Under **What it is**, check the parts:
    - Parts **built from the repository** use the Dockerfile the Compose file names, or the one Stackstead found. Change the port or memory if you need to.
@@ -27,6 +33,14 @@ description: Pick a GitHub repository; Stackstead reads it, proposes the app's p
    - **Set the same by every part:** a Compose file lists the environment under each service, so each part would get its own copy of a variable, and fixing one would leave the others wrong. When every part of the app sets a variable to the same value, it is listed with "web and worker set it the same. Shared, it is one value they all read." and a switch, **on** by default. Left on, it is made one value for the whole app. Turn it off to keep a copy on each part. A value you type on the page wins either way. A variable that reads its own name is not offered, and one is offered only while every part of the app (databases Stackstead runs are not counted) sets it, so removing a part on the page can take the offer away.
 8. Under **Release step**, check the command that runs once on each deploy before the parts start (database migrations). Add an app fills it when your Compose file names one or it finds migrations; otherwise type one, or leave it empty. You can change it later in the app's **Settings**.
 9. Choose **Deploy**. When a MariaDB or MySQL from your Compose file is run by Stackstead, the page first says it is looking on the server for data an earlier run of the stack left (a few seconds), and then deploys by itself. If that look fails, nothing is deployed and the page says why; see [Compose files](/compose/).
+
+## From an image or a Compose file
+
+Both choices work without GitHub. For **An image**, enter a reference such as `louislam/uptime-kuma:1`. Stackstead looks up its port in the registry as you type. If the registry cannot supply a port, enter it in the proposal before deploying.
+
+For **A Compose file**, paste the whole file in the box. Stackstead leaves out services with `build:`. Choose **GitHub** with the service's repository to build it. If the file mounts files from beside it, paste each one under **Files it reads**. The Deploy button names the first file still needed.
+
+A tagged image watches its version line and deploys new versions on that line by default. For example, `:1` follows new 1.x versions. An image using `:latest` has watching off. For a Compose file, Stackstead announces new image versions for you to deploy. Use **Import a Compose file again** to apply changes to the file.
 
 ## Cancel while it deploys
 
