@@ -17,6 +17,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - Add an app no longer offers made-up variables from a `$$` (the word after it in `pa$$word`) or a `$${NAME}` in a value or the Compose file (#1833).
 - An app's Deploy failed alert is held by the app's first web part, not by whichever part came first, such as a database linked for the first time, so its card, mutes and "Only what is mine" follow the app and a later good deploy of the app clears it (#1856).
 - A failing Before the release step command now says the deploy failed at the before-release step, not at the release step, which never ran (#1863).
+- An app's first deploy no longer fails to start with "volume ... not created by Stackstead" (#1902): the release step, and an app's scheduled runs, now make the app's volumes themselves, marked as Stackstead's, instead of leaving Docker to make them unmarked. If a server was already hit, remove the volume named in the message on that server (`docker volume rm <name>`; what the earlier release step wrote into it goes with it, and the release step runs again) and deploy again from the first step; helpers update themselves.
 
 ## [1.14.4] - 2026-12-12
 
