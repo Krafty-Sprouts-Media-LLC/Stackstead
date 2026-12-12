@@ -484,7 +484,7 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 							key = "DATABASE_URL_" + strings.ToUpper(strings.ReplaceAll(part, "-", "_")) + "_" + strings.ToUpper(n)
 						}
 						seen[key] = true
-						out[key] = variables.Automatic{Value: x.String(), Secret: true}
+						out[key] = variables.Automatic{Value: x.String(), Secret: true, OwnUser: true}
 					})
 				}
 			case Redis, Valkey:
@@ -511,7 +511,7 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 			key := linkKey(seen, base, d.Name)
 			seen[base] = true
 			seen[key] = true
-			out[key] = variables.Automatic{Value: url, Secret: true}
+			out[key] = variables.Automatic{Value: url, Secret: true, OwnUser: ds.Engine == Postgres}
 		}
 		for _, f := range others {
 			f()

@@ -63,3 +63,9 @@ type DBMakeJob struct {
 	Database DBRef  `json:"database"`
 	Name     string `json:"name"`
 }
+
+// DBUserAppNotOnServer is what a proof says when the app is not in the
+// helper's desired list yet, so it has no private network to sign in from.
+// It says the user could not be tested, not that it is broken: the control
+// server trusts such a user for a deploy (#1867).
+const DBUserAppNotOnServer = "The app is not on this server yet, so it could not sign in. It is tried again after its deploy."
