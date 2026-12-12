@@ -2,7 +2,7 @@
 // workflow keeps no secret: it asks GitHub for a sign-in token for its run
 // and sends that as the bearer. Stackstead checks the token itself (the
 // github package) and then that the run is this app's own workflow, running
-// from the branch the app deploys from, for a push of the commit it names.
+// from the branch the app deploys from, for a push (or a run started by hand) of the commit it names.
 // Only then is the deploy asked for, with the checks of the deploys package.
 package api
 
@@ -123,8 +123,8 @@ func (s *server) oidcDeploy(w http.ResponseWriter, r *http.Request, raw string) 
 	case claims.RefType != "branch" || claims.Ref != want || workflowBranch != want:
 		WriteError(w, refused("Only a run on the branch "+env.GitBranch+" can deploy this app. This run is on "+claims.Ref+"."), s.Logf)
 		return
-	case claims.EventName != "push":
-		WriteError(w, refused("Only a run started by a push can deploy this app, not a "+claims.EventName+"."), s.Logf)
+	case claims.EventName != "push" && claims.EventName != "workflow_dispatch":
+		WriteError(w, refused("Only a run started by a push, or by running the workflow on GitHub, can deploy this app, not a "+claims.EventName+"."), s.Logf)
 		return
 	case body.Tag == "" || body.Tag != claims.SHA:
 		WriteError(w, refused("The deploy names a commit other than the one this run is for, so it was not deployed."), s.Logf)

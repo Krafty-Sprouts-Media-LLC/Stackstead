@@ -119,23 +119,41 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 		now = s.Now()
 	}
 	since := now.Add(-metrics.StoppedCopyKeep)
+	// Both the copies and the deaths are asked for by time (#1786, #1852): a part that restarts
+	// every minute fills its newest 60 deaths within the hour, and the newest copies would take
+	// every place of a search further back, so a search names its own time.
+	from, until := since, time.Time{}
+	if t, err := time.Parse(time.RFC3339, r.URL.Query().Get("from")); err == nil && t.After(from) {
+		from = t
+	}
+	if t, err := time.Parse(time.RFC3339, r.URL.Query().Get("to")); err == nil {
+		until = t
+	}
+	// A copy is in the time searched when it stopped in it, or when it wrote its first kept line
+	// in it (its lines come before it stopped, so a copy that stopped later can still hold some).
+	inWindow := `c.stopped_at >= $3 and ($4::timestamptz is null or c.stopped_at < $4
+			or c.lines <> '[]'::jsonb and (c.lines->0->>'at')::timestamptz < $4)`
 	var total int
 	if err := s.Pool.QueryRow(ctx, `select count(*) from stopped_copies c
 		join services x on x.id = c.service_id
-		where x.workspace_id = $1 and x.environment_id = $2 and c.stopped_at >= $3`, ws, envID, since).Scan(&total); err != nil {
+		where x.workspace_id = $1 and x.environment_id = $2 and `+inWindow, ws, envID, from, nullTime(until)).Scan(&total); err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	// The newest of each part's copies with lines and of those without (#1786) are kept, and of
+	// all of them the answer holds maxStoppedRows: copies with lines first, so the replaced copies
+	// of parts that write nothing cannot push a crash copy out (#1859). Newest first as answered.
 	rows, err := s.Pool.Query(ctx, `select p.service_id, p.name, p.container, p.stopped_at, p.exit_code, p.replaced, p.lines, pk.peak, pk.lim from (
-			select c.service_id, x.name, c.container, c.stopped_at, c.exit_code, c.replaced, c.lines,
-				row_number() over (partition by c.service_id, c.lines = '[]'::jsonb order by c.stopped_at desc, c.container) as n
-			from stopped_copies c
-			join services x on x.id = c.service_id
-			where x.workspace_id = $1 and x.environment_id = $2 and c.stopped_at >= $3) p
+			select q.*, row_number() over (order by q.lines = '[]'::jsonb, q.stopped_at desc, q.container) as g from (
+				select c.service_id, x.name, c.container, c.stopped_at, c.exit_code, c.replaced, c.lines,
+					row_number() over (partition by c.service_id, c.lines = '[]'::jsonb order by c.stopped_at desc, c.container) as n
+				from stopped_copies c
+				join services x on x.id = c.service_id
+				where x.workspace_id = $1 and x.environment_id = $2 and `+inWindow+`) q
+			where q.n <= $6) p
 		`+fmt.Sprintf(lastPeakSQL, "p", "stopped_at")+`
-		where p.n <= $5
-		order by p.stopped_at desc, p.container
-		limit $4`, ws, envID, since, maxStoppedRows, maxStoppedRowsPerPart)
+		where p.g <= $5
+		order by p.stopped_at desc, p.container`, ws, envID, from, nullTime(until), maxStoppedRows, maxStoppedRowsPerPart)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -190,15 +208,6 @@ func (s *server) stoppedCopies(w http.ResponseWriter, r *http.Request) {
 	if err := rows.Err(); err != nil {
 		WriteError(w, err, s.Logf)
 		return
-	}
-	// The deaths are asked for by time (#1786): a part that restarts every minute fills
-	// its newest 60 within the hour, so a search further back names its own time.
-	from, until := since, time.Time{}
-	if t, err := time.Parse(time.RFC3339, r.URL.Query().Get("from")); err == nil && t.After(from) {
-		from = t
-	}
-	if t, err := time.Parse(time.RFC3339, r.URL.Query().Get("to")); err == nil {
-		until = t
 	}
 	deaths, err := s.copyDeaths(r.Context(), ws, envID, from, until)
 	if err != nil {

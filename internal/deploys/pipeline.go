@@ -978,6 +978,13 @@ func stepName(key string) string {
 	if strings.HasPrefix(key, "build:") {
 		return "build"
 	}
+	// The hooks run in a release job but are steps of their own (#1863).
+	switch key {
+	case "before":
+		return "before-release"
+	case "after":
+		return "after-deploy"
+	}
 	return key
 }
 

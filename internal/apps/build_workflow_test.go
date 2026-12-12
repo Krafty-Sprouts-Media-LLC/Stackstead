@@ -119,7 +119,7 @@ func TestBuildWorkflowForABiobeleLikeApp(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(got), &doc); err != nil {
 		t.Fatalf("not YAML: %v", err)
 	}
-	if n := len(doc.Jobs["build"].Strategy.Matrix.Include); n != 5 || doc.Jobs["deploy"].Needs != "build" || doc.On["push"] == nil {
+	if n := len(doc.Jobs["build"].Strategy.Matrix.Include); n != 5 || doc.Jobs["deploy"].Needs != "build" || doc.On["push"] == nil || !hasKey(doc.On, "workflow_dispatch") {
 		t.Fatalf("parsed workflow = %+v", doc)
 	}
 	if doc.Jobs["build"].Strategy.Matrix.Include[0]["args"] != "NEXT_PUBLIC_SITE=https://biobele.example.com\nNODE_ENV=production" {
@@ -279,3 +279,6 @@ func TestBuildWorkflowPinsEveryActionToACommit(t *testing.T) {
 		t.Fatal("the default branch does not use the build cache")
 	}
 }
+
+// hasKey is true for a key written with no value, like workflow_dispatch:.
+func hasKey(m map[string]any, k string) bool { _, ok := m[k]; return ok }
