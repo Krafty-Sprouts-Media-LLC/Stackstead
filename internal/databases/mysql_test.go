@@ -278,7 +278,7 @@ func TestMySQLLike_MakeForApp(t *testing.T) {
 		t.Fatalf("address %q does not name %q", url, first)
 	}
 	w.h.taken[first] = true
-	err := w.u.MakeForApp(ctx, w.ws, w.web)
+	_, err := w.u.MakeForApp(ctx, w.ws, w.web)
 	var named *databases.NamedAgainError
 	if !errors.As(err, &named) || !strings.Contains(named.Words, "Deploy again") {
 		t.Fatalf("a taken name = %v", err)
@@ -309,7 +309,7 @@ func TestMySQLLike_MakeForApp(t *testing.T) {
 	}
 	// Made: nothing more to do.
 	w.h.reset()
-	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
+	if _, err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil || w.h.ops() != "" {
 		t.Fatalf("again = %v, %s", err, w.h.ops())
 	}
 	// A restore makes it again in the copy, with its databases.
@@ -336,7 +336,7 @@ func TestMySQLLike_DeployAndLoopMakeOnce(t *testing.T) {
 	w.h.made, w.h.slow = map[string]bool{}, 300*time.Millisecond
 	w.h.mu.Unlock()
 	errs := make(chan error, 2)
-	go func() { errs <- w.u.MakeForApp(ctx, w.ws, w.web) }()
+	go func() { errs <- makeForApp(w.u, ctx, w.ws, w.web) }()
 	go func() { errs <- w.u.Tick(ctx) }()
 	for range 2 {
 		if err := <-errs; err != nil {
@@ -383,7 +383,7 @@ func TestMySQLLike_KeptDatabasesStay(t *testing.T) {
 	}
 	w.h.taken[first] = true
 	var named *databases.NamedAgainError
-	if err := w.u.MakeForApp(ctx, w.ws, w.web); !errors.As(err, &named) {
+	if _, err := w.u.MakeForApp(ctx, w.ws, w.web); !errors.As(err, &named) {
 		t.Fatalf("a taken name = %v", err)
 	}
 	var dbs []string
@@ -402,7 +402,7 @@ func TestMySQLLike_KeptDatabasesStay(t *testing.T) {
 	_, _ = w.pool.Exec(ctx, `update database_links set databases = '{}', databases_kept = false where database_id = $1`, shop)
 	_ = w.url(t)
 	delete(w.h.taken, first)
-	if err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil {
+	if _, err := w.u.MakeForApp(ctx, w.ws, w.web); err != nil {
 		t.Fatal(err)
 	}
 	for _, j := range w.h.jobs {
@@ -440,7 +440,7 @@ func TestMySQLLike_MoreMakersThanConnections(t *testing.T) {
 	w.h.mu.Unlock()
 	errs := make(chan error, n)
 	for _, a := range apps {
-		go func() { errs <- w.u.MakeForApp(ctx, w.ws, a) }()
+		go func() { errs <- makeForApp(w.u, ctx, w.ws, a) }()
 	}
 	time.Sleep(500 * time.Millisecond) // the makers are all at the helper now
 	qctx, cancel := context.WithTimeout(ctx, time.Second)

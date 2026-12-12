@@ -480,8 +480,15 @@ func build(ctx context.Context, q db.Querier, wsID uuid.UUID, keys []uuid.UUID, 
 			continue
 		}
 		lead := group[0]
+		// What the deploy ran (tag, source, commit) is told by a part built
+		// from the repository when there is one: an app's first deploy from
+		// GitHub starts its database first, whose tag is not the app's (#1847).
+		shown := lead
+		if i := slices.IndexFunc(group, func(d Deployment) bool { return ran[d.ID].builtOn != "" }); i >= 0 {
+			shown = group[i]
+		}
 		e := Entry{ID: k, Trigger: lead.Trigger, StartedBy: lead.StartedBy, StartedByUser: lead.StartedByUser, CreatedAt: lead.CreatedAt,
-			Tag: lead.Tag, Source: lead.Source, Commit: lead.CommitSHA, CommitMessage: lead.CommitMessage, Branch: lead.Branch, Label: lead.Label, Parts: []PartResult{}}
+			Tag: shown.Tag, Source: shown.Source, Commit: shown.CommitSHA, CommitMessage: shown.CommitMessage, Branch: shown.Branch, Label: lead.Label, Parts: []PartResult{}}
 		going := false
 		for _, d := range group {
 			e.DeploymentIDs = append(e.DeploymentIDs, d.ID)

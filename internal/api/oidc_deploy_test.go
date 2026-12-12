@@ -20,6 +20,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 const oidcIssuer = "https://token.actions.githubusercontent.com"
@@ -219,5 +220,31 @@ func TestWorkflowDeployNeedsSetUpFromTheDashboard(t *testing.T) {
 	}
 	if code, out := e.ci(t, signer.token(t, nil), "/api/v1/deploy", workflowBody(sha)); code != 403 {
 		t.Fatalf("deploy through a removed installation = %d %v", code, out)
+	}
+}
+
+// #1847: when the wait runs out while the app's database still starts, the
+// answer's deploymentId and url name the same deployment, a built part's.
+func TestWorkflowDeployAnswersWithOneDeploymentWhenTheWaitRunsOut(t *testing.T) {
+	old := api.CIWait
+	api.CIWait = 700 * time.Millisecond
+	t.Cleanup(func() { api.CIWait = old })
+	signer := newRunSigner(t)
+	healthy := &healthyServer{stall: func(j proto.Job) bool { return j.Kind == proto.JobStart && j.Service.Name == "cache" }}
+	e := newServerEnvEngine(t, healthy, func(d *api.Deps) { d.OIDC = signer.oidc() }, (&fakeBranchGitHub{}).engine(t))
+	e.githubApp(t)
+	code, out := e.ci(t, signer.token(t, nil), "/api/v1/deploy", workflowBody(sha))
+	id, _ := out["deploymentId"].(string)
+	url, _ := out["url"].(string)
+	ids, _ := out["deploymentIds"].([]any)
+	if code != 202 || out["status"] != "running" || len(ids) != 3 {
+		t.Fatalf("deploy = %d %v, want 202 still running with three deployments", code, out)
+	}
+	if id == "" || !strings.HasSuffix(url, "/"+id) {
+		t.Fatalf("deploymentId %q and url %q name different deployments", id, url)
+	}
+	var built string
+	if err := e.deps.Pool.QueryRow(t.Context(), `select coalesce(built_on, '') from deployments where id = $1`, id).Scan(&built); err != nil || built != "github" {
+		t.Fatalf("the answer is built on %q, %v, want a built part's deployment", built, err)
 	}
 }

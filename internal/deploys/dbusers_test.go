@@ -8,6 +8,7 @@ package deploys_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -38,7 +39,7 @@ func TestDeployMakesTheAppsMySQLUsersFirst(t *testing.T) {
 			var calls []uuid.UUID
 			var jobsBefore []string
 			e, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: h,
-				DBUsers: func(_ context.Context, ws, app uuid.UUID) error {
+				DBUsers: func(_ context.Context, ws, app uuid.UUID, deploying []uuid.UUID) (bool, error) {
 					mu.Lock()
 					defer mu.Unlock()
 					if ws != f.ws {
@@ -48,7 +49,7 @@ func TestDeployMakesTheAppsMySQLUsersFirst(t *testing.T) {
 					h.mu.Lock()
 					jobsBefore = append([]string(nil), h.steps...)
 					h.mu.Unlock()
-					return c.err
+					return false, c.err
 				}})
 			if err != nil {
 				t.Fatal(err)
@@ -125,5 +126,31 @@ func TestDeployRefusedOnAHelperWithoutMySQL(t *testing.T) {
 				t.Fatalf("the words: %s", said)
 			}
 		})
+	}
+}
+
+// The hook is told which services the deploy takes live, so a paused database
+// it starts again is not left out of making the app's user (#1872).
+func TestDeployTellsTheUsersHookWhatItDeploys(t *testing.T) {
+	f := setup(t)
+	h := newHelper()
+	var got []uuid.UUID
+	e, err := deploys.NewEngine(context.Background(), deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: h,
+		DBUsers: func(_ context.Context, _, _ uuid.UUID, deploying []uuid.UUID) (bool, error) {
+			got = deploying
+			return false, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.eng = e
+	e.RegisterActions(f.reg)
+	db := f.addLinkedDB(t, "web-db")
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if d.Status != deploys.StatusSucceeded {
+		t.Fatalf("status = %s", d.Status)
+	}
+	if !slices.Contains(got, f.web) || !slices.Contains(got, db) {
+		t.Fatalf("the hook was told %v, want the app %s and its database %s", got, f.web, db)
 	}
 }
