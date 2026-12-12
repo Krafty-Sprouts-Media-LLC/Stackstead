@@ -22,6 +22,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -48,6 +49,11 @@ type CreateInput struct {
 	// chose to make one value for the app (#1088). Only names the parts, as
 	// made, still all set the same are shared.
 	Share []string `json:"share,omitempty"`
+	// Source is an image or a pasted Compose file, in place of Repo (#192).
+	// The control server reads it again here: of the page, only the person's
+	// choices (memory, port, server, values, parts left out, shared
+	// variables) are used, never the parts it was shown.
+	Source *Source `json:"source,omitempty"`
 }
 
 // SharedRepo is a repository GitHub shares with the workspace, by its ids.
@@ -178,9 +184,18 @@ func apply(p *Proposal, edits []Part) error {
 	return nil
 }
 
+// ImageReader reads an image's config from its registry for a workspace, with
+// its saved logins (#192). nil reads nothing: a port is then asked for.
+type ImageReader func(ctx context.Context, ws uuid.UUID, image string) (registry.ImageConfig, error)
+
 // RegisterActions adds app.create and app.note_done. r reads repositories
-// as the GitHub App.
-func RegisterActions(reg *actions.Registry, box *secrets.Box, r Reader) {
+// as the GitHub App; images, when given, reads an image's registry for an app
+// made from an image.
+func RegisterActions(reg *actions.Registry, box *secrets.Box, r Reader, images ...ImageReader) {
+	var image ImageReader
+	if len(images) > 0 {
+		image = images[0]
+	}
 	registerMailOffer(reg)
 	registerNotes(reg)
 	registerCancelNew(reg)
@@ -219,7 +234,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, r Reader) {
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
 			}
-			return create(ctx, tx, box, r, c, in)
+			return create(ctx, tx, box, r, image, c, in)
 		},
 	})
 }
@@ -245,29 +260,58 @@ func Notes(ctx context.Context, q db.Querier, ws, project uuid.UUID) ([]Note, er
 	})
 }
 
-func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c actions.Call, in CreateInput) (actions.Result, error) {
-	// The repository must be one GitHub shares with this workspace; its
-	// name and branch are as GitHub last told us, never as the page says.
-	repo, err := SharedRepo(ctx, tx, c.WorkspaceID, in.Repo.InstallationID, in.Repo.ID)
-	if err != nil {
-		return actions.Result{}, err
-	}
-	// The Compose file the person chose is read again (#1127).
-	repo.ComposeFile = in.Repo.ComposeFile
-	in.Repo = repo
-	p, err := Read(ctx, r, in.Repo)
-	if err != nil {
-		if errors.Is(err, github.ErrAccessRemoved) || github.IsNotFound(err) {
-			return actions.Result{}, unreadable(in.Repo.FullName)
+func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images ImageReader, c actions.Call, in CreateInput) (actions.Result, error) {
+	var p Proposal
+	var err error
+	changed := "The repository changed since it was read. Read it again, then deploy."
+	if in.Source != nil {
+		// An image or a pasted file: read again here, from what was sent,
+		// whatever the page was shown. No repository is named with it.
+		if in.Repo != (Repo{}) {
+			return actions.Result{}, actions.Invalid("Choose a repository, or an image or a Compose file, not both.")
 		}
-		return actions.Result{}, fmt.Errorf("reading %s: %w", in.Repo.FullName, err)
+		var look ImageLook
+		if images != nil {
+			look = func(ctx context.Context, image string) (registry.ImageConfig, error) {
+				return images(ctx, c.WorkspaceID, image)
+			}
+		}
+		if p, err = ReadSource(ctx, *in.Source, look); err != nil {
+			return actions.Result{}, err
+		}
+		changed = "The file changed since it was read. Read it again, then deploy."
+		if in.Source.Kind == SourceImage {
+			changed = "The image changed since it was read. Read it again, then deploy."
+		}
+		// A file mounted from beside the Compose file is needed to start it.
+		if len(p.NeedFiles) > 0 {
+			f := p.NeedFiles[0]
+			return actions.Result{}, actions.Invalid(f.Path + " is mounted by " + f.Service + " and has not been pasted. Paste it, then deploy.")
+		}
+	} else {
+		// The repository must be one GitHub shares with this workspace; its
+		// name and branch are as GitHub last told us, never as the page says.
+		repo, err := SharedRepo(ctx, tx, c.WorkspaceID, in.Repo.InstallationID, in.Repo.ID)
+		if err != nil {
+			return actions.Result{}, err
+		}
+		// The Compose file the person chose is read again (#1127).
+		repo.ComposeFile = in.Repo.ComposeFile
+		in.Repo = repo
+		p, err = Read(ctx, r, in.Repo)
+		if err != nil {
+			if errors.Is(err, github.ErrAccessRemoved) || github.IsNotFound(err) {
+				return actions.Result{}, unreadable(in.Repo.FullName)
+			}
+			return actions.Result{}, fmt.Errorf("reading %s: %w", in.Repo.FullName, err)
+		}
 	}
 	// The page sends the parts it was shown; one the repository no longer
 	// has means it changed in between, and what would be made is not what
 	// the person saw.
 	for _, e := range in.Parts {
 		if !taken(p.Parts, e.Name) {
-			return actions.Result{}, actions.Invalid("The repository changed since it was read. Read it again, then deploy.")
+			return actions.Result{}, actions.Invalid(changed)
 		}
 	}
 	release := releaseToSave(p, in.ReleaseStep)
@@ -282,6 +326,9 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		return actions.Result{}, err
 	}
 	// No part kept: an app with nothing in it is not made (#1686).
+	if !slices.ContainsFunc(p.Parts, func(x Part) bool { return x.Kind != KindLeftOut }) && in.Source != nil {
+		return actions.Result{}, actions.Invalid("There is nothing to make: every service in the file is left out. Keep one, or use GitHub for the ones that build from source.")
+	}
 	if !slices.ContainsFunc(p.Parts, func(x Part) bool { return x.Kind != KindLeftOut }) {
 		msg := "There is nothing to make: " + in.Repo.FullName + " has no app code and no Compose file was read. Choose a Compose file, or use Import a Compose file."
 		// The Railpack part offered left out: keeping it is a way on (#1716).
@@ -291,6 +338,15 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 			}
 		}
 		return actions.Result{}, actions.Invalid(msg)
+	}
+	// An image whose port could not be read has none until the person says
+	// it: no port is ever guessed (#192).
+	if p.NeedPort {
+		for _, x := range p.Parts {
+			if x.Kind == KindImage && x.Port == 0 {
+				return actions.Result{}, actions.Invalid("Say which port " + x.Name + " answers on.")
+			}
+		}
 	}
 	// A kept part in a profile needs what it names kept too (#1278).
 	for _, x := range p.Parts {
@@ -366,6 +422,10 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		// part's image rather than doing so silently (#1276 review).
 		releaseIn = p.ReleaseIn
 	}
+	from := in.Repo.FullName
+	if in.Source != nil {
+		from = fromSource(*in.Source)
+	}
 	branch := in.Repo.DefaultBranch
 	if branch == "" {
 		branch = "main"
@@ -435,6 +495,20 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 		}
 		if _, err := tx.Exec(ctx, `update services set group_id = $2 where id = $1`, id, groupID); err != nil {
 			return actions.Result{}, err
+		}
+	}
+	// An app from an image follows its tag's line, a new version in it
+	// deployed by itself, as the page said it would (#192). Only one image
+	// is watched: a group follows one repository.
+	if in.Source != nil && in.Source.Kind == SourceImage && p.Watch != nil {
+		for _, x := range p.Parts {
+			if x.Kind == KindImage && x.Planned != nil && ids[x.Name] != uuid.Nil {
+				if _, err := tx.Exec(ctx, `update deploy_groups set image_repo = $2, watch_pattern = $3, watch_every = interval '1 hour', watch_last = null, watch_checked_at = null where id = $1`,
+					groupID, x.Planned.Image, p.Watch.Pattern); err != nil {
+					return actions.Result{}, err
+				}
+				break
+			}
 		}
 	}
 	// Apps reach the databases Stackstead runs through links, which fill in
@@ -533,7 +607,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, c action
 	}
 	return actions.Result{
 		Output: map[string]any{"projectId": projectID, "environmentId": envID, "groupId": groupID, "serviceIds": svcIDs, "databaseIds": dbIDs, "looking": looking, "services": ids},
-		Activity: activity.Entry{Summary: "Added the app " + name + " from " + in.Repo.FullName + " on " + serverName + ": " + strings.Join(made, ", "),
+		Activity: activity.Entry{Summary: "Added the app " + name + " from " + from + " on " + serverName + ": " + strings.Join(made, ", "),
 			TargetKind: "project", TargetID: projectID.String()},
 	}, nil
 }
@@ -737,4 +811,17 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 		}
 	}
 	return nil
+}
+
+// fromSource says where an app from a source came from, for its Activity:
+// "the image louislam/uptime-kuma:1" or "a pasted Compose file".
+func fromSource(s Source) string {
+	if s.Kind == SourceImage {
+		ref, _, _, _, err := imageRef(s.Image)
+		if err != nil {
+			ref = s.Image
+		}
+		return "the image " + ref
+	}
+	return "a pasted Compose file"
 }
