@@ -212,7 +212,9 @@ async function deployImage(calls: ReturnType<typeof api>, turnOff: boolean) {
 	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
 	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
 	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
-	const toggle = await screen.findByRole('switch', { name: 'Deploys a new 1.x version when the image gets one' })
+	const toggle = await screen.findByRole('switch', {
+		name: 'Deploys a new 1.x version when the image gets one',
+	})
 	expect(screen.getByText('Deploys a new 1.x version when the image gets one')).toBeInTheDocument()
 	if (turnOff) {
 		await userEvent.click(toggle)
