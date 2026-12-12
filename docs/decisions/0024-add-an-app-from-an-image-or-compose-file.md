@@ -18,7 +18,15 @@ An app made from one image is watched as designed: a numeric tag such as `:1` fo
 
 ### A renamed service's old name is not kept
 
-A Compose service name Stackstead cannot use is renamed (`plausible_events_db` becomes `plausible-events-db`). The old name is not kept as a network alias, because alias names allow only `a-z`, `0-9` and `-`. The note says that an address inside the file that still uses the old name must use the new one. Keeping the old name is #1919.
+A Compose service name Stackstead cannot use is renamed (`plausible_events_db` becomes `plausible-events-db`). The old name is not kept as a network alias, because alias names allow only `a-z`, `0-9` and `-`. The note, and a To-do item on the app, say: anything that reaches it by its old name, including a default built into the image, must use the new name; set the variable that holds the address. (Plausible's image defaults `CLICKHOUSE_DATABASE_URL` to `plausible_events_db`, so it needs that variable set.) A system-made alias was weighed and left out: every settings save runs the alias check (`aliasName`), so a stored alias with an underscore would make the person's next edit of that part fail, and loosening the check changes what people may type. Keeping the old name is #1919.
+
+### An unreadable image's registry gives no port box
+
+The design says that when the registry is down or refuses, the page shows a port box to fill by hand. It does not. `app.create` from an image refuses whenever the registry cannot be read then, because the image's data folders are only what its registry says, and an app made without them would lose its data. A port box would therefore lead to a refusal. The page says what failed instead: wait and try again for a limit, a timeout or a server error; fix the login in Settings, Integrations, or the image's name and tag for the others. The port box stays only for an image that is read but names no port.
+
+### A folder Stackstead cannot keep stops the app
+
+The folders listed as "It keeps its data in" are exactly the folders the part gets. A folder that only needs tidying (`/data/` is `/data`) is tidied. One that cannot be kept (a space or `:` in its name, `/`, a relative path, more than 200 characters) is named in a warning, and `app.create` refuses, so no app is made without a folder it was shown.
 
 ### Smaller choices
 

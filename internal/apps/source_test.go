@@ -240,6 +240,19 @@ func TestReadPastedNamesThatCollide(t *testing.T) {
 	}
 }
 
+// Names echoed in a collision message are cut, as a pasted file's names are.
+func TestReadPastedCollisionMessageIsBounded(t *testing.T) {
+	long := strings.Repeat("a", 300)
+	_, err := readPasted(t, "services:\n  "+long+"_b:\n    image: nginx\n  "+long+"-b:\n    image: nginx\n", nil)
+	if err == nil || !strings.Contains(err.Error(), "would both be called") || len(err.Error()) > 400 {
+		t.Fatalf("err = %v", err)
+	}
+	_, err = readPasted(t, "services:\n  web:\n    image: nginx\n", map[string]string{"a.xml": strings.Repeat("x", maxSourceFile+1)})
+	if err == nil || len(err.Error()) > 200 {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 // niceName works on letters, not bytes: a name that starts with a letter
 // that takes two bytes stays valid UTF-8.
 func TestNiceNameKeepsUTF8(t *testing.T) {
@@ -288,7 +301,10 @@ func TestRenameNoteSaysOldAddressMustChange(t *testing.T) {
 	for _, n := range p.Notes {
 		said += n.Text + "\n"
 	}
-	if !strings.Contains(said, "still says a_b") || !strings.Contains(said, "must say a-b now") {
+	if !strings.Contains(said, "including a default built into the image, must use a-b: set the variable that holds the address") {
 		t.Fatalf("notes = %q", said)
+	}
+	if len(p.Todo) != 1 || !strings.Contains(p.Todo[0], "reaches a-b by its old name, a_b") {
+		t.Fatalf("todo = %q", p.Todo)
 	}
 }

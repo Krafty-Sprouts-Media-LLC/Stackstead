@@ -94,14 +94,14 @@ func TestSourceProposalImage(t *testing.T) {
 	fail = true
 	code, out = e.do(owner, "POST", path, map[string]any{"kind": "image", "image": "louislam/uptime-kuma:1"})
 	p, _ = out["proposal"].(map[string]any)
-	if code != 200 || p["needPort"] != true {
+	if ws, _ := p["warnings"].([]any); code != 200 || p["needPort"] != nil || len(ws) == 0 {
 		t.Fatalf("rate limited: %d %v", code, out)
 	}
 	// No registry reader on this control server: the same, never a guess.
 	e2 := newEnvWith(t, nil)
 	owner2, ws2 := e2.admin()
 	code, out = e2.do(owner2, "POST", "/api/v1/workspaces/"+ws2+"/apps/proposal/source", map[string]any{"kind": "image", "image": "nginx:1"})
-	if p, _ := out["proposal"].(map[string]any); code != 200 || p["needPort"] != true {
+	if p, _ := out["proposal"].(map[string]any); code != 200 || p["needPort"] != nil || p["warnings"] == nil {
 		t.Fatalf("no reader: %d %v", code, out)
 	}
 }

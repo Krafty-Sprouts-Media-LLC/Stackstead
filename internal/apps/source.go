@@ -121,7 +121,7 @@ func cleanFiles(in map[string]string) (map[string][]byte, error) {
 			return nil, actions.Invalid("A pasted file's name is too long: " + cut(clean) + ". Use the name the Compose file gives it, at most 255 characters for each part and 1024 in all.")
 		}
 		if len(body) > maxSourceFile {
-			return nil, actions.Invalid(clean + " is too long. Paste a file of at most 512 KB.")
+			return nil, actions.Invalid(cut(clean) + " is too long. Paste a file of at most 512 KB.")
 		}
 		if strings.TrimSpace(body) == "" {
 			continue
@@ -220,7 +220,7 @@ func renameServices(file []byte) ([]byte, [][2]string, error) {
 			m = r
 		}
 		if other, ok := taken[m]; ok {
-			return nil, nil, actions.Invalid("The services " + other + " and " + n + " would both be called " + m + " here, which uses lowercase letters, digits and dashes. Rename one in the file.")
+			return nil, nil, actions.Invalid("The services " + cut(other) + " and " + cut(n) + " would both be called " + cut(m) + " here, which uses lowercase letters, digits and dashes. Rename one in the file.")
 		}
 		taken[m] = n
 	}
@@ -321,8 +321,10 @@ func readFromPlan(ctx context.Context, p *Proposal, file []byte, pasted map[stri
 		return actions.Invalid("This file holds no service. Paste the whole Compose file, from `services:` down.")
 	}
 	p.Notes = plan.Report
+	var renamedTodo []string
 	for _, r := range renamed {
-		p.Notes = append(p.Notes, compose.ReportLine{Level: compose.Info, Text: r[0] + " is called " + r[1] + " here: a service uses lowercase letters, digits and dashes. An address inside the file that still says " + r[0] + " (a URL in a variable, for example) must say " + r[1] + " now."})
+		p.Notes = append(p.Notes, compose.ReportLine{Level: compose.Info, Text: cut(r[0]) + " is called " + cut(r[1]) + " here: a service uses lowercase letters, digits and dashes. Anything that reaches it by its old name, including a default built into the image, must use " + cut(r[1]) + ": set the variable that holds the address."})
+		renamedTodo = append(renamedTodo, "Anything that reaches "+cut(r[1])+" by its old name, "+cut(r[0])+", including a default built into its image, must use "+cut(r[1])+": set the variable that holds the address.")
 	}
 	p.groups = plan.Groups
 	p.project = plan.Project
@@ -337,6 +339,7 @@ func readFromPlan(ctx context.Context, p *Proposal, file []byte, pasted map[stri
 		p.Found = append(p.Found, what+" with "+strconv.Itoa(len(names))+" service"+plural(len(names))+": "+quoteAll(names))
 	}
 	fromPlan(p, files{all: map[string]bool{}}, plan, noFile)
+	p.Todo = append(p.Todo, renamedTodo...)
 	for _, n := range plan.Builds {
 		// There is no repository to build it from, so it cannot be kept: no
 		// planned service stands behind it.
@@ -476,9 +479,10 @@ func readImage(ctx context.Context, p *Proposal, src Source, look ImageLook) err
 	port := 0
 	switch {
 	case lookErr != nil:
-		p.NeedPort = true
+		// Nothing can be made from an image that cannot be read: create
+		// refuses, so no port box is offered. The port is never guessed.
 		p.unread = lookErr
-		p.Warnings = append(p.Warnings, whyUnread(ref, lookErr)+" Say which port it listens on below; nothing is guessed.")
+		p.Warnings = append(p.Warnings, whyUnread(ref, lookErr)+" Nothing can be made from it until it reads"+unreadAdvice(lookErr))
 	case len(cfg.Ports) == 0:
 		p.NeedPort = true
 		p.Warnings = append(p.Warnings, "The image does not say which port it listens on. Say which, as its documentation does; nothing is guessed.")
@@ -495,8 +499,26 @@ func readImage(ctx context.Context, p *Proposal, src Source, look ImageLook) err
 		}
 		p.Found = append(p.Found, "It answers on port `"+strconv.Itoa(port)+"` (`EXPOSE` in the image)")
 	}
-	if lookErr == nil && len(cfg.Volumes) > 0 {
-		p.Found = append(p.Found, "It keeps its data in "+quoteAll(cfg.Volumes)+" (`VOLUME` in the image)")
+	// The folders listed are exactly the folders that will be kept.
+	var keep []string
+	if lookErr == nil {
+		for _, v := range cfg.Volumes {
+			if path.IsAbs(v) && path.Clean(v) != "/" {
+				v = path.Clean(v)
+			}
+			switch {
+			case !folderPath(v):
+				p.cannotKeep = append(p.cannotKeep, v)
+			case !slices.Contains(keep, v):
+				keep = append(keep, v)
+			}
+		}
+	}
+	if len(keep) > 0 {
+		p.Found = append(p.Found, "It keeps its data in "+quoteAll(keep)+" (`VOLUME` in the image)")
+	}
+	if len(p.cannotKeep) > 0 {
+		p.Warnings = append(p.Warnings, "Stackstead cannot keep the folder "+quoteAll(cutAll(p.cannotKeep))+" the image keeps data in, so nothing can be made from it. Use another image or tag.")
 	}
 	if lookErr == nil && len(cfg.Platforms) > 0 {
 		p.Found = append(p.Found, "Built for "+arches(cfg.Platforms))
@@ -514,10 +536,7 @@ func readImage(ctx context.Context, p *Proposal, src Source, look ImageLook) err
 	declared := map[string]any{}
 	if lookErr == nil {
 		used := map[string]bool{}
-		for _, v := range cfg.Volumes {
-			if !folderPath(v) {
-				continue
-			}
+		for _, v := range keep {
 			base := svc + "-" + strings.Trim(nameClean.ReplaceAllString(strings.ToLower(path.Base(v)), "-"), "-")
 			vn := base
 			for i := 2; used[vn]; i++ {
@@ -562,6 +581,35 @@ func serverName(server string) string {
 		return "Docker Hub"
 	}
 	return server
+}
+
+// cutAll shortens each text before it is shown back.
+func cutAll(in []string) []string {
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = cut(s)
+	}
+	return out
+}
+
+// transient says whether a registry that could not be read may answer later:
+// a limit, a timeout or a server error. A login, a missing image or a wrong
+// platform stay as they are until the person changes something.
+func transient(err error) bool {
+	for _, e := range []error{registry.ErrAuth, registry.ErrNotFound, registry.ErrPlatform, registry.ErrPrivate} {
+		if errors.Is(err, e) {
+			return false
+		}
+	}
+	return true
+}
+
+// unreadAdvice ends the warning for an image that could not be read.
+func unreadAdvice(err error) string {
+	if transient(err) {
+		return "; try again in a few minutes."
+	}
+	return "; fix what it says above, then read it again."
 }
 
 // whyUnread says, in plain words, why an image's registry could not be read.

@@ -187,12 +187,15 @@ type Proposal struct {
 	// unread is why an image's registry could not be read, when it could
 	// not: app.create refuses then, for what the image keeps cannot be known.
 	unread error
-	Repo   Repo                 `json:"repo"`
-	Name   string               `json:"name"`
-	Found  []string             `json:"found"`
-	Parts  []Part               `json:"parts"`
-	Vars   []Var                `json:"variables"`
-	Notes  []compose.ReportLine `json:"notes"`
+	// cannotKeep are the image's data folders Stackstead cannot keep; the
+	// app is not made without them.
+	cannotKeep []string
+	Repo       Repo                 `json:"repo"`
+	Name       string               `json:"name"`
+	Found      []string             `json:"found"`
+	Parts      []Part               `json:"parts"`
+	Vars       []Var                `json:"variables"`
+	Notes      []compose.ReportLine `json:"notes"`
 	// ComposeFile is the Compose file that was read ("" when none could be);
 	// ComposeFiles lists every one found, so another can be chosen (#1094).
 	ComposeFile  string   `json:"composeFile"`

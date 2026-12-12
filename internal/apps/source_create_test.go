@@ -167,6 +167,81 @@ func TestCreateFromImageRegistryFailsAtCreate(t *testing.T) {
 	}
 }
 
+// A data folder the page shows is the folder the part gets: /app/data/ is
+// tidied to /app/data in both, never promised and then dropped.
+func TestCreateFromImageTidiesFolder(t *testing.T) {
+	cfg := registry.ImageConfig{Ports: []int{3001}, Volumes: []string{"/app/data/"}}
+	w := newSourceWorld(t, func(context.Context, uuid.UUID, string) (registry.ImageConfig, error) { return cfg, nil })
+	p, err := ReadSource(context.Background(), Source{Kind: "image", Image: "louislam/uptime-kuma:1"}, func(context.Context, string) (registry.ImageConfig, error) { return cfg, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := found(p); !strings.Contains(f, "keeps its data in `/app/data`") {
+		t.Fatalf("found = %q", f)
+	}
+	if _, err := w.create(kumaInput(w)); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.one(t, `select coalesce(string_agg(v->>'path', ','), '') from services, jsonb_array_elements(settings->'volumes') v`); got != "/app/data" {
+		t.Fatalf("volumes %s", got)
+	}
+}
+
+// A folder Stackstead cannot keep is said on the page, and the app is not
+// made without it.
+func TestCreateFromImageRefusesFolderItCannotKeep(t *testing.T) {
+	for _, folder := range []string{"/app/my data", "/app/a:b"} {
+		cfg := registry.ImageConfig{Ports: []int{3001}, Volumes: []string{"/app/data", folder}}
+		reader := func(context.Context, uuid.UUID, string) (registry.ImageConfig, error) { return cfg, nil }
+		w := newSourceWorld(t, reader)
+		p, err := ReadSource(context.Background(), Source{Kind: "image", Image: "louislam/uptime-kuma:1"}, func(context.Context, string) (registry.ImageConfig, error) { return cfg, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f := found(p); strings.Contains(f, folder) {
+			t.Fatalf("%s: found promises it: %q", folder, f)
+		}
+		if w := strings.Join(p.Warnings, "\n"); !strings.Contains(w, "cannot keep") || !strings.Contains(w, folder) {
+			t.Fatalf("%s: warnings = %q", folder, w)
+		}
+		_, err = w.create(kumaInput(w))
+		var inv *actions.InvalidError
+		if !errors.As(err, &inv) || !strings.Contains(err.Error(), "cannot keep the folder `"+folder+"`") || !strings.Contains(err.Error(), "nothing was made") {
+			t.Fatalf("%s: err = %v", folder, err)
+		}
+		if got := w.one(t, `select count(*)::text from projects`); got != "0" {
+			t.Fatalf("%s: made %s projects", folder, got)
+		}
+	}
+}
+
+// Waiting does not help when the registry asks for a login, or has no such
+// image: the real reason is said, and "try again" only for what may pass.
+func TestCreateFromImageSaysTheRealReason(t *testing.T) {
+	for name, c := range map[string]struct {
+		err   error
+		says  string
+		retry bool
+	}{
+		"login":     {registry.ErrAuth, "asked for a login", false},
+		"not found": {registry.ErrNotFound, "cannot be found on Docker Hub", false},
+		"down":      {errors.New("500"), "just now", true},
+	} {
+		w := newSourceWorld(t, func(context.Context, uuid.UUID, string) (registry.ImageConfig, error) {
+			return registry.ImageConfig{}, c.err
+		})
+		in := kumaInput(w)
+		_, err := w.create(in)
+		var inv *actions.InvalidError
+		if !errors.As(err, &inv) || !strings.Contains(err.Error(), c.says) || !strings.Contains(strings.ToLower(err.Error()), "nothing was made") {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+		if strings.Contains(err.Error(), "Try again in a few minutes") != c.retry {
+			t.Fatalf("%s: retry advice wrong: %v", name, err)
+		}
+	}
+}
+
 // Following an image's tag line is on unless the page says watch: false.
 func TestCreateFromImageWatchOff(t *testing.T) {
 	w := newSourceWorld(t, kumaImages(nil))
@@ -220,6 +295,16 @@ func TestCreateFromComposeNeverGrants(t *testing.T) {
 				return // refused outright is as safe
 			}
 			got := w.one(t, `select coalesce(string_agg(settings::text || ' ' || coalesce(source::text, ''), ' '), '') from services`)
+			// Host-level settings are named by the fields themselves, not
+			// by a marker: "host" is no marker, so each field is read.
+			for _, field := range []string{"privileged", "capAdd", "cap_add", "devices", "networkMode", "network_mode", "pid", "pidMode", "ipc", "ipcMode", "usernsMode", "userns_mode", "securityOpt", "security_opt"} {
+				if n := w.one(t, `select count(*)::text from services where coalesce(settings->'`+field+`', 'null'::jsonb) not in ('null'::jsonb, 'false'::jsonb, '[]'::jsonb, '""'::jsonb)`); n != "0" {
+					t.Fatalf("settings field %s was set: %s", field, got)
+				}
+			}
+			if vars := w.one(t, `select coalesce(string_agg(name || '=' || coalesce(next::text, ''), ' '), '') from variables`); strings.Contains(vars, "host") || strings.Contains(vars, "hostmarker") {
+				t.Fatalf("a host setting reached the variables: %s", vars)
+			}
 			for _, bad := range []string{"hostmarker", "sdmarker", "SYS_ADMIN", "privileged", "unconfined"} {
 				if strings.Contains(got, bad) {
 					t.Fatalf("%q reached a part: %s", bad, got)

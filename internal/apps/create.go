@@ -287,7 +287,13 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 		if in.Source.Kind == SourceImage && p.unread != nil {
 			// What the image keeps (its data folders) is only what its
 			// registry says; the page's part is a choice, not a source for it.
+			if !transient(p.unread) {
+				return actions.Result{}, actions.Invalid(whyUnread(in.Source.Image, p.unread) + " Nothing was made.")
+			}
 			return actions.Result{}, actions.Invalid("Stackstead could not read " + serverName(registry.ServerOf(in.Source.Image)) + " just now, so nothing was made. Try again in a few minutes.")
+		}
+		if in.Source.Kind == SourceImage && len(p.cannotKeep) > 0 {
+			return actions.Result{}, actions.Invalid("Stackstead cannot keep the folder " + quoteAll(cutAll(p.cannotKeep)) + " the image keeps data in, so nothing was made. Use another image or tag.")
 		}
 		if in.Source.Kind == SourceImage {
 			changed = "The image changed since it was read. Read it again, then deploy."

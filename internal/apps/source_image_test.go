@@ -108,12 +108,12 @@ func TestReadImageRegistryFails(t *testing.T) {
 		"down":         {errors.New("dial tcp: connection refused"), "could not read Docker Hub just now"},
 	} {
 		p := readImg(t, "louislam/uptime-kuma:1", look(registry.ImageConfig{}, c.err, nil))
-		if !p.NeedPort || p.Parts[0].Port != 0 || p.Parts[0].Public {
+		if p.Parts[0].Port != 0 || p.Parts[0].Public {
 			t.Fatalf("%s: a port was guessed: %+v", name, p.Parts[0])
 		}
 		w := strings.Join(p.Warnings, "\n")
-		if !strings.Contains(w, c.says) || !strings.Contains(w, "nothing is guessed") {
-			t.Fatalf("%s: warnings = %q", name, p.Warnings)
+		if !strings.Contains(w, c.says) || strings.Contains(w, "Say which port") || p.NeedPort {
+			t.Fatalf("%s: a port box is offered that cannot work: needPort %v, warnings = %q", name, p.NeedPort, p.Warnings)
 		}
 		if len(p.Parts[0].Planned.Settings.Volumes) != 0 {
 			t.Fatalf("%s: volumes were made up: %+v", name, p.Parts[0].Planned.Settings.Volumes)
@@ -129,7 +129,7 @@ func TestReadImageRegistryFails(t *testing.T) {
 	}
 	// No registry reader at all: the same.
 	p = readImg(t, "lib/silent:1", nil)
-	if !p.NeedPort || p.Parts[0].Port != 0 {
+	if p.NeedPort || p.Parts[0].Port != 0 || p.unread == nil {
 		t.Fatalf("no reader: %+v", p.Parts[0])
 	}
 }
@@ -153,14 +153,22 @@ func TestReadImageIsOnlyAName(t *testing.T) {
 		}
 	}
 	// An image config with a folder that is no plain path is not mounted.
-	cfg := registry.ImageConfig{Ports: []int{80}, Volumes: []string{"/ok", "relative", "/a:/etc", "/", "/with space", "/a/../b", "/dup/ok"}}
+	// A folder that only needs tidying (/b/, /a/../b) is kept as /b; one that
+	// cannot be kept is said, never silently dropped.
+	cfg := registry.ImageConfig{Ports: []int{80}, Volumes: []string{"/ok", "relative", "/a:/etc", "/", "/with space", "/a/../b", "/dup/ok", "/b/"}}
 	p := readImg(t, "lib/x:1", look(cfg, nil, nil))
 	var got []string
 	for _, v := range p.Parts[0].Planned.Settings.Volumes {
 		got = append(got, fmt.Sprintf("%s=%s", v.Name, v.Path))
 	}
-	if !slices.Equal(got, []string{"x-ok=/ok", "x-ok-2=/dup/ok"}) {
+	if !slices.Equal(got, []string{"x-ok=/ok", "x-b=/b", "x-ok-2=/dup/ok"}) {
 		t.Fatalf("volumes = %v", got)
+	}
+	if f := found(p); !strings.Contains(f, "`/ok`") || !strings.Contains(f, "`/b`") || strings.Contains(f, "/with space") || strings.Contains(f, "relative") {
+		t.Fatalf("found lists what is not kept: %q", f)
+	}
+	if w := strings.Join(p.Warnings, "\n"); !strings.Contains(w, "cannot keep") || !strings.Contains(w, "/with space") || !strings.Contains(w, "relative") {
+		t.Fatalf("warnings = %q", w)
 	}
 }
 
