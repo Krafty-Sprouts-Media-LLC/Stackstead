@@ -294,4 +294,9 @@ type WALState struct {
 	Dropped   int       `json:"dropped,omitempty"`
 	// DroppedPrefix is the place the dropped changes were missing from.
 	DroppedPrefix string `json:"droppedPrefix,omitempty"`
+	// RestartedAt is when the helper last restarted the database so it
+	// reaches its spool folder again (#1939). The control server records it
+	// once in the app's activity. For a few minutes after it, the copy
+	// trouble PostgreSQL still shows is not sent (the repair cleared it).
+	RestartedAt time.Time `json:"restartedAt,omitzero"`
 }

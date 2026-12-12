@@ -1043,27 +1043,36 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 			for _, s := range more {
 				ids = append(ids, s.ID)
 			}
-			// An app's first deploy from GitHub takes the databases its parts
-			// are linked to that never started; one made before 1.14.1 left
-			// them so, and a CI deployment is not a dashboard deploy, so the
-			// retry takes them along as the first deploy does: started and
-			// healthy before the release step needs them (#1845). Only the
-			// built parts say whether it is a first deploy: a ready-made
-			// member of the group that already runs does not make it one. A
-			// deploy of a part that already runs leaves a newly linked
-			// database alone, and so does its retry.
-			takeAlong := false
+			// A deploy from GitHub takes along exactly the new databases the
+			// unit waited for on the request (#1878): the one rule both use
+			// (waitedDatabases). A deploy of a part that already runs leaves a
+			// newly linked database alone, and so does its retry.
+			var take []services.Service
 			if old.Trigger == TriggerCI && len(more) > 0 {
 				on, _, err := RanOn(ctx, tx, c.WorkspaceID, old.ID)
 				if err != nil {
 					return actions.Result{}, err
 				}
-				takeAlong = on == BuiltOnGitHub && !slices.ContainsFunc(services.BuiltFromGit(parts), func(s services.Service) bool { return s.LiveSettings != nil })
+				// A unit of ready-made parts only (a part the first deploy starts
+				// too) has no built-on record; its batch says it is part of the deploy.
+				if on == BuiltOnGitHub || old.BatchID != nil && len(services.BuiltFromGit(parts)) == 0 {
+					if take, err = retryWaitedDatabases(ctx, tx, c.WorkspaceID, old, parts); err != nil {
+						return actions.Result{}, err
+					}
+				}
+			}
+			// A database an earlier retry already took along is one of the
+			// deployment's own parts now: never add it a second time (#1878).
+			take = slices.DeleteFunc(take, func(s services.Service) bool { return slices.Contains(old.ServiceIDs, s.ID) })
+			takeAlong := len(take) > 0
+			takeIDs := slices.Clone(old.ServiceIDs)
+			for _, s := range take {
+				takeIDs = append(takeIDs, s.ID)
 			}
 			if takeAlong {
-				req.ServiceIDs = ids
+				req.ServiceIDs = takeIDs
 				req.along = map[uuid.UUID]bool{}
-				for _, s := range more {
+				for _, s := range take {
 					req.along[s.ID] = true
 				}
 			}
@@ -1106,7 +1115,7 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 				return actions.Result{}, actions.Invalid("This deploy is already being retried.")
 			}
 			if takeAlong {
-				if _, err := tx.Exec(ctx, `update deployments set service_ids = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, old.ID, ids); err != nil {
+				if _, err := tx.Exec(ctx, `update deployments set service_ids = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, old.ID, takeIDs); err != nil {
 					return actions.Result{}, err
 				}
 			}
@@ -1116,7 +1125,7 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 				summary += " from its " + stepName(old.FailedStep) + " step"
 			}
 			if takeAlong {
-				summary += ", and started " + serviceNames(more) + " first, which never ran before"
+				summary += ", and started " + serviceNames(take) + " first, which never ran before"
 			}
 			return actions.Result{
 				Output:   map[string]any{"deploymentId": old.ID},
