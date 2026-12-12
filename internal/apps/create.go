@@ -54,6 +54,10 @@ type CreateInput struct {
 	// choices (memory, port, server, values, parts left out, shared
 	// variables) are used, never the parts it was shown.
 	Source *Source `json:"source,omitempty"`
+	// Watch turns following an image's tag line off when it is false
+	// (#192). Absent means on, as a tag that names a version is watched.
+	// Only an app from an image has it.
+	Watch *bool `json:"watch,omitempty"`
 }
 
 // SharedRepo is a repository GitHub shares with the workspace, by its ids.
@@ -280,6 +284,11 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 			return actions.Result{}, err
 		}
 		changed = "The file changed since it was read. Read it again, then deploy."
+		if in.Source.Kind == SourceImage && p.unread != nil {
+			// What the image keeps (its data folders) is only what its
+			// registry says; the page's part is a choice, not a source for it.
+			return actions.Result{}, actions.Invalid("Stackstead could not read " + serverName(registry.ServerOf(in.Source.Image)) + " just now, so nothing was made. Try again in a few minutes.")
+		}
 		if in.Source.Kind == SourceImage {
 			changed = "The image changed since it was read. Read it again, then deploy."
 		}
@@ -500,7 +509,7 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 	// An app from an image follows its tag's line, a new version in it
 	// deployed by itself, as the page said it would (#192). Only one image
 	// is watched: a group follows one repository.
-	if in.Source != nil && in.Source.Kind == SourceImage && p.Watch != nil {
+	if in.Source != nil && in.Source.Kind == SourceImage && p.Watch != nil && (in.Watch == nil || *in.Watch) {
 		for _, x := range p.Parts {
 			if x.Kind == KindImage && x.Planned != nil && ids[x.Name] != uuid.Nil {
 				if _, err := tx.Exec(ctx, `update deploy_groups set image_repo = $2, watch_pattern = $3, watch_every = interval '1 hour', watch_last = null, watch_checked_at = null where id = $1`,

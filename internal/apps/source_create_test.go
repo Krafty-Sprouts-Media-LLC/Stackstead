@@ -106,11 +106,12 @@ func TestCreateFromImageNoTagIsNotWatched(t *testing.T) {
 	}
 }
 
-// An image whose registry cannot be read is not made until the person says
-// the port; then it is made with theirs. A port is never guessed.
+// The registry answered, but the image names no port (no EXPOSE): it is not
+// made until the person says the port; then it is made with theirs, and the
+// folders the registry said it keeps. A port is never guessed.
 func TestCreateFromImageNeedsAPort(t *testing.T) {
 	w := newSourceWorld(t, func(context.Context, uuid.UUID, string) (registry.ImageConfig, error) {
-		return registry.ImageConfig{}, registry.ErrRateLimited
+		return registry.ImageConfig{Volumes: []string{"/app/data"}}, nil
 	})
 	in := kumaInput(w)
 	in.Parts[0].Port = 0
@@ -126,8 +127,105 @@ func TestCreateFromImageNeedsAPort(t *testing.T) {
 	if _, err := w.create(in); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.one(t, `select settings->>'port' from services`); got != "3001" {
-		t.Fatalf("port %s", got)
+	if got := w.one(t, `select settings->>'port' || ' ' || (settings->'volumes'->0->>'path') from services`); got != "3001 /app/data" {
+		t.Fatalf("settings %s", got)
+	}
+}
+
+// The registry answered when the page was shown but fails when the app is
+// made: nothing is made, even though the page sent the port. Without the
+// registry the image's data folders are unknown, and an app made without
+// them would lose its data on the next deploy.
+func TestCreateFromImageRegistryFailsAtCreate(t *testing.T) {
+	calls := 0
+	reader := func(_ context.Context, _ uuid.UUID, _ string) (registry.ImageConfig, error) {
+		calls++
+		if calls == 1 {
+			return kumaConfig, nil
+		}
+		return registry.ImageConfig{}, registry.ErrRateLimited
+	}
+	w := newSourceWorld(t, reader)
+	// The page's read: it works, and shows the port and the folder.
+	if _, err := ReadSource(context.Background(), Source{Kind: "image", Image: "louislam/uptime-kuma:1"}, func(ctx context.Context, image string) (registry.ImageConfig, error) {
+		return reader(ctx, w.ws, image)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	in := kumaInput(w)
+	in.Parts[0].Port = 3001
+	_, err := w.create(in)
+	var inv *actions.InvalidError
+	if !errors.As(err, &inv) || err.Error() != "Stackstead could not read Docker Hub just now, so nothing was made. Try again in a few minutes." {
+		t.Fatalf("err = %v", err)
+	}
+	if got := w.one(t, `select count(*)::text from projects`); got != "0" {
+		t.Fatalf("made %s projects", got)
+	}
+	if got := w.one(t, `select count(*)::text from services`); got != "0" {
+		t.Fatalf("made %s services", got)
+	}
+}
+
+// Following an image's tag line is on unless the page says watch: false.
+func TestCreateFromImageWatchOff(t *testing.T) {
+	w := newSourceWorld(t, kumaImages(nil))
+	in := kumaInput(w)
+	off := false
+	in.Watch = &off
+	if _, err := w.create(in); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.one(t, `select coalesce(watch_pattern, '-') || ' ' || coalesce(nullif(image_repo, ''), '-') from deploy_groups`); got != "- -" {
+		t.Fatalf("group %s", got)
+	}
+	if got := w.one(t, `select tag from services`); got != "1" {
+		t.Fatalf("tag %s", got)
+	}
+	var raw CreateInput
+	if err := json.Unmarshal([]byte(`{"source":{"kind":"image","image":"a/b:1"},"watch":false}`), &raw); err != nil || raw.Watch == nil || *raw.Watch {
+		t.Fatalf("watch: %v %+v", err, raw.Watch)
+	}
+}
+
+// What a pasted Compose file asks for that Stackstead never grants never
+// reaches a part, whatever the file says: posted straight to app.create.
+func TestCreateFromComposeNeverGrants(t *testing.T) {
+	cases := map[string]string{
+		"privileged":   "    privileged: true\n",
+		"cap_add":      "    cap_add: [SYS_ADMIN]\n",
+		"devices":      "    devices: ['/dev/sdmarker:/dev/sdmarker']\n",
+		"network_mode": "    network_mode: host\n",
+		"pid":          "    pid: host\n",
+		"ipc":          "    ipc: host\n",
+		"security_opt": "    security_opt: ['seccomp:unconfined']\n",
+		"userns_mode":  "    userns_mode: host\n",
+		"home volume":  "    volumes: ['~/hostmarker:/data']\n",
+		"long bind":    "    volumes:\n      - type: bind\n        source: /srv/hostmarker\n        target: /data\n",
+		"volumes_from": "    volumes_from: ['container:hostmarker']\n",
+		"configs file": "    configs: [cfg]\nconfigs:\n  cfg:\n    file: /etc/hostmarker\n",
+		"secrets file": "    secrets: [sec]\nsecrets:\n  sec:\n    file: /etc/hostmarker\n",
+	}
+	for name, extra := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := newSourceWorld(t, nil)
+			file := "services:\n  web:\n    image: nginx:1\n    expose: ['80']\n" + extra
+			_, err := w.create(CreateInput{Source: &Source{Kind: "compose", File: file}, ServerID: w.server,
+				Parts: []Part{{Name: "web", Kind: KindImage, Public: true, Port: 80, MemoryMB: 128}}})
+			if err != nil {
+				var inv *actions.InvalidError
+				if !errors.As(err, &inv) {
+					t.Fatalf("err = %v", err)
+				}
+				return // refused outright is as safe
+			}
+			got := w.one(t, `select coalesce(string_agg(settings::text || ' ' || coalesce(source::text, ''), ' '), '') from services`)
+			for _, bad := range []string{"hostmarker", "sdmarker", "SYS_ADMIN", "privileged", "unconfined"} {
+				if strings.Contains(got, bad) {
+					t.Fatalf("%q reached a part: %s", bad, got)
+				}
+			}
+		})
 	}
 }
 

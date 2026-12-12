@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"go.yaml.in/yaml/v3"
@@ -113,7 +114,11 @@ func cleanFiles(in map[string]string) (map[string][]byte, error) {
 	for name, body := range in {
 		clean := path.Clean(strings.TrimSpace(name))
 		if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || path.IsAbs(clean) || strings.ContainsAny(clean, "\x00\\") {
-			return nil, actions.Invalid("Name each pasted file as the Compose file writes it, beside the file, for example clickhouse/logs.xml. " + name + " is not that.")
+			return nil, actions.Invalid("Name each pasted file as the Compose file writes it, beside the file, for example clickhouse/logs.xml. " + cut(name) + " is not that.")
+		}
+		// A name the filesystem cannot hold would fail later as a server error.
+		if len(clean) > maxPastedPath || slices.ContainsFunc(strings.Split(clean, "/"), func(seg string) bool { return len(seg) > maxPastedSegment }) {
+			return nil, actions.Invalid("A pasted file's name is too long: " + cut(clean) + ". Use the name the Compose file gives it, at most 255 characters for each part and 1024 in all.")
 		}
 		if len(body) > maxSourceFile {
 			return nil, actions.Invalid(clean + " is too long. Paste a file of at most 512 KB.")
@@ -130,6 +135,22 @@ func cleanFiles(in map[string]string) (map[string][]byte, error) {
 		return nil, actions.Invalid("Paste at most 50 files beside the Compose file.")
 	}
 	return out, nil
+}
+
+// Longest a pasted file's name may be: each folder or file name, and the
+// whole path, in bytes.
+const (
+	maxPastedSegment = 255
+	maxPastedPath    = 1024
+)
+
+// cut shortens text a person sent before it is shown back in a message.
+func cut(s string) string {
+	r := []rune(s)
+	if len(r) <= 60 {
+		return s
+	}
+	return string(r[:60]) + "..."
 }
 
 // readCompose reads a pasted Compose file and the files pasted beside it.
@@ -193,7 +214,7 @@ func renameServices(file []byte) ([]byte, [][2]string, error) {
 		return file, nil, nil
 	}
 	taken := map[string]string{}
-	for n := range svcs {
+	for _, n := range slices.Sorted(maps.Keys(svcs)) {
 		m := n
 		if r, ok := rename[n]; ok {
 			m = r
@@ -301,7 +322,7 @@ func readFromPlan(ctx context.Context, p *Proposal, file []byte, pasted map[stri
 	}
 	p.Notes = plan.Report
 	for _, r := range renamed {
-		p.Notes = append(p.Notes, compose.ReportLine{Level: compose.Info, Text: r[0] + " is called " + r[1] + " here: a service uses lowercase letters, digits and dashes. Anything that reaches it by name uses " + r[1] + "."})
+		p.Notes = append(p.Notes, compose.ReportLine{Level: compose.Info, Text: r[0] + " is called " + r[1] + " here: a service uses lowercase letters, digits and dashes. An address inside the file that still says " + r[0] + " (a URL in a variable, for example) must say " + r[1] + " now."})
 	}
 	p.groups = plan.Groups
 	p.project = plan.Project
@@ -359,7 +380,8 @@ func nameOf(plan compose.ImportPlan, parts []Part) string {
 func niceName(s string) string {
 	words := strings.FieldsFunc(s, func(r rune) bool { return r == '-' || r == '_' || r == '.' || r == ' ' })
 	for i, w := range words {
-		words[i] = strings.ToUpper(w[:1]) + w[1:]
+		r, n := utf8.DecodeRuneInString(w)
+		words[i] = string(unicode.ToUpper(r)) + w[n:]
 	}
 	return strings.Join(words, " ")
 }
@@ -455,6 +477,7 @@ func readImage(ctx context.Context, p *Proposal, src Source, look ImageLook) err
 	switch {
 	case lookErr != nil:
 		p.NeedPort = true
+		p.unread = lookErr
 		p.Warnings = append(p.Warnings, whyUnread(ref, lookErr)+" Say which port it listens on below; nothing is guessed.")
 	case len(cfg.Ports) == 0:
 		p.NeedPort = true

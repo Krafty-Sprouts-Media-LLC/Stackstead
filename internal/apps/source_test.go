@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
@@ -225,9 +226,69 @@ func TestReadPastedNamesThatCollide(t *testing.T) {
 	if !errors.As(err, &inv) || !strings.Contains(err.Error(), "would both be called a-b") {
 		t.Fatalf("err = %v", err)
 	}
+	// The two names come in the same order every time (map order is random).
+	for i := 0; i < 40; i++ {
+		_, err := readPasted(t, "services:\n  a_b:\n    image: nginx\n  a-b:\n    image: nginx\n", nil)
+		if err == nil || !strings.Contains(err.Error(), "The services a-b and a_b would both") {
+			t.Fatalf("err = %v", err)
+		}
+	}
 	// A file whose names are usable is read as it is written.
 	p := mustPasted(t, "services:\n  web:\n    image: nginx\n    links: [db:database]\n  db:\n    image: nginx\n", nil)
 	if len(p.Parts) != 2 {
 		t.Fatalf("parts = %+v", p.Parts)
+	}
+}
+
+// niceName works on letters, not bytes: a name that starts with a letter
+// that takes two bytes stays valid UTF-8.
+func TestNiceNameKeepsUTF8(t *testing.T) {
+	for in, want := range map[string]string{"élan": "Élan", "uptime-kuma": "Uptime Kuma", "über_app": "Über App"} {
+		got := niceName(in)
+		if got != want || !utf8.ValidString(got) {
+			t.Errorf("niceName(%q) = %q, want %q", in, got, want)
+		}
+	}
+	p := mustPasted(t, "name: élan\nservices:\n  web:\n    image: nginx\n", nil)
+	if p.Name != "Élan" || !utf8.ValidString(p.Name) {
+		t.Fatalf("name %q", p.Name)
+	}
+}
+
+// A pasted file name the filesystem could not hold is refused with a plain
+// message, never a server error, and the message is bounded.
+func TestReadPastedLongFileName(t *testing.T) {
+	file := "services:\n  web:\n    image: nginx:1\n"
+	long := strings.Repeat("a", 300)
+	for _, name := range []string{long, "dir/" + long + "/x.xml", strings.Repeat("d/", 600) + "x.xml"} {
+		_, err := readPasted(t, file, map[string]string{name: "x"})
+		var inv *actions.InvalidError
+		if !errors.As(err, &inv) {
+			t.Fatalf("%d bytes: err = %v", len(name), err)
+		}
+		if len(err.Error()) > 400 {
+			t.Fatalf("message is %d bytes", len(err.Error()))
+		}
+	}
+	// The same bound on a name that is refused for another reason.
+	_, err := readPasted(t, file, map[string]string{"../" + long: "x"})
+	if err == nil || len(err.Error()) > 400 {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := readPasted(t, file, map[string]string{strings.Repeat("a", 255): "x"}); err != nil {
+		t.Fatalf("a 255 byte name: %v", err)
+	}
+}
+
+// A renamed service says that an address inside the file still using its old
+// name must change.
+func TestRenameNoteSaysOldAddressMustChange(t *testing.T) {
+	p := mustPasted(t, "services:\n  web:\n    image: nginx\n    depends_on: [a_b]\n  a_b:\n    image: nginx\n", nil)
+	said := ""
+	for _, n := range p.Notes {
+		said += n.Text + "\n"
+	}
+	if !strings.Contains(said, "still says a_b") || !strings.Contains(said, "must say a-b now") {
+		t.Fatalf("notes = %q", said)
 	}
 }

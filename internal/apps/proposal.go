@@ -184,12 +184,15 @@ type Proposal struct {
 	// project is the stack's name an earlier docker compose up gave its
 	// volumes: the file's name:, or the repository's folder.
 	project string
-	Repo    Repo                 `json:"repo"`
-	Name    string               `json:"name"`
-	Found   []string             `json:"found"`
-	Parts   []Part               `json:"parts"`
-	Vars    []Var                `json:"variables"`
-	Notes   []compose.ReportLine `json:"notes"`
+	// unread is why an image's registry could not be read, when it could
+	// not: app.create refuses then, for what the image keeps cannot be known.
+	unread error
+	Repo   Repo                 `json:"repo"`
+	Name   string               `json:"name"`
+	Found  []string             `json:"found"`
+	Parts  []Part               `json:"parts"`
+	Vars   []Var                `json:"variables"`
+	Notes  []compose.ReportLine `json:"notes"`
 	// ComposeFile is the Compose file that was read ("" when none could be);
 	// ComposeFiles lists every one found, so another can be chosen (#1094).
 	ComposeFile  string   `json:"composeFile"`
