@@ -99,8 +99,9 @@ const (
 // DBUserProofUntested says a proof's error means the sign-in was not really
 // tried (the app or database is not on the server yet, no network, the
 // helper's command failed), not that the user is broken. A deploy trusts a
-// user whose only proof error is one of these. Only the not-on-server answer
-// raises no alert; the others still alert on a second try.
+// user whose only proof error is one of these. Only the app-not-on-server
+// answer raises no alert; the others (the database not on the server
+// included) still alert on a second try.
 func DBUserProofUntested(msg string) bool {
 	for _, p := range DBUserProofUntestedPrefixes() {
 		if strings.HasPrefix(msg, p) {

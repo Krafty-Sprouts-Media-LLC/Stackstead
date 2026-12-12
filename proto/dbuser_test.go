@@ -35,8 +35,9 @@ func TestDBUserErrorClasses(t *testing.T) {
 	}
 }
 
-// The prefixes go into a SQL like: none may hold a wildcard character
-// unescaped by the caller's care, so the test fails if one is added.
+// The prefixes go into a SQL like. The caller escapes wildcards, but none
+// is expected in the helper's wording: the test fails if one is added, so
+// the escaping is looked at again.
 func TestDBUserProofUntestedPrefixesHaveNoLikeWildcards(t *testing.T) {
 	for _, p := range DBUserProofUntestedPrefixes() {
 		if strings.ContainsAny(p, `%_\`) {
