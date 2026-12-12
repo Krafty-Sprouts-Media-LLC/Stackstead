@@ -408,8 +408,8 @@ func TestAppDeploy_RetryOnALiveAppLeavesANewlyLinkedDatabaseAlone(t *testing.T) 
 	if got := g.get(t, failed).ServiceIDs; !slices.Equal(got, ids) {
 		t.Fatalf("the deployment covers %v after the retry, want %v", got, ids)
 	}
-	if a := g.activity(t); len(a) == 0 || strings.Contains(a[0], "It also starts") {
-		t.Fatalf("activity = %q", a)
+	if a := g.activity(t); len(a) == 0 || strings.Contains(a[0], "which never ran before") {
+		t.Fatalf("activity = %q, want no mention of a database that never ran before", a)
 	}
 }
 

@@ -948,7 +948,10 @@ func TestConvertLeavesUnrelatedStagedChangesWaiting(t *testing.T) {
 		t.Fatal(err)
 	}
 	var live []uuid.UUID
-	c.d.DeployLive = func(ctx context.Context, ws uuid.UUID, _ actions.Actor, ids []uuid.UUID) error {
+	c.d.DeployLive = func(ctx context.Context, ws uuid.UUID, _ actions.Actor, ids []uuid.UUID, label string) error {
+		if label != "Moved to its managed database" {
+			t.Errorf("the conversion's deploy label = %q", label)
+		}
 		live = append(live, ids...)
 		_, err := c.pool.Exec(ctx, `update services set status = 'running' where id = any($1)`, ids)
 		return err
