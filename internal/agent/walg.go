@@ -292,7 +292,13 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 	for _, s := range svcs {
 		dir := filepath.Join(root, s.Name())
 		timelines, ok := listed[s.Name()]
-		if !ok && !archiving[s.Name()] {
+		// A database a deploy is starting is not listed until the deploy
+		// switches (an app's first deploy starts its database before the
+		// release step, minutes before the switch), yet its running container
+		// is bound to this folder: removing it leaves the container with a
+		// deleted folder it never sees again (#1939, #1750). The hold ends
+		// with the switch, or when the deploy is given up.
+		if !ok && !archiving[s.Name()] && !r.held(s.Name()) {
 			_ = os.RemoveAll(dir)
 			continue
 		}
