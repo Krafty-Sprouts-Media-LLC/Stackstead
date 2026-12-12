@@ -42,6 +42,7 @@ function proposal(
 		files = false,
 		needPort = false,
 		unread = false,
+		cantMakeWhy,
 		watch: watching,
 		found = ['A ready image'],
 		warnings,
@@ -49,6 +50,7 @@ function proposal(
 		files?: boolean
 		needPort?: boolean
 		unread?: boolean
+		cantMakeWhy?: string
 		watch?: typeof watch
 		found?: string[]
 		warnings?: string[]
@@ -75,6 +77,8 @@ function proposal(
 				variables: [],
 				needFiles: files ? needFiles : undefined,
 				needPort,
+				canMake: cantMakeWhy === undefined,
+				cantMakeWhy,
 			},
 			servers: [{ id: 's1', name: 'apps-01', spec: '1 vCPU, 2 GB', freeMb: 1024, needMb: 256, fits: true }],
 			takenNames: [],
@@ -245,8 +249,14 @@ it('says a tag that names no version is not followed, and says no backup for an 
 
 it('the registry could not be read: a warning is shown, there is no port box, and Deploy is held', async () => {
 	const unread =
-		'Docker Hub is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, Integrations, which lifts the limit. Nothing can be made from it until it reads: try again in a few minutes.'
-	const looked = proposal('Uptime Kuma', { kind: 'image', image }, { warnings: [unread], unread: true })
+		'Docker Hub is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, Integrations, which lifts the limit. Try again in a few minutes.'
+	const cantMakeWhy =
+		'Docker Hub is limiting how often Stackstead may read it right now, so nothing was made. Try again in a few minutes.'
+	const looked = proposal(
+		'Uptime Kuma',
+		{ kind: 'image', image },
+		{ warnings: [unread], unread: true, cantMakeWhy },
+	)
 	api(looked, [], {
 		[`GET ${workspace}/images/port?image=${encodeURIComponent(image)}`]: {
 			body: {
@@ -268,4 +278,5 @@ it('the registry could not be read: a warning is shown, there is no port box, an
 	expect(await screen.findByText(unread)).toBeInTheDocument()
 	expect(screen.queryByRole('spinbutton', { name: 'Port' })).not.toBeInTheDocument()
 	expect(screen.getByRole('button', { name: 'Nothing can be made from it yet' })).toBeDisabled()
+	expect(screen.getByText(cantMakeWhy)).toBeInTheDocument()
 })

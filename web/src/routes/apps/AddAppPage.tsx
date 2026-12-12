@@ -700,10 +700,9 @@ function Choose({
 	const missingImagePort =
 		!!portPart &&
 		(!Number.isInteger(portPart.port) || (portPart.port ?? 0) < 1 || (portPart.port ?? 0) > 65535)
-	// An image the registry could not be read for, or keeps data in a folder Stackstead cannot keep: the
-	// server says "nothing can be made from it" in its warning, and create refuses (#192).
-	const unmakable =
-		source?.kind === 'image' && (proposal.warnings ?? []).some((w) => /nothing can be made from it/i.test(w))
+	// The server says when nothing can be made (an image its registry could not be read for, or one
+	// that keeps data in a folder Stackstead cannot keep): the same state create refuses on (#1925).
+	const unmakable = proposal.canMake === false
 	const [deploymentId, setDeploymentId] = useState<string | null>(null)
 	// What is already done, so a step that fails (the domain, say) is tried
 	// again on its own, without making the app twice.
@@ -1059,7 +1058,7 @@ function Choose({
 						: firstFile
 							? 'Paste the files it reads to deploy.'
 							: unmakable
-								? 'Read the note under Read just now: nothing can be made from this image yet.'
+								? (proposal.cantMakeWhy ?? 'Nothing can be made from this image yet.')
 								: missingImagePort
 									? 'Give the port the image listens on.'
 									: noPort

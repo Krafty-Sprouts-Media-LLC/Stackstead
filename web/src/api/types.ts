@@ -195,6 +195,9 @@ export type AppSourceProposal = {
 	source?: AppSource
 	needFiles?: AppSourceFile[]
 	needPort?: boolean
+	/** False when create would refuse whatever is filled in (the registry could not be read, or a folder cannot be kept); cantMakeWhy says why in plain words. Absent means it can be made. */
+	canMake?: boolean
+	cantMakeWhy?: string
 	/** Registry watching, set only for an image named with a version: its pattern and the line it follows, such as "1.x". */
 	watch?: { pattern: string; line: string }
 }
