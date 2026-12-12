@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.14.4] - 2026-12-12
+
+An app's own database user is trusted only when nothing has really failed, and a failed step says when it used that user. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - A deploy made while Stackstead's check of an app's own database user had only been unable to run (the helper could not try signing in, or the database or the app's private network was not on the server yet) no longer falls back to the database owner's login, so an app that refuses the owner (such as TemeCMS) keeps its own user through a redeploy (#1882).
