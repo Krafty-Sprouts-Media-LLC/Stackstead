@@ -18,6 +18,7 @@ import {
 	searchLogs,
 	searchProjectLogs,
 	stoppedCopiesQuery,
+	stoppedPlaceholder,
 } from '@/api/observe'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { copy } from '@/components/copy'
@@ -262,10 +263,7 @@ export function AppLogs({
 		enabled: !!env && !!from0,
 		refetchInterval: live ? LIVE_EVERY_MS * 5 : false,
 		// The last answer stays on screen while the next is read, for the same app and environment.
-		placeholderData: (prev, prevQuery) =>
-			prevQuery?.queryKey[2] === project.id && prevQuery?.queryKey[4] === (env?.name ?? '')
-				? prev
-				: undefined,
+		placeholderData: stoppedPlaceholder(project.id, env?.name ?? ''),
 	})
 	const kept = useCallback(
 		(found: Row[], serviceId?: string): Row[] =>

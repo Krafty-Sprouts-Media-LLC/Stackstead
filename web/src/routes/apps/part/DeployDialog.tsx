@@ -28,8 +28,10 @@ import { ToneWord } from '@/routes/apps/part/tone'
 import {
 	type DeployUnit,
 	deployCheckQuery,
+	headProblems,
 	type Problem,
 	useRefreshService,
+	waitsOnGitHub,
 	wsPath,
 } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
@@ -53,7 +55,9 @@ export function ProblemRows({ problems }: { problems: Problem[] }) {
 						{p.warning ? (
 							<ToneWord tone="warn">Warning</ToneWord>
 						) : (
-							<ToneWord tone="err">Blocks the deploy</ToneWord>
+							<ToneWord tone={p.code === 'first_deploy_on_github' ? 'warn' : 'err'}>
+								{p.code === 'first_deploy_on_github' ? 'Comes from GitHub' : 'Blocks the deploy'}
+							</ToneWord>
 						)}
 					</div>
 					<p className="mt-1 text-ink-3">{p.matters}</p>
@@ -119,10 +123,9 @@ export function DeployDialog({
 	// Databases linked to these parts that were added and never deployed: the
 	// deploy starts them first and waits for them (#902).
 	const also = [...new Set(checks.flatMap((c) => c.data?.also ?? []))]
-	const problems = checks.flatMap((c, i) =>
-		(c.data?.problems ?? []).map((p) =>
-			units.length > 1 ? { ...p, what: `${units[i].name}: ${p.what}` } : p,
-		),
+	const problems = headProblems(
+		checks.map((c) => c.data?.problems ?? []),
+		units,
 	)
 	const blocked = problems.some((p) => !p.warning)
 	// Every service here is being added: nothing runs yet, so nothing is
@@ -276,7 +279,9 @@ export function DeployDialog({
 				<DialogFooter>
 					{blocked && (
 						<span className="mr-auto self-center text-note text-ink-3">
-							Fix what blocks the deploy first.
+							{waitsOnGitHub(problems)
+								? 'The first deploy comes from GitHub, not from this button.'
+								: 'Fix what blocks the deploy first.'}
 						</span>
 					)}
 					<Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
