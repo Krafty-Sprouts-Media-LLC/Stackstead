@@ -382,17 +382,26 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					}
 					// A secret's value is not in have: compare the sealed value
 					// itself, so an unchanged one says nothing (#128).
-					same := have[i].Value == v.Value
+					stored, same := have[i].Value, have[i].Value == v.Value
 					if have[i].Secret {
 						cur, ok, err := variables.NextValueOf(ctx, tx, box, c.WorkspaceID, s.ID, v.Name)
 						if err != nil {
 							return actions.Result{}, err
 						}
-						same = ok && cur == v.Value
+						stored, same = cur, ok && cur == v.Value
 					}
-					if !same {
-						notes = append(notes, s.Name+": "+v.Name+" differs in the file; change it in Variables if the file is right.")
+					if same {
+						continue
 					}
+					// An import before 1.14.1 stored $ signs as the file
+					// typed them; the same text in today's form is not a
+					// difference, and a database made with the old value
+					// still expects it (#1832).
+					if old, _, ok := variables.ComposeToDeploy(stored); ok && old == v.Value {
+						notes = append(notes, s.Name+": "+v.Name+" was stored by an import before 1.14.1 with its $ signs as typed, and means what the file says; it was kept. If it is a database password, leave it as it is: the database still expects it.")
+						continue
+					}
+					notes = append(notes, s.Name+": "+v.Name+" differs in the file; change it in Variables if the file is right.")
 				}
 			}
 			for name := range byName {
