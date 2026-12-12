@@ -253,14 +253,29 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 			[`POST ${W}/projects/p1/build/github`]: () =>
 				++n === 1
 					? { status: 422, body: { error: { code: 'invalid', message: 'Run the set-up again.' } } }
-					: { body: { unchanged: true, baseBranch: 'main' } },
+					: {
+							body: {
+								unchanged: true,
+								baseBranch: 'main',
+								repo: 'acme/telema',
+								workflowPath: '.github/workflows/stackstead-telema.yml',
+							},
+						},
 		})
 		renderAt('/w1/apps/telema/settings?sec=code')
 		const code = await screen.findByRole('region', { name: 'Code & build' })
 		await userEvent.click(await within(code).findByRole('button', { name: 'Open the pull request' }))
 		expect(await within(code).findByText('Run the set-up again.')).toBeInTheDocument()
 		await userEvent.click(within(code).getByRole('button', { name: 'Open the pull request' }))
-		expect(await within(code).findByText('The workflow is on main already.')).toBeInTheDocument()
+		expect(
+			await within(code).findByText(
+				/The workflow is already on main\. Push to main, or run the Stackstead workflow on GitHub, and the first deploy starts\./,
+			),
+		).toBeInTheDocument()
+		expect(within(code).getByRole('link', { name: 'Open the workflow on GitHub' })).toHaveAttribute(
+			'href',
+			'https://github.com/acme/telema/actions/workflows/stackstead-telema.yml',
+		)
 	})
 
 	it('on GitHub the Deploy from CI line says the workflow deploys it, with no token step (#1800)', async () => {

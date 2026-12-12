@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -28,8 +28,6 @@ var backing = map[string]int{
 	"clickhouse-server": 1024, "clickhouse": 1024, "elasticsearch": 1024, "opensearch": 1024,
 	"memcached": 0, "rabbitmq": 0, "mysql": 512, "mariadb": 512, "mongo": 512,
 }
-
-var refName = regexp.MustCompile(`\$\{?([A-Za-z_][A-Za-z0-9_]*)`)
 
 // imageName is an image's last path part without its registry: "nginx".
 func imageName(image string) string {
@@ -85,6 +83,15 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 	if len(profiles) > 0 {
 		p.Found = append(p.Found, "Started the profiles `.env` names in COMPOSE_PROFILES: "+quoteAll(profiles))
 	}
+	fromPlan(p, f, plan, readFile)
+	return true, ""
+}
+
+// fromPlan proposes the parts a Compose plan holds. A repository's file and a
+// pasted one both come here, so a pasted file never passes a check a
+// repository's would fail (#192). f and readFile are what the repository
+// holds; a pasted file has none.
+func fromPlan(p *Proposal, f files, plan compose.ImportPlan, readFile func(string) []byte) {
 	databases := map[string]compose.PlannedDatabase{}
 	for _, d := range plan.Databases {
 		databases[d.Name] = d
@@ -269,7 +276,6 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 			p.Warnings = append(p.Warnings, n.Text)
 		}
 	}
-	return true, ""
 }
 
 // notOffered says a database version is not one Stackstead runs, and which
@@ -372,6 +378,16 @@ func frontsBuilt(deps []string, built map[string]bool) bool {
 	return false
 }
 
+// mentioned are the variables a planned value fills in at each deploy: only
+// one kept as a reference (Expand) reads any; any other is plain text, even
+// when it looks like ${NAME} (the file's $${NAME}, #1833).
+func mentioned(v compose.PlannedVar) []string {
+	if !v.Expand {
+		return nil
+	}
+	return variables.Mentioned(v.Value)
+}
+
 // composeOnly names the variables a Compose file uses only for itself:
 // referenced in it, but never by a part that is made.
 // A MariaDB or MySQL that Stackstead runs is not set up from the file: its own
@@ -386,14 +402,14 @@ func composeOnly(file []byte, parts []Part) map[string]bool {
 		}
 		for _, v := range x.Planned.Vars {
 			if dropped[x.Name][v.Name] {
-				for _, m := range refName.FindAllStringSubmatch(v.Value, -1) {
-					dropRefs[m[1]] = true
+				for _, n := range mentioned(v) {
+					dropRefs[n] = true
 				}
 				continue
 			}
 			used[v.Name] = true
-			for _, m := range refName.FindAllStringSubmatch(v.Value, -1) {
-				used[m[1]] = true
+			for _, n := range mentioned(v) {
+				used[n] = true
 			}
 		}
 		// A setting read from a variable at each deploy uses it too (#1236).
@@ -414,8 +430,8 @@ func composeOnly(file []byte, parts []Part) map[string]bool {
 		}
 	}
 	out := map[string]bool{}
-	for _, m := range refName.FindAllSubmatch(file, -1) {
-		if n := string(m[1]); !used[n] {
+	for _, n := range variables.MentionedInCompose(string(file)) {
+		if !used[n] {
 			out[n] = true
 		}
 	}

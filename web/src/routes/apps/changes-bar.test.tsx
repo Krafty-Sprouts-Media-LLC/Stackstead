@@ -440,6 +440,38 @@ describe('Review', () => {
 		expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/deploy'))).toBe(false)
 	})
 
+	it('a first deploy that comes from GitHub says so under each part, and the button is not the way forward (#1906)', async () => {
+		const calls = api('developer', {
+			[`GET ${W}/environments/e1/staged`]: { body: { changes: [ADDED('s1', 'web'), ADDED('s2', 'worker')] } },
+			[`GET ${W}/services/s1/deploy-check`]: {
+				body: {
+					problems: ['web', 'worker'].map((p) => ({
+						what: `${p} is built on GitHub, and GitHub has not built it yet.`,
+						matters: 'The first deploy comes from GitHub, not from this button.',
+						todo: 'Push to main, or run the Stackstead workflow on GitHub.',
+						part: p,
+						code: 'first_deploy_on_github',
+					})),
+				},
+			},
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Deploy for the first time' }))
+		const sheet = await screen.findByRole('dialog')
+		expect(await within(sheet).findByText(/web is built on GitHub/)).toBeInTheDocument()
+		expect(within(sheet).getByText(/worker is built on GitHub/)).toBeInTheDocument()
+		expect(within(sheet).queryByText(/deploy group/)).not.toBeInTheDocument()
+		expect(within(sheet).queryByText('Blocks the deploy')).not.toBeInTheDocument()
+		expect(within(sheet).getAllByText('Comes from GitHub')).toHaveLength(2)
+		expect(
+			within(sheet).getByText('The first deploy comes from GitHub, not from this button.', {
+				selector: 'span',
+			}),
+		).toBeInTheDocument()
+		expect(within(sheet).getByRole('button', { name: 'Deploy for the first time' })).toBeDisabled()
+		expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/deploy'))).toBe(false)
+	})
+
 	it('names the first deploy: what starts first, then the rest', async () => {
 		api('developer', {
 			[`GET ${W}/projects`]: {

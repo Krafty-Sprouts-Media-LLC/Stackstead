@@ -7,7 +7,32 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added
+
 - Add an app starts an app from an image or a pasted Compose file, with no GitHub needed, and shows the same proposal as for a repository (#192). An image that names a version (`:1`) follows that line; an app from a Compose file is not watched yet. Nothing changes for apps you already have.
+
+## [1.14.5] - 2026-12-12
+
+An app's first deploy makes its volumes before the release step, and an app built on GitHub gets its first deploy from GitHub, with a button to run the workflow by hand. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- In an app's Logs, a stopped copy that kept two identical lines shows both when the search found only one of them; the second was hidden (#1836).
+- In an app's Logs, a crash up to 3 minutes before Stackstead replaced the same copy in a deploy is now said on its own line, not folded into the "replaced" line (#1851).
+- A search far back in an app's Logs now also shows the stopped and replaced copies of the time searched, not only the newest 10 of each part (#1852).
+- The stopped copies in an app's Logs are chosen so that copies that wrote lines come first: the many replaced copies of parts that write nothing can no longer push an older crash copy out of the answer (#1859).
+- Importing a Compose file again no longer says a value "differs in the file" only because an import before 1.14.1 stored its `$$` or bare `$NAME` as typed. It says the value was stored with its `$` signs as typed, so the app gets them as typed and not as Compose reads them, that it was kept, and that a database password should stay as stored (#1832).
+- Add an app no longer offers made-up variables from a `$$` (the word after it in `pa$$word`) or a `$${NAME}` in a value or the Compose file (#1833).
+- An app's Deploy failed alert is held by the app's first web part, not by whichever part came first, such as a database linked for the first time, so its card, mutes and "Only what is mine" follow the app and a later good deploy of the app clears it (#1856).
+- A failing Before the release step command now says the deploy failed at the before-release step, not at the release step, which never ran (#1863).
+- An app's first deploy no longer fails to start with "volume ... not created by Stackstead" (#1902): the release step, and an app's scheduled runs, now make the app's volumes themselves, marked as Stackstead's, instead of leaving Docker to make them unmarked. If a server was already hit, remove the volume named in the message on that server (`docker volume rm <name>`; what the earlier release step wrote into it goes with it, and the release step runs again) and deploy again from the first step; helpers update themselves.
+- The first deploy of an app built on GitHub no longer stops with "…/web:" is not an image name (#1906). A part that GitHub has never built is not checked as an image: there is none yet. The first deploy panel now says the first deploy comes from GitHub (push to the branch, or run the Stackstead workflow on GitHub) and that the button is not the way forward. Each card is headed with its own part, not with "web and its deploy group".
+
+### Changed
+
+- The Stackstead workflow can now also be run by hand from GitHub's **Actions** tab (`workflow_dispatch`), so the first build needs no push (#1907). Stackstead accepts such a run only on the branch the app deploys from, at that branch's latest commit, as it does a push.
+- When setting up Build on GitHub opens no pull request because the workflow is already on the branch, the app's page and Add an app now say: "The workflow is already on main. Push to main, or run the Stackstead workflow on GitHub, and the first deploy starts.", with a link to the workflow on GitHub (#1907).
+- Because the workflow file gained `workflow_dispatch`, an app that already builds on GitHub gets a pull request with the new file the next time you choose **Open the pull request again**. Until it is merged, the old workflow keeps working as before; it just cannot be run by hand.
 
 ## [1.14.4] - 2026-12-12
 

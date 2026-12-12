@@ -16,6 +16,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/apps"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
@@ -23,6 +24,8 @@ import (
 func (s *server) mountApps(h func(string, http.HandlerFunc), reader apps.Reader) {
 	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
 	h("GET /api/v1/workspaces/{ws}/apps/proposal", ws(func(w http.ResponseWriter, r *http.Request) { s.appProposal(w, r, reader) }))
+	// An image or a pasted Compose file in place of a repository (#192).
+	h("POST /api/v1/workspaces/{ws}/apps/proposal/source", ws(s.appSourceProposal))
 	h("POST /api/v1/workspaces/{ws}/apps", ws(func(w http.ResponseWriter, r *http.Request) { s.runWithPath(w, r, "app.create", 200, nil) }))
 	// Cancel on the first deploy takes back an app that never ran (#1005).
 	h("POST /api/v1/workspaces/{ws}/apps/{id}/cancel", ws(func(w http.ResponseWriter, r *http.Request) {
@@ -158,7 +161,15 @@ func (s *server) appProposal(w http.ResponseWriter, r *http.Request, reader apps
 		WriteError(w, err, s.Logf)
 		return
 	}
-	// The repository's name when no app has it, else a free one (#1611).
+	s.answerProposal(w, r, p)
+}
+
+// answerProposal finishes a proposal with what only this workspace knows:
+// the name when no app has it, else a free one (#1611), the servers it
+// fits on, and the names taken.
+func (s *server) answerProposal(w http.ResponseWriter, r *http.Request, p apps.Proposal) {
+	ctx := r.Context()
+	var err error
 	if p.Name, err = apps.FreeName(ctx, s.Pool, workspaceFrom(r), p.Name); err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -270,4 +281,55 @@ func (s *server) buildWorkflow(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"path": wf.Path, "content": wf.Content, "repo": wf.Repo, "branch": wf.Branch, "platform": wf.Platform,
 		"parts": wf.Parts, "buildWhere": p.BuildWhere, "setUp": p.BuildRepoID != nil, "pullRequestUrl": p.BuildPRURL})
+}
+
+// sourceBody is what the page posts to read an image or a Compose file. The
+// design writes the source's fields at the top ({kind, image, file, files,
+// name}); the plan nests them ({source, name}). Both are read: source, when
+// given, wins.
+type sourceBody struct {
+	apps.Source
+	Nested *apps.Source `json:"source"`
+	Name   string       `json:"name"`
+}
+
+// appSourceProposal reads an image or a pasted Compose file and says what
+// Stackstead would make of it, as appProposal does for a repository. It needs
+// no GitHub, and an admin, as making the app does. The control server reads
+// the source again when the app is made: nothing here is trusted later.
+func (s *server) appSourceProposal(w http.ResponseWriter, r *http.Request) {
+	if !actorFrom(r).Role.AtLeast(tenancy.RoleAdmin) {
+		WriteError(w, actions.ErrForbidden, s.Logf)
+		return
+	}
+	var body sourceBody
+	if err := decode(r, &body); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	src := body.Source
+	if body.Nested != nil {
+		src = *body.Nested
+	}
+	p, err := apps.ReadSource(r.Context(), src, s.imageLook(workspaceFrom(r)))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	// The name the person typed, if any; a free one otherwise.
+	if n := strings.TrimSpace(body.Name); n != "" {
+		p.Name = n
+	}
+	s.answerProposal(w, r, p)
+}
+
+// imageLook is how an image is read for ws: its registry, with the
+// workspace's saved logins. nil when this control server has none.
+func (s *server) imageLook(ws uuid.UUID) apps.ImageLook {
+	if s.ImageConfig == nil {
+		return nil
+	}
+	return func(ctx context.Context, image string) (registry.ImageConfig, error) {
+		return s.ImageConfig(ctx, ws, image)
+	}
 }

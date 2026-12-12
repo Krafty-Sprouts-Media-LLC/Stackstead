@@ -132,6 +132,24 @@ type ImportPlan struct {
 	Secrets []PlannedSecret `json:"secrets,omitempty"`
 	// Groups are the deploy groups the file names (x-stackstead).
 	Groups []PlannedGroup `json:"groups,omitempty"`
+	// Builds are the services left out because they build from source, which
+	// a pasted file has no repository for (Options.Pasted).
+	Builds []string `json:"builds,omitempty"`
+	// NeedFiles are the files a pasted file mounts from beside it that were
+	// not pasted with it (Options.Pasted): each must be pasted before the
+	// app can start.
+	NeedFiles []NeedFile `json:"needFiles,omitempty"`
+	// pasted is Options.Pasted, for the services' own planning.
+	pasted bool
+}
+
+// NeedFile is a file a Compose file mounts from beside it: Path is where the
+// file wrote it, relative to the Compose file, Target where the service sees
+// it.
+type NeedFile struct {
+	Service string `json:"service"`
+	Path    string `json:"path"`
+	Target  string `json:"target"`
 }
 
 // Options change how a file is planned when it comes from another platform
@@ -163,6 +181,14 @@ type Options struct {
 	// Compose name (the Dokploy importer's <stack>-<part>): the addresses
 	// Stackstead sets are named for it (#1698).
 	Rename func(string) string
+	// Pasted plans a file a person pasted into Add an app, with no
+	// repository beside it (#192): an env_file is dropped and said, as for a
+	// repository; a service with build: is left out and named in
+	// ImportPlan.Builds, as there is no repository to build it from; and a
+	// file it mounts from beside it, not pasted, is named in
+	// ImportPlan.NeedFiles rather than refused. Everything else, every
+	// refusal included, is as for any other file.
+	Pasted bool
 }
 
 // refLine is a report line on a value with references, written while its
@@ -388,9 +414,11 @@ func Plan(ctx context.Context, file []byte, files map[string][]byte) (ImportPlan
 // PlanWith is Plan with options for a file from another platform.
 func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Options) (ImportPlan, error) {
 	var envFiles []string
-	if opt.FromRepo {
+	if opt.FromRepo || opt.Pasted {
 		// A file read from its repository names an env_file for local
-		// work; its variables come from .env.example instead.
+		// work; its variables come from .env.example instead. A pasted
+		// one has no file beside it to read: the variables are set in
+		// Stackstead.
 		var err error
 		if file, envFiles, err = stripEnvFiles(file); err != nil {
 			return ImportPlan{}, err
@@ -472,6 +500,7 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		}
 	}
 	var p ImportPlan
+	p.pasted = opt.Pasted
 	p.unread = unreadTyped
 	p.Project = stackName(file)
 	p.lines = commandLines(written)
@@ -585,6 +614,10 @@ func PlanWith(ctx context.Context, file []byte, files map[string][]byte, opt Opt
 		} else if img := opt.BuiltImages[n]; sc.Build != nil && img != "" {
 			sc.Image = img
 			p.note(Warn, "%s: builds from source on the old server; it runs the image last built there (%s), copied across. Connect its repository to build it here.", n, img)
+		} else if sc.Build != nil && opt.Pasted {
+			// Said by the caller, in its own words, with the rest of the read.
+			p.Builds = append(p.Builds, n)
+			continue
 		} else if sc.Build != nil {
 			p.note(Unsupported, "%s: builds its image from source. Add it with Add an app, or set its repository in Source & build.", n)
 			continue
@@ -886,6 +919,16 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 				p.note(Info, "%s: the folder %s becomes the volume %s, its files copied; the path inside stays %s.", n, src, name, v.Target)
 				continue
 			}
+			// A file beside a pasted Compose file is asked for, never read from
+			// the server's disk: only what is beside it, and named like a file.
+			// Anything outside it (the Docker socket, /srv/data) is refused
+			// below, as for every import.
+			if p.pasted && err == nil && beside(rel) {
+				if !slices.ContainsFunc(p.NeedFiles, func(f NeedFile) bool { return f.Service == n && f.Path == filepath.ToSlash(rel) }) {
+					p.NeedFiles = append(p.NeedFiles, NeedFile{Service: n, Path: filepath.ToSlash(rel), Target: v.Target})
+				}
+				continue
+			}
 			p.note(Unsupported, "%s: mounts %s from the server's disk at %s. Paste the file with the import, or use a named volume.", n, filepath.ToSlash(rel), v.Target)
 		default:
 			p.note(Unsupported, "%s: a %s mount at %s is not supported.", n, v.Type, v.Target)
@@ -1004,6 +1047,17 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 		p.note(Warn, "%s: %s", n, err.Error())
 	}
 	return ps, db
+}
+
+// beside says whether rel, a path relative to a Compose file's folder, names
+// a file inside that folder: it does not climb out of it, and its last part
+// has an extension (a folder such as ./data is not a file to paste).
+func beside(rel string) bool {
+	rel = filepath.ToSlash(rel)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || path.IsAbs(rel) {
+		return false
+	}
+	return path.Ext(rel) != ""
 }
 
 // stackName is the file's top-level name:, read loosely, or "".

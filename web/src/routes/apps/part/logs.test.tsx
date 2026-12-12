@@ -683,3 +683,46 @@ describe('Logs: Live follows the output as a stream (#962)', () => {
 		}
 	})
 })
+
+describe('Logs: Live pins the start of its stops (#1861)', () => {
+	it('pins a new start each time Live goes on, and keeps it while Live stays on', async () => {
+		api()
+		const froms: { from: string; to: string | null }[] = []
+		const real = globalThis.fetch
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			const path = typeof input === 'string' ? input : input.toString()
+			if (path.startsWith(`${W}/projects/p1/logs/stopped`)) {
+				const q = new URL(path, 'http://x').searchParams
+				froms.push({ from: q.get('from') ?? '', to: q.get('to') })
+				return new Response(JSON.stringify({ copies: [], deaths: [] }), { status: 200 })
+			}
+			if (path.startsWith(`${W}/projects/p1/logs?`))
+				return new Response(JSON.stringify({ ...projectPage, lines: [] }), { status: 200 })
+			return real(input, init)
+		}) as typeof fetch
+		renderAt('/w1/apps/telema/logs?part=all')
+		await screen.findByLabelText('When')
+		const liveFroms = () => [...new Set(froms.filter((f) => f.to === null).map((f) => f.from))]
+		vi.useFakeTimers({ toFake: ['Date'] })
+		try {
+			vi.setSystemTime(new Date('2026-12-11T10:00:00Z'))
+			fireEvent.change(screen.getByLabelText('When'), { target: { value: 'live' } })
+			await waitFor(() => expect(liveFroms().length).toBeGreaterThan(0))
+			const first = liveFroms().at(-1) as string
+			// Live stays on and the page is read again: the start does not move.
+			vi.setSystemTime(new Date('2026-12-11T10:01:00Z'))
+			await new Promise((r) => setTimeout(r, 300))
+			expect(liveFroms()).toEqual([first])
+			// Off, then on again later: the start is pinned anew, to the new time.
+			fireEvent.change(screen.getByLabelText('When'), { target: { value: '1h' } })
+			await waitFor(() => expect(froms.some((f) => f.to !== null)).toBe(true))
+			vi.setSystemTime(new Date('2026-12-11T10:30:00Z'))
+			fireEvent.change(screen.getByLabelText('When'), { target: { value: 'live' } })
+			await waitFor(() => expect(liveFroms().length).toBe(2))
+			const second = liveFroms().at(-1) as string
+			expect(Date.parse(second) - Date.parse(first)).toBeGreaterThanOrEqual(29 * 60_000)
+		} finally {
+			vi.useRealTimers()
+		}
+	})
+})

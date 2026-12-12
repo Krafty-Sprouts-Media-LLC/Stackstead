@@ -152,6 +152,9 @@ export const STEP_LABEL: Record<string, string> = {
 export function stepWord(key: string | null | undefined): string {
 	const top = (key ?? '').split(':')[0]
 	if (top === 'health') return 'start'
+	// The hooks are steps of their own, read as the control server says them (#1863).
+	if (top === 'before') return 'before-release'
+	if (top === 'after') return 'after-deploy'
 	return top || 'deploy'
 }
 
