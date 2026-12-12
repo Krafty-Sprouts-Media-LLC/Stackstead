@@ -481,6 +481,15 @@ func TestAppDeploy_RetryOfANewBuiltPartTakesItsNewDatabaseAlong(t *testing.T) {
 		t.Fatalf("the new part's deploy = %s at %q, want failed at release", d.Status, d.FailedStep)
 	}
 	delete(g.h.failFor, "api/release")
+	// The request now starts api-db itself (#1878); put it back to never
+	// started, as a release made before that left it, so the retry has it to
+	// take along.
+	if _, err := g.pool.Exec(ctx, `update services set live_settings = null, live_image = null, live_tag = null where id = $1`, apiDB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.Exec(ctx, `delete from deployments where service_ids = array[$1::uuid]`, apiDB); err != nil {
+		t.Fatal(err)
+	}
 	before := len(startedNames(g.h, proto.JobStart))
 	g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": failed})
 	if d := g.wait(t, failed); d.Status != deploys.StatusSucceeded {
@@ -531,5 +540,128 @@ func TestAppDeploy_RetryTakesTheDatabaseAlongWithoutADeployGroup(t *testing.T) {
 	}
 	if names := startedNames(g.h, proto.JobStart)[before:]; !slices.Contains(names, "web-db") {
 		t.Fatalf("the retry started %v, want the database too", names)
+	}
+}
+
+// liveApp runs the fixture's first deploy (web and worker) to the end, so
+// the app is live.
+func (g *gitFixture) liveApp(t *testing.T) (project uuid.UUID, tag string) {
+	t.Helper()
+	project, tag, _ = g.twoBuiltAndADatabase(t)
+	first := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range first["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); d.Status != deploys.StatusSucceeded {
+			t.Fatalf("first run: %s (%s)", d.Status, d.Reason)
+		}
+	}
+	return project, tag
+}
+
+// newBuiltPartWithDB adds a new part built on GitHub, linked to a new
+// database of its own, and returns both. Its group is the same as web's when
+// withWebsGroup, else it has none.
+func (g *gitFixture) newBuiltPartWithDB(t *testing.T, withWebsGroup bool) (api, apiDB uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	api = g.service(t, g.env, "api")
+	g.fromGit(t, api, nil)
+	if _, err := g.pool.Exec(ctx, `update services set image = 'ghcr.io/harbourpine/booking/api', tag = 'latest', source = jsonb_set(source, '{active}', '"registry"') where id = $1`, api); err != nil {
+		t.Fatal(err)
+	}
+	apiDB = g.must(t, dev, "service.create", map[string]any{"environmentId": g.env, "name": "api-db", "image": "postgres", "tag": "18", "settings": map[string]any{"port": 5432}})["id"].(uuid.UUID)
+	if _, err := g.pool.Exec(ctx, `update services set kind = 'database' where id = $1`, apiDB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, apiDB, api); err != nil {
+		t.Fatal(err)
+	}
+	if withWebsGroup {
+		var grp uuid.UUID
+		if err := g.pool.QueryRow(ctx, `select group_id from services where id = $1`, g.web).Scan(&grp); err != nil {
+			t.Fatal(err)
+		}
+		g.must(t, dev, "service.set_group", map[string]any{"serviceId": api, "groupId": grp})
+	}
+	return api, apiDB
+}
+
+func ciCallWithAPI(project uuid.UUID, tag string) map[string]any {
+	call := ciCall(project, tag)
+	call["digests"] = map[string]string{"web": goodDigest, "worker": workerDigest, "api": workerDigest}
+	return call
+}
+
+// #1878: a new part built on GitHub added to a live app, with no deploy
+// group, starts its new linked database on its first deploy from GitHub.
+func TestAppDeploy_ANewUngroupedBuiltPartOnALiveAppStartsItsNewDatabase(t *testing.T) {
+	g := setupGit(t)
+	project, tag := g.liveApp(t)
+	_, apiDB := g.newBuiltPartWithDB(t, false)
+	before := len(startedNames(g.h, proto.JobStart))
+
+	out := g.must(t, dev, "deploy.request", ciCallWithAPI(project, tag))
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); d.Status != deploys.StatusSucceeded {
+			t.Fatalf("deployment %s = %s (%s)", id, d.Status, d.Reason)
+		}
+	}
+	names := startedNames(g.h, proto.JobStart)[before:]
+	if i, j := slices.Index(names, "api-db"), slices.Index(names, "api"); i < 0 || j < 0 || i > j {
+		t.Fatalf("started %v, want api-db and then api", names)
+	}
+	if slices.Contains(names, "web-db") {
+		t.Fatalf("started %v, want the app's ready-made parts left alone", names)
+	}
+	var live bool
+	if err := g.pool.QueryRow(context.Background(), `select live_settings is not null from services where id = $1`, apiDB).Scan(&live); err != nil || !live {
+		t.Fatalf("api-db is live = %v, %v", live, err)
+	}
+	if a := g.activity(t); len(a) == 0 || !strings.Contains(a[0], " It also starts api-db first, which never ran before.") {
+		t.Fatalf("activity = %q", a)
+	}
+}
+
+// #1878 rule (b): the new part joins the group of the live web and worker.
+// Its new database is taken along on the request; when it fails, the group
+// (live parts too) is held back, and the retry of the group takes the
+// database along again, so the request and the retry agree.
+func TestAppDeploy_ANewBuiltPartInALiveGroupTakesItsNewDatabaseAlongOnRequestAndRetry(t *testing.T) {
+	g := setupGit(t)
+	project, tag := g.liveApp(t)
+	api, apiDB := g.newBuiltPartWithDB(t, true)
+	g.h.failFor["api-db/start"] = "the database could not start"
+	before := len(startedNames(g.h, proto.JobStart))
+
+	out := g.must(t, dev, "deploy.request", ciCallWithAPI(project, tag))
+	var group uuid.UUID
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		d := g.wait(t, id)
+		if d.Status != deploys.StatusFailed {
+			t.Fatalf("deployment %s = %s, want failed", id, d.Status)
+		}
+		if slices.Contains(d.ServiceIDs, api) {
+			group = id
+		}
+	}
+	names := startedNames(g.h, proto.JobStart)[before:]
+	if !slices.Contains(names, "api-db") {
+		t.Fatalf("started %v, want api-db tried by the request", names)
+	}
+	if slices.Contains(names, "web") || slices.Contains(names, "api") {
+		t.Fatalf("started %v, want the group held back by the failing database", names)
+	}
+
+	delete(g.h.failFor, "api-db/start")
+	before = len(startedNames(g.h, proto.JobStart))
+	g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": group})
+	if d := g.wait(t, group); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the retry = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+	}
+	names = startedNames(g.h, proto.JobStart)[before:]
+	if !slices.Contains(names, "api-db") || slices.Contains(names, "web-db") {
+		t.Fatalf("the retry started %v, want api-db taken along and nothing else new", names)
+	}
+	if !slices.Contains(g.get(t, group).ServiceIDs, apiDB) {
+		t.Fatal("the retried deployment does not cover api-db")
 	}
 }

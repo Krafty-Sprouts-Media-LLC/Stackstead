@@ -170,8 +170,9 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 // (deploy.start_app): the never-deployed ready-made parts that are not
 // databases, and the new databases a part is linked to (databases first, so
 // they are up before the release step). A database no part is linked to is
-// left alone (#1846). It is empty unless the app was never deployed (no built
-// part has run), and leaves out a part that builds on the server (a Git part,
+// left alone (#1846). When some built parts already run, only the new databases of the
+// ones that never ran are returned. It is empty when every built part has
+// run, and leaves out a part that builds on the server (a Git part,
 // whose repository may not be set yet), which the workflow cannot deploy.
 func neverDeployedReadyMade(ctx context.Context, q db.Querier, ws, project uuid.UUID, built []services.Service) ([]services.Service, error) {
 	env, err := projects.ProductionEnvironment(ctx, q, ws, project)
@@ -182,8 +183,20 @@ func neverDeployedReadyMade(ctx context.Context, q db.Querier, ws, project uuid.
 	if err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc(built, func(b services.Service) bool { return b.LiveSettings != nil }) {
+	// A new built part added to a live app: its own first deploy still takes
+	// its new linked databases along (#1878), as its retry does, but the
+	// ready-made parts are left alone, since the app has run before.
+	var neverRan []services.Service
+	for _, b := range built {
+		if b.LiveSettings == nil {
+			neverRan = append(neverRan, b)
+		}
+	}
+	if len(neverRan) == 0 {
 		return nil, nil
+	}
+	if len(neverRan) < len(built) {
+		return newLinkedDatabases(ctx, q, ws, neverRan)
 	}
 	var parts []services.Service
 	for _, s := range all {
