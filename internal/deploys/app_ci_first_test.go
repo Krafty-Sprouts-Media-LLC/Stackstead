@@ -744,3 +744,58 @@ func TestAppDeploy_RetryOfADeploymentNotBuiltOnGitHubTakesNothingAlong(t *testin
 		t.Fatalf("the retry started %v, want nothing taken along", names)
 	}
 }
+
+// #1878 B3: the retry of a retry takes a new database along once. The first
+// retry writes the taken database into the deployment's parts; another new
+// database linked to the unit must not bring it back a second time on the
+// second retry (a duplicate id made the deployment wait for ever). The same
+// steps with no other new database are the control.
+func TestAppDeploy_ARetryOfARetryTakesEachNewDatabaseAlongOnce(t *testing.T) {
+	for _, other := range []bool{true, false} {
+		name := "control"
+		if other {
+			name = "another new database"
+		}
+		t.Run(name, func(t *testing.T) {
+			g := setupGit(t)
+			project, tag := g.liveApp(t)
+			api, apiDB := g.newBuiltPartWithDB(t, true)
+			if other {
+				g.newDBFor(t, "web-db2", g.web)
+			}
+			g.h.failFor["api-db/start"] = "the database could not start"
+
+			out := g.must(t, dev, "deploy.request", ciCallWithAPI(project, tag))
+			var group uuid.UUID
+			for _, id := range out["deploymentIds"].([]uuid.UUID) {
+				if d := g.wait(t, id); slices.Contains(d.ServiceIDs, api) {
+					group = id
+				}
+			}
+			g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": group})
+			if d := g.wait(t, group); d.Status != deploys.StatusFailed {
+				t.Fatalf("retry 1 = %s, want failed", d.Status)
+			}
+
+			delete(g.h.failFor, "api-db/start")
+			before := len(startedNames(g.h, proto.JobStart))
+			g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": group})
+			if d := g.wait(t, group); d.Status != deploys.StatusSucceeded {
+				t.Fatalf("retry 2 = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+			}
+			ids := g.get(t, group).ServiceIDs
+			if n := len(slices.DeleteFunc(slices.Clone(ids), func(id uuid.UUID) bool { return id != apiDB })); n != 1 {
+				t.Fatalf("service_ids hold api-db %d times: %v", n, ids)
+			}
+			started := 0
+			for _, n := range startedNames(g.h, proto.JobStart)[before:] {
+				if n == "api-db" {
+					started++
+				}
+			}
+			if started != 1 {
+				t.Fatalf("retry 2 started api-db %d times, want once", started)
+			}
+		})
+	}
+}

@@ -1054,6 +1054,9 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 					}
 				}
 			}
+			// A database an earlier retry already took along is one of the
+			// deployment's own parts now: never add it a second time (#1878).
+			take = slices.DeleteFunc(take, func(s services.Service) bool { return slices.Contains(old.ServiceIDs, s.ID) })
 			takeAlong := len(take) > 0
 			takeIDs := slices.Clone(old.ServiceIDs)
 			for _, s := range take {
