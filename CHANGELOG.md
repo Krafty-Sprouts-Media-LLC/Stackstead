@@ -7,6 +7,13 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- A new built part added to an app that already runs now starts its new linked database when its first deploy comes from GitHub, as its retry already did, so its release step has a database to reach. The parts that already run are left alone (#1878).
+- The deploy list shows the commit's short id for an app's deploy from GitHub from the start, not a long one or a blank while its database starts first (#1875).
+- The deploys of an app after a Compose import now say what happened ("Started again after the Compose import") instead of "Moved to its managed database" (#1865).
+- The Compose import guide now says that apps already deployed start again as they run now, and that their staged changes stay staged (#1866).
+
 ## [1.14.3] - 2026-12-12
 
 Retrying a failed first deploy from GitHub starts its database, and an app keeps its own database user on every deploy. Update with the **Update** button; helpers update themselves.
