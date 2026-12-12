@@ -263,7 +263,7 @@ func nextByKey(gens []sendState, g sendState) *sendState {
 	return next
 }
 
-// spoolRestarted records in the app's activity that the helper restarted its
+// spoolRestarted records in the workspace's activity that the helper restarted its
 // database so it reaches its spool folder (#1939), once for each restart:
 // the helper says it with every report until it is replaced.
 func (d *Deps) spoolRestarted(ctx context.Context, ws, svc uuid.UUID, at time.Time) {
@@ -276,9 +276,15 @@ func (d *Deps) spoolRestarted(ctx context.Context, ws, svc uuid.UUID, at time.Ti
 		}
 		return
 	}
+	// Activity is one list for the workspace: name the part, so it is known which one.
+	name := "the database"
+	var part string
+	if err := d.Pool.QueryRow(ctx, `select name from services where id = $1 and workspace_id = $2`, svc, ws).Scan(&part); err == nil && part != "" {
+		name = part
+	}
 	if err := activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead",
 		Action: ActivitySpoolRestart, TargetKind: "service", TargetID: svc.String(),
-		Summary: "Restarted the database so it can reach its spool folder (where it keeps its changes until they are sent)",
+		Summary: "Restarted " + name + " so it can reach its spool folder (where it keeps its changes until they are sent)",
 		Detail:  map[string]any{"restartedAt": stamp}}); err != nil {
 		d.logf("backups: could not record the restart of %s: %v", svc, err)
 	}

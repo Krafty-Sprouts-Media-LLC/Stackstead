@@ -518,7 +518,12 @@ func TestSpoolRestartIsRecordedOnce(t *testing.T) {
 		backups.ActivitySpoolRestart, db.String()).Scan(&n, &summary); err != nil {
 		t.Fatal(err)
 	}
-	if n != 1 || !strings.HasPrefix(summary, "Restarted the database so it can reach its spool folder") {
+	var name string
+	if err := x.pool.QueryRow(context.Background(), `select name from services where id = $1`, db).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	// Activity is one list for the workspace: the entry names the part.
+	if n != 1 || !strings.HasPrefix(summary, "Restarted "+name+" so it can reach its spool folder") {
 		t.Fatalf("activity entries = %d, %q", n, summary)
 	}
 	st.RestartedAt = at(15, 30)
