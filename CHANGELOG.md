@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Added
+
+- Add an app starts an app from an image or a pasted Compose file, with no GitHub needed, and shows the same proposal as for a repository (#192). An image that names a version (`:1`) follows that line; an app from a Compose file is not watched yet. Nothing changes for apps you already have.
+
 ## [1.14.5] - 2026-12-12
 
 An app's first deploy makes its volumes before the release step, and an app built on GitHub gets its first deploy from GitHub, with a button to run the workflow by hand. Update with the **Update** button; helpers update themselves.
