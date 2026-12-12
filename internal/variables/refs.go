@@ -218,14 +218,11 @@ func Mentioned(value string) []string {
 // as Compose reads it: a bare $NAME counts, $$ is a plain $ and $${ is text.
 func MentionedInCompose(text string) []string {
 	var names []string
-	depth := 0
 	r := Reader{Compose: true}
 	r.At = func(name, op, arg string) string {
 		names = append(names, name)
 		if op != ":?" && op != "?" {
-			depth++
 			r.Read(arg)
-			depth--
 		}
 		return ""
 	}
