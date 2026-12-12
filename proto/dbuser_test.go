@@ -1,7 +1,10 @@
 // Tests for the shared classifier of user-job errors.
 package proto
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The shared classifier of user-job errors: which proof errors tested
 // nothing, and which Ensure errors mean it could not run at all (#1882, #1883).
@@ -28,6 +31,16 @@ func TestDBUserErrorClasses(t *testing.T) {
 	} {
 		if got := DBUserEnsureCouldNotRun(msg); got != want {
 			t.Errorf("DBUserEnsureCouldNotRun(%q) = %v, want %v", msg, got, want)
+		}
+	}
+}
+
+// The prefixes go into a SQL like: none may hold a wildcard character
+// unescaped by the caller's care, so the test fails if one is added.
+func TestDBUserProofUntestedPrefixesHaveNoLikeWildcards(t *testing.T) {
+	for _, p := range DBUserProofUntestedPrefixes() {
+		if strings.ContainsAny(p, `%_\`) {
+			t.Errorf("prefix %q holds a LIKE wildcard", p)
 		}
 	}
 }

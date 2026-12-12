@@ -20,8 +20,8 @@ What a deploy takes:
 Outside a deploy nothing changes: a user not proved is not in the address (`ownUser` without the trust).
 
 Two things keep the exception honest:
-- **What a proof or an Ensure says is read in one place** (`proto/dbuser.go`). `DBUserProofUntested` says a proof tested nothing. `DBUserEnsureCouldNotRun` says an Ensure could not run at all (the database stopped or moving, no way into containers): the proof's failure that led to it is then not stored, as nothing about the user is known (#1883). A proof that found the app absent never raises the sign-in outage alert (#1884).
-- **A failing step says it** (#1869). When a release step or a health check fails while the address carries a user not proved yet, its message ends with "It signed in as its new own user shop_web, not proved yet." The name only, never the password.
+- **What a proof or an Ensure says is read in one place** (`proto/dbuser.go`). `DBUserProofUntested` says a proof tested nothing. `DBUserEnsureCouldNotRun` says an Ensure could not run at all (the database stopped or moving, no way into containers): when the proof tested nothing as well, the Ensure's error is not stored as the user's failure, and a stored failure is never replaced by words that tested nothing. A proof that really ran and failed is stored even when Ensure could not run (#1883). A proof that found the app absent never raises the sign-in outage alert (#1884); the other untested answers still alert on a second try.
+- **A failing step says it** (#1869). When a release step or a health check fails while the address carries a user not proved yet, its message ends with "It uses its new own database user shop_web, which has not been checked yet." The name only, never the password.
 
 ## What it costs
 

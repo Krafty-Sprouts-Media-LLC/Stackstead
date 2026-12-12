@@ -1040,8 +1040,8 @@ func (r *deployRun) logTargets() []TriggerEvent {
 	return r.logTo
 }
 
-// withUnprovedNote adds to a failed step's message that the part signed in as
-// its new own database user, which has not signed in from the app's network
+// withUnprovedNote adds to a failed step's message that the part uses its new
+// own database user, which has not signed in from the app's network
 // yet, so the user is a suspect when the step's own error does not say (#1869).
 // It names the user, never its password.
 func withUnprovedNote(msg string, users []string) string {
@@ -1049,9 +1049,9 @@ func withUnprovedNote(msg string, users []string) string {
 		return msg
 	}
 	slices.Sort(users)
-	note := "It signed in as its new own user " + users[0] + ", not proved yet."
+	note := "It uses its new own database user " + users[0] + ", which has not been checked yet."
 	if len(users) > 1 {
-		note = "It signed in as its new own users " + strings.Join(users[:len(users)-1], ", ") + " and " + users[len(users)-1] + ", not proved yet."
+		note = "It uses its new own database users " + strings.Join(users[:len(users)-1], ", ") + " and " + users[len(users)-1] + ", which have not been checked yet."
 	}
 	msg = strings.TrimRight(msg, " \n")
 	if msg != "" && !strings.HasSuffix(msg, ".") && !strings.HasSuffix(msg, "!") && !strings.HasSuffix(msg, "?") {

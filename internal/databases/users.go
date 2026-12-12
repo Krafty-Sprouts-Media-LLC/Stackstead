@@ -134,7 +134,7 @@ func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, database
 func untestedLike() []string {
 	var out []string
 	for _, p := range proto.DBUserProofUntestedPrefixes() {
-		out = append(out, p+"%")
+		out = append(out, strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(p)+"%")
 	}
 	return out
 }
@@ -910,22 +910,24 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 		return errStarting // nothing was tried
 	}
 	ensureFailed := false // Ensure could not run, so the proof's last word stands
+	untested := err != nil && proto.DBUserProofUntested(err.Error())
 	if err != nil && !strings.Contains(err.Error(), "not connected") {
 		// A restored or moved database may have lost the user: make it again.
 		_, eerr := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserEnsure, User: name, Password: pw})
 		switch {
 		case eerr == nil:
 			_, err = u.job(ctx, t, j)
-		case !notOnServer(err) && (errors.Is(eerr, errStarting) || proto.DBUserEnsureCouldNotRun(eerr.Error())):
-			// The user could not be set up at all (the database is stopped or
-			// moving, the helper cannot reach into containers): nothing was
-			// tried, so the proof's failure is not stored as the user's (#1883).
+		case untested && (errors.Is(eerr, errStarting) || proto.DBUserEnsureCouldNotRun(eerr.Error())):
+			// The proof tested nothing and Ensure could not run (the database is
+			// stopped or moving, the helper cannot reach into containers): there
+			// is nothing to say about the user, and the stored failure, if any,
+			// stays as it is (#1883).
 			if errors.Is(eerr, errStarting) {
 				return errStarting
 			}
 			return nil
-		case notOnServer(err) && !errors.Is(eerr, errStarting) && !strings.Contains(eerr.Error(), "not connected"):
-			err = eerr // the real reason, not that the app is absent
+		case untested && !strings.Contains(eerr.Error(), "not connected"):
+			err = eerr // the real reason, not that the proof tested nothing
 		default:
 			ensureFailed = true
 		}
@@ -943,7 +945,7 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 		if xerr := u.Pool.QueryRow(ctx, `select proof_error from database_users where id = $1`, id).Scan(&before); xerr != nil {
 			return xerr
 		}
-		if notOnServer(err) && ensureFailed && before != "" {
+		if untested && ensureFailed && before != "" {
 			// Ensure could not run, so the app being absent says nothing new:
 			// keep the failure a deploy must not trust. When Ensure worked it
 			// set the role and password again, the old failure is stale, and

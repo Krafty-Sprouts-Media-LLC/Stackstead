@@ -376,7 +376,7 @@ func TestDeploy_AFailedStepSaysTheOwnUserIsNotProvedYet(t *testing.T) {
 			}
 			var user string
 			_ = f.pool.QueryRow(ctx, `select name from database_users where service_id = $1`, f.web).Scan(&user)
-			note := "It signed in as its new own user " + user + ", not proved yet."
+			note := "It uses its new own database user " + user + ", which has not been checked yet."
 			if got := strings.Contains(d.Reason, note); got != c.want {
 				t.Fatalf("reason = %q, note present = %v, want %v", d.Reason, got, c.want)
 			}

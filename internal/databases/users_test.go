@@ -737,29 +737,63 @@ func TestProofNotOnServerAfterAnEnsureThatWorked(t *testing.T) {
 }
 
 // An Ensure that could not run at all (the database stopped, its environment
-// moving, a helper with no way into containers) says nothing about the user,
-// so the proof's failure that led to it is not stored as a real one: a deploy
-// in the next minutes would fall back to the owner for nothing (#1883).
-func TestProofKeepsNoFailureWhenEnsureCouldNotRun(t *testing.T) {
+// moving, a helper with no way into containers) says nothing about the user
+// (#1883). A proof that really ran and failed is still stored, so a deploy does
+// not trust a broken user; a proof that tested nothing is not stored as a
+// failure, and neither is Ensure's own text.
+func TestProofWhenEnsureCouldNotRun(t *testing.T) {
 	for _, why := range []string{
 		proto.DBUserNotRunning + ", so its users cannot be changed now.",
 		"web is moving; its database users are left as they are until the move ends.",
 		proto.DBUserNoContainers,
 	} {
 		t.Run(why, func(t *testing.T) {
+			// The proof really failed: that is stored.
 			w := newUsersWorld(t)
 			w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
-			w.h.signInErr = "password authentication failed"
-			w.h.ensureErr = why
+			w.h.signInErr, w.h.ensureErr = "password authentication failed", why
+			w.tick(t)
+			if us := w.users(t); len(us) != 1 || !strings.Contains(us[0].ProofError, "password authentication failed") {
+				t.Fatalf("users = %+v: a real failure was dropped", us)
+			}
+			// The proof tested nothing: Ensure's words are not a failure.
+			w = newUsersWorld(t)
+			w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+			w.h.needsDeploy, w.h.ensureErr = true, why
 			w.tick(t)
 			w.now = w.now.Add(10 * time.Minute)
 			w.tick(t)
 			us := w.users(t)
-			if len(us) != 1 || us[0].ProofError != "" {
-				t.Fatalf("users = %+v: a failure from a setup that could not run was stored", us)
+			if len(us) != 1 || strings.Contains(us[0].ProofError, "cannot be changed") || strings.Contains(us[0].ProofError, "moving") || strings.Contains(us[0].ProofError, "reach into") {
+				t.Fatalf("users = %+v: Ensure's words were stored as a failure", us)
 			}
-			if _, ok := w.a.open[alerts.KindDatabaseSignIn+w.web.String()]; ok {
-				t.Fatal("a sign-in alert was raised for a user that was never tried")
+			if a, ok := w.a.open[alerts.KindDatabaseSignIn+w.web.String()]; ok {
+				t.Fatalf("alert raised: %+v", a)
+			}
+		})
+	}
+}
+
+// A stored real failure is not replaced by a later proof that tested nothing
+// when Ensure fails for a real reason (the untested text would make a deploy
+// trust a broken user), whichever way it tested nothing (#1882, #1883).
+func TestUntestedProofDoesNotReplaceARealFailure(t *testing.T) {
+	for _, untested := range []string{
+		proto.DBUserCouldNotTry + " docker run failed",
+		proto.DBUserDatabaseNotOnServer,
+		proto.DBUserAppNoNetwork,
+	} {
+		t.Run(untested, func(t *testing.T) {
+			w := newUsersWorld(t)
+			w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+			w.h.signInErr = "password authentication failed"
+			w.tick(t)
+			w.h.signInErr, w.h.ensureErr = untested, "could not set the password"
+			w.now = w.now.Add(10 * time.Minute)
+			w.tick(t)
+			us := w.users(t)
+			if len(us) != 1 || proto.DBUserProofUntested(us[0].ProofError) || us[0].ProofError == "" {
+				t.Fatalf("proof error = %+v, want a real failure", us)
 			}
 		})
 	}
