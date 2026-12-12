@@ -502,3 +502,34 @@ func TestTwoDropsAtOneInstantAreBothActedOn(t *testing.T) {
 		t.Fatalf("a repeated drop ended another generation: %d generations", n)
 	}
 }
+
+// #1939: the helper's restart of a database for its spool folder is
+// recorded once in the app's activity, however often it is said.
+func TestSpoolRestartIsRecordedOnce(t *testing.T) {
+	x := newSched(t)
+	db, g := x.sendingDatabase(t)
+	x.base(t, g.ID, db, at(14, 10))
+	st := proto.WALState{ServiceID: db.String(), Timeline: "0a1", Prefix: g.Prefix, LastSentAt: at(14, 20), LastOKAt: at(14, 20), RestartedAt: at(14, 21)}
+	x.report(t, at(14, 22), st)
+	x.report(t, at(14, 23), st)
+	var n int
+	var summary string
+	if err := x.pool.QueryRow(context.Background(), `select count(*), coalesce(max(summary), '') from activity where action = $1 and target_id = $2`,
+		backups.ActivitySpoolRestart, db.String()).Scan(&n, &summary); err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	if err := x.pool.QueryRow(context.Background(), `select name from services where id = $1`, db).Scan(&name); err != nil {
+		t.Fatal(err)
+	}
+	// Activity is one list for the workspace: the entry names the part.
+	if n != 1 || !strings.HasPrefix(summary, "Restarted "+name+" so it can reach its spool folder") {
+		t.Fatalf("activity entries = %d, %q", n, summary)
+	}
+	st.RestartedAt = at(15, 30)
+	x.report(t, at(15, 31), st)
+	_ = x.pool.QueryRow(context.Background(), `select count(*) from activity where action = $1 and target_id = $2`, backups.ActivitySpoolRestart, db.String()).Scan(&n)
+	if n != 2 {
+		t.Fatalf("a second restart: %d entries", n)
+	}
+}

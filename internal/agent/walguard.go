@@ -75,7 +75,18 @@ type walSend struct {
 	// reboundAt is when the guard last restarted the database to bind its
 	// spool folder again (#1750).
 	reboundAt time.Time
+	// restartedAt is when that repair restarted the database (#1939): said
+	// to the control server for the app's activity, and the copy trouble PostgreSQL
+	// still shows is not reported for repairGrace after it.
+	restartedAt time.Time
 }
+
+// repairGrace is how long after the guard restarted a database to bind its
+// spool folder again that what PostgreSQL still shows of the failed copies
+// (failing, files waiting) is left unreported: the files go out within
+// seconds, and an alert for a problem the repair has just cleared asks the
+// owner to do what was done (#1939). A copy still failing after it is said.
+const repairGrace = 5 * time.Minute
 
 // PGArchive is what PostgreSQL says about copying its changes into the
 // spool: pg_wal's size, the WAL files waiting to be copied (.ready) and the
@@ -208,6 +219,12 @@ func (r *Reconciler) WALStates() []proto.WALState {
 		st.DroppedAt, st.Dropped, st.DroppedPrefix = w.DroppedAt, w.Dropped, w.DroppedPrefix
 		st.PGWALBytes, st.ArchiveReady, st.ArchiveFailing = w.pg.WALBytes, w.pg.Ready, w.pg.Failing
 		st.ArchiveOldestSecs = int64(w.pg.OldestReady / time.Second)
+		if !w.restartedAt.IsZero() {
+			st.RestartedAt = w.restartedAt
+			if r.now().Sub(w.restartedAt) < repairGrace {
+				st.ArchiveReady, st.ArchiveFailing, st.ArchiveOldestSecs = 0, false, 0
+			}
+		}
 		r.spoolMu.Unlock()
 		out = append(out, st)
 	}
@@ -563,6 +580,9 @@ func (r *Reconciler) rebind(ctx context.Context, k, id string, now time.Time) {
 		}
 		return
 	}
+	r.spoolMu.Lock()
+	w.restartedAt = now
+	r.spoolMu.Unlock()
 	if r.Logf != nil {
 		r.Logf("Database %s could not reach its spool folder (it was removed under it), so it was restarted to bind the folder again; its waiting changes are copied now.", id)
 	}

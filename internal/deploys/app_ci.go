@@ -3,6 +3,9 @@
 // is deployed with its own image, ghcr.io/<owner>/<app>/<part>:<commit>@<digest>.
 // Parts that run a ready-made image (PostgreSQL, Redis) are left alone, except
 // on the app's first deploy, when the ones never deployed start first (#1841).
+// A new built part added to a live app takes its new databases along on its
+// first deploy (#1878); if one fails to start, only the deploy group (or part)
+// that holds that new part waits.
 // The deploys are one batch, run one after another like any deploy of an app
 // (#901), and each deploy group is one deployment, so its release step runs
 // once. The call comes from the app's workflow, which signs in with GitHub's
@@ -111,7 +114,9 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 	// deployed) also starts the ready-made parts nothing has started yet
 	// (#1841), as a dashboard first deploy of the app does: they come first
 	// in the batch, so a database is up before the release step needs it.
-	// On every later run, ready-made parts are left alone.
+	// On every later run, ready-made parts are left alone, except the new
+	// databases of built parts that never ran, which their first deploy takes
+	// along (#1878).
 	fresh, err := neverDeployedReadyMade(ctx, tx, c.WorkspaceID, project, built)
 	if err != nil {
 		return actions.Result{}, err
@@ -121,6 +126,14 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 	}
 	batch := uuid.Must(uuid.NewV7())
 	var reqs []Request
+	env, err := projects.ProductionEnvironment(ctx, tx, c.WorkspaceID, project)
+	if err != nil {
+		return actions.Result{}, err
+	}
+	inApp, err := services.InEnvironment(ctx, tx, c.WorkspaceID, env)
+	if err != nil {
+		return actions.Result{}, err
+	}
 	// answer is the first deployment that holds a built part: the one the
 	// workflow is told about, never a database's.
 	answer := -1
@@ -135,6 +148,23 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 			if answer < 0 {
 				answer = len(reqs)
 			}
+		}
+		// The unit waits only for the new databases its own parts need, the
+		// same set its retry takes along (#1878); createAll keeps those the
+		// batch actually starts.
+		var unit []services.Service
+		for _, s := range inApp {
+			if u.service != nil && s.ID == *u.service || u.group != nil && s.GroupID != nil && *s.GroupID == *u.group {
+				unit = append(unit, s)
+			}
+		}
+		waits, err := waitedDatabases(ctx, tx, c.WorkspaceID, unit, built, func(b services.Service) bool { return b.LiveSettings == nil })
+		if err != nil {
+			return actions.Result{}, err
+		}
+		req.takenAlong = map[uuid.UUID]bool{}
+		for _, w := range waits {
+			req.takenAlong[w.ID] = true
 		}
 		reqs = append(reqs, req)
 	}
@@ -170,9 +200,11 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 // (deploy.start_app): the never-deployed ready-made parts that are not
 // databases, and the new databases a part is linked to (databases first, so
 // they are up before the release step). A database no part is linked to is
-// left alone (#1846). It is empty unless the app was never deployed (no built
-// part has run), and leaves out a part that builds on the server (a Git part,
-// whose repository may not be set yet), which the workflow cannot deploy.
+// left alone (#1846). When some built parts already run, only the new
+// databases of the ones that never ran are returned. It is empty when every
+// built part has run, and leaves out a part that builds on the server (a Git
+// part, whose repository may not be set yet), which the workflow cannot
+// deploy.
 func neverDeployedReadyMade(ctx context.Context, q db.Querier, ws, project uuid.UUID, built []services.Service) ([]services.Service, error) {
 	env, err := projects.ProductionEnvironment(ctx, q, ws, project)
 	if err != nil {
@@ -182,12 +214,24 @@ func neverDeployedReadyMade(ctx context.Context, q db.Querier, ws, project uuid.
 	if err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc(built, func(b services.Service) bool { return b.LiveSettings != nil }) {
+	// A new built part added to a live app: its own first deploy still takes
+	// its new linked databases along (#1878), as its retry does, but the
+	// ready-made parts are left alone, since the app has run before.
+	var neverRan []services.Service
+	for _, b := range built {
+		if b.LiveSettings == nil {
+			neverRan = append(neverRan, b)
+		}
+	}
+	if len(neverRan) == 0 {
 		return nil, nil
+	}
+	if len(neverRan) < len(built) {
+		return newLinkedDatabases(ctx, q, ws, neverRan)
 	}
 	var parts []services.Service
 	for _, s := range all {
-		if s.Kind != services.KindDatabase && s.LiveSettings == nil && s.Source.Active != services.SourceGit && !slices.ContainsFunc(built, func(b services.Service) bool { return b.ID == s.ID }) {
+		if neverStartedReadyMade(s, built) {
 			parts = append(parts, s)
 		}
 	}
@@ -198,6 +242,83 @@ func neverDeployedReadyMade(ctx context.Context, q db.Querier, ws, project uuid.
 		return nil, err
 	}
 	return append(linked, parts...), nil
+}
+
+// neverStartedReadyMade says whether s is a ready-made part, other than a
+// database, that nothing has started and that does not build on the server:
+// what an app's first deploy from GitHub starts too (#1841).
+func neverStartedReadyMade(s services.Service, built []services.Service) bool {
+	return s.Kind != services.KindDatabase && s.LiveSettings == nil && s.Source.Active != services.SourceGit &&
+		!slices.ContainsFunc(built, func(b services.Service) bool { return b.ID == s.ID })
+}
+
+// waitedDatabases is the new databases a deployment unit of an app's deploy
+// from GitHub waits for (#1878), the one rule the request and the retry both
+// use. unit is the unit's parts; built is the app's parts built from a
+// repository; neverRan says whether a built part had never run when the
+// request was made. The set is the new databases linked to the never-ran
+// built parts in the unit. On a whole-app first deploy (every built part of
+// the app never ran) the never-started ready-made parts of the unit count
+// too, as the request starts them (#1841); a ready-made part that already
+// runs never does. Another part of the unit linked to the same database does
+// not make the unit wait for it.
+func waitedDatabases(ctx context.Context, q db.Querier, ws uuid.UUID, unit, built []services.Service, neverRan func(services.Service) bool) ([]services.Service, error) {
+	whole := len(built) > 0
+	for _, b := range built {
+		whole = whole && neverRan(b)
+	}
+	var src []services.Service
+	for _, s := range unit {
+		switch {
+		case slices.ContainsFunc(built, func(b services.Service) bool { return b.ID == s.ID }):
+			if neverRan(s) {
+				src = append(src, s)
+			}
+		case whole && neverStartedReadyMade(s, built):
+			src = append(src, s)
+		}
+	}
+	if len(src) == 0 {
+		return nil, nil
+	}
+	return newLinkedDatabases(ctx, q, ws, src)
+}
+
+// retryWaitedDatabases is waitedDatabases for the retry of a failed
+// deployment of a deploy from GitHub: the app's state is read again, but a
+// built part that went live in an earlier deployment of the same batch (and
+// never ran before the batch) still counts as never run, as it did on the
+// request.
+func retryWaitedDatabases(ctx context.Context, q db.Querier, ws uuid.UUID, old Deployment, parts []services.Service) ([]services.Service, error) {
+	if len(parts) == 0 {
+		return nil, nil
+	}
+	all, err := services.InEnvironment(ctx, q, ws, parts[0].EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	built := services.BuiltFromGit(all)
+	var failure error
+	neverRan := func(s services.Service) bool {
+		if s.LiveSettings == nil {
+			return true
+		}
+		if old.BatchID == nil {
+			return false
+		}
+		var first bool
+		if err := q.QueryRow(ctx, `select exists (select 1 from deployments where workspace_id = $1 and batch_id = $2 and status = 'succeeded' and $3 = any(service_ids))
+			and not exists (select 1 from deployments where workspace_id = $1 and status = 'succeeded' and $3 = any(service_ids)
+				and created_at < (select min(created_at) from deployments where workspace_id = $1 and batch_id = $2))`, ws, *old.BatchID, s.ID).Scan(&first); err != nil {
+			failure = err
+		}
+		return first
+	}
+	out, err := waitedDatabases(ctx, q, ws, parts, built, neverRan)
+	if failure != nil {
+		return nil, failure
+	}
+	return out, err
 }
 
 var (
