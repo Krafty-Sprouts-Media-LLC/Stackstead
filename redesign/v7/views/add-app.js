@@ -4,7 +4,7 @@
 // variables. One Deploy, which streams on the same page, then "Open it".
 
 function resetAdd() {
-	S.add = { q: '', repo: null, shown: 0, reading: false, server: null, from: null, keep: {}, managed: {}, mem: {}, vals: {}, addr: 'stackstead', own: '', auto: true, gate: true, where: 'github', backup: null, showAll: false, phase: 'pick', dep: null }
+	S.add = { q: '', repo: null, shown: 0, reading: false, server: null, from: null, keep: {}, managed: {}, mem: {}, vals: {}, addr: 'stackstead', own: '', auto: true, gate: true, where: 'github', backup: null, showAll: false, phase: 'pick', dep: null, code: 'gh', img: '', yaml: '', srcName: '', mounts: {} }
 }
 resetAdd()
 INPUT.addQ = (v) => { S.add.q = v; render() }
@@ -62,7 +62,7 @@ ACT.addWhere = (v) => { S.add.where = v; render() }
 ACT.addShowAll = () => { S.add.showAll = !S.add.showAll; render() }
 ACT.addFocusNeed = () => { const el = $$('[data-in="addVal"]').find((x) => !x.value.trim()); if (el) { el.focus(); el.scrollIntoView({ block: 'center', behavior: 'smooth' }) } }
 
-function nameOf() { const r = S.repos.find((x) => x.id === S.add.repo); return r ? r.name : '' }
+function nameOf() { if (window.SOURCES && SOURCES[S.add.repo]) return S.add.srcName.trim() || SOURCES[S.add.repo].name; const r = S.repos.find((x) => x.id === S.add.repo); return r ? r.name : '' }
 function missing() { const rd = chosenRead(); return rd ? rd.vars.filter((v) => v.to === 'need' && !(S.add.vals[v.k] || '').trim()) : [] }
 
 function drawSummary() {
@@ -73,6 +73,7 @@ function summaryHTML() {
 	const rd = chosenRead(), name = nameOf(), parts = addParts(), srv = S.add.server ? srvOf(S.add.server) : null
 	const miss = missing()
 	const managed = parts.filter((p) => p.managed).length
+	const mountsLeft = (rd.mounts || []).filter(([f]) => !(S.add.mounts[f] || '').trim())
 	const todos = rd.leftOut.filter((lo) => lo.todo && !S.add.keep[lo.id]).length
 	const exc = rd.leftOut.filter((lo) => S.add.keep[lo.id]).length
 	const addr = S.add.addr === 'stackstead' ? S.add.repo + '.' + S.workspace.domain : S.add.addr === 'own' ? S.add.own || 'your domain' : 'None'
@@ -82,14 +83,15 @@ function summaryHTML() {
 		['Memory', fmtMb(addTotal()) + ' limits · sets aside about ' + fmtMb(addBooked())],
 		['Address', addr],
 		['Variables', miss.length ? miss.length + ' still need you' : 'All set'],
+		...(rd.mounts ? [['Files', mountsLeft.length ? mountsLeft.length + ' still to paste' : 'All pasted']] : []),
 	]
 	if (todos) rows.push(['To do', plural(todos, 'item') + ' for ' + name])
 	if (exc) rows.push(['Exceptions', String(exc)])
-	const ready = !miss.length && srv && !(S.add.addr === 'own' && !S.add.own.trim())
+	const ready = !miss.length && !mountsLeft.length && srv && !(S.add.addr === 'own' && !S.add.own.trim())
 	return `<h2 class="h2">Summary</h2>
 		<div style="margin-top:6px">${rows.map(([k, v]) => `<div class="kv" style="border-top:1px solid var(--line)"><span>${k}</span><span>${esc(v)}</span></div>`).join('')}</div>
 		${ready ? `<button class="btn primary go-btn" data-act="addDeploy">${ic('rocket')}${S.add.where === 'github' ? 'Add' : 'Deploy'} ${esc(name)}</button><p class="small muted" style="text-align:center;margin-top:8px">Everything else is ready.</p>`
-			: `<button class="btn go-btn" data-act="addFocusNeed">${!srv ? 'No server has room' : miss.length ? esc(miss[0].k) + ' still needs a value' : 'Type your domain'}</button><p class="small muted" style="text-align:center;margin-top:8px">${!srv ? 'Add a server, or leave out a part.' : 'Everything else is ready.'}</p>`}`
+			: `<button class="btn go-btn" data-act="addFocusNeed">${!srv ? 'No server has room' : mountsLeft.length ? esc(mountsLeft[0][0].split('/').pop()) + ' still needs pasting' : miss.length ? esc(miss[0].k) + ' still needs a value' : 'Type your domain'}</button><p class="small muted" style="text-align:center;margin-top:8px">${!srv ? 'Add a server, or leave out a part.' : 'Everything else is ready.'}</p>`}`
 }
 
 function memSeg(p, srv) {
@@ -108,9 +110,9 @@ function addAppView() {
 	const repos = S.repos.filter((r) => !q || (r.name + ' ' + r.full).toLowerCase().includes(q)).sort((x, y) => !!x.added - !!y.added || y.pushed - x.pushed)
 	const fromSrv = A.from ? srvOf(A.from) : null
 
-	const pick = `<section>
+	const pick = isSrc() ? sourcePickHTML() : `<section>
 		<h2 class="h2">Where its code is</h2>
-		<div style="margin-top:10px">${segHTML('codeFrom', [['gh', ic('github', 'sm') + 'GitHub'], ['image', 'An image'], ['compose', 'A Compose file'], ['dokploy', 'From Dokploy']], 'gh', 'sm')}</div>
+		<div style="margin-top:10px">${srcSeg()}</div>
 		${A.repo ? `<div class="line" style="margin-top:12px;border-radius:12px;background:var(--fill);padding:10px 14px">${ic('github')}<span style="flex:1;min-width:0"><b>${esc(name)}</b> <span class="mono small muted">${esc(S.repos.find((x) => x.id === A.repo).full)}, main</span></span><button class="ulink small" data-act="addAnother">Choose another</button></div>`
 			: `<label class="searchbox" style="margin-top:14px;display:block;max-width:420px">${ic('search', 'sm')}<input id="addq" class="input" placeholder="Type to find a repository (try hap)" value="${esc(A.q)}" data-in="addQ" autocomplete="off"></label>
 			<div class="lines repo-list">${repos.map((r) => `<a class="line repo" href="#/new/app" data-act="pickRepo" data-a="${r.id}">${ic('github', 'muted')}<span style="flex:1;min-width:0"><b>${esc(r.name)}</b> <span class="mono small muted">${esc(r.full)}</span><span class="small muted" style="display:block">${r.added ? 'Already here' : esc(r.what)}</span></span>${r.added ? `<span class="tag ok">Added</span>` : `<span class="small muted hide-s">pushed ${agoText(r.pushed)}</span>`}${ic('right', 'muted')}</a>`).join('') || '<p class="empty">No repository called that. <button class="link" data-act="openSite" data-a="github.com/apps/stackstead">Share more on GitHub</button></p>'}</div>`}
@@ -141,6 +143,8 @@ function addAppView() {
 						<div class="row-flex small" style="margin-top:8px;gap:8px"><span class="muted">Memory</span>${memSeg(p, srv)}${p.mem === (rd.parts.find((x) => x.id === p.id) || {}).mem ? '<span class="tag brand" style="height:18px">suggested</span>' : ''}</div><p class="small muted" style="margin-top:4px">Set aside on the server: about ${fmtMb(bookOf(p))}. Stackstead keeps this much of the server's memory free for it, so other apps can't take it. Until it has run for a day, that's half of its ${fmtMb(p.mem)} limit; then it follows what it really uses.</p></div></div>`).join('')}
 			</section>
 
+			${mountsHTML(rd)}
+
 			${rd.leftOut.length ? `<section class="sec"><h2 class="h2">Left out, the Stackstead way ${hint('A part whose only job Stackstead already does, once, for every app, is left out. Each thing it did is shown with where it goes now. Keeping it is allowed; it is then an exception, marked on the app and counted on Home.')}</h2>
 				${rd.leftOut.map((lo) => `<div class="a-part" style="border-top:0;padding-bottom:4px"><span class="pi" style="background:var(--warn-soft);color:var(--warn)">${ic('ban')}</span>
 					<div style="flex:1;min-width:0"><div class="row-flex" style="justify-content:space-between"><p><b>${esc(lo.name)}</b> <span class="muted">${S.add.keep[lo.id] ? 'kept anyway, as an exception' : 'left out'}</span></p><span class="row-flex small" style="gap:8px">Keep it anyway ${sw(S.add.keep[lo.id], 'addKeep', lo.id, 'Keep ' + lo.name + ' anyway')}</span></div>
@@ -152,7 +156,7 @@ function addAppView() {
 			<section class="sec"><h2 class="h2">Where it runs</h2>
 				${fromSrv && freeMb(fromSrv) < addBooked() ? `<p class="small warn-t" style="margin-top:6px">${esc(fromSrv.name)} was chosen from Home, but ${esc(name)} needs about ${fmtMb(addBooked())} set aside and it has ${fmtMb(freeMb(fromSrv))} free. ${srv ? esc(srv.name) + ' is chosen instead.' : ''}</p>` : ''}
 				<div class="srv-pick">${hosts().map((h) => { const fits = freeMb(h) >= addBooked(); return `<button class="srv ${S.add.server === h.id ? 'on' : ''} ${fits ? '' : 'no'}" data-act="addServer" data-a="${h.id}" ${fits ? '' : 'aria-disabled="true"'}><b>${h.name}</b><span class="small muted" style="display:block">${h.vcpu} vCPU, ${fmtMb(h.ramMb)}, ${fmtMb(freeMb(h))} free</span><span class="small" style="display:block;margin-top:4px">${fitTxt(h)}</span></button>` }).join('')}</div>
-				${srv && srv.vcpu === 1 ? `<p class="small muted" style="margin-top:8px">${esc(srv.name)} has one CPU, so ${esc(name)} is built on apps-01 and only runs here. No CPU limit is offered.</p>` : ''}
+				${srv && srv.vcpu === 1 && !isSrc() ? `<p class="small muted" style="margin-top:8px">${esc(srv.name)} has one CPU, so ${esc(name)} is built on apps-01 and only runs here. No CPU limit is offered.</p>` : ''}
 			</section>
 
 			<section class="sec"><h2 class="h2">Its address</h2>
@@ -163,20 +167,20 @@ function addAppView() {
 				${rd.leftOut.some((lo) => lo.lines.some((l) => l[2] === 'address')) && !Object.values(S.add.keep).some(Boolean) ? `<p class="small" style="margin-top:8px">${ic('check', 'sm ok-t')} Uploads up to 40 MB on this address, as nginx allowed.</p>` : ''}
 			</section>
 
-			<section class="sec"><h2 class="h2">What it needs <span class="sub">${rd.vars.length} variables in .env.example</span></h2>
+			<section class="sec"><h2 class="h2">What it needs <span class="sub">${isSrc() ? (rd.vars.length ? rd.vars.length + ' variables in the file' : 'none') : rd.vars.length + ' variables in .env.example'}</span></h2>
 				<p class="small" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 16px">${Object.entries(counts).map(([k, n]) => `<span><b class="${k === 'need' ? 'warn-t' : ''}">${n}</b> ${toWord[k]}</span>`).join('')}</p>
 				<div class="vgroup">${rd.vars.filter((v) => v.to === 'need').map((v) => `<div class="vrow"><div><span class="mono" style="font-weight:500">${esc(v.k)}</span><span class="tiny muted" style="display:block">${esc(v.note)}</span></div><input class="input mono ${(S.add.vals[v.k] || '').trim() ? '' : 'need'}" id="v-${v.k}" data-in="addVal" data-k="${v.k}" value="${esc(S.add.vals[v.k] || '')}" placeholder="Paste it here" autocomplete="off"></div>`).join('')}</div>
 				${S.add.showAll ? `<div class="vgroup">${rd.vars.filter((v) => v.to !== 'need').map((v) => `<div class="vrow"><span class="mono small">${esc(v.k)}</span><span class="small"><span class="tag ${v.to === 'set' ? 'ok' : v.to === 'out' ? 'warn' : ''}">${toWord[v.to]}</span> <span class="muted">${esc(v.note)}</span></span></div>`).join('')}</div>` : ''}
 				<p style="margin-top:10px"><button class="ulink small" data-act="addShowAll">${S.add.showAll ? 'Show only what needs you' : 'Show all ' + rd.vars.length}</button></p>
 			</section>
 
-			<section class="sec"><h2 class="h2">Where it builds <span class="sub">Settings, Code &amp; build changes it later.</span></h2>
+			${isSrc() ? '' : `<section class="sec"><h2 class="h2">Where it builds <span class="sub">Settings, Code &amp; build changes it later.</span></h2>
 				<div class="where-pick" role="radiogroup" aria-label="Where it builds" style="display:grid;gap:8px;margin-top:12px">${[['github', 'On GitHub', 'GitHub builds it and your server only runs it. No building on the server.'], ['server', 'On this server', 'Stackstead builds it here on every push.']].map(([v, t, n]) => `<label style="display:flex;gap:10px;align-items:flex-start;cursor:pointer"><input type="radio" name="build-where" aria-label="${t}" ${S.add.where === v ? 'checked' : ''} data-act="addWhere" data-a="${v}" style="margin-top:4px"><span><b style="font-weight:500">${t}</b><span class="small muted" style="display:block">${n}</span></span></label>`).join('')}</div>
-			</section>
+			</section>`}
 
 			<section class="sec"><h2 class="h2">Decided for you</h2>
 				<div style="margin-top:4px">
-					<div class="sline" style="border-top:0"><div class="sl"><span>Deploys again on every push to <code>main</code></span><span class="sh">Off means it changes only when you press Deploy.</span></div>${sw(S.add.auto, 'addFlag', 'auto')}</div>
+					<div class="sline" style="border-top:0"><div class="sl">${S.add.code === 'image' ? '<span>Deploys a new 1.x version when the image gets one</span><span class="sh">Stackstead watches the registry for <code>:1</code>. Off means it changes only when you press Deploy.</span>' : S.add.code === 'compose' ? '<span>Watches its images for new versions</span><span class="sh">It says when one is out; you deploy it. Changes to the file come in with Import a Compose file again.</span>' : '<span>Deploys again on every push to <code>main</code></span><span class="sh">Off means it changes only when you press Deploy.</span>'}</div>${sw(S.add.auto, 'addFlag', 'auto')}</div>
 					<div class="sline"><div class="sl"><span>Goes live only once it answers</span><span class="sh">The version before keeps serving until the new one does.</span></div>${sw(S.add.gate, 'addFlag', 'gate')}</div>
 					<div class="sline"><div class="sl"><span>${rd.data ? 'Backed up every night at ' + S.backups.at : 'No backup'}</span><span class="sh">${rd.data ? 'Its databases and folders, kept 14 nights in R2.' : esc(name) + ' keeps no data on the server.'}</span></div>${sw(S.add.backup, 'addFlag', 'backup')}</div>
 				</div>
@@ -194,10 +198,10 @@ ACT.addDeploy = () => {
 	// On GitHub nothing is deployed yet: its parts have no image until the workflow has run.
 	if (S.add.where === 'github') { S.add.phase = 'made'; render(); return }
 	const steps = [
-		['Build the image' + (rd.parts[0].line.includes('app/Dockerfile') ? ' from app/Dockerfile' : ''), ['#1 load build definition from ' + (rd.parts[0].line.includes('app/') ? 'app/Dockerfile' : 'Dockerfile'), '#4 FROM node:22-alpine', '#7 RUN npm ci --omit=dev', 'added 68 packages in 4s', '#9 exporting to image done']],
+		[isSrc() ? 'Pull the ' + (rd.parts.length > 1 ? 'images' : 'image') : 'Build the image' + (rd.parts[0].line.includes('app/Dockerfile') ? ' from app/Dockerfile' : ''), isSrc() ? (S.add.repo === 'plausible' ? ['Pulled ghcr.io/plausible/community-edition:v3.0.1 (sha256:9c1e…)', 'Pulled clickhouse/clickhouse-server:24.12-alpine (sha256:41ab…)', 'Wrote the 3 pasted files into its config volume'] : ['Pulled louislam/uptime-kuma:1 (1.23.16, sha256:7d4f…)', 'Kept the digest: this exact image runs until a new one is deployed']) : ['#1 load build definition from ' + (rd.parts[0].line.includes('app/') ? 'app/Dockerfile' : 'Dockerfile'), '#4 FROM node:22-alpine', '#7 RUN npm ci --omit=dev', 'added 68 packages in 4s', '#9 exporting to image done']],
 	]
 	for (const p of rd.parts.filter((p) => p.managed)) steps.push(['Create ' + p.name, [p.name + ' started on ' + srv.name, 'Its URL is set on ' + name]])
-	steps.push(['Start ' + name, ['Started ' + S.add.repo + '-' + rd.parts[0].id + '-1 on ' + srv.name, 'Listening on port ' + (S.add.repo === 'imagepressor' ? 8080 : 3000)]])
+	steps.push(['Start ' + name, ['Started ' + S.add.repo + '-' + rd.parts[0].id + '-1 on ' + srv.name, 'Listening on port ' + (rd.port ? rd.port : S.add.repo === 'imagepressor' ? 8080 : 3000)]])
 	steps.push(['Wait until it answers', ['GET /healthz 200 in 8 ms', 'Healthy 3 times in a row']])
 	if (S.add.addr !== 'none') steps.push(['Give it its address and HTTPS', ['Certificate issued for ' + (S.add.addr === 'own' ? S.add.own : S.add.repo + '.' + S.workspace.domain), 'Visitors can reach it']])
 	S.add.phase = 'deploying'
@@ -220,8 +224,8 @@ function addFinish() {
 	const rd = chosenRead(), name = nameOf(), id = S.add.repo
 	const keptOut = rd.leftOut.filter((lo) => S.add.keep[lo.id])
 	const app = {
-		id, name, what: S.repos.find((r) => r.id === id).what, fw: 'Express', mono: name.slice(0, name.length > 5 ? 1 : 2), hue: 300 + (id.length * 13) % 60,
-		repo: S.repos.find((r) => r.id === id).full, branch: 'main', server: S.add.server, address: S.add.addr === 'own' ? S.add.own : id + '.' + S.workspace.domain, rps: 0.4,
+		id, name, what: (S.repos.find((r) => r.id === id) || SOURCES[id]).what, fw: 'Express', mono: name.slice(0, name.length > 5 ? 1 : 2), hue: 300 + (id.length * 13) % 60,
+		repo: (S.repos.find((r) => r.id === id) || SOURCES[id]).full, branch: 'main', server: S.add.server, address: S.add.addr === 'own' ? S.add.own : id + '.' + S.workspace.domain, rps: 0.4,
 		parts: addParts().map((p) => part(p.id, p.name, p.kind, { tech: p.managed ? 'Run by Stackstead' : p.kept ? 'Kept as an exception' : p.line.replace(/<[^>]+>/g, '').split(',')[0], memLimit: p.mem, mem: Math.round(p.mem * 0.4), cpu: 1, public: !!p.public && S.add.addr !== 'none', managed: !!p.managed, port: p.public ? 3000 : null, reaches: [] })),
 		todo: [{ t: 'Listens on PORT, on all addresses', done: true }, { t: 'Answers GET /healthz quickly', done: true }].concat(rd.leftOut.filter((lo) => lo.todo && !S.add.keep[lo.id]).map((lo) => ({ t: lo.todo, done: false }))),
 		exceptions: keptOut.map((lo) => ({ id: lo.id, t: 'Runs its own ' + lo.name, standard: lo.why })),
@@ -231,7 +235,7 @@ function addFinish() {
 	const proxy = app.parts.find((p) => p.kind === 'proxy')
 	if (proxy && web) { proxy.public = true; proxy.reaches = [web.id]; web.public = false }
 	S.apps.push(app)
-	S.repos.find((r) => r.id === id).added = id
+	const rp = S.repos.find((r) => r.id === id); if (rp) rp.added = id
 	S.deployments.unshift({ id: 'd-' + Math.floor(4000 + Math.random() * 500), app: id, status: 'live', commit: 'e4b1a07', msg: 'First deploy', at: S.add.dep.at, took: (Date.now() - S.add.dep.at) / 1000, by: 'you', step: 99, log: [] })
 	log(S.me.name, 'added', name, 'on ' + S.add.server + ', the Stackstead way')
 	S.add.phase = 'live'

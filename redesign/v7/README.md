@@ -161,3 +161,13 @@ Known mismatch: the workspace Addresses sample data still has www.telema.app sen
 ## Deploy group panel (#1805)
 
 App Settings, Deploy behaviour, Deploy group, Change opens a side panel ordered by what the person wants: How new versions arrive (a push to GitHub, a new image with repository and Watch for together, or my CI), Deploys together, Commands around a deploy (folded when empty). One Save for each section. Open `/v7/index.html#/app/telema/settings/deploys`, then Change on the Deploy group line. Code: `views/group7.js`. Approved by the owner, 2026-12-11. The Watch-for suggestion (`1.*` for a running `1.2.0`) comes from the running tag, not from a list of the registry's tags: no API lists a repository's tags.
+
+## Add an app from an image or a Compose file (#192, piece 1)
+
+**Where its code is** gets two working choices beside GitHub, so a workspace without GitHub can start an app. Only the first step is new. After **Read it**, the page is Add an app's own proposal, without what only a repository has: where it builds, and a push that deploys.
+
+| Version | Address | What it tries | Verdict |
+|---|---|---|---|
+| 1 | `/v7/index.html#/new/app`, then **An image** (try `louislam/uptime-kuma:1`) or **A Compose file** (Use Plausible's file) | **An image:** a name, and what its registry says as you type (public, version, port, its data folder, processors). **A Compose file:** a large paste box with a line count. Both have **Its name** and **Read it**. Then the same proposal. Files the Compose file mounts from beside it are listed under **Files it reads**, each pasted, and Deploy waits until they are. The deploy pulls images and keeps their digest. | Waiting for the owner (2026-12-12) |
+
+Code: `views/add-source7.js` (sample reads `uptime-kuma` and `plausible`), with small hooks in `views/add-app.js` (`isSrc()`, `srcSeg()`, `mountsHTML()`).
