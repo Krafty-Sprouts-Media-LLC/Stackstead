@@ -97,6 +97,29 @@ describe('attention', () => {
 		expect(items[0].alert).toBeUndefined()
 	})
 
+	it("a grouped strip's named link is used as it is, without its part (#1941)", () => {
+		const named = (id: string, name: string) =>
+			({
+				id,
+				kind: 'backup-failing',
+				subjectKind: 'service',
+				subjectId: id,
+				serviceId: id,
+				name,
+				severity: 'action',
+				state: 'open',
+				title: `Backup failing: ${name}`,
+				what: `The backup of ${name} failed.`,
+				detail: 'serverla does not hold the backup key',
+				link: `/w1/backups?app=p1&part=${name}`,
+			}) as Alert
+		const items = attention([], [], [], [], [named('a', 'worker'), named('b', 'web')])
+		expect(items[0]).toMatchObject({
+			title: 'Backups failing for 2 parts: worker, web',
+			to: '/w1/backups?app=p1',
+		})
+	})
+
 	it('gives each failed deploy and silent server what "Ask why" needs, ids only', () => {
 		const items = attention(
 			[server({ id: 'a', name: 'old-web-02', status: 'offline' })],
