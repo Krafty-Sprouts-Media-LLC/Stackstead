@@ -36,9 +36,12 @@ func TestReimport_OldDollarFormIsNotCalledDifferent(t *testing.T) {
 	notes := notesOf(out)
 	for _, k := range []string{"PASS", "BARE"} {
 		if strings.Contains(notes, k+" differs in the file") {
-			t.Errorf("%s is called different, though it means what the file says:\n%s", k, notes)
+			t.Errorf("%s is called different, only because an older import stored its $ signs as typed:\n%s", k, notes)
 		}
-		if !strings.Contains(notes, k) || !strings.Contains(notes, "database") {
+		if strings.Contains(notes, "means what the file says") {
+			t.Errorf("the note says %s means what the file says, but the app gets it as typed:\n%s", k, notes)
+		}
+		if !strings.Contains(notes, k+" was stored by an import before 1.14.1") || !strings.Contains(notes, "not as Compose reads them") || !strings.Contains(notes, "database") {
 			t.Errorf("no note on %s that warns about a database password:\n%s", k, notes)
 		}
 	}

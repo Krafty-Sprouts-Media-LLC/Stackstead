@@ -398,7 +398,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					// difference, and a database made with the old value
 					// still expects it (#1832).
 					if old, _, ok := variables.ComposeToDeploy(stored); ok && old == v.Value {
-						notes = append(notes, s.Name+": "+v.Name+" was stored by an import before 1.14.1 with its $ signs as typed, and means what the file says; it was kept. If it is a database password, leave it as it is: the database still expects it.")
+						notes = append(notes, s.Name+": "+v.Name+" was stored by an import before 1.14.1 with its $ signs as the file typed them, so the app gets them as typed, not as Compose reads them. It was kept. If it is a database password, leave it: the database expects it as stored. Otherwise change it in Variables.")
 						continue
 					}
 					notes = append(notes, s.Name+": "+v.Name+" differs in the file; change it in Variables if the file is right.")
