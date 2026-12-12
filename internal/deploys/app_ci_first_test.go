@@ -339,6 +339,29 @@ func TestAppDeploy_TheEntryCarriesABuiltPartsTagNotTheDatabases(t *testing.T) {
 	}
 }
 
+// #1875: while the database's deployment goes first, the built part's has not
+// started its steps yet; the entry still shows the commit's short tag, as it
+// will when the steps have run, never a blank or the long commit.
+func TestAppDeploy_TheEntryShowsATagBeforeTheBuiltPartsStepsStart(t *testing.T) {
+	g := setupGit(t)
+	project, tag, _ := g.twoBuiltAndADatabase(t)
+	gate := make(chan struct{})
+	g.h.gateFor["web-db/start"] = gate
+	out := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	l := g.entries(t, deploys.EntryFilter{Limit: 10})
+	if len(l.Deploys) != 1 {
+		t.Fatalf("%d entries, want 1", len(l.Deploys))
+	}
+	got := l.Deploys[0].Tag
+	close(gate)
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		g.wait(t, id)
+	}
+	if got != tag[:7] {
+		t.Fatalf("entry tag %q while the database starts, want the commit's %q", got, tag[:7])
+	}
+}
+
 // The 1.14.1 shape: the database's own deployment failed to start it, and the
 // built parts' deployment was stopped before it ran (it would have started
 // against a database that is not there). Retry starts the database with the
@@ -408,8 +431,8 @@ func TestAppDeploy_RetryOnALiveAppLeavesANewlyLinkedDatabaseAlone(t *testing.T) 
 	if got := g.get(t, failed).ServiceIDs; !slices.Equal(got, ids) {
 		t.Fatalf("the deployment covers %v after the retry, want %v", got, ids)
 	}
-	if a := g.activity(t); len(a) == 0 || strings.Contains(a[0], "It also starts") {
-		t.Fatalf("activity = %q", a)
+	if a := g.activity(t); len(a) == 0 || strings.Contains(a[0], "which never ran before") {
+		t.Fatalf("activity = %q, want no mention of a database that never ran before", a)
 	}
 }
 
@@ -489,6 +512,49 @@ func TestAppDeploy_RetryOfANewBuiltPartTakesItsNewDatabaseAlong(t *testing.T) {
 	names := startedNames(g.h, proto.JobStart)[before:]
 	if !slices.Contains(names, "api-db") || slices.Contains(names, "web") || slices.Contains(names, "web-db") {
 		t.Fatalf("the retry started %v, want api-db and api only", names)
+	}
+}
+
+// A new built part added to a live app, linked to a new database: the CI
+// request takes that database along, as its retry does (#1878). The parts
+// that already run, and their databases, are not touched.
+func TestAppDeploy_RequestOfANewBuiltPartStartsItsNewDatabase(t *testing.T) {
+	g := setupGit(t)
+	project, tag, _ := g.twoBuiltAndADatabase(t)
+	first := g.must(t, dev, "deploy.request", ciCall(project, tag))
+	for _, id := range first["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); d.Status != deploys.StatusSucceeded {
+			t.Fatalf("first run: %s (%s)", d.Status, d.Reason)
+		}
+	}
+	ctx := context.Background()
+	api := g.service(t, g.env, "api")
+	g.fromGit(t, api, nil)
+	if _, err := g.pool.Exec(ctx, `update services set image = 'ghcr.io/harbourpine/booking/api', tag = 'latest', source = jsonb_set(source, '{active}', '"registry"') where id = $1`, api); err != nil {
+		t.Fatal(err)
+	}
+	apiDB := g.must(t, dev, "service.create", map[string]any{"environmentId": g.env, "name": "api-db", "image": "postgres", "tag": "18", "settings": map[string]any{"port": 5432}})["id"].(uuid.UUID)
+	if _, err := g.pool.Exec(ctx, `update services set kind = 'database' where id = $1`, apiDB); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2)`, apiDB, api); err != nil {
+		t.Fatal(err)
+	}
+	before := len(startedNames(g.h, proto.JobStart))
+	call := ciCall(project, tag)
+	call["digests"] = map[string]string{"web": goodDigest, "worker": workerDigest, "api": workerDigest}
+	out := g.must(t, dev, "deploy.request", call)
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		if d := g.wait(t, id); d.Status != deploys.StatusSucceeded {
+			t.Fatalf("the run: %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+		}
+	}
+	names := startedNames(g.h, proto.JobStart)[before:]
+	if !slices.Contains(names, "api-db") || !slices.Contains(names, "api") {
+		t.Fatalf("the request started %v, want api-db and api", names)
+	}
+	if slices.Contains(names, "web-db") {
+		t.Fatalf("the request started %v, want web-db left alone", names)
 	}
 }
 
