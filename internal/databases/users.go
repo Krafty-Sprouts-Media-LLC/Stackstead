@@ -93,7 +93,8 @@ func UsersOf(ctx context.Context, q db.Querier, wsID, databaseID uuid.UUID) ([]A
 
 // ownUser is the user an app's address carries for a database, with its
 // password: the app's own once made and proved, else ok is false and the
-// owner user is used.
+// owner user is used. proved says the own user has signed in from the app's
+// network; a deploy's trusted user may not have (#1869).
 //
 // A deploy (ctx marks it with TrustForDeploy) also takes a user that is made
 // but not proved, as the proof cannot pass before the app's first switch
@@ -107,26 +108,26 @@ func UsersOf(ctx context.Context, q db.Querier, wsID, databaseID uuid.UUID) ([]A
 //     redeploy in that window keeps the app's own user too (#1867);
 //   - for a part never deployed, any unproved user: the minute's loop made
 //     it while the app was not on the server, so no proof could pass.
-func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, databaseID, appID uuid.UUID) (name, password string, ok bool, err error) {
+func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, databaseID, appID uuid.UUID) (name, password string, ok, proved bool, err error) {
 	var id uuid.UUID
 	var sealed []byte
 	inDeploy := TrustsForDeploy(ctx)
-	err = q.QueryRow(ctx, `select id, name, password_sealed from database_users where workspace_id = $1 and database_id = $2
+	err = q.QueryRow(ctx, `select id, name, password_sealed, proved_at is not null from database_users where workspace_id = $1 and database_id = $2
 		and service_id = $3 and active and made_at is not null and unlinked_at is null
 		and (proved_at is not null or ($4 and (proof_error = '' or proof_error like any ($5)
 			or exists (select 1 from services a where a.id = $3 and a.live_settings is null))))`,
-		wsID, databaseID, appID, inDeploy, untestedLike()).Scan(&id, &name, &sealed)
+		wsID, databaseID, appID, inDeploy, untestedLike()).Scan(&id, &name, &sealed, &proved)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", false, nil
+		return "", "", false, false, nil
 	}
 	if err != nil {
-		return "", "", false, err
+		return "", "", false, false, err
 	}
 	pw, err := box.Open(sealed, userAAD(id))
 	if err != nil {
-		return "", "", false, err
+		return "", "", false, false, err
 	}
-	return name, string(pw), true, nil
+	return name, string(pw), true, proved, nil
 }
 
 // untestedLike is proto.DBUserProofUntested as patterns for a SQL like.
@@ -658,7 +659,7 @@ func (u *Users) postgresTrusted(ctx context.Context, ws, appID uuid.UUID) (bool,
 	}
 	deploy := TrustForDeploy(ctx)
 	for _, id := range ids {
-		if _, _, ok, err := ownUser(deploy, u.Pool, u.Box, ws, id, appID); err != nil {
+		if _, _, ok, _, err := ownUser(deploy, u.Pool, u.Box, ws, id, appID); err != nil {
 			return false, err
 		} else if ok {
 			return true, nil

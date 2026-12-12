@@ -455,7 +455,7 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 			if err != nil {
 				continue
 			}
-			var base, url string
+			var base, url, unproved string
 			switch ds.Engine {
 			case Postgres:
 				pw, err := variables.ValueOf(ctx, q, box, s.WorkspaceID, d.ID, "POSTGRES_PASSWORD")
@@ -464,10 +464,13 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 				}
 				user := PostgresUser(ds)
 				// The app's own user once made and proved (design 5.4).
-				if name, own, ok, err := ownUser(ctx, q, box, s.WorkspaceID, d.ID, s.ID); err != nil {
+				if name, own, ok, proved, err := ownUser(ctx, q, box, s.WorkspaceID, d.ID, s.ID); err != nil {
 					return nil, err
 				} else if ok {
 					user, pw = name, own
+					if !proved {
+						unproved = name
+					}
 				}
 				u := neturl.URL{Scheme: "postgresql", User: neturl.UserPassword(user, pw), Host: d.Name + ":5432", Path: "/" + PostgresDB(ds)}
 				base, url = "DATABASE_URL", u.String()
@@ -511,7 +514,7 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 			key := linkKey(seen, base, d.Name)
 			seen[base] = true
 			seen[key] = true
-			out[key] = variables.Automatic{Value: url, Secret: true, OwnUser: ds.Engine == Postgres}
+			out[key] = variables.Automatic{Value: url, Secret: true, OwnUser: ds.Engine == Postgres, Unproved: unproved}
 		}
 		for _, f := range others {
 			f()

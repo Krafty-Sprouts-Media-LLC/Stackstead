@@ -12,6 +12,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - A deploy made while Stackstead's check of an app's own database user had only been unable to run (the helper could not try signing in, or the database or the app's private network was not on the server yet) no longer falls back to the database owner's login, so an app that refuses the owner (such as TemeCMS) keeps its own user through a redeploy (#1882).
 - When Stackstead could not set an app's database user up at all during its check (the database stopped or moving, or the helper unable to reach it), that no longer counts as the user failing. The app keeps its own user in the next deploy instead of falling back to the owner for up to 5 minutes (#1883).
 - The alert "Cannot sign in to its database" is no longer raised when the check only found that the app is not on its server yet; it said nothing useful (#1884).
+- A release step or health check that fails while the app signs in as its new own database user, one that has not been checked yet, now says so, for example "It signed in as its new own user shop_web, not proved yet." (#1869). Only the user's name is shown.
 
 ## [1.14.3] - 2026-12-12
 

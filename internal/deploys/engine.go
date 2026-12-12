@@ -1040,6 +1040,26 @@ func (r *deployRun) logTargets() []TriggerEvent {
 	return r.logTo
 }
 
+// withUnprovedNote adds to a failed step's message that the part signed in as
+// its new own database user, which has not signed in from the app's network
+// yet, so the user is a suspect when the step's own error does not say (#1869).
+// It names the user, never its password.
+func withUnprovedNote(msg string, users []string) string {
+	if len(users) == 0 {
+		return msg
+	}
+	slices.Sort(users)
+	note := "It signed in as its new own user " + users[0] + ", not proved yet."
+	if len(users) > 1 {
+		note = "It signed in as its new own users " + strings.Join(users[:len(users)-1], ", ") + " and " + users[len(users)-1] + ", not proved yet."
+	}
+	msg = strings.TrimRight(msg, " \n")
+	if msg != "" && !strings.HasSuffix(msg, ".") && !strings.HasSuffix(msg, "!") && !strings.HasSuffix(msg, "?") {
+		msg += "."
+	}
+	return strings.TrimSpace(msg + " " + note)
+}
+
 // stepError is a failed step, with a message for people.
 type stepError struct{ step, msg string }
 
@@ -1823,6 +1843,10 @@ func (r *deployRun) steps(ctx context.Context) error {
 	if err := r.waitedAcross(ctx, plans); err != nil {
 		return err
 	}
+	// unproved holds, for a part, the names of its own database users that its
+	// address carries without the user ever having signed in from the app's
+	// network (#1825): a failing release step or health check says so (#1869).
+	unproved := map[string][]string{}
 	job := func(kind proto.JobKind, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error) {
 		res, err := e.job(ctx, server, proto.Job{ID: uuid.NewString(), Kind: kind, Service: ds, Auth: ds.Auth, Old: old, Timeout: timeout})
 		if err != nil {
@@ -1844,6 +1868,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 			msg := res.Message
 			if msg == "" {
 				msg = "the step did not succeed"
+			}
+			if kind == proto.JobRelease || kind == proto.JobHealth {
+				msg = withUnprovedNote(msg, unproved[ds.ID])
 			}
 			return res, stepError{string(kind), msg}
 		}
@@ -1987,6 +2014,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 		for _, name := range slices.Sorted(maps.Keys(auto)) {
 			// Only a PostgreSQL address Stackstead filled: one the app set itself
 			// stays, and so does every other value, whatever changed under it.
+			if a := auto[name]; a.OwnUser && a.Unproved != "" && res.Sources[name] == variables.FromAutomatic && !slices.Contains(unproved[p.Service.ID.String()], a.Unproved) {
+				unproved[p.Service.ID.String()] = append(unproved[p.Service.ID.String()], a.Unproved)
+			}
 			if old := res.Env[name]; auto[name].OwnUser && res.Sources[name] == variables.FromAutomatic && old != "" && old != auto[name].Value {
 				res = res.Swapped(old, auto[name].Value)
 			}
