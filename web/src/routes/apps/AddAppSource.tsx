@@ -243,7 +243,7 @@ function ImageLook({ ws, image }: { ws: string; image: string }) {
 	const lookup = useQuery({
 		queryKey: ['images', ws, 'app-source-port', asked],
 		queryFn: ({ signal }) =>
-			api<{ found: boolean; port: number; note?: string }>(
+			api<{ found: boolean; port: number; note?: string; unread?: boolean }>(
 				`/api/v1/workspaces/${ws}/images/port?image=${encodeURIComponent(asked)}`,
 				{ signal },
 			),
@@ -284,8 +284,10 @@ function ImageLook({ ws, image }: { ws: string; image: string }) {
 				</>
 			) : image ? (
 				<span className="text-warn-ink">
-					{error.replace(/\.$/, '')}. Choose Read it to check again: the app can be added only while
-					Stackstead can read its registry.
+					{error.replace(/\.$/, '')}.{' '}
+					{lookup.isError || lookup.data?.unread
+						? 'Choose Read it to check again: the app can be added only while Stackstead can read its registry.'
+						: 'Choose Read it, then give the port it answers on.'}
 					{withoutTag}
 				</span>
 			) : null}

@@ -1673,7 +1673,7 @@ function SourceDecision({
 			note={`Stackstead watches the registry for :${tag}. Off means it changes only when you press Deploy.`}
 			control={
 				<Switch
-					aria-label="Deploys a new version when the image gets one"
+					aria-label={`Deploys a new ${watch.line} version when the image gets one`}
 					checked={on}
 					disabled={disabled}
 					onCheckedChange={onChange}

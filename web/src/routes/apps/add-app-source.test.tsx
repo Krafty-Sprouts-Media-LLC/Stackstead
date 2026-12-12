@@ -119,7 +119,7 @@ it('looks up an image while typing and opens its proposal with registry watching
 	const setting = screen.getByText('Deploys a new 1.x version when the image gets one')
 	expect(
 		within(setting.closest('li') as HTMLElement).getByRole('switch', {
-			name: 'Deploys a new version when the image gets one',
+			name: 'Deploys a new 1.x version when the image gets one',
 		}),
 	).toBeChecked()
 	expect(calls.find((call) => call.path.endsWith('/apps/proposal/source'))?.body).toEqual({ source })
@@ -212,7 +212,7 @@ async function deployImage(calls: ReturnType<typeof api>, turnOff: boolean) {
 	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
 	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
 	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
-	const toggle = await screen.findByRole('switch', { name: 'Deploys a new version when the image gets one' })
+	const toggle = await screen.findByRole('switch', { name: 'Deploys a new 1.x version when the image gets one' })
 	expect(screen.getByText('Deploys a new 1.x version when the image gets one')).toBeInTheDocument()
 	if (turnOff) {
 		await userEvent.click(toggle)
@@ -247,6 +247,24 @@ it('says a tag that names no version is not followed, and says no backup for an 
 	expect(screen.getByText('No backup')).toBeInTheDocument()
 })
 
+it('an image that names no port is not said to have failed: it asks for the port', async () => {
+	api(proposal('Uptime Kuma', { kind: 'image', image }), [], {
+		[`GET ${workspace}/images/port?image=${encodeURIComponent(image)}`]: {
+			body: {
+				found: false,
+				port: 3000,
+				note: 'The image does not say which port it listens on, so 3000 is proposed. Change it if its documentation says otherwise.',
+			},
+		},
+	})
+	renderAt('/w1/new/app')
+	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
+	const look = await screen.findByRole('status')
+	await waitFor(() => expect(look).toHaveTextContent('give the port it answers on'))
+	expect(look).not.toHaveTextContent('can read its registry')
+})
+
 it('the registry could not be read: a warning is shown, there is no port box, and Deploy is held', async () => {
 	const unread =
 		'Docker Hub is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, Integrations, which lifts the limit. Try again in a few minutes.'
@@ -263,6 +281,7 @@ it('the registry could not be read: a warning is shown, there is no port box, an
 				found: false,
 				port: 3000,
 				note: 'Its port could not be read from the registry, so 3000 is proposed.',
+				unread: true,
 			},
 		},
 	})

@@ -87,6 +87,7 @@ func (s *server) imagePort(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err != nil:
 		out["note"] = "Its port could not be read from the registry, so 3000 is proposed. Change it if the image says otherwise."
+		out["unread"] = true
 	case len(ports) == 0:
 		out["note"] = "The image does not say which port it listens on, so 3000 is proposed. Change it if its documentation says otherwise."
 	default:
