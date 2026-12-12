@@ -977,13 +977,8 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 	return nil
 }
 
-// notOnServer says a proof could not be tried because the app is not in its
-// server's desired list.
-func notOnServer(err error) bool {
-	return err != nil && notOnServerText(err.Error())
-}
-
-// notOnServerText is notOnServer for a stored or built message.
+// notOnServerText says a stored or built message is the proof's answer that
+// the app is not in its server's desired list.
 func notOnServerText(msg string) bool {
 	return strings.HasPrefix(msg, strings.TrimSuffix(proto.DBUserAppNotOnServer, "."))
 }
