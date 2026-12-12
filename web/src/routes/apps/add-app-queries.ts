@@ -2,6 +2,7 @@
 // Stackstead proposes from a repository, and the servers it fits on.
 import { queryOptions } from '@tanstack/react-query'
 import { api } from '@/api/client'
+import type { AppSourceProposal } from '@/api/types'
 
 /** A part of the app (internal/apps Part). */
 export type Part = {
@@ -57,9 +58,9 @@ export type Var = {
 	requiredFor?: string[]
 }
 
-/** What Stackstead would make from a repository (internal/apps Proposal). */
-export type Proposal = {
-	repo: {
+/** What Stackstead would make from the chosen source (internal/apps Proposal). */
+export type Proposal = AppSourceProposal & {
+	repo?: {
 		installationId: number
 		repoId: number
 		fullName: string

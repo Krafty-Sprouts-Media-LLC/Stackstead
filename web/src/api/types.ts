@@ -181,3 +181,18 @@ export type Account = {
 	lastLoginAt: string | null
 	createdAt: string
 }
+
+/** A source read directly by Add an app, without a repository. */
+export type AppSource =
+	| { kind: 'image'; image: string }
+	| { kind: 'compose'; file: string; files?: Record<string, string> }
+
+/** A file the Compose source mounts from beside itself. */
+export type AppSourceFile = { service: string; path: string; target: string }
+
+/** Source-specific fields returned alongside the shared Add an app proposal. */
+export type AppSourceProposal = {
+	source?: AppSource
+	needFiles?: AppSourceFile[]
+	needPort?: boolean
+}

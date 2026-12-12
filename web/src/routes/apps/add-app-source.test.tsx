@@ -1,0 +1,166 @@
+// Exercises the image and pasted Compose paths through the Add an app page.
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, it } from 'vitest'
+import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
+
+const workspace = '/api/v1/workspaces/w1'
+const image = 'louislam/uptime-kuma:1'
+const needFiles = ['logs.xml', 'ipv4-only.xml', 'low-resources.xml'].map((name) => ({
+	service: 'plausible_events_db',
+	path: `clickhouse/${name}`,
+	target: `/etc/clickhouse-server/config.d/${name}`,
+}))
+
+function api(proposal: Reply | ((body: unknown) => Reply), repositories: unknown[] = []) {
+	return mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: ME },
+		[`GET ${workspace}/projects`]: { body: { projects: [] } },
+		[`GET ${workspace}/servers`]: { body: { servers: [{ id: 's1', name: 'apps-01', status: 'online' }] } },
+		[`GET ${workspace}/github/repositories`]: { body: { repositories } },
+		[`GET ${workspace}/images/port?image=${encodeURIComponent(image)}`]: {
+			body: { ports: [3001], port: 3001, found: true, note: 'The image says it listens on 3001.' },
+		},
+		[`POST ${workspace}/apps/proposal/source`]: proposal,
+		[`POST ${workspace}/apps`]: { body: { projectId: 'p1', groupId: 'g1', databaseIds: [], services: {} } },
+	})
+}
+
+function proposal(name: string, source: unknown, { files = false, needPort = false } = {}): Reply {
+	return {
+		body: {
+			proposal: {
+				source,
+				name,
+				found: ['A ready image'],
+				parts: [
+					{
+						name: name === 'Uptime Kuma' ? 'uptime-kuma' : 'plausible',
+						kind: 'image',
+						what: 'A ready image',
+						port: needPort ? 0 : 3001,
+						memoryMb: 256,
+						public: !needPort,
+					},
+				],
+				variables: [],
+				needFiles: files ? needFiles : undefined,
+				needPort,
+			},
+			servers: [{ id: 's1', name: 'apps-01', spec: '1 vCPU, 2 GB', freeMb: 1024, needMb: 256, fits: true }],
+			takenNames: [],
+		},
+	}
+}
+
+it('offers all four sources and sends From Dokploy to imports', async () => {
+	api({ body: {} }, [
+		{ installationId: 1, repoId: 2, fullName: 'org/app', defaultBranch: 'main', private: false },
+	])
+	const router = renderAt('/w1/new/app')
+	const seg = within(await screen.findByRole('radiogroup', { name: 'Where its code is' }))
+	for (const name of ['GitHub', 'An image', 'A Compose file', 'From Dokploy']) {
+		expect(seg.getByRole('radio', { name })).toBeInTheDocument()
+	}
+	await userEvent.click(seg.getByRole('radio', { name: 'From Dokploy' }))
+	await waitFor(() => expect(router.state.location.pathname).toBe('/w1/imports'))
+})
+
+it('looks up an image while typing and opens its proposal with registry watching on', async () => {
+	const source = { kind: 'image', image }
+	const calls = api(proposal('Uptime Kuma', source))
+	renderAt('/w1/new/app')
+	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+	const box = screen.getByRole('textbox', { name: 'Image' })
+	await userEvent.type(box, image)
+	expect(await screen.findByText('Public on Docker Hub.')).toBeInTheDocument()
+	expect(screen.getByText(/answers on port 3001/)).toBeInTheDocument()
+	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
+	expect(await screen.findByRole('heading', { name: 'Add Uptime Kuma' })).toBeInTheDocument()
+	expect(screen.queryByRole('heading', { name: /Where it builds/ })).not.toBeInTheDocument()
+	expect(screen.getByText('Volume backups')).toBeInTheDocument()
+	const setting = screen.getByText('Deploys a new 1.x version when the image gets one')
+	expect(within(setting.closest('li') as HTMLElement).getByText('On')).toBeInTheDocument()
+	expect(calls.find((call) => call.path.endsWith('/apps/proposal/source'))?.body).toEqual({ source })
+	await userEvent.click(screen.getByRole('button', { name: 'Change' }))
+	const changed = screen.getByRole('textbox', { name: 'Image' })
+	await userEvent.clear(changed)
+	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
+	expect(changed).toHaveValue(image)
+})
+
+it('counts lines and services, then sends all three required files with the Compose source', async () => {
+	const calls = api((body) => proposal('Plausible', (body as { source: unknown }).source, { files: true }))
+	renderAt('/w1/new/app')
+	await userEvent.click(await screen.findByRole('radio', { name: 'A Compose file' }))
+	const box = screen.getByRole('textbox', { name: 'Compose file' })
+	await userEvent.click(screen.getByRole('button', { name: "Use Plausible's file" }))
+	const file = (box as HTMLTextAreaElement).value
+	expect(file).toContain('image: postgres:16-alpine')
+	await userEvent.clear(box)
+	await userEvent.paste(file)
+	expect(screen.getByText('32 lines, 3 services. Nothing runs until you choose Deploy.')).toBeInTheDocument()
+	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
+	expect(await screen.findByRole('heading', { name: 'Add Plausible' })).toBeInTheDocument()
+	expect(screen.getByRole('heading', { name: 'Files it reads 3 to paste' })).toBeInTheDocument()
+	expect(screen.getByRole('button', { name: 'logs.xml still needs pasting' })).toBeDisabled()
+	expect(screen.getByText('Watches its images for new versions')).toBeInTheDocument()
+	for (const { path } of needFiles) {
+		fireEvent.change(screen.getByRole('textbox', { name: path }), { target: { value: '<clickhouse/>\n' } })
+	}
+	const deploy = screen.getByRole('button', { name: 'Deploy Plausible' })
+	expect(deploy).toBeEnabled()
+	await userEvent.click(deploy)
+	await waitFor(() =>
+		expect(calls.find((call) => call.method === 'POST' && call.path.endsWith('/apps'))?.body).toMatchObject({
+			source: {
+				kind: 'compose',
+				file,
+				files: Object.fromEntries(needFiles.map(({ path }) => [path, '<clickhouse/>\n'])),
+			},
+		}),
+	)
+})
+
+it('shows the proposal error beneath the Compose file', async () => {
+	const message = 'The Compose file could not be read. Check its YAML, then try again.'
+	api(apiError(400, 'invalid', message))
+	renderAt('/w1/new/app')
+	await userEvent.click(await screen.findByRole('radio', { name: 'A Compose file' }))
+	const box = screen.getByRole('textbox', { name: 'Compose file' })
+	await userEvent.type(box, 'broken')
+	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
+	expect(await screen.findByText(message)).toBeInTheDocument()
+	expect(box).toHaveAccessibleDescription(expect.stringContaining(message))
+})
+
+it('holds Deploy until a valid port is entered and sends it with the image part', async () => {
+	const calls = api(proposal('Uptime Kuma', { kind: 'image', image }, { needPort: true }))
+	renderAt('/w1/new/app')
+	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
+	expect(screen.getByRole('link', { name: 'registry login' })).toHaveAttribute('href', '/w1/settings/general')
+	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
+	const port = await screen.findByRole('spinbutton', { name: 'Port' })
+	const blocked = screen.getByRole('button', { name: 'Give its port' })
+	expect(blocked).toBeDisabled()
+	fireEvent.change(port, { target: { value: '65536' } })
+	expect(blocked).toBeDisabled()
+	fireEvent.change(port, { target: { value: '3001' } })
+	await userEvent.click(screen.getByRole('button', { name: 'Deploy Uptime Kuma' }))
+	await waitFor(() =>
+		expect(calls.find((call) => call.method === 'POST' && call.path.endsWith('/apps'))?.body).toMatchObject({
+			parts: [{ name: 'uptime-kuma', port: 3001, public: true }],
+			source: { kind: 'image', image },
+		}),
+	)
+})
+
+it('offers images and Compose even when GitHub needs connecting', async () => {
+	api({ body: {} })
+	renderAt('/w1/new/app')
+	expect(await screen.findByRole('link', { name: 'Connect GitHub' })).toBeInTheDocument()
+	expect(screen.getByRole('radio', { name: 'An image' })).toBeEnabled()
+	expect(screen.getByRole('radio', { name: 'A Compose file' })).toBeEnabled()
+})
