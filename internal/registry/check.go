@@ -266,28 +266,92 @@ func (c Client) Digest(ctx context.Context, ref string, auth *proto.RegistryAuth
 	return desc.Digest.String(), nil
 }
 
+// ImageConfig is what an image's registry says about it without a pull: the
+// TCP ports it listens on (EXPOSE), the folders it keeps data in (VOLUME),
+// the platforms it is built for, and its version label, when it has one.
+type ImageConfig struct {
+	Ports     []int    `json:"ports"`
+	Volumes   []string `json:"volumes"`
+	Platforms []string `json:"platforms"`
+	Version   string   `json:"version,omitempty"`
+}
+
+// Config reads what ref's image says about itself, for platform
+// ("linux/amd64"): its ports, its VOLUME folders, the platforms it is built
+// for and its version label. It reads the manifest and the config, never the
+// layers, so it counts as a manifest read on Docker Hub and no more, and it
+// never pulls (#192, issue 454).
+func (c Client) Config(ctx context.Context, ref string, auth *proto.RegistryAuth, platform string) (ImageConfig, error) {
+	r, err := name.ParseReference(ref, c.opts()...)
+	if err != nil {
+		return ImageConfig{}, problem(ErrNotFound, "%q is not an image name.", ref)
+	}
+	want, err := v1.ParsePlatform(platform)
+	if err != nil {
+		return ImageConfig{}, err
+	}
+	desc, err := remote.Get(r, c.remoteOpts(ctx, auth)...)
+	if err != nil {
+		return ImageConfig{}, classify(ref, err)
+	}
+	var out ImageConfig
+	var img v1.Image
+	if desc.MediaType.IsIndex() {
+		idx, err := desc.ImageIndex()
+		if err != nil {
+			return ImageConfig{}, err
+		}
+		m, err := idx.IndexManifest()
+		if err != nil {
+			return ImageConfig{}, err
+		}
+		var pick *v1.Descriptor
+		for i, d := range m.Manifests {
+			if d.Platform == nil || d.Platform.OS == "unknown" {
+				continue // attestations
+			}
+			out.Platforms = append(out.Platforms, d.Platform.OS+"/"+d.Platform.Architecture)
+			if pick == nil && d.Platform.OS == want.OS && d.Platform.Architecture == want.Architecture {
+				pick = &m.Manifests[i]
+			}
+		}
+		if pick == nil {
+			return ImageConfig{}, platformAnswer(ref, out.Platforms, want)
+		}
+		if img, err = idx.Image(pick.Digest); err != nil {
+			return ImageConfig{}, classify(ref, err)
+		}
+	} else {
+		if img, err = desc.Image(); err != nil {
+			return ImageConfig{}, err
+		}
+	}
+	cf, err := img.ConfigFile()
+	if err != nil {
+		return ImageConfig{}, classify(ref, err)
+	}
+	if len(out.Platforms) == 0 {
+		out.Platforms = []string{cf.OS + "/" + cf.Architecture}
+	}
+	out.Ports = exposedPorts(cf.Config.ExposedPorts)
+	for v := range cf.Config.Volumes {
+		out.Volumes = append(out.Volumes, v)
+	}
+	slices.Sort(out.Volumes)
+	out.Version = cf.Config.Labels["org.opencontainers.image.version"]
+	return out, nil
+}
+
 // Ports returns the TCP ports ref's image says it listens on (EXPOSE in its
 // Dockerfile, ExposedPorts in its config), lowest first, read for platform
 // ("linux/amd64"; a single-platform image is read as it is). None when the
 // image says nothing (issue 454).
 func (c Client) Ports(ctx context.Context, ref string, auth *proto.RegistryAuth, platform string) ([]int, error) {
-	r, err := name.ParseReference(ref, c.opts()...)
-	if err != nil {
-		return nil, problem(ErrNotFound, "%q is not an image name.", ref)
-	}
-	o := c.remoteOpts(ctx, auth)
-	if p, err := v1.ParsePlatform(platform); err == nil {
-		o = append(o, remote.WithPlatform(*p))
-	}
-	img, err := remote.Image(r, o...)
-	if err != nil {
-		return nil, classify(ref, err)
-	}
-	cf, err := img.ConfigFile()
+	cfg, err := c.Config(ctx, ref, auth, platform)
 	if err != nil {
 		return nil, err
 	}
-	return exposedPorts(cf.Config.ExposedPorts), nil
+	return cfg.Ports, nil
 }
 
 // exposedPorts reads "80/tcp", "53/udp", "8080" keys: the TCP ones, sorted.

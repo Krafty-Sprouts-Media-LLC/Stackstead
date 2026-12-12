@@ -436,10 +436,6 @@ export const addApp7 = {
 			'its vCPU and memory; what it has free is said under Where it runs, once the repository is read',
 		// No page sends ?server= from Home yet, so it does not say where it was chosen.
 		'passed @text': '“was chosen”, not “from Home”: no page links here with a server yet',
-		// What is not built is not drawn (owner, 2026-12-04): Add an app reads a GitHub repository; an image
-		// and a Compose file are added on an app's Settings, not here.
-		'code seg @text':
-			'An image and A Compose file are not built on Add an app, so they are not offered (no Coming soon)',
 		// #895: a variable the Compose file requires says so, with the file's own reason, as Needed.
 		'vrow @text': 'a required variable is marked Needed, with why the app cannot start without it (#895)',
 		'vrow height': 'the Needed mark and its reason take a line (#895)',

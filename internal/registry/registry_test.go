@@ -297,3 +297,68 @@ func TestRefusePrivateAddr(t *testing.T) {
 // privateText is what a person sees when a registry on a private network is
 // refused: it says what to set (#1157).
 const privateText = "Stackstead does not read registries on private network addresses. If your registry is on your own network, whoever runs the control server can allow it by setting STACKSTEAD_REGISTRY_ALLOW_PRIVATE=1 and restarting it (Install the control server, A registry on a private network)."
+
+// pushConfig puts an image whose config exposes ports, keeps data in volumes
+// and carries labels at ref.
+func pushConfig(t *testing.T, ref string, ports, volumes []string, labels map[string]string) {
+	t.Helper()
+	img, _ := random.Image(64, 1)
+	cf, _ := img.ConfigFile()
+	cf.OS, cf.Architecture = "linux", "amd64"
+	cf.Config.ExposedPorts = map[string]struct{}{}
+	for _, p := range ports {
+		cf.Config.ExposedPorts[p] = struct{}{}
+	}
+	cf.Config.Volumes = map[string]struct{}{}
+	for _, v := range volumes {
+		cf.Config.Volumes[v] = struct{}{}
+	}
+	cf.Config.Labels = labels
+	img, _ = mutate.ConfigFile(img, cf)
+	r, _ := name.ParseReference(ref, name.Insecure)
+	if err := remote.Write(r, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Add an app from an image (#192): the registry's config gives the port, the
+// VOLUME folders (sorted), the platforms and the version label, without a pull.
+func TestConfigReadsVolumes(t *testing.T) {
+	host := testRegistry(t)
+	c := registry.Client{Insecure: true, AllowPrivate: true}
+	pushConfig(t, host+"/louislam/uptime-kuma:1", []string{"3001/tcp"}, []string{"/app/data", "/app/cache"},
+		map[string]string{"org.opencontainers.image.version": "1.23.16"})
+	got, err := c.Config(context.Background(), host+"/louislam/uptime-kuma:1", nil, "linux/amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Ports, []int{3001}) || !slices.Equal(got.Volumes, []string{"/app/cache", "/app/data"}) ||
+		!slices.Equal(got.Platforms, []string{"linux/amd64"}) || got.Version != "1.23.16" {
+		t.Fatalf("config = %+v", got)
+	}
+	// An image that keeps nothing says so with empty lists, and Ports is as before.
+	pushConfig(t, host+"/lib/plain:1", nil, nil, nil)
+	got, err = c.Config(context.Background(), host+"/lib/plain:1", nil, "linux/amd64")
+	if err != nil || len(got.Ports) != 0 || len(got.Volumes) != 0 || got.Version != "" {
+		t.Fatalf("plain = %+v, %v", got, err)
+	}
+	if _, err := c.Config(context.Background(), host+"/lib/missing:1", nil, "linux/amd64"); !errors.Is(err, registry.ErrNotFound) {
+		t.Fatalf("missing image: %v", err)
+	}
+}
+
+// An index of several platforms lists them all and reads the one asked for;
+// one without it says which it is built for.
+func TestConfigReadsAnIndexAndItsPlatforms(t *testing.T) {
+	host := testRegistry(t)
+	c := registry.Client{Insecure: true, AllowPrivate: true}
+	pushIndex(t, host+"/lib/both:1", "linux/amd64", "linux/arm64")
+	got, err := c.Config(context.Background(), host+"/lib/both:1", nil, "linux/amd64")
+	if err != nil || !slices.Equal(got.Platforms, []string{"linux/amd64", "linux/arm64"}) {
+		t.Fatalf("both = %+v, %v", got, err)
+	}
+	pushIndex(t, host+"/lib/arm:1", "linux/arm64")
+	if _, err := c.Config(context.Background(), host+"/lib/arm:1", nil, "linux/amd64"); !errors.Is(err, registry.ErrPlatform) {
+		t.Fatalf("arm only: %v", err)
+	}
+}

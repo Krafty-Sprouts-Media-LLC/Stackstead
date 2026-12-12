@@ -36,6 +36,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/previews"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -81,6 +82,11 @@ type Deps struct {
 	// ImagePorts reads the TCP ports an image says it listens on, from its
 	// registry with the workspace's login (issue 454); nil: none known.
 	ImagePorts func(ctx context.Context, ws uuid.UUID, image string) ([]int, error)
+	// ImageConfig reads an image's whole config from its registry with the
+	// workspace's login: ports, VOLUME folders, platforms and version. Add an
+	// app from an image reads it (#192); nil: nothing is known, and the port
+	// is asked for, never guessed.
+	ImageConfig func(ctx context.Context, ws uuid.UUID, image string) (registry.ImageConfig, error)
 	// Engine runs deploys; it enables the deploy API (nil in tests that do not need it).
 	Engine *deploys.Engine
 	// Backups runs backups (Phase 4); nil turns the backups API off.
@@ -392,7 +398,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		// one Access so installation tokens are reused between questions.
 		ghAccess := &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient}
 		services.RegisterSourceActions(d.Actions, ghAccess)
-		apps.RegisterActions(d.Actions, d.Box, ghAccess)
+		apps.RegisterActions(d.Actions, d.Box, ghAccess, apps.ImageReader(d.ImageConfig))
 		var publisher apps.BuildPublisher = ghAccess
 		if d.BuildPublisher != nil {
 			publisher = d.BuildPublisher

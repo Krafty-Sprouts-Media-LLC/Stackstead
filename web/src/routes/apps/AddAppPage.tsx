@@ -10,7 +10,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
 import { api } from '@/api/client'
-import type { Server } from '@/api/types'
+import type { AppSource, Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { Pick } from '@/components/confirm'
 import { Empty } from '@/components/empty'
@@ -29,6 +29,14 @@ import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { Deploying, useFirstDeploy } from '@/routes/apps/AddAppDeploy'
 import { isException, LeftOutCard, PartRow, ProfiledCard, plain } from '@/routes/apps/AddAppParts'
+import {
+	AddAppSource,
+	fileName,
+	fileValue,
+	imageTag,
+	SourceFiles,
+	type SourceRead,
+} from '@/routes/apps/AddAppSource'
 import {
 	bookMb,
 	canGive,
@@ -78,12 +86,18 @@ const FIELD =
 /** Code inside a line (redesign/v7 code). */
 export const CODE = 'rounded-5 bg-fill px-1.25 py-px font-mono text-mono'
 
+/** The three sources that stay on the page. Dokploy opens the move instead. */
+type SourceChoice = 'github' | AppSource['kind']
+
 /** The page. server is the server to prefer, when the person came from one. */
 export function AddAppPage({ server }: { server?: string }) {
 	const w = useCurrentWorkspace()
 	const repos = useQuery(repositoriesQuery(w.id))
 	const servers = useQuery(serversQuery(w.id))
 	const [repo, setRepo] = useState<Repository | null>(null)
+	const [kind, setKind] = useState<SourceChoice>('github')
+	const [read, setRead] = useState<SourceRead>()
+	const [draft, setDraft] = useState<{ source?: AppSource; name: string }>()
 	if (!atLeast(w.role, 'admin'))
 		return (
 			<Page>
@@ -93,7 +107,7 @@ export function AddAppPage({ server }: { server?: string }) {
 				/>
 			</Page>
 		)
-	if (repos.isPending || servers.isPending)
+	if (servers.isPending)
 		return (
 			<Page>
 				<Spinner />
@@ -113,29 +127,59 @@ export function AddAppPage({ server }: { server?: string }) {
 				/>
 			</Page>
 		)
-	if ((repos.data?.length ?? 0) === 0)
-		return (
-			<Page>
-				<Empty
-					title="Connect GitHub first"
-					text="Stackstead reads your app from its repository. Connect GitHub in a new tab, share the repositories you want, then come back: this list fills in by itself."
-					action={
-						<a href={`/${w.id}/settings/github`} target="_blank" rel="noreferrer" className={LINK_BUTTON}>
-							Connect GitHub
-						</a>
-					}
-				/>
-			</Page>
-		)
 	// Came from a server (?server=): step 1 says which, as drawn (fromSrv).
 	const from = server ? servers.data?.find((s) => s.id === server) : undefined
+	const source = read?.proposal.source
 	return (
 		<Code
 			repos={repos.data ?? []}
+			loadingRepos={repos.isPending}
 			repo={repo}
 			onPick={setRepo}
+			kind={kind}
+			onKind={(next) => {
+				if (next === kind) return
+				setKind(next)
+				setRepo(null)
+				setRead(undefined)
+				setDraft(undefined)
+			}}
+			sourceContent={
+				read && source ? (
+					<ChosenSource
+						source={source}
+						name={read.proposal.name}
+						partCount={read.proposal.parts.length}
+						onChange={() => setRead(undefined)}
+					/>
+				) : kind !== 'github' ? (
+					<AddAppSource
+						key={kind}
+						ws={w.id}
+						kind={kind}
+						initial={draft?.source}
+						initialName={draft?.name}
+						onRead={(result, name) => {
+							setRead(result)
+							setDraft({ source: result.proposal.source, name })
+						}}
+					/>
+				) : undefined
+			}
 			render={(code) =>
-				repo ? (
+				read ? (
+					<Choose
+						proposal={read.proposal}
+						servers={read.servers}
+						takenNames={read.takenNames}
+						prefer={server}
+						code={code}
+						onAnother={() => {
+							setRead(undefined)
+							setDraft(undefined)
+						}}
+					/>
+				) : repo ? (
 					<Proposed
 						key={`${repo.installationId}:${repo.repoId}`}
 						repo={repo}
@@ -151,21 +195,24 @@ export function AddAppPage({ server }: { server?: string }) {
 	)
 }
 
-/**
- * Step 1, "Where its code is": the ways in that are built as a switch (GitHub,
- * and Dokploy, which leads to the move), then the list of repositories to
- * search, or the one chosen. An image and a Compose file are not built here,
- * so they are not drawn.
- */
+/** The source switch, followed by the chosen source or the GitHub repository picker. */
 function Code({
 	repos,
+	loadingRepos,
 	repo,
 	onPick,
+	kind,
+	onKind,
+	sourceContent,
 	render,
 }: {
 	repos: Repository[]
+	loadingRepos: boolean
 	repo: Repository | null
 	onPick: (r: Repository | null) => void
+	kind: SourceChoice
+	onKind: (kind: SourceChoice) => void
+	sourceContent?: React.ReactNode
 	render: (code: React.ReactNode) => React.ReactNode
 }) {
 	const w = useCurrentWorkspace()
@@ -179,7 +226,7 @@ function Code({
 				<Seg
 					small
 					label="Where its code is"
-					value="github"
+					value={kind}
 					options={[
 						[
 							'github',
@@ -188,12 +235,36 @@ function Code({
 								GitHub
 							</>,
 						],
+						['image', 'An image'],
+						['compose', 'A Compose file'],
 						['dokploy', 'From Dokploy'],
 					]}
-					onChange={(v) => v === 'dokploy' && navigate({ href: `/${w.id}/imports` })}
+					onChange={(v) => {
+						if (v === 'dokploy') void navigate({ href: `/${w.id}/imports` })
+						else {
+							setQ('')
+							onKind(v)
+						}
+					}}
 				/>
 			</div>
-			{repo ? (
+			{sourceContent ? (
+				sourceContent
+			) : loadingRepos ? (
+				<div className="mt-3">
+					<Spinner />
+				</div>
+			) : repos.length === 0 ? (
+				<Empty
+					title="Connect GitHub first"
+					text="Stackstead reads your app from its repository. Connect GitHub in a new tab, share the repositories you want, then come back: this list fills in by itself."
+					action={
+						<a href={`/${w.id}/settings/github`} target="_blank" rel="noreferrer" className={LINK_BUTTON}>
+							Connect GitHub
+						</a>
+					}
+				/>
+			) : repo ? (
 				<p
 					data-v7="repo-chosen"
 					className="mt-3 flex min-h-13 items-center gap-3.5 rounded-12 bg-fill px-3.5 py-2.5"
@@ -259,6 +330,37 @@ function Code({
 	)
 }
 
+/** A source that has been read, with a way back to its inputs. */
+function ChosenSource({
+	source,
+	name,
+	partCount,
+	onChange,
+}: {
+	source: AppSource
+	name: string
+	partCount: number
+	onChange: () => void
+}) {
+	const image = source.kind === 'image'
+	return (
+		<p className="mt-3 flex min-h-13 items-center gap-3.5 rounded-12 bg-fill px-3.5 py-2.5">
+			<Glyph name={image ? 'box' : 'list'} />
+			<span className="min-w-0 flex-1">
+				<b className="font-bold">{name}</b>{' '}
+				<span className="font-mono text-note text-ink-3">
+					{image
+						? source.image
+						: `Pasted Compose file, ${partCount} ${partCount === 1 ? 'service' : 'services'}`}
+				</span>
+			</span>
+			<button type="button" className={cn(ULINK, 'text-note')} onClick={onChange}>
+				Change
+			</button>
+		</p>
+	)
+}
+
 /**
  * The server the person came from, under step 1's lead (redesign/v7 fromSrv):
  * its vCPU and memory. Its free memory, as Where it runs counts it, comes with
@@ -279,7 +381,12 @@ function H2({ children, sub, hint }: { children: React.ReactNode; sub?: React.Re
 	return (
 		<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
 			{children}
-			{sub != null && <span className="font-medium text-ink-3 tabular-nums">{sub}</span>}
+			{sub != null && (
+				<>
+					{' '}
+					<span className="font-medium text-ink-3 tabular-nums">{sub}</span>
+				</>
+			)}
 			{hint && <InfoHint text={hint} />}
 		</h2>
 	)
@@ -513,7 +620,16 @@ function Choose({
 	const [parts, setParts] = useState<Part[]>(proposal.parts)
 	const [name, setName] = useState(proposal.name)
 	const [values, setValues] = useState<Record<string, string>>({})
+	const source = proposal.source
+	const needFiles = proposal.needFiles ?? []
+	const [files, setFiles] = useState<Record<string, string>>(
+		source?.kind === 'compose' ? (source.files ?? {}) : {},
+	)
+	const missingFiles = needFiles.filter(({ path }) => !fileValue(files, path).trim())
+	const firstFile = missingFiles[0]
 	const [domain, setDomain] = useState('')
+	// Registry watching for an image the server says it watches: on unless the person turns it off (#192).
+	const [watching, setWatching] = useState(true)
 	// The release step, as proposed; the person can change or clear it (#1195).
 	const [release, setRelease] = useState(joinCommand(proposal.releaseStep ?? []))
 	// Another Compose file read: its parts and release step are the new
@@ -535,7 +651,7 @@ function Choose({
 	const largest = largestCeiling(parts)
 	const fits = servers.map((s) => ({ ...s, fits: need <= s.freeMb && canGive(s, largest?.memoryMb ?? 0) }))
 	// An app built from Git needs a server that builds (#1014), so it comes first (#1032).
-	const builds = parts.some((p) => p.kind === 'build')
+	const builds = !source && parts.some((p) => p.kind === 'build')
 	// Where it builds (#1800): On GitHub unless the person says otherwise, and
 	// only for an app with a part built from its repository. A workflow cannot
 	// build with Railpack, so such an app builds on the server.
@@ -579,6 +695,14 @@ function Choose({
 	const hasWeb = parts.some(onWeb)
 	// A part on the web must say its port before anything is made.
 	const noPort = sent.find((p) => onWeb(p) && p.kind === 'build' && !p.port)
+	const needsImagePort = source?.kind === 'image' && proposal.needPort
+	const portPart = needsImagePort ? parts.find((p) => p.kind === 'image') : undefined
+	const missingImagePort =
+		!!portPart &&
+		(!Number.isInteger(portPart.port) || (portPart.port ?? 0) < 1 || (portPart.port ?? 0) > 65535)
+	// The server says when nothing can be made (an image its registry could not be read for, or one
+	// that keeps data in a folder Stackstead cannot keep): the same state create refuses on (#1925).
+	const unmakable = proposal.canMake === false
 	const [deploymentId, setDeploymentId] = useState<string | null>(null)
 	// What is already done, so a step that fails (the domain, say) is tried
 	// again on its own, without making the app twice.
@@ -601,7 +725,9 @@ function Choose({
 				m = await api<Made>(`/api/v1/workspaces/${w.id}/apps`, {
 					method: 'POST',
 					body: {
-						repo: proposal.repo,
+						...(source
+							? { source: source.kind === 'compose' && needFiles.length ? { ...source, files } : source }
+							: { repo: proposal.repo }),
 						name,
 						serverId: server,
 						parts: sent,
@@ -609,6 +735,7 @@ function Choose({
 						empty: emptied.map((v) => v.name),
 						share: shareable.filter((v) => !unshared.has(v.name)).map((v) => v.name),
 						releaseStep: splitCommand(release),
+						...(source?.kind === 'image' && proposal.watch && !watching ? { watch: false } : {}),
 					},
 				})
 				setMade(m)
@@ -686,6 +813,8 @@ function Choose({
 	})
 	const projectId = made?.projectId ?? null
 	const hasData = parts.some((p) => p.kind === 'database')
+	// Folders an image keeps its data in: the server says so in what it found (`VOLUME` in the image) (#192).
+	const folders = source?.kind === 'image' && proposal.found.some((f) => f.includes('`VOLUME` in the image'))
 	// Left out, and kept anyway (an exception): both have a card under "Left out".
 	// A service only in a Compose profile has its own list, to keep (#1278).
 	const out = parts.filter((p) => !p.keepAs && (p.kind === 'left-out' || isException(p)))
@@ -803,14 +932,14 @@ function Choose({
 			: null
 	// What the button does while something is missing: take the person to it.
 	const focus = (id: string) => document.getElementById(id)?.focus()
-	const ready = !missing && !noPort && !!server
+	const ready = !missing && !noPort && !firstFile && !missingImagePort && !unmakable && !!server
 	const deploy = (
 		<Button
 			data-v7="go"
 			// A long variable name wraps inside the button, never past it (#803).
 			className="mt-4 h-11 w-full rounded-11 py-0 text-center text-go break-words whitespace-normal"
 			variant={ready ? 'default' : 'outline'}
-			disabled={!server || go.isPending || kept.length === 0}
+			disabled={!server || go.isPending || kept.length === 0 || !!firstFile || missingImagePort || unmakable}
 			onClick={() => {
 				if (noPort) return focus(`port-${noPort.name}`)
 				if (missing) return focus(`var-${missing.name}`)
@@ -821,6 +950,12 @@ function Choose({
 				<Spinner />
 			) : !server ? (
 				'No server has room'
+			) : firstFile ? (
+				`${fileName(firstFile.path)} still needs pasting`
+			) : unmakable ? (
+				'Nothing can be made from it yet'
+			) : missingImagePort ? (
+				'Give its port'
 			) : noPort ? (
 				`Say which port ${noPort.name} answers on`
 			) : missing ? (
@@ -897,7 +1032,9 @@ function Choose({
 				/>
 			</label>
 			<p id="app-name-help" className="mt-1 text-note text-ink-3">
-				Your name for this site. Each app's name is its own; the part inside keeps the repository's name.
+				{source
+					? 'Your name for this site. The app and its parts keep their own names.'
+					: "Your name for this site. Each app's name is its own; the part inside keeps the repository's name."}
 			</p>
 			{deploy}
 			{go.isError ? (
@@ -918,11 +1055,17 @@ function Choose({
 				<p data-v7="go-note" className="mt-2 text-center text-note text-ink-3">
 					{!server
 						? 'Add a server, or make its parts smaller.'
-						: noPort
-							? `Say which port ${noPort.name} answers on, and it is ready.`
-							: missing
-								? `Give ${left === 1 ? 'it' : 'them'} a value and it is ready to deploy.`
-								: 'Everything else is ready.'}
+						: firstFile
+							? 'Paste the files it reads to deploy.'
+							: unmakable
+								? (proposal.cantMakeWhy ?? 'Nothing can be made from this image yet.')
+								: missingImagePort
+									? 'Give the port the image listens on.'
+									: noPort
+										? `Say which port ${noPort.name} answers on, and it is ready.`
+										: missing
+											? `Give ${left === 1 ? 'it' : 'them'} a value and it is ready to deploy.`
+											: 'Everything else is ready.'}
 				</p>
 			)}
 		</>
@@ -985,7 +1128,7 @@ function Choose({
 							askPort={!suggested(p.name)?.port}
 							room={room(p)}
 							beside={
-								!!proposal.composeFile &&
+								(!!proposal.composeFile || source?.kind === 'compose') &&
 								kept.length > 1 &&
 								kept.every((q) => q.name === p.name || q.kind !== 'build')
 							}
@@ -995,7 +1138,44 @@ function Choose({
 						/>
 					))}
 				</ul>
+				{portPart && (
+					<label htmlFor="app-source-port" className="mt-2 flex items-center gap-2 text-ui">
+						Port
+						<Input
+							type="number"
+							id="app-source-port"
+							min={1}
+							max={65535}
+							className="h-8 w-24"
+							value={portPart.port || ''}
+							onChange={(event) =>
+								change(portPart.name, { port: Number(event.target.value) || 0, public: true })
+							}
+						/>
+					</label>
+				)}
 			</Sec>
+
+			{source && needFiles.length > 0 && (
+				<Sec
+					title="Files it reads"
+					sub={missingFiles.length ? `${missingFiles.length} to paste` : 'all pasted'}
+				>
+					<SourceFiles
+						source={source}
+						files={needFiles}
+						values={files}
+						onPaste={(entries, fill = false) =>
+							setFiles((current) => ({
+								...current,
+								...Object.fromEntries(
+									Object.entries(entries).filter(([path]) => !fill || !fileValue(current, path).trim()),
+								),
+							}))
+						}
+					/>
+				</Sec>
+			)}
 
 			{out.length > 0 && (
 				<Sec
@@ -1003,18 +1183,24 @@ function Choose({
 					v7="left-out"
 					hint="A part whose only job Stackstead already does, once, for every app, is left out. Each thing it did is shown with where it goes now. Keeping it is allowed; it is then an exception, marked on the app and counted on Home."
 				>
-					{out.map((p) => (
-						<LeftOutCard
-							key={p.name}
-							part={p}
-							onKeep={(keep) =>
-								change(p.name, {
-									kind: keep ? (p.dockerfile || p.builder ? 'build' : 'image') : 'left-out',
-									what: keep ? p.what : p.what.startsWith('Left out') ? p.what : `Left out. ${p.what}`,
-								})
-							}
-						/>
-					))}
+					{out.map((p) =>
+						source && p.what.includes('builds from source, which needs its repository') ? (
+							<p key={p.name} className="mt-2 text-ui text-ink-2">
+								{plain(p.what)}
+							</p>
+						) : (
+							<LeftOutCard
+								key={p.name}
+								part={p}
+								onKeep={(keep) =>
+									change(p.name, {
+										kind: keep ? (p.dockerfile || p.builder ? 'build' : 'image') : 'left-out',
+										what: keep ? p.what : p.what.startsWith('Left out') ? p.what : `Left out. ${p.what}`,
+									})
+								}
+							/>
+						),
+					)}
 				</Sec>
 			)}
 
@@ -1201,7 +1387,15 @@ function Choose({
 				</p>
 			</Sec>
 
-			<Sec title="What it needs" sub={`${proposal.variables.length} variables in .env.example`} v7="needs">
+			<Sec
+				title="What it needs"
+				sub={
+					source
+						? `${proposal.variables.length} variables`
+						: `${proposal.variables.length} variables in .env.example`
+				}
+				v7="needs"
+			>
 				<p data-v7="tally" className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-note">
 					{counts}
 				</p>
@@ -1342,29 +1536,46 @@ function Choose({
 
 			<Sec title="Decided for you" v7="decided">
 				<ul className="mt-1">
-					<Decided
-						title={
-							<>
-								Deploys again on every push to <code className={CODE}>{proposal.repo.defaultBranch}</code>
-							</>
-						}
-						note="Change it later in the app's Settings, Code & build."
-						on
-					/>
+					{source ? (
+						<SourceDecision
+							source={source}
+							watch={proposal.watch}
+							on={watching}
+							disabled={!!made}
+							onChange={setWatching}
+						/>
+					) : (
+						<Decided
+							title={
+								<>
+									Deploys again on every push to <code className={CODE}>{proposal.repo?.defaultBranch}</code>
+								</>
+							}
+							note="Change it later in the app's Settings, Code & build."
+							on
+						/>
+					)}
 					<Decided
 						title="Goes live only once it answers"
 						note="The version before keeps serving until the new one does."
 						on
 					/>
-					<Decided
-						title={hasData ? 'Its data is backed up every night' : 'No backup'}
-						note={
-							hasData
-								? "Its databases, by the workspace's backup policy. Change it later in Backups."
-								: `${name} keeps no data on the server.`
-						}
-						on={hasData}
-					/>
+					{source?.kind === 'compose' && !hasData ? (
+						<Decided
+							title="Volume backups"
+							note="Any volumes follow the workspace's backup policy. Change it later in Backups."
+						/>
+					) : (
+						<Decided
+							title={hasData || folders ? 'Its data is backed up every night' : 'No backup'}
+							note={
+								hasData || folders
+									? `${hasData && folders ? 'Its databases and folders' : hasData ? 'Its databases' : 'Its folders'}, by the workspace's backup policy. Change it later in Backups.`
+									: `${name} keeps no data on the server.`
+							}
+							on={hasData || folders}
+						/>
+					)}
 				</ul>
 			</Sec>
 		</Page>
@@ -1392,7 +1603,17 @@ const WORD: Record<string, string> = {
  * line under it, and On or Off in words where the drawing has a switch: it
  * cannot be changed here, only later in the app's Settings (#803).
  */
-function Decided({ title, note, on }: { title: React.ReactNode; note: string; on: boolean }) {
+function Decided({
+	title,
+	note,
+	on,
+	control,
+}: {
+	title: React.ReactNode
+	note: string
+	on?: boolean
+	control?: React.ReactNode
+}) {
 	return (
 		<li
 			data-v7="sline"
@@ -1402,8 +1623,63 @@ function Decided({ title, note, on }: { title: React.ReactNode; note: string; on
 				<span className="inline-flex items-center gap-1.5">{title}</span>
 				<span className="block text-note leading-sh text-ink-3">{note}</span>
 			</span>
-			<Tag className={on ? 'bg-ok-soft text-ok' : undefined}>{on ? 'On' : 'Off'}</Tag>
+			{control ??
+				(on != null && <Tag className={on ? 'bg-ok-soft text-ok' : undefined}>{on ? 'On' : 'Off'}</Tag>)}
 		</li>
+	)
+}
+
+/**
+ * What the control server does about new versions for this source. An image
+ * is watched only when the server says so (watch): then a switch, on, turns
+ * it off. A Compose file is not watched yet (#1918).
+ */
+function SourceDecision({
+	source,
+	watch,
+	on,
+	disabled,
+	onChange,
+}: {
+	source: AppSource
+	watch?: { pattern: string; line: string }
+	on: boolean
+	disabled: boolean
+	onChange: (on: boolean) => void
+}) {
+	if (source.kind === 'compose')
+		return (
+			<Decided
+				title="Its images are not watched yet"
+				note="A new version of one changes nothing until you press Deploy."
+			/>
+		)
+	const tag = imageTag(source.image)
+	if (!watch)
+		return (
+			<Decided
+				title="Does not follow new versions"
+				note={
+					tag
+						? `:${tag} names no version, so a new image under it is not told apart from a new version. Name one, such as :1, to follow its line.`
+						: 'It is pinned to one image, so it never changes by itself.'
+				}
+				on={false}
+			/>
+		)
+	return (
+		<Decided
+			title={`Deploys a new ${watch.line} version when the image gets one`}
+			note={`Stackstead watches the registry for :${tag}. Off means it changes only when you press Deploy.`}
+			control={
+				<Switch
+					aria-label={`Deploys a new ${watch.line} version when the image gets one`}
+					checked={on}
+					disabled={disabled}
+					onCheckedChange={onChange}
+				/>
+			}
+		/>
 	)
 }
 

@@ -32,7 +32,7 @@ import { integrationsQuery, registryOf } from '@/routes/projects/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** GET /workspaces/{ws}/images/port: the port an image says it listens on, or 3000 when it says nothing. */
-type ImagePort = { ports: number[]; port: number; found: boolean; note: string }
+type ImagePort = { ports: number[]; port: number; found: boolean; note: string; unread?: boolean }
 
 /** The new-service dialog for one environment. */
 export function NewServiceDialog({

@@ -83,6 +83,15 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 	if len(profiles) > 0 {
 		p.Found = append(p.Found, "Started the profiles `.env` names in COMPOSE_PROFILES: "+quoteAll(profiles))
 	}
+	fromPlan(p, f, plan, readFile)
+	return true, ""
+}
+
+// fromPlan proposes the parts a Compose plan holds. A repository's file and a
+// pasted one both come here, so a pasted file never passes a check a
+// repository's would fail (#192). f and readFile are what the repository
+// holds; a pasted file has none.
+func fromPlan(p *Proposal, f files, plan compose.ImportPlan, readFile func(string) []byte) {
 	databases := map[string]compose.PlannedDatabase{}
 	for _, d := range plan.Databases {
 		databases[d.Name] = d
@@ -267,7 +276,6 @@ func fromCompose(ctx context.Context, p *Proposal, f files, name string, file []
 			p.Warnings = append(p.Warnings, n.Text)
 		}
 	}
-	return true, ""
 }
 
 // notOffered says a database version is not one Stackstead runs, and which

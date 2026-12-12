@@ -5,7 +5,7 @@ description: Run an app whose image GitHub Actions builds and pushes to a regist
 
 **What you will do:** keep building your app's image in CI, as you do now, and let Stackstead pull it instead of building it on your server. You add one `compose.yaml` to the repository that names the image of each part, add the app with [Add an app](/add-an-app/), and then choose how a new image reaches the server: by registry watching, by a signed webhook, or by a deploy step in CI.
 
-This is the way in when **An image** on Add an app still says **Coming soon**. Add an app reads the repository's Compose file, and a service in it that has `image:` and no `build:` is pulled, not built.
+For a single ready-made image with no repository, **An image** on Add an app is quicker; this guide is for an app whose repository you keep. Add an app reads the repository's Compose file, and a service in it that has `image:` and no `build:` is pulled, not built.
 
 ## Before you start
 

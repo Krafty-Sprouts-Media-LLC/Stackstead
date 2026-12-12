@@ -773,6 +773,14 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			}
 			return registry.ClientFromEnv().Ports(ctx, image, auth, "linux/amd64")
 		},
+		// Add an app from an image reads the same registry, with its folders too (#192).
+		ImageConfig: func(ctx context.Context, ws uuid.UUID, image string) (registry.ImageConfig, error) {
+			auth, err := logins.For(ctx, pool, ws, image)
+			if err != nil {
+				return registry.ImageConfig{}, err
+			}
+			return registry.ClientFromEnv().Config(ctx, image, auth, "linux/amd64")
+		},
 	})
 	// Expired sessions, invites and password links are cleared hourly (issue 46).
 	go auth.RunSweeper(runCtx, pool, logf)

@@ -11,7 +11,7 @@ An app is what you add and look after in the dashboard: its parts (the web side,
 
 - You need at least one [server](/add-a-server/) that shows **Online**. Its install command also installs Docker, which runs your apps.
 - The server's ports **80 and 443** are open to the internet, for the app's address and its HTTPS certificate.
-- Your app is in a GitHub repository that Stackstead may read. If its image is built by your CI and pushed to a registry, see [An app your CI builds](/an-app-your-ci-builds/).
+- For **GitHub**, your app is in a repository that Stackstead may read. If its image is built by your CI and pushed to a registry, see [An app your CI builds](/an-app-your-ci-builds/).
 - Who can do what (see [People and roles](/people-and-roles/)):
   - **Owners and admins** add apps, add copies of an app, and add databases.
   - **Developers** and above add parts, change settings and variables, deploy and roll back.
@@ -22,7 +22,7 @@ An app is what you add and look after in the dashboard: its parts (the web side,
 ### Add the app
 
 1. Choose **New**, then **App** (or **Add an app** on the **Apps** page).
-2. Under **Where its code is**, the choices are **GitHub** and **From Dokploy**. **An image** and **A Compose file** are greyed and say **Coming soon**. Choose **GitHub** and pick the repository.
+2. Under **Where its code is**, choose **GitHub**, **An image**, **A Compose file**, or **From Dokploy**. For GitHub, pick the repository. For an image or a Compose file, enter the source and choose **Read it**. From Dokploy opens the Moves page in Stackstead.
 3. Read what Stackstead proposes, change what you want different, and choose **Deploy**. [Add an app](/add-an-app/) goes through every step.
 
 The app's page opens as **Overview**, with tabs **Deployments**, **Metrics**, **Logs**, **Terminal**, **Files**, **Variables**, **Addresses** and **Settings**.
