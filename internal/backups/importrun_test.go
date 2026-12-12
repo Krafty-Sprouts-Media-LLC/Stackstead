@@ -314,12 +314,27 @@ func TestImportRestartsLiveAppsWithWhatRunsNow(t *testing.T) {
 	c := newImportWorld(t, "11.4", false)
 	ctx := context.Background()
 	c.withData("11.4.5")
-	// The site was live before the import; REGION is a shared variable the
-	// owner staged and has not deployed.
+	// The site was live before the import; REGION is a shared variable that
+	// already runs as "old", and the owner staged "new" and has not deployed
+	// it (#1864).
 	if _, err := c.pool.Exec(ctx, `update services set live_settings = settings, live_image = image, live_tag = tag, status = 'running' where id = $1`, c.site); err != nil {
 		t.Fatal(err)
 	}
-	if err := variables.Insert(ctx, c.pool, c.d.Box, c.ws, c.env, nil, "REGION", "new", variables.Meta{Version: 1}); err != nil {
+	if err := variables.Insert(ctx, c.pool, c.d.Box, c.ws, c.env, nil, "REGION", "old", variables.Meta{Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.ApplyNext(ctx, c.pool, c.ws, c.env); err != nil {
+		t.Fatal(err)
+	}
+	var regionID uuid.UUID
+	if err := c.pool.QueryRow(ctx, `select id from variables where environment_id = $1 and service_id is null and name = 'REGION'`, c.env).Scan(&regionID); err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := c.d.Box.Seal([]byte("new"), "variables:"+regionID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.pool.Exec(ctx, `update variables set next = '{"version": 2}', next_value_sealed = $2 where id = $1`, regionID, sealed); err != nil {
 		t.Fatal(err)
 	}
 	// A deploy with the staged changes included puts every one live for a part
@@ -342,7 +357,9 @@ func TestImportRestartsLiveAppsWithWhatRunsNow(t *testing.T) {
 		return nil
 	}
 	var liveDeploys [][]uuid.UUID
-	c.d.DeployLive = func(ctx context.Context, ws uuid.UUID, _ actions.Actor, ids []uuid.UUID) error {
+	var liveLabel string
+	c.d.DeployLive = func(ctx context.Context, ws uuid.UUID, _ actions.Actor, ids []uuid.UUID, label string) error {
+		liveLabel = label
 		liveDeploys = append(liveDeploys, ids)
 		return nil
 	}
@@ -353,13 +370,23 @@ func TestImportRestartsLiveAppsWithWhatRunsNow(t *testing.T) {
 	if len(liveDeploys) != 1 || !slices.Contains(liveDeploys[0], c.site) {
 		t.Fatalf("the live site was not started again with what runs now: %v", liveDeploys)
 	}
+	if liveLabel == "" || strings.Contains(liveLabel, "managed database") {
+		t.Errorf("the import's deploy label = %q, want words about the import", liveLabel)
+	}
 	live, err := variables.EnvValuesOf(ctx, c.pool, c.d.Box, c.ws, c.env, variables.Live)
 	if err != nil {
 		t.Fatal(err)
 	}
+	found := false
 	for _, v := range live {
 		if v.Name == "REGION" {
-			t.Errorf("the shared REGION, staged and never deployed, runs as %q after the import", v.Value)
+			found = true
+			if v.Value != "old" {
+				t.Errorf("the shared REGION, live as old and staged as new, runs as %q after the import", v.Value)
+			}
 		}
+	}
+	if !found {
+		t.Error("the shared REGION is missing from the live values after the import")
 	}
 }

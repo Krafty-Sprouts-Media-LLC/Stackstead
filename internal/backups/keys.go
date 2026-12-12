@@ -63,8 +63,10 @@ type Deps struct {
 	// switch) and returns once the deploy has finished.
 	Deploy func(ctx context.Context, ws uuid.UUID, actor actions.Actor, services []uuid.UUID) error
 	// DeployLive is Deploy with what runs now: no staged change goes live
-	// with it (a conversion's apps, #1463 item 31). Nil: Deploy.
-	DeployLive func(ctx context.Context, ws uuid.UUID, actor actions.Actor, services []uuid.UUID) error
+	// with it (a conversion's or an import's apps, #1463 item 31, #1653).
+	// The label is what each deploy says it was for (#1865), so the caller
+	// tells what happened. Nil: Deploy.
+	DeployLive func(ctx context.Context, ws uuid.UUID, actor actions.Actor, services []uuid.UUID, label string) error
 	// MayDeploy says why a deploy to an environment would be refused out
 	// of hand (deploys.Engine.MayDeploy), asked before a restore closes or
 	// replaces anything (#1448). Nil: never.

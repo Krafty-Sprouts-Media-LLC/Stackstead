@@ -7,6 +7,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [1.14.4] - 2026-12-12
+
+An app's own database user is trusted only when nothing has really failed, and a failed step says when it used that user. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- A deploy made while Stackstead's check of an app's own database user had only been unable to run (the helper could not try signing in, or the database or the app's private network was not on the server yet) no longer falls back to the database owner's login, so an app that refuses the owner (such as TemeCMS) keeps its own user through a redeploy (#1882).
+- When Stackstead's check of an app's database user could not test the sign-in (the app or database not on its server yet, no private network, or the check unable to run), and setting the user up could not run either (the database stopped or moving, or the helper unable to reach it), the setup's own error is no longer stored as the user failing. The app keeps its own user in the next deploy instead of falling back to the owner for up to 5 minutes. A check that really ran and failed is still recorded (#1883).
+- The alert "Cannot sign in to its database" is no longer raised when the check only found that the app is not on its server yet; it said nothing useful (#1884).
+- A release step or health check that fails while the app signs in as its new own database user, one that has not been checked yet, now says which user it uses, for example "It uses its new own database user shop_web, which has not been checked yet." (#1869). Only the user's name is shown.
+- The deploys of an app after a Compose import now say what happened ("Started again after the Compose import") instead of "Moved to its managed database" (#1865).
+- The Compose import guide now says that apps already deployed start again as they run now, and that their staged changes stay staged (#1866).
+
 ## [1.14.3] - 2026-12-12
 
 Retrying a failed first deploy from GitHub starts its database, and an app keeps its own database user on every deploy. Update with the **Update** button; helpers update themselves.

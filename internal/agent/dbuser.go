@@ -249,11 +249,11 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 	}
 	ex, ok := r.Driver.(ContainerExec)
 	if !ok {
-		return fail("This helper cannot reach into containers.")
+		return fail(proto.DBUserNoContainers)
 	}
 	name, err := r.runningContainer(ctx, u.Database.ServiceID)
 	if err != nil {
-		return fail("The database is not running, so its users cannot be changed now.")
+		return fail(proto.DBUserNotRunning + ", so its users cannot be changed now.")
 	}
 	if !waitPostgres(ctx, ex, name, owner, db) {
 		res.DBUser.Starting = true
@@ -317,7 +317,7 @@ func (r *Reconciler) dbMake(ctx context.Context, j proto.Job) proto.JobResult {
 	}
 	ex, ok := r.Driver.(ContainerExec)
 	if !ok {
-		return fail("This helper cannot reach into containers.")
+		return fail(proto.DBUserNoContainers)
 	}
 	name, err := r.runningContainer(ctx, m.Database.ServiceID)
 	if err != nil {
@@ -355,9 +355,9 @@ func (r *Reconciler) proveUser(ctx context.Context, j proto.Job, res proto.JobRe
 	case app == nil:
 		return fail(proto.DBUserAppNotOnServer)
 	case dbs == nil || dbs.Image == "":
-		return fail("The database is not on this server yet.")
+		return fail(proto.DBUserDatabaseNotOnServer)
 	case app.Network == "":
-		return fail("The app has no private network to sign in from.")
+		return fail(proto.DBUserAppNoNetwork)
 	}
 	db := u.Database.PGName()
 	if ex, ok := r.Driver.(ContainerExec); ok {
@@ -375,7 +375,7 @@ func (r *Reconciler) proveUser(ctx context.Context, j proto.Job, res proto.JobRe
 	out = strings.TrimSpace(strings.ReplaceAll(out, u.Password, "…"))
 	switch {
 	case err != nil:
-		return fail("Could not try signing in: " + strings.ReplaceAll(err.Error(), u.Password, "…"))
+		return fail(proto.DBUserCouldNotTry + " " + strings.ReplaceAll(err.Error(), u.Password, "…"))
 	case code != 0:
 		return fail(signInWords(lastLines(out, 2)))
 	case !proofAnswerOK(out, u.User, u.Database.PGUser()):
@@ -442,7 +442,7 @@ func (r *Reconciler) proveOnCopy(ctx context.Context, j proto.Job, res proto.Job
 	out = strings.TrimSpace(strings.ReplaceAll(out, u.Password, "…"))
 	switch {
 	case err != nil:
-		return fail("Could not try signing in: " + strings.ReplaceAll(err.Error(), u.Password, "…"))
+		return fail(proto.DBUserCouldNotTry + " " + strings.ReplaceAll(err.Error(), u.Password, "…"))
 	case code != 0:
 		return fail(signInWords(lastLines(out, 2)))
 	case lastLines(out, 1) != u.User:

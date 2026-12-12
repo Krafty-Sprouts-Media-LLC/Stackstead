@@ -93,38 +93,50 @@ func UsersOf(ctx context.Context, q db.Querier, wsID, databaseID uuid.UUID) ([]A
 
 // ownUser is the user an app's address carries for a database, with its
 // password: the app's own once made and proved, else ok is false and the
-// owner user is used.
+// owner user is used. proved says the own user has signed in from the app's
+// network; a deploy's trusted user may not have (#1869).
 //
 // A deploy (ctx marks it with TrustForDeploy) also takes a user that is made
 // but not proved, as the proof cannot pass before the app's first switch
 // (#1825), unless its proof failed for a real reason: the owner would have
 // worked where such a user fails (#1868). What it takes:
-//   - a user never tried, or whose only proof error is that the app was not
-//     on the server yet: the proof could not test it, and it is not broken.
+//   - a user never tried, or whose only proof error says the proof tested
+//     nothing (proto.DBUserProofUntested: the app or database not on the
+//     server yet, no private network, the helper's command failing): it is
+//     not broken.
 //     That holds for every deploy until the minute's loop proves it, so a
 //     redeploy in that window keeps the app's own user too (#1867);
 //   - for a part never deployed, any unproved user: the minute's loop made
 //     it while the app was not on the server, so no proof could pass.
-func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, databaseID, appID uuid.UUID) (name, password string, ok bool, err error) {
+func ownUser(ctx context.Context, q db.Querier, box *secrets.Box, wsID, databaseID, appID uuid.UUID) (name, password string, ok, proved bool, err error) {
 	var id uuid.UUID
 	var sealed []byte
 	inDeploy := TrustsForDeploy(ctx)
-	err = q.QueryRow(ctx, `select id, name, password_sealed from database_users where workspace_id = $1 and database_id = $2
+	err = q.QueryRow(ctx, `select id, name, password_sealed, proved_at is not null from database_users where workspace_id = $1 and database_id = $2
 		and service_id = $3 and active and made_at is not null and unlinked_at is null
-		and (proved_at is not null or ($4 and (proof_error = '' or proof_error like $5 || '%'
+		and (proved_at is not null or ($4 and (proof_error = '' or proof_error like any ($5)
 			or exists (select 1 from services a where a.id = $3 and a.live_settings is null))))`,
-		wsID, databaseID, appID, inDeploy, strings.TrimSuffix(proto.DBUserAppNotOnServer, ".")).Scan(&id, &name, &sealed)
+		wsID, databaseID, appID, inDeploy, untestedLike()).Scan(&id, &name, &sealed, &proved)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", "", false, nil
+		return "", "", false, false, nil
 	}
 	if err != nil {
-		return "", "", false, err
+		return "", "", false, false, err
 	}
 	pw, err := box.Open(sealed, userAAD(id))
 	if err != nil {
-		return "", "", false, err
+		return "", "", false, false, err
 	}
-	return name, string(pw), true, nil
+	return name, string(pw), true, proved, nil
+}
+
+// untestedLike is proto.DBUserProofUntested as patterns for a SQL like.
+func untestedLike() []string {
+	var out []string
+	for _, p := range proto.DBUserProofUntestedPrefixes() {
+		out = append(out, strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(p)+"%")
+	}
+	return out
 }
 
 type trustKey struct{}
@@ -647,7 +659,7 @@ func (u *Users) postgresTrusted(ctx context.Context, ws, appID uuid.UUID) (bool,
 	}
 	deploy := TrustForDeploy(ctx)
 	for _, id := range ids {
-		if _, _, ok, err := ownUser(deploy, u.Pool, u.Box, ws, id, appID); err != nil {
+		if _, _, ok, _, err := ownUser(deploy, u.Pool, u.Box, ws, id, appID); err != nil {
 			return false, err
 		} else if ok {
 			return true, nil
@@ -898,14 +910,24 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 		return errStarting // nothing was tried
 	}
 	ensureFailed := false // Ensure could not run, so the proof's last word stands
+	untested := err != nil && proto.DBUserProofUntested(err.Error())
 	if err != nil && !strings.Contains(err.Error(), "not connected") {
 		// A restored or moved database may have lost the user: make it again.
 		_, eerr := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserEnsure, User: name, Password: pw})
 		switch {
 		case eerr == nil:
 			_, err = u.job(ctx, t, j)
-		case notOnServer(err) && !errors.Is(eerr, errStarting) && !strings.Contains(eerr.Error(), "not connected"):
-			err = eerr // the real reason, not that the app is absent
+		case untested && (errors.Is(eerr, errStarting) || proto.DBUserEnsureCouldNotRun(eerr.Error())):
+			// The proof tested nothing and Ensure could not run (the database is
+			// stopped or moving, the helper cannot reach into containers): there
+			// is nothing to say about the user, and the stored failure, if any,
+			// stays as it is (#1883).
+			if errors.Is(eerr, errStarting) {
+				return errStarting
+			}
+			return nil
+		case untested && !strings.Contains(eerr.Error(), "not connected"):
+			err = eerr // the real reason, not that the proof tested nothing
 		default:
 			ensureFailed = true
 		}
@@ -923,7 +945,7 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 		if xerr := u.Pool.QueryRow(ctx, `select proof_error from database_users where id = $1`, id).Scan(&before); xerr != nil {
 			return xerr
 		}
-		if notOnServer(err) && ensureFailed && before != "" {
+		if untested && ensureFailed && before != "" {
 			// Ensure could not run, so the app being absent says nothing new:
 			// keep the failure a deploy must not trust. When Ensure worked it
 			// set the role and password again, the old failure is stale, and
@@ -934,7 +956,10 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 		if _, xerr := u.Pool.Exec(ctx, `update database_users set proof_at = $2, proof_error = $3 where id = $1`, id, at, msg); xerr != nil {
 			return xerr
 		}
-		if u.Alerts != nil && (now || before != "") {
+		// A proof that found the app absent tested nothing: no outage, and its
+		// only detail would say so (#1884). A real failure kept in its place
+		// (msg = before) still alerts.
+		if u.Alerts != nil && (now || before != "") && !notOnServerText(msg) {
 			if aerr := u.Alerts.Raise(ctx, signInAlert(t, name, msg)); aerr != nil {
 				u.logf("database users: could not raise the sign-in alert: %v", aerr)
 			}
@@ -952,10 +977,10 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 	return nil
 }
 
-// notOnServer says a proof could not be tried because the app is not in its
-// server's desired list.
-func notOnServer(err error) bool {
-	return err != nil && strings.HasPrefix(err.Error(), strings.TrimSuffix(proto.DBUserAppNotOnServer, "."))
+// notOnServerText says a stored or built message is the proof's answer that
+// the app is not in its server's desired list.
+func notOnServerText(msg string) bool {
+	return strings.HasPrefix(msg, strings.TrimSuffix(proto.DBUserAppNotOnServer, "."))
 }
 
 // signInAlert says an app cannot sign in to its database: an outage, as

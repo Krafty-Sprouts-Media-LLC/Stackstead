@@ -342,3 +342,47 @@ func TestDeploy_AnAbsentAppsStaleFailureClears(t *testing.T) {
 		t.Fatalf("the release step signed in as %q, want the app's own %q", got, first)
 	}
 }
+
+// A release step or health check that fails while the address carries the
+// app's own user that has never signed in says so (#1869), by name and never
+// with its password. A proved user, or the owner's address, adds nothing.
+func TestDeploy_AFailedStepSaysTheOwnUserIsNotProvedYet(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		kind   string
+		sql    string // changes the user before the deploy
+		want   bool
+		deploy int
+	}{
+		{name: "release step, user not proved yet", kind: "release", want: true},
+		{name: "health check, user not proved yet", kind: "health", want: true},
+		{name: "release step, user proved", kind: "release", sql: `proved_at = now(), proof_error = ''`},
+		{name: "release step, owner's address after a real failure", kind: "release", sql: `proof_error = 'password authentication failed'`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := setup(t)
+			r := newRealUsers(t, f, true)
+			ctx := context.Background()
+			r.deploy(t) // makes the user, not proved
+			if c.sql != "" {
+				if _, err := f.pool.Exec(ctx, `update database_users set `+c.sql+` where service_id = $1`, f.web); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.h.failFor["web/"+c.kind] = "exited with code 1"
+			d := r.f.deploy(t, r.e, deploys.Request{GroupID: &r.group, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+			if d.Status != deploys.StatusFailed {
+				t.Fatalf("status = %s, want failed", d.Status)
+			}
+			var user string
+			_ = f.pool.QueryRow(ctx, `select name from database_users where service_id = $1`, f.web).Scan(&user)
+			note := "It uses its new own database user " + user + ", which has not been checked yet."
+			if got := strings.Contains(d.Reason, note); got != c.want {
+				t.Fatalf("reason = %q, note present = %v, want %v", d.Reason, got, c.want)
+			}
+			if !strings.Contains(d.Reason, "exited with code 1") {
+				t.Fatalf("reason = %q lost the step's own error", d.Reason)
+			}
+		})
+	}
+}

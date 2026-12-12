@@ -320,11 +320,13 @@ func (w *importWork) letGo(ctx context.Context, started bool) error {
 	if len(live) > 0 && d.Deploy != nil {
 		// What runs now, not what is staged (#1653, as #1649 did for a
 		// conversion): changes waiting for the owner's deploy stay waiting.
-		deploy := d.Deploy
+		var err error
 		if d.DeployLive != nil {
-			deploy = d.DeployLive
+			err = d.DeployLive(ctx, w.ws, importActor, live, "Started again after the Compose import")
+		} else {
+			err = d.Deploy(ctx, w.ws, importActor, live)
 		}
-		if err := deploy(ctx, w.ws, importActor, live); err != nil {
+		if err != nil {
 			d.logf("backups: an import's apps did not deploy: %v", err)
 		}
 	}
