@@ -168,6 +168,6 @@ App Settings, Deploy behaviour, Deploy group, Change opens a side panel ordered 
 
 | Version | Address | What it tries | Verdict |
 |---|---|---|---|
-| 1 | `/v7/index.html#/new/app`, then **An image** (try `louislam/uptime-kuma:1`) or **A Compose file** (Use Plausible's file) | **An image:** a name, and what its registry says as you type (public, version, port, its data folder, processors). **A Compose file:** a large paste box with a line count. Both have **Its name** and **Read it**. Then the same proposal. Files the Compose file mounts from beside it are listed under **Files it reads**, each pasted, and Deploy waits until they are. The deploy pulls images and keeps their digest. | Waiting for the owner (2026-12-12) |
+| 1 | `/v7/index.html#/new/app`, then **An image** (try `louislam/uptime-kuma:1`) or **A Compose file** (Use Plausible's file) | **An image:** a name, and what its registry says as you type (public, version, port, its data folder, processors). **A Compose file:** a large paste box with a line count. Both have **Its name** and **Read it**. Then the same proposal. Files the Compose file mounts from beside it are listed under **Files it reads**, each pasted, and Deploy waits until they are. The deploy pulls images and keeps their digest. | **Approved** (2026-12-12) |
 
 Code: `views/add-source7.js` (sample reads `uptime-kuma` and `plausible`), with small hooks in `views/add-app.js` (`isSrc()`, `srcSeg()`, `mountsHTML()`).
