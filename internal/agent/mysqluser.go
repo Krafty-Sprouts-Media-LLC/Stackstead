@@ -344,7 +344,7 @@ func (r *Reconciler) proveMySQLUser(ctx context.Context, j proto.Job, res proto.
 	r.mu.Unlock()
 	switch {
 	case app == nil:
-		return fail("The app is not on this server yet, so it could not sign in. It is tried again after its deploy.")
+		return fail(proto.DBUserAppNotOnServer)
 	case dbs == nil || dbs.Image == "":
 		return fail("The database is not on this server yet.")
 	case app.Network == "":

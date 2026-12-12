@@ -14,6 +14,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - The Activity line of that first deploy now says "It also starts X first, which never ran before." when the deploy is requested (#1847).
 - The app's entry in the deploy list shows the app's version, not the database's (#1847).
 - A workflow call that waits out its 30 minutes while the database still starts now answers with one deployment id and the address of that same deployment (#1847).
+- A deploy made soon after an app's first deploy, before Stackstead had checked the app's own PostgreSQL user, signed in as the database's owner again, so an app that refuses the owner (such as TemeCMS) stopped at its release step again (#1867). A deploy now uses the app's own user until Stackstead has checked it, unless that check failed for a real reason, such as a wrong password: then the owner's login stays (#1868). A paused app is no longer checked, so a real failure is not hidden; while an app is not on its server, a real failure stays until Stackstead can set the user up again. Nothing for you to do.
+- A deploy of an app linked to a paused PostgreSQL database no longer writes "own database user is not made yet" into its log every time (#1872). The app's user is made once the database is started again.
+- A deploy no longer reads every part's variables a second time after making the app's database user (#1871, #1873). Every part linked to PostgreSQL has its database address read again, and only an address that differs changes, so a variable you stage while a deploy is running waits for the next deploy instead of slipping into this one, and a part with no database can no longer fail a deploy at that point.
 
 ## [1.14.2] - 2026-12-11
 

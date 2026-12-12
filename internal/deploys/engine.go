@@ -156,8 +156,11 @@ type EngineDeps struct {
 	// DBUsers makes an app's own users in its MariaDB and MySQL databases
 	// that are not made yet (databases.Users.MakeForApp), before the app's
 	// release step and start: the app's address names its user from the
-	// start (#96). Nil makes none.
-	DBUsers func(ctx context.Context, ws, appID uuid.UUID) error
+	// start (#96). Nil makes none. refresh says the app's address now names
+	// a user the plan did not read, so it is read again (#1871). deploying
+	// are the services this deploy takes live, so a paused database it starts
+	// again is not left out.
+	DBUsers func(ctx context.Context, ws, appID uuid.UUID, deploying []uuid.UUID) (refresh bool, err error)
 	// RestartPart replaces Engine.RestartPart in tests.
 	RestartPart func(ctx context.Context, serverID, serviceID uuid.UUID) error
 }
@@ -1960,22 +1963,38 @@ func (r *deployRun) steps(ctx context.Context) error {
 	// running yet.
 	usersMade := map[uuid.UUID]bool{}
 	var rels []release // set below, from the plans
-	// refreshAddress reads a part's variables again once its users are made,
-	// into the plans and release steps that hold it, so its release step and
-	// start sign in as its own user (#1825). Only the variables change.
+	// current is p as the plans hold it now, after refreshAddress.
+	current := func(p Plan) Plan {
+		for _, q := range plans {
+			if q.Service.ID == p.Service.ID {
+				return q
+			}
+		}
+		return p
+	}
+	// refreshAddress puts the addresses the part's own user changes into the
+	// plans and release steps that hold it, so its release step and start sign
+	// in as its own user (#1825). Only the address changes: the plan is not
+	// made again, so a variable staged since the deploy began does not enter
+	// it (#1873).
 	refreshAddress := func(p Plan, step string) error {
-		fresh, err := e.plan(databases.TrustMadeSince(ctx, d.CreatedAt), e.d.Pool, r.req, []services.Service{p.Service}, tag, built)
-		if err == nil && len(fresh) != 1 {
-			err = fmt.Errorf("%d plans for %s", len(fresh), p.Service.Name)
-		}
+		auto, err := e.automatic(variables.ForDeploy(databases.TrustForDeploy(ctx), p.Reads), e.d.Pool, p.Service)
 		if err != nil {
-			e.d.Logf("deployment %s: reading %s's variables again: %v", d.ID, p.Service.Name, err)
-			return stepError{step, "Stackstead could not read " + p.Service.Name + "'s variables again after making its database user. Nothing live changed; deploy again."}
+			e.d.Logf("deployment %s: reading %s's database address again: %v", d.ID, p.Service.Name, err)
+			return stepError{step, "Stackstead could not read " + p.Service.Name + "'s database address again after making its database user. Nothing live changed; deploy again."}
 		}
-		r.secret = append(r.secret, fresh[0].Resolved.SecretValues()...)
+		res := current(p).Resolved
+		for _, name := range slices.Sorted(maps.Keys(auto)) {
+			// Only a PostgreSQL address Stackstead filled: one the app set itself
+			// stays, and so does every other value, whatever changed under it.
+			if old := res.Env[name]; auto[name].OwnUser && res.Sources[name] == variables.FromAutomatic && old != "" && old != auto[name].Value {
+				res = res.Swapped(old, auto[name].Value)
+			}
+		}
+		r.secret = append(r.secret, res.SecretValues()...)
 		apply := func(q *Plan) {
 			if q.Service.ID == p.Service.ID {
-				q.Desired.Env, q.Desired.Files, q.Resolved = fresh[0].Desired.Env, fresh[0].Desired.Files, fresh[0].Resolved
+				q.Desired.Env, q.Desired.Files, q.Resolved = res.Env, res.Files, res
 			}
 		}
 		for i := range plans {
@@ -1986,31 +2005,25 @@ func (r *deployRun) steps(ctx context.Context) error {
 		}
 		return nil
 	}
-	// current is p as the plans hold it now, after refreshAddress.
-	current := func(p Plan) Plan {
-		for _, q := range plans {
-			if q.Service.ID == p.Service.ID {
-				return q
-			}
-		}
-		return p
-	}
 	makeUsers := func(p Plan, step string) error {
 		if e.d.DBUsers == nil || p.Service.Kind == services.KindDatabase || usersMade[p.Service.ID] {
 			return nil
 		}
 		usersMade[p.Service.ID] = true
-		err := e.d.DBUsers(ctx, d.WorkspaceID, p.Service.ID)
+		refresh, err := e.d.DBUsers(ctx, d.WorkspaceID, p.Service.ID, d.ServiceIDs)
 		var named *databases.NamedAgainError
 		switch {
 		case err == nil:
-			// The plan read the app's address before its new database was
-			// there to make a user in, so it holds the owner's login (#1825).
-			return refreshAddress(p, step)
 		case errors.As(err, &named):
 			return stepError{"start", named.Words}
 		default:
 			r.log("Warning: %s's own database user is not made yet (%v); Stackstead tries again every minute", p.Service.Name, err)
+		}
+		// The plan read the app's address before its new database was there
+		// to make a user in, so it holds the owner's login (#1825). Only a
+		// part whose address now names a user is read again (#1871).
+		if refresh {
+			return refreshAddress(p, step)
 		}
 		return nil
 	}
