@@ -351,7 +351,7 @@ const (
 	StoppedCopyMaxLines  = 200      // lines kept of one stopped copy
 	StoppedCopyMaxBytes  = 64 << 10 // bytes of text kept of one stopped copy
 	StoppedCopyMaxLine   = 4 << 10  // bytes kept of one line
-	StoppedCopiesPerPart = 20       // stopped copies kept for one part
+	StoppedCopiesPerPart = 20       // stopped copies kept for one part: 20 with lines and 20 without
 )
 
 // StoppedCopy is a copy that stopped on its own or was replaced, with the

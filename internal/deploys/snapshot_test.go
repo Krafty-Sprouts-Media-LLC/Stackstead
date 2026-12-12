@@ -132,6 +132,7 @@ func TestPipeline_BigDatabaseAsksContinueOrCancel(t *testing.T) {
 }
 
 func TestRestore_StopsAppsAndOffersRollback(t *testing.T) {
+	inZone(t, time.FixedZone("WAT", 3600)) // the database hands times back in the server's zone (#1806)
 	f := setup(t)
 	e, h := newEngine(t, f)
 	pg, _ := f.withDatabases(t)
@@ -165,7 +166,8 @@ func TestRestore_StopsAppsAndOffersRollback(t *testing.T) {
 	}
 	eventually(t, "Activity to say so", func() bool {
 		var n int
-		_ = f.pool.QueryRow(ctx, `select count(*) from activity where summary like 'Restored orders-db to the snapshot taken% Made without a login, as none was found to copy: reporter.'`).Scan(&n)
+		_ = f.pool.QueryRow(ctx, `select count(*) from activity where summary = $1`,
+			"Restored orders-db to the snapshot taken "+snap.TakenAt.UTC().Format("2 Jan 15:04")+" UTC. Made without a login, as none was found to copy: reporter.").Scan(&n)
 		return n == 1
 	})
 
