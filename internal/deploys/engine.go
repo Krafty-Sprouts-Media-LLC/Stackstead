@@ -958,12 +958,12 @@ type deployRun struct {
 	tail    []string             // the last lines a copy wrote before it failed its health check (#896)
 }
 
-// stepStamp is a step line's clock. It is always UTC, whatever zone the control server is in,
-// because the dashboard reads it as UTC and moves it to the viewer's zone (#1792).
 // utcWhen is a moment for an Activity line: UTC, said as UTC. The database hands times back in the
 // control server's own zone, which the reader is not told (#1806).
 func utcWhen(t time.Time) string { return t.UTC().Format("2 Jan 15:04") + " UTC" }
 
+// stepStamp is a step line's clock. It is always UTC, whatever zone the control server is in,
+// because the dashboard reads it as UTC and moves it to the viewer's zone (#1792).
 func stepStamp(t time.Time) string { return t.UTC().Format("15:04:05") }
 
 func (r *deployRun) log(format string, args ...any) {

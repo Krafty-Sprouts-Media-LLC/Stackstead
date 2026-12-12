@@ -436,6 +436,7 @@ func TestDeploy_LogMasksSecrets(t *testing.T) {
 }
 
 func TestRollback_RedeploysSnapshot(t *testing.T) {
+	inZone(t, time.FixedZone("WAT", 3600)) // the database hands times back in the server's zone (#1806)
 	f := setup(t)
 	e, h := newEngine(t, f)
 	ctx := context.Background()
@@ -457,7 +458,8 @@ func TestRollback_RedeploysSnapshot(t *testing.T) {
 	}
 	acts, _ := activity.List(ctx, f.pool, f.ws, activity.Filter{})
 	if !slices.ContainsFunc(acts, func(a activity.Row) bool {
-		return strings.HasPrefix(a.Summary, "Rolled back web to v1") && strings.Contains(a.Summary, "Database changes were not undone")
+		return strings.HasPrefix(a.Summary, "Rolled back web to v1") && strings.Contains(a.Summary, "Database changes were not undone") &&
+			strings.Contains(a.Summary, "(deployment of "+v1.CreatedAt.UTC().Format("2 Jan 15:04")+" UTC)")
 	}) {
 		t.Fatal("rollback is not in Activity with its warning")
 	}

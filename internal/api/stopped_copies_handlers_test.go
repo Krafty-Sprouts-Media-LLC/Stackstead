@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"context"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -421,5 +422,108 @@ func TestStoppedAnswerSaysAFinalPeak(t *testing.T) {
 	cp := out["copies"].([]any)[0].(map[string]any)
 	if cp["peakBytes"] != float64(740<<20) || cp["limitBytes"] != float64(768<<20) {
 		t.Fatalf("copy = %v, want the final 740 MB of 768 MB", cp)
+	}
+}
+
+// A search far back asks for its own time, and the copies are limited by it too, so the newest
+// ones do not take every place: older stopped and replaced copies in the time searched show (#1852).
+func TestStoppedCopiesFollowTheTimeSearched(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	proj, envID, svc, _ := e.project(t, c, ws)
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	put := func(n int, at time.Time, replaced bool, lines string) {
+		if _, err := e.deps.Pool.Exec(ctx, `insert into stopped_copies (service_id, container, stopped_at, server_id, replaced, lines, bytes)
+			values ($1, $2, $3, $4, $5, $6::jsonb, 4)`, svc, "ss-1-aaaaaaaa-"+strconv.Itoa(n), at, server, replaced, lines); err != nil {
+			t.Fatal(err)
+		}
+	}
+	line := func(at time.Time) string { return `[{"at":"` + at.Format(time.RFC3339) + `","text":"boom"}]` }
+	for i := range 12 { // the newest copies, which would fill the part's 10 places
+		at := now.Add(-time.Duration(i+1) * time.Minute)
+		put(i+100, at, false, line(at.Add(-time.Second)))
+		put(i+200, at, true, "[]")
+	}
+	then := now.Add(-3 * 24 * time.Hour)
+	for i := range 3 { // three days back: one that stopped, one replaced
+		at := then.Add(-time.Duration(i) * time.Minute)
+		put(i+1, at, false, line(at.Add(-time.Second)))
+		put(i+10, at, true, "[]")
+	}
+	q := "/api/v1/workspaces/" + ws + "/projects/" + proj + "/logs/stopped?env=production&from=" +
+		url.QueryEscape(then.Add(-time.Hour).Format(time.RFC3339)) + "&to=" + url.QueryEscape(then.Add(time.Hour).Format(time.RFC3339))
+	code, out := e.do(c, "GET", q, nil)
+	crash, replaced := 0, 0
+	for _, x := range out["copies"].([]any) {
+		m := x.(map[string]any)
+		at, _ := time.Parse(time.RFC3339, m["stoppedAt"].(string))
+		if at.After(then.Add(time.Hour)) {
+			t.Fatalf("a copy from %v is outside the time searched", at)
+		}
+		if m["replaced"] == true {
+			replaced++
+		} else {
+			crash++
+		}
+	}
+	if code != 200 || crash != 3 || replaced != 3 || out["truncated"] != false {
+		t.Fatalf("code %d: %d stopped, %d replaced, truncated %v; want 3, 3, false (the time searched only)", code, crash, replaced, out["truncated"])
+	}
+}
+
+// The 100 rows of one answer go first to copies that wrote lines: parts deployed often, whose
+// replaced copies wrote nothing, do not push an older crash copy out (#1859).
+func TestEmptyReplacedCopiesOfManyPartsDoNotFillTheAnswer(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	proj, envID, svc, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := e.deps.Pool.QueryRow(ctx, `select server_id from environments where id = $1`, envID).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	for p := range 11 { // eleven silent parts, ten replaced copies each: 110 empty rows
+		_, o := e.do(c, "POST", base+"/environments/"+envID+"/services", map[string]any{"name": "quiet" + strconv.Itoa(p), "image": "nginx"})
+		id := o["id"].(string)
+		for i := range 10 {
+			if _, err := e.deps.Pool.Exec(ctx, `insert into stopped_copies (service_id, container, stopped_at, server_id, replaced, lines, bytes)
+				values ($1, $2, $3, $4, true, '[]', 0)`, id, "ss-1-aaaaaaaa-"+strconv.Itoa(i+10), now.Add(-time.Duration(i+1)*time.Minute), server); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for i := range 3 { // the crash copies are older than every empty one
+		at := now.Add(-time.Duration(i+1) * time.Hour)
+		if _, err := e.deps.Pool.Exec(ctx, `insert into stopped_copies (service_id, container, stopped_at, server_id, lines, bytes)
+			values ($1, $2, $3, $4, $5::jsonb, 4)`, svc, "ss-1-aaaaaaaa-"+strconv.Itoa(i+1), at, server,
+			`[{"at":"`+at.Add(-time.Second).Format(time.RFC3339)+`","text":"boom"}]`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, out := e.do(c, "GET", base+"/projects/"+proj+"/logs/stopped?env=production", nil)
+	copies := out["copies"].([]any)
+	crash := 0
+	for _, x := range copies {
+		if len(x.(map[string]any)["lines"].([]any)) > 0 {
+			crash++
+		}
+	}
+	if crash != 3 || len(copies) != 100 || out["truncated"] != true {
+		t.Fatalf("%d crash copies of %d, truncated %v; want 3 of 100, true", crash, len(copies), out["truncated"])
+	}
+	// Newest first, as before.
+	for i := 1; i < len(copies); i++ {
+		a, _ := time.Parse(time.RFC3339Nano, copies[i-1].(map[string]any)["stoppedAt"].(string))
+		b, _ := time.Parse(time.RFC3339Nano, copies[i].(map[string]any)["stoppedAt"].(string))
+		if b.After(a) {
+			t.Fatalf("copy %d is newer than the one before it", i)
+		}
 	}
 }
