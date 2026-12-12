@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- An app's first deploy no longer fails to start with "volume ... not created by Stackstead" (#1902): the release step, and an app's scheduled runs, now make the app's volumes themselves, marked as Stackstead's, instead of leaving Docker to make them unmarked. If a server was already hit, remove the volume named in the message and deploy again from the first step; helpers update themselves.
+
 ## [1.14.4] - 2026-12-12
 
 An app's own database user is trusted only when nothing has really failed, and a failed step says when it used that user. Update with the **Update** button; helpers update themselves.

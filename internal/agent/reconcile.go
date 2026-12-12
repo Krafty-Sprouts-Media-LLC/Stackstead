@@ -847,7 +847,19 @@ func (r *Reconciler) runJob(ctx context.Context, s proto.DesiredService, started
 	if timeout <= 0 {
 		timeout = DefaultJobTimeout
 	}
-	out, code, err := r.Driver.Exec(ctx, s.Image, Prepare(s), s.Command, timeout)
+	// A scheduled run can be the first to mount the app's volumes: made here,
+	// labelled, not by Docker without labels (#1902).
+	var out string
+	var code int
+	var err error
+	for _, m := range s.Volumes {
+		if err = r.ensureVolume(ctx, m.Volume, s.Labels, m.Adopted); err != nil {
+			break
+		}
+	}
+	if err == nil {
+		out, code, err = r.Driver.Exec(ctx, s.Image, Prepare(s), s.Command, timeout)
+	}
 	run := proto.JobRun{ServiceID: s.ID, StartedAt: started, ExitCode: code}
 	switch {
 	case err != nil && strings.Contains(err.Error(), "did not finish within"):
