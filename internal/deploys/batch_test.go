@@ -554,7 +554,7 @@ func TestDeployApp_FailingBeforeHookFailsAtItsOwnStep(t *testing.T) {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if len(w.app) != 1 || !strings.HasPrefix(w.app[0], "before") || len(w.failedFor) != 0 {
+	if len(w.app) != 1 || !strings.HasPrefix(w.app[0], "before-release: ") || len(w.failedFor) != 0 {
 		t.Fatalf("app alerts %v, part alerts %v, want one for the app, at the before step", w.app, w.failedFor)
 	}
 }

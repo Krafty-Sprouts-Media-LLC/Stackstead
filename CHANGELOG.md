@@ -9,10 +9,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Fixes
 
-- Importing a Compose file again no longer says a value "differs in the file" only because an import before 1.14.1 stored its `$$` or bare `$NAME` as typed. It says the value was kept and means what the file says, and warns that a database password stays as stored (#1832).
+- Importing a Compose file again no longer says a value "differs in the file" only because an import before 1.14.1 stored its `$$` or bare `$NAME` as typed. It says the value was stored with its `$` signs as typed, so the app gets them as typed and not as Compose reads them, that it was kept, and that a database password should stay as stored (#1832).
 - Add an app no longer offers made-up variables from a `$$` (the word after it in `pa$$word`) or a `$${NAME}` in a value or the Compose file (#1833).
 - An app's Deploy failed alert is held by the app's first web part, not by whichever part came first, such as a database linked for the first time, so its card, mutes and "Only what is mine" follow the app and a later good deploy of the app clears it (#1856).
-- A failing Before the release step command now says the deploy failed at the before step, not at the release step, which never ran (#1863).
+- A failing Before the release step command now says the deploy failed at the before-release step, not at the release step, which never ran (#1863).
 
 ## [1.14.4] - 2026-12-12
 

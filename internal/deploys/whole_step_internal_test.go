@@ -23,3 +23,12 @@ func TestWholeDeployStep_EveryStepValue(t *testing.T) {
 		}
 	}
 }
+
+// The hooks read as their own steps in a sentence (#1863).
+func TestStepName_Hooks(t *testing.T) {
+	for key, want := range map[string]string{"before": "before-release", "after": "after-deploy", "release": "release", "build:x": "build"} {
+		if got := stepName(key); got != want {
+			t.Errorf("stepName(%q) = %q, want %q", key, got, want)
+		}
+	}
+}

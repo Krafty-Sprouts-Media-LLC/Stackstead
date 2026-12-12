@@ -1166,7 +1166,8 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 	var se stepError
 	reason, isStopped := stopReason(ctx, err)
 	w := e.watcher()
-	tell := func(failed bool, step, reason string) {
+	tell := func(failed bool, key, reason string) {
+		step := stepName(key)
 		if w == nil {
 			return
 		}
@@ -1179,7 +1180,7 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		// The release step runs once for the app: its failure is the
 		// deployment's, so one alert says it, and the parts that did not
 		// start because of it are not failures of their own (#1827).
-		if wholeDeployStep(step) && len(d.ServiceIDs) > 1 {
+		if wholeDeployStep(key) && len(d.ServiceIDs) > 1 {
 			w.AppDeployFailed(bg, d.WorkspaceID, appAlertPart(bg, e.d.Pool, d), id, step, reason)
 			return
 		}
@@ -1198,7 +1199,7 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		r.trigger(OutcomeIgnored, "cancelled: "+reason)
 		r.reportCancel(bg, reason+" Nothing changed.")
 	case errors.As(err, &se):
-		r.log("Failed at %s: %s", se.step, se.msg)
+		r.log("Failed at %s: %s", stepName(se.step), se.msg)
 		why := se.msg
 		if tail := r.failTailText(8); tail != "" {
 			why += "\n\nIts last output:\n" + tail
@@ -1206,7 +1207,7 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusFailed, se.step, variables.MaskValues(r.secret, why))
 		r.trigger(OutcomeFailed, "failed at "+stepName(se.step)+": "+se.msg)
 		r.reportFinish(bg, false, "Failed at the "+stepName(se.step)+" step: "+se.msg+" The version that was running keeps running.")
-		tell(true, stepName(se.step), variables.MaskValues(r.secret, se.msg))
+		tell(true, se.step, variables.MaskValues(r.secret, se.msg))
 	default:
 		r.log("Failed: %v", err)
 		_ = SetStatus(bg, e.d.Pool, d.WorkspaceID, id, StatusFailed, "deploy", "Something went wrong on the control server. It has been logged.")
@@ -1220,7 +1221,9 @@ func (e *Engine) runHolding(id uuid.UUID, holding bool) {
 // wholeDeployStep reports whether a step that failed runs once for the
 // whole deployment, before any part starts (checks, pull, the folders its
 // images keep, the before hook, snapshots and backups, the release step), so
-// its failure is the deployment's, not each part's (#1827). It is an
+// its failure is the deployment's, not each part's (#1827). It takes the
+// step's key, not its name. The after hook runs once the deploy ends and
+// never fails it; it is listed so that it could not become a part's own. It is an
 // allow-list (#1862): a step added later is a part's own until it is named
 // here, so it never joins the app's alert unnoticed. A build is its own
 // part's, and the steps from start on are told about the parts they failed
