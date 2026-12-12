@@ -721,12 +721,6 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 	if req.Commit != "" {
 		shown, source = short(req.Commit), services.SourceGit
 	}
-	// A part built on GitHub shows its commit's short id from the start, as
-	// it will once its steps run, not the long one while a database goes
-	// first (#1875).
-	if req.Trigger == TriggerCI && req.BuiltOn == BuiltOnGitHub {
-		shown = short(shown)
-	}
 	id, err := Create(ctx, q, Deployment{WorkspaceID: req.WorkspaceID, EnvironmentID: envID, GroupID: req.GroupID, ServiceID: req.ServiceID,
 		ServiceIDs: ids, Trigger: req.Trigger, Tag: shown, StartedBy: req.Actor.Label, StartedByUser: personBehind(req.Actor), StartedByToken: tokenBehind(req.Actor), BuiltOn: req.BuiltOn, CIRun: req.CIRun, Source: source, CommitSHA: req.Commit, CommitMessage: req.CommitMessage, Branch: req.Branch,
 		Images: req.images, Delivery: req.Delivery, Label: req.label, BatchID: req.batch, RollbackOf: req.rollbackOf})

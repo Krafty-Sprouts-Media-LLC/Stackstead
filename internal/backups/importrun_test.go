@@ -377,9 +377,16 @@ func TestImportRestartsLiveAppsWithWhatRunsNow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	found := false
 	for _, v := range live {
-		if v.Name == "REGION" && v.Value != "old" {
-			t.Errorf("the shared REGION, live as old and staged as new, runs as %q after the import", v.Value)
+		if v.Name == "REGION" {
+			found = true
+			if v.Value != "old" {
+				t.Errorf("the shared REGION, live as old and staged as new, runs as %q after the import", v.Value)
+			}
 		}
+	}
+	if !found {
+		t.Error("the shared REGION is missing from the live values after the import")
 	}
 }
