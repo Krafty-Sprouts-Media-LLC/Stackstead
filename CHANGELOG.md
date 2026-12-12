@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-12
+
+A new app's database no longer has to be restarted a few minutes after its first deploy, which cut off its first requests; Home's alert cards open the right page again; and a database part added to an app that already runs is started on its first deploy. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - While an app's first deploy is still running, its new database (or a database part added to an existing app) no longer loses its spool folder, where it keeps its changes until they are sent. So it no longer has to be restarted a few minutes after it starts, which cut off the first requests (#1939, #1750). If a restart for that folder is still needed, Activity now says so ("Restarted database so it can reach its spool folder", with the part's name), and the "Changes piling up" alert no longer opens for a problem that restart has just cleared; one still there 5 minutes after it does open. Helpers update themselves.
