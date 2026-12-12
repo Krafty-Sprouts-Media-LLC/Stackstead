@@ -7,7 +7,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
-- Add an app starts an app from an image or a pasted Compose file, with no GitHub needed, and shows the same proposal as for a repository (#192).
+- Add an app starts an app from an image or a pasted Compose file, with no GitHub needed, and shows the same proposal as for a repository (#192). An image that names a version (`:1`) follows that line; an app from a Compose file is not watched yet. Nothing changes for apps you already have.
 
 ## [1.14.4] - 2026-12-12
 

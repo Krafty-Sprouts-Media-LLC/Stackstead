@@ -36,11 +36,11 @@ description: Start an app from a GitHub repository, an image, or a Compose file.
 
 ## From an image or a Compose file
 
-Both choices work without GitHub. For **An image**, enter a reference such as `louislam/uptime-kuma:1`. Stackstead looks up its port in the registry as you type. If the registry cannot supply a port, enter it in the proposal before deploying.
+Both choices work without GitHub. For **An image**, enter a reference such as `louislam/uptime-kuma:1`. Stackstead looks up its port in the registry as you type. If the registry cannot be read, Stackstead cannot add the app until it can; if it answers but the image names no port, enter the port in the proposal before deploying.
 
 For **A Compose file**, paste the whole file in the box. Stackstead leaves out services with `build:`. Choose **GitHub** with the service's repository to build it. If the file mounts files from beside it, paste each one under **Files it reads**. The Deploy button names the first file still needed.
 
-A tagged image watches its version line and deploys new versions on that line by default. For example, `:1` follows new 1.x versions. An image using `:latest` has watching off. For a Compose file, Stackstead announces new image versions for you to deploy. Use **Import a Compose file again** to apply changes to the file.
+A tag that names a version (`:1`, `:1.2`) follows that line: new versions on it are deployed by default, and **Deploys a new 1.x version when the image gets one** is a switch you can turn off before **Deploy**. `:latest`, no tag, or a tag such as `:stable` is not watched. An app from a Compose file is not watched yet. Nothing changes for apps you already have.
 
 ## Cancel while it deploys
 
