@@ -313,3 +313,32 @@ func TestDeploy_AVariableStagedDuringTheDeployDoesNotEnterIt(t *testing.T) {
 		t.Fatal("web never started")
 	}
 }
+
+// An app that is not on its server (not paused) whose user had a real proof
+// failure: Ensure sets the role and password again, so the failure is stale
+// and the proof says only that the app is absent. The next deploy then takes
+// the user, and the release step can run and put the app on the server
+// (#1867 review).
+func TestDeploy_AnAbsentAppsStaleFailureClears(t *testing.T) {
+	f := setup(t)
+	r := newRealUsers(t, f, true)
+	r.deploy(t)
+	first := r.releaseUser(t, 0)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update database_users set proof_error = 'password authentication failed', proof_at = now() - interval '1 hour', proved_at = null where service_id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	r.jobs.notOnServer = true
+	if err := r.users.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var perr string
+	_ = f.pool.QueryRow(ctx, `select proof_error from database_users where service_id = $1`, f.web).Scan(&perr)
+	if !strings.HasPrefix(perr, "The app is not on this server yet") {
+		t.Fatalf("proof error = %q, want the not-on-server words", perr)
+	}
+	r.deploy(t)
+	if got := r.releaseUser(t, 1); got != first {
+		t.Fatalf("the release step signed in as %q, want the app's own %q", got, first)
+	}
+}

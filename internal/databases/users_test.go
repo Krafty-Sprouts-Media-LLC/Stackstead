@@ -708,12 +708,13 @@ func TestMakeForAppSkipsAPausedPostgres(t *testing.T) {
 	}
 }
 
-// A proof that cannot say more than "the app is not on this server" never
-// replaces what a user's proof said before, and the real reason Ensure fails
-// with is kept, not the not-on-server words (#1867 review).
-func TestProofKeepsTheRealReason(t *testing.T) {
+// A proof that finds the app not on its server says so when Ensure just set
+// the user's role and password: the old failure is stale then, and keeping it
+// would never clear for an app that cannot reach its server until a deploy
+// trusts the user. When Ensure itself fails, its real reason is kept, not the
+// not-on-server words (#1867 review).
+func TestProofNotOnServerAfterAnEnsureThatWorked(t *testing.T) {
 	w := newUsersWorld(t)
-	ctx := context.Background()
 	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
 	w.h.needsDeploy = true
 	w.h.ensureErr = "could not set the password"
@@ -722,13 +723,37 @@ func TestProofKeepsTheRealReason(t *testing.T) {
 	if len(us) != 1 || !strings.Contains(us[0].ProofError, "could not set the password") {
 		t.Fatalf("users = %+v: the real reason Ensure failed was dropped", us)
 	}
-	// Later proofs that only find the app absent leave a real failure alone.
+	// Ensure works now: the failure it left is stale, the app being absent is
+	// all the proof can say.
 	w.h.ensureErr = ""
-	_, _ = w.pool.Exec(ctx, `update database_users set proof_error = 'password authentication failed' where service_id = $1`, w.web)
 	w.now = w.now.Add(10 * time.Minute)
 	w.tick(t)
-	if us := w.users(t); !strings.Contains(us[0].ProofError, "password authentication failed") {
-		t.Fatalf("the real failure was overwritten with %q", us[0].ProofError)
+	if us := w.users(t); !strings.HasPrefix(us[0].ProofError, strings.TrimSuffix(proto.DBUserAppNotOnServer, ".")) {
+		t.Fatalf("proof error = %q, want the not-on-server words", us[0].ProofError)
+	}
+}
+
+// A paused app is left out of what its server runs, so no proof is sent for
+// it: it could only say the app is not there.
+func TestPausedAppGetsNoProof(t *testing.T) {
+	w := newUsersWorld(t)
+	ctx := context.Background()
+	w.must(t, admin, "database.link", map[string]any{"databaseId": w.db, "serviceIds": []uuid.UUID{w.web}})
+	w.tick(t)
+	if us := w.users(t); len(us) != 1 || us[0].ProvedAt == nil {
+		t.Fatalf("users = %+v", us)
+	}
+	_, _ = w.pool.Exec(ctx, `update services set live_settings = '{"paused": true}'::jsonb where id = $1`, w.web)
+	w.h.reset()
+	w.now = w.now.Add(2 * time.Hour) // a proof is due
+	w.tick(t)
+	if got := w.h.ops(); got != "" {
+		t.Fatalf("jobs for a paused app = %q", got)
+	}
+	_, _ = w.pool.Exec(ctx, `update services set live_settings = '{}'::jsonb where id = $1`, w.web)
+	w.tick(t)
+	if got := w.h.ops(); got != "prove shop_web" {
+		t.Fatalf("jobs once it runs again = %q", got)
 	}
 }
 

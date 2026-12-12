@@ -659,7 +659,8 @@ func (u *Users) postgresTrusted(ctx context.Context, ws, appID uuid.UUID) (bool,
 // makePostgresForApp makes app's own user in each linked PostgreSQL part
 // that has none made, without proving it (#1825). An app that sets its own
 // address is left alone, as everywhere, and so is a paused database that this
-// deploy does not start again (deploying). A part whose user could not be made
+// deploy does not start again (deploying; defensive, as a deploy refuses a
+// stopped database and starting one clears both pauses). A part whose user could not be made
 // (still starting up after the helper's wait) is an error.
 func (u *Users) makePostgresForApp(ctx context.Context, ws, appID uuid.UUID, deploying []uuid.UUID) error {
 	rows, err := u.Pool.Query(ctx, `select l.database_id, d.name from database_links l
@@ -896,6 +897,7 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 	if errors.Is(err, errStarting) {
 		return errStarting // nothing was tried
 	}
+	ensureFailed := false // Ensure could not run, so the proof's last word stands
 	if err != nil && !strings.Contains(err.Error(), "not connected") {
 		// A restored or moved database may have lost the user: make it again.
 		_, eerr := u.job(ctx, t, proto.DBUserJob{Op: proto.DBUserEnsure, User: name, Password: pw})
@@ -904,6 +906,8 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 			_, err = u.job(ctx, t, j)
 		case notOnServer(err) && !errors.Is(eerr, errStarting) && !strings.Contains(eerr.Error(), "not connected"):
 			err = eerr // the real reason, not that the app is absent
+		default:
+			ensureFailed = true
 		}
 	}
 	if errors.Is(err, errStarting) {
@@ -919,9 +923,12 @@ func (u *Users) proveAs(ctx context.Context, t target, id uuid.UUID, name, pw st
 		if xerr := u.Pool.QueryRow(ctx, `select proof_error from database_users where id = $1`, id).Scan(&before); xerr != nil {
 			return xerr
 		}
-		if notOnServer(err) && before != "" && !notOnServer(errors.New(before)) {
-			// The app being absent says nothing new: keep the real failure a
-			// deploy must not trust (#1867 review).
+		if notOnServer(err) && ensureFailed && before != "" {
+			// Ensure could not run, so the app being absent says nothing new:
+			// keep the failure a deploy must not trust. When Ensure worked it
+			// set the role and password again, the old failure is stale, and
+			// keeping it would never clear for an app that cannot reach its
+			// server until a deploy trusts the user.
 			msg = before
 		}
 		if _, xerr := u.Pool.Exec(ctx, `update database_users set proof_at = $2, proof_error = $3 where id = $1`, id, at, msg); xerr != nil {
