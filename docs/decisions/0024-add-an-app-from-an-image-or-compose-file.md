@@ -22,7 +22,7 @@ A Compose service name Stackstead cannot use is renamed (`plausible_events_db` b
 
 ### An unreadable image's registry gives no port box
 
-The design says that when the registry is down or refuses, the page shows a port box to fill by hand. It does not. `app.create` from an image refuses whenever the registry cannot be read then, because the image's data folders are only what its registry says, and an app made without them would lose its data. A port box would therefore lead to a refusal. The page says what failed instead: wait and try again for a limit, a timeout or a server error; fix the login in Settings, Integrations, or the image's name and tag for the others. The port box stays only for an image that is read but names no port.
+The design says that when the registry is down or refuses, the page shows a port box to fill by hand. It does not. `app.create` from an image refuses whenever the registry cannot be read then, because the image's data folders are only what its registry says, and an app made without them would lose its data. A port box would therefore lead to a refusal. The page says what failed instead: wait and try again for a limit, a timeout or a server error; fix the login in Settings, Integrations, or the image's name and tag, for a login or an image that cannot be found; choose another image for one not built for the server. The port box stays only for an image that is read but names no port.
 
 ### A folder Stackstead cannot keep stops the app
 
@@ -32,4 +32,4 @@ The folders listed as "It keeps its data in" are exactly the folders the part ge
 
 - The proposal endpoint takes the source both flat (`{"kind":"image","image":…}`, as the design draws it) and nested (`{"source":{…},"name":…}`, as the plan writes it). The nested form wins when both are sent.
 - A body that cannot be read answers 422 with plain words, as the rest of the API does, not the plan's 400.
-- `app.create` from an image refuses when the registry cannot be read at that moment, even if it could be read when the person pressed **Read it**: "Stackstead could not read Docker Hub just now, so nothing was made. Try again in a few minutes." Trusting the browser's list of data folders instead would let a part be made without its volumes.
+- `app.create` from an image reads the registry again and refuses when it cannot, even if it could be read when the person pressed **Read it**. Trusting the browser's list of data folders instead would let a part be made without its volumes. For a rate limit, a timeout or a registry error it says "Stackstead could not read Docker Hub just now, so nothing was made. Try again in a few minutes." For a login that is needed or refused, an image that cannot be found, an image not built for the server, or a private address, it gives that reason and "Nothing was made."
