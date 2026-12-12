@@ -206,6 +206,7 @@ type Request struct {
 	batch         *uuid.UUID           // the deploy of an app this deployment is one of (#901)
 	rollbackOf    *uuid.UUID           // the deployment a rollback brings back
 	takenAlong    map[uuid.UUID]bool   // new databases an earlier deployment of the same batch takes along
+	noTakenAlong  bool                 // this deployment is not held back by those databases: it has no part that never ran (#1878)
 	// keepTag: the tag is the live one only to run the same version; a tag
 	// staged for the part stays staged (a Redis settings change, #116 review).
 	keepTag bool
@@ -567,7 +568,7 @@ func (e *Engine) createAll(ctx context.Context, q db.Querier, reqs []Request) ([
 		// A new database an earlier deployment of the same deploy takes
 		// along is not taken again by a later one: it is up by the time
 		// the later one runs (decision 0011, point 4).
-		if len(out) > 0 {
+		if len(out) > 0 && !req.noTakenAlong {
 			req.takenAlong = maps.Clone(taken)
 		}
 		id, req, covered, err := e.create(ctx, tx, req)

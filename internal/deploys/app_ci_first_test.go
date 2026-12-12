@@ -665,3 +665,82 @@ func TestAppDeploy_ANewBuiltPartInALiveGroupTakesItsNewDatabaseAlongOnRequestAnd
 		t.Fatal("the retried deployment does not cover api-db")
 	}
 }
+
+// #1878 rule (b): a new database linked to a new built part and also to a
+// live part holds back only the new part's own deployment. The live group
+// deploys as before, and its retry agrees: it takes nothing along.
+func TestAppDeploy_ANewDatabaseSharedWithALivePartHoldsBackOnlyTheNewPartsGroup(t *testing.T) {
+	g := setupGit(t)
+	project, tag := g.liveApp(t)
+	api, apiDB := g.newBuiltPartWithDB(t, false)
+	if _, err := g.pool.Exec(context.Background(), `insert into database_links (database_id, service_id) values ($1, $2)`, apiDB, g.web); err != nil {
+		t.Fatal(err)
+	}
+	g.h.failFor["api-db/start"] = "the database could not start"
+	// The live group's release fails, so it can be retried: it must fail
+	// there, not at the checks for the new database.
+	g.h.failFor["web/release"] = "the migration could not run"
+	g.h.failFor["worker/release"] = "the migration could not run"
+	before := len(startedNames(g.h, proto.JobStart))
+
+	out := g.must(t, dev, "deploy.request", ciCallWithAPI(project, tag))
+	var live uuid.UUID
+	for _, id := range out["deploymentIds"].([]uuid.UUID) {
+		d := g.wait(t, id)
+		switch {
+		case slices.Contains(d.ServiceIDs, api):
+			if d.Status != deploys.StatusFailed {
+				t.Fatalf("the new part's deployment = %s, want failed", d.Status)
+			}
+		case slices.Contains(d.ServiceIDs, apiDB):
+			if d.Status != deploys.StatusFailed {
+				t.Fatalf("the database's deployment = %s, want failed", d.Status)
+			}
+		default:
+			live = id
+			if d.Status != deploys.StatusFailed || d.FailedStep == "checks" {
+				t.Fatalf("the live group = %s at %q (%s), want it deployed as before and failed at its release", d.Status, d.FailedStep, d.Reason)
+			}
+		}
+	}
+	if live == uuid.Nil {
+		t.Fatal("no deployment for the live group")
+	}
+	names := startedNames(g.h, proto.JobStart)[before:]
+	if slices.Contains(names, "api") {
+		t.Fatalf("started %v, want api held back", names)
+	}
+
+	delete(g.h.failFor, "web/release")
+	delete(g.h.failFor, "worker/release")
+	before = len(startedNames(g.h, proto.JobStart))
+	g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": live})
+	if d := g.wait(t, live); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the retry = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+	}
+	if names := startedNames(g.h, proto.JobStart)[before:]; slices.Contains(names, "api-db") {
+		t.Fatalf("the retry started %v, want nothing taken along", names)
+	}
+	if slices.Contains(g.get(t, live).ServiceIDs, apiDB) {
+		t.Fatal("the retried live deployment covers api-db")
+	}
+}
+
+// The retry of a deployment that did not run on GitHub takes nothing along,
+// even for a first run.
+func TestAppDeploy_RetryOfADeploymentNotBuiltOnGitHubTakesNothingAlong(t *testing.T) {
+	g := setupGit(t)
+	project, tag, database := g.twoBuiltAndADatabase(t)
+	failed := g.firstRunFailedAtRelease(t, project, tag, database, true)
+	if _, err := g.pool.Exec(context.Background(), `update deployments set built_on = null where id = $1`, failed); err != nil {
+		t.Fatal(err)
+	}
+	before := len(startedNames(g.h, proto.JobStart))
+	g.must(t, dev, "deploy.retry", map[string]any{"deploymentId": failed})
+	if d := g.wait(t, failed); d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the retry = %s (%s: %s)", d.Status, d.FailedStep, d.Reason)
+	}
+	if names := startedNames(g.h, proto.JobStart)[before:]; slices.Contains(names, "web-db") {
+		t.Fatalf("the retry started %v, want nothing taken along", names)
+	}
+}

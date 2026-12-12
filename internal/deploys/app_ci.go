@@ -3,6 +3,8 @@
 // is deployed with its own image, ghcr.io/<owner>/<app>/<part>:<commit>@<digest>.
 // Parts that run a ready-made image (PostgreSQL, Redis) are left alone, except
 // on the app's first deploy, when the ones never deployed start first (#1841).
+// A new built part added to a live app takes its new databases along on its
+// first deploy (#1878); if one fails to start, only that part's own group waits.
 // The deploys are one batch, run one after another like any deploy of an app
 // (#901), and each deploy group is one deployment, so its release step runs
 // once. The call comes from the app's workflow, which signs in with GitHub's
@@ -111,7 +113,15 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 	// deployed) also starts the ready-made parts nothing has started yet
 	// (#1841), as a dashboard first deploy of the app does: they come first
 	// in the batch, so a database is up before the release step needs it.
-	// On every later run, ready-made parts are left alone.
+	// On every later run, ready-made parts are left alone, except the new
+	// databases of built parts that never ran, which their first deploy takes
+	// along (#1878).
+	var neverRan []services.Service
+	for _, b := range built {
+		if b.LiveSettings == nil {
+			neverRan = append(neverRan, b)
+		}
+	}
 	fresh, err := neverDeployedReadyMade(ctx, tx, c.WorkspaceID, project, built)
 	if err != nil {
 		return actions.Result{}, err
@@ -132,6 +142,11 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 			return u.service != nil && b.ID == *u.service || u.group != nil && b.GroupID != nil && *b.GroupID == *u.group
 		}) {
 			req.CIRun, req.BuiltOn = run, BuiltOnGitHub
+			// Only a unit with a part that never ran waits for the new
+			// database; a unit of live parts deploys as before (#1878).
+			req.noTakenAlong = !slices.ContainsFunc(neverRan, func(b services.Service) bool {
+				return u.service != nil && b.ID == *u.service || u.group != nil && b.GroupID != nil && *b.GroupID == *u.group
+			})
 			if answer < 0 {
 				answer = len(reqs)
 			}
@@ -170,10 +185,11 @@ func (e *Engine) requestApp(ctx context.Context, tx pgx.Tx, c actions.Call, proj
 // (deploy.start_app): the never-deployed ready-made parts that are not
 // databases, and the new databases a part is linked to (databases first, so
 // they are up before the release step). A database no part is linked to is
-// left alone (#1846). When some built parts already run, only the new databases of the
-// ones that never ran are returned. It is empty when every built part has
-// run, and leaves out a part that builds on the server (a Git part,
-// whose repository may not be set yet), which the workflow cannot deploy.
+// left alone (#1846). When some built parts already run, only the new
+// databases of the ones that never ran are returned. It is empty when every
+// built part has run, and leaves out a part that builds on the server (a Git
+// part, whose repository may not be set yet), which the workflow cannot
+// deploy.
 func neverDeployedReadyMade(ctx context.Context, q db.Querier, ws, project uuid.UUID, built []services.Service) ([]services.Service, error) {
 	env, err := projects.ProductionEnvironment(ctx, q, ws, project)
 	if err != nil {
