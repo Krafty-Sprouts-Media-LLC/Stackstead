@@ -80,3 +80,17 @@ func (d *Deps) ChooseMove(ctx context.Context, id uuid.UUID, byHand time.Time) b
 	return d.chooseMove(ctx, id, &byHand, "")
 }
 func SetUpdatePoll(d time.Duration) { updatePoll = d }
+
+// SlotLimit is slotLimit.
+func SlotLimit(bytes int64) time.Duration { return slotLimit(bytes) }
+
+// BaseRetryAfter is baseRetryAfter.
+func BaseRetryAfter(fails int) time.Duration { return baseRetryAfter(fails) }
+
+// SetSlotLimits shrinks the limits of a slot-taking job and how soon one is
+// looked at, for a test.
+func SetSlotLimits(min, unknown, grace, look time.Duration) (restore func()) {
+	a, b, c, d := minSlotLimit, unknownSlotLimit, cancelGrace, lostLook
+	minSlotLimit, unknownSlotLimit, cancelGrace, lostLook = min, unknown, grace, look
+	return func() { minSlotLimit, unknownSlotLimit, cancelGrace, lostLook = a, b, c, d }
+}

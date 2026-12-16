@@ -598,7 +598,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go reacher.Run(runCtx)
 	go uptime.Run(runCtx, pool, &uptime.Prober{Pool: pool, Alerts: alertEngine, Gate: gate, Cause: rules.SiteCause}, logf)
 	moveChecker := &movecheck.Checker{Pool: pool, Jobs: engine, Hello: hub.Hello}
-	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
+	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, ConnectedSince: hub.ConnectedSince, Now: time.Now, Logf: logf,
 		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual, CopyImage: engine.CopyRunning, MayDeploy: engine.MayDeploy, MayDeployServer: engine.MayDeployServer,
 		CheckMove: moveChecker.Check, MoveStorageOK: moveChecker.StorageOK, SyncDNS: func(context.Context) { certs.SyncSoon() },
 		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) },

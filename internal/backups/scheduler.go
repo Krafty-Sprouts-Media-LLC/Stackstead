@@ -98,6 +98,7 @@ type Scheduler struct {
 func NewScheduler(d *Deps) *Scheduler {
 	s := &Scheduler{d: d, kick: make(chan struct{}, 1), runTest: d.RunTest, recNext: map[uuid.UUID]time.Time{}, recSaid: map[uuid.UUID]string{}}
 	d.kick = s.Kick
+	d.withSlots()
 	return s
 }
 
@@ -332,19 +333,20 @@ func (s *Scheduler) queueDue(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// skipStale skips runs queued for over 2 hours, saying why.
+// skipStale skips runs queued for over 2 hours, saying why: what held their
+// server when something did (#1950), else that it was busy or offline.
 //
-// The runs are locked in id order first, as an app's delete locks its open
-// runs (keepDeleted), so the two can never deadlock (#1179).
+// The runs are locked in id order first (a server at a time), as an app's
+// delete locks its open runs (keepDeleted), so the two can never deadlock
+// (#1179).
 func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
-	const busy = "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
 	const noKey = "Skipped: this server has not been given the backup key yet. A server that holds it must be online to share it, or give it from your recovery kit in Settings, Backups."
-	rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'skipped', finished_at = $1,
-			reason = case when `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
-				then $2 else $4 end
-		from services s where s.id = r.service_id and r.status = 'queued' and r.queued_at < $3
-			and r.id in (select id from backup_runs where status = 'queued' and queued_at < $3 order by id for update)
-		returning r.workspace_id, r.service_id, s.name, r.reason`, now, busy, now.Add(-staleAfter), noKey)
+	cutoff := now.Add(-staleAfter)
+	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from backup_runs where status = 'queued' and queued_at < $1`, cutoff)
+	if err != nil {
+		return err
+	}
+	servers, err := pgx.CollectRows(rows, pgx.RowTo[*uuid.UUID])
 	if err != nil {
 		return err
 	}
@@ -354,22 +356,42 @@ func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 	}
 	var hits []hit
 	seen := map[uuid.UUID]bool{}
-	for rows.Next() {
-		var h hit
-		if err := rows.Scan(&h.ws, &h.svc, &h.name, &h.reason); err != nil {
-			rows.Close()
+	for _, server := range servers {
+		busy := "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
+		if server != nil && s.d.online(*server) {
+			if held := s.d.heldBy(ctx, *server); held != "" {
+				busy = "Skipped: " + held + ", so this backup could not start."
+			}
+		}
+		rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'skipped', finished_at = $1,
+				reason = case when `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
+					then $2 else $4 end
+			from services s where s.id = r.service_id and r.status = 'queued' and r.queued_at < $3 and r.server_id is not distinct from $5
+				and r.id in (select id from backup_runs where status = 'queued' and queued_at < $3 and server_id is not distinct from $5 order by id for update)
+			returning r.workspace_id, r.service_id, s.name, r.reason`, now, busy, cutoff, noKey, server)
+		if err != nil {
 			return err
 		}
-		if !seen[h.svc] {
-			seen[h.svc] = true
-			hits = append(hits, h)
+		for rows.Next() {
+			var h hit
+			if err := rows.Scan(&h.ws, &h.svc, &h.name, &h.reason); err != nil {
+				rows.Close()
+				return err
+			}
+			if !seen[h.svc] {
+				seen[h.svc] = true
+				hits = append(hits, h)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
 		}
 	}
-	rows.Close()
 	for _, h := range hits {
 		s.d.failing(ctx, h.ws, h.svc, h.name, h.reason)
 	}
-	return rows.Err()
+	return nil
 }
 
 // droppedAfter is how long a run on a server that went offline keeps its
@@ -562,7 +584,11 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 			return proto.Job{}, a.name, err
 		}
 	}
-	return proto.Job{ID: uuid.NewString(), Kind: proto.JobBackup, Timeout: backupTimeout, Backup: b}, a.name, nil
+	// Its limit follows the size of the last good one, never under an hour.
+	var last int64
+	_ = s.d.Pool.QueryRow(ctx, `select greatest(coalesce(source_bytes, 0), bytes) from backup_runs
+		where service_id = $1 and part = $2 and status = 'succeeded' order by finished_at desc nulls last limit 1`, r.ServiceID, r.Part).Scan(&last)
+	return proto.Job{ID: uuid.NewString(), Kind: proto.JobBackup, Timeout: slotLimit(last), Backup: b}, a.name, nil
 }
 
 // runOne runs a started run on its server and records how it went.
@@ -825,7 +851,9 @@ func (s *Scheduler) storageJob(ctx context.Context, ws, storage uuid.UUID, b *pr
 		return proto.Job{}, uuid.Nil, err
 	}
 	b.Repo, b.Wrapped = RepoFor(st, ws, secret), wrapped
-	return proto.Job{ID: uuid.NewString(), Kind: proto.JobBackupForget, Timeout: backupTimeout, Backup: b}, server, nil
+	// A clean-up reads the storage's data to check it: its limit follows the
+	// storage's size, never under an hour.
+	return proto.Job{ID: uuid.NewString(), Kind: proto.JobBackupForget, Timeout: slotLimit(st.UsedBytes), Backup: b}, server, nil
 }
 
 // forgetLate forgets, one by one, the late restore points of a storage
