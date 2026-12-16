@@ -601,7 +601,9 @@ func TestRun_HeartbeatsContinueWhileAReportIsStuck(t *testing.T) {
 	}()
 	t.Cleanup(func() {
 		cancel()
-		<-done
+		if err := <-done; err != nil {
+			t.Logf("run ended with: %v", err)
+		}
 	})
 	var once sync.Once
 	t.Cleanup(func() { once.Do(func() { close(d.release) }) })
