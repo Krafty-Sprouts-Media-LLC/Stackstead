@@ -97,6 +97,50 @@ describe('attention', () => {
 		expect(items[0].alert).toBeUndefined()
 	})
 
+	it("shows a server's grouped backup alert as one card, and none for its parts (#1951)", () => {
+		const group = {
+			id: 'g1',
+			kind: 'backup-group',
+			subjectKind: 'server',
+			subjectId: 'hash',
+			serviceId: null,
+			name: 'biokpo',
+			severity: 'action',
+			state: 'open',
+			title: 'Backups skipped on biokpo: 2 apps (3 parts)',
+			what: 'biokpo skipped backups for 2 apps (3 parts): shop (web, db), blog (web).',
+			detail: 'Skipped: the server was busy or offline for over 2 hours, so this backup did not start.',
+			link: '/w1/backups',
+			members: [
+				{ serviceId: 's1', name: 'web', appId: 'p1', app: 'shop' },
+				{ serviceId: 's2', name: 'db', appId: 'p1', app: 'shop' },
+				{ serviceId: 's3', name: 'web', appId: 'p2', app: 'blog' },
+			],
+		} as Alert
+		const cov = (serviceId: string, name: string, projectId: string) =>
+			({
+				serviceId,
+				name,
+				kind: 'app',
+				projectId,
+				project: projectId,
+				state: 'failing',
+				reason: 'Skipped',
+			}) as never
+		const items = attention(
+			[],
+			[],
+			[],
+			[cov('s1', 'web', 'p1'), cov('s2', 'db', 'p1'), cov('s3', 'web', 'p2')],
+			[group],
+		)
+		expect(items).toHaveLength(1)
+		expect(items[0]).toMatchObject({
+			title: 'Backups skipped on biokpo: 2 apps (3 parts)',
+			about: { kind: 'explain', alertId: 'g1' },
+		})
+	})
+
 	it("a grouped strip's named link is used as it is, without its part (#1941)", () => {
 		const named = (id: string, name: string) =>
 			({

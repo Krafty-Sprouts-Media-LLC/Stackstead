@@ -99,6 +99,11 @@ export function attention(
 	for (const g of groupStrips([...alerts].sort((x, y) => rank[x.severity] - rank[y.severity]))) {
 		const a = g.alerts[0]
 		for (const x of g.alerts) told.add(`${x.kind}:${x.subjectId}`)
+		// A grouped backup alert says its parts' backups: no card of their own (#1951).
+		for (const m of a.members ?? []) {
+			told.add(`backup-failing:${m.serviceId}`)
+			told.add(`backup-late:${m.serviceId}`)
+		}
 		const one = g.alerts.length === 1
 		out.push({
 			key: `alert-${a.id}`,

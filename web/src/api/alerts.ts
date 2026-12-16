@@ -33,6 +33,16 @@ export interface Alert {
 	fullInDays?: number
 	/** The one-click cure an open alert offers (#850), worked out when the list is read. */
 	fix?: AlertFix | null
+	/** The parts an open grouped backup alert is about, worked out when the list is read (#1951). */
+	members?: AlertMember[]
+}
+
+/** A part in a grouped backup alert: one server, one reason, many parts (#1951). */
+export interface AlertMember {
+	serviceId: string
+	name: string
+	appId: string
+	app: string
 }
 
 /** An open alert's fix: a part's memory, or a server's build memory. */
@@ -157,6 +167,8 @@ export const RULES: Record<string, string> = {
 		'Assistant paused. This month’s AI spending reaches the monthly cap. It ends when the cap is raised or the month turns, checked when someone asks, when the cap is saved and every hour.',
 	'cert-expiring': 'Certificate ending. An address’s certificate ends in under 14 days.',
 	'backup-failing': 'Backup failing. A backup of an app fails. It ends when one succeeds.',
+	'backup-group':
+		'Backups failing on a server. Many parts of one server fail or are skipped for one reason: one alert for the server, naming the apps. It ends when they back up again.',
 	'backup-late': 'Backups late. Nothing was backed up in time. It ends when a backup succeeds.',
 	'backup-key-waiting':
 		'Waiting for the backup key. A server has not been given the backup key for 10 minutes, so nothing on it is backed up. It ends when it is given the key.',

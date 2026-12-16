@@ -7,6 +7,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- When many parts on one server have failed or skipped backups for the same reason, for example a night when the server was busy or offline, you now get one alert and one email for the server and the reason, naming the apps ("biokpo skipped backups for 5 apps (20 parts)"), not one per part. Home, Alerts and the bell show one card, and "Ask why" on it carries the whole group. It ends when its parts back up, and stays open, with the parts still failing, while any one of them does not. A part that fails for its own reason keeps its own alert (#1951).
+- "Backups late" no longer alerts on its own for a part whose failing backup an open alert, its own or its server's, already says. Backup alerts are said again once a day at most, with no extra reminder an hour after they open. Outage alerts are unchanged (#1951).
+- When you update, backup alerts that were already open for several parts of one server for one reason gather into one alert without sending any email (#1951).
+
 ## [2.0.1] - 2026-12-12
 
 A new app's database no longer has to be restarted a few minutes after its first deploy, which cut off its first requests; Home's alert cards open the right page again; and a database part added to an app that already runs is started on its first deploy. Update with the **Update** button; helpers update themselves.
