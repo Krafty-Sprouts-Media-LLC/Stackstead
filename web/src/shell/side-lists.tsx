@@ -210,10 +210,16 @@ export function AppList({ ws }: { ws: string }) {
 
 const STATUS_WORD: Record<Server['status'], string> = {
 	online: 'Online',
+	reconnecting: 'Reconnecting…',
 	offline: 'Offline',
 	waiting: 'Waiting to join',
 }
-const STATUS_TONE: Record<Server['status'], DotTone> = { online: 'ok', offline: 'err', waiting: 'off' }
+const STATUS_TONE: Record<Server['status'], DotTone> = {
+	online: 'ok',
+	reconnecting: 'warn',
+	offline: 'err',
+	waiting: 'off',
+}
 
 /** Your servers, under the heading Servers: the control server first. */
 export function ServerList({ ws }: { ws: string }) {

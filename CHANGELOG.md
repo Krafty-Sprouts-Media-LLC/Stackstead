@@ -7,6 +7,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- A server whose helper pauses its reports for a minute no longer shows a red **Offline**. The helper now tells the control server it is there every 10 seconds on its own, so a slow look at Docker or a busy step cannot make it look silent, and any message from it (not only its pings and samples) counts as hearing from it. A silence of up to 3 minutes shows an amber **Reconnecting…** ("Not reporting for a moment"); the red **Offline** comes after that. The **Not reporting** alert still waits 5 minutes, so a blip sends nothing (#1953). Helpers update themselves.
+- A server's page says the same thing twice: "since" and "last reported" round to the same minute, and a time is shown in your own time. While the helper is not reporting, Docker, the proxy and the firewall are greyed and say "as of" the time they were last reported, not green as if just checked (#1953).
+- The sidebar dot for a server follows the server page: what the page has just read is shown in the sidebar too, so it no longer stays red after the page says Healthy (#1953).
+
 ## [2.0.1] - 2026-12-12
 
 A new app's database no longer has to be restarted a few minutes after its first deploy, which cut off its first requests; Home's alert cards open the right page again; and a database part added to an app that already runs is started on its first deploy. Update with the **Update** button; helpers update themselves.

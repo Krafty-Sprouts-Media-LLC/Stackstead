@@ -14,7 +14,7 @@ import { hueStyle } from '@/components/lane'
 import { StateWord } from '@/components/state'
 import { Tabs } from '@/components/tabs'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { ago } from '@/lib/format'
+import { ago, chartTime } from '@/lib/format'
 import { CONN, closedPorts, type Software, unreachable, usage, version } from '@/routes/servers/parts'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -72,8 +72,11 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 	const checks: [string, DotTone, string][] = []
 	if (s.status === 'online')
 		checks.push(['Helper', 'ok', `Connected${s.agentVersion ? `, ${version(s.agentVersion)}` : ''}`])
+	else if (s.status === 'reconnecting')
+		checks.push(['Helper', 'warn', `Reconnecting, last reported ${ago(s.lastSeenAt)}`])
 	else if (s.status === 'offline') checks.push(['Helper', 'err', `Last reported ${ago(s.lastSeenAt)}`])
 	else checks.push(['Helper', 'run', 'Waiting to connect'])
+	const from = checks.length
 	if (sw.dockerVersion)
 		checks.push([
 			'Docker',
@@ -96,6 +99,13 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 			sw.firewall.closed ? 'warn' : 'ok',
 			sw.firewall.closed ? `${sw.firewall.kind}, 80 and 443 closed` : `${sw.firewall.kind}, 80 and 443 open`,
 		])
+	// What the helper reports about the machine is as of its last report: while it is silent it is
+	// greyed and says when, not shown green as if it were checked now (#1953).
+	if (s.status !== 'online' && s.status !== 'waiting' && s.lastSeenAt) {
+		const at = chartTime(s.lastSeenAt, false)
+		for (let i = from; i < checks.length; i++)
+			checks[i] = [checks[i][0], 'off', `${checks[i][2]}, as of ${at}`]
+	}
 	const base = `/${w.id}/servers/${s.name}`
 	return (
 		<>
