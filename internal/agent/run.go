@@ -74,6 +74,14 @@ const (
 // ActualEvery is how often the helper reports what runs. A variable so tests can shorten it.
 var ActualEvery = 30 * time.Second
 
+// ProgressLimit is how long the main loop may go without finishing a turn before the heartbeat
+// stops: a loop wedged on a hung Docker must not look alive (#1953). ActualTimeout is how long
+// building one report may take. Variables so tests can shorten them.
+var (
+	ProgressLimit = 2 * time.Minute
+	ActualTimeout = 90 * time.Second
+)
+
 // HeartbeatEvery is how often the helper tells the control server it is there. It is kept well
 // under fleet.OfflineAfter (45 s), and runs on its own goroutine: a slow Docker listing or a
 // busy step in the main loop must not make a working helper look silent (#1953). A variable so
@@ -523,12 +531,19 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	desired := make(chan proto.Desired, 1)
 	live := proto.NewLiveness()
 	readErr := make(chan error, 1)
+	// fail ends the session with err; it never blocks once the session is over.
+	fail := func(err error) {
+		select {
+		case readErr <- err:
+		case <-sctx.Done():
+		}
+	}
 	go func() {
 		for {
 			live.Waiting()
 			typ, b, err := ws.Read(sctx)
 			if err != nil {
-				readErr <- err
+				fail(err)
 				return
 			}
 			live.Got()
@@ -551,7 +566,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 			}
 			switch env.Type {
 			case proto.TypeBye:
-				readErr <- errBye
+				fail(errBye)
 				return
 			case proto.TypeRenewed:
 				var rn proto.Renewed
@@ -581,7 +596,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				if moved, err := ls.adopt(&a, connectURL); err != nil {
 					logf("Could not save the control server's new address: %v", err)
 				} else if moved {
-					readErr <- errMoved
+					fail(errMoved)
 					return
 				}
 			case proto.TypeTunnelOpen:
@@ -670,7 +685,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 					_ = send(proto.TypeUpdateResult, res)
 					if res.OK {
 						logf("Updated to %s; restarting.", u.Version)
-						readErr <- ErrRestart
+						fail(ErrRestart)
 					}
 				}()
 			case proto.TypeJob:
@@ -722,7 +737,15 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		if rec == nil {
 			return nil
 		}
-		return send(proto.TypeActual, rec.Actual(sctx))
+		actx, stop := context.WithTimeout(sctx, ActualTimeout)
+		defer stop()
+		a := rec.Actual(actx)
+		if actx.Err() != nil && sctx.Err() == nil {
+			// A report cut short would say nothing runs: it is not sent.
+			logf("Looking at what runs took longer than %s; this report was skipped.", ActualTimeout)
+			return nil
+		}
+		return send(proto.TypeActual, a)
 	}
 	sendRuns := func() error {
 		if rec == nil {
@@ -802,9 +825,17 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		return err
 	}
 	// Heartbeats do not wait behind the loop below, which can sit in a slow Docker
-	// listing or the proxy's answer for a minute (#1953).
+	// listing or the proxy's answer for a minute (#1953). They stop while that loop
+	// makes no progress, so a wedged helper does not look healthy. Errors are left to
+	// the read loop and keepAlive, which see a dead connection.
+	every, limit := HeartbeatEvery, ProgressLimit
+	var progress atomic.Int64
+	progress.Store(time.Now().UnixNano())
+	var beat sync.WaitGroup
+	beat.Add(1)
 	go func() {
-		t := time.NewTicker(HeartbeatEvery)
+		defer beat.Done()
+		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
 			select {
@@ -812,14 +843,15 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				return
 			case <-t.C:
 			}
-			if err := send(proto.TypePing, struct{}{}); err != nil {
-				select {
-				case readErr <- err:
-				default:
-				}
-				return
+			if time.Since(time.Unix(0, progress.Load())) > limit {
+				continue
 			}
+			_ = send(proto.TypePing, struct{}{})
 		}
+	}()
+	defer func() {
+		scancel()
+		beat.Wait()
 	}()
 	dead := keepAlive(sctx, ws, PingEvery, PingTimeout, live)
 	var retryNew <-chan time.Time
@@ -829,6 +861,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		retryNew = t.C
 	}
 	for {
+		progress.Store(time.Now().UnixNano())
 		select {
 		case <-ctx.Done():
 			_ = ws.Close(websocket.StatusNormalClosure, "helper stopping")

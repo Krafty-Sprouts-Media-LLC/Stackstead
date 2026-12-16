@@ -572,7 +572,7 @@ describe('one server', () => {
 
 	// #1953: a short silence is not the red Offline, and what the helper reported is greyed.
 	it('a silence of a minute says Reconnecting, not Offline, and greys Docker and the proxy with the time', async () => {
-		const lastSeenAt = '2026-11-05T14:02:00Z'
+		const lastSeenAt = new Date(Date.now() - 90_000).toISOString()
 		api(
 			server({
 				status: 'reconnecting',
@@ -588,6 +588,13 @@ describe('one server', () => {
 		const at = chartTime(lastSeenAt, false)
 		expect(await screen.findByText(`29.1.2, as of ${at}`)).toBeInTheDocument()
 		expect(screen.getByText(`2.9.1, as of ${at}`)).toBeInTheDocument()
+	})
+
+	it('says the day in "as of" when the report is old, and never "just now" while reconnecting', async () => {
+		const lastSeenAt = new Date(Date.now() - 30 * 3_600_000).toISOString()
+		api(server({ status: 'offline', lastSeenAt, dockerVersion: '29.1.2', statusSentence: 'Not reporting.' }))
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText(`29.1.2, as of ${chartTime(lastSeenAt, true)}`)).toBeInTheDocument()
 	})
 
 	it('Docker and the proxy are not marked as of a time while the helper reports', async () => {

@@ -51,10 +51,15 @@ func TestStatusSentence_ReconnectingIsCalm(t *testing.T) {
 	if strings.Contains(got, "Check that the server is on") {
 		t.Errorf("a blip is told to check the server: %q", got)
 	}
-	// A refusal's sentence is for an outage; a blip keeps the calm one.
-	ref := &fleet.Refusal{At: now.Add(-time.Second), Why: "x", Do: "y"}
-	if g := fleet.StatusSentenceWith(servers.Server{LastSeenAt: &seen}, now, ref); g != got {
-		t.Errorf("with a refusal during a blip: %q", g)
+	// A refusal from before the last report is old news: a blip keeps the calm sentence.
+	old := &fleet.Refusal{At: seen.Add(-time.Minute), Why: "x", Do: "y"}
+	if g := fleet.StatusSentenceWith(servers.Server{LastSeenAt: &seen}, now, old); g != got {
+		t.Errorf("with an old refusal during a blip: %q", g)
+	}
+	// One after it is not a blip (#1953): the helper was turned away, and the sentence says why.
+	ref := &fleet.Refusal{At: seen.Add(10 * time.Second), Why: "its code is used up", Do: "Make a new one."}
+	if g := fleet.StatusSentenceWith(servers.Server{LastSeenAt: &seen}, now, ref); !strings.Contains(g, "turned its helper's connection away") || !strings.Contains(g, ref.Why) {
+		t.Errorf("with a refusal after the last report: %q", g)
 	}
 }
 

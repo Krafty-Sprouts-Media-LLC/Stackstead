@@ -68,7 +68,10 @@ func StatusSentence(s servers.Server, now time.Time) string {
 // reporting, the sentence says when, why, and what to do, in place of the
 // usual advice to check the server. ref nil is StatusSentence.
 func StatusSentenceWith(s servers.Server, now time.Time, ref *Refusal) string {
-	if st := StatusOf(s, now); ref == nil || st == StatusOnline || st == StatusReconnecting {
+	// A refusal after the last report is not a blip: the helper was turned away, and the
+	// sentence says why even before the Offline threshold.
+	st := StatusOf(s, now)
+	if ref == nil || st == StatusOnline || st == StatusReconnecting && (s.LastSeenAt == nil || !ref.At.After(*s.LastSeenAt)) {
 		return StatusSentence(s, now)
 	}
 	first := "Waiting for this server to call in."

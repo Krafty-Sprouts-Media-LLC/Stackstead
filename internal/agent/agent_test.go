@@ -560,6 +560,7 @@ func TestRun_AppliesDesiredAndReportsActual(t *testing.T) {
 type slowList struct {
 	*fakeDocker
 	hang    atomic.Bool
+	deaf    atomic.Bool // the hang ignores the context, as a wedged dockerd does
 	release chan struct{}
 	stuck   atomic.Int32
 }
@@ -567,9 +568,13 @@ type slowList struct {
 func (s *slowList) List(ctx context.Context, id string) ([]proto.ContainerState, error) {
 	if s.hang.Load() {
 		s.stuck.Add(1)
-		select {
-		case <-s.release:
-		case <-ctx.Done():
+		if s.deaf.Load() {
+			<-s.release
+		} else {
+			select {
+			case <-s.release:
+			case <-ctx.Done():
+			}
 		}
 	}
 	return s.fakeDocker.List(ctx, id)
@@ -619,4 +624,53 @@ func TestRun_HeartbeatsContinueWhileAReportIsStuck(t *testing.T) {
 		_ = b.pool.QueryRow(context.Background(), `select last_seen_at from servers where id = $1`, id).Scan(&seen)
 		return time.Since(seen) < 10*time.Second
 	})
+}
+
+// #1953: a main loop wedged for good must not be vouched for. Its heartbeats stop once it has made
+// no progress for the limit, so the server stops looking alive and the Not reporting alert can fire.
+func TestRun_AWedgedLoopStopsHeartbeating(t *testing.T) {
+	oldA, oldH, oldP := agent.ActualEvery, agent.HeartbeatEvery, agent.ProgressLimit
+	agent.ActualEvery, agent.HeartbeatEvery, agent.ProgressLimit = 100*time.Millisecond, 50*time.Millisecond, 600*time.Millisecond
+	t.Cleanup(func() { agent.ActualEvery, agent.HeartbeatEvery, agent.ProgressLimit = oldA, oldH, oldP })
+	b := newBrain(t)
+	dir := t.TempDir()
+	if err := agent.Join(context.Background(), joinOpts(b, dir)); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := agent.LoadState(dir)
+	id := uuid.MustParse(st.ServerID)
+	d := &slowList{fakeDocker: newFakeDocker(), release: make(chan struct{})}
+	d.deaf.Store(true)
+	rec, err := agent.NewReconciler(d, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.LogRoot = t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- agent.Run(ctx, agent.RunOptions{StateDir: dir, Collector: &fakeCollector{}, Backoff: fastBackoff, Reconciler: rec})
+	}()
+	var once sync.Once
+	t.Cleanup(func() {
+		once.Do(func() { close(d.release) })
+		cancel()
+		if err := <-done; err != nil {
+			t.Logf("run ended with: %v", err)
+		}
+	})
+	waitFor(t, "first actual", 3*time.Second, func() bool { return len(b.received(proto.TypeActual)) > 0 })
+	d.hang.Store(true)
+	waitFor(t, "a report stuck in the listing", 3*time.Second, func() bool { return d.stuck.Load() > 0 })
+	time.Sleep(time.Second) // past the limit
+	old := time.Now().Add(-time.Hour)
+	if _, err := b.pool.Exec(context.Background(), `update servers set last_seen_at = $2 where id = $1`, id, old); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(700 * time.Millisecond)
+	var seen time.Time
+	_ = b.pool.QueryRow(context.Background(), `select last_seen_at from servers where id = $1`, id).Scan(&seen)
+	if time.Since(seen) < 30*time.Minute {
+		t.Fatalf("a wedged helper is still heard from: last seen %v ago", time.Since(seen))
+	}
 }

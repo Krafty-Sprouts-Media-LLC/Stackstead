@@ -36,15 +36,24 @@ export const serverQuery = (ws: string, id: string) =>
 export function useServer(ws: string, id: string, options?: { enabled?: boolean }) {
 	const qc = useQueryClient()
 	const q = useQuery({ ...serverQuery(ws, id), ...options })
+	// The list is only watched here, not fetched: the sidebar polls it.
+	const list = useQuery({ ...serversQuery(ws), enabled: false })
 	const { data, dataUpdatedAt } = q
+	const listData = list.data
+	const listAt = list.dataUpdatedAt
 	useEffect(() => {
-		if (!data) return
-		const key = serversQuery(ws).queryKey
-		if ((qc.getQueryState(key)?.dataUpdatedAt ?? 0) >= dataUpdatedAt) return
-		qc.setQueryData<Server[]>(key, (list) => list?.map((x) => (x.id === data.id ? { ...x, ...data } : x)), {
-			updatedAt: dataUpdatedAt,
-		})
-	}, [qc, ws, data, dataUpdatedAt])
+		if (!data || !listData) return
+		// Rows are compared by what the helper last reported, so an older list answer arriving
+		// later cannot undo this one; equal reports go to the newer read.
+		const seen = (x: Server) => (x.lastSeenAt ? Date.parse(x.lastSeenAt) : 0)
+		const row = listData.find((x) => x.id === data.id)
+		if (!row || seen(row) > seen(data) || (seen(row) === seen(data) && listAt >= dataUpdatedAt)) return
+		qc.setQueryData<Server[]>(
+			serversQuery(ws).queryKey,
+			(l) => l?.map((x) => (x.id === data.id ? { ...x, ...data } : x)),
+			{ updatedAt: dataUpdatedAt },
+		)
+	}, [qc, ws, data, dataUpdatedAt, listData, listAt])
 	return q
 }
 

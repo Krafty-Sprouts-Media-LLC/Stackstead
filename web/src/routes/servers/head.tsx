@@ -70,11 +70,11 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 	const sw = s as Server & Software
 	// What the helper reports about the machine; a line it has not reported is left out.
 	const checks: [string, DotTone, string][] = []
+	const when = ago(s.lastSeenAt) === 'just now' ? 'a moment ago' : ago(s.lastSeenAt)
 	if (s.status === 'online')
 		checks.push(['Helper', 'ok', `Connected${s.agentVersion ? `, ${version(s.agentVersion)}` : ''}`])
-	else if (s.status === 'reconnecting')
-		checks.push(['Helper', 'warn', `Reconnecting, last reported ${ago(s.lastSeenAt)}`])
-	else if (s.status === 'offline') checks.push(['Helper', 'err', `Last reported ${ago(s.lastSeenAt)}`])
+	else if (s.status === 'reconnecting') checks.push(['Helper', 'warn', `Reconnecting, last reported ${when}`])
+	else if (s.status === 'offline') checks.push(['Helper', 'err', `Last reported ${when}`])
 	else checks.push(['Helper', 'run', 'Waiting to connect'])
 	const from = checks.length
 	if (sw.dockerVersion)
@@ -102,7 +102,8 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 	// What the helper reports about the machine is as of its last report: while it is silent it is
 	// greyed and says when, not shown green as if it were checked now (#1953).
 	if (s.status !== 'online' && s.status !== 'waiting' && s.lastSeenAt) {
-		const at = chartTime(s.lastSeenAt, false)
+		// With the day when it was long ago, so "as of 09:10" is never yesterday's.
+		const at = chartTime(s.lastSeenAt, Date.now() - Date.parse(s.lastSeenAt) > 20 * 3_600_000)
 		for (let i = from; i < checks.length; i++)
 			checks[i] = [checks[i][0], 'off', `${checks[i][2]}, as of ${at}`]
 	}
