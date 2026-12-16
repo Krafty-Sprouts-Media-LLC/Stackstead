@@ -120,3 +120,26 @@ func TestCheck_PartOfAnAppThatBuildsOnTheServerIsNotToldToPushToGitHub(t *testin
 		}
 	}
 }
+
+// A part that already runs, built on the server, and is then switched to
+// Build on GitHub waits for GitHub's first run like a new one (#1913).
+func TestCheck_LivePartSwitchedToGitHubIsNotCheckedAsAnImageUntilGitHubBuildsIt(t *testing.T) {
+	var asked []string
+	g := setupGit(t, func(d *deploys.EngineDeps) { d.Checks = []deploys.Check{registryProbe(&asked)} })
+	g.onGitHubApp(t)
+	g.neverBuilt(t, g.web, "web")
+	// It ran from a server build, then its app moved to GitHub.
+	if _, err := g.pool.Exec(context.Background(), `update services set live_image = 'stackstead/booking-web', live_tag = 'abc123', live_settings = settings where id = $1`, g.web); err != nil {
+		t.Fatal(err)
+	}
+	probs, err := g.e.Check(context.Background(), deploys.Request{WorkspaceID: g.ws, Actor: dev, ServiceID: &g.web, IncludeStaged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 0 {
+		t.Fatalf("the registry check was asked about %v: GitHub has not built it yet", asked)
+	}
+	if len(probs) != 1 || probs[0].Part != "web" || !strings.Contains(probs[0].ToDo, "Push to main") || strings.Contains(probs[0].What+probs[0].ToDo, "is not an image name") {
+		t.Fatalf("problems %+v, want the first-deploy-from-GitHub card", probs)
+	}
+}

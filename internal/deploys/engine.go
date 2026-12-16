@@ -1472,11 +1472,13 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 }
 
 // firstOnGitHub is the deploy branch of a part that is waiting for GitHub's
-// first build (#1906), and empty for every other part. Such a part is built
-// from a repository, runs the image its app's workflow pushes, has never
-// run, and this deploy names no image for it: nothing can be pulled yet.
+// first build (#1906, #1913), and empty for every other part. Such a part is
+// built from a repository, is set to pull the image its app's workflow
+// pushes, has never run that image, and this deploy names no image for it:
+// nothing can be pulled yet. A part that already runs, built on the server,
+// and was then switched to GitHub waits the same way until GitHub's first run.
 func (e *Engine) firstOnGitHub(ctx context.Context, q db.Querier, req Request, s services.Service, snap ServiceSnapshot) (string, error) {
-	if s.LiveSettings != nil || s.Kind == services.KindDatabase || s.Source.Git.RepoID == 0 || s.Source.Active != services.SourceRegistry ||
+	if s.LiveImage == s.Image || s.Kind == services.KindDatabase || s.Source.Git.RepoID == 0 || s.Source.Active != services.SourceRegistry ||
 		req.rollback != nil || req.retry || req.Tag != "" || req.tags[s.ID] != "" || req.fixed[s.ID].Image != "" || len(req.images) > 0 {
 		return "", nil
 	}
