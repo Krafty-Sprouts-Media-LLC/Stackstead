@@ -30,6 +30,10 @@ export interface PITRWindow {
 	copying: boolean
 	pgWalBytes: number
 	droppedAt: string | null
+	/** Why there is no window yet, when something is known (#1949). */
+	whyNone?: string
+	/** True when that is a problem, not the wait for the night's base backup. */
+	noneLate?: boolean
 	generations: PITRGeneration[]
 }
 
@@ -105,6 +109,14 @@ export function windowLine(
 				text: `${label}sending stopped ${agoWords(w.stoppedAt, now)}, before its first base backup.`,
 			}
 		}
+		if (w.whyNone) {
+			// Said in a warning tone when it is a problem (a base backup that
+			// failed or hangs), not repeated as "after tonight's backup".
+			return {
+				tone: w.noneLate ? 'warn' : 'none',
+				text: `${label}${label ? 'g' : 'G'}oing back to any second is not open yet: ${w.whyNone}`,
+			}
+		}
 		return { tone: 'none', text: "Going back to any second starts after tonight's backup." }
 	}
 	if (w.droppedAt) {
@@ -143,7 +155,11 @@ export function windowSentence(w: PITRWindow, now = Date.now()): string {
  * (the control server checks again before anything starts).
  */
 export function refuseSecond(w: PITRWindow, at: Date): string {
-	if (!w.from || !w.to) return "It cannot go back to any second until tonight's backup."
+	if (!w.from || !w.to) {
+		return w.whyNone
+			? `It cannot go back to any second yet: ${w.whyNone}`
+			: "It cannot go back to any second until tonight's backup."
+	}
 	if (at.getTime() < Date.parse(w.from))
 		return `That is before the oldest second you can reach (${dayTime(w.from)}).`
 	if (at.getTime() > Date.parse(w.to)) return `That is after the newest second sent (${clockOf(w.to)}).`

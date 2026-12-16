@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -63,7 +64,13 @@ type Window struct {
 	PGWALBytes int64 `json:"pgWalBytes"`
 	// DroppedAt is when the disk guard last dropped changes, while the
 	// generation it started has sent nothing yet.
-	DroppedAt   *time.Time         `json:"droppedAt"`
+	DroppedAt *time.Time `json:"droppedAt"`
+	// WhyNone says why there is no window yet, when something is known
+	// about it (a base backup that failed, one still running, one that has
+	// not been queued); NoneLate is true when that is a problem, not just
+	// the wait for the night's base backup (#1949).
+	WhyNone     string             `json:"whyNone,omitempty"`
+	NoneLate    bool               `json:"noneLate,omitempty"`
 	Generations []GenerationWindow `json:"generations"`
 }
 
@@ -208,6 +215,16 @@ func WindowOf(ctx context.Context, q db.Querier, ws, svc uuid.UUID, now time.Tim
 		}
 		w.Generations = append(w.Generations, gw)
 	}
+	if w.From == nil {
+		for _, g := range gens {
+			if g.EndedAt == nil {
+				if w.WhyNone, w.NoneLate, err = whyNoWindow(ctx, q, g, now); err != nil {
+					return w, err
+				}
+				break
+			}
+		}
+	}
 	if w.DroppedAt != nil {
 		// When the changes were dropped, as the helper said.
 		for _, g := range gens {
@@ -219,6 +236,70 @@ func WindowOf(ctx context.Context, q db.Querier, ws, svc uuid.UUID, now time.Tim
 		}
 	}
 	return w, nil
+}
+
+// Waits after which the lack of a window is a problem, not the night's wait.
+const (
+	baseTakesAtMost = time.Hour     // a base backup that runs or waits longer than this
+	noneAfterNight  = 3 * time.Hour // no window this long after a good nightly backup
+)
+
+// whyNoWindow says why open generation g has no window at now: what became of
+// its newest base backup, or that none was ever queued though a nightly
+// backup went through. The words end a sentence that begins "Going back to
+// any second cannot start yet: " in the page. Empty: nothing to say beyond
+// waiting for the night.
+func whyNoWindow(ctx context.Context, q db.Querier, g sendState, now time.Time) (why string, late bool, err error) {
+	bases, err := BaseBackups(ctx, q, g.WorkspaceID, g.ID)
+	if err != nil {
+		return "", false, err
+	}
+	if len(bases) == 0 {
+		var last *time.Time
+		if err := q.QueryRow(ctx, `select max(finished_at) from backup_runs where service_id = $1 and status = 'succeeded'`, g.ServiceID).Scan(&last); err != nil {
+			return "", false, err
+		}
+		if last != nil && last.After(g.StartedAt) && now.Sub(*last) >= noneAfterNight {
+			return "its nightly backup finished at " + wallClock(*last) + ", but no base backup has been queued for it.", true, nil
+		}
+		return "", false, nil
+	}
+	b := bases[0]
+	switch b.Status {
+	case RunFailed:
+		at := b.QueuedAt
+		if b.FinishedAt != nil {
+			at = *b.FinishedAt
+		}
+		return "its base backup failed at " + wallClock(at) + ": " + sentenceEnd(b.Reason) + " It is tried again.", true, nil
+	case RunSkipped:
+		return "its base backup was not taken. " + sentenceEnd(b.Reason), true, nil
+	case RunRunning:
+		if b.StartedAt != nil && now.Sub(*b.StartedAt) > baseTakesAtMost {
+			return "its base backup has been running since " + wallClock(*b.StartedAt) + ", longer than expected.", true, nil
+		}
+		return "its base backup is running now.", false, nil
+	case RunQueued:
+		if now.Sub(b.QueuedAt) > baseTakesAtMost {
+			return "its base backup has waited since " + wallClock(b.QueuedAt) + " for the server's backup slot.", true, nil
+		}
+		return "", false, nil
+	case RunSucceeded:
+		if b.FinishedAt != nil && now.Sub(*b.FinishedAt) >= noneAfterNight {
+			return "its base backup finished at " + wallClock(*b.FinishedAt) + ", but no change has been sent since.", true, nil
+		}
+		return "its base backup finished, and the window opens with the next change sent.", false, nil
+	}
+	return "", false, nil
+}
+
+// sentenceEnd is s as a sentence with its full stop.
+func sentenceEnd(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || strings.HasSuffix(s, ".") || strings.HasSuffix(s, "!") || strings.HasSuffix(s, "?") {
+		return s
+	}
+	return s + "."
 }
 
 // keyChainSent is, for each generation a key change ended, the newest

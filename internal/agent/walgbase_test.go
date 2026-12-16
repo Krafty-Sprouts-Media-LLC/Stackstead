@@ -217,3 +217,113 @@ func TestBaseBackupWaitsForWALG(t *testing.T) {
 		t.Fatalf("res = %+v", res)
 	}
 }
+
+// A base backup waits for PostgreSQL to copy its last change to the spool;
+// when it cannot, it would wait for ever and hold the server's one backup
+// slot (#1950). It is stopped within a few looks, with the reason.
+func TestBaseBackupStoppedWhenPostgresCannotCopyItsChanges(t *testing.T) {
+	defer agent.SetArchiveWatch(5*time.Millisecond, 3)()
+	h, _, _ := newBaseWorld(t)
+	h.f.gate = make(chan struct{}) // WAL-G never ends
+	h.r.PGArchive = func(context.Context, string) (agent.PGArchive, error) {
+		return agent.PGArchive{Failing: true}, nil
+	}
+	done := make(chan proto.JobResult, 1)
+	go func() {
+		done <- h.job(proto.JobPITRBase, proto.BackupJob{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"},
+			PITR: &proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix}})
+	}()
+	select {
+	case res := <-done:
+		if res.OK || !strings.Contains(res.Message, "cannot copy its changes into the server's spool folder") {
+			t.Fatalf("res = %+v", res)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the base backup was never stopped")
+	}
+}
+
+// One failing look that clears is not a reason to stop a base backup.
+func TestBaseBackupGoesOnWhenCopyingRecovers(t *testing.T) {
+	defer agent.SetArchiveWatch(5*time.Millisecond, 3)()
+	h, _, w := newBaseWorld(t)
+	w.list = baseList(t, time.Now())
+	var mu sync.Mutex
+	asked := 0
+	h.r.PGArchive = func(context.Context, string) (agent.PGArchive, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked++
+		return agent.PGArchive{Failing: asked == 1}, nil
+	}
+	h.f.gate = make(chan struct{})
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		close(h.f.gate)
+	}()
+	res := h.job(proto.JobPITRBase, proto.BackupJob{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"},
+		PITR: &proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix}})
+	if !res.OK {
+		t.Fatalf("res = %+v", res)
+	}
+}
+
+// After a base backup the database writes one more change and starts a new
+// file of changes, so a quiet database still sends one and the window opens.
+func TestBaseBackupStartsANewFileOfChanges(t *testing.T) {
+	h, _, w := newBaseWorld(t)
+	w.list = baseList(t, time.Now())
+	res := h.job(proto.JobPITRBase, proto.BackupJob{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"},
+		PITR: &proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix}})
+	if !res.OK {
+		t.Fatal(res.Message)
+	}
+	if h.d.findExec("pg_switch_wal") == nil {
+		t.Fatalf("no new file of changes was started: %v", h.d.execs)
+	}
+}
+
+// A job that runs past its time limit says so in words, not as the tools
+// underneath say it, and frees its slot.
+func TestBackupJobPastItsLimitSaysSo(t *testing.T) {
+	h, _, _ := newBaseWorld(t)
+	h.f.gate = make(chan struct{})
+	res := h.r.RunJobWith(context.Background(), proto.Job{ID: "slow", Kind: proto.JobPITRBase, Timeout: 100 * time.Millisecond,
+		Backup: &proto.BackupJob{Repo: repo, Wrapped: h.wrapped, Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"},
+			PITR: &proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix}}}, nil)
+	if res.OK || !strings.Contains(res.Message, "time limit of") {
+		t.Fatalf("res = %+v", res)
+	}
+	if strings.Contains(res.Message, "deadline") {
+		t.Fatalf("the reason is the tools' words: %q", res.Message)
+	}
+}
+
+// A JobCancel stops any backup job, so the control server frees a stuck slot.
+func TestJobCancelStopsABackupJob(t *testing.T) {
+	h, _, _ := newBaseWorld(t)
+	h.f.gate = make(chan struct{})
+	done := make(chan proto.JobResult, 1)
+	go func() {
+		done <- h.r.RunJobWith(context.Background(), proto.Job{ID: "stuck", Kind: proto.JobPITRBase, Timeout: time.Minute,
+			Backup: &proto.BackupJob{Repo: repo, Wrapped: h.wrapped, Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"},
+				PITR: &proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix}}}, nil)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if res := h.r.RunJob(context.Background(), proto.Job{ID: "c", Kind: proto.JobCancel, Target: "stuck"}); !res.OK {
+			t.Fatal(res.Message)
+		}
+		select {
+		case res := <-done:
+			if res.OK || !strings.Contains(res.Message, "stopped") {
+				t.Fatalf("res = %+v", res)
+			}
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the job was not stopped")
+		}
+	}
+}
