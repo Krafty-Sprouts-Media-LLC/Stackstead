@@ -113,12 +113,22 @@ func (b *Backups) clear(ctx context.Context, ws *uuid.UUID, kind string, subject
 }
 
 // Failing reports a failed backup.
+// Parts of one server that fail for one reason are one alert (#1951).
 func (b *Backups) Failing(ctx context.Context, ws, svc uuid.UUID, name, reason string) {
+	if b.group(ctx, ws, svc, reason, false, false, nil) {
+		return
+	}
 	b.raise(ctx, failingAlert(ws, svc, name, reason, servicePath(ctx, b.E.Pool, ws, svc)))
 }
 
 // Late reports a service with nothing backed up recently.
+// A part whose failing alert, its own or its server's, already says so is not
+// reported late besides it (#1951).
 func (b *Backups) Late(ctx context.Context, ws, svc uuid.UUID, name string, lastOK *time.Time) {
+	if b.covered(ctx, ws, svc) {
+		b.fold(ctx, ws, svc, "the alert for its failing backups", KindBackupLate)
+		return
+	}
 	b.raise(ctx, lateAlert(ws, svc, name, lastOK, servicePath(ctx, b.E.Pool, ws, svc)))
 }
 
@@ -126,6 +136,7 @@ func (b *Backups) Late(ctx context.Context, ws, svc uuid.UUID, name string, last
 func (b *Backups) Recovered(ctx context.Context, ws, svc uuid.UUID, _ string) {
 	b.clear(ctx, &ws, KindBackupFailing, svc)
 	b.clear(ctx, &ws, KindBackupLate, svc)
+	b.regroup(ctx, ws, svc)
 }
 
 // StorageNearlyFull reports a storage at 95% of its limit.
@@ -295,6 +306,9 @@ func (b *Backups) KeyWaiting(ctx context.Context, ws, server uuid.UUID, name, re
 // change), skipped, removed, or with nothing queued any more. One owner
 // for the alert, so it never stays open by itself (#1648 review).
 func (b *Backups) KeyWaitsAre(ctx context.Context, waiting map[uuid.UUID]bool) {
+	// Also, once per look, parts' own failing alerts opened before grouping
+	// existed (or by two parts at once) gather into their group (#1951).
+	b.foldOpen(ctx)
 	rows, err := b.E.Pool.Query(ctx, `select workspace_id, subject_id from alerts where kind = $1 and state = 'open'`, KindBackupKeyWaiting)
 	if err != nil {
 		b.E.logf("alerts: could not read the waiting-for-the-key alerts: %v", err)

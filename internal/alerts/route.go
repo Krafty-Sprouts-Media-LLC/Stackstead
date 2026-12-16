@@ -19,6 +19,7 @@ import (
 var dataAtRisk = map[string]bool{
 	KindBackupFailing:     true,
 	KindBackupLate:        true,
+	KindBackupGroup:       true,
 	KindStorageFull:       true,
 	KindPlatformBackup:    true,
 	KindDiskFull:          true,

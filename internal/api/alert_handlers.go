@@ -7,6 +7,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -112,6 +113,16 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 			if fix := alerts.FixFor(r.Context(), s.Pool, s.Servers, workspaceFrom(r), kind, subject, short); fix != nil {
 				item["fix"] = fix
 			}
+		}
+		// The parts a grouped backup alert is about, those of apps this person can see (#1951).
+		if st == "open" && kind == alerts.KindBackupGroup {
+			members := []map[string]any{}
+			for _, m := range alerts.GroupMembersOf(r.Context(), s.Pool, id, s.Now()) {
+				if all || slices.Contains(ids, m.App) {
+					members = append(members, map[string]any{"serviceId": m.Service, "name": m.Name, "appId": m.App, "app": m.AppName})
+				}
+			}
+			item["members"] = members
 		}
 		// What a filling disk's alert said when it was last raised, so the header and the strip agree (#1798).
 		if st == "open" && fullIn != nil {

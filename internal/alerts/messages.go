@@ -10,6 +10,11 @@ import "time"
 func Recovery(kind, name string, lasted time.Duration) (title, what, matters, todo string) {
 	after := Lasted(lasted)
 	switch kind {
+	case KindBackupGroup:
+		return "Backups working again: " + name,
+			"The backups that failed on " + name + " work again, back after " + after + ".",
+			"Their newest restore points are fresh, in every storage.",
+			"Nothing to do."
 	case KindBackupFailing, KindBackupLate:
 		return "Backups working again: " + name,
 			"The backups of " + name + " work again, back after " + after + ".",

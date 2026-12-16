@@ -32,21 +32,24 @@ const (
 
 // Kinds of alert: one per rule.
 const (
-	KindSiteDown       = "site-down"
-	KindErrors         = "errors"
-	KindSlow           = "slow"
-	KindCrashing       = "crashing"
-	KindStopped        = "stopped"
-	KindServerSilent   = "server-silent"
-	KindDiskFilling    = "disk-filling"
-	KindDiskFull       = "disk-full"
-	KindDeployFailed   = "deploy-failed"
-	KindRunFailed      = "run-failed"
-	KindRunMissed      = "run-missed"
-	KindCheckinMissed  = "checkin-missed"
-	KindCertExpiring   = "cert-expiring"
-	KindBackupFailing  = "backup-failing"
-	KindBackupLate     = "backup-late"
+	KindSiteDown      = "site-down"
+	KindErrors        = "errors"
+	KindSlow          = "slow"
+	KindCrashing      = "crashing"
+	KindStopped       = "stopped"
+	KindServerSilent  = "server-silent"
+	KindDiskFilling   = "disk-filling"
+	KindDiskFull      = "disk-full"
+	KindDeployFailed  = "deploy-failed"
+	KindRunFailed     = "run-failed"
+	KindRunMissed     = "run-missed"
+	KindCheckinMissed = "checkin-missed"
+	KindCertExpiring  = "cert-expiring"
+	KindBackupFailing = "backup-failing"
+	KindBackupLate    = "backup-late"
+	// KindBackupGroup is many parts of one server whose backups fail or are
+	// skipped for one reason, as one alert about the server (#1951).
+	KindBackupGroup    = "backup-group"
 	KindStorageFull    = "storage-full"
 	KindPlatformBackup = "platform-backup"
 	// KindBackupKeyWaiting is a server whose backups have waited 10 minutes
@@ -104,7 +107,7 @@ const (
 
 // Kinds lists every kind, for checking input.
 var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDiskFilling, KindDiskFull,
-	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate,
+	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate, KindBackupGroup,
 	KindStorageFull, KindPlatformBackup, KindControlOffline, KindControlUnreached, KindChecksOverCap, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort,
 	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn, KindVisitorsStopped, KindWALStopped, KindPartErrors, KindMailStopped, KindSitesDown,
 	KindOOMKill, KindServerOOM, KindServerMemoryShort, KindMemoryGrowing, KindSecurityNotice, KindMoveChoose, KindBackupKeyWaiting, KindDeployWaiting}
@@ -112,16 +115,23 @@ var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopp
 // RemindAfter is how often an open alert is said again.
 const RemindAfter = 24 * time.Hour
 
+// dailyOnly are the kinds that never take the early reminder of a wake.
+var dailyOnly = map[string]bool{KindBackupFailing: true, KindBackupLate: true, KindBackupGroup: true}
+
 // WakeRemindFirst is when an alert that wakes people is first said again,
 // if nobody has quieted it: an hour after it opened, then every RemindAfter.
 const WakeRemindFirst = time.Hour
 
 // reminderDue reports whether an open alert is to be said again now.
-func reminderDue(level notify.Level, opened time.Time, lastSent *time.Time, now time.Time) bool {
+//
+// Backup alerts are said again once a day at most, wake or not: a night's
+// skipped backups is not an outage, and an hour's reminder is a second email
+// for one cause (#1951).
+func reminderDue(kind string, level notify.Level, opened time.Time, lastSent *time.Time, now time.Time) bool {
 	if lastSent == nil {
 		return true
 	}
-	if level == notify.Wake && !lastSent.After(opened) {
+	if level == notify.Wake && !dailyOnly[kind] && !lastSent.After(opened) {
 		return now.Sub(opened) >= WakeRemindFirst
 	}
 	return now.Sub(*lastSent) >= RemindAfter
@@ -144,6 +154,9 @@ type Alert struct {
 	Link        string
 	// FullInDays is the days a Disk filling alert says are left; 0 for every other kind.
 	FullInDays float64
+	// Quiet opens the alert without saying it: it takes the place of alerts
+	// that were already said (a group that folds parts' own alerts).
+	Quiet bool
 	// Cause is why it happened, as far as Stackstead can tell; nil for
 	// kinds that take none.
 	Cause *Cause
@@ -296,6 +309,12 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 			}
 			break
 		}
+		if a.Quiet {
+			if err := e.recorded(ctx, tx, id, "alert.opened", a); err != nil {
+				return err
+			}
+			break
+		}
 		if err := e.say(ctx, tx, a.WorkspaceID, id, "opened", "alert.opened", a); err != nil {
 			return err
 		}
@@ -324,7 +343,7 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 			return tx.Commit(ctx)
 		}
 		snoozed := tillResolved || snoozedUntil != nil && now.Before(*snoozedUntil)
-		if !snoozed && reminderDue(e.route(ctx, tx, a).Level, opened, lastSent, now) {
+		if !snoozed && reminderDue(a.Kind, e.route(ctx, tx, a).Level, opened, lastSent, now) {
 			if _, err := tx.Exec(ctx, `update alerts set last_sent_at = $2 where id = $1`, id, now); err != nil {
 				return err
 			}
@@ -354,6 +373,16 @@ func (e *Engine) say(ctx context.Context, tx pgx.Tx, ws *uuid.UUID, id uuid.UUID
 // Clear resolves the open alert of a rule for a subject, if there is one,
 // and says it is back and how long it lasted (unless it is snoozed).
 func (e *Engine) Clear(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID) error {
+	return e.clear(ctx, ws, kind, subject, "")
+}
+
+// ClearInto resolves the open alert of a rule for a subject without a word
+// to anyone, because another alert now says it: into is that alert's title.
+func (e *Engine) ClearInto(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID, into string) error {
+	return e.clear(ctx, ws, kind, subject, into)
+}
+
+func (e *Engine) clear(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID, into string) error {
 	now := e.now()
 	tx, err := e.Pool.Begin(ctx)
 	if err != nil {
@@ -383,6 +412,10 @@ func (e *Engine) Clear(ctx context.Context, ws *uuid.UUID, kind string, subject 
 	// Snoozed, or held and never sent: no "back" message, but Activity
 	// still records that it ended.
 	quiet := held || tillResolved || snoozedUntil != nil && now.Before(*snoozedUntil)
+	if into != "" {
+		a.What = "Now part of " + into + "."
+		quiet = true
+	}
 	if !quiet {
 		if err := e.say(ctx, tx, ws, id, "resolved", "alert.resolved", a); err != nil {
 			return err
@@ -451,6 +484,12 @@ func todoOf(c *Cause) string {
 		return ""
 	}
 	return c.Todo
+}
+
+// recorded keeps an alert that opened without being said in Activity.
+func (e *Engine) recorded(ctx context.Context, tx pgx.Tx, id uuid.UUID, action string, a Alert) error {
+	return activity.Insert(ctx, tx, activity.Entry{WorkspaceID: a.WorkspaceID, ActorKind: "system", ActorLabel: "Alerts", Action: action,
+		TargetKind: a.SubjectKind, TargetID: a.SubjectID.String(), Summary: a.What, Detail: map[string]any{"alert": id, "kind": a.Kind}})
 }
 
 // held records that an alert's messages wait for the alert that explains it.

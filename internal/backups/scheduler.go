@@ -70,6 +70,14 @@ type Notifier interface {
 	KeyWaitsAre(ctx context.Context, waiting map[uuid.UUID]bool)
 }
 
+// ServerNotifier hears a backup that failed or was skipped for a reason of
+// its server's (busy or offline, no key yet, lost mid-run), not the part's:
+// one alert for the server and the reason, however many parts it holds
+// (#1951). A Notifier that is not one gets Failing.
+type ServerNotifier interface {
+	FailingOnServer(ctx context.Context, ws, service uuid.UUID, name, reason string)
+}
+
 // Scheduler queues and starts backups.
 type Scheduler struct {
 	d    *Deps
@@ -367,7 +375,7 @@ func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 	}
 	rows.Close()
 	for _, h := range hits {
-		s.d.failing(ctx, h.ws, h.svc, h.name, h.reason)
+		s.d.failingOnServer(ctx, h.ws, h.svc, h.name, h.reason)
 	}
 	return rows.Err()
 }
@@ -414,7 +422,7 @@ func (s *Scheduler) freeDropped(ctx context.Context, now time.Time) error {
 		}
 		rows.Close()
 		for _, h := range hits {
-			s.d.failing(ctx, h.ws, h.svc, h.name, why)
+			s.d.failingOnServer(ctx, h.ws, h.svc, h.name, why)
 		}
 	}
 	return nil
@@ -963,6 +971,15 @@ func (d *Deps) failing(ctx context.Context, ws, svc uuid.UUID, name, reason stri
 	if d.Notify != nil {
 		d.Notify.Failing(ctx, ws, svc, name, reason)
 	}
+}
+
+// failingOnServer is a failure whose cause is the server's.
+func (d *Deps) failingOnServer(ctx context.Context, ws, svc uuid.UUID, name, reason string) {
+	if n, ok := d.Notify.(ServerNotifier); ok {
+		n.FailingOnServer(ctx, ws, svc, name, reason)
+		return
+	}
+	d.failing(ctx, ws, svc, name, reason)
 }
 
 func (d *Deps) late(ctx context.Context, ws, svc uuid.UUID, name string, lastOK *time.Time) {
