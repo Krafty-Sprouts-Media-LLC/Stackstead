@@ -555,3 +555,66 @@ func TestRun_AppliesDesiredAndReportsActual(t *testing.T) {
 		t.Fatalf("Send to an unknown server = %v, want ErrNotConnected", err)
 	}
 }
+
+// slowList is a Docker whose container listing can be made to hang.
+type slowList struct {
+	*fakeDocker
+	hang    atomic.Bool
+	release chan struct{}
+	stuck   atomic.Int32
+}
+
+func (s *slowList) List(ctx context.Context, id string) ([]proto.ContainerState, error) {
+	if s.hang.Load() {
+		s.stuck.Add(1)
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+		}
+	}
+	return s.fakeDocker.List(ctx, id)
+}
+
+// #1953: a helper whose report is stuck in a slow Docker listing is still there, and says so. The
+// control server must keep hearing from it while the main loop waits.
+func TestRun_HeartbeatsContinueWhileAReportIsStuck(t *testing.T) {
+	oldA, oldH := agent.ActualEvery, agent.HeartbeatEvery
+	agent.ActualEvery, agent.HeartbeatEvery = 150*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { agent.ActualEvery, agent.HeartbeatEvery = oldA, oldH })
+	b := newBrain(t)
+	dir := t.TempDir()
+	if err := agent.Join(context.Background(), joinOpts(b, dir)); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := agent.LoadState(dir)
+	id := uuid.MustParse(st.ServerID)
+	d := &slowList{fakeDocker: newFakeDocker(), release: make(chan struct{})}
+	rec, err := agent.NewReconciler(d, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.LogRoot = t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- agent.Run(ctx, agent.RunOptions{StateDir: dir, Collector: &fakeCollector{}, Backoff: fastBackoff, Reconciler: rec})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(d.release) }) })
+	waitFor(t, "first actual", 3*time.Second, func() bool { return len(b.received(proto.TypeActual)) > 0 })
+
+	d.hang.Store(true)
+	waitFor(t, "a report stuck in the listing", 3*time.Second, func() bool { return d.stuck.Load() > 0 })
+	if _, err := b.pool.Exec(context.Background(), `update servers set last_seen_at = $2 where id = $1`, id, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the helper heard from while its report is stuck", 3*time.Second, func() bool {
+		var seen time.Time
+		_ = b.pool.QueryRow(context.Background(), `select last_seen_at from servers where id = $1`, id).Scan(&seen)
+		return time.Since(seen) < 10*time.Second
+	})
+}

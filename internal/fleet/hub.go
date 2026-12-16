@@ -580,6 +580,7 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 	}
 
 	go h.keepAlive(ctx, c)
+	var touched time.Time // when last_seen_at was last written for a message other than a ping or metrics
 	for {
 		c.live.Waiting()
 		typ, b, err := ws.Read(ctx)
@@ -657,6 +658,16 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 			_ = metrics.InsertLogCounts(ctx, h.d.Pool, id, m.LogCounts)
 			_ = metrics.InsertDatabases(ctx, h.d.Pool, id, m.At, m.Databases)
 		default:
+			// Any message proves the helper is there (#1953): a helper busy with
+			// a long step may send its sample or ping late, but its job output or
+			// report still arrives. At most one write in TouchEvery.
+			if now := h.d.Now(); now.Sub(touched) >= TouchEvery {
+				touched = now
+				if alive, err := h.d.Servers.Touch(ctx, id, now); err == nil && !alive {
+					h.bye(ctx, c)
+					return
+				}
+			}
 			if h.relayBack(id, env) {
 				continue
 			}
@@ -666,6 +677,10 @@ func (h *Hub) serve(parent context.Context, id uuid.UUID, ws *websocket.Conn, ho
 		}
 	}
 }
+
+// TouchEvery is the most often a message other than a ping or metrics writes
+// when the helper was last heard from.
+const TouchEvery = 5 * time.Second
 
 // keepAlive pings the helper every PingInterval and drops the connection
 // when an answer does not come within PingTimeout: on a half-open

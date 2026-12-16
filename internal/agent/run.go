@@ -71,8 +71,14 @@ const (
 	PingTimeout = 20 * time.Second
 )
 
-// ActualEvery is how often the helper reports what runs.
-const ActualEvery = 30 * time.Second
+// ActualEvery is how often the helper reports what runs. A variable so tests can shorten it.
+var ActualEvery = 30 * time.Second
+
+// HeartbeatEvery is how often the helper tells the control server it is there. It is kept well
+// under fleet.OfflineAfter (45 s), and runs on its own goroutine: a slow Docker listing or a
+// busy step in the main loop must not make a working helper look silent (#1953). A variable so
+// tests can shorten it.
+var HeartbeatEvery = 10 * time.Second
 
 // HealEvery is how often the helper re-checks its services.
 const HealEvery = 10 * time.Second
@@ -795,8 +801,26 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	if err := flush(); err != nil {
 		return err
 	}
-	ping := time.NewTicker(30 * time.Second)
-	defer ping.Stop()
+	// Heartbeats do not wait behind the loop below, which can sit in a slow Docker
+	// listing or the proxy's answer for a minute (#1953).
+	go func() {
+		t := time.NewTicker(HeartbeatEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-sctx.Done():
+				return
+			case <-t.C:
+			}
+			if err := send(proto.TypePing, struct{}{}); err != nil {
+				select {
+				case readErr <- err:
+				default:
+				}
+				return
+			}
+		}
+	}()
 	dead := keepAlive(sctx, ws, PingEvery, PingTimeout, live)
 	var retryNew <-chan time.Time
 	if hello.Link != nil {
@@ -818,10 +842,6 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 			return err
 		case <-fresh:
 			if err := flush(); err != nil {
-				return err
-			}
-		case <-ping.C:
-			if err := send(proto.TypePing, struct{}{}); err != nil {
 				return err
 			}
 		case <-applied:
