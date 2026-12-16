@@ -277,7 +277,8 @@ type ImageConfig struct {
 }
 
 // Config reads what ref's image says about itself, for platform
-// ("linux/amd64"): its ports, its VOLUME folders, the platforms it is built
+// ("linux/amd64"; empty reads whichever platform the image offers, linux/amd64
+// first, because no server is chosen yet (#1924)): its ports, its VOLUME folders, the platforms it is built
 // for and its version label. It reads the manifest and the config, never the
 // layers, so it counts as a manifest read on Docker Hub and no more, and it
 // never pulls (#192, issue 454).
@@ -286,9 +287,11 @@ func (c Client) Config(ctx context.Context, ref string, auth *proto.RegistryAuth
 	if err != nil {
 		return ImageConfig{}, problem(ErrNotFound, "%q is not an image name.", ref)
 	}
-	want, err := v1.ParsePlatform(platform)
-	if err != nil {
-		return ImageConfig{}, err
+	var want *v1.Platform
+	if platform != "" {
+		if want, err = v1.ParsePlatform(platform); err != nil {
+			return ImageConfig{}, err
+		}
 	}
 	desc, err := remote.Get(r, c.remoteOpts(ctx, auth)...)
 	if err != nil {
@@ -305,17 +308,30 @@ func (c Client) Config(ctx context.Context, ref string, auth *proto.RegistryAuth
 		if err != nil {
 			return ImageConfig{}, err
 		}
-		var pick *v1.Descriptor
+		var pick, first *v1.Descriptor
 		for i, d := range m.Manifests {
 			if d.Platform == nil || d.Platform.OS == "unknown" {
 				continue // attestations
 			}
 			out.Platforms = append(out.Platforms, d.Platform.OS+"/"+d.Platform.Architecture)
-			if pick == nil && d.Platform.OS == want.OS && d.Platform.Architecture == want.Architecture {
+			if want == nil {
+				if first == nil {
+					first = &m.Manifests[i]
+				}
+				if pick == nil && d.Platform.OS == "linux" && d.Platform.Architecture == "amd64" {
+					pick = &m.Manifests[i]
+				}
+			} else if pick == nil && d.Platform.OS == want.OS && d.Platform.Architecture == want.Architecture {
 				pick = &m.Manifests[i]
 			}
 		}
 		if pick == nil {
+			pick = first
+		}
+		if pick == nil {
+			if want == nil {
+				return ImageConfig{}, problem(ErrNotFound, "The image %s offers no build to read.", ref)
+			}
 			return ImageConfig{}, platformAnswer(ref, out.Platforms, want)
 		}
 		if img, err = idx.Image(pick.Digest); err != nil {
@@ -344,7 +360,8 @@ func (c Client) Config(ctx context.Context, ref string, auth *proto.RegistryAuth
 
 // Ports returns the TCP ports ref's image says it listens on (EXPOSE in its
 // Dockerfile, ExposedPorts in its config), lowest first, read for platform
-// ("linux/amd64"; a single-platform image is read as it is). None when the
+// ("linux/amd64", or empty for any the image offers; a single-platform image
+// is read as it is). None when the
 // image says nothing (issue 454).
 func (c Client) Ports(ctx context.Context, ref string, auth *proto.RegistryAuth, platform string) ([]int, error) {
 	cfg, err := c.Config(ctx, ref, auth, platform)

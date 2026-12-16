@@ -765,21 +765,21 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
 		// Add an app proposes an image's own port (issue 454), read for the
-		// usual server platform.
-		ImagePorts: func(ctx context.Context, ws uuid.UUID, image string) ([]int, error) {
+		// platform of the server it runs on, or any the image offers (#1924).
+		ImagePorts: func(ctx context.Context, ws uuid.UUID, image, platform string) ([]int, error) {
 			auth, err := logins.For(ctx, pool, ws, image)
 			if err != nil {
 				return nil, err
 			}
-			return registry.ClientFromEnv().Ports(ctx, image, auth, "linux/amd64")
+			return registry.ClientFromEnv().Ports(ctx, image, auth, platform)
 		},
 		// Add an app from an image reads the same registry, with its folders too (#192).
-		ImageConfig: func(ctx context.Context, ws uuid.UUID, image string) (registry.ImageConfig, error) {
+		ImageConfig: func(ctx context.Context, ws uuid.UUID, image, platform string) (registry.ImageConfig, error) {
 			auth, err := logins.For(ctx, pool, ws, image)
 			if err != nil {
 				return registry.ImageConfig{}, err
 			}
-			return registry.ClientFromEnv().Config(ctx, image, auth, "linux/amd64")
+			return registry.ClientFromEnv().Config(ctx, image, auth, platform)
 		},
 	})
 	// Expired sessions, invites and password links are cleared hourly (issue 46).

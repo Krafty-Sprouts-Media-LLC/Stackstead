@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,7 +41,7 @@ func newSourceWorld(t *testing.T, images ImageReader) *cworld {
 }
 
 func kumaImages(asked *[]string) ImageReader {
-	return func(_ context.Context, ws uuid.UUID, image string) (registry.ImageConfig, error) {
+	return func(_ context.Context, ws uuid.UUID, image string, _ string) (registry.ImageConfig, error) {
 		if asked != nil {
 			*asked = append(*asked, ws.String()+" "+image)
 		}
@@ -110,7 +111,7 @@ func TestCreateFromImageNoTagIsNotWatched(t *testing.T) {
 // made until the person says the port; then it is made with theirs, and the
 // folders the registry said it keeps. A port is never guessed.
 func TestCreateFromImageNeedsAPort(t *testing.T) {
-	w := newSourceWorld(t, func(context.Context, uuid.UUID, string) (registry.ImageConfig, error) {
+	w := newSourceWorld(t, func(context.Context, uuid.UUID, string, string) (registry.ImageConfig, error) {
 		return registry.ImageConfig{Volumes: []string{"/app/data"}}, nil
 	})
 	in := kumaInput(w)
@@ -138,7 +139,7 @@ func TestCreateFromImageNeedsAPort(t *testing.T) {
 // them would lose its data on the next deploy.
 func TestCreateFromImageRegistryFailsAtCreate(t *testing.T) {
 	calls := 0
-	reader := func(_ context.Context, _ uuid.UUID, _ string) (registry.ImageConfig, error) {
+	reader := func(_ context.Context, _ uuid.UUID, _ string, _ string) (registry.ImageConfig, error) {
 		calls++
 		if calls == 1 {
 			return kumaConfig, nil
@@ -148,7 +149,7 @@ func TestCreateFromImageRegistryFailsAtCreate(t *testing.T) {
 	w := newSourceWorld(t, reader)
 	// The page's read: it works, and shows the port and the folder.
 	if _, err := ReadSource(context.Background(), Source{Kind: "image", Image: "louislam/uptime-kuma:1"}, func(ctx context.Context, image string) (registry.ImageConfig, error) {
-		return reader(ctx, w.ws, image)
+		return reader(ctx, w.ws, image, "")
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +172,7 @@ func TestCreateFromImageRegistryFailsAtCreate(t *testing.T) {
 // tidied to /app/data in both, never promised and then dropped.
 func TestCreateFromImageTidiesFolder(t *testing.T) {
 	cfg := registry.ImageConfig{Ports: []int{3001}, Volumes: []string{"/app/data/"}}
-	w := newSourceWorld(t, func(context.Context, uuid.UUID, string) (registry.ImageConfig, error) { return cfg, nil })
+	w := newSourceWorld(t, func(context.Context, uuid.UUID, string, string) (registry.ImageConfig, error) { return cfg, nil })
 	p, err := ReadSource(context.Background(), Source{Kind: "image", Image: "louislam/uptime-kuma:1"}, func(context.Context, string) (registry.ImageConfig, error) { return cfg, nil })
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +193,7 @@ func TestCreateFromImageTidiesFolder(t *testing.T) {
 func TestCreateFromImageRefusesFolderItCannotKeep(t *testing.T) {
 	for _, folder := range []string{"/app/my data", "/app/a:b"} {
 		cfg := registry.ImageConfig{Ports: []int{3001}, Volumes: []string{"/app/data", folder}}
-		reader := func(context.Context, uuid.UUID, string) (registry.ImageConfig, error) { return cfg, nil }
+		reader := func(context.Context, uuid.UUID, string, string) (registry.ImageConfig, error) { return cfg, nil }
 		w := newSourceWorld(t, reader)
 		p, err := ReadSource(context.Background(), Source{Kind: "image", Image: "louislam/uptime-kuma:1"}, func(context.Context, string) (registry.ImageConfig, error) { return cfg, nil })
 		if err != nil {
@@ -227,7 +228,7 @@ func TestCreateFromImageSaysTheRealReason(t *testing.T) {
 		"not found": {registry.ErrNotFound, "cannot be found on Docker Hub", false},
 		"down":      {errors.New("500"), "just now", true},
 	} {
-		w := newSourceWorld(t, func(context.Context, uuid.UUID, string) (registry.ImageConfig, error) {
+		w := newSourceWorld(t, func(context.Context, uuid.UUID, string, string) (registry.ImageConfig, error) {
 			return registry.ImageConfig{}, c.err
 		})
 		in := kumaInput(w)
@@ -516,7 +517,7 @@ func TestProposalCanMakeMatchesCreate(t *testing.T) {
 		"cannotKeep": {cfg: registry.ImageConfig{Ports: []int{3001}, Volumes: []string{"/app/my data"}}, says: "cannot keep the folder `/app/my data`"},
 	} {
 		c := c
-		reader := func(context.Context, uuid.UUID, string) (registry.ImageConfig, error) { return c.cfg, c.err }
+		reader := func(context.Context, uuid.UUID, string, string) (registry.ImageConfig, error) { return c.cfg, c.err }
 		w := newSourceWorld(t, reader)
 		p, err := ReadSource(context.Background(), Source{Kind: "image", Image: "louislam/uptime-kuma:1"}, func(context.Context, string) (registry.ImageConfig, error) { return c.cfg, c.err })
 		if err != nil {
@@ -559,5 +560,46 @@ func TestProposalCanMakeMatchesCreate(t *testing.T) {
 	}
 	if !p.CanMake || p.CantMakeWhy != "" {
 		t.Fatalf("compose: %v %q", p.CanMake, p.CantMakeWhy)
+	}
+}
+
+// The image is read for the processor of the server the app is given, and
+// refused plainly when it has no build for it (#1924).
+func TestCreateFromImageIsReadForTheServersPlatform(t *testing.T) {
+	var platforms []string
+	w := newSourceWorld(t, func(_ context.Context, _ uuid.UUID, _ string, platform string) (registry.ImageConfig, error) {
+		platforms = append(platforms, platform)
+		if platform == "linux/amd64" {
+			return registry.ImageConfig{}, errors.New("placeholder")
+		}
+		return kumaConfig, nil
+	})
+	if _, err := w.pool.Exec(context.Background(), `update servers set arch = 'arm64' where id = $1`, w.server); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.create(kumaInput(w)); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(platforms, []string{"linux/arm64"}) {
+		t.Fatalf("read for %v, want the arm64 server's platform", platforms)
+	}
+}
+
+func TestCreateFromImageWithNoBuildForTheServerSaysSo(t *testing.T) {
+	w := newSourceWorld(t, func(_ context.Context, _ uuid.UUID, image, platform string) (registry.ImageConfig, error) {
+		if platform == "linux/amd64" {
+			return registry.ImageConfig{}, &registry.Problem{Kind: registry.ErrPlatform, Message: "The image " + image + " is built for arm64 only; this server is amd64."}
+		}
+		return kumaConfig, nil
+	})
+	if _, err := w.pool.Exec(context.Background(), `update servers set arch = 'amd64' where id = $1`, w.server); err != nil {
+		t.Fatal(err)
+	}
+	_, err := w.create(kumaInput(w))
+	if err == nil || !strings.Contains(err.Error(), "arm64 only") || !strings.Contains(err.Error(), "this server is amd64") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := w.one(t, `select count(*)::text from projects`); got != "0" {
+		t.Fatalf("made %s projects", got)
 	}
 }

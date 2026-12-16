@@ -362,3 +362,25 @@ func TestConfigReadsAnIndexAndItsPlatforms(t *testing.T) {
 		t.Fatalf("arm only: %v", err)
 	}
 }
+
+// With no server chosen yet (no platform), an image built only for arm64 is
+// read as it is, and one built for both is read for amd64 (#1924).
+func TestConfig_NoPlatformReadsWhateverTheImageOffers(t *testing.T) {
+	host := testRegistry(t)
+	c := registry.Client{Insecure: true, AllowPrivate: true}
+	pushIndex(t, host+"/lib/arm:2", "linux/arm64")
+	got, err := c.Config(context.Background(), host+"/lib/arm:2", nil, "")
+	if err != nil || !slices.Equal(got.Platforms, []string{"linux/arm64"}) {
+		t.Fatalf("arm only, no server: %+v, %v", got, err)
+	}
+	if got, err := c.Config(context.Background(), host+"/lib/arm:2", nil, "linux/arm64"); err != nil || len(got.Platforms) != 1 {
+		t.Fatalf("arm only, arm server: %+v, %v", got, err)
+	}
+	if _, err := c.Config(context.Background(), host+"/lib/arm:2", nil, "linux/amd64"); !errors.Is(err, registry.ErrPlatform) {
+		t.Fatalf("arm only, amd server: %v", err)
+	}
+	pushIndex(t, host+"/lib/both:2", "linux/amd64", "linux/arm64")
+	if got, err := c.Config(context.Background(), host+"/lib/both:2", nil, ""); err != nil || len(got.Platforms) != 2 {
+		t.Fatalf("both, no server: %+v, %v", got, err)
+	}
+}

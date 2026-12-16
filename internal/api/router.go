@@ -81,12 +81,13 @@ type Deps struct {
 	Box *secrets.Box
 	// ImagePorts reads the TCP ports an image says it listens on, from its
 	// registry with the workspace's login (issue 454); nil: none known.
-	ImagePorts func(ctx context.Context, ws uuid.UUID, image string) ([]int, error)
+	ImagePorts func(ctx context.Context, ws uuid.UUID, image, platform string) ([]int, error)
 	// ImageConfig reads an image's whole config from its registry with the
 	// workspace's login: ports, VOLUME folders, platforms and version. Add an
-	// app from an image reads it (#192); nil: nothing is known, and the port
+	// app from an image reads it (#192), for the platform of the server it runs
+	// on, or any when platform is empty (#1924); nil: nothing is known, and the port
 	// is asked for, never guessed.
-	ImageConfig func(ctx context.Context, ws uuid.UUID, image string) (registry.ImageConfig, error)
+	ImageConfig func(ctx context.Context, ws uuid.UUID, image, platform string) (registry.ImageConfig, error)
 	// Engine runs deploys; it enables the deploy API (nil in tests that do not need it).
 	Engine *deploys.Engine
 	// Backups runs backups (Phase 4); nil turns the backups API off.

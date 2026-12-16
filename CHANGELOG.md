@@ -7,6 +7,11 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- An app that already runs and is then switched to Build on GitHub no longer gets "…/web: is not an image name" from a dashboard deploy before GitHub's first run. It says the first deploy comes from GitHub, as a new app does (#1913).
+- Add an app from an image no longer reads every image as linux/amd64. It reads the image for the processor of the server you chose, or for whatever the image offers when no server is chosen yet, so an image built only for arm64 can be added to an arm64 server. When the image has no build for the server's processor, it says so plainly (#1924).
+
 ## [2.0.1] - 2026-12-12
 
 A new app's database no longer has to be restarted a few minutes after its first deploy, which cut off its first requests; Home's alert cards open the right page again; and a database part added to an app that already runs is started on its first deploy. Update with the **Update** button; helpers update themselves.

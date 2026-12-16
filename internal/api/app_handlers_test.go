@@ -65,7 +65,7 @@ func TestAppsAPI_Notes(t *testing.T) {
 // control server talk to a registry (issue 501).
 func TestImagePort_DevelopersOnly(t *testing.T) {
 	e := newEnvWith(t, func(d *api.Deps) {
-		d.ImagePorts = func(_ context.Context, _ uuid.UUID, _ string) ([]int, error) {
+		d.ImagePorts = func(_ context.Context, _ uuid.UUID, _ string, _ string) ([]int, error) {
 			return []int{80}, nil
 		}
 	})
@@ -87,7 +87,7 @@ func TestImagePort_DevelopersOnly(t *testing.T) {
 func TestImagePort_FromTheImage(t *testing.T) {
 	asked := ""
 	e := newEnvWith(t, func(d *api.Deps) {
-		d.ImagePorts = func(_ context.Context, _ uuid.UUID, image string) ([]int, error) {
+		d.ImagePorts = func(_ context.Context, _ uuid.UUID, image string, _ string) ([]int, error) {
 			asked = image
 			switch image {
 			case "nginx:latest":

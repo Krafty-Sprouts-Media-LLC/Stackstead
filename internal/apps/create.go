@@ -190,7 +190,9 @@ func apply(p *Proposal, edits []Part) error {
 
 // ImageReader reads an image's config from its registry for a workspace, with
 // its saved logins (#192). nil reads nothing: a port is then asked for.
-type ImageReader func(ctx context.Context, ws uuid.UUID, image string) (registry.ImageConfig, error)
+// platform is the processor of the server the app will run on
+// ("linux/arm64"), or empty for any the image offers (#1924).
+type ImageReader func(ctx context.Context, ws uuid.UUID, image, platform string) (registry.ImageConfig, error)
 
 // RegisterActions adds app.create and app.note_done. r reads repositories
 // as the GitHub App; images, when given, reads an image's registry for an app
@@ -276,8 +278,13 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 		}
 		var look ImageLook
 		if images != nil {
+			// Read for the processor of the server the app was given (#1924).
+			platform, err := ServerPlatform(ctx, tx, c.WorkspaceID, in.ServerID)
+			if err != nil {
+				return actions.Result{}, err
+			}
 			look = func(ctx context.Context, image string) (registry.ImageConfig, error) {
-				return images(ctx, c.WorkspaceID, image)
+				return images(ctx, c.WorkspaceID, image, platform)
 			}
 		}
 		if p, err = ReadSource(ctx, *in.Source, look); err != nil {
@@ -832,4 +839,22 @@ func fromSource(s Source) string {
 		return "the image " + ref
 	}
 	return "a pasted Compose file"
+}
+
+// ServerPlatform is the platform ("linux/arm64") an app on server id runs
+// on, as the server reported it, or empty when no server is chosen yet or it
+// has not said (an image is then read for any platform it offers, #1924).
+func ServerPlatform(ctx context.Context, q db.Querier, ws, id uuid.UUID) (string, error) {
+	if id == uuid.Nil {
+		return "", nil
+	}
+	var arch string
+	err := q.QueryRow(ctx, `select coalesce(arch, '') from servers where workspace_id = $1 and id = $2 and removed_at is null`, ws, id).Scan(&arch)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil // create says "Choose a server"
+	}
+	if err != nil || arch == "" {
+		return "", err
+	}
+	return "linux/" + arch, nil
 }
