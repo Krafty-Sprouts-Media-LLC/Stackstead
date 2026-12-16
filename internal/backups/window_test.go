@@ -587,27 +587,70 @@ func TestNoWindowWarnsOfABaseBackupThatRunsOrWaitsTooLong(t *testing.T) {
 	if why, late := x.whyOf(t, db); late || !strings.Contains(why, "is running now") {
 		t.Fatalf("early: why = %q, late = %v", why, late)
 	}
-	x.setNow(at(5, 0))
+	x.setNow(at(6, 30)) // past its limit (3 hours: its size is not known)
 	if why, late := x.whyOf(t, db); !late || !strings.Contains(why, "running since 03:00 UTC") {
 		t.Fatalf("late: why = %q, late = %v", why, late)
 	}
 }
 
-// #1949: no base backup was ever queued though a nightly backup went through.
+// #1949: no base backup was ever queued though a nightly backup went through
+// after the night's slot passed.
 func TestNoWindowAFewHoursAfterANightlyBackupIsAProblem(t *testing.T) {
 	x := newSched(t)
-	db, _ := x.sendingDatabase(t)
+	db, _ := x.sendingDatabase(t) // its generation started on the 17th at 14:00
 	if _, err := x.pool.Exec(context.Background(), `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, trigger, queued_at, started_at, finished_at)
 		values ($1, $2, $3, $4, $5, 'database', 'succeeded', 'schedule', $6, $6, $7)`, uuid.New(), x.ws, db, x.st, x.server, at(14, 30), at(14, 35)); err != nil {
 		t.Fatal(err)
 	}
-	x.setNow(at(15, 0))
+	// The night's slot has not passed since the generation started: waiting is right.
+	x.setNow(at(23, 0))
 	if why, late := x.whyOf(t, db); why != "" || late {
+		t.Fatalf("before the night: why = %q, late = %v", why, late)
+	}
+	if _, err := x.pool.Exec(context.Background(), `update backup_runs set finished_at = $1 where service_id = $2`, day(18, 3, 35), db); err != nil {
+		t.Fatal(err)
+	}
+	x.setNow(day(18, 4, 0))
+	if why, late := x.whyOf(t, db); late {
 		t.Fatalf("an hour on: why = %q, late = %v", why, late)
 	}
-	x.setNow(at(18, 0))
-	if why, late := x.whyOf(t, db); !late || !strings.Contains(why, "nightly backup finished at 14:35 UTC") {
+	x.setNow(day(18, 8, 0))
+	if why, late := x.whyOf(t, db); !late || !strings.Contains(why, "nightly backup finished at 03:35 UTC") {
 		t.Fatalf("hours on: why = %q, late = %v", why, late)
+	}
+}
+
+// #1949: an idle database, where the only change sent after its base backup
+// is the one the helper starts, still opens its window: the base backup
+// finishes at WAL-G's time, on the clock the sends are timed on.
+func TestIdleDatabaseWindowOpensWithTheChangeAfterItsBase(t *testing.T) {
+	x := newSched(t)
+	x.answerPITR()
+	prev := x.f.answer
+	walgFinish := at(14, 4).Add(30 * time.Second)
+	x.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		r, ok := prev(s, j)
+		if ok && j.Kind == proto.JobPITRBase && r.OK {
+			r.Backup.Base.FinishedAt = walgFinish
+		}
+		return r, ok
+	}
+	db := x.archivingDatabase(t, "orders-db", "0a1")
+	x.cover(t, db)
+	x.tick(t, at(14, 0))
+	x.newTimeline(t, db)
+	x.settle(t, at(14, 5))
+	g := x.gens(t, db)[0]
+	b := x.bases(t, g.ID)
+	if len(b) != 1 || b[0].Status != backups.RunSucceeded || b[0].FinishedAt == nil || !b[0].FinishedAt.Equal(walgFinish) {
+		t.Fatalf("bases = %+v", b)
+	}
+	// The helper's nudge segment is the only change sent, a moment after WAL-G finished.
+	sent := walgFinish.Add(2 * time.Second)
+	x.report(t, at(14, 9), proto.WALState{ServiceID: db.String(), Timeline: g.Timeline, Prefix: g.Prefix, LastSentAt: sent, LastOKAt: sent})
+	w := x.window(t, db)
+	if !same(w.From, walgFinish) || !same(w.To, sent) || w.WhyNone != "" {
+		t.Fatalf("window = %+v", w)
 	}
 }
 

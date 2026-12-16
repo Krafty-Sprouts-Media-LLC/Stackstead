@@ -104,7 +104,7 @@ func TestRunLostWithItsHelperConnectionIsFailedAtOnce(t *testing.T) {
 	defer backups.SetSlotLimits(time.Hour, time.Hour, time.Minute, 10*time.Millisecond)()
 	x := newSched(t)
 	var mu sync.Mutex
-	since := at(1, 0)
+	since := time.Now().Add(-time.Hour)
 	x.d.ConnectedSince = func(uuid.UUID) (time.Time, bool) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -120,7 +120,7 @@ func TestRunLostWithItsHelperConnectionIsFailedAtOnce(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	mu.Lock()
-	since = at(2, 1) // the helper reconnected: its job is gone
+	since = time.Now().Add(time.Second) // the helper reconnected after the job was sent: its job is gone
 	mu.Unlock()
 	x.s.Wait()
 	var failed *backups.Run
@@ -131,6 +131,55 @@ func TestRunLostWithItsHelperConnectionIsFailedAtOnce(t *testing.T) {
 	}
 	if failed == nil || !strings.Contains(failed.Reason, "reconnected") {
 		t.Fatalf("runs = %+v", x.runs(t, x.app))
+	}
+}
+
+// A connection that began before the job was sent carried it: not lost.
+func TestRunSentOnTheCurrentConnectionIsNotLost(t *testing.T) {
+	defer backups.SetSlotLimits(30*time.Millisecond, 30*time.Millisecond, 20*time.Millisecond, 5*time.Millisecond)()
+	x := newSched(t)
+	x.d.ConnectedSince = func(uuid.UUID) (time.Time, bool) { return time.Now().Add(-time.Minute), true }
+	x.f.hang.Store(true)
+	x.setNow(at(2, 0))
+	if err := x.s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	x.s.Wait()
+	for _, r := range x.runs(t, x.app) {
+		if r.Status == backups.RunFailed && strings.Contains(r.Reason, "reconnected") {
+			t.Fatalf("a job on the current connection was called lost: %+v", r)
+		}
+	}
+}
+
+// After a try that ran out of its time, the next gets the longest limit.
+func TestRunAfterOneThatRanOutOfTimeGetsTheLongestLimit(t *testing.T) {
+	x := newSched(t)
+	x.tick(t, at(1, 0)) // first points, taken
+	if _, err := x.pool.Exec(context.Background(), `delete from backup_runs`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.pool.Exec(context.Background(), `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, reason, trigger, queued_at, started_at, finished_at)
+		select gen_random_uuid(), $1, service_id, $2, $3, part, 'failed', 'This settings backup did not finish within 3 hours, so it was stopped.', 'schedule', $4, $4, $4
+		from service_backup, unnest(parts) part where service_id = $5`, x.ws, x.st, x.server, at(1, 0), x.app); err != nil {
+		t.Fatal(err)
+	}
+	x.f.mu.Lock()
+	x.f.sent = nil
+	x.f.mu.Unlock()
+	x.tick(t, at(2, 0))
+	x.tick(t, at(2, 1))
+	x.tick(t, at(2, 2))
+	found := false
+	x.f.mu.Lock()
+	for _, j := range x.f.sent {
+		if j.Kind == proto.JobBackup && j.Timeout == 6*time.Hour {
+			found = true
+		}
+	}
+	x.f.mu.Unlock()
+	if !found {
+		t.Fatalf("no backup got the longest limit: %+v", x.f.sent)
 	}
 }
 

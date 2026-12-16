@@ -197,13 +197,14 @@ func (s *slotJobs) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, lo
 
 	rctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	start := time.Now()
 	timer := time.AfterFunc(j.Timeout+cancelGrace, func() { stop(errSlotLimit) })
 	defer timer.Stop()
+	// The helper stops its jobs when its connection ends, so a connection
+	// that began after the job was sent, or one that went, has lost its
+	// result. One that began before the job was sent carried it.
+	sent := time.Now()
 	if d.ConnectedSince != nil {
-		// The helper stops its jobs when its connection ends, so one that
-		// ended, even if the helper is back, has lost this job's result.
-		if since, up := d.ConnectedSince(server); up {
+		if _, up := d.ConnectedSince(server); up {
 			go func() {
 				t := time.NewTicker(lostLook)
 				defer t.Stop()
@@ -218,7 +219,7 @@ func (s *slotJobs) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, lo
 					case !up:
 						stop(errSlotOffline)
 						return
-					case !now.Equal(since):
+					case now.After(sent):
 						stop(errSlotLost)
 						return
 					}
@@ -228,17 +229,13 @@ func (s *slotJobs) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, lo
 	}
 	res, err := s.inner.RunJob(rctx, server, j, logs)
 	cause := context.Cause(rctx)
-	switch {
-	case errors.Is(cause, errSlotLimit), errors.Is(cause, errSlotOffline), errors.Is(cause, errSlotLost):
-		// The helper may still run it: have it stop, so its slot is free.
+	if err != nil && (errors.Is(cause, errSlotLimit) || errors.Is(cause, errSlotOffline) || errors.Is(cause, errSlotLost)) {
+		// The wait was cut short. The helper may still run the job: have it
+		// stop, so its slot is free.
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		_, _ = s.inner.RunJob(cctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobCancel, Target: j.ID, Timeout: 30 * time.Second}, nil)
 		cancel()
 		return proto.JobResult{ID: j.ID, Step: string(j.Kind), Message: slotWords(cause, what, j.Timeout)}, nil
-	}
-	if err == nil && !res.OK && time.Since(start) >= j.Timeout-5*time.Second {
-		// The helper said it ran out of time in the tools' words.
-		res.Message = slotWords(errSlotLimit, what, j.Timeout)
 	}
 	return res, err
 }
@@ -254,8 +251,8 @@ func slotWords(cause error, what string, limit time.Duration) string {
 	return fmt.Sprintf("This %s did not finish within %s, so it was stopped and the server's backup slot was freed. The next run tries again.", what, proto.LimitWords(limit))
 }
 
-// withSlots makes d send its slot-taking jobs through slotJobs (once).
-func (d *Deps) withSlots() {
+// WithSlots makes d send its slot-taking jobs through slotJobs (once).
+func (d *Deps) WithSlots() {
 	if d.Jobs == nil {
 		return
 	}

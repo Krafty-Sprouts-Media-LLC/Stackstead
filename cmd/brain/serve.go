@@ -637,6 +637,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			}
 			return errors.Join(errs...)
 		}}
+	// Its jobs take the server's backup slot with limits, before anything else holds the Deps (#1950).
+	backupDeps.WithSlots()
 	walDeps.Store(backupDeps)
 	movesBack.Store(backupDeps)
 	// The control server's own hourly backup, with restic run on this machine.

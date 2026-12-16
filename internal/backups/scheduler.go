@@ -98,7 +98,7 @@ type Scheduler struct {
 func NewScheduler(d *Deps) *Scheduler {
 	s := &Scheduler{d: d, kick: make(chan struct{}, 1), runTest: d.RunTest, recNext: map[uuid.UUID]time.Time{}, recSaid: map[uuid.UUID]string{}}
 	d.kick = s.Kick
-	d.withSlots()
+	d.WithSlots()
 	return s
 }
 
@@ -584,11 +584,20 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 			return proto.Job{}, a.name, err
 		}
 	}
-	// Its limit follows the size of the last good one, never under an hour.
+	// Its limit follows the size the last good one read (not what it added,
+	// which an old helper reports alone: then the size is not known), never
+	// under an hour; one whose last try ran out of time gets the longest.
 	var last int64
-	_ = s.d.Pool.QueryRow(ctx, `select greatest(coalesce(source_bytes, 0), bytes) from backup_runs
+	_ = s.d.Pool.QueryRow(ctx, `select coalesce(source_bytes, 0) from backup_runs
 		where service_id = $1 and part = $2 and status = 'succeeded' order by finished_at desc nulls last limit 1`, r.ServiceID, r.Part).Scan(&last)
-	return proto.Job{ID: uuid.NewString(), Kind: proto.JobBackup, Timeout: slotLimit(last), Backup: b}, a.name, nil
+	var ranOut bool
+	_ = s.d.Pool.QueryRow(ctx, `select coalesce(status = 'failed' and reason like '%did not finish within%', false) from backup_runs
+		where service_id = $1 and part = $2 and status in ('succeeded', 'failed') order by finished_at desc nulls last limit 1`, r.ServiceID, r.Part).Scan(&ranOut)
+	limit := slotLimit(last)
+	if ranOut {
+		limit = backupTimeout
+	}
+	return proto.Job{ID: uuid.NewString(), Kind: proto.JobBackup, Timeout: limit, Backup: b}, a.name, nil
 }
 
 // runOne runs a started run on its server and records how it went.

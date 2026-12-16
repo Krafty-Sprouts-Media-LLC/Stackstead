@@ -222,11 +222,11 @@ func TestBaseBackupWaitsForWALG(t *testing.T) {
 // when it cannot, it would wait for ever and hold the server's one backup
 // slot (#1950). It is stopped within a few looks, with the reason.
 func TestBaseBackupStoppedWhenPostgresCannotCopyItsChanges(t *testing.T) {
-	defer agent.SetArchiveWatch(5*time.Millisecond, 3)()
+	defer agent.SetArchiveWatch(5*time.Millisecond, 3, 1000)()
 	h, _, _ := newBaseWorld(t)
 	h.f.gate = make(chan struct{}) // WAL-G never ends
 	h.r.PGArchive = func(context.Context, string) (agent.PGArchive, error) {
-		return agent.PGArchive{Failing: true}, nil
+		return agent.PGArchive{SpoolMissing: true, Failing: true}, nil
 	}
 	done := make(chan proto.JobResult, 1)
 	go func() {
@@ -243,9 +243,27 @@ func TestBaseBackupStoppedWhenPostgresCannotCopyItsChanges(t *testing.T) {
 	}
 }
 
+// Failing copies alone, without a missing folder, are given far longer.
+func TestBaseBackupGivesFailingCopiesTimeToMend(t *testing.T) {
+	defer agent.SetArchiveWatch(5*time.Millisecond, 3, 1000)()
+	h, _, w := newBaseWorld(t)
+	w.list = baseList(t, time.Now())
+	h.r.PGArchive = func(context.Context, string) (agent.PGArchive, error) { return agent.PGArchive{Failing: true}, nil }
+	h.f.gate = make(chan struct{})
+	go func() {
+		time.Sleep(150 * time.Millisecond) // many looks
+		close(h.f.gate)
+	}()
+	res := h.job(proto.JobPITRBase, proto.BackupJob{Database: &proto.DBRef{ServiceID: "db1", Engine: "postgres"},
+		PITR: &proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix}})
+	if !res.OK {
+		t.Fatalf("res = %+v", res)
+	}
+}
+
 // One failing look that clears is not a reason to stop a base backup.
 func TestBaseBackupGoesOnWhenCopyingRecovers(t *testing.T) {
-	defer agent.SetArchiveWatch(5*time.Millisecond, 3)()
+	defer agent.SetArchiveWatch(5*time.Millisecond, 3, 1000)()
 	h, _, w := newBaseWorld(t)
 	w.list = baseList(t, time.Now())
 	var mu sync.Mutex
@@ -277,6 +295,9 @@ func TestBaseBackupStartsANewFileOfChanges(t *testing.T) {
 		PITR: &proto.PITRJob{ServiceID: "db1", Prefix: pitrPrefix}})
 	if !res.OK {
 		t.Fatal(res.Message)
+	}
+	if h.d.findExec("checkpoint") != nil || h.d.findExec("pg_logical_emit_message") == nil {
+		t.Fatalf("the nudge is not the light one: %v", h.d.execs)
 	}
 	if h.d.findExec("pg_switch_wal") == nil {
 		t.Fatalf("no new file of changes was started: %v", h.d.execs)

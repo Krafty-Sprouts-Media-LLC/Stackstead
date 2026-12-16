@@ -517,30 +517,42 @@ func (d *Deps) baseJob(ctx context.Context, ws, svc, server, generation uuid.UUI
 	}
 	b := &proto.BackupJob{Repo: RepoFor(st, ws, secret), Wrapped: wrapped, Database: databases.Ref(svc.String(), ds),
 		PITR: &proto.PITRJob{ServiceID: svc.String(), Prefix: g.Prefix, KeepFrom: d.now().Add(-PITRWindow)}}
-	// Its limit follows the last base backup's size (stored compressed, so
-	// the data is about four times it), never under an hour.
+	return proto.Job{ID: uuid.NewString(), Kind: proto.JobPITRBase, Timeout: baseLimit(ctx, d.Pool, svc), Backup: b}, nil
+}
+
+// baseLimit is how long a base backup of database svc may run: its limit
+// follows the last base backup's size (stored compressed, so the data is
+// about four times it), never under an hour; after one that ran out of time,
+// the longest.
+func baseLimit(ctx context.Context, q db.Querier, svc uuid.UUID) time.Duration {
 	var last int64
-	_ = d.Pool.QueryRow(ctx, `select bytes from pitr_base_backups where service_id = $1 and status = 'succeeded' and bytes > 0
+	_ = q.QueryRow(ctx, `select bytes from pitr_base_backups where service_id = $1 and status = 'succeeded' and bytes > 0
 		order by finished_at desc nulls last limit 1`, svc).Scan(&last)
-	return proto.Job{ID: uuid.NewString(), Kind: proto.JobPITRBase, Timeout: slotLimit(last * 4), Backup: b}, nil
+	var ranOut bool
+	_ = q.QueryRow(ctx, `select coalesce(status = 'failed' and reason like '%did not finish within%', false) from pitr_base_backups
+		where service_id = $1 and status in ('succeeded', 'failed') order by finished_at desc nulls last limit 1`, svc).Scan(&ranOut)
+	if ranOut {
+		return backupTimeout
+	}
+	return slotLimit(last * 4)
 }
 
 // runBase runs a started base backup on its server and records how it went.
 func (s *Scheduler) runBase(ctx context.Context, ws, svc, server uuid.UUID, b BaseBackup) {
-	finish := func(status, reason, name string, bytes int64) {
+	finish := func(status, reason, name string, bytes int64, at time.Time) {
 		if _, err := s.d.Pool.Exec(ctx, `update pitr_base_backups set status = $2, reason = $3, name = $4, bytes = $5, finished_at = $6
-			where id = $1 and status = 'running'`, b.ID, status, reason, name, bytes, s.d.now()); err != nil {
+			where id = $1 and status = 'running'`, b.ID, status, reason, name, bytes, at); err != nil {
 			s.d.logf("backups: could not record base backup %s: %v", b.ID, err)
 		}
 	}
 	j, err := s.d.baseJob(ctx, ws, svc, server, b.GenerationID)
 	if err != nil {
-		finish(RunFailed, sentence(err), "", 0)
+		finish(RunFailed, sentence(err), "", 0, s.d.now())
 		return
 	}
 	res, err := s.d.Jobs.RunJob(ctx, server, j, nil)
 	if err != nil {
-		finish(RunFailed, "Could not reach the server: "+err.Error(), "", 0)
+		finish(RunFailed, "Could not reach the server: "+err.Error(), "", 0, s.d.now())
 		return
 	}
 	if !res.OK || res.Backup == nil || res.Backup.Base == nil {
@@ -548,14 +560,21 @@ func (s *Scheduler) runBase(ctx context.Context, ws, svc, server uuid.UUID, b Ba
 		if msg == "" {
 			msg = "The server did not say which base backup it took."
 		}
-		finish(RunFailed, msg, "", 0)
+		finish(RunFailed, msg, "", 0, s.d.now())
 		return
 	}
 	if !baseName.MatchString(res.Backup.Base.Name) {
-		finish(RunFailed, "The server did not say which base backup it took.", "", 0)
+		finish(RunFailed, "The server did not say which base backup it took.", "", 0, s.d.now())
 		return
 	}
-	finish(RunSucceeded, "", res.Backup.Base.Name, max(res.Backup.Base.Bytes, 0))
+	// It finished when WAL-G said, on the helper's clock, the one the sends
+	// are timed on: the window starts there, and a change sent after it (the
+	// helper starts one) opens the window. Our own clock is a later time.
+	at := s.d.now()
+	if f := res.Backup.Base.FinishedAt; !f.IsZero() && f.Before(at) && at.Sub(f) < backupTimeout {
+		at = f
+	}
+	finish(RunSucceeded, "", res.Backup.Base.Name, max(res.Backup.Base.Bytes, 0), at)
 }
 
 // dropOldGenerations removes from their storage the generations that ended

@@ -16,8 +16,8 @@ var ResticJob = resticJob
 
 // SetArchiveWatch sets how often a running base backup looks at the
 // database's copying, and how many failing looks stop it.
-func SetArchiveWatch(every time.Duration, strikes int) (restore func()) {
-	oe, os := archiveWatchEvery, archiveWatchStrikes
-	archiveWatchEvery, archiveWatchStrikes = every, strikes
-	return func() { archiveWatchEvery, archiveWatchStrikes = oe, os }
+func SetArchiveWatch(every time.Duration, strikes, failingStrikes int) (restore func()) {
+	oe, os, of := archiveWatchEvery, archiveWatchStrikes, archiveWatchFailingStrikes
+	archiveWatchEvery, archiveWatchStrikes, archiveWatchFailingStrikes = every, strikes, failingStrikes
+	return func() { archiveWatchEvery, archiveWatchStrikes, archiveWatchFailingStrikes = oe, os, of }
 }

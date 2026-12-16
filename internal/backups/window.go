@@ -240,8 +240,7 @@ func WindowOf(ctx context.Context, q db.Querier, ws, svc uuid.UUID, now time.Tim
 
 // Waits after which the lack of a window is a problem, not the night's wait.
 const (
-	baseTakesAtMost = time.Hour     // a base backup that runs or waits longer than this
-	noneAfterNight  = 3 * time.Hour // no window this long after a good nightly backup
+	noneAfterNight = 3 * time.Hour // no window this long after a good nightly backup
 )
 
 // whyNoWindow says why open generation g has no window at now: what became of
@@ -255,6 +254,18 @@ func whyNoWindow(ctx context.Context, q db.Querier, g sendState, now time.Time) 
 		return "", false, err
 	}
 	if len(bases) == 0 {
+		// None is queued before the night's slot has passed since the
+		// generation started (queueBases): until then, waiting is right.
+		var every, at string
+		if err := q.QueryRow(ctx, `select p.every, p.at from service_backup sb join backup_policies p on p.id = sb.policy_id where sb.service_id = $1`, g.ServiceID).Scan(&every, &at); err != nil {
+			return "", false, nil // no policy: nothing is queued, and nothing is promised
+		}
+		if every == "hour" {
+			at = defaultPolicyAt
+		}
+		if !g.StartedAt.Before(Policy{Every: "day", At: at}.lastSlot(g.ServiceID, now)) {
+			return "", false, nil
+		}
 		var last *time.Time
 		if err := q.QueryRow(ctx, `select max(finished_at) from backup_runs where service_id = $1 and status = 'succeeded'`, g.ServiceID).Scan(&last); err != nil {
 			return "", false, err
@@ -275,12 +286,12 @@ func whyNoWindow(ctx context.Context, q db.Querier, g sendState, now time.Time) 
 	case RunSkipped:
 		return "its base backup was not taken. " + sentenceEnd(b.Reason), true, nil
 	case RunRunning:
-		if b.StartedAt != nil && now.Sub(*b.StartedAt) > baseTakesAtMost {
-			return "its base backup has been running since " + wallClock(*b.StartedAt) + ", longer than expected.", true, nil
+		if b.StartedAt != nil && now.Sub(*b.StartedAt) > baseLimit(ctx, q, g.ServiceID) {
+			return "its base backup has been running since " + wallClock(*b.StartedAt) + ", longer than its time limit.", true, nil
 		}
 		return "its base backup is running now.", false, nil
 	case RunQueued:
-		if now.Sub(b.QueuedAt) > baseTakesAtMost {
+		if now.Sub(b.QueuedAt) > staleAfter {
 			return "its base backup has waited since " + wallClock(b.QueuedAt) + " for the server's backup slot.", true, nil
 		}
 		return "", false, nil

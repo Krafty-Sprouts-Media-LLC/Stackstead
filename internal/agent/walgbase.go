@@ -119,13 +119,14 @@ func (r *Reconciler) pitrJob(ctx context.Context, res proto.JobResult, kind prot
 	if err := r.basePush(ctx, b.Database, env); err != nil {
 		return fail("The base backup did not finish: %s", sentenceOf(err))
 	}
-	// A quiet database writes nothing more, so no change would be sent after
-	// the base backup and the window would stay shut (#1949): write one.
-	r.nudgeWAL(ctx, b.Database)
 	list, err := r.baseList(ctx, env)
 	if err != nil || len(list) == 0 {
 		return fail("The base backup finished, but the storage does not list it: %v", err)
 	}
+	// A quiet database writes nothing more, so no change would be sent after
+	// the base backup and the window would stay shut (#1949): write one, after
+	// WAL-G's finish time, which is where the window starts.
+	r.nudgeWAL(ctx, b.Database)
 	newest := list[len(list)-1]
 	res.Backup.Base = &proto.PITRBase{Name: newest.Name, Bytes: newest.Compressed, FinishedAt: newest.Finish}
 	// Keep the newest base backup at or before KeepFrom and everything
@@ -218,9 +219,15 @@ var errArchiveStuck = errors.New("PostgreSQL cannot copy its changes into the se
 
 // How often a running base backup looks at the database's copying, and how
 // many looks in a row must find it failing before the base backup is stopped.
+//
+// A missing spool folder is certain trouble and takes the few looks; a
+// database that only reports failing copies may be mending itself, so it
+// gets archiveWatchFailingStrikes (about 10 minutes) before the base backup
+// is stopped.
 var (
-	archiveWatchEvery   = 30 * time.Second
-	archiveWatchStrikes = 3
+	archiveWatchEvery          = 30 * time.Second
+	archiveWatchStrikes        = 3
+	archiveWatchFailingStrikes = 20
 )
 
 // watchArchive stops a running base backup of database id (by stuck) when
@@ -232,7 +239,7 @@ func (r *Reconciler) watchArchive(ctx context.Context, id string, stuck context.
 	}
 	t := time.NewTicker(archiveWatchEvery)
 	defer t.Stop()
-	strikes := 0
+	missing, failing := 0, 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -243,12 +250,16 @@ func (r *Reconciler) watchArchive(ctx context.Context, id string, stuck context.
 		switch {
 		case err != nil:
 			continue // not known: neither a strike nor a clearing
-		case st.Failing || st.SpoolMissing:
-			strikes++
+		case st.SpoolMissing:
+			missing++
+			failing++
+		case st.Failing:
+			missing = 0
+			failing++
 		default:
-			strikes = 0
+			missing, failing = 0, 0
 		}
-		if strikes >= archiveWatchStrikes {
+		if missing >= archiveWatchStrikes || failing >= archiveWatchFailingStrikes {
 			stuck(errArchiveStuck)
 			return
 		}
@@ -269,7 +280,7 @@ func (r *Reconciler) nudgeWAL(ctx context.Context, db *proto.DBRef) {
 	}
 	cctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	if _, err := ex.ExecIn(cctx, name, []string{"psql", "-X", "-U", db.PGUser(), "-d", db.PGName(), "-c", "checkpoint", "-c", "select pg_switch_wal()"}, nil, io.Discard); err != nil {
+	if _, err := ex.ExecIn(cctx, name, []string{"psql", "-X", "-U", db.PGUser(), "-d", db.PGName(), "-c", "select pg_logical_emit_message(false, 'stackstead', '')", "-c", "select pg_switch_wal()"}, nil, io.Discard); err != nil {
 		r.logf("database %s: could not start a new file of changes after its base backup: %v", db.ServiceID, err)
 	}
 }
