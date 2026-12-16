@@ -172,7 +172,8 @@ func logsAt(ctx context.Context, q db.Querier, ws, svc uuid.UUID, at time.Time) 
 func (r *Rules) sweep(ctx context.Context, now time.Time) error {
 	_, err := r.pool().Exec(ctx, `update alerts set state = 'resolved', resolved_at = $1 where state = 'open' and (
 		(subject_kind = 'service' and not exists (select 1 from services where id = alerts.subject_id)) or
-		(subject_kind = 'server' and not exists (select 1 from servers where id = alerts.subject_id and removed_at is null)) or
+		(subject_kind = 'server' and kind <> $4 and not exists (select 1 from servers where id = alerts.subject_id and removed_at is null)) or
+		(kind = $4 and (server_id is null or not exists (select 1 from servers where id = alerts.server_id and removed_at is null))) or
 		(subject_kind = 'check' and not exists (select 1 from uptime_checks where id = alerts.subject_id)) or
 		(subject_kind = 'checkin' and not exists (select 1 from checkins where id = alerts.subject_id)) or
 		(subject_kind = 'limit' and not exists (select 1 from limits where id = alerts.subject_id)) or
@@ -181,7 +182,7 @@ func (r *Rules) sweep(ctx context.Context, now time.Time) error {
 			where s.id = alerts.subject_id and s.status = 'running' and s.live_settings is not null and v.removed_at is null
 			and s.kind = 'app' and coalesce(s.live_settings ->> 'schedule', '') = '')) or
 		(kind = $3 and (select count(*) from uptime_checks k join services s on s.id = k.service_id join environments e on e.id = s.environment_id
-			where e.server_id = alerts.subject_id and k.workspace_id = alerts.workspace_id) < 2))`, now, KindPartErrors, KindSitesDown)
+			where e.server_id = alerts.subject_id and k.workspace_id = alerts.workspace_id) < 2))`, now, KindPartErrors, KindSitesDown, KindBackupGroup)
 	if err != nil {
 		return err
 	}

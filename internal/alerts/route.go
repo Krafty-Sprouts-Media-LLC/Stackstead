@@ -99,6 +99,12 @@ func (e *Engine) route(ctx context.Context, q db.Querier, a Alert) notify.Route 
 		r.Level = serverLevel(ctx, q, a)
 		return r
 	}
+	if a.Kind == KindBackupGroup {
+		// About a server, for the people of the apps whose parts it holds.
+		r.Level = LevelOf(a.Kind, a.Severity, false, false)
+		r.Mine = e.groupPeople(ctx, q, a)
+		return r
+	}
 	svc := serviceOf(ctx, q, a)
 	if svc == nil {
 		r.Level = LevelOf(a.Kind, a.Severity, false, false)
@@ -180,6 +186,31 @@ func mine(ctx context.Context, q db.Querier, kind string, svc, project uuid.UUID
 		return nil
 	}
 	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		if rows.Scan(&id) == nil {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// groupPeople are the people added to any app that has a part in a grouped
+// backup alert: those who take "only what is mine" are told of it for theirs.
+func (e *Engine) groupPeople(ctx context.Context, q db.Querier, a Alert) []uuid.UUID {
+	if a.WorkspaceID == nil || a.ServerID == nil {
+		return nil
+	}
+	var apps []uuid.UUID
+	for _, m := range GroupMembers(ctx, q, *a.WorkspaceID, *a.ServerID, a.Detail, e.now(), nil) {
+		apps = append(apps, m.App)
+	}
+	rows, err := q.Query(ctx, `select distinct user_id from project_people where project_id = any($1)`, apps)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []uuid.UUID
 	for rows.Next() {
 		var id uuid.UUID
 		if rows.Scan(&id) == nil {

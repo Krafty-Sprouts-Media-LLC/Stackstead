@@ -424,7 +424,7 @@ func alertsFor(ctx context.Context, tx pgx.Tx, c actions.Call, svc *uuid.UUID, o
 		}
 	}
 	rows, err := tx.Query(ctx, `select title, severity, state, opened_at, resolved_at, what, matters, todo, cause_strength, cause_text from alerts
-		where workspace_id = $1 and ((subject_kind = 'service' and subject_id = any($2)) or (subject_kind = 'server' and subject_id = any($3)))
+		where workspace_id = $1 and ((subject_kind = 'service' and subject_id = any($2)) or (subject_kind = 'server' and subject_id = any($3)) or (kind = 'backup-group' and server_id = any($3)))
 		and (state = 'open' or (not $4 and resolved_at > now() - interval '7 days'))
 		order by case severity when 'outage' then 0 when 'action' then 1 else 2 end, opened_at desc limit 50`,
 		c.WorkspaceID, svcIDs, srvIDs, openOnly)

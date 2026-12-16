@@ -164,7 +164,8 @@ func TestOwnReasonStaysPerPart(t *testing.T) {
 }
 
 // A second part failing for the reason of a first folds both into one alert;
-// the first's own alert ends without a "working again" email.
+// the first's own alert ends without a "working again" email. The first part's
+// email had already gone out, so the owner gets that one and the group's.
 func TestSecondPartWithSameReasonGroupsAndFoldsTheFirst(t *testing.T) {
 	g := newGWorld(t)
 	g.app(t, "store", "web")
@@ -172,20 +173,16 @@ func TestSecondPartWithSameReasonGroupsAndFoldsTheFirst(t *testing.T) {
 	b := &alerts.Backups{E: g.e}
 	g.run(t, "store/web", "failed", "Access Denied.")
 	b.Failing(context.Background(), g.ws, g.parts["store/web"], "web", "Access Denied.")
+	g.deliver(t)
 	g.run(t, "blog/web", "failed", "Access Denied.")
 	b.Failing(context.Background(), g.ws, g.parts["blog/web"], "web", "Access Denied.")
 	g.deliver(t)
 	if g.open(t, alerts.KindBackupFailing) != 0 || g.open(t, alerts.KindBackupGroup) != 1 {
 		t.Fatalf("failing %d, group %d; want the two folded into one", g.open(t, alerts.KindBackupFailing), g.open(t, alerts.KindBackupGroup))
 	}
-	for _, s := range g.rec.subjects() {
-		if strings.Contains(s, "working again") {
-			t.Fatalf("folding must not say the backups work again: %v", g.rec.subjects())
-		}
-	}
-	// The first part's email had not gone out when its alert ended, so only the group's does.
-	if got := g.rec.subjects(); len(got) != 1 || !strings.Contains(got[0], "Backups failing on edge-01") {
-		t.Fatalf("emails = %v, want the group's only", got)
+	got := g.rec.subjects()
+	if len(got) != 2 || got[0] != "Backup failing: web" || !strings.Contains(got[1], "Backups failing on edge-01") {
+		t.Fatalf("emails = %v, want the first part's, then the group's, and no \"working again\"", got)
 	}
 }
 
@@ -248,5 +245,180 @@ func TestOpenPerPartAlertsFoldQuietlyOnUpgrade(t *testing.T) {
 	if g.open(t, alerts.KindBackupFailing) != 0 || g.open(t, alerts.KindBackupGroup) != 1 || len(g.rec.sent) != before {
 		t.Fatalf("failing %d, group %d, emails %d (was %d); want one group alert and no new email",
 			g.open(t, alerts.KindBackupFailing), g.open(t, alerts.KindBackupGroup), len(g.rec.sent), before)
+	}
+}
+
+// The rules' sweep ends alerts whose subject is gone; a group's subject is not
+// a server, so it must stay, and no part may then turn up late.
+func TestRulesSweepKeepsTheGroup(t *testing.T) {
+	g := newGWorld(t)
+	g.app(t, "store", "web", "db")
+	g.app(t, "blog", "web")
+	b := &alerts.Backups{E: g.e}
+	g.skipNight(t, b)
+	g.deliver(t)
+	g.tick(t, time.Minute)
+	g.tick(t, 30*time.Second)
+	g.now = g.now.Add(26 * time.Hour)
+	g.seen(t)
+	for key, id := range g.parts {
+		b.Late(context.Background(), g.ws, id, key, nil)
+	}
+	g.step(t)
+	g.deliver(t)
+	if g.open(t, alerts.KindBackupGroup) != 1 || g.open(t, alerts.KindBackupLate) != 0 {
+		t.Fatalf("group %d, late %d; the sweep must leave the group open", g.open(t, alerts.KindBackupGroup), g.open(t, alerts.KindBackupLate))
+	}
+	if len(g.rec.sent) != 1 {
+		t.Fatalf("emails = %v, want only the group's opening", g.rec.subjects())
+	}
+	// A group whose server is gone is swept.
+	if _, err := g.pool.Exec(context.Background(), `update servers set removed_at = $2 where id = $1`, g.server, g.now); err != nil {
+		t.Fatal(err)
+	}
+	g.step(t)
+	if g.open(t, alerts.KindBackupGroup) != 0 {
+		t.Fatal("a group about a removed server must end")
+	}
+}
+
+// "Only what is mine" people hear a group for the apps they were added to.
+func TestGroupIsMineForTheAppsItHolds(t *testing.T) {
+	g := newGWorld(t)
+	g.app(t, "store", "web")
+	g.app(t, "blog", "web")
+	ctx := context.Background()
+	mine, other := uuid.New(), uuid.New()
+	for i, u := range []uuid.UUID{mine, other} {
+		if _, err := g.pool.Exec(ctx, `insert into users (id, email, password_hash) values ($1, $2, 'x')`, u, u.String()+"@example.com"); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if _, err := g.pool.Exec(ctx, `insert into project_people (project_id, user_id)
+		select p.id, $2 from projects p where p.workspace_id = $1 and p.name = 'store'`, g.ws, mine); err != nil {
+		t.Fatal(err)
+	}
+	b := &alerts.Backups{E: g.e}
+	g.skipNight(t, b)
+	var id uuid.UUID
+	var name string
+	var srv uuid.UUID
+	if err := g.pool.QueryRow(ctx, `select subject_id, server_id, name from alerts where kind = $1`, alerts.KindBackupGroup).Scan(&id, &srv, &name); err != nil {
+		t.Fatal(err)
+	}
+	_ = name
+	r := g.e.RouteOf(ctx, g.pool, alerts.Alert{WorkspaceID: &g.ws, Kind: alerts.KindBackupGroup, SubjectKind: "server", SubjectID: id, ServerID: &srv,
+		Severity: alerts.Action, Detail: busyReason})
+	if len(r.Mine) != 1 || r.Mine[0] != mine {
+		t.Fatalf("mine = %v, want only the person added to store", r.Mine)
+	}
+}
+
+func TestGroupWordsNameNoAppForSomeoneWhoSeesNone(t *testing.T) {
+	ms := []alerts.GroupMember{{AppName: "store", Name: "web"}, {AppName: "store", Name: "db"}}
+	title, what, _ := alerts.GroupWords("biokpo", busyReason, ms, 3)
+	if !strings.Contains(title, "1 app (2 parts)") || !strings.Contains(what, "store") {
+		t.Fatalf("title %q, what %q", title, what)
+	}
+	title, what, todo := alerts.GroupWords("biokpo", busyReason, nil, 3)
+	for _, s := range []string{title, what, todo} {
+		if strings.Contains(s, "store") || strings.Contains(s, "(") {
+			t.Fatalf("%q names an app or its parts", s)
+		}
+	}
+	if title != "Backups skipped on biokpo for 3 parts" {
+		t.Fatalf("title = %q", title)
+	}
+}
+
+func TestMutedPartsLeaveTheGroup(t *testing.T) {
+	g := newGWorld(t)
+	g.app(t, "store", "web", "db")
+	ctx := context.Background()
+	b := &alerts.Backups{E: g.e}
+	mute := func(key string) {
+		if _, err := g.pool.Exec(ctx, `insert into alert_mutes (workspace_id, kind, subject_id) values ($1, 'backup-failing', $2)`, g.ws, g.parts[key]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mute("store/db")
+	g.skipNight(t, b)
+	var what string
+	if err := g.pool.QueryRow(ctx, `select what from alerts where kind = $1`, alerts.KindBackupGroup).Scan(&what); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(what, "1 part") || strings.Contains(what, "db") {
+		t.Fatalf("what = %q, want the muted part left out", what)
+	}
+	mute("store/web")
+	if _, err := g.pool.Exec(ctx, `update alerts set state = 'resolved' where kind = $1`, alerts.KindBackupGroup); err != nil {
+		t.Fatal(err)
+	}
+	g.skipNight(t, b)
+	if g.open(t, alerts.KindBackupGroup) != 0 {
+		t.Fatal("with every part muted there is no group")
+	}
+}
+
+func TestFoldKeepsAPartWithItsOwnReason(t *testing.T) {
+	g := newGWorld(t)
+	g.app(t, "store", "web", "db")
+	g.app(t, "blog", "web")
+	ctx := context.Background()
+	b := &alerts.Backups{E: g.e}
+	// store/db fails on its own; the other two share a reason.
+	g.run(t, "store/db", "failed", "the dump ran out of disk")
+	b.Failing(ctx, g.ws, g.parts["store/db"], "db", "the dump ran out of disk")
+	g.run(t, "store/web", "failed", "Access Denied.")
+	b.Failing(ctx, g.ws, g.parts["store/web"], "web", "Access Denied.")
+	g.run(t, "blog/web", "failed", "Access Denied.")
+	b.Failing(ctx, g.ws, g.parts["blog/web"], "web", "Access Denied.")
+	if g.open(t, alerts.KindBackupGroup) != 1 || g.open(t, alerts.KindBackupFailing) != 1 {
+		t.Fatalf("group %d, failing %d; the part with its own reason keeps its alert", g.open(t, alerts.KindBackupGroup), g.open(t, alerts.KindBackupFailing))
+	}
+}
+
+// A part deleted from under a group leaves it; with none left it ends.
+func TestEachLookEndsAGroupWithNoPartsLeft(t *testing.T) {
+	g := newGWorld(t)
+	g.app(t, "store", "web")
+	g.app(t, "blog", "web")
+	ctx := context.Background()
+	b := &alerts.Backups{E: g.e}
+	g.skipNight(t, b)
+	if _, err := g.pool.Exec(ctx, `delete from services where id = $1`, g.parts["store/web"]); err != nil {
+		t.Fatal(err)
+	}
+	b.KeyWaitsAre(ctx, nil)
+	var what string
+	if err := g.pool.QueryRow(ctx, `select what from alerts where kind = $1 and state = 'open'`, alerts.KindBackupGroup).Scan(&what); err != nil || strings.Contains(what, "store") {
+		t.Fatalf("what = %q, err %v; want the deleted part gone", what, err)
+	}
+	if _, err := g.pool.Exec(ctx, `delete from services where id = $1`, g.parts["blog/web"]); err != nil {
+		t.Fatal(err)
+	}
+	b.KeyWaitsAre(ctx, nil)
+	if g.open(t, alerts.KindBackupGroup) != 0 {
+		t.Fatal("a group with no parts left must end")
+	}
+}
+
+// Skips for a missing key are the story of the server's key alert: the group
+// says nothing while it stands.
+func TestNoKeyGroupIsHeldUnderTheKeyAlert(t *testing.T) {
+	g := newGWorld(t)
+	g.app(t, "store", "web", "db")
+	ctx := context.Background()
+	b := &alerts.Backups{E: g.e}
+	b.KeyWaiting(ctx, g.ws, g.server, "edge-01", "Give it the key.")
+	g.deliver(t)
+	noKey := "Skipped: this server has not been given the backup key yet. A server that holds it must be online to share it."
+	for key, id := range g.parts {
+		g.run(t, key, "skipped", noKey)
+		b.FailingOnServer(ctx, g.ws, id, key, noKey)
+	}
+	g.deliver(t)
+	if len(g.rec.sent) != 1 || g.open(t, alerts.KindBackupGroup) != 1 {
+		t.Fatalf("emails = %v, group %d; want the key alert's only", g.rec.subjects(), g.open(t, alerts.KindBackupGroup))
 	}
 }

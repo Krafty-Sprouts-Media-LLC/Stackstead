@@ -76,7 +76,7 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.Pool.Query(r.Context(), `select a.id, a.kind, a.subject_kind, a.subject_id, a.name, a.severity, a.state, a.opened_at, a.resolved_at,
 			a.snoozed_until, a.snoozed_till_resolved, a.title, a.what, a.matters, a.todo, a.detail, a.link, sv.id,
-			a.cause_strength, a.cause_text, a.cause_short, a.cause_facts, a.cause_action, a.caused_by, a.held, a.full_in_days
+			a.cause_strength, a.cause_text, a.cause_short, a.cause_facts, a.cause_action, a.caused_by, a.held, a.full_in_days, a.server_id
 		`+alertScope+` and a.state = $4 and (a.state = 'open' or a.resolved_at > $5)
 		order by `+order+` limit $6`, workspaceFrom(r), all, ids, state, s.Now().Add(-90*24*time.Hour), limit)
 	if err != nil {
@@ -97,8 +97,9 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		var facts, action []byte
 		var causedBy *uuid.UUID
 		var fullIn *float64
+		var groupServer *uuid.UUID
 		if err := rows.Scan(&id, &kind, &subjectKind, &subject, &name, &severity, &st, &opened, &resolved, &snoozedUntil, &tillResolved,
-			&title, &what, &matters, &todo, &detail, &link, &svc, &strength, &causeText, &short, &facts, &action, &causedBy, &held, &fullIn); err != nil {
+			&title, &what, &matters, &todo, &detail, &link, &svc, &strength, &causeText, &short, &facts, &action, &causedBy, &held, &fullIn, &groupServer); err != nil {
 			WriteError(w, err, s.Logf)
 			return
 		}
@@ -114,15 +115,25 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 				item["fix"] = fix
 			}
 		}
-		// The parts a grouped backup alert is about, those of apps this person can see (#1951).
+		if groupServer != nil {
+			item["serverId"] = *groupServer
+		}
+		// The parts a grouped backup alert is about, those of apps this person can see; for
+		// someone who sees only some apps, its words name only those (#1951).
 		if st == "open" && kind == alerts.KindBackupGroup {
 			members := []map[string]any{}
-			for _, m := range alerts.GroupMembersOf(r.Context(), s.Pool, id, s.Now()) {
+			var seen []alerts.GroupMember
+			every := alerts.GroupMembersOf(r.Context(), s.Pool, id, s.Now())
+			for _, m := range every {
 				if all || slices.Contains(ids, m.App) {
+					seen = append(seen, m)
 					members = append(members, map[string]any{"serviceId": m.Service, "name": m.Name, "appId": m.App, "app": m.AppName})
 				}
 			}
 			item["members"] = members
+			if !all {
+				item["title"], item["what"], item["todo"] = alerts.GroupWords(name, detail, seen, len(every))
+			}
 		}
 		// What a filling disk's alert said when it was last raised, so the header and the strip agree (#1798).
 		if st == "open" && fullIn != nil {

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
 import type { WorkspaceDeployment } from '@/api/apps'
-import { alertStrip, groupStrips, partBackups, partTrouble } from '@/routes/apps/trouble'
+import { alertStrip, backupGroups, groupStrips, partBackups, partTrouble } from '@/routes/apps/trouble'
 
 const dep = (over: Partial<WorkspaceDeployment>) =>
 	({ id: 'd', status: 'succeeded', serviceIds: [], ...over }) as WorkspaceDeployment
@@ -215,5 +215,13 @@ describe("a server's grouped backup alert (#1951)", () => {
 		const got = partBackups([group])
 		expect([...got.keys()].sort()).toEqual(['s1', 's2'])
 		expect(got.get('s1')).toMatchObject({ waiting: false, kind: 'backup-failing' })
+	})
+
+	it('is shown on its server, and on an app only when it holds one of its parts', () => {
+		const g = { ...group, serverId: 'sv1' } as Alert
+		expect(backupGroups([g], 'sv1')).toHaveLength(1)
+		expect(backupGroups([g], 'sv2')).toHaveLength(0)
+		expect(backupGroups([g], 'sv1', ['s2', 'x'])).toHaveLength(1)
+		expect(backupGroups([g], 'sv1', ['other'])).toHaveLength(0)
 	})
 })

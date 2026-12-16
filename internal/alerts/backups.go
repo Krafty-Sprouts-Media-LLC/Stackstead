@@ -126,7 +126,9 @@ func (b *Backups) Failing(ctx context.Context, ws, svc uuid.UUID, name, reason s
 // reported late besides it (#1951).
 func (b *Backups) Late(ctx context.Context, ws, svc uuid.UUID, name string, lastOK *time.Time) {
 	if b.covered(ctx, ws, svc) {
-		b.fold(ctx, ws, svc, "the alert for its failing backups", KindBackupLate)
+		if err := b.E.ClearInto(ctx, &ws, KindBackupLate, svc, "the alert for its failing backups"); err != nil {
+			b.E.logf("alerts: could not fold a late backup: %v", err)
+		}
 		return
 	}
 	b.raise(ctx, lateAlert(ws, svc, name, lastOK, servicePath(ctx, b.E.Pool, ws, svc)))
@@ -309,6 +311,7 @@ func (b *Backups) KeyWaitsAre(ctx context.Context, waiting map[uuid.UUID]bool) {
 	// Also, once per look, parts' own failing alerts opened before grouping
 	// existed (or by two parts at once) gather into their group (#1951).
 	b.foldOpen(ctx)
+	b.checkGroups(ctx)
 	rows, err := b.E.Pool.Query(ctx, `select workspace_id, subject_id from alerts where kind = $1 and state = 'open'`, KindBackupKeyWaiting)
 	if err != nil {
 		b.E.logf("alerts: could not read the waiting-for-the-key alerts: %v", err)

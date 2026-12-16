@@ -9,8 +9,8 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Fixes
 
-- When many parts on one server have failed or skipped backups for the same reason, for example a night when the server was busy or offline, you now get one alert and one email for the server and the reason, naming the apps ("biokpo skipped backups for 5 apps (20 parts)"), not one per part. Home, Alerts and the bell show one card, and "Ask why" on it carries the whole group. It ends when its parts back up, and stays open, with the parts still failing, while any one of them does not. A part that fails for its own reason keeps its own alert (#1951).
-- "Backups late" no longer alerts on its own for a part whose failing backup an open alert, its own or its server's, already says. Backup alerts are said again once a day at most, with no extra reminder an hour after they open. Outage alerts are unchanged (#1951).
+- When many parts on one server have failed or skipped backups for the same reason, for example a night when the server was busy or offline, you now get one alert and one email for the server and the reason, naming the apps ("biokpo skipped backups for 5 apps (20 parts)"), not one per part. Home, Alerts and the bell show one card, and it shows on the server's page and on the page of each app it holds. People who can see only some apps see only those in its words. The group alert can only be quieted, not turned off as a rule. It ends when its parts back up, and while any one of them still fails it stays open naming the parts still failing. A part that fails for its own reason keeps its own alert, and a part whose backup alerts you turned off is left out of the group (#1951).
+- "Backups late" no longer alerts on its own for a part whose failing backup an open alert, its own or its server's, already says. Backup failing, late and grouped alerts are said again at most once a day, with no extra reminder an hour after they open; outage alerts are unchanged (#1951).
 - When you update, backup alerts that were already open for several parts of one server for one reason gather into one alert without sending any email (#1951).
 
 ## [2.0.1] - 2026-12-12

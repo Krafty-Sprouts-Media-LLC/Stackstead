@@ -244,6 +244,20 @@ export function serverAlerts(alerts: Alert[], serverId?: string): Alert[] {
 	return alerts.filter((a) => a.state === 'open' && a.subjectKind === 'server' && a.subjectId === serverId)
 }
 
+/**
+ * The open grouped backup alerts of a server (#1951): shown on its page, and on an app's page when
+ * the group holds one of the app's parts.
+ */
+export function backupGroups(alerts: Alert[], serverId?: string, partIds?: string[]): Alert[] {
+	return alerts.filter(
+		(a) =>
+			a.state === 'open' &&
+			a.kind === 'backup-group' &&
+			(!serverId || a.serverId === serverId) &&
+			(!partIds || (a.members ?? []).some((m) => partIds.includes(m.serviceId))),
+	)
+}
+
 /** The servers that have stopped reporting: an open "server-silent" alert (#1712). */
 export function silentServers(alerts: Alert[]): Set<string> {
 	return new Set(

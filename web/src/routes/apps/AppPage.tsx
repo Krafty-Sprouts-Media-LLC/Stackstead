@@ -39,6 +39,7 @@ import { PartPanel } from '@/routes/apps/part-panel'
 import { FigureAge, PartsMap } from '@/routes/apps/parts-map'
 import {
 	alertStrip,
+	backupGroups,
 	groupStrips,
 	healthLine,
 	partBackups,
@@ -128,6 +129,11 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	// Red first: an amber one (a disk forecast weeks away) never comes before one that affects visitors (#1798).
 	const mine = [
 		...serverAlerts(alerts.data ?? [], serverId),
+		...backupGroups(
+			alerts.data ?? [],
+			serverId,
+			parts.map((x) => x.id),
+		),
 		...(alerts.data ?? []).filter(
 			(a) => a.state === 'open' && a.serviceId && parts.some((x) => x.id === a.serviceId),
 		),

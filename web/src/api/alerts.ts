@@ -33,6 +33,8 @@ export interface Alert {
 	fullInDays?: number
 	/** The one-click cure an open alert offers (#850), worked out when the list is read. */
 	fix?: AlertFix | null
+	/** The server a grouped backup alert is about (#1951). */
+	serverId?: string
 	/** The parts an open grouped backup alert is about, worked out when the list is read (#1951). */
 	members?: AlertMember[]
 }

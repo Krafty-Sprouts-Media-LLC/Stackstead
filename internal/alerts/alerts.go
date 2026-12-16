@@ -157,6 +157,8 @@ type Alert struct {
 	// Quiet opens the alert without saying it: it takes the place of alerts
 	// that were already said (a group that folds parts' own alerts).
 	Quiet bool
+	// ServerID is the server a grouped backup alert is about; nil for every other kind.
+	ServerID *uuid.UUID
 	// Cause is why it happened, as far as Stackstead can tell; nil for
 	// kinds that take none.
 	Cause *Cause
@@ -292,11 +294,11 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		tag, err := tx.Exec(ctx, `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, last_sent_at,
-			title, what, matters, todo, detail, link, cause_strength, cause_text, cause_short, cause_facts, cause_todo, cause_action, caused_by, held, full_in_days)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, nullif($23::float8, 0))
+			title, what, matters, todo, detail, link, cause_strength, cause_text, cause_short, cause_facts, cause_todo, cause_action, caused_by, held, full_in_days, server_id)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, nullif($23::float8, 0), $24)
 			on conflict ((coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'::uuid)), kind, subject_id) where state = 'open' do nothing`,
 			id, a.WorkspaceID, a.Kind, a.SubjectKind, a.SubjectID, a.Name, a.Severity, now, a.Title, a.What, a.Matters, a.todo(), a.Detail, a.Link,
-			strength, text, short, facts, todoOf(a.Cause), action, causedBy, hold, a.FullInDays)
+			strength, text, short, facts, todoOf(a.Cause), action, causedBy, hold, a.FullInDays, a.ServerID)
 		if err != nil {
 			return err
 		}
@@ -320,9 +322,9 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 		}
 	default:
 		if _, err := tx.Exec(ctx, `update alerts set name = $2, severity = $3, title = $4, what = $5, matters = $6, todo = $7, detail = $8, link = $9,
-			cause_strength = $10, cause_text = $11, cause_short = $12, cause_facts = $13, cause_todo = $14, cause_action = $15, caused_by = $16, held = $17, full_in_days = nullif($18::float8, 0)
+			cause_strength = $10, cause_text = $11, cause_short = $12, cause_facts = $13, cause_todo = $14, cause_action = $15, caused_by = $16, held = $17, full_in_days = nullif($18::float8, 0), server_id = coalesce($19, server_id)
 			where id = $1`, id, a.Name, a.Severity, a.Title, a.What, a.Matters, a.todo(), a.Detail, a.Link,
-			strength, text, short, facts, todoOf(a.Cause), action, causedBy, hold && wasHeld, a.FullInDays); err != nil {
+			strength, text, short, facts, todoOf(a.Cause), action, causedBy, hold && wasHeld, a.FullInDays, a.ServerID); err != nil {
 			return err
 		}
 		switch {
@@ -373,16 +375,22 @@ func (e *Engine) say(ctx context.Context, tx pgx.Tx, ws *uuid.UUID, id uuid.UUID
 // Clear resolves the open alert of a rule for a subject, if there is one,
 // and says it is back and how long it lasted (unless it is snoozed).
 func (e *Engine) Clear(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID) error {
-	return e.clear(ctx, ws, kind, subject, "")
+	return e.clear(ctx, ws, kind, subject, "", nil)
+}
+
+// ClearWhen is Clear, but only if ok, asked inside the same transaction that
+// holds the alert, says it still should end.
+func (e *Engine) ClearWhen(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID, ok func(context.Context, db.Querier) bool) error {
+	return e.clear(ctx, ws, kind, subject, "", ok)
 }
 
 // ClearInto resolves the open alert of a rule for a subject without a word
 // to anyone, because another alert now says it: into is that alert's title.
 func (e *Engine) ClearInto(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID, into string) error {
-	return e.clear(ctx, ws, kind, subject, into)
+	return e.clear(ctx, ws, kind, subject, into, nil)
 }
 
-func (e *Engine) clear(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID, into string) error {
+func (e *Engine) clear(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID, into string, ok func(context.Context, db.Querier) bool) error {
 	now := e.now()
 	tx, err := e.Pool.Begin(ctx)
 	if err != nil {
@@ -403,6 +411,9 @@ func (e *Engine) clear(ctx context.Context, ws *uuid.UUID, kind string, subject 
 	}
 	if err != nil {
 		return err
+	}
+	if ok != nil && !ok(ctx, tx) {
+		return nil
 	}
 	if _, err := tx.Exec(ctx, `update alerts set state = 'resolved', resolved_at = $2 where id = $1`, id, now); err != nil {
 		return err

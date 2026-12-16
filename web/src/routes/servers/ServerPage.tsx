@@ -19,6 +19,7 @@ import { LineChart } from '@/components/line-chart'
 import { LinedTable } from '@/components/lined-table'
 import { Go } from '@/components/link'
 import { Meter } from '@/components/meter'
+import { ProblemStrip } from '@/components/problem-strip'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { buttonVariants } from '@/components/ui/button'
@@ -26,7 +27,7 @@ import { ago, clock, gb, mem } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
-import { partBackups, partTrouble } from '@/routes/apps/trouble'
+import { backupGroups, partBackups, partTrouble } from '@/routes/apps/trouble'
 import { DiskFill } from '@/routes/servers/disk'
 import { ServerHead } from '@/routes/servers/head'
 import { HelperLinkProblem } from '@/routes/servers/helperlink'
@@ -180,6 +181,13 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			<div className="@container mt-8.5 grid gap-8.5">
 				<HelperLinkProblem s={s} />
 				<ReachProblem s={s} />
+				{backupGroups(alerts.data ?? [], s.id).map((a) => (
+					<ProblemStrip key={a.id} tone="warn" title={a.title} cause={a.what}>
+						<Go href={a.link} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+							Open it
+						</Go>
+					</ProblemStrip>
+				))}
 
 				{s.status !== 'waiting' && (
 					<section aria-label="How it is doing" className="min-w-0">
