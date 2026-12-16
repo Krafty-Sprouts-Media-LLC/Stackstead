@@ -160,8 +160,12 @@ func TestRunAfterOneThatRanOutOfTimeGetsTheLongestLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := x.pool.Exec(context.Background(), `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, reason, trigger, queued_at, started_at, finished_at)
-		select gen_random_uuid(), $1, service_id, $2, $3, part, 'failed', 'This settings backup did not finish within 3 hours, so it was stopped.', 'schedule', $4, $4, $4
-		from service_backup, unnest(parts) part where service_id = $5`, x.ws, x.st, x.server, at(1, 0), x.app); err != nil {
+		values (gen_random_uuid(), $1, $2, $3, $4, 'settings', 'failed', 'This settings backup did not finish within 3 hours, so it was stopped.', 'schedule', $5, $5, $5)`,
+		x.ws, x.app, x.st, x.server, at(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	next := backups.Run{WorkspaceID: x.ws, ServiceID: x.app, StorageID: x.st, ServerID: x.server, Part: "settings", Trigger: "now"}
+	if _, err := backups.QueueRun(context.Background(), x.pool, &next); err != nil {
 		t.Fatal(err)
 	}
 	x.f.mu.Lock()
