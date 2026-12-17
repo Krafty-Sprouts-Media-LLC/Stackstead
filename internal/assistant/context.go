@@ -188,7 +188,7 @@ func resolveContext(ctx context.Context, q db.Querier, actor actions.Actor, ws u
 				return "", errors.Join(projects.ErrNotFound, err)
 			}
 		}
-		parts = append(parts, "the alert with id "+pc.AlertID.String()+" (see list_alerts)")
+		parts = append(parts, "the alert with id "+pc.AlertID.String()+" (see list_alerts, which gives its id; a grouped backup alert lists every part it holds, so read the whole group, and list_backup_runs says why)")
 	}
 	if pc.DeploymentID != nil {
 		var ids []uuid.UUID
