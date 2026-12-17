@@ -18,6 +18,8 @@ func TestAliasRules(t *testing.T) {
 		`{"aliases":["Shop DB"]}`:                         "network name",
 		`{"aliases":["shop;rm"]}`:                         "network name",
 		`{"aliases":["ss-0f9c2b7e"]}`:                     "network name",
+		`{"aliases":["_web"]}`:                            "network name",
+		`{"aliases":["web_"]}`:                            "network name",
 		`{"aliases":["a","b","c","d","e","f"]}`:           "at most 5",
 		`{"aliases":["` + strings.Repeat("a", 64) + `"]}`: "network name",
 	} {
