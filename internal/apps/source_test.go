@@ -335,3 +335,19 @@ func TestRenameNoteSaysOldAddressMustChange(t *testing.T) {
 		t.Fatalf("todo = %q", p.Todo)
 	}
 }
+
+// A rename that only changes capitals adds no alias and does not say the old
+// name still answers: the network does not tell the two apart anyway.
+func TestRenameOfCapitalsOnlyAddsNoAlias(t *testing.T) {
+	p := mustPasted(t, "services:\n  web:\n    image: nginx\n    depends_on: [Cache]\n  Cache:\n    image: nginx\n", nil)
+	for _, n := range p.Notes {
+		if strings.Contains(n.Text, "still answers") {
+			t.Fatalf("note %q", n.Text)
+		}
+	}
+	for _, x := range p.Parts {
+		if x.Planned != nil && len(x.Planned.Settings.Aliases) != 0 {
+			t.Fatalf("%s aliases = %v", x.Name, x.Planned.Settings.Aliases)
+		}
+	}
+}

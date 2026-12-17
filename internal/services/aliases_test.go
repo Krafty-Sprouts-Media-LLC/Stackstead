@@ -10,6 +10,15 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
+// An alias with underscores, as a Compose service's old name has, passes Check (#1919).
+func TestCheckAcceptsAnAliasWithUnderscores(t *testing.T) {
+	st := services.Defaults()
+	st.Aliases = []string{"a_b"}
+	if err := st.Check(); err != nil {
+		t.Fatalf("Check refused a_b: %v", err)
+	}
+}
+
 func TestAliasRules(t *testing.T) {
 	if _, err := services.ParseSettings([]byte(`{"aliases":["shop-db-z9abcd","web-x1"]}`)); err != nil {
 		t.Fatalf("good aliases refused: %v", err)

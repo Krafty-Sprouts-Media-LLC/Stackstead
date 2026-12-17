@@ -305,7 +305,8 @@ func renameServices(file []byte) ([]byte, [][2]string, error) {
 // extra names already, is left to the note.
 func keepOldName(plan *compose.ImportPlan, old, now string) bool {
 	alias := strings.ToLower(old)
-	if !services.ValidAlias(alias) {
+	// A change of capitals only is the same name to the network: no alias.
+	if alias == now || !services.ValidAlias(alias) {
 		return false
 	}
 	for i := range plan.Services {
