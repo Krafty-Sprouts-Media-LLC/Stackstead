@@ -50,8 +50,13 @@ type Deps struct {
 	Jobs Jobs
 	// Online reports whether a server's helper is connected now.
 	Online func(server uuid.UUID) bool
-	Now    func() time.Time
-	Logf   func(string, ...any)
+	// ConnectedSince tells when a server's current helper connection began,
+	// and whether there is one (fleet.Hub.ConnectedSince). A helper stops its
+	// jobs when its connection ends, so a job that began before the current
+	// connection has lost its result (#1950). Nil: not looked at.
+	ConnectedSince func(server uuid.UUID) (time.Time, bool)
+	Now            func() time.Time
+	Logf           func(string, ...any)
 	// Notify hears failures, late backups and full storages; nil drops them.
 	Notify Notifier
 	// Push sends a server its desired state again (deploys.Engine.PushDesired),
@@ -124,6 +129,7 @@ type Deps struct {
 	// (notify.Deps.TellWorkspaceOwners); nil tells nobody.
 	TellOwners func(ctx context.Context, q db.Querier, ws uuid.UUID, m notify.Message) error
 	keyBusy    sync.Map // key changes whose step runs now
+	slots      slotBook // what holds each server's backup slot now (slots.go)
 }
 
 func (d *Deps) now() time.Time {

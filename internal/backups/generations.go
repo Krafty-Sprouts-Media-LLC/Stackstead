@@ -43,6 +43,18 @@ const (
 	baseRetryGap = time.Hour
 )
 
+// baseRetryAfter is how long after its last try a generation whose base
+// backups have failed fails times is tried again: an hour, then twice as
+// long each time up to 8 hours, so a base backup that keeps failing does not
+// hold the server's one backup slot most of the day (#1950).
+func baseRetryAfter(fails int) time.Duration {
+	gap := baseRetryGap
+	for i := 1; i < fails && gap < 8*time.Hour; i++ {
+		gap *= 2
+	}
+	return min(gap, 8*time.Hour)
+}
+
 // Why a generation started or ended.
 const (
 	GenStartOn       = "on"       // the database started keeping every change
@@ -309,7 +321,8 @@ func (s *Scheduler) queueBases(ctx context.Context, now time.Time) error {
 	rows, err := s.d.Pool.Query(ctx, `select `+genColsG+`, e.server_id, p.every, p.at,
 			(select max(queued_at) from pitr_base_backups b where b.generation_id = g.id),
 			exists (select 1 from pitr_base_backups b where b.generation_id = g.id and b.status in ('queued', 'running', 'succeeded')),
-			(select max(finished_at) from pitr_base_backups b where b.generation_id = g.id and b.status in ('failed', 'skipped'))
+			(select max(finished_at) from pitr_base_backups b where b.generation_id = g.id and b.status in ('failed', 'skipped')),
+			(select count(*) from pitr_base_backups b where b.generation_id = g.id and b.status = 'failed')
 		from pitr_generations g join services s on s.id = g.service_id join environments e on e.id = s.environment_id
 		join service_backup sb on sb.service_id = g.service_id join backup_policies p on p.id = sb.policy_id
 		where g.ended_at is null and e.server_id is not null
@@ -330,8 +343,9 @@ func (s *Scheduler) queueBases(ctx context.Context, now time.Time) error {
 		var every, at string
 		var anyGood bool
 		var lastFail *time.Time
+		var fails int
 		if err := rows.Scan(&x.g.ID, &x.g.WorkspaceID, &x.g.ServiceID, &x.g.StorageID, &x.g.Timeline, &x.g.Prefix, &x.g.StartReason,
-			&x.g.StartedAt, &x.g.EndedAt, &x.g.EndReason, &x.g.RemovedAt, &x.server, &every, &at, &x.lastBase, &anyGood, &lastFail); err != nil {
+			&x.g.StartedAt, &x.g.EndedAt, &x.g.EndReason, &x.g.RemovedAt, &x.server, &every, &at, &x.lastBase, &anyGood, &lastFail, &fails); err != nil {
 			rows.Close()
 			return err
 		}
@@ -342,7 +356,7 @@ func (s *Scheduler) queueBases(ctx context.Context, now time.Time) error {
 		switch {
 		case x.g.StartedAt.Before(slot) && (x.lastBase == nil || x.lastBase.Before(slot)):
 			x.trigger = "nightly"
-		case !anyGood && lastFail != nil && now.Sub(*lastFail) >= baseRetryGap:
+		case !anyGood && lastFail != nil && now.Sub(*lastFail) >= baseRetryAfter(fails):
 			x.trigger = "now"
 		default:
 			continue
@@ -367,12 +381,28 @@ const genColsG = `g.id, g.workspace_id, g.service_id, g.storage_id, g.timeline, 
 // whose server dropped mid-run, and fails ones a previous control server
 // left running (restarted is true only then).
 func (s *Scheduler) skipStaleBases(ctx context.Context, now time.Time) error {
-	if _, err := s.d.Pool.Exec(ctx, `update pitr_base_backups set status = 'skipped', finished_at = $1,
-		reason = 'Skipped: the server was busy or offline for over 2 hours, so this base backup did not start.'
-		where status = 'queued' and queued_at < $2`, now, now.Add(-staleAfter)); err != nil {
+	// What held the server says why, as for a backup (#1950).
+	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from pitr_base_backups where status = 'queued' and queued_at < $1`, now.Add(-staleAfter))
+	if err != nil {
 		return err
 	}
-	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from pitr_base_backups where status = 'running' and server_id is not null
+	stale, err := pgx.CollectRows(rows, pgx.RowTo[*uuid.UUID])
+	if err != nil {
+		return err
+	}
+	for _, server := range stale {
+		busy := "Skipped: the server was busy or offline for over 2 hours, so this base backup did not start."
+		if server != nil && s.d.online(*server) {
+			if held := s.d.heldBy(ctx, *server); held != "" {
+				busy = "Skipped: " + held + ", so this base backup could not start."
+			}
+		}
+		if _, err := s.d.Pool.Exec(ctx, `update pitr_base_backups set status = 'skipped', finished_at = $1, reason = $3
+			where status = 'queued' and queued_at < $2 and server_id is not distinct from $4`, now, now.Add(-staleAfter), busy, server); err != nil {
+			return err
+		}
+	}
+	rows, err = s.d.Pool.Query(ctx, `select distinct server_id from pitr_base_backups where status = 'running' and server_id is not null
 		and started_at < $1`, now.Add(-droppedAfter))
 	if err != nil {
 		return err
@@ -487,25 +517,42 @@ func (d *Deps) baseJob(ctx context.Context, ws, svc, server, generation uuid.UUI
 	}
 	b := &proto.BackupJob{Repo: RepoFor(st, ws, secret), Wrapped: wrapped, Database: databases.Ref(svc.String(), ds),
 		PITR: &proto.PITRJob{ServiceID: svc.String(), Prefix: g.Prefix, KeepFrom: d.now().Add(-PITRWindow)}}
-	return proto.Job{ID: uuid.NewString(), Kind: proto.JobPITRBase, Timeout: backupTimeout, Backup: b}, nil
+	return proto.Job{ID: uuid.NewString(), Kind: proto.JobPITRBase, Timeout: baseLimit(ctx, d.Pool, svc), Backup: b}, nil
+}
+
+// baseLimit is how long a base backup of database svc may run: its limit
+// follows the last base backup's size (stored compressed, so the data is
+// about four times it), never under an hour; after one that ran out of time,
+// the longest.
+func baseLimit(ctx context.Context, q db.Querier, svc uuid.UUID) time.Duration {
+	var last int64
+	_ = q.QueryRow(ctx, `select bytes from pitr_base_backups where service_id = $1 and status = 'succeeded' and bytes > 0
+		order by finished_at desc nulls last limit 1`, svc).Scan(&last)
+	var ranOut bool
+	_ = q.QueryRow(ctx, `select coalesce(status = 'failed' and reason like '%did not finish within%', false) from pitr_base_backups
+		where service_id = $1 and status in ('succeeded', 'failed') order by finished_at desc nulls last limit 1`, svc).Scan(&ranOut)
+	if ranOut {
+		return backupTimeout
+	}
+	return slotLimit(last * 4)
 }
 
 // runBase runs a started base backup on its server and records how it went.
 func (s *Scheduler) runBase(ctx context.Context, ws, svc, server uuid.UUID, b BaseBackup) {
-	finish := func(status, reason, name string, bytes int64) {
+	finish := func(status, reason, name string, bytes int64, at time.Time) {
 		if _, err := s.d.Pool.Exec(ctx, `update pitr_base_backups set status = $2, reason = $3, name = $4, bytes = $5, finished_at = $6
-			where id = $1 and status = 'running'`, b.ID, status, reason, name, bytes, s.d.now()); err != nil {
+			where id = $1 and status = 'running'`, b.ID, status, reason, name, bytes, at); err != nil {
 			s.d.logf("backups: could not record base backup %s: %v", b.ID, err)
 		}
 	}
 	j, err := s.d.baseJob(ctx, ws, svc, server, b.GenerationID)
 	if err != nil {
-		finish(RunFailed, sentence(err), "", 0)
+		finish(RunFailed, sentence(err), "", 0, s.d.now())
 		return
 	}
 	res, err := s.d.Jobs.RunJob(ctx, server, j, nil)
 	if err != nil {
-		finish(RunFailed, "Could not reach the server: "+err.Error(), "", 0)
+		finish(RunFailed, "Could not reach the server: "+err.Error(), "", 0, s.d.now())
 		return
 	}
 	if !res.OK || res.Backup == nil || res.Backup.Base == nil {
@@ -513,14 +560,21 @@ func (s *Scheduler) runBase(ctx context.Context, ws, svc, server uuid.UUID, b Ba
 		if msg == "" {
 			msg = "The server did not say which base backup it took."
 		}
-		finish(RunFailed, msg, "", 0)
+		finish(RunFailed, msg, "", 0, s.d.now())
 		return
 	}
 	if !baseName.MatchString(res.Backup.Base.Name) {
-		finish(RunFailed, "The server did not say which base backup it took.", "", 0)
+		finish(RunFailed, "The server did not say which base backup it took.", "", 0, s.d.now())
 		return
 	}
-	finish(RunSucceeded, "", res.Backup.Base.Name, max(res.Backup.Base.Bytes, 0))
+	// It finished when WAL-G said, on the helper's clock, the one the sends
+	// are timed on: the window starts there, and a change sent after it (the
+	// helper starts one) opens the window. Our own clock is a later time.
+	at := s.d.now()
+	if f := res.Backup.Base.FinishedAt; !f.IsZero() && f.Before(at) && at.Sub(f) < backupTimeout {
+		at = f
+	}
+	finish(RunSucceeded, "", res.Backup.Base.Name, max(res.Backup.Base.Bytes, 0), at)
 }
 
 // dropOldGenerations removes from their storage the generations that ended

@@ -7,6 +7,13 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- A backup, a base backup or a clean-up that gets stuck can no longer keep a server's one backup slot for hours and cost a whole night's backups (#1950). Each now has a time limit that grows with the size of what it copies and is never under an hour. When it runs out, the job fails with a plain reason that names its limit, the helper is told to stop it, and the next run starts. A job whose helper reconnected while it ran is failed straight away, instead of waiting out its limit while the server showed online. Helpers update themselves.
+- A backup skipped because the server was busy now says what held it, for example "Skipped: ingenuary's database base backup had been running on biokpo since 03:00 UTC, so this backup could not start" (#1950). A base backup that keeps failing is now tried again after 1, 2, 4 and then 8 hours, so it no longer holds the server most of the day.
+- A database's base backup that cannot end because PostgreSQL cannot copy its changes into the spool folder is now stopped within minutes, with that reason, instead of waiting for ever (#1949, #1950). After a base backup, the database now starts a new file of changes, so a quiet database sends one and going back to any second opens without waiting for its next write.
+- When going back to any second has not opened, the Backups page and the database's Going back block now say why, in a warning tone when it is a problem: a base backup that failed or was skipped, one still running past its time limit or still waiting after 2 hours, none queued a few hours after a good nightly backup, or nothing sent after it. They no longer repeat "starts after tonight's backup" night after night (#1949).
+
 ## [2.0.1] - 2026-12-12
 
 A new app's database no longer has to be restarted a few minutes after its first deploy, which cut off its first requests; Home's alert cards open the right page again; and a database part added to an app that already runs is started on its first deploy. Update with the **Update** button; helpers update themselves.

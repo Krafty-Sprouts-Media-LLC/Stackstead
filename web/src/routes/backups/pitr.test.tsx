@@ -177,6 +177,25 @@ describe('the window line', () => {
 		expect(agoWords(iso(NOW - 3 * 3600e3), NOW)).toBe('3 hours ago')
 	})
 
+	it('says why no window opens, in a warning tone when it is a problem (#1949)', () => {
+		const none = { ...WINDOW, from: null, to: null }
+		expect(windowLine({ ...none, whyNone: 'its base backup is running now.', noneLate: false }, NOW)).toEqual(
+			{
+				tone: 'none',
+				text: 'PostgreSQL: going back to any second is not open yet: its base backup is running now.',
+			},
+		)
+		const failed = { ...none, whyNone: 'its base backup failed at 04:41 UTC: no space left.', noneLate: true }
+		expect(windowLine(failed, NOW)).toEqual({
+			tone: 'warn',
+			text: 'PostgreSQL: going back to any second is not open yet: its base backup failed at 04:41 UTC: no space left.',
+		})
+		expect(windowLine(failed, NOW, '')?.text).not.toContain("tonight's backup")
+		expect(refuseSecond(failed, new Date(NOW))).toBe(
+			'It cannot go back to any second yet: its base backup failed at 04:41 UTC: no space left.',
+		)
+	})
+
 	it('refuses a second outside the window, with the design’s words', () => {
 		expect(refuseSecond(WINDOW, new Date(NOW - 6 * DAY))).toBe(
 			`That is before the oldest second you can reach (${dayTime(FROM)}).`,
