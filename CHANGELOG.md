@@ -7,10 +7,6 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
-## [2.0.2] - 2026-12-17
-
-A stuck backup can no longer hold a server's backup slot and cost a night's backups, and a skipped backup now says what held it; when going back to any second has not opened, Backups says why. When many parts on one server fail or skip backups for the same reason you get one alert and one email, not one per part. A server whose helper pauses for a minute shows **Reconnecting…**, not a red **Offline**, and the alert still waits 5 minutes. Build on GitHub works for an app that already runs, and images are read for the server's own processor (arm64). Update with the **Update** button; helpers update themselves.
-
 ### Fixes
 
 - A database's folder for its unsent changes now survives a new app's first deploy in more cases (#1942). A server check that started just before the deploy switched no longer removes the folder or stops the database, the hold lasts through a slow release step (up to its 30 minute limit) instead of ending after 30 minutes from the start, and the disk guard no longer drops the changes of a database whose first deploy is still under way (unless the disk is 97% full). A hold never outlasts its deploy by more than the release step's limit.
@@ -21,6 +17,13 @@ A stuck backup can no longer hold a server's backup slot and cost a night's back
 - Backup, restore test and database-changes alerts now name the app beside the part, for example "Restore test failed: redis in ingenuary", in the card, the email and Ask why, so two apps' redis parts no longer look the same (#1940).
 - The assistant can now tell you which version of Stackstead you run, whether a newer one is ready, and which version each helper runs. Instance admins also get the ready version with its date, when Stackstead last looked, and the release's notes, so "Should I update Stackstead now?" and "What changes?" get a real answer, and it names the control server's own page for updating instead of guessing a Settings page. The suggested questions on that page no longer read "How is Stackstead update doing?" (#1903).
 - The assistant can now see backups across all your servers in one go. A new tool lists recent backup runs with their reasons, groups the parts that failed or were skipped by shared reason, and shows what is running or waiting on each server; the alerts it reads now carry their id, their server and every part a grouped backup alert holds. "Ask why" on a grouped card now reads the whole group, not one part. What it reads names only apps the reader can see (#1952).
+
+## [2.0.2] - 2026-12-17
+
+A stuck backup can no longer hold a server's backup slot and cost a night's backups, and a skipped backup now says what held it; when going back to any second has not opened, Backups says why. When many parts on one server fail or skip backups for the same reason you get one alert and one email, not one per part. A server whose helper pauses for a minute shows **Reconnecting…**, not a red **Offline**, and the alert still waits 5 minutes. Build on GitHub works for an app that already runs, and images are read for the server's own processor (arm64). Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
 - A backup, a base backup or a clean-up that gets stuck can no longer keep a server's one backup slot for hours and cost a whole night's backups (#1950). Each now has a time limit that grows with the size of what it copies and is never under an hour. When it runs out, the job fails with a plain reason that names its limit, the helper is told to stop it, and the next run starts. A job whose helper reconnected while it ran is failed straight away, instead of waiting out its limit while the server showed online. Helpers update themselves.
 - A backup skipped because the server was busy now says what held it, for example "Skipped: ingenuary's database base backup had been running on biokpo since 03:00 UTC, so this backup could not start" (#1950). A base backup that keeps failing is now tried again after 1, 2, 4 and then 8 hours, so it no longer holds the server most of the day.
 - A database's base backup that cannot end because PostgreSQL cannot copy its changes into the spool folder is now stopped within minutes, with that reason, instead of waiting for ever (#1949, #1950). After a base backup, the database now starts a new file of changes, so a quiet database sends one and going back to any second opens without waiting for its next write.
