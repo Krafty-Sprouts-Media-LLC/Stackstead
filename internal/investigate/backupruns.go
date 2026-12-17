@@ -10,6 +10,7 @@ import (
 	"context"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -82,18 +83,29 @@ func newHider(ctx context.Context, tx pgx.Tx, c actions.Call) (hider, error) {
 
 // heldName captures the app named in a skip reason the backup slot wrote
 // ("Skipped: <name>'s <what> had been running on <server> …"): a service-name
-// character set, nothing wider.
-var heldName = regexp.MustCompile(`^Skipped: ([a-z0-9][a-z0-9-]*)'s .* had been running on `)
+// character set, nothing wider. The reason may start the text or be said
+// inside a longer sentence ("The last try: Skipped: …").
+var heldName = regexp.MustCompile(`(?:^|[:.] )Skipped: ([a-z0-9][a-z0-9-]*)'s [^.]* had been running on `)
 
 func (h hider) reason(s string) string {
 	if h.all {
 		return s
 	}
-	m := heldName.FindStringSubmatchIndex(s)
-	if m == nil || h.visible[s[m[2]:m[3]]] {
+	var b strings.Builder
+	last := 0
+	for _, m := range heldName.FindAllStringSubmatchIndex(s, -1) {
+		if h.visible[s[m[2]:m[3]]] {
+			continue
+		}
+		b.WriteString(s[last:m[2]])
+		b.WriteString("another app")
+		last = m[3]
+	}
+	if last == 0 {
 		return s
 	}
-	return "Skipped: another app's " + s[m[3]+len("'s "):]
+	b.WriteString(s[last:])
+	return b.String()
 }
 
 func registerBackupRuns(reg *actions.Registry, d Deps) {
