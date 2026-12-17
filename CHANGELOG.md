@@ -10,7 +10,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ### Fixes
 
 - An app that already runs and is then switched to Build on GitHub no longer gets "…/web: is not an image name" from a dashboard deploy before GitHub's first run. It says the first deploy comes from GitHub, as a new app does (#1913).
-- Add an app from an image no longer reads every image as linux/amd64. It reads the image for the processor of the server you chose, or for whatever the image offers when no server is chosen yet, so an image built only for arm64 can be added to an arm64 server. When the image has no build for the server's processor, it says so plainly (#1924).
+- Add an app from an image no longer reads every image as linux/amd64. It reads the image for the processor of the server you chose, or for whatever the image offers when no server is chosen yet, so an image built only for arm64 can be added to an arm64 server. An image, plain or multi-platform, with no build for the server's processor is refused when the app is made, and the message says which processors it has. Adding a service to a running app reads the image's port for that app's server (#1924).
 
 ## [2.0.1] - 2026-12-12
 

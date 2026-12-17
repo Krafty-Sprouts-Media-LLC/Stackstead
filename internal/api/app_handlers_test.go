@@ -160,3 +160,29 @@ func TestAppsAPI_CancelNew(t *testing.T) {
 		t.Fatal("a project not made on Add an app was removed")
 	}
 }
+
+// The port lookup reads the image for the platform of the server it is
+// asked for (#1924), and for any platform when none is given.
+func TestImagePort_ReadForTheServersPlatform(t *testing.T) {
+	var got []string
+	e := newEnvWith(t, func(d *api.Deps) {
+		d.ImagePorts = func(_ context.Context, _ uuid.UUID, _ string, platform string) ([]int, error) {
+			got = append(got, platform)
+			return []int{80}, nil
+		}
+	})
+	c, ws := e.admin()
+	srv := e.addServer(t, ws, "arm-01", nil)
+	if _, err := e.deps.Pool.Exec(context.Background(), `update servers set arch = 'arm64' where id = $1`, srv); err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/v1/workspaces/" + ws + "/images/port?image=nginx&tag=1"
+	for _, q := range []string{"", "&server=" + srv.String(), "&server=not-an-id"} {
+		if code, _ := e.do(c, "GET", base+q, nil); code != 200 {
+			t.Fatalf("%q: %d", q, code)
+		}
+	}
+	if len(got) != 3 || got[0] != "" || got[1] != "linux/arm64" || got[2] != "" {
+		t.Fatalf("platforms %q", got)
+	}
+}

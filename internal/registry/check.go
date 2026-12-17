@@ -346,6 +346,12 @@ func (c Client) Config(ctx context.Context, ref string, auth *proto.RegistryAuth
 	if err != nil {
 		return ImageConfig{}, classify(ref, err)
 	}
+	if want != nil && !desc.MediaType.IsIndex() {
+		// A plain image has the one platform its config names.
+		if err := platformAnswer(ref, []string{cf.OS + "/" + cf.Architecture}, want); err != nil {
+			return ImageConfig{}, err
+		}
+	}
 	if len(out.Platforms) == 0 {
 		out.Platforms = []string{cf.OS + "/" + cf.Architecture}
 	}
