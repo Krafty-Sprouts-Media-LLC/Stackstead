@@ -362,3 +362,68 @@ func TestConfigReadsAnIndexAndItsPlatforms(t *testing.T) {
 		t.Fatalf("arm only: %v", err)
 	}
 }
+
+// With no server chosen yet (no platform), an image built only for arm64 is
+// read as it is, and one built for both is read for amd64 (#1924).
+func TestConfig_NoPlatformReadsWhateverTheImageOffers(t *testing.T) {
+	host := testRegistry(t)
+	c := registry.Client{Insecure: true, AllowPrivate: true}
+	pushIndex(t, host+"/lib/arm:2", "linux/arm64")
+	got, err := c.Config(context.Background(), host+"/lib/arm:2", nil, "")
+	if err != nil || !slices.Equal(got.Platforms, []string{"linux/arm64"}) {
+		t.Fatalf("arm only, no server: %+v, %v", got, err)
+	}
+	if got, err := c.Config(context.Background(), host+"/lib/arm:2", nil, "linux/arm64"); err != nil || len(got.Platforms) != 1 {
+		t.Fatalf("arm only, arm server: %+v, %v", got, err)
+	}
+	if _, err := c.Config(context.Background(), host+"/lib/arm:2", nil, "linux/amd64"); !errors.Is(err, registry.ErrPlatform) {
+		t.Fatalf("arm only, amd server: %v", err)
+	}
+	pushIndex(t, host+"/lib/both:2", "linux/amd64", "linux/arm64")
+	if got, err := c.Config(context.Background(), host+"/lib/both:2", nil, ""); err != nil || len(got.Platforms) != 2 {
+		t.Fatalf("both, no server: %+v, %v", got, err)
+	}
+}
+
+// A plain image has one platform: asked for another, it is refused (#1924).
+func TestConfig_PlainImageIsRefusedForAnotherPlatform(t *testing.T) {
+	host := testRegistry(t)
+	c := registry.Client{Insecure: true, AllowPrivate: true}
+	pushConfig(t, host+"/lib/plain:2", []string{"80/tcp"}, nil, nil) // linux/amd64
+	if _, err := c.Config(context.Background(), host+"/lib/plain:2", nil, "linux/arm64"); !errors.Is(err, registry.ErrPlatform) {
+		t.Fatalf("amd64 image, arm64 server: %v", err)
+	}
+	if _, err := c.Config(context.Background(), host+"/lib/plain:2", nil, "linux/amd64"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Config(context.Background(), host+"/lib/plain:2", nil, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// With no server chosen, the amd64 build of an index is the one read.
+func TestConfig_NoPlatformPrefersAmd64(t *testing.T) {
+	host := testRegistry(t)
+	c := registry.Client{Insecure: true, AllowPrivate: true}
+	var idx v1.ImageIndex = empty.Index
+	for _, e := range []struct{ platform, port string }{{"linux/arm64", "9001/tcp"}, {"linux/amd64", "9002/tcp"}} {
+		img, _ := random.Image(64, 1)
+		cf, _ := img.ConfigFile()
+		cf.Config.ExposedPorts = map[string]struct{}{e.port: {}}
+		img, _ = mutate.ConfigFile(img, cf)
+		p, _ := v1.ParsePlatform(e.platform)
+		idx = mutate.AppendManifests(idx, mutate.IndexAddendum{Add: img, Descriptor: v1.Descriptor{Platform: p}})
+	}
+	r, _ := name.ParseReference(host+"/lib/ports:1", name.Insecure)
+	if err := remote.WriteIndex(r, idx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := c.Config(context.Background(), host+"/lib/ports:1", nil, "")
+	if err != nil || !slices.Equal(got.Ports, []int{9002}) {
+		t.Fatalf("no server: %+v, %v (amd64's port is 9002)", got, err)
+	}
+	got, err = c.Config(context.Background(), host+"/lib/ports:1", nil, "linux/arm64")
+	if err != nil || !slices.Equal(got.Ports, []int{9001}) {
+		t.Fatalf("arm64 server: %+v, %v", got, err)
+	}
+}

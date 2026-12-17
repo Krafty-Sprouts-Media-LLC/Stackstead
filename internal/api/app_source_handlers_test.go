@@ -73,7 +73,7 @@ func TestSourceProposalImage(t *testing.T) {
 	var asked uuid.UUID
 	fail := false
 	e := newEnvWith(t, func(d *api.Deps) {
-		d.ImageConfig = func(_ context.Context, ws uuid.UUID, _ string) (registry.ImageConfig, error) {
+		d.ImageConfig = func(_ context.Context, ws uuid.UUID, _ string, _ string) (registry.ImageConfig, error) {
 			asked = ws
 			if fail {
 				return registry.ImageConfig{}, registry.ErrRateLimited
@@ -111,7 +111,7 @@ func TestSourceProposalImage(t *testing.T) {
 func TestSourceProposalRole(t *testing.T) {
 	read := false
 	e := newEnvWith(t, func(d *api.Deps) {
-		d.ImageConfig = func(context.Context, uuid.UUID, string) (registry.ImageConfig, error) {
+		d.ImageConfig = func(context.Context, uuid.UUID, string, string) (registry.ImageConfig, error) {
 			read = true
 			return registry.ImageConfig{}, errors.New("read")
 		}

@@ -139,6 +139,7 @@ function NewService({
 				app={app?.slug ?? app?.id ?? ''}
 				envId={envId}
 				envName={env?.name}
+				serverId={env?.serverId}
 				groupId={appGroup}
 				close={close}
 				back={() => setStep('choose')}
@@ -183,6 +184,7 @@ function FromImage({
 	ws,
 	envId,
 	envName,
+	serverId,
 	groupId,
 	close,
 	back,
@@ -192,6 +194,8 @@ function FromImage({
 	ws: string
 	envId: string
 	envName?: string
+	/** The server the app runs on: the image is read for its processor (#1924). */
+	serverId?: string
 	/** The app's deploy group, which the new part joins. */
 	groupId?: string
 	close: () => void
@@ -212,10 +216,11 @@ function FromImage({
 		return () => clearTimeout(t)
 	}, [image, tag])
 	const proposed = useQuery({
-		queryKey: ['images', ws, 'port', asked],
+		queryKey: ['images', ws, 'port', asked, serverId ?? ''],
 		queryFn: () => {
 			const i = asked.lastIndexOf(':')
 			const q = new URLSearchParams({ image: asked.slice(0, i), tag: asked.slice(i + 1) })
+			if (serverId) q.set('server', serverId)
 			return api<ImagePort>(`/api/v1/workspaces/${ws}/images/port?${q}`)
 		},
 		enabled: asked !== '',
