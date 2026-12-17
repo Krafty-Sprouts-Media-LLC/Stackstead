@@ -113,7 +113,7 @@ func TestStartJobHoldLastsThroughASlowReleaseStep(t *testing.T) {
 	if _, err := os.Stat(folder); err != nil {
 		t.Fatalf("the start job's hold did not keep the folder: %v", err)
 	}
-	// The database is healthy, then the release step runs for 25 minutes.
+	// The database is healthy, then the release step runs for a long time.
 	now = now.Add(time.Minute)
 	if res := r.RunJob(ctx, proto.Job{ID: "j2", Kind: proto.JobRelease, Service: other, Timeout: 30 * time.Minute}); !res.OK {
 		t.Fatalf("release: %+v", res)
@@ -258,9 +258,15 @@ func TestRestartIsSaidOnlyForTheGrace(t *testing.T) {
 	if st := walState(t, r); !st.RestartedAt.Equal(guardNow) {
 		t.Fatalf("not said at first: %+v", st)
 	}
-	r.Now = func() time.Time { return guardNow.Add(10 * time.Minute) }
+	// Said for 30 minutes, so a control server out of reach for a while
+	// still learns of it; the quiet over the failing copies ends at 5.
+	r.Now = func() time.Time { return guardNow.Add(20 * time.Minute) }
+	if st := walState(t, r); !st.RestartedAt.Equal(guardNow) || !st.ArchiveFailing {
+		t.Fatalf("not said at 20 minutes, or the failure still hidden: %+v", st)
+	}
+	r.Now = func() time.Time { return guardNow.Add(31 * time.Minute) }
 	if st := walState(t, r); !st.RestartedAt.IsZero() {
-		t.Fatalf("still said after the grace: %+v", st)
+		t.Fatalf("still said after 30 minutes: %+v", st)
 	}
 }
 
@@ -282,5 +288,77 @@ func TestRestartIsKeptAcrossAHelperRestart(t *testing.T) {
 	}
 	if got := r2.WALStates(); len(got) == 0 || !got[0].RestartedAt.Equal(guardNow) {
 		t.Fatalf("the restart was lost with the helper's own: %+v", got)
+	}
+}
+
+// #1942 (review): other apps releasing often must not keep an abandoned
+// hold alive for ever; a hold ends at its start plus the deploy hold, the
+// release limit and a margin, however often it is renewed.
+func TestAbandonedHoldEndsEvenWhileOtherAppsRelease(t *testing.T) {
+	state, spool, w, desired, _ := archiveWorld(t)
+	r, _ := newArchiver(t, w, state, spool)
+	now := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
+	r.Now = func() time.Time { return now }
+	ctx := context.Background()
+	db := desired.Services[0]
+	other := proto.DesiredService{ID: "web1", Name: "web", Image: "nginx", Replicas: 1}
+	if err := r.Apply(ctx, proto.Desired{Revision: 1, Services: []proto.DesiredService{other}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.MakeSpoolDir(filepath.Join(spool, "db1", "0a1")); err != nil {
+		t.Fatal(err)
+	}
+	if res := r.RunJob(ctx, proto.Job{ID: "j1", Kind: proto.JobStart, Service: db}); !res.OK {
+		t.Fatalf("start: %+v", res)
+	}
+	// The control server went away: nothing ends the deploy. Another app
+	// releases every 20 minutes.
+	for range 9 {
+		now = now.Add(20 * time.Minute)
+		if res := r.RunJob(ctx, proto.Job{ID: "jr", Kind: proto.JobRelease, Service: other, Timeout: 30 * time.Minute}); !res.OK {
+			t.Fatalf("release: %+v", res)
+		}
+	}
+	if err := r.Heal(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(spool, "db1")); !os.IsNotExist(err) {
+		t.Fatal("an abandoned hold was kept alive by other apps' releases")
+	}
+}
+
+// #1942 (review): a held spool with no place skips the usual limits, but a
+// nearly full disk still takes its changes (97% or more), so a big load
+// during a release cannot take every database on the server down.
+func TestGuardDropsAHeldSpoolOnANearlyFullDisk(t *testing.T) {
+	state, spool, w, desired, _ := archiveWorld(t)
+	r, _ := newArchiver(t, w, state, spool)
+	disk := new(float64)
+	r.Now = func() time.Time { return guardNow }
+	r.WALDiskUsed = func() (float64, error) { return *disk, nil }
+	r.PGArchive = func(context.Context, string) (agent.PGArchive, error) { return agent.PGArchive{}, nil }
+	dir := filepath.Join(spool, "db1", "0a1")
+	ctx := context.Background()
+	r.Hold(desired.Services[0], agent.DeployHold)
+	other := proto.DesiredService{ID: "web1", Name: "web", Image: "nginx", Replicas: 1}
+	if err := r.Apply(ctx, proto.Desired{Revision: 2, Services: []proto.DesiredService{other}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := agent.MakeSpoolDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	f := finished(t, dir, "000000010000000000000001", guardNow.Add(-2*time.Hour))
+	if err := r.Heal(ctx); err != nil {
+		t.Fatal(err)
+	}
+	*disk = 0.96
+	r.GuardSpools(ctx)
+	if _, err := os.Stat(f); err != nil {
+		t.Fatalf("dropped at 96%%: %v", err)
+	}
+	*disk = 0.98
+	r.GuardSpools(ctx)
+	if _, err := os.Stat(f); !os.IsNotExist(err) {
+		t.Fatal("a held spool kept its changes on a 98% full disk")
 	}
 }

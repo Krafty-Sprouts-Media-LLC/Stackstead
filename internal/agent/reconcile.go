@@ -334,7 +334,8 @@ func (r *Reconciler) Revision() int64 {
 // leaves the service's other versions alone until it switches to it.
 type hold struct {
 	until   time.Time
-	version string // proto.SpecHash of the version being deployed
+	started time.Time // when the hold began: renewals never pass started + maxHold
+	version string    // proto.SpecHash of the version being deployed
 }
 
 // Hold leaves s's other versions alone for d while a deploy starts copies of
@@ -344,8 +345,13 @@ type hold struct {
 func (r *Reconciler) Hold(s proto.DesiredService, d time.Duration) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.holds[s.ID] = hold{until: r.Now().Add(d), version: proto.SpecHash(s)}
+	now := r.Now()
+	r.holds[s.ID] = hold{until: now.Add(d), started: now, version: proto.SpecHash(s)}
 }
+
+// maxHold is the longest a hold lasts from its start however often it is
+// renewed: the deploy hold, the release step's limit (30 minutes) and a margin.
+const maxHold = DeployHold + 30*time.Minute + 5*time.Minute
 
 // Renew lengthens the hold on serviceID so it lasts at least d from now. It
 // does nothing for a service not held: a step that finds no deploy holding it
@@ -374,7 +380,13 @@ func (r *Reconciler) renewLocked(serviceID string, d time.Duration) {
 	if !ok || !now.Before(h.until) {
 		return
 	}
-	if until := now.Add(d); until.After(h.until) {
+	until := now.Add(d)
+	// A deploy whose end never came (the control server went away mid-deploy)
+	// must not be kept alive by other apps' steps for ever (#1942).
+	if limit := h.started.Add(maxHold); until.After(limit) {
+		until = limit
+	}
+	if until.After(h.until) {
 		h.until = until
 		r.holds[serviceID] = h
 	}

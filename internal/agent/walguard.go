@@ -36,6 +36,15 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
+// guardHeldFull is the disk use from which even a held spool with no place
+// gives up its changes: a big load during a release must not fill the disk
+// and take every database on the server down (#1942).
+const guardHeldFull = 0.97
+
+// restartSaidFor is how long a restart is said to the control server, long
+// enough for one out of reach for a while to still record it (#1942).
+const restartSaidFor = 30 * time.Minute
+
 // The disk guard's limits.
 const (
 	GuardWaitingBytes = 2 << 30
@@ -228,7 +237,7 @@ func (r *Reconciler) WALStates() []proto.WALState {
 		// The restart is said only while its grace lasts, enough for the
 		// control server to record it once: after, it would be repeated with
 		// every report and cost a query each (#1942).
-		if !w.RestartedAt.IsZero() && r.now().Sub(w.RestartedAt) < repairGrace {
+		if !w.RestartedAt.IsZero() && r.now().Sub(w.RestartedAt) < restartSaidFor {
 			st.RestartedAt = w.RestartedAt
 		}
 		if at := laterOf(w.RestartedAt, w.repairingAt); !at.IsZero() && r.now().Sub(at) < repairGrace {
@@ -331,7 +340,7 @@ func (r *Reconciler) GuardSpools(ctx context.Context) {
 		// A database a deploy holds, with no place yet, is on its way to its
 		// first generation: a drop with no place ("-") could end that
 		// generation before it began (#1942). The switch gives it a place.
-		if s.archive == nil && s.was == "" && r.held(id) {
+		if s.archive == nil && s.was == "" && full < guardHeldFull && r.held(id) {
 			continue
 		}
 		waited := now.Sub(oldest) > GuardWaitedFor
