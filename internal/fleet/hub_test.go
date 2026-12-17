@@ -379,8 +379,13 @@ func TestStatus_Transitions(t *testing.T) {
 	}
 	old := now.Add(-46 * time.Second)
 	s.LastSeenAt = &old
-	if got := fleet.StatusOf(s, now); got != fleet.StatusOffline {
+	if got := fleet.StatusOf(s, now); got != fleet.StatusReconnecting {
 		t.Fatalf("46 s ago = %s", got)
+	}
+	gone := now.Add(-fleet.OutageAfter - time.Second)
+	s.LastSeenAt = &gone
+	if got := fleet.StatusOf(s, now); got != fleet.StatusOffline {
+		t.Fatalf("past the outage threshold = %s", got)
 	}
 }
 
@@ -587,14 +592,14 @@ func TestStatusSentence_TimesAreUTCOnANonUTCClock(t *testing.T) {
 func TestStatusSentence_HowLongInWords(t *testing.T) {
 	now := time.Date(2026, 11, 5, 14, 6, 0, 0, time.UTC)
 	for since, want := range map[time.Duration]string{
-		50 * time.Second: "(less than a minute)",
-		time.Minute:      "(1 minute)",
-		90 * time.Minute: "(1 hour)",
+		4 * time.Minute:  "(4 minutes)",
+		5 * time.Minute:  "(5 minutes)",
+		90 * time.Minute: "(2 hours)",
 		5 * time.Hour:    "(5 hours)",
 		72 * time.Hour:   "(3 days)",
 	} {
 		seen := now.Add(-since)
-		if got := fleet.StatusSentence(servers.Server{LastSeenAt: &seen}, now); since >= 45*time.Second && !strings.Contains(got, want) {
+		if got := fleet.StatusSentence(servers.Server{LastSeenAt: &seen}, now); !strings.Contains(got, want) {
 			t.Fatalf("%v ago = %q, want %s", since, got, want)
 		}
 	}
@@ -984,4 +989,24 @@ func TestConnect_BusyReadLoopKeepsTheHelperAndSaysAlive(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("the helper heard nothing while the control server was busy")
 	}
+}
+
+// #1953: any message from the helper counts as hearing from it, not only a ping or a sample. A
+// helper busy with a long step still sends its job output, and must not look silent meanwhile.
+func TestConnect_AnyMessageCountsAsHeardFrom(t *testing.T) {
+	e := newHubEnv(t)
+	id, cert := e.newServer(t, "edge-01")
+	c := e.dial(t, cert)
+	send(t, c, proto.TypeHello, proto.Hello{})
+	recv(t, c)
+	old := time.Now().Add(-2 * time.Minute)
+	if _, err := e.pool.Exec(context.Background(), `update servers set last_seen_at = $2 where id = $1`, id, old); err != nil {
+		t.Fatal(err)
+	}
+	send(t, c, proto.TypeJobLog, proto.JobLog{})
+	eventually(t, "last_seen_at is refreshed by a job log", func() bool {
+		var seen time.Time
+		_ = e.pool.QueryRow(context.Background(), `select last_seen_at from servers where id = $1`, id).Scan(&seen)
+		return time.Since(seen) < 30*time.Second
+	})
 }

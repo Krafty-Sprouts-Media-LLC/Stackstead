@@ -3,7 +3,6 @@
 // Overview (head.tsx), then the tab: the terminal (owners only: a shell on
 // the server itself, as the stackstead user), or its Settings on the
 // settings engine (ServerSettings.tsx).
-import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ServerIcon } from 'lucide-react'
 import { useRef } from 'react'
@@ -16,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ServerHead, type ServerTab } from '@/routes/servers/head'
 import { OwnLogs } from '@/routes/servers/OwnLogs'
-import { serverQuery } from '@/routes/servers/queries'
+import { useServer } from '@/routes/servers/queries'
 import { ServerSettings } from '@/routes/servers/ServerSettings'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -26,7 +25,7 @@ export type { ServerTab }
 export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?: string }) {
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
-	const server = useQuery(serverQuery(w.id, id))
+	const server = useServer(w.id, id)
 
 	if (server.isPending)
 		return (

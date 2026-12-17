@@ -21,6 +21,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
@@ -123,6 +124,10 @@ func (r *Reconciler) pitrJob(ctx context.Context, res proto.JobResult, kind prot
 	if err != nil || len(list) == 0 {
 		return fail("The base backup finished, but the storage does not list it: %v", err)
 	}
+	// A quiet database writes nothing more, so no change would be sent after
+	// the base backup and the window would stay shut (#1949): write one, after
+	// WAL-G's finish time, which is where the window starts.
+	r.nudgeWAL(ctx, b.Database)
 	newest := list[len(list)-1]
 	res.Backup.Base = &proto.PITRBase{Name: newest.Name, Bytes: newest.Compressed, FinishedAt: newest.Finish}
 	// Keep the newest base backup at or before KeepFrom and everything
@@ -186,7 +191,17 @@ func (r *Reconciler) basePush(ctx context.Context, db *proto.DBRef, env []string
 		BlkioWeight: 100,
 		Labels:      map[string]string{"stackstead.walg": "base", docker.LabelJob: "base-backup"},
 	}
-	stderr, err := run.RunOnce(ctx, o, nil, io.Discard)
+	// PostgreSQL ends a base backup only once its last change is copied to the
+	// spool; when it cannot copy (its folder is gone), WAL-G waits for ever
+	// and the server's one backup slot with it (#1950). Watched, such a base
+	// backup is stopped within minutes, with its reason.
+	bctx, stuck := context.WithCancelCause(ctx)
+	defer stuck(nil)
+	go r.watchArchive(bctx, db.ServiceID, stuck)
+	stderr, err := run.RunOnce(bctx, o, nil, io.Discard)
+	if err != nil && errors.Is(context.Cause(bctx), errArchiveStuck) {
+		return errArchiveStuck
+	}
 	if err != nil {
 		if m := docker.OutOfMemoryAs(err, "The base backup"); m != "" {
 			return errors.New(m)
@@ -198,6 +213,88 @@ func (r *Reconciler) basePush(ctx context.Context, db *proto.DBRef, env []string
 		return err
 	}
 	return nil
+}
+
+// errArchiveStuck is why a base backup that cannot end was stopped.
+var errArchiveStuck = errors.New("PostgreSQL cannot copy its changes into the server's spool folder, so the base backup cannot end: it waits for its last change to be copied. It is tried again later")
+
+// How often a running base backup looks at the database's copying, and how
+// many looks in a row must find it failing before the base backup is stopped.
+//
+// A missing spool folder is certain trouble and takes the few looks; a
+// database that only reports failing copies may be mending itself, so it
+// gets archiveWatchFailingStrikes (about 10 minutes) before the base backup
+// is stopped.
+//
+// They are atomic: tests change them while an earlier test's watch may still
+// be running.
+var (
+	archiveWatchEvery          atomic.Int64 // a time.Duration
+	archiveWatchStrikes        atomic.Int64
+	archiveWatchFailingStrikes atomic.Int64
+)
+
+func init() {
+	archiveWatchEvery.Store(int64(30 * time.Second))
+	archiveWatchStrikes.Store(3)
+	archiveWatchFailingStrikes.Store(20)
+}
+
+// watchArchive stops a running base backup of database id (by stuck) when
+// PostgreSQL cannot copy its changes for archiveWatchStrikes looks in a row.
+func (r *Reconciler) watchArchive(ctx context.Context, id string, stuck context.CancelCauseFunc) {
+	ask := r.PGArchive
+	if ask == nil {
+		ask = r.askPGArchive
+	}
+	every := time.Duration(archiveWatchEvery.Load())
+	strikes, failingStrikes := int(archiveWatchStrikes.Load()), int(archiveWatchFailingStrikes.Load())
+	t := time.NewTicker(every)
+	defer t.Stop()
+	missing, failing := 0, 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		st, err := ask(ctx, id)
+		switch {
+		case err != nil:
+			continue // not known: neither a strike nor a clearing
+		case st.SpoolMissing:
+			missing++
+			failing++
+		case st.Failing:
+			missing = 0
+			failing++
+		default:
+			missing, failing = 0, 0
+		}
+		if missing >= strikes || failing >= failingStrikes {
+			stuck(errArchiveStuck)
+			return
+		}
+	}
+}
+
+// nudgeWAL makes a database write one more change and start a new WAL file,
+// so the change after a base backup is sent soon. Best effort: a failure only
+// delays the window until the database's next write.
+func (r *Reconciler) nudgeWAL(ctx context.Context, db *proto.DBRef) {
+	ex, ok := r.Driver.(ContainerExec)
+	if !ok {
+		return
+	}
+	name, err := r.runningContainer(ctx, db.ServiceID)
+	if err != nil {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if _, err := ex.ExecIn(cctx, name, []string{"psql", "-X", "-U", db.PGUser(), "-d", db.PGName(), "-c", "select pg_logical_emit_message(false, 'stackstead', '')", "-c", "select pg_switch_wal()"}, nil, io.Discard); err != nil {
+		r.logf("database %s: could not start a new file of changes after its base backup: %v", db.ServiceID, err)
+	}
 }
 
 // partEnvs is WAL-G's environment for each place of a restore, each with

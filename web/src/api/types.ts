@@ -48,7 +48,8 @@ export type TwoFactorBegin = { otpauthUrl: string }
 export type WorkspaceSummary = { id: string; name: string; owners: string[]; servers: number }
 
 /** Server connection state, from the helper's last contact. */
-export type ServerStatus = 'waiting' | 'online' | 'offline'
+/** reconnecting: silent for under a few minutes, most likely a short pause on the network (#1953). */
+export type ServerStatus = 'waiting' | 'online' | 'reconnecting' | 'offline'
 
 /** The most recent sample for a server. */
 export type LatestSample = {

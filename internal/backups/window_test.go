@@ -533,3 +533,138 @@ func TestSpoolRestartIsRecordedOnce(t *testing.T) {
 		t.Fatalf("a second restart: %d entries", n)
 	}
 }
+
+// whyOf is the reason a database has no window yet, and whether it is a problem.
+func (x *sched) whyOf(t *testing.T, db uuid.UUID) (string, bool) {
+	t.Helper()
+	w := x.window(t, db)
+	if w.From != nil {
+		t.Fatalf("there is a window: %+v", w)
+	}
+	return w.WhyNone, w.NoneLate
+}
+
+func (x *sched) baseRow(t *testing.T, gen, svc uuid.UUID, status, reason string, queued time.Time, started, finished *time.Time) {
+	t.Helper()
+	if _, err := x.pool.Exec(context.Background(), `insert into pitr_base_backups
+		(id, workspace_id, service_id, generation_id, server_id, trigger, status, reason, queued_at, started_at, finished_at)
+		values ($1, $2, $3, $4, $5, 'nightly', $6, $7, $8, $9, $10)`,
+		uuid.New(), x.ws, svc, gen, x.server, status, reason, queued, started, finished); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// #1949: before its first base backup there is nothing to say but "tonight".
+func TestNoWindowBeforeTheNightHasNothingToSay(t *testing.T) {
+	x := newSched(t)
+	db, _ := x.sendingDatabase(t)
+	x.setNow(at(15, 0))
+	if why, late := x.whyOf(t, db); why != "" || late {
+		t.Fatalf("why = %q, late = %v", why, late)
+	}
+}
+
+// #1949: a failed base backup is why, in words, and a problem.
+func TestNoWindowSaysWhyItsBaseBackupFailed(t *testing.T) {
+	x := newSched(t)
+	db, g := x.sendingDatabase(t)
+	fin := at(4, 41)
+	x.baseRow(t, g.ID, db, "failed", "The base backup did not finish: PostgreSQL cannot copy its changes into the server's spool folder", at(4, 36), &fin, &fin)
+	x.setNow(at(12, 43))
+	why, late := x.whyOf(t, db)
+	if !late || !strings.Contains(why, "base backup failed at 04:41 UTC") || !strings.Contains(why, "spool folder.") {
+		t.Fatalf("why = %q, late = %v", why, late)
+	}
+}
+
+// #1949: a base backup that runs for hours, or waits for hours, is a problem.
+func TestNoWindowWarnsOfABaseBackupThatRunsOrWaitsTooLong(t *testing.T) {
+	x := newSched(t)
+	db, g := x.sendingDatabase(t)
+	started := at(3, 0)
+	x.baseRow(t, g.ID, db, "running", "", at(3, 0), &started, nil)
+	x.setNow(at(3, 20))
+	if why, late := x.whyOf(t, db); late || !strings.Contains(why, "is running now") {
+		t.Fatalf("early: why = %q, late = %v", why, late)
+	}
+	x.setNow(at(6, 30)) // past its limit (3 hours: its size is not known)
+	if why, late := x.whyOf(t, db); !late || !strings.Contains(why, "running since 03:00 UTC") {
+		t.Fatalf("late: why = %q, late = %v", why, late)
+	}
+}
+
+// #1949: no base backup was ever queued though a nightly backup went through
+// after the night's slot passed.
+func TestNoWindowAFewHoursAfterANightlyBackupIsAProblem(t *testing.T) {
+	x := newSched(t)
+	db, _ := x.sendingDatabase(t) // its generation started on the 17th at 14:00
+	if _, err := x.pool.Exec(context.Background(), `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, trigger, queued_at, started_at, finished_at)
+		values ($1, $2, $3, $4, $5, 'database', 'succeeded', 'schedule', $6, $6, $7)`, uuid.New(), x.ws, db, x.st, x.server, at(14, 30), at(14, 35)); err != nil {
+		t.Fatal(err)
+	}
+	// The night's slot has not passed since the generation started: waiting is right.
+	x.setNow(at(23, 0))
+	if why, late := x.whyOf(t, db); why != "" || late {
+		t.Fatalf("before the night: why = %q, late = %v", why, late)
+	}
+	if _, err := x.pool.Exec(context.Background(), `update backup_runs set finished_at = $1 where service_id = $2`, day(18, 3, 35), db); err != nil {
+		t.Fatal(err)
+	}
+	x.setNow(day(18, 4, 0))
+	if why, late := x.whyOf(t, db); late {
+		t.Fatalf("an hour on: why = %q, late = %v", why, late)
+	}
+	x.setNow(day(18, 8, 0))
+	if why, late := x.whyOf(t, db); !late || !strings.Contains(why, "nightly backup finished at 03:35 UTC") {
+		t.Fatalf("hours on: why = %q, late = %v", why, late)
+	}
+}
+
+// #1949: an idle database, where the only change sent after its base backup
+// is the one the helper starts, still opens its window: the base backup
+// finishes at WAL-G's time, on the clock the sends are timed on.
+func TestIdleDatabaseWindowOpensWithTheChangeAfterItsBase(t *testing.T) {
+	x := newSched(t)
+	x.answerPITR()
+	prev := x.f.answer
+	walgFinish := at(14, 4).Add(30 * time.Second)
+	x.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		r, ok := prev(s, j)
+		if ok && j.Kind == proto.JobPITRBase && r.OK {
+			r.Backup.Base.FinishedAt = walgFinish
+		}
+		return r, ok
+	}
+	db := x.archivingDatabase(t, "orders-db", "0a1")
+	x.cover(t, db)
+	x.tick(t, at(14, 0))
+	x.newTimeline(t, db)
+	x.settle(t, at(14, 5))
+	g := x.gens(t, db)[0]
+	b := x.bases(t, g.ID)
+	if len(b) != 1 || b[0].Status != backups.RunSucceeded || b[0].FinishedAt == nil || !b[0].FinishedAt.Equal(walgFinish) {
+		t.Fatalf("bases = %+v", b)
+	}
+	// The helper's nudge segment is the only change sent, a moment after WAL-G finished.
+	sent := walgFinish.Add(2 * time.Second)
+	x.report(t, at(14, 9), proto.WALState{ServiceID: db.String(), Timeline: g.Timeline, Prefix: g.Prefix, LastSentAt: sent, LastOKAt: sent})
+	w := x.window(t, db)
+	if !same(w.From, walgFinish) || !same(w.To, sent) || w.WhyNone != "" {
+		t.Fatalf("window = %+v", w)
+	}
+}
+
+// #1949: the base backup is done but nothing was sent after it.
+func TestNoWindowAfterABaseBackupWithNothingSentAfterIt(t *testing.T) {
+	x := newSched(t)
+	db, g := x.sendingDatabase(t)
+	x.base(t, g.ID, db, at(14, 10))
+	x.setNow(at(14, 20))
+	if why, late := x.whyOf(t, db); late || !strings.Contains(why, "opens with the next change sent") {
+		t.Fatalf("soon: why = %q, late = %v", why, late)
+	}
+	x.setNow(at(18, 0))
+	if why, late := x.whyOf(t, db); !late || !strings.Contains(why, "no change has been sent since") {
+		t.Fatalf("hours on: why = %q, late = %v", why, late)
+	}
+}

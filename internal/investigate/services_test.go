@@ -328,3 +328,54 @@ func TestListAlertsCauseIsUntrusted(t *testing.T) {
 		t.Fatalf("alert = %v", a)
 	}
 }
+
+// A grouped backup alert names the apps it holds: a person who sees only app A
+// reads only A, and an ended group names none (#1951).
+func TestListAlertsGroupNamesOnlyVisibleApps(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	storage := uuid.New()
+	if _, err := w.pool.Exec(ctx, `insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed)
+		values ($1, $2, 'B2', 'e', 'b', 'k', '\x00')`, storage, w.ws); err != nil {
+		t.Fatal(err)
+	}
+	reason := "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
+	for _, svc := range []uuid.UUID{w.web, w.other} {
+		if _, err := w.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, reason, queued_at, finished_at)
+			values ($1, $2, $3, $4, $5, 'volumes', 'skipped', $6, $7, $7)`, uuid.New(), w.ws, svc, storage, w.server, reason, w.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := uuid.New()
+	if _, err := w.pool.Exec(ctx, `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, title, what, matters, todo, detail, server_id)
+		values ($1, $2, 'backup-group', 'server', $3, 'main-01', 'action', $4, 'Backups skipped on main-01: 2 apps (2 parts)', 'main-01 skipped backups for A (a-web), B (b-web).', 'x', 'y', $5, $6)`,
+		id, w.ws, uuid.New(), w.now.Add(-time.Hour), reason, w.server); err != nil {
+		t.Fatal(err)
+	}
+	read := func(actor actions.Actor, in map[string]any) map[string]any {
+		out, err := w.ask(actor, all, "list_alerts", in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := out["alerts"].([]any)
+		if len(list) != 1 {
+			t.Fatalf("alerts = %v", list)
+		}
+		return list[0].(map[string]any)
+	}
+	got := read(w.dev, map[string]any{})
+	what, title := got["untrusted_what"].(string), got["title"].(string)
+	if !strings.Contains(what, "A (") || strings.Contains(what, "B (") || strings.Contains(what, "b-web") || !strings.Contains(title, "1 app (1 part)") {
+		t.Fatalf("title %q, what %q; want only app A named", title, what)
+	}
+	if owned := read(owner, map[string]any{}); !strings.Contains(owned["untrusted_what"].(string), "B (") {
+		t.Fatalf("what = %q; someone who sees every app reads them all", owned["untrusted_what"])
+	}
+	if _, err := w.pool.Exec(ctx, `update alerts set state = 'resolved', resolved_at = $2 where id = $1`, id, w.now); err != nil {
+		t.Fatal(err)
+	}
+	got = read(w.dev, map[string]any{"ended": true})
+	if what := got["untrusted_what"].(string); strings.Contains(what, "A (") || strings.Contains(what, "a-web") || strings.Contains(got["title"].(string), "app") {
+		t.Fatalf("title %q, what %q; an ended group names no app", got["title"], what)
+	}
+}

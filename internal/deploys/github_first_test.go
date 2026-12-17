@@ -5,6 +5,7 @@ package deploys_test
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -118,5 +119,86 @@ func TestCheck_PartOfAnAppThatBuildsOnTheServerIsNotToldToPushToGitHub(t *testin
 		if strings.Contains(p.ToDo, "workflow") {
 			t.Fatalf("%+v", p)
 		}
+	}
+}
+
+// A part that already runs, built on the server, and is then switched to
+// Build on GitHub waits for GitHub's first run like a new one (#1913).
+func TestCheck_LivePartSwitchedToGitHubIsNotCheckedAsAnImageUntilGitHubBuildsIt(t *testing.T) {
+	var asked []string
+	g := setupGit(t, func(d *deploys.EngineDeps) { d.Checks = []deploys.Check{registryProbe(&asked)} })
+	g.onGitHubApp(t)
+	g.neverBuilt(t, g.web, "web")
+	// It ran from a server build, then its app moved to GitHub.
+	if _, err := g.pool.Exec(context.Background(), `update services set live_image = 'stackstead/booking-web', live_tag = 'abc123', live_settings = settings where id = $1`, g.web); err != nil {
+		t.Fatal(err)
+	}
+	probs, err := g.e.Check(context.Background(), deploys.Request{WorkspaceID: g.ws, Actor: dev, ServiceID: &g.web, IncludeStaged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 0 {
+		t.Fatalf("the registry check was asked about %v: GitHub has not built it yet", asked)
+	}
+	if len(probs) != 1 || probs[0].Part != "web" || !strings.Contains(probs[0].ToDo, "Push to main") || strings.Contains(probs[0].What+probs[0].ToDo, "is not an image name") {
+		t.Fatalf("problems %+v, want the first-deploy-from-GitHub card", probs)
+	}
+}
+
+// A live app's card says it keeps running (#1913).
+func TestCheck_LiveAppWaitingForGitHubSaysItKeepsRunning(t *testing.T) {
+	g := setupGit(t, func(d *deploys.EngineDeps) { d.Checks = []deploys.Check{registryProbe(new([]string))} })
+	g.onGitHubApp(t)
+	g.neverBuilt(t, g.web, "web")
+	if _, err := g.pool.Exec(context.Background(), `update services set live_image = 'stackstead/booking-web', live_tag = 'abc', live_settings = settings where id = $1`, g.web); err != nil {
+		t.Fatal(err)
+	}
+	probs, err := g.e.Check(context.Background(), deploys.Request{WorkspaceID: g.ws, Actor: dev, ServiceID: &g.web, IncludeStaged: true})
+	if err != nil || len(probs) != 1 {
+		t.Fatalf("%+v, %v", probs, err)
+	}
+	all := probs[0].What + " " + probs[0].Matters + " " + probs[0].ToDo
+	if !strings.Contains(all, "keeps running as it is") || strings.Contains(all, "there is no image to start until") {
+		t.Fatalf("%q", all)
+	}
+}
+
+// Rolled back to a server build after GitHub had deployed it: it is a
+// registry part, so its image is checked (#1913 review).
+func TestCheck_PartRolledBackToAServerBuildAfterGitHubBuiltItIsCheckedAsAnImage(t *testing.T) {
+	var asked []string
+	g := setupGit(t, func(d *deploys.EngineDeps) { d.Checks = []deploys.Check{registryProbe(&asked)} })
+	g.onGitHubApp(t)
+	g.neverBuilt(t, g.web, "web")
+	snap, _ := json.Marshal(map[string]any{g.web.String(): map[string]any{"image": "ghcr.io/harbourpine/booking/web", "tag": "sha1", "settings": map[string]any{"port": 3000}}})
+	if _, err := g.pool.Exec(context.Background(), `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status, source, snapshot, created_at, finished_at)
+		values ($1, $2, $3, $4, array[$4]::uuid[], 'ci', 'succeeded', 'registry', $5, now() - interval '1 hour', now() - interval '1 hour')`,
+		uuid.Must(uuid.NewV7()), g.ws, g.env, g.web, snap); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.pool.Exec(context.Background(), `update services set live_image = 'stackstead/booking-web', live_tag = 'abc', live_settings = settings where id = $1`, g.web); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.e.Check(context.Background(), deploys.Request{WorkspaceID: g.ws, Actor: dev, ServiceID: &g.web, IncludeStaged: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 {
+		t.Fatalf("asked %v: GitHub built it before, so its image is checked", asked)
+	}
+}
+
+// A live image from a registry that is not the GitHub one (set_source, a
+// promote) is not "GitHub has not built it" (#1913 review).
+func TestCheck_PartLiveOnAnotherRegistryImageIsCheckedAsAnImage(t *testing.T) {
+	var asked []string
+	g := setupGit(t, func(d *deploys.EngineDeps) { d.Checks = []deploys.Check{registryProbe(&asked)} })
+	g.onGitHubApp(t)
+	g.neverBuilt(t, g.web, "web")
+	g.runs(t, "docker.io/library/other", "1")
+	if _, err := g.e.Check(context.Background(), deploys.Request{WorkspaceID: g.ws, Actor: dev, ServiceID: &g.web, IncludeStaged: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 1 {
+		t.Fatalf("asked %v", asked)
 	}
 }

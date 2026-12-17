@@ -3,6 +3,7 @@ package alerts
 
 import (
 	"context"
+	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
@@ -24,3 +25,6 @@ func (r *Rules) GrowthCheck(ctx context.Context) error {
 
 // DiskCacheLine is diskCacheLine, for tests.
 func DiskCacheLine(bytes int64) string { return diskCacheLine(bytes) }
+
+// Stored is a with the id of its stored alert, as it is when being resolved.
+func (a Alert) Stored(id uuid.UUID) Alert { a.id = id; return a }

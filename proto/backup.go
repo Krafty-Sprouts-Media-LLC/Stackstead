@@ -1,9 +1,27 @@
 package proto
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
+
+// LimitWords says a time limit in words: "1 hour", "3 hours", "90 minutes".
+func LimitWords(d time.Duration) string {
+	m := int(d.Round(time.Minute) / time.Minute)
+	switch {
+	case m == 60:
+		return "1 hour"
+	case m > 60 && m%60 == 0:
+		return fmt.Sprintf("%d hours", m/60)
+	case m == 1:
+		return "1 minute"
+	case m > 1:
+		return fmt.Sprintf("%d minutes", m)
+	}
+	return d.Round(time.Second).String()
+}
 
 // Backup jobs (Phase 4, docs/superpowers/specs/2026-11-17-phase-4-backups-design.md).
 // The control server sends them; the helper runs restic in its pinned image.

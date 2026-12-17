@@ -6,7 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Server } from '@/api/types'
-import { clock } from '@/lib/format'
+import { chartTime, clock, when } from '@/lib/format'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -568,6 +568,59 @@ describe('one server', () => {
 		expect(
 			await screen.findByText(`Not reporting since ${clock(lastSeenAt)} (4 minutes).`),
 		).toBeInTheDocument()
+	})
+
+	// #1953: a short silence is not the red Offline, and what the helper reported is greyed.
+	it('a silence of a minute says Reconnecting, not Offline, and greys Docker and the proxy with the time', async () => {
+		const lastSeenAt = new Date(Date.now() - 90_000).toISOString()
+		api(
+			server({
+				status: 'reconnecting',
+				lastSeenAt,
+				dockerVersion: '29.1.2',
+				caddyVersion: '2.9.1',
+				statusSentence: 'Not reporting for a moment: last heard from at 14:02 UTC (1 minute ago).',
+			}),
+		)
+		renderAt('/w1/servers/s1')
+		expect((await screen.findAllByText('Reconnecting…')).length).toBeGreaterThan(0)
+		expect(screen.queryByText('Offline')).not.toBeInTheDocument()
+		const at = chartTime(lastSeenAt, false)
+		expect(await screen.findByText(`29.1.2, as of ${at}`)).toBeInTheDocument()
+		expect(screen.getByText(`2.9.1, as of ${at}`)).toBeInTheDocument()
+	})
+
+	it('says the day in "as of" when the report is old, and never "just now" while reconnecting', async () => {
+		const lastSeenAt = new Date(Date.now() - 30 * 3_600_000).toISOString()
+		api(server({ status: 'offline', lastSeenAt, dockerVersion: '29.1.2', statusSentence: 'Not reporting.' }))
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText(`29.1.2, as of ${when(lastSeenAt)}`)).toBeInTheDocument()
+	})
+
+	it('says a date, not a weekday, in "as of" past a week', async () => {
+		const lastSeenAt = new Date(Date.now() - 10 * 86_400_000).toISOString()
+		api(server({ status: 'offline', lastSeenAt, dockerVersion: '29.1.2', statusSentence: 'Not reporting.' }))
+		renderAt('/w1/servers/s1')
+		const text = `29.1.2, as of ${when(lastSeenAt)}`
+		expect(await screen.findByText(text)).toBeInTheDocument()
+		expect(text).not.toMatch(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/)
+	})
+
+	it('Docker and the proxy are not marked as of a time while the helper reports', async () => {
+		api(server({ dockerVersion: '29.1.2' }))
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText('29.1.2')).toBeInTheDocument()
+		expect(screen.queryByText(/as of/)).not.toBeInTheDocument()
+	})
+
+	// #1953: the sidebar read its own list, so it could keep the old state after the page showed the new.
+	it('the sidebar dot follows the page: online on the page is online in the sidebar', async () => {
+		const gone = server({ status: 'offline', statusSentence: 'Not reporting.' })
+		api(server(), { [`GET ${W}/servers`]: { body: { servers: [gone] } } })
+		renderAt('/w1/servers/s1')
+		await screen.findByRole('heading', { level: 1, name: /^main-01/ })
+		await waitFor(() => expect(screen.getAllByRole('img', { name: 'Online' }).length).toBeGreaterThan(0))
+		expect(screen.queryByRole('img', { name: 'Offline' })).not.toBeInTheDocument()
 	})
 
 	it('its tabs lead to Terminal and Settings', async () => {

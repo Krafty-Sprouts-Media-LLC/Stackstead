@@ -1472,16 +1472,30 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 }
 
 // firstOnGitHub is the deploy branch of a part that is waiting for GitHub's
-// first build (#1906), and empty for every other part. Such a part is built
-// from a repository, runs the image its app's workflow pushes, has never
-// run, and this deploy names no image for it: nothing can be pulled yet.
+// first build (#1906, #1913), and empty for every other part. Such a part is
+// built from a repository, is set to pull the image its app's workflow
+// pushes, has never run that image, and this deploy names no image for it:
+// nothing can be pulled yet. A part that already runs, built on the server,
+// and was then switched to GitHub waits the same way until GitHub's first run.
 func (e *Engine) firstOnGitHub(ctx context.Context, q db.Querier, req Request, s services.Service, snap ServiceSnapshot) (string, error) {
-	if s.LiveSettings != nil || s.Kind == services.KindDatabase || s.Source.Git.RepoID == 0 || s.Source.Active != services.SourceRegistry ||
+	if s.Kind == services.KindDatabase || s.Source.Git.RepoID == 0 || s.Source.Active != services.SourceRegistry ||
 		req.rollback != nil || req.retry || req.Tag != "" || req.tags[s.ID] != "" || req.fixed[s.ID].Image != "" || len(req.images) > 0 {
+		return "", nil
+	}
+	// It runs nothing yet, or what the server built; any other live image is
+	// not a sign that GitHub has not built it.
+	if s.LiveImage != "" && !strings.HasPrefix(s.LiveImage, builtPrefix) {
 		return "", nil
 	}
 	_, on, err := OnGitHub(ctx, q, s.WorkspaceID, []services.Service{s})
 	if err != nil || !on {
+		return "", err
+	}
+	// A part that a deploy has put on the GitHub image before is a registry
+	// part, even when it was rolled back to a server build since (#1913).
+	var ran bool
+	if err := q.QueryRow(ctx, `select exists (select 1 from deployments where workspace_id = $1 and status = 'succeeded' and $2 = any(service_ids) and snapshot->($2::text)->>'image' = $3)`,
+		s.WorkspaceID, s.ID, s.Image).Scan(&ran); err != nil || ran {
 		return "", err
 	}
 	var branch string
@@ -1494,6 +1508,16 @@ func (e *Engine) firstOnGitHub(ctx context.Context, q db.Querier, req Request, s
 // firstOnGitHubProblem says a part's first deploy comes from GitHub (#1906),
 // in the dialog's three parts.
 func firstOnGitHubProblem(p Plan) Problem {
+	if p.Service.LiveImage != "" {
+		// It runs now, built on the server, so nothing is missing: it only
+		// has no GitHub image to switch to yet (#1913).
+		return Problem{
+			What:    p.Service.Name + " is built on GitHub, and GitHub has not built it yet.",
+			Matters: "The first deploy from GitHub has not run yet, so this button has no image to start. " + p.Service.Name + " keeps running as it is until then.",
+			ToDo:    "Push to " + p.FirstOnGitHub + ", or run the Stackstead workflow on GitHub (the repository's Actions tab, then Stackstead, then Run workflow). GitHub builds it and deploys it.",
+			Code:    CodeFirstOnGitHub,
+		}
+	}
 	return Problem{
 		What:    p.Service.Name + " is built on GitHub, and GitHub has not built it yet.",
 		Matters: "The first deploy comes from GitHub, not from this button: there is no image to start until GitHub builds one.",

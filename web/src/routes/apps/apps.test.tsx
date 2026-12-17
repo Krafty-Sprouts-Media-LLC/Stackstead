@@ -1065,7 +1065,7 @@ describe('one app', () => {
 
 	it('proposes the port the image says it listens on (#454)', async () => {
 		const calls = api('developer', [booking], {
-			[`GET ${W}/images/port?image=nginx&tag=latest`]: {
+			[`GET ${W}/images/port?image=nginx&tag=latest&server=s1`]: {
 				body: { ports: [80], port: 80, found: true, note: 'The image says it listens on 80.' },
 			},
 			[`POST ${W}/environments/e1/services`]: { body: { id: 'v9', name: 'proxy' } },
@@ -1099,7 +1099,7 @@ describe('one app', () => {
 			],
 		}
 		const calls = api('developer', [grouped], {
-			[`GET ${W}/images/port?image=acme%2Fmailer&tag=latest`]: {
+			[`GET ${W}/images/port?image=acme%2Fmailer&tag=latest&server=s1`]: {
 				body: { ports: [], port: 3000, found: false, note: '' },
 			},
 			[`POST ${W}/environments/e1/services`]: {
