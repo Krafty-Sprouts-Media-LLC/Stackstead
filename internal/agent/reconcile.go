@@ -921,28 +921,75 @@ func (r *Reconciler) RunsWaiting() <-chan struct{} { return r.runsOut }
 // Actual reports what the server runs: every managed copy, grouped by
 // service, with its usage, and the proxy's state.
 func (r *Reconciler) Actual(ctx context.Context) proto.Actual {
+	a, _ := r.ActualWithin(ctx, 0, 0)
+	return a
+}
+
+// usagePool is how many containers' usage is read at once.
+const usagePool = 8
+
+// ActualWithin is Actual with a deadline on the container listing (listWithin) and a
+// budget for the usage numbers (usageWithin); 0 is no limit. Reading usage costs about
+// a second a container, so it runs in parallel, and a container not read in time says
+// UsageUnknown, never zeros. ok is false when the listing failed: the report would say
+// nothing runs, and the caller should not send it (#1953).
+func (r *Reconciler) ActualWithin(ctx context.Context, listWithin, usageWithin time.Duration) (a proto.Actual, ok bool) {
+	within := func(d time.Duration) (context.Context, context.CancelFunc) {
+		if d <= 0 {
+			return ctx, func() {}
+		}
+		return context.WithTimeout(ctx, d)
+	}
 	r.mu.Lock()
-	a := proto.Actual{Revision: r.desired.Revision, MoveDamaged: r.leaseDamaged}
+	a = proto.Actual{Revision: r.desired.Revision, MoveDamaged: r.leaseDamaged}
 	order := make([]string, 0, len(r.desired.Services))
 	for _, s := range r.desired.Services {
 		order = append(order, s.ID)
 	}
 	r.mu.Unlock()
-	all, err := r.Driver.List(ctx, "")
+	lctx, lcancel := within(listWithin)
+	all, err := r.Driver.List(lctx, "")
+	lcancel()
+	ok = err == nil
 	if err != nil {
 		r.Logf("Could not list containers: %v", err)
 	}
-	byService := map[string][]proto.ContainerState{}
+	kept := make([]proto.ContainerState, 0, len(all))
 	for _, c := range all {
-		if isProxy(c.ServiceID) || c.ServiceID == BuilderName {
+		if !isProxy(c.ServiceID) && c.ServiceID != BuilderName {
+			kept = append(kept, c)
+		}
+	}
+	uctx, ucancel := within(usageWithin)
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, usagePool)
+	for i := range kept {
+		if kept[i].State != "running" {
 			continue
 		}
-		if c.State == "running" {
-			c.CPUPercent, c.MemoryBytes, _ = r.Driver.Usage(ctx, c.Name)
+		wg.Add(1)
+		slots <- struct{}{}
+		go func(c *proto.ContainerState) {
+			defer wg.Done()
+			defer func() { <-slots }()
+			if uctx.Err() != nil {
+				c.UsageUnknown = true
+				return
+			}
+			var uerr error
+			c.CPUPercent, c.MemoryBytes, uerr = r.Driver.Usage(uctx, c.Name)
+			if uerr != nil {
+				c.CPUPercent, c.MemoryBytes, c.UsageUnknown = 0, 0, true
+			}
 			// Which ports it really listens on, so the control server can say
 			// when visitors are sent to another one (issue 454).
-			c.ListensOn, _ = r.Driver.Listening(ctx, c.Name)
-		}
+			c.ListensOn, _ = r.Driver.Listening(uctx, c.Name)
+		}(&kept[i])
+	}
+	wg.Wait()
+	ucancel()
+	byService := map[string][]proto.ContainerState{}
+	for _, c := range kept {
 		if !slices.Contains(order, c.ServiceID) {
 			order = append(order, c.ServiceID) // not wanted any more: shown, so drift is visible
 		}
@@ -951,15 +998,17 @@ func (r *Reconciler) Actual(ctx context.Context) proto.Actual {
 	for _, id := range order {
 		a.Services = append(a.Services, proto.ActualService{ID: id, Containers: byService[id]})
 	}
-	if p, ok := r.Proxy.(ProxyReporter); ok {
-		a.ProxyOK, a.CaddyVersion, a.Certs = p.State(ctx)
+	pctx, pcancel := within(listWithin)
+	defer pcancel()
+	if p, has := r.Proxy.(ProxyReporter); has {
+		a.ProxyOK, a.CaddyVersion, a.Certs = p.State(pctx)
 	}
 	if r.Builder != nil {
-		a.CacheUsedBytes = r.Builder.Used(ctx)
+		a.CacheUsedBytes = r.Builder.Used(pctx)
 	}
 	a.WAL = r.WALStates()
 	a.SFTP = r.SFTPStates()
-	return a
+	return a, ok
 }
 
 // Loop heals every `every`, runs scheduled jobs on time and cleans up images

@@ -370,7 +370,9 @@ type ContainerState struct {
 	ExitCode     int       `json:"exitCode,omitempty"` // the last exit's code
 	CPUPercent   float64   `json:"cpuPercent"`
 	MemoryBytes  int64     `json:"memoryBytes"`
-	ListensOn    []int     `json:"listensOn,omitempty"` // TCP ports the process opened
+	// UsageUnknown says the numbers above were not read in time: they are not zeros (#1953).
+	UsageUnknown bool  `json:"usageUnknown,omitempty"`
+	ListensOn    []int `json:"listensOn,omitempty"` // TCP ports the process opened
 	// AnonVolumes are the copy's anonymous volumes and where each is
 	// mounted, so its data keeps its owner after the copy is removed (#227).
 	AnonVolumes []AnonMount `json:"anonVolumes,omitempty"`

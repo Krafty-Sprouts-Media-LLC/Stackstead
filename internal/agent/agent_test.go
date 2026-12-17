@@ -574,6 +574,7 @@ func (s *slowList) List(ctx context.Context, id string) ([]proto.ContainerState,
 			select {
 			case <-s.release:
 			case <-ctx.Done():
+				return nil, ctx.Err() // a real client gives up with its context's error
 			}
 		}
 	}
@@ -672,5 +673,113 @@ func TestRun_AWedgedLoopStopsHeartbeating(t *testing.T) {
 	_ = b.pool.QueryRow(context.Background(), `select last_seen_at from servers where id = $1`, id).Scan(&seen)
 	if time.Since(seen) < 30*time.Minute {
 		t.Fatalf("a wedged helper is still heard from: last seen %v ago", time.Since(seen))
+	}
+}
+
+// slowUsage is a Docker whose usage read takes a while (about a second a container on a real one).
+type slowUsage struct {
+	*fakeDocker
+	each time.Duration
+}
+
+func (s *slowUsage) Usage(ctx context.Context, name string) (float64, int64, error) {
+	select {
+	case <-time.After(s.each):
+		return s.fakeDocker.Usage(ctx, name)
+	case <-ctx.Done():
+		return 0, 0, ctx.Err()
+	}
+}
+
+// runWithDocker starts a helper on d and returns the brain and the server id.
+func runWithDocker(t *testing.T, d agent.Driver) (*brain, uuid.UUID) {
+	t.Helper()
+	b := newBrain(t)
+	dir := t.TempDir()
+	if err := agent.Join(context.Background(), joinOpts(b, dir)); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := agent.LoadState(dir)
+	rec, err := agent.NewReconciler(d, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.LogRoot = t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- agent.Run(ctx, agent.RunOptions{StateDir: dir, Collector: &fakeCollector{}, Backoff: fastBackoff, Reconciler: rec})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Logf("run ended with: %v", err)
+		}
+	})
+	return b, uuid.MustParse(st.ServerID)
+}
+
+// #1953: a big server's usage reads (about a second each) must not stop its report. What is not read in
+// time is said to be unknown, not zero, and the report is still sent.
+func TestRun_ManyContainersWithSlowStatsStillReport(t *testing.T) {
+	oldA, oldU := agent.ActualEvery, agent.UsageBudget
+	agent.ActualEvery, agent.UsageBudget = 150*time.Millisecond, 300*time.Millisecond
+	t.Cleanup(func() { agent.ActualEvery, agent.UsageBudget = oldA, oldU })
+	f := newFakeDocker()
+	b, id := runWithDocker(t, &slowUsage{fakeDocker: f, each: 100 * time.Millisecond})
+	waitFor(t, "connected", 3*time.Second, func() bool { return b.hub.Connected(id) })
+	if err := b.hub.Send(context.Background(), id, proto.TypeDesired, desired(1, svc("aaaaaaaa-0000", "web:v1", 60))); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "a report with every container, some usage unknown", 5*time.Second, func() bool {
+		for _, raw := range b.received(proto.TypeActual) {
+			var a proto.Actual
+			if json.Unmarshal(raw, &a) != nil {
+				continue
+			}
+			n, unknown := 0, 0
+			for _, s := range a.Services {
+				for _, c := range s.Containers {
+					n++
+					if c.UsageUnknown {
+						unknown++
+						if c.MemoryBytes != 0 || c.CPUPercent != 0 {
+							t.Errorf("an unread container sends numbers: %+v", c)
+						}
+					}
+				}
+			}
+			if n == 60 && unknown > 0 {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// #1953: a hung dockerd, whose listing honours its context and just never answers, must stop looking
+// alive: the reports are skipped, and once Docker has been silent for the limit so is the heartbeat.
+func TestRun_AHungDockerStopsHeartbeating(t *testing.T) {
+	oldA, oldH, oldP, oldT := agent.ActualEvery, agent.HeartbeatEvery, agent.ProgressLimit, agent.ActualTimeout
+	agent.ActualEvery, agent.HeartbeatEvery, agent.ProgressLimit, agent.ActualTimeout = 100*time.Millisecond, 50*time.Millisecond, 600*time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() {
+		agent.ActualEvery, agent.HeartbeatEvery, agent.ProgressLimit, agent.ActualTimeout = oldA, oldH, oldP, oldT
+	})
+	d := &slowList{fakeDocker: newFakeDocker(), release: make(chan struct{})} // honours ctx
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(d.release) }) })
+	b, id := runWithDocker(t, d)
+	waitFor(t, "first actual", 3*time.Second, func() bool { return len(b.received(proto.TypeActual)) > 0 })
+	d.hang.Store(true)
+	waitFor(t, "a listing that never answers", 3*time.Second, func() bool { return d.stuck.Load() > 1 })
+	time.Sleep(1200 * time.Millisecond) // past the limit
+	if _, err := b.pool.Exec(context.Background(), `update servers set last_seen_at = $2 where id = $1`, id, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(700 * time.Millisecond)
+	var seen time.Time
+	_ = b.pool.QueryRow(context.Background(), `select last_seen_at from servers where id = $1`, id).Scan(&seen)
+	if time.Since(seen) < 30*time.Minute {
+		t.Fatalf("a helper whose Docker never answers is still heard from: last seen %v ago", time.Since(seen))
 	}
 }

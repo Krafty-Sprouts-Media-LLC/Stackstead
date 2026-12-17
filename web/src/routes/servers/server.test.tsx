@@ -6,7 +6,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Server } from '@/api/types'
-import { chartTime, clock } from '@/lib/format'
+import { chartTime, clock, when } from '@/lib/format'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -594,7 +594,16 @@ describe('one server', () => {
 		const lastSeenAt = new Date(Date.now() - 30 * 3_600_000).toISOString()
 		api(server({ status: 'offline', lastSeenAt, dockerVersion: '29.1.2', statusSentence: 'Not reporting.' }))
 		renderAt('/w1/servers/s1')
-		expect(await screen.findByText(`29.1.2, as of ${chartTime(lastSeenAt, true)}`)).toBeInTheDocument()
+		expect(await screen.findByText(`29.1.2, as of ${when(lastSeenAt)}`)).toBeInTheDocument()
+	})
+
+	it('says a date, not a weekday, in "as of" past a week', async () => {
+		const lastSeenAt = new Date(Date.now() - 10 * 86_400_000).toISOString()
+		api(server({ status: 'offline', lastSeenAt, dockerVersion: '29.1.2', statusSentence: 'Not reporting.' }))
+		renderAt('/w1/servers/s1')
+		const text = `29.1.2, as of ${when(lastSeenAt)}`
+		expect(await screen.findByText(text)).toBeInTheDocument()
+		expect(text).not.toMatch(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/)
 	})
 
 	it('Docker and the proxy are not marked as of a time while the helper reports', async () => {
