@@ -337,6 +337,15 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 				if (!NAME.test(n)) throw new Error('Lowercase letters, numbers and dashes, up to 31.')
 				await api(path, { method: 'PATCH', body: { name: n } })
 				await refresh()
+				// The address carries the name (#1920): move to the new one, replacing the dead
+				// address so Back does not return to it, on the section that was open.
+				if (n !== s.name)
+					await navigate({
+						to: '/$ws/servers/$id/$section',
+						params: { ws: w.id, id: n, section: 'settings' },
+						search: { sec },
+						replace: true,
+					})
 			},
 		},
 		{ k: 'reboot', label: 'Restart the server', type: 'action', cta: 'Restart', soon: SOON },

@@ -527,6 +527,27 @@ describe("an app's Settings with the app and its parts on the rail", () => {
 		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
 	})
 
+	// #1920: the address names the part open, so a rename moves it.
+	it('renaming a part keeps the page on that part, under its new name', async () => {
+		let name = 'Web'
+		const calls = api([web], {
+			[`GET ${W}/projects`]: () => ({ body: { projects: [project([{ ...web, name }])] } }),
+			[`GET ${W}/services/v1`]: () => ({ body: full({ ...web, name }) }),
+			[`PATCH ${W}/services/v1`]: (b) => {
+				name = (b as { name: string }).name
+				return { body: { ok: true } }
+			},
+		})
+		const router = renderAt('/w1/apps/telema/settings?part=Web&sec=run')
+		await userEvent.click(await screen.findByRole('button', { name: 'Change Name' }))
+		const box = await screen.findByRole('textbox', { name: 'Name' })
+		await userEvent.clear(box)
+		await userEvent.type(box, 'site')
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		await waitFor(() => expect(router.state.location.search).toMatchObject({ part: 'site', sec: 'run' }))
+		expect(calls.some((c) => c.method === 'PATCH')).toBe(true)
+	})
+
 	// #1028 review: a part built from another repository keeps its own Code &
 	// build, and an old address for its code opens it, never the app's build.
 	const worker = { ...web, id: 'v3', name: 'Worker' }
