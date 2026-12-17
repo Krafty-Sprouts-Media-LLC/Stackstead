@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-17
+
+A stuck backup can no longer hold a server's backup slot and cost a night's backups, and a skipped backup now says what held it; when going back to any second has not opened, Backups says why. When many parts on one server fail or skip backups for the same reason you get one alert and one email, not one per part. A server whose helper pauses for a minute shows **Reconnecting…**, not a red **Offline**, and the alert still waits 5 minutes. Build on GitHub works for an app that already runs, and images are read for the server's own processor (arm64). Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - A backup, a base backup or a clean-up that gets stuck can no longer keep a server's one backup slot for hours and cost a whole night's backups (#1950). Each now has a time limit that grows with the size of what it copies and is never under an hour. When it runs out, the job fails with a plain reason that names its limit, the helper is told to stop it, and the next run starts. A job whose helper reconnected while it ran is failed straight away, instead of waiting out its limit while the server showed online. Helpers update themselves.
