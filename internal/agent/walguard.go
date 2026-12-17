@@ -36,6 +36,15 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
+// guardHeldFull is the disk use from which even a held spool with no place
+// gives up its changes: a big load during a release must not fill the disk
+// and take every database on the server down (#1942).
+const guardHeldFull = 0.97
+
+// restartSaidFor is how long a restart is said to the control server, long
+// enough for one out of reach for a while to still record it (#1942).
+const restartSaidFor = 30 * time.Minute
+
 // The disk guard's limits.
 const (
 	GuardWaitingBytes = 2 << 30
@@ -75,10 +84,16 @@ type walSend struct {
 	// reboundAt is when the guard last restarted the database to bind its
 	// spool folder again (#1750).
 	reboundAt time.Time
-	// restartedAt is when that repair restarted the database (#1939): said
+	// RestartedAt is when that repair restarted the database (#1939): kept
+	// across a helper restart, so it is still said once (#1942), and said
 	// to the control server for the app's activity, and the copy trouble PostgreSQL
 	// still shows is not reported for repairGrace after it.
-	restartedAt time.Time
+	RestartedAt time.Time `json:"restartedAt,omitzero"`
+	// repairingAt is when the repair began, before the restart: a report sent
+	// while the restart is under way gets the same grace (#1942). The repair
+	// that finds the folder reachable after making it again has no restart,
+	// and has this grace alone.
+	repairingAt time.Time
 }
 
 // repairGrace is how long after the guard restarted a database to bind its
@@ -219,11 +234,14 @@ func (r *Reconciler) WALStates() []proto.WALState {
 		st.DroppedAt, st.Dropped, st.DroppedPrefix = w.DroppedAt, w.Dropped, w.DroppedPrefix
 		st.PGWALBytes, st.ArchiveReady, st.ArchiveFailing = w.pg.WALBytes, w.pg.Ready, w.pg.Failing
 		st.ArchiveOldestSecs = int64(w.pg.OldestReady / time.Second)
-		if !w.restartedAt.IsZero() {
-			st.RestartedAt = w.restartedAt
-			if r.now().Sub(w.restartedAt) < repairGrace {
-				st.ArchiveReady, st.ArchiveFailing, st.ArchiveOldestSecs = 0, false, 0
-			}
+		// The restart is said only while its grace lasts, enough for the
+		// control server to record it once: after, it would be repeated with
+		// every report and cost a query each (#1942).
+		if !w.RestartedAt.IsZero() && r.now().Sub(w.RestartedAt) < restartSaidFor {
+			st.RestartedAt = w.RestartedAt
+		}
+		if at := laterOf(w.RestartedAt, w.repairingAt); !at.IsZero() && r.now().Sub(at) < repairGrace {
+			st.ArchiveReady, st.ArchiveFailing, st.ArchiveOldestSecs = 0, false, 0
 		}
 		r.spoolMu.Unlock()
 		out = append(out, st)
@@ -317,6 +335,12 @@ func (r *Reconciler) GuardSpools(ctx context.Context) {
 		r.rebind(ctx, k, id, now)
 		n, size, oldest := spoolWaiting(s.dir)
 		if n == 0 {
+			continue
+		}
+		// A database a deploy holds, with no place yet, is on its way to its
+		// first generation: a drop with no place ("-") could end that
+		// generation before it began (#1942). The switch gives it a place.
+		if s.archive == nil && s.was == "" && full < guardHeldFull && r.held(id) {
 			continue
 		}
 		waited := now.Sub(oldest) > GuardWaitedFor
@@ -458,8 +482,8 @@ func (r *Reconciler) loadGuard() map[string]*walSend {
 	var kept map[string]*walSend
 	if json.Unmarshal(b, &kept) == nil {
 		for k, w := range kept {
-			if w != nil && (!w.DroppedAt.IsZero() || w.Place != "" || !w.UnlistedAt.IsZero()) {
-				out[k] = &walSend{DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix, Place: w.Place, UnlistedAt: w.UnlistedAt, GoneAt: w.GoneAt}
+			if w != nil && (!w.DroppedAt.IsZero() || w.Place != "" || !w.UnlistedAt.IsZero() || !w.RestartedAt.IsZero()) {
+				out[k] = &walSend{DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix, Place: w.Place, UnlistedAt: w.UnlistedAt, GoneAt: w.GoneAt, RestartedAt: w.RestartedAt}
 			}
 		}
 	}
@@ -473,8 +497,8 @@ func (r *Reconciler) saveGuardLocked() {
 	}
 	kept := map[string]*walSend{}
 	for k, w := range r.sends {
-		if !w.DroppedAt.IsZero() || w.Place != "" || !w.UnlistedAt.IsZero() {
-			kept[k] = &walSend{DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix, Place: w.Place, UnlistedAt: w.UnlistedAt, GoneAt: w.GoneAt}
+		if !w.DroppedAt.IsZero() || w.Place != "" || !w.UnlistedAt.IsZero() || !w.RestartedAt.IsZero() {
+			kept[k] = &walSend{DroppedAt: w.DroppedAt, Dropped: w.Dropped, DroppedPrefix: w.DroppedPrefix, Place: w.Place, UnlistedAt: w.UnlistedAt, GoneAt: w.GoneAt, RestartedAt: w.RestartedAt}
 		}
 	}
 	b, _ := json.Marshal(kept)
@@ -522,6 +546,14 @@ func (r *Reconciler) listedAgain(key string) {
 	r.saveGuardLocked()
 }
 
+// laterOf is the later of two times (the zero time is the earliest).
+func laterOf(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
 // rebindEvery is how long the guard waits before restarting a database
 // again to bind its spool folder.
 const rebindEvery = time.Hour
@@ -551,6 +583,11 @@ func (r *Reconciler) rebind(ctx context.Context, k, id string, now time.Time) {
 	if err := MakeSpoolDir(filepath.Join(root, id, tl)); err != nil {
 		return
 	}
+	// The repair has begun: what PostgreSQL still shows of the failed copies
+	// is not reported from now, through the restart and the grace after it.
+	r.spoolMu.Lock()
+	w.repairingAt = now
+	r.spoolMu.Unlock()
 	ask := r.PGArchive
 	if ask == nil {
 		ask = r.askPGArchive
@@ -581,7 +618,8 @@ func (r *Reconciler) rebind(ctx context.Context, k, id string, now time.Time) {
 		return
 	}
 	r.spoolMu.Lock()
-	w.restartedAt = now
+	w.RestartedAt = now
+	r.saveGuardLocked()
 	r.spoolMu.Unlock()
 	if r.Logf != nil {
 		r.Logf("Database %s could not reach its spool folder (it was removed under it), so it was restarted to bind the folder again; its waiting changes are copied now.", id)

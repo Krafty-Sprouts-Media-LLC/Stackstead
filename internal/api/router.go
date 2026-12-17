@@ -441,6 +441,9 @@ func NewRouter(d Deps) *http.ServeMux {
 	mcp.RegisterActions(d.Actions)
 	{
 		inv := investigate.Deps{Pool: d.Pool, Box: d.Box, Now: d.Now}
+		if d.Updates != nil {
+			inv.Update = d.Updates.State
+		}
 		if d.LogJobs != nil {
 			inv.Jobs = d.LogJobs
 		}

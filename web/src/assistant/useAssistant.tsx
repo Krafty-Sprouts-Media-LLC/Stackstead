@@ -22,6 +22,8 @@ export type Subject = {
 	label: string
 	context: PageContext /** The subject is a whole app (and an environment), not a part or a server. */
 	app?: boolean
+	/** The first questions to offer, when "How is <label> doing?" would read badly. */
+	chips?: string[]
 }
 
 /** One thing in the conversation on screen. */

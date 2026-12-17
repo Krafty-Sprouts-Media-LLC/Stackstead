@@ -7,12 +7,15 @@ package deploys
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
@@ -40,6 +43,9 @@ type StagedChange struct {
 	Tried  bool   `json:"tried,omitempty"`
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`
+	// Locked, when set, says why this change cannot be undone: Undo and Undo
+	// all leave it (#1956).
+	Locked string `json:"locked,omitempty"`
 }
 
 // text shows a JSON value plainly: strings without quotes.
@@ -109,6 +115,10 @@ func Pending(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uu
 		}
 		rows.Close()
 	}
+	onGH, err := buildsOnGitHub(ctx, q, wsID, envID)
+	if err != nil {
+		return nil, err
+	}
 	var out []StagedChange
 	for _, s := range svcs {
 		id := s.ID
@@ -124,6 +134,9 @@ func Pending(ctx context.Context, q db.Querier, box *secrets.Box, wsID, envID uu
 			c := StagedChange{ID: "image:" + id.String(), Kind: KindImage, ServiceID: &id, ServiceName: s.Name, Target: "tag", Change: "changed", Before: s.LiveTag, After: s.Tag}
 			if s.Image != s.LiveImage {
 				c.Target, c.Before, c.After = "image", s.LiveImage+":"+s.LiveTag, s.Image+":"+s.Tag
+			}
+			if switchingToGitHub(s, onGH) {
+				c.Locked = "Switching to GitHub's image; it is replaced on the next GitHub build."
 			}
 			out = append(out, c)
 		}
@@ -160,6 +173,10 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 	}
 	n := 0
 	want := func(id string) bool { return ids == nil || slices.Contains(ids, id) }
+	onGH, err := buildsOnGitHub(ctx, q, wsID, envID)
+	if err != nil {
+		return 0, err
+	}
 	fresh := map[uuid.UUID]bool{}
 	for _, s := range svcs {
 		if s.LiveSettings == nil {
@@ -167,7 +184,8 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 			continue
 		}
 		// As in Pending: a part built from code has no image change to undo.
-		if s.Source.Active != services.SourceGit && s.LiveTag != "" && want("image:"+s.ID.String()) && (s.Tag != s.LiveTag || s.Image != s.LiveImage) {
+		// The switch to GitHub's image is left as it is (#1956).
+		if s.Source.Active != services.SourceGit && s.LiveTag != "" && want("image:"+s.ID.String()) && (s.Tag != s.LiveTag || s.Image != s.LiveImage) && !switchingToGitHub(s, onGH) {
 			q1 := `update services set image = live_image, tag = live_tag where workspace_id = $1 and id = $2`
 			if strings.HasPrefix(s.LiveImage, builtPrefix) && s.Source.Git.RepoID != 0 {
 				// It runs an image built from Git and was switched to a
@@ -212,6 +230,30 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 	}
 	v, err := variables.Discard(ctx, q, wsID, envID, varIDs, fresh)
 	return n + v, err
+}
+
+// buildsOnGitHub says whether the app of environment envID builds on GitHub
+// and envID is its production environment. An environment that is not in the
+// workspace says no.
+func buildsOnGitHub(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) (bool, error) {
+	var on bool
+	err := q.QueryRow(ctx, `select p.build_where = 'github' and `+projects.ProductionEnvSQL+` is not distinct from e.id
+		from environments e join projects p on p.id = e.project_id
+		where e.id = $1 and e.workspace_id = $2`, envID, wsID).Scan(&on)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return on, err
+}
+
+// switchingToGitHub says whether s's image change is the app's move to GitHub
+// that has not deployed yet: it still runs the image built on the server
+// while it takes the one GitHub's workflow pushes. Undoing it would put the
+// part back on the server's builds, and a push would build it twice (#1956).
+// Once it has deployed from GitHub, a tag changed by hand is an ordinary
+// change and is undone as one.
+func switchingToGitHub(s services.Service, appBuildsOnGitHub bool) bool {
+	return appBuildsOnGitHub && s.Source.BeforeGitHub != nil && strings.HasPrefix(s.LiveImage, builtPrefix) && s.Source.Git.RepoID != 0
 }
 
 func mergeKeys(a, b map[string]json.RawMessage) map[string]bool {

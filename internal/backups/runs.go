@@ -98,7 +98,7 @@ func registerRunActions(reg *actions.Registry, d *Deps) {
 			var r Run
 			err := tx.QueryRow(ctx, `select `+runCols+` from backup_runs where workspace_id = $1 and id = $2`, c.WorkspaceID, in.RunID).
 				Scan(&r.ID, &r.WorkspaceID, &r.ServiceID, &r.StorageID, &r.ServerID, &r.Part, &r.Status, &r.Reason, &r.SnapshotID,
-					&r.Bytes, &r.Kept, &r.Trigger, &r.SQLite, &r.QueuedAt, &r.StartedAt, &r.FinishedAt)
+					&r.Bytes, &r.Kept, &r.Trigger, &r.SQLite, &r.QueuedAt, &r.StartedAt, &r.FinishedAt, &r.SourceBytes)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return actions.Result{}, ErrNotFound
 			}
@@ -167,6 +167,14 @@ func RunsFor(ctx context.Context, q db.Querier, ws uuid.UUID, actor actions.Acto
 	for i, p := range list {
 		ids[i] = p.ID
 	}
+	all, _, err := projects.Visible(ctx, q, actor, ws)
+	if err != nil {
+		return nil, err
+	}
+	names, err := VisibleNames(ctx, q, ws, all, ids)
+	if err != nil {
+		return nil, err
+	}
 	limit := f.Limit
 	if limit <= 0 || limit > 500 {
 		limit = 100
@@ -183,7 +191,8 @@ func RunsFor(ctx context.Context, q db.Querier, ws uuid.UUID, actor actions.Acto
 		var v RunView
 		x := &v.Run
 		err := r.Scan(&x.ID, &x.WorkspaceID, &x.ServiceID, &x.StorageID, &x.ServerID, &x.Part, &x.Status, &x.Reason,
-			&x.SnapshotID, &x.Bytes, &x.Kept, &x.Trigger, &x.SQLite, &x.QueuedAt, &x.StartedAt, &x.FinishedAt, &v.Service, &v.Storage)
+			&x.SnapshotID, &x.Bytes, &x.Kept, &x.Trigger, &x.SQLite, &x.QueuedAt, &x.StartedAt, &x.FinishedAt, &x.SourceBytes, &v.Service, &v.Storage)
+		x.Reason = HideHolder(x.Reason, names)
 		return v, err
 	})
 }
@@ -191,7 +200,7 @@ func RunsFor(ctx context.Context, q db.Querier, ws uuid.UUID, actor actions.Acto
 // runColsR is runCols for backup_runs as r.
 const runColsR = `r.id, coalesce(r.workspace_id, '00000000-0000-0000-0000-000000000000'), coalesce(r.service_id, '00000000-0000-0000-0000-000000000000'),
 	r.storage_id, coalesce(r.server_id, '00000000-0000-0000-0000-000000000000'), r.part, r.status, r.reason, r.snapshot_id, r.bytes, r.kept,
-	r.trigger, r.sqlite, r.queued_at, r.started_at, r.finished_at`
+	r.trigger, r.sqlite, r.queued_at, r.started_at, r.finished_at, r.source_bytes`
 
 // SetSaved stores what a succeeded backup counted. which is "tables", "keys"
 // or "files"; n may be zero. The other two columns stay null so SavedOf can

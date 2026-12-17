@@ -255,6 +255,7 @@ export function waitingCount(): number {
 
 /** The first questions offered above the box: about the page on screen, or the workspace. */
 function chipsFor(subject: Subject | null): string[] {
+	if (subject?.chips) return subject.chips
 	if (subject?.app) return [`How is ${subject.label} doing?`, 'What changed lately?', 'Is anything wrong?']
 	if (subject) return [`How is ${subject.label} doing?`, `What changed on ${subject.label} lately?`]
 	return ['What needs me today?', 'Which server should my next app go on?', 'What is the Stackstead way?']

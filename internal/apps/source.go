@@ -26,6 +26,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
 // The two kinds of source.
@@ -298,6 +299,32 @@ func renameServices(file []byte) ([]byte, [][2]string, error) {
 	return b, pairs, nil
 }
 
+// keepOldName adds a renamed service's old name to its extra network names, so
+// the stack's own addresses that still say it resolve (#1919). It says whether
+// it did: a name that cannot be a network name, or a service with all its
+// extra names already, is left to the note.
+func keepOldName(plan *compose.ImportPlan, old, now string) bool {
+	alias := strings.ToLower(old)
+	// A change of capitals only is the same name to the network: no alias.
+	if alias == now || !services.ValidAlias(alias) {
+		return false
+	}
+	for i := range plan.Services {
+		ps := &plan.Services[i]
+		if ps.Name != now {
+			continue
+		}
+		if len(ps.Settings.Aliases) >= services.MaxAliases {
+			return false
+		}
+		if !slices.Contains(ps.Settings.Aliases, alias) {
+			ps.Settings.Aliases = append(ps.Settings.Aliases, alias)
+		}
+		return true
+	}
+	return false
+}
+
 // readFromPlan plans file with the files pasted beside it, and proposes what
 // it holds, as a repository's Compose file is (fromPlan), less what only a
 // repository has: nothing is built, and nothing sits beside it on a disk.
@@ -324,6 +351,12 @@ func readFromPlan(ctx context.Context, p *Proposal, file []byte, pasted map[stri
 	p.Notes = plan.Report
 	var renamedTodo []string
 	for _, r := range renamed {
+		// The old name stays on the network as an extra name, so an address
+		// inside the file that still says it works (#1919).
+		if keepOldName(&plan, r[0], r[1]) {
+			p.Notes = append(p.Notes, compose.ReportLine{Level: compose.Info, Text: cut(r[0]) + " is called " + cut(r[1]) + " here: a service uses lowercase letters, digits and dashes. It still answers to " + cut(r[0]) + " inside the app, so an address that says " + cut(r[0]) + " keeps working."})
+			continue
+		}
 		p.Notes = append(p.Notes, compose.ReportLine{Level: compose.Info, Text: cut(r[0]) + " is called " + cut(r[1]) + " here: a service uses lowercase letters, digits and dashes. Anything that reaches it by its old name, including a default built into the image, must use " + cut(r[1]) + ": set the variable that holds the address."})
 		renamedTodo = append(renamedTodo, "Anything that reaches "+cut(r[1])+" by its old name, "+cut(r[0])+", including a default built into its image, must use "+cut(r[1])+": set the variable that holds the address.")
 	}

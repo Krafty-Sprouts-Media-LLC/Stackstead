@@ -99,16 +99,19 @@ type Attachment struct {
 // Run is one backup of one part of one service to one storage. ServiceID and
 // WorkspaceID are zero for the platform's own backup.
 type Run struct {
-	ID          uuid.UUID  `json:"id"`
-	WorkspaceID uuid.UUID  `json:"-"`
-	ServiceID   uuid.UUID  `json:"serviceId"`
-	StorageID   uuid.UUID  `json:"storageId"`
-	ServerID    uuid.UUID  `json:"serverId"`
-	Part        string     `json:"part"`
-	Status      string     `json:"status"`
-	Reason      string     `json:"reason"`
-	SnapshotID  string     `json:"snapshotId"`
-	Bytes       int64      `json:"bytes"`
+	ID          uuid.UUID `json:"id"`
+	WorkspaceID uuid.UUID `json:"-"`
+	ServiceID   uuid.UUID `json:"serviceId"`
+	StorageID   uuid.UUID `json:"storageId"`
+	ServerID    uuid.UUID `json:"serverId"`
+	Part        string    `json:"part"`
+	Status      string    `json:"status"`
+	Reason      string    `json:"reason"`
+	SnapshotID  string    `json:"snapshotId"`
+	Bytes       int64     `json:"bytes"` // added to the storage: what was new, not the backup's size
+	// SourceBytes is the size of what the backup holds (#1947); null for a
+	// run from before the helper reported it.
+	SourceBytes *int64     `json:"sourceBytes"`
 	Kept        bool       `json:"kept"`
 	Trigger     string     `json:"trigger"` // schedule, manual or undo
 	SQLite      bool       `json:"sqlite"`
@@ -309,12 +312,12 @@ func QueueRun(ctx context.Context, q db.Querier, r *Run) (created bool, err erro
 
 const runCols = `id, coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'), coalesce(service_id, '00000000-0000-0000-0000-000000000000'),
 	storage_id, coalesce(server_id, '00000000-0000-0000-0000-000000000000'), part, status, reason, snapshot_id, bytes, kept,
-	trigger, sqlite, queued_at, started_at, finished_at`
+	trigger, sqlite, queued_at, started_at, finished_at, source_bytes`
 
 func scanRun(r pgx.Row) (Run, error) {
 	var x Run
 	err := r.Scan(&x.ID, &x.WorkspaceID, &x.ServiceID, &x.StorageID, &x.ServerID, &x.Part, &x.Status, &x.Reason,
-		&x.SnapshotID, &x.Bytes, &x.Kept, &x.Trigger, &x.SQLite, &x.QueuedAt, &x.StartedAt, &x.FinishedAt)
+		&x.SnapshotID, &x.Bytes, &x.Kept, &x.Trigger, &x.SQLite, &x.QueuedAt, &x.StartedAt, &x.FinishedAt, &x.SourceBytes)
 	return x, err
 }
 

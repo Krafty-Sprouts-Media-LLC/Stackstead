@@ -87,7 +87,7 @@ func (s *server) deletedApps(w http.ResponseWriter, r *http.Request) {
 
 // backupTests is the workspace's restore-test setting, next run, and last result.
 func (s *server) backupTests(w http.ResponseWriter, r *http.Request) {
-	out, err := backups.TestsOf(r.Context(), s.Pool, workspaceFrom(r))
+	out, err := backups.TestsOf(r.Context(), s.Pool, workspaceFrom(r), actorFrom(r))
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return

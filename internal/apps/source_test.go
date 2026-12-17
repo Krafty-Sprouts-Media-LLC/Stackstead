@@ -293,10 +293,37 @@ func TestReadPastedLongFileName(t *testing.T) {
 	}
 }
 
-// A renamed service says that an address inside the file still using its old
-// name must change.
-func TestRenameNoteSaysOldAddressMustChange(t *testing.T) {
+// A renamed service keeps answering to its old name inside the stack, so an
+// address that still says it works (#1919), and the note says so.
+func TestRenamedServiceKeepsItsOldNameOnTheNetwork(t *testing.T) {
 	p := mustPasted(t, "services:\n  web:\n    image: nginx\n    depends_on: [a_b]\n  a_b:\n    image: nginx\n", nil)
+	said := ""
+	for _, n := range p.Notes {
+		said += n.Text + "\n"
+	}
+	if !strings.Contains(said, "a_b is called a-b here") || !strings.Contains(said, "still answers to a_b inside the app") {
+		t.Fatalf("notes = %q", said)
+	}
+	if len(p.Todo) != 0 {
+		t.Fatalf("todo = %q, want none: the old name still works", p.Todo)
+	}
+	for _, x := range p.Parts {
+		if x.Planned == nil {
+			continue
+		}
+		want := []string(nil)
+		if x.Name == "a-b" {
+			want = []string{"a_b"}
+		}
+		if !slices.Equal(x.Planned.Settings.Aliases, want) {
+			t.Fatalf("%s aliases = %v, want %v", x.Name, x.Planned.Settings.Aliases, want)
+		}
+	}
+}
+
+// An old name that cannot be a network name is still said: the address must change.
+func TestRenameNoteSaysOldAddressMustChange(t *testing.T) {
+	p := mustPasted(t, "services:\n  web:\n    image: nginx\n    depends_on: [a.b]\n  a.b:\n    image: nginx\n", nil)
 	said := ""
 	for _, n := range p.Notes {
 		said += n.Text + "\n"
@@ -304,7 +331,23 @@ func TestRenameNoteSaysOldAddressMustChange(t *testing.T) {
 	if !strings.Contains(said, "including a default built into the image, must use a-b: set the variable that holds the address") {
 		t.Fatalf("notes = %q", said)
 	}
-	if len(p.Todo) != 1 || !strings.Contains(p.Todo[0], "reaches a-b by its old name, a_b") {
+	if len(p.Todo) != 1 || !strings.Contains(p.Todo[0], "reaches a-b by its old name, a.b") {
 		t.Fatalf("todo = %q", p.Todo)
+	}
+}
+
+// A rename that only changes capitals adds no alias and does not say the old
+// name still answers: the network does not tell the two apart anyway.
+func TestRenameOfCapitalsOnlyAddsNoAlias(t *testing.T) {
+	p := mustPasted(t, "services:\n  web:\n    image: nginx\n    depends_on: [Cache]\n  Cache:\n    image: nginx\n", nil)
+	for _, n := range p.Notes {
+		if strings.Contains(n.Text, "still answers") {
+			t.Fatalf("note %q", n.Text)
+		}
+	}
+	for _, x := range p.Parts {
+		if x.Planned != nil && len(x.Planned.Settings.Aliases) != 0 {
+			t.Fatalf("%s aliases = %v", x.Name, x.Planned.Settings.Aliases)
+		}
 	}
 }

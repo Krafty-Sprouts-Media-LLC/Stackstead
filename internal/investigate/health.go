@@ -294,7 +294,7 @@ func registerHealth(reg *actions.Registry, d Deps) {
 			if err != nil {
 				return nil, err
 			}
-			list, err := backups.Coverage(ctx, tx, c.WorkspaceID, actions.Actor{Kind: actions.ActorSystem}, d.now())
+			list, err := backups.Coverage(ctx, tx, c.WorkspaceID, c.Actor, d.now())
 			if err != nil {
 				return nil, err
 			}
@@ -304,7 +304,11 @@ func registerHealth(reg *actions.Registry, d Deps) {
 					if err != nil {
 						return nil, err
 					}
-					return coverageAnswer(x, clean), nil
+					hide, err := newHider(ctx, tx, c)
+					if err != nil {
+						return nil, err
+					}
+					return coverageAnswer(x, func(s string) string { return hide.reason(clean(s)) }), nil
 				}
 			}
 			return map[string]any{"name": t.Name, "state": "not backed up", "untrusted_reason": "It follows no backup policy."}, nil

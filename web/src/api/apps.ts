@@ -208,6 +208,8 @@ export type StagedChange = {
 	after?: string
 	/** A part never deployed successfully, but a deploy of it ran and failed. */
 	tried?: boolean
+	/** Why this change cannot be undone, when it cannot (the switch to GitHub's image). */
+	locked?: string
 }
 
 const base = (ws: string) => `/api/v1/workspaces/${ws}`
