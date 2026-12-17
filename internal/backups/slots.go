@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,28 +33,43 @@ import (
 // Time limits of a slot-taking job. A job's limit is an hour plus the time
 // to move its data at slowRate; one of unknown size gets unknownLimit. None
 // goes over backupTimeout.
+//
+// The durations are atomic: tests shorten them while jobs of earlier tests
+// may still be running.
 var (
-	minSlotLimit     = time.Hour
-	unknownSlotLimit = 3 * time.Hour
+	minSlotLimit     = durationOf(time.Hour)
+	unknownSlotLimit = durationOf(3 * time.Hour)
 	// slowRate is a slow but working link and disk, in bytes a second.
 	slowRate int64 = 2 << 20
 	// cancelGrace is how long after its limit the helper has to say the job
 	// ended, before the control server stops waiting and tells it to stop.
-	cancelGrace = 30 * time.Second
+	cancelGrace = durationOf(30 * time.Second)
 	// lostLook is how often a running job looks at its helper's connection.
-	lostLook = 10 * time.Second
+	lostLook = durationOf(10 * time.Second)
 )
+
+// atomicDuration is a time.Duration safe to change while it is read.
+type atomicDuration struct{ v atomic.Int64 }
+
+func durationOf(d time.Duration) *atomicDuration {
+	a := &atomicDuration{}
+	a.v.Store(int64(d))
+	return a
+}
+
+func (a *atomicDuration) get() time.Duration  { return time.Duration(a.v.Load()) }
+func (a *atomicDuration) set(d time.Duration) { a.v.Store(int64(d)) }
 
 // slotLimit is how long a job that moves bytes (0: not known) may run.
 func slotLimit(bytes int64) time.Duration {
 	if bytes <= 0 {
-		return min(unknownSlotLimit, backupTimeout)
+		return min(unknownSlotLimit.get(), backupTimeout)
 	}
 	secs := bytes / slowRate
 	if secs > int64(backupTimeout/time.Second) {
 		return backupTimeout
 	}
-	return min(minSlotLimit+time.Duration(secs)*time.Second, backupTimeout)
+	return min(minSlotLimit.get()+time.Duration(secs)*time.Second, backupTimeout)
 }
 
 // errSlot* are why a job's wait was ended by the control server.
@@ -197,7 +213,7 @@ func (s *slotJobs) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, lo
 
 	rctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	timer := time.AfterFunc(j.Timeout+cancelGrace, func() { stop(errSlotLimit) })
+	timer := time.AfterFunc(j.Timeout+cancelGrace.get(), func() { stop(errSlotLimit) })
 	defer timer.Stop()
 	// The helper stops its jobs when its connection ends, so a connection
 	// that began after the job was sent, or one that went, has lost its
@@ -206,7 +222,7 @@ func (s *slotJobs) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, lo
 	if d.ConnectedSince != nil {
 		if _, up := d.ConnectedSince(server); up {
 			go func() {
-				t := time.NewTicker(lostLook)
+				t := time.NewTicker(lostLook.get())
 				defer t.Stop()
 				for {
 					select {

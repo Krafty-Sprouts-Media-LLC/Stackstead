@@ -90,7 +90,13 @@ func BaseRetryAfter(fails int) time.Duration { return baseRetryAfter(fails) }
 // SetSlotLimits shrinks the limits of a slot-taking job and how soon one is
 // looked at, for a test.
 func SetSlotLimits(min, unknown, grace, look time.Duration) (restore func()) {
-	a, b, c, d := minSlotLimit, unknownSlotLimit, cancelGrace, lostLook
-	minSlotLimit, unknownSlotLimit, cancelGrace, lostLook = min, unknown, grace, look
-	return func() { minSlotLimit, unknownSlotLimit, cancelGrace, lostLook = a, b, c, d }
+	a, b, c, d := minSlotLimit.get(), unknownSlotLimit.get(), cancelGrace.get(), lostLook.get()
+	set := func(w, x, y, z time.Duration) {
+		minSlotLimit.set(w)
+		unknownSlotLimit.set(x)
+		cancelGrace.set(y)
+		lostLook.set(z)
+	}
+	set(min, unknown, grace, look)
+	return func() { set(a, b, c, d) }
 }
