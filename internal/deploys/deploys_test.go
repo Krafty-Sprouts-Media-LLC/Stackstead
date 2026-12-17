@@ -413,3 +413,36 @@ func TestStaged_UndoASwitchToTheRegistryBuildsFromGitAgain(t *testing.T) {
 		t.Fatalf("after Undo all, pending = %+v", p)
 	}
 }
+
+// #1956: while the app builds on GitHub its part pulls the image the workflow
+// pushed, so its image differs from the one it runs. Undo must not take the
+// part back to building on the server: a push would then build it here and
+// the workflow would build it again.
+func TestStaged_UndoWhileTheAppBuildsOnGitHubKeepsTheGitHubImage(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update services set image = '', tag = '', source = '{"active":"git","git":{"installationId":42,"repoId":7,"fullName":"harbourpine/booking","branch":"main"}}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	f.deployAll(t)
+	if _, err := f.pool.Exec(ctx, `update services set live_image = 'stackstead/268885cb', live_tag = '463f27b4-09b93d5-df886d4d5' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	// What moving the app to GitHub does to the part.
+	if _, err := f.pool.Exec(ctx, `update services set image = 'ghcr.io/org/web', tag = 'main', source = '{"active":"registry","beforeGitHub":{"image":"","tag":""},"git":{"installationId":42,"repoId":7,"fullName":"harbourpine/booking","branch":"main"}}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update projects set build_where = 'github' where production_env_id = $1`, f.env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deploys.Discard(ctx, f.pool, f.ws, f.env, nil); err != nil {
+		t.Fatal(err)
+	}
+	var active, image string
+	if err := f.pool.QueryRow(ctx, `select source->>'active', image from services where id = $1`, f.web).Scan(&active, &image); err != nil {
+		t.Fatal(err)
+	}
+	if active != "registry" || image != "ghcr.io/org/web" {
+		t.Fatalf("Undo changed a part of an app that builds on GitHub: source %q, image %q", active, image)
+	}
+}

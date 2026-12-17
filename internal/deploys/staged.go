@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
@@ -160,6 +161,11 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 	}
 	n := 0
 	want := func(id string) bool { return ids == nil || slices.Contains(ids, id) }
+	var buildsOnGitHub bool
+	if err := q.QueryRow(ctx, `select p.build_where = 'github' and `+projects.ProductionEnvSQL+` is not distinct from e.id
+		from environments e join projects p on p.id = e.project_id where e.id = $1`, envID).Scan(&buildsOnGitHub); err != nil {
+		return 0, err
+	}
 	fresh := map[uuid.UUID]bool{}
 	for _, s := range svcs {
 		if s.LiveSettings == nil {
@@ -167,7 +173,10 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 			continue
 		}
 		// As in Pending: a part built from code has no image change to undo.
-		if s.Source.Active != services.SourceGit && s.LiveTag != "" && want("image:"+s.ID.String()) && (s.Tag != s.LiveTag || s.Image != s.LiveImage) {
+		// A part of an app that builds on GitHub pulls the image the workflow
+		// pushes: that image is the switch to GitHub, not a stray edit, and
+		// undoing it must not put the part back on the server's builds (#1956).
+		if s.Source.Active != services.SourceGit && s.LiveTag != "" && want("image:"+s.ID.String()) && (s.Tag != s.LiveTag || s.Image != s.LiveImage) && !onGitHub(s, buildsOnGitHub) {
 			q1 := `update services set image = live_image, tag = live_tag where workspace_id = $1 and id = $2`
 			if strings.HasPrefix(s.LiveImage, builtPrefix) && s.Source.Git.RepoID != 0 {
 				// It runs an image built from Git and was switched to a
@@ -212,6 +221,12 @@ func Discard(ctx context.Context, q db.Querier, wsID, envID uuid.UUID, ids []str
 	}
 	v, err := variables.Discard(ctx, q, wsID, envID, varIDs, fresh)
 	return n + v, err
+}
+
+// onGitHub says whether s is a part of an app that builds on GitHub, running
+// the image GitHub's workflow pushed instead of building from Git here.
+func onGitHub(s services.Service, appBuildsOnGitHub bool) bool {
+	return appBuildsOnGitHub && s.Source.BeforeGitHub != nil
 }
 
 func mergeKeys(a, b map[string]json.RawMessage) map[string]bool {
