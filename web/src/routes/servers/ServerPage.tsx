@@ -32,7 +32,7 @@ import { DiskFill } from '@/routes/servers/disk'
 import { ServerHead } from '@/routes/servers/head'
 import { HelperLinkProblem } from '@/routes/servers/helperlink'
 import { fullIn, type Software, steady, usage } from '@/routes/servers/parts'
-import { metricsQuery, serverQuery } from '@/routes/servers/queries'
+import { metricsQuery, useServer } from '@/routes/servers/queries'
 import { ReachProblem } from '@/routes/servers/reach'
 import type { ServerBuilds } from '@/routes/servers/ServerSettings'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -44,7 +44,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const w = useCurrentWorkspace()
 	const appKey = useAppKey()
 	const navigate = useNavigate()
-	const server = useQuery(serverQuery(w.id, id))
+	const server = useServer(w.id, id)
 	const s = server.data as (Server & Software & { builds?: ServerBuilds }) | undefined
 	const m = useQuery({ ...metricsQuery(w.id, id, range), enabled: !!s && s.status !== 'waiting' })
 	const ov = useQuery(overviewQuery(w.id, '1h'))
