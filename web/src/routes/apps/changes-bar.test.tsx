@@ -472,6 +472,30 @@ describe('Review', () => {
 		expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/deploy'))).toBe(false)
 	})
 
+	// #1956: the switch to GitHub's image cannot be undone, and says why.
+	it('offers no Undo for the switch to GitHub, and says why', async () => {
+		const SWITCH = {
+			id: 'image:s1',
+			kind: 'image',
+			serviceId: 's1',
+			serviceName: 'web',
+			target: 'image',
+			change: 'changed',
+			before: 'stackstead/abc:1',
+			after: 'ghcr.io/org/web:main',
+			locked: "Switching to GitHub's image; it is replaced on the next GitHub build.",
+		}
+		api('developer', {
+			[`GET ${W}/environments/e1/staged`]: { body: { changes: [SWITCH, MEMORY] } },
+		})
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Review' }))
+		const sheet = await screen.findByRole('dialog')
+		expect(within(sheet).getByText(/it is replaced on the next GitHub build/)).toBeInTheDocument()
+		expect(within(sheet).getAllByRole('button', { name: /^Undo web/ })).toHaveLength(1)
+		expect(within(sheet).getByRole('button', { name: 'Undo web · Memory' })).toBeInTheDocument()
+	})
+
 	it('names the first deploy: what starts first, then the rest', async () => {
 		api('developer', {
 			[`GET ${W}/projects`]: {

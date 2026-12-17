@@ -291,7 +291,7 @@ export function StagedBar({ envId }: { envId: string }) {
 			d.environmentId === envId &&
 			d.serviceIds.some((id) => targetIds.has(id)),
 	)
-	const discardable = list.filter((r) => r.kind !== 'service')
+	const discardable = list.filter((r) => r.kind !== 'service' && !r.locked)
 
 	const discard = async (ids: string[] | null, what: string) => {
 		setBusy(ids ? ids.join() : 'all')
@@ -672,8 +672,9 @@ function Change({ r, busy, onUndo }: { r: StagedChange; busy: string | null; onU
 						</>
 					)}
 				</p>
+				{r.locked && <p className="mt-0.5 text-note text-ink-3">{r.locked}</p>}
 			</div>
-			{r.kind !== 'service' && (
+			{r.kind !== 'service' && !r.locked && (
 				<Button
 					size="xs"
 					variant="ghost"
