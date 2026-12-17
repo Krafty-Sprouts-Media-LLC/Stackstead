@@ -57,6 +57,7 @@ type DeployLine struct {
 
 // AlertLine is an alert in what, why it matters, what to do form.
 type AlertLine struct {
+	ID         uuid.UUID  `json:"id"`
 	Title      string     `json:"title"`
 	Severity   string     `json:"severity"`
 	State      string     `json:"state"`
@@ -68,6 +69,17 @@ type AlertLine struct {
 	// The cause, as far as Stackstead can tell: known, likely or none.
 	CauseStrength string `json:"cause_strength,omitempty"`
 	Cause         string `json:"untrusted_cause,omitempty"`
+	// Server and Parts are for a grouped backup alert: its server, and every
+	// part it holds, only those of apps the caller may see.
+	Server string      `json:"server,omitempty"`
+	Parts  []AlertPart `json:"parts,omitempty"`
+}
+
+// AlertPart is a part (of a service) in a grouped backup alert.
+type AlertPart struct {
+	App     string `json:"app"`
+	Service string `json:"service"`
+	Part    string `json:"part,omitempty"`
 }
 
 // ChangeLine is one thing that changed around a service.
@@ -450,17 +462,26 @@ func alertsFor(ctx context.Context, tx pgx.Tx, c actions.Call, svc *uuid.UUID, o
 		return nil, err
 	}
 	out := make([]AlertLine, 0, len(lines))
+	hide, err := newHider(ctx, tx, c)
+	if err != nil {
+		return nil, err
+	}
 	for _, l := range lines {
+		l.ID = l.id
 		// A grouped backup alert names the apps it holds: someone who sees only some read only those (#1951).
-		if l.kind == alerts.KindBackupGroup && !all {
+		if l.kind == alerts.KindBackupGroup {
 			every := alerts.GroupMembersOf(ctx, tx, l.id, time.Now()) // none once it has ended
 			var seen []alerts.GroupMember
 			for _, m := range every {
-				if slices.Contains(ids, m.App) {
+				if all || slices.Contains(ids, m.App) {
 					seen = append(seen, m)
+					l.Parts = append(l.Parts, AlertPart{App: m.AppName, Service: m.Name})
 				}
 			}
-			l.Title, l.What, l.Todo = alerts.GroupWords(l.name, l.detail, seen, len(every))
+			l.Server = l.name
+			if !all {
+				l.Title, l.What, l.Todo = alerts.GroupWords(l.name, hide.reason(l.detail), seen, len(every))
+			}
 		}
 		out = append(out, l.AlertLine)
 	}

@@ -138,7 +138,11 @@ export function ControlPage({
 					<AskButton
 						label="Ask"
 						question="Is the control server healthy?"
-						subject={{ label: 'The control server', context: { kind: 'explain' } }}
+						subject={{
+							label: 'The control server',
+							context: { kind: 'explain' },
+							chips: ['Is the control server healthy?', 'Is an update ready?'],
+						}}
 					/>
 					{u?.sourceSet && u.offer && !updating && (
 						<Button onClick={update.start} disabled={update.applying}>
@@ -380,7 +384,11 @@ function Overview({
 							className="text-brand"
 							onClick={() =>
 								assistant?.shortcut(
-									{ label: 'Stackstead update', context: { kind: 'explain' } },
+									{
+										label: 'Stackstead update',
+										context: { kind: 'explain' },
+										chips: ['What changes in this version?', 'Is anything stopping me from updating?'],
+									},
 									'Should I update Stackstead now?',
 								)
 							}
