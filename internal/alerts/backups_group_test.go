@@ -422,3 +422,40 @@ func TestNoKeyGroupIsHeldUnderTheKeyAlert(t *testing.T) {
 		t.Fatalf("emails = %v, group %d; want the key alert's only", g.rec.subjects(), g.open(t, alerts.KindBackupGroup))
 	}
 }
+
+// Whoever was sent a group as theirs hears when it ends.
+func TestEndedGroupIsMineForWhoWasSentIt(t *testing.T) {
+	g := newGWorld(t)
+	g.app(t, "store", "web")
+	g.app(t, "blog", "web")
+	ctx := context.Background()
+	b := &alerts.Backups{E: g.e}
+	g.skipNight(t, b)
+	var id, srv, ch uuid.UUID
+	if err := g.pool.QueryRow(ctx, `select id, server_id from alerts where kind = $1`, alerts.KindBackupGroup).Scan(&id, &srv); err != nil {
+		t.Fatal(err)
+	}
+	_ = g.pool.QueryRow(ctx, `select id from notification_channels limit 1`).Scan(&ch)
+	mine, other := uuid.New(), uuid.New()
+	for _, u := range []uuid.UUID{mine, other} {
+		if _, err := g.pool.Exec(ctx, `insert into users (id, email, password_hash) values ($1, $2, 'x')`, u, u.String()+"@example.com"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for u, m := range map[uuid.UUID]bool{mine: true, other: false} {
+		if _, err := g.pool.Exec(ctx, `insert into notification_outbox (id, channel_id, message, alert_id, user_id, mine) values (gen_random_uuid(), $1, '{}', $2, $3, $4)`, ch, id, u, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := g.e.RouteOf(ctx, g.pool, alerts.Alert{WorkspaceID: &g.ws, Kind: alerts.KindBackupGroup, Severity: alerts.Action}.Stored(id))
+	if len(r.Mine) != 1 || r.Mine[0] != mine {
+		t.Fatalf("mine = %v, want only who was sent it as theirs", r.Mine)
+	}
+}
+
+func TestGroupWordsOfAnEndedGroupNameNothing(t *testing.T) {
+	title, what, _ := alerts.GroupWords("biokpo", busyReason, nil, 0)
+	if title != "Backups skipped on biokpo" || strings.Contains(what, "(") || strings.Contains(what, "part") || strings.Contains(what, "app") {
+		t.Fatalf("title %q, what %q", title, what)
+	}
+}

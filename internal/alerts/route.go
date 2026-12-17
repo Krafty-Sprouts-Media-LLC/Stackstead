@@ -198,6 +198,22 @@ func mine(ctx context.Context, q db.Querier, kind string, svc, project uuid.UUID
 // groupPeople are the people added to any app that has a part in a grouped
 // backup alert: those who take "only what is mine" are told of it for theirs.
 func (e *Engine) groupPeople(ctx context.Context, q db.Querier, a Alert) []uuid.UUID {
+	if a.id != uuid.Nil {
+		// Ending: whoever was sent its opening or a reminder as theirs hears it ends.
+		rows, err := q.Query(ctx, `select distinct user_id from notification_outbox where alert_id = $1 and mine and user_id is not null`, a.id)
+		if err != nil {
+			return nil
+		}
+		defer rows.Close()
+		var out []uuid.UUID
+		for rows.Next() {
+			var id uuid.UUID
+			if rows.Scan(&id) == nil {
+				out = append(out, id)
+			}
+		}
+		return out
+	}
 	if a.WorkspaceID == nil || a.ServerID == nil {
 		return nil
 	}

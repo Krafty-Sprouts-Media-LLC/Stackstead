@@ -159,6 +159,8 @@ type Alert struct {
 	Quiet bool
 	// ServerID is the server a grouped backup alert is about; nil for every other kind.
 	ServerID *uuid.UUID
+	// id is the stored alert, set when it is being resolved.
+	id uuid.UUID
 	// Cause is why it happened, as far as Stackstead can tell; nil for
 	// kinds that take none.
 	Cause *Cause
@@ -418,7 +420,7 @@ func (e *Engine) clear(ctx context.Context, ws *uuid.UUID, kind string, subject 
 	if _, err := tx.Exec(ctx, `update alerts set state = 'resolved', resolved_at = $2 where id = $1`, id, now); err != nil {
 		return err
 	}
-	a.WorkspaceID, a.Kind, a.SubjectID = ws, kind, subject
+	a.WorkspaceID, a.Kind, a.SubjectID, a.id = ws, kind, subject, id
 	a.Title, a.What, a.Matters, a.Todo = Recovery(kind, a.Name, now.Sub(opened))
 	// Snoozed, or held and never sent: no "back" message, but Activity
 	// still records that it ended.

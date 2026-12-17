@@ -120,17 +120,19 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		}
 		// The parts a grouped backup alert is about, those of apps this person can see; for
 		// someone who sees only some apps, its words name only those (#1951).
-		if st == "open" && kind == alerts.KindBackupGroup {
+		if kind == alerts.KindBackupGroup {
 			members := []map[string]any{}
 			var seen []alerts.GroupMember
-			every := alerts.GroupMembersOf(r.Context(), s.Pool, id, s.Now())
+			every := alerts.GroupMembersOf(r.Context(), s.Pool, id, s.Now()) // none once it has ended
 			for _, m := range every {
 				if all || slices.Contains(ids, m.App) {
 					seen = append(seen, m)
 					members = append(members, map[string]any{"serviceId": m.Service, "name": m.Name, "appId": m.App, "app": m.AppName})
 				}
 			}
-			item["members"] = members
+			if st == "open" {
+				item["members"] = members
+			}
 			if !all {
 				item["title"], item["what"], item["todo"] = alerts.GroupWords(name, detail, seen, len(every))
 			}

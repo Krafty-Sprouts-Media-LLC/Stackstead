@@ -113,24 +113,27 @@ func GroupWords(server, reason string, ms []GroupMember, total int) (title, what
 	if cause != "" {
 		cause = strings.ToUpper(cause[:1]) + cause[1:]
 	}
-	size, list := count(total, "part"), ""
+	size, list := " for "+count(total, "part"), ""
+	if total == 0 && len(ms) == 0 {
+		size = "" // nothing to count or name: an ended group read by someone who sees none of it
+	}
 	if len(ms) > 0 {
 		apps, parts, l := naming(ms)
-		size, list = count(apps, "app")+" ("+count(parts, "part")+")", l
+		size, list = " for "+count(apps, "app")+" ("+count(parts, "part")+")", l
 	}
 	if skipped {
 		if len(ms) == 0 {
-			return "Backups skipped on " + server + " for " + size, server + " skipped backups for " + size + ". " + cause,
+			return "Backups skipped on " + server + size, server + " skipped backups" + size + ". " + cause,
 				"Check that " + server + " is online and not overloaded; its next scheduled backups run on their own."
 		}
-		return "Backups skipped on " + server + ": " + size, server + " skipped backups for " + size + ": " + list + ". " + cause,
+		return "Backups skipped on " + server + ":" + size[len(" for"):], server + " skipped backups" + size + ": " + list + ". " + cause,
 			"Check that " + server + " is online and not overloaded; its next scheduled backups run on their own, or choose Back up now on Backups."
 	}
 	todo = "Open Backups to read the reason, put it right, then choose Back up now. They back up again on their own once it is."
 	if len(ms) == 0 {
-		return "Backups failing on " + server + " for " + size, "Backups on " + server + " failed for " + size + ", all for the same reason. " + reason, todo
+		return "Backups failing on " + server + size, "Backups on " + server + " failed" + size + ", all for the same reason. " + reason, todo
 	}
-	return "Backups failing on " + server + ": " + size, "Backups on " + server + " failed for " + size + ", all for the same reason: " + list + ". " + reason, todo
+	return "Backups failing on " + server + ":" + size[len(" for"):], "Backups on " + server + " failed" + size + ", all for the same reason: " + list + ". " + reason, todo
 }
 
 func groupAlert(ws, server uuid.UUID, serverName, reason string, ms []GroupMember) Alert {
