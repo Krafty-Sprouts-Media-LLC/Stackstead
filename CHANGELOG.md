@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.0.3] - 2026-12-17
+
+The assistant can now see Stackstead's own version and the update that is ready, and backup runs and alerts across all your servers, naming only the apps you can see. The Backups page shows the real size of each app's backups and a part's latest restore test with its reason, and backup alerts name the app beside the part. Renaming a server or a part keeps you on its page, a new database's spool folder is kept safer through its first deploy, and Discard no longer switches a part off Build on GitHub. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - A database's folder for its unsent changes now survives a new app's first deploy in more cases (#1942). A server check that started just before the deploy switched no longer removes the folder or stops the database, the hold lasts through a slow release step (up to its 30 minute limit) instead of ending after 30 minutes from the start, and the disk guard no longer drops the changes of a database whose first deploy is still under way (unless the disk is 97% full). A hold never outlasts its deploy by more than the release step's limit.
