@@ -488,6 +488,13 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 			if err == nil {
 				_, err = tx.Exec(ctx, `update services set settings = jsonb_set(settings, '{memoryBytes}', to_jsonb($2::bigint)) where id = $1`, id, int64(x.MemoryMB)<<20)
 			}
+			// A renamed service's old name still reaches it (#1919).
+			if err == nil && x.Planned != nil && len(x.Planned.Settings.Aliases) > 0 {
+				if err = services.NamesFree(ctx, tx, envID, id, x.Planned.Settings.Aliases); err == nil {
+					names, _ := json.Marshal(x.Planned.Settings.Aliases)
+					_, err = tx.Exec(ctx, `update services set settings = jsonb_set(settings, '{aliases}', $2::jsonb) where id = $1`, id, names)
+				}
+			}
 		default:
 			ps := partService(x, p)
 			ps.Vars = slices.DeleteFunc(ps.Vars, func(v compose.PlannedVar) bool { _, ok := shared[v.Name]; return ok })

@@ -353,6 +353,21 @@ func TestCreateFromCompose(t *testing.T) {
 	}
 }
 
+// #1919: a renamed service keeps its old name on the network, an app part and
+// a database Stackstead makes alike, so Plausible's own addresses still work.
+func TestCreateFromComposeKeepsOldNamesAsAliases(t *testing.T) {
+	w := newSourceWorld(t, nil)
+	in := CreateInput{Source: plausibleSource(plausibleMounts), ServerID: w.server, Parts: []Part{{Name: "plausible", Kind: KindImage, Public: true, Port: 8000, MemoryMB: 512}}}
+	if _, err := w.create(in); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"plausible-db": `["plausible_db"]`, "plausible-events-db": `["plausible_events_db"]`, "plausible": ""} {
+		if got := w.one(t, `select coalesce(settings->'aliases', 'null'::jsonb)::text from services where name = $1`, name); want == "" && got != "null" || want != "" && got != want {
+			t.Errorf("%s aliases = %s, want %s", name, got, want)
+		}
+	}
+}
+
 // A file mounted from beside the Compose file that was not pasted stops the
 // deploy and names the file.
 func TestCreateFromComposeMissingFile(t *testing.T) {

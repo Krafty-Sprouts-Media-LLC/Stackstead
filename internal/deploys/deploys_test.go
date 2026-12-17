@@ -413,3 +413,86 @@ func TestStaged_UndoASwitchToTheRegistryBuildsFromGitAgain(t *testing.T) {
 		t.Fatalf("after Undo all, pending = %+v", p)
 	}
 }
+
+// onGitHubFixture is a part of an app that builds on GitHub and has not
+// deployed from GitHub yet: it still runs the image built on the server.
+func onGitHubFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := setup(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update services set image = '', tag = '', source = '{"active":"git","git":{"installationId":42,"repoId":7,"fullName":"harbourpine/booking","branch":"main"}}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	f.deployAll(t)
+	if _, err := f.pool.Exec(ctx, `update services set live_image = 'stackstead/268885cb', live_tag = '463f27b4-09b93d5-df886d4d5' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	// What moving the app to GitHub does to the part.
+	if _, err := f.pool.Exec(ctx, `update services set image = 'ghcr.io/org/web', tag = 'main', source = '{"active":"registry","beforeGitHub":{"image":"","tag":""},"git":{"installationId":42,"repoId":7,"fullName":"harbourpine/booking","branch":"main"}}' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update projects set build_where = 'github' where production_env_id = $1`, f.env); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// #1956: while the app builds on GitHub its part pulls the image the workflow
+// pushed, so its image differs from the one it runs. Undo must not take the
+// part back to building on the server: a push would then build it here and
+// the workflow would build it again.
+func TestStaged_UndoWhileTheAppBuildsOnGitHubKeepsTheGitHubImage(t *testing.T) {
+	f := onGitHubFixture(t)
+	ctx := context.Background()
+	if _, err := deploys.Discard(ctx, f.pool, f.ws, f.env, nil); err != nil {
+		t.Fatal(err)
+	}
+	var active, image string
+	if err := f.pool.QueryRow(ctx, `select source->>'active', image from services where id = $1`, f.web).Scan(&active, &image); err != nil {
+		t.Fatal(err)
+	}
+	if active != "registry" || image != "ghcr.io/org/web" {
+		t.Fatalf("Undo changed a part of an app that builds on GitHub: source %q, image %q", active, image)
+	}
+}
+
+// #1956: that change is not offered for undoing, and says why.
+func TestStaged_TheSwitchToGitHubIsNotOfferedForUndo(t *testing.T) {
+	f := onGitHubFixture(t)
+	p := f.pending(t)
+	if len(p) != 1 || p[0].Kind != deploys.KindImage || p[0].Locked == "" {
+		t.Fatalf("pending = %+v, want one image change with a reason it stays", p)
+	}
+}
+
+// #1956: once the part has deployed from GitHub, a tag staged by hand is an
+// ordinary change and Undo restores it.
+func TestStaged_ATagEditedAfterAGitHubDeployCanBeUndone(t *testing.T) {
+	f := onGitHubFixture(t)
+	ctx := context.Background()
+	if _, err := f.pool.Exec(ctx, `update services set live_image = 'ghcr.io/org/web', live_tag = 'abc123@sha256:aa', tag = 'abc123@sha256:aa' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `update services set tag = 'v9' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	p := f.pending(t)
+	if len(p) != 1 || p[0].Kind != deploys.KindImage || p[0].Locked != "" {
+		t.Fatalf("pending = %+v, want one image change that can be undone", p)
+	}
+	if n, err := deploys.Discard(ctx, f.pool, f.ws, f.env, nil); err != nil || n != 1 {
+		t.Fatalf("Discard = %d, %v", n, err)
+	}
+	var tag string
+	if err := f.pool.QueryRow(ctx, `select tag from services where id = $1`, f.web).Scan(&tag); err != nil || tag != "abc123@sha256:aa" {
+		t.Fatalf("tag = %q, %v", tag, err)
+	}
+}
+
+// An environment that is not there is not an error to Discard.
+func TestStaged_UndoOfAnUnknownEnvironmentChangesNothing(t *testing.T) {
+	f := setup(t)
+	if n, err := deploys.Discard(context.Background(), f.pool, f.ws, uuid.New(), nil); err != nil || n != 0 {
+		t.Fatalf("Discard = %d, %v", n, err)
+	}
+}
