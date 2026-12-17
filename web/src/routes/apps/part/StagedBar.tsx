@@ -422,6 +422,7 @@ export function StagedBar({ envId }: { envId: string }) {
 				busy={busy}
 				error={error}
 				discardable={discardable}
+				someLocked={list.some((r) => r.locked)}
 				onDiscard={discard}
 				onDeploy={start}
 			/>
@@ -452,6 +453,8 @@ type ReviewProps = {
 	busy: string | null
 	error: string
 	discardable: StagedChange[]
+	// some change cannot be undone (the switch to GitHub's image): Undo all leaves it
+	someLocked: boolean
 	onDiscard: (ids: string[] | null, what: string) => void
 	onDeploy: () => void
 }
@@ -629,7 +632,14 @@ function Review(p: ReviewProps) {
 						<Button
 							variant="ghost"
 							disabled={!!p.busy}
-							onClick={() => p.onDiscard(null, 'Every change undone. Nothing changed on the server.')}
+							onClick={() =>
+								p.onDiscard(
+									null,
+									p.someLocked
+										? "Changes undone, except the switch to GitHub's image. Nothing changed on the server."
+										: 'Every change undone. Nothing changed on the server.',
+								)
+							}
 						>
 							Undo all
 						</Button>
