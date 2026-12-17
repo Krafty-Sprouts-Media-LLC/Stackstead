@@ -598,7 +598,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	go reacher.Run(runCtx)
 	go uptime.Run(runCtx, pool, &uptime.Prober{Pool: pool, Alerts: alertEngine, Gate: gate, Cause: rules.SiteCause}, logf)
 	moveChecker := &movecheck.Checker{Pool: pool, Jobs: engine, Hello: hub.Hello}
-	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, Now: time.Now, Logf: logf,
+	backupDeps := &backups.Deps{Pool: pool, Box: box, Jobs: engine, Online: hub.Connected, ConnectedSince: hub.ConnectedSince, Now: time.Now, Logf: logf,
 		Notify: &alerts.Backups{E: alertEngine}, Actual: engine.Actual, CopyImage: engine.CopyRunning, MayDeploy: engine.MayDeploy, MayDeployServer: engine.MayDeployServer,
 		CheckMove: moveChecker.Check, MoveStorageOK: moveChecker.StorageOK, SyncDNS: func(context.Context) { certs.SyncSoon() },
 		Push: func(ctx context.Context, server uuid.UUID) error { return engine.PushDesired(ctx, server, nil) },
@@ -637,6 +637,8 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			}
 			return errors.Join(errs...)
 		}}
+	// Its jobs take the server's backup slot with limits, before anything else holds the Deps (#1950).
+	backupDeps.WithSlots()
 	walDeps.Store(backupDeps)
 	movesBack.Store(backupDeps)
 	// The control server's own hourly backup, with restic run on this machine.
@@ -765,21 +767,21 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,
 		// Add an app proposes an image's own port (issue 454), read for the
-		// usual server platform.
-		ImagePorts: func(ctx context.Context, ws uuid.UUID, image string) ([]int, error) {
+		// platform of the server it runs on, or any the image offers (#1924).
+		ImagePorts: func(ctx context.Context, ws uuid.UUID, image, platform string) ([]int, error) {
 			auth, err := logins.For(ctx, pool, ws, image)
 			if err != nil {
 				return nil, err
 			}
-			return registry.ClientFromEnv().Ports(ctx, image, auth, "linux/amd64")
+			return registry.ClientFromEnv().Ports(ctx, image, auth, platform)
 		},
 		// Add an app from an image reads the same registry, with its folders too (#192).
-		ImageConfig: func(ctx context.Context, ws uuid.UUID, image string) (registry.ImageConfig, error) {
+		ImageConfig: func(ctx context.Context, ws uuid.UUID, image, platform string) (registry.ImageConfig, error) {
 			auth, err := logins.For(ctx, pool, ws, image)
 			if err != nil {
 				return registry.ImageConfig{}, err
 			}
-			return registry.ClientFromEnv().Config(ctx, image, auth, "linux/amd64")
+			return registry.ClientFromEnv().Config(ctx, image, auth, platform)
 		},
 	})
 	// Expired sessions, invites and password links are cleared hourly (issue 46).

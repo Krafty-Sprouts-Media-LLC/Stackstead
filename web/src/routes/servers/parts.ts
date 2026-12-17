@@ -7,6 +7,7 @@ import { gb, pct } from '@/lib/format'
 /** Tone and word for each connection state. */
 export const CONN: Record<Conn, [DotTone, string]> = {
 	online: ['ok', 'Online'],
+	reconnecting: ['warn', 'Reconnecting…'],
 	offline: ['err', 'Offline'],
 	waiting: ['run', 'Waiting for helper'],
 }

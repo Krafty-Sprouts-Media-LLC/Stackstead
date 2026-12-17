@@ -173,7 +173,7 @@ function Host({
 				href={`/${ws}/servers/${s.name}`}
 				className="flex min-w-0 items-center gap-2.5 md:w-42.5 md:shrink-0"
 			>
-				<Dot tone={online ? 'ok' : 'err'} />
+				<Dot tone={online ? 'ok' : s.status === 'reconnecting' ? 'warn' : 'err'} />
 				<span className="min-w-0 text-xs">
 					<b className="block truncate leading-name font-semibold">{s.name}</b>
 					<span className="block leading-normal text-ink-3">

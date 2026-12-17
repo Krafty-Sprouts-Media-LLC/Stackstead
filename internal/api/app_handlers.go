@@ -83,7 +83,15 @@ func (s *server) imagePort(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if s.ImagePorts != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		ports, err = s.ImagePorts(ctx, workspaceFrom(r), image)
+		// The server it will run on, when the page has one, picks the
+		// platform; with none, any the image offers (#1924).
+		var platform string
+		if id, perr := uuid.Parse(r.URL.Query().Get("server")); perr == nil && s.Pool != nil {
+			platform, err = apps.ServerPlatform(ctx, s.Pool, workspaceFrom(r), id)
+		}
+		if err == nil {
+			ports, err = s.ImagePorts(ctx, workspaceFrom(r), image, platform)
+		}
 		cancel()
 	}
 	out := map[string]any{"ports": []int{}, "port": FallbackPort, "found": false}
@@ -311,7 +319,7 @@ func (s *server) appSourceProposal(w http.ResponseWriter, r *http.Request) {
 	if body.Nested != nil {
 		src = *body.Nested
 	}
-	p, err := apps.ReadSource(r.Context(), src, s.imageLook(workspaceFrom(r)))
+	p, err := apps.ReadSource(r.Context(), src, s.imageLook(workspaceFrom(r), ""))
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -325,11 +333,11 @@ func (s *server) appSourceProposal(w http.ResponseWriter, r *http.Request) {
 
 // imageLook is how an image is read for ws: its registry, with the
 // workspace's saved logins. nil when this control server has none.
-func (s *server) imageLook(ws uuid.UUID) apps.ImageLook {
+func (s *server) imageLook(ws uuid.UUID, platform string) apps.ImageLook {
 	if s.ImageConfig == nil {
 		return nil
 	}
 	return func(ctx context.Context, image string) (registry.ImageConfig, error) {
-		return s.ImageConfig(ctx, ws, image)
+		return s.ImageConfig(ctx, ws, image, platform)
 	}
 }

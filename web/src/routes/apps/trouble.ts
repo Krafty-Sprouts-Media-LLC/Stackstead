@@ -15,7 +15,7 @@ import type { Project, WorkspaceDeployment } from '@/api/apps'
 export type Trouble = { tone: 'err' | 'warn'; why: string; deployFailed?: boolean }
 
 /** The alerts about a part's backups. A data-safety warning, not an outage: shown amber, never as the part failing (#1637). */
-export const BACKUP_KINDS = ['backup-failing', 'backup-late', 'backup-key-waiting']
+export const BACKUP_KINDS = ['backup-failing', 'backup-late', 'backup-key-waiting', 'backup-group']
 
 /** The alerts about a part's restore tests: the same class as backups, amber too (#1651). */
 export const RESTORE_TEST_KINDS = ['restore-test-failed', 'restore-test-none', 'restore-test-skipped']
@@ -91,6 +91,10 @@ export function groupStrips(alerts: Alert[]): Strip[] {
 export function partBackups(alerts: Alert[]): Map<string, BackupNote> {
 	const out = new Map<string, BackupNote>()
 	for (const a of alerts) {
+		// A grouped alert is about its server: each of its parts is failing (#1951).
+		if (a.state === 'open' && a.kind === 'backup-group')
+			for (const m of a.members ?? [])
+				out.set(m.serviceId, { why: a.title, waiting: false, kind: 'backup-failing' })
 		if (a.state !== 'open' || !a.serviceId || !isBackupAlert(a)) continue
 		const waiting = a.kind === 'backup-key-waiting'
 		const had = out.get(a.serviceId)
@@ -238,6 +242,20 @@ export function alertStrip(a: Alert): {
 export function serverAlerts(alerts: Alert[], serverId?: string): Alert[] {
 	if (!serverId) return []
 	return alerts.filter((a) => a.state === 'open' && a.subjectKind === 'server' && a.subjectId === serverId)
+}
+
+/**
+ * The open grouped backup alerts of a server (#1951): shown on its page, and on an app's page when
+ * the group holds one of the app's parts.
+ */
+export function backupGroups(alerts: Alert[], serverId?: string, partIds?: string[]): Alert[] {
+	return alerts.filter(
+		(a) =>
+			a.state === 'open' &&
+			a.kind === 'backup-group' &&
+			(!serverId || a.serverId === serverId) &&
+			(!partIds || (a.members ?? []).some((m) => partIds.includes(m.serviceId))),
+	)
 }
 
 /** The servers that have stopped reporting: an open "server-silent" alert (#1712). */

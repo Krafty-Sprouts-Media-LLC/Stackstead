@@ -71,8 +71,25 @@ const (
 	PingTimeout = 20 * time.Second
 )
 
-// ActualEvery is how often the helper reports what runs.
-const ActualEvery = 30 * time.Second
+// ActualEvery is how often the helper reports what runs. A variable so tests can shorten it.
+var ActualEvery = 30 * time.Second
+
+// ProgressLimit is how long the main loop may go without finishing a turn, or Docker without
+// answering a container listing, before the heartbeat stops: a wedged helper or a hung dockerd
+// must not look alive (#1953). ActualTimeout is the deadline on the listing for one report, and
+// UsageBudget how long reading every container's usage may take; a container not read in time
+// says so, and the report is still sent. Variables so tests can shorten them.
+var (
+	ProgressLimit = 2 * time.Minute
+	ActualTimeout = 90 * time.Second
+	UsageBudget   = 60 * time.Second
+)
+
+// HeartbeatEvery is how often the helper tells the control server it is there. It is kept well
+// under fleet.OfflineAfter (45 s), and runs on its own goroutine: a slow Docker listing or a
+// busy step in the main loop must not make a working helper look silent (#1953). A variable so
+// tests can shorten it.
+var HeartbeatEvery = 10 * time.Second
 
 // HealEvery is how often the helper re-checks its services.
 const HealEvery = 10 * time.Second
@@ -515,14 +532,31 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	// Desired state is applied off the read loop (starting containers takes
 	// time), one at a time, newest wins.
 	desired := make(chan proto.Desired, 1)
+	var progress, listed atomic.Int64 // when the loop last turned, and Docker last answered a listing
+	progress.Store(time.Now().UnixNano())
+	listed.Store(time.Now().UnixNano())
+	// wedged is true when the loop has made no progress, or Docker has not answered a listing,
+	// for ProgressLimit: the helper then stops saying it is there, in pings and in samples, so
+	// the server goes Reconnecting, then Offline, then alerts (#1953).
+	limit := ProgressLimit
+	wedged := func() bool {
+		return time.Since(time.Unix(0, progress.Load())) > limit || rec != nil && time.Since(time.Unix(0, listed.Load())) > limit
+	}
 	live := proto.NewLiveness()
 	readErr := make(chan error, 1)
+	// fail ends the session with err; it never blocks once the session is over.
+	fail := func(err error) {
+		select {
+		case readErr <- err:
+		case <-sctx.Done():
+		}
+	}
 	go func() {
 		for {
 			live.Waiting()
 			typ, b, err := ws.Read(sctx)
 			if err != nil {
-				readErr <- err
+				fail(err)
 				return
 			}
 			live.Got()
@@ -545,7 +579,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 			}
 			switch env.Type {
 			case proto.TypeBye:
-				readErr <- errBye
+				fail(errBye)
 				return
 			case proto.TypeRenewed:
 				var rn proto.Renewed
@@ -575,7 +609,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 				if moved, err := ls.adopt(&a, connectURL); err != nil {
 					logf("Could not save the control server's new address: %v", err)
 				} else if moved {
-					readErr <- errMoved
+					fail(errMoved)
 					return
 				}
 			case proto.TypeTunnelOpen:
@@ -664,7 +698,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 					_ = send(proto.TypeUpdateResult, res)
 					if res.OK {
 						logf("Updated to %s; restarting.", u.Version)
-						readErr <- ErrRestart
+						fail(ErrRestart)
 					}
 				}()
 			case proto.TypeJob:
@@ -716,7 +750,14 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		if rec == nil {
 			return nil
 		}
-		return send(proto.TypeActual, rec.Actual(sctx))
+		a, ok := rec.ActualWithin(sctx, ActualTimeout, UsageBudget)
+		if !ok {
+			// A report with no listing would say nothing runs: it is not sent, and
+			// the heartbeat stops if Docker stays silent past the limit.
+			return nil
+		}
+		listed.Store(time.Now().UnixNano())
+		return send(proto.TypeActual, a)
 	}
 	sendRuns := func() error {
 		if rec == nil {
@@ -768,6 +809,33 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 			}
 		}()
 	}
+	// Heartbeats do not wait behind the loop below, which can sit in a slow Docker
+	// listing or the proxy's answer for a minute (#1953). They stop while that loop
+	// makes no progress, so a wedged helper does not look healthy. Errors are left to
+	// the read loop and keepAlive, which see a dead connection.
+	every := HeartbeatEvery
+	var beat sync.WaitGroup
+	beat.Add(1)
+	go func() {
+		defer beat.Done()
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-sctx.Done():
+				return
+			case <-t.C:
+			}
+			if wedged() {
+				continue
+			}
+			_ = send(proto.TypePing, struct{}{})
+		}
+	}()
+	defer func() {
+		scancel()
+		beat.Wait()
+	}()
 	if err := sendActual(); err != nil {
 		return err
 	}
@@ -781,6 +849,9 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	defer actual.Stop()
 
 	flush := func() error {
+		if wedged() {
+			return nil // kept, and sent when Docker answers again
+		}
 		for {
 			m, id, ok := buf.peek()
 			if !ok {
@@ -795,8 +866,6 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 	if err := flush(); err != nil {
 		return err
 	}
-	ping := time.NewTicker(30 * time.Second)
-	defer ping.Stop()
 	dead := keepAlive(sctx, ws, PingEvery, PingTimeout, live)
 	var retryNew <-chan time.Time
 	if hello.Link != nil {
@@ -805,6 +874,7 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		retryNew = t.C
 	}
 	for {
+		progress.Store(time.Now().UnixNano())
 		select {
 		case <-ctx.Done():
 			_ = ws.Close(websocket.StatusNormalClosure, "helper stopping")
@@ -818,10 +888,6 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 			return err
 		case <-fresh:
 			if err := flush(); err != nil {
-				return err
-			}
-		case <-ping.C:
-			if err := send(proto.TypePing, struct{}{}); err != nil {
 				return err
 			}
 		case <-applied:

@@ -57,6 +57,12 @@ Some providers switch on the server's own firewall (ufw) with only SSH allowed, 
 | *That code didn't match. Check the time on your phone and try the newest code.* | Two-step codes change every 30 seconds and depend on your phone's clock. | Use the code showing now, and make sure your phone sets its time automatically. |
 | Lost the phone with your authenticator app | You cannot finish signing in. | An instance admin resets your two-step sign-in in **Settings, People**. |
 
+## A server shows Reconnecting…
+
+**What happened:** its helper has been quiet for under 3 minutes: *Not reporting for a moment*. This is usually a short pause on the network. Apps on it keep running, no alert is sent, and Docker and the proxy are greyed with the time they were last reported.
+
+**What to do:** nothing, at first. If it is still there after 3 minutes it becomes Offline; see below.
+
 ## A server shows Offline
 
 **What happened:** its helper stopped reporting. The server page says since when: *Not reporting since 14:05 (12 minutes). Apps on it may still be running. Check that the server is on and can reach the control server.*

@@ -7,6 +7,7 @@ package investigate
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -423,16 +425,44 @@ func alertsFor(ctx context.Context, tx pgx.Tx, c actions.Call, svc *uuid.UUID, o
 			}
 		}
 	}
-	rows, err := tx.Query(ctx, `select title, severity, state, opened_at, resolved_at, what, matters, todo, cause_strength, cause_text from alerts
-		where workspace_id = $1 and ((subject_kind = 'service' and subject_id = any($2)) or (subject_kind = 'server' and subject_id = any($3)))
+	all, ids, err := projects.VisibleTo(ctx, tx, c)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `select title, severity, state, opened_at, resolved_at, what, matters, todo, cause_strength, cause_text, id, kind, name, detail from alerts
+		where workspace_id = $1 and ((subject_kind = 'service' and subject_id = any($2)) or (subject_kind = 'server' and subject_id = any($3)) or (kind = 'backup-group' and server_id = any($3)))
 		and (state = 'open' or (not $4 and resolved_at > now() - interval '7 days'))
 		order by case severity when 'outage' then 0 when 'action' then 1 else 2 end, opened_at desc limit 50`,
 		c.WorkspaceID, svcIDs, srvIDs, openOnly)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (AlertLine, error) {
-		var a AlertLine
-		return a, r.Scan(&a.Title, &a.Severity, &a.State, &a.OpenedAt, &a.ResolvedAt, &a.What, &a.Matters, &a.Todo, &a.CauseStrength, &a.Cause)
+	type line struct {
+		AlertLine
+		id                 uuid.UUID
+		kind, name, detail string
+	}
+	lines, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (line, error) {
+		var a line
+		return a, r.Scan(&a.Title, &a.Severity, &a.State, &a.OpenedAt, &a.ResolvedAt, &a.What, &a.Matters, &a.Todo, &a.CauseStrength, &a.Cause, &a.id, &a.kind, &a.name, &a.detail)
 	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AlertLine, 0, len(lines))
+	for _, l := range lines {
+		// A grouped backup alert names the apps it holds: someone who sees only some read only those (#1951).
+		if l.kind == alerts.KindBackupGroup && !all {
+			every := alerts.GroupMembersOf(ctx, tx, l.id, time.Now()) // none once it has ended
+			var seen []alerts.GroupMember
+			for _, m := range every {
+				if slices.Contains(ids, m.App) {
+					seen = append(seen, m)
+				}
+			}
+			l.Title, l.What, l.Todo = alerts.GroupWords(l.name, l.detail, seen, len(every))
+		}
+		out = append(out, l.AlertLine)
+	}
+	return out, nil
 }

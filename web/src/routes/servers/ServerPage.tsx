@@ -19,6 +19,7 @@ import { LineChart } from '@/components/line-chart'
 import { LinedTable } from '@/components/lined-table'
 import { Go } from '@/components/link'
 import { Meter } from '@/components/meter'
+import { ProblemStrip } from '@/components/problem-strip'
 import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { buttonVariants } from '@/components/ui/button'
@@ -26,12 +27,12 @@ import { ago, clock, gb, mem } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import { useAppKey } from '@/routes/apps/PartChoice'
-import { partBackups, partTrouble } from '@/routes/apps/trouble'
+import { backupGroups, partBackups, partTrouble } from '@/routes/apps/trouble'
 import { DiskFill } from '@/routes/servers/disk'
 import { ServerHead } from '@/routes/servers/head'
 import { HelperLinkProblem } from '@/routes/servers/helperlink'
 import { fullIn, type Software, steady, usage } from '@/routes/servers/parts'
-import { metricsQuery, serverQuery } from '@/routes/servers/queries'
+import { metricsQuery, useServer } from '@/routes/servers/queries'
 import { ReachProblem } from '@/routes/servers/reach'
 import type { ServerBuilds } from '@/routes/servers/ServerSettings'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -43,7 +44,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const w = useCurrentWorkspace()
 	const appKey = useAppKey()
 	const navigate = useNavigate()
-	const server = useQuery(serverQuery(w.id, id))
+	const server = useServer(w.id, id)
 	const s = server.data as (Server & Software & { builds?: ServerBuilds }) | undefined
 	const m = useQuery({ ...metricsQuery(w.id, id, range), enabled: !!s && s.status !== 'waiting' })
 	const ov = useQuery(overviewQuery(w.id, '1h'))
@@ -180,6 +181,13 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			<div className="@container mt-8.5 grid gap-8.5">
 				<HelperLinkProblem s={s} />
 				<ReachProblem s={s} />
+				{backupGroups(alerts.data ?? [], s.id).map((a) => (
+					<ProblemStrip key={a.id} tone="warn" title={a.title} cause={a.what}>
+						<Go href={a.link} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+							Open it
+						</Go>
+					</ProblemStrip>
+				))}
 
 				{s.status !== 'waiting' && (
 					<section aria-label="How it is doing" className="min-w-0">

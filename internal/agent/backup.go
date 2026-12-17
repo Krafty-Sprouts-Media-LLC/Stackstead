@@ -78,15 +78,34 @@ func (r *Reconciler) slotFor(k proto.JobKind) chan struct{} {
 }
 
 // backupJob runs one backup job; logs (or nil) receives progress lines.
-func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto.JobLog) error) proto.JobResult {
-	// A restore into a test copy can be stopped by a JobCancel naming it,
-	// when someone stops the restore while it prepares (#866). It only ever
-	// writes into the copy's new volumes, never a live service's.
-	if j.Kind == proto.JobBackupRestore || j.Kind == proto.JobPITRRestore {
-		var stop func()
-		ctx, stop = r.cancellable(ctx, j.ID)
-		defer stop()
+//
+// Every one can be stopped by a JobCancel naming it: the control server sends
+// one when a job has run past its time limit or its helper connection was
+// lost, so a stuck job never keeps this server's one backup slot (#1950). A
+// restore into a test copy is also stopped this way when someone stops it
+// while it prepares (#866); it only ever writes into the copy's new volumes,
+// never a live service's.
+func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto.JobLog) error) (out proto.JobResult) {
+	ctx, stop := r.cancellable(ctx, j.ID)
+	defer stop()
+	waiting := false
+	timeout := j.Timeout
+	if timeout <= 0 {
+		timeout = backupTimeout
 	}
+	defer func() {
+		// Say plainly why a job that was stopped did not finish, rather than
+		// the "context deadline exceeded" the tools underneath give.
+		if out.OK || waiting {
+			return
+		}
+		switch {
+		case errors.Is(context.Cause(ctx), errJobCancelled):
+			out.Message = "The control server stopped this job."
+		case errors.Is(ctx.Err(), context.DeadlineExceeded):
+			out.Message = "This job did not finish within its time limit of " + proto.LimitWords(timeout) + ", so the helper stopped it and freed the server's backup slot."
+		}
+	}()
 	res := proto.JobResult{ID: j.ID, Step: string(j.Kind), OK: true, Backup: &proto.BackupResult{}}
 	fail := func(format string, args ...any) proto.JobResult {
 		res.OK, res.Message = false, fmt.Sprintf(format, args...)
@@ -95,10 +114,6 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 	b := j.Backup
 	if b == nil {
 		return fail("The job did not say what to back up.")
-	}
-	timeout := j.Timeout
-	if timeout <= 0 {
-		timeout = backupTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -112,6 +127,7 @@ func (r *Reconciler) backupJob(ctx context.Context, j proto.Job, logs func(proto
 		case slot <- struct{}{}:
 			defer func() { <-slot }()
 		case <-ctx.Done():
+			waiting = true
 			return fail("Another backup on this server took too long, so this one did not start.")
 		}
 	}

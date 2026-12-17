@@ -38,6 +38,11 @@ type fleet struct {
 	expiry  *proto.ExpiryCheck // what a storage test says about the bucket's expiry rules (#777)
 	backups atomic.Int32       // backup jobs that reached a helper
 	gate    chan struct{}      // when set, backup jobs wait for it
+	// hang makes every backup job and base backup wait until its context
+	// ends, as one stuck on its helper does; cancelled lists the jobs a
+	// JobCancel named.
+	hang      atomic.Bool
+	cancelled []string
 	// restoreGate, when set, holds a restore into a copy until it is closed
 	// or the job is cancelled; held lists those jobs (#866).
 	restoreGate chan struct{}
@@ -80,6 +85,19 @@ func (f *fleet) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, _ fun
 		case <-ctx.Done():
 			return proto.JobResult{}, ctx.Err()
 		}
+	}
+	if j.Kind == proto.JobCancel {
+		f.mu.Lock()
+		f.cancelled = append(f.cancelled, j.Target)
+		f.mu.Unlock()
+	}
+	if f.hang.Load() && (j.Kind == proto.JobBackup || j.Kind == proto.JobPITRBase) {
+		f.mu.Lock()
+		f.sent = append(f.sent, j)
+		f.byKind[j.Kind]++
+		f.mu.Unlock()
+		<-ctx.Done()
+		return proto.JobResult{}, ctx.Err()
 	}
 	if j.Kind == proto.JobBackup {
 		f.backups.Add(1)

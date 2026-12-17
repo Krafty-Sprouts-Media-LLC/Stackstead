@@ -1,5 +1,6 @@
 // Server data for one workspace, shared by Home, the list and the server page.
-import { queryOptions } from '@tanstack/react-query'
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
 import { api } from '@/api/client'
 import type { MetricsRange, Server, ServerMetrics } from '@/api/types'
 import { localUtcClocks } from '@/lib/format'
@@ -26,6 +27,35 @@ export const serverQuery = (ws: string, id: string) =>
 		queryFn: () => api<Server>(`/api/v1/workspaces/${ws}/servers/${id}`).then(inMyTime),
 		refetchInterval: 15_000,
 	})
+
+/**
+ * One server, kept in step with the list the sidebar reads (#1953). Both are polled, but on their
+ * own clocks: the sidebar could show the old state for up to a poll after the page showed the new
+ * one. What this page reads is written into the list too, unless the list is newer.
+ */
+export function useServer(ws: string, id: string, options?: { enabled?: boolean }) {
+	const qc = useQueryClient()
+	const q = useQuery({ ...serverQuery(ws, id), ...options })
+	// The list is only watched here, not fetched: the sidebar polls it.
+	const list = useQuery({ ...serversQuery(ws), enabled: false })
+	const { data, dataUpdatedAt } = q
+	const listData = list.data
+	const listAt = list.dataUpdatedAt
+	useEffect(() => {
+		if (!data || !listData) return
+		// Rows are compared by what the helper last reported, so an older list answer arriving
+		// later cannot undo this one; equal reports go to the newer read.
+		const seen = (x: Server) => (x.lastSeenAt ? Date.parse(x.lastSeenAt) : 0)
+		const row = listData.find((x) => x.id === data.id)
+		if (!row || seen(row) > seen(data) || (seen(row) === seen(data) && listAt >= dataUpdatedAt)) return
+		qc.setQueryData<Server[]>(
+			serversQuery(ws).queryKey,
+			(l) => l?.map((x) => (x.id === data.id ? { ...x, ...data } : x)),
+			{ updatedAt: dataUpdatedAt },
+		)
+	}, [qc, ws, data, dataUpdatedAt, listData, listAt])
+	return q
+}
 
 /** GET /workspaces/{ws}/servers/{id}/metrics?range=. */
 export const metricsQuery = (ws: string, id: string, range: MetricsRange) =>

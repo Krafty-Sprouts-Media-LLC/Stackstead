@@ -41,9 +41,10 @@ The installer first brings the system up to date, keeping your existing configur
 
 In the dashboard, the page changes from *Copy the command; this page moves on by itself when the server calls in.* to *app-02 called in.*, and offers **Add its first app** and **Open app-02**. Within a minute the server page shows CPU, memory and disk use, with charts for the last hour up to the last 30 days.
 
-Each server shows one of three states:
+Each server shows one of four states:
 
 - **Online**: the helper checked in recently, and the numbers are live.
+- **Reconnecting…**: the helper has been quiet for under 3 minutes, most likely a short pause on the network. The page says *Not reporting for a moment*, Docker and the proxy are greyed with the time they were last reported, and no alert is sent. It goes back to Online by itself.
 - **Waiting for helper**: the server is known but its helper has not called in yet.
 - **Offline**: the helper has stopped reporting. The page says since when, for example *Not reporting since 14:05 (12 minutes). Apps on it may still be running. Check that the server is on and can reach the control server.* While a server is offline the dashboard shows no numbers rather than zeros, and its charts leave a gap.
 

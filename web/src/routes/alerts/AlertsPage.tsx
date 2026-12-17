@@ -295,7 +295,7 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 									Quiet until it ends
 								</DropdownMenuItem>
 							)}
-							{admin && a.subjectKind !== 'installation' && RULES[a.kind] && (
+							{admin && a.subjectKind !== 'installation' && a.kind !== 'backup-group' && RULES[a.kind] && (
 								<>
 									{!quiet && <DropdownMenuSeparator />}
 									<DropdownMenuItem onClick={() => setMuting(true)}>

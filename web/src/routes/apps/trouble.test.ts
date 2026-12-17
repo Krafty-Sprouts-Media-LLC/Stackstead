@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
 import type { WorkspaceDeployment } from '@/api/apps'
-import { alertStrip, groupStrips, partTrouble } from '@/routes/apps/trouble'
+import { alertStrip, backupGroups, groupStrips, partBackups, partTrouble } from '@/routes/apps/trouble'
 
 const dep = (over: Partial<WorkspaceDeployment>) =>
 	({ id: 'd', status: 'succeeded', serviceIds: [], ...over }) as WorkspaceDeployment
@@ -182,5 +182,46 @@ describe('a disk forecast on an app page', () => {
 		const a = { kind: 'server-silent', severity: 'action', title: 'x stopped reporting', what: 'w' } as Alert
 		expect(alertStrip(a)).toMatchObject({ tone: 'err', title: 'x stopped reporting', action: null })
 		expect(alertStrip({ ...a, severity: 'advisory' } as Alert).tone).toBe('warn')
+	})
+})
+
+describe("a server's grouped backup alert (#1951)", () => {
+	const group = {
+		id: 'g1',
+		kind: 'backup-group',
+		subjectKind: 'server',
+		subjectId: 'hash',
+		serviceId: null,
+		name: 'biokpo',
+		state: 'open',
+		severity: 'action',
+		title: 'Backups skipped on biokpo: 1 app (2 parts)',
+		what: 'biokpo skipped backups for 1 app (2 parts): shop (web, db).',
+		detail: 'Skipped',
+		link: '/w1/backups',
+		members: [
+			{ serviceId: 's1', name: 'web', appId: 'p1', app: 'shop' },
+			{ serviceId: 's2', name: 'db', appId: 'p1', app: 'shop' },
+		],
+	} as Alert
+
+	it('is one strip, amber, and does not make a part red', () => {
+		expect(groupStrips([group])).toHaveLength(1)
+		expect(alertStrip(group).tone).toBe('warn')
+		expect(partTrouble([group], []).size).toBe(0)
+	})
+
+	it('marks each of its parts as having failing backups', () => {
+		const got = partBackups([group])
+		expect([...got.keys()].sort()).toEqual(['s1', 's2'])
+		expect(got.get('s1')).toMatchObject({ waiting: false, kind: 'backup-failing' })
+	})
+
+	it('is shown on its server, and on an app only when it holds one of its parts', () => {
+		const g = { ...group, serverId: 'sv1' } as Alert
+		expect(backupGroups([g], 'sv1')).toHaveLength(1)
+		expect(backupGroups([g], 'sv2')).toHaveLength(0)
+		expect(backupGroups([g], 'sv1', ['s2', 'x'])).toHaveLength(1)
+		expect(backupGroups([g], 'sv1', ['other'])).toHaveLength(0)
 	})
 })
