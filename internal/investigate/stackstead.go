@@ -31,8 +31,8 @@ type HelperVersion struct {
 func registerStackstead(reg *actions.Registry, d Deps) {
 	reg.RegisterQuery(actions.Query{
 		Name: "stackstead_version",
-		Description: "Stackstead's own version and updates: the version the control server runs, the version that is ready to install (if any) with its date, when Stackstead last looked for one, and the version each helper runs on the servers you can see. " +
-			"Instance admins also get that release's notes (what changes) and how the last update ended. Updates are installed on the control server's own page (the entry marked Control under Servers in the sidebar); name that page, do not guess another.",
+		Description: "Stackstead's own version and updates: the version the control server runs, whether a newer version is ready, and the version each helper runs on the servers you can see. " +
+			"Instance admins also get the ready version and its date, the channel, when Stackstead last looked, that release's notes (what changes) and how the last update ended. Updates are installed on the control server's own page (the entry marked Control under Servers in the sidebar); name that page, do not guess another.",
 		MinRole: tenancy.RoleViewer, Input: struct{}{},
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (any, error) {
 			if d.Update == nil {
@@ -42,15 +42,16 @@ func registerStackstead(reg *actions.Registry, d Deps) {
 			if err != nil {
 				return nil, err
 			}
-			out := map[string]any{"known": true, "running": st.Running, "channel": st.Channel, "checkedAt": st.CheckedAt, "updateReady": st.Offer != nil}
-			if st.Offer != nil {
-				out["readyVersion"], out["readyDate"] = st.Offer.Version, st.Offer.Date
-			}
+			// Members get the running version and whether a newer one is ready;
+			// the rest is for instance admins, who can update (control_info_handlers.go).
+			out := map[string]any{"known": true, "running": st.Running, "newerReady": st.Offer != nil}
 			if st.Running == "dev" {
 				out["note"] = "This is a development build; it does not update itself."
 			}
 			if c.Actor.InstanceAdmin {
+				out["channel"], out["checkedAt"] = st.Channel, st.CheckedAt
 				if st.Offer != nil {
+					out["readyVersion"], out["readyDate"] = st.Offer.Version, st.Offer.Date
 					notes := st.Offer.Changelog
 					if len(notes) > maxNotes {
 						notes = strings.ToValidUTF8(notes[:maxNotes], "") + "\n[cut]"

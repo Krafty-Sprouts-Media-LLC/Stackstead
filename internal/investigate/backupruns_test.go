@@ -109,14 +109,21 @@ func TestListBackupRunsHidesReasonNamingOtherApps(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(out)
-	if strings.Contains(string(raw), "b-web") {
+	if strings.Contains(string(raw), "b-web") || !strings.Contains(string(raw), "Skipped: another app's database base backup had been running on main-01 since 03:00 UTC") {
 		t.Fatalf("a developer limited to A reads %s", raw)
+	}
+	// A failure that happens to name another app is not a skip behind a job: it stays whole.
+	w.run(t, w.web, st, "database", "failed", "could not reach b-web", w.now.Add(-2*time.Hour))
+	if out, _ = w.ask(w.dev, all, "list_backup_runs", map[string]any{"status": "failed"}); !strings.Contains(string(mustJSON(out)), "could not reach b-web") {
+		t.Fatalf("a failed run's reason was reworded: %s", mustJSON(out))
 	}
 	out, _ = w.ask(owner, all, "list_backup_runs", map[string]any{})
 	if raw, _ := json.Marshal(out); !strings.Contains(string(raw), "b-web's database base backup") {
 		t.Fatalf("an owner reads %s; the reason stays whole", raw)
 	}
 }
+
+func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 
 func TestListAlertsGroupGivesIDAndVisibleParts(t *testing.T) {
 	w := newWorld(t)
@@ -125,8 +132,8 @@ func TestListAlertsGroupGivesIDAndVisibleParts(t *testing.T) {
 	w.run(t, w.web, st, "volumes", "skipped", reason, w.now)
 	w.run(t, w.other, st, "volumes", "skipped", reason, w.now)
 	id := uuid.New()
-	if _, err := w.pool.Exec(context.Background(), `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, title, what, matters, todo, detail, server_id)
-		values ($1, $2, 'backup-group', 'server', $3, 'main-01', 'action', $4, 't', 'w', 'x', 'y', $5, $6)`,
+	if _, err := w.pool.Exec(context.Background(), `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, title, what, matters, todo, detail, server_id, cause_strength, cause_text)
+		values ($1, $2, 'backup-group', 'server', $3, 'main-01', 'action', $4, 't', 'w', 'x', 'y', $5, $6, 'known', $5)`,
 		id, w.ws, uuid.New(), w.now.Add(-time.Hour), reason, w.server); err != nil {
 		t.Fatal(err)
 	}
@@ -143,6 +150,9 @@ func TestListAlertsGroupGivesIDAndVisibleParts(t *testing.T) {
 	}
 	if raw, _ := json.Marshal(got); strings.Contains(string(raw), "b-web") || len(got["parts"].([]any)) != 1 {
 		t.Fatalf("a developer limited to A reads %s", raw)
+	}
+	if !strings.HasPrefix(got["title"].(string), "Backups skipped") || !strings.Contains(got["untrusted_cause"].(string), "Skipped: another app's database base backup") {
+		t.Fatalf("title %q, cause %q; a skip stays a skip with the other app unnamed", got["title"], got["untrusted_cause"])
 	}
 	if parts := read(owner)["parts"].([]any); len(parts) != 2 {
 		t.Fatalf("an owner reads %v; want the whole group", parts)
@@ -178,7 +188,7 @@ func TestStacksteadVersion(t *testing.T) {
 	admin := owner
 	admin.InstanceAdmin = true
 	got := ask(admin)
-	if got["running"] != "1.14.3" || got["readyVersion"] != "1.14.4" || got["updateReady"] != true || got["untrusted_release_notes"] != "Fixes the thing." {
+	if got["running"] != "1.14.3" || got["readyVersion"] != "1.14.4" || got["newerReady"] != true || got["channel"] != "final" || got["checkedAt"] == nil || got["untrusted_release_notes"] != "Fixes the thing." {
 		t.Fatalf("an instance admin reads %v", got)
 	}
 	if last := got["lastUpdate"].(map[string]any); last["outcome"] != "updated" {
@@ -192,12 +202,32 @@ func TestStacksteadVersion(t *testing.T) {
 		t.Fatalf("helpers = %v; want only the server that runs something the caller sees, behind", helpers)
 	}
 	dev := ask(w.dev)
-	if dev["readyVersion"] != "1.14.4" || dev["running"] != "1.14.3" {
+	if dev["newerReady"] != true || dev["running"] != "1.14.3" {
 		t.Fatalf("a developer reads %v", dev)
 	}
-	for _, k := range []string{"untrusted_release_notes", "lastUpdate", "autoUpdate"} {
+	for _, k := range []string{"readyVersion", "readyDate", "checkedAt", "channel", "untrusted_release_notes", "lastUpdate", "autoUpdate"} {
 		if _, ok := dev[k]; ok {
 			t.Fatalf("a person who is not an instance admin reads %s", k)
 		}
+	}
+}
+
+// A person who sees none of a group's apps is not told how many parts it holds (#1952).
+func TestListAlertsGroupCountsOnlyVisibleParts(t *testing.T) {
+	w := newWorld(t)
+	st := w.storage(t)
+	reason := "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
+	w.run(t, w.other, st, "volumes", "skipped", reason, w.now)
+	if _, err := w.pool.Exec(context.Background(), `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, title, what, matters, todo, detail, server_id)
+		values ($1, $2, 'backup-group', 'server', $3, 'main-01', 'action', $4, 't', 'w', 'x', 'y', $5, $6)`,
+		uuid.New(), w.ws, uuid.New(), w.now.Add(-time.Hour), reason, w.server); err != nil {
+		t.Fatal(err)
+	}
+	out, err := w.ask(w.dev, all, "list_alerts", map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw := mustJSON(out); strings.Contains(string(raw), "1 part") || strings.Contains(string(raw), "app") {
+		t.Fatalf("a developer who sees none of the group reads %s", raw)
 	}
 }

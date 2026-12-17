@@ -52,8 +52,11 @@ type BackupNow struct {
 	Waiting int             `json:"waiting"`
 }
 
-// hider turns a reason that names a service of the workspace the caller may
-// not see into a plain sentence. A caller who sees every app gets it as it is.
+// hider rewords a skip reason that names a service of the workspace the
+// caller may not see: "Skipped: ingenuary's database base backup had been
+// running on biokpo" reads "Skipped: another app's database base backup…".
+// Only that form is touched (the one the backup slot writes), and only in a
+// skipped reason. A caller who sees every app gets it as it is.
 type hider struct {
 	hidden []string
 }
@@ -72,12 +75,17 @@ func newHider(ctx context.Context, tx pgx.Tx, c actions.Call) (hider, error) {
 	return hider{hidden: names}, err
 }
 
-const hiddenReason = "It was held up behind another job on the server."
-
 func (h hider) reason(s string) string {
+	if !strings.HasPrefix(s, "Skipped:") || !strings.Contains(s, " had been running on ") {
+		return s
+	}
 	for _, n := range h.hidden {
-		if n != "" && strings.Contains(s, n) {
-			return hiddenReason
+		if n == "" {
+			continue
+		}
+		key := n + "'s "
+		if i := strings.Index(s, key); i >= 0 && (i == 0 || s[i-1] == ' ') && strings.Contains(s[i:], " had been running on ") {
+			return s[:i] + "another app's " + s[i+len(key):]
 		}
 	}
 	return s

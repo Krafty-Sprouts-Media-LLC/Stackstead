@@ -480,7 +480,8 @@ func alertsFor(ctx context.Context, tx pgx.Tx, c actions.Call, svc *uuid.UUID, o
 			}
 			l.Server = l.name
 			if !all {
-				l.Title, l.What, l.Todo = alerts.GroupWords(l.name, hide.reason(l.detail), seen, len(every))
+				l.Title, l.What, l.Todo = alerts.GroupWords(l.name, hide.reason(l.detail), seen, len(seen))
+				l.Cause = hide.reason(l.Cause)
 			}
 		}
 		out = append(out, l.AlertLine)
