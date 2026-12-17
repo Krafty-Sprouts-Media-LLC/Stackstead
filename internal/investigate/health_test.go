@@ -159,3 +159,37 @@ func TestListServersShowsOnlyServersWithVisibleServices(t *testing.T) {
 		}
 	}
 }
+
+// backup_status carries the reason of the newest skipped run: it names only apps the reader can see (#1952).
+func TestBackupStatusReasonNamesOnlyVisibleApps(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	st, policy := uuid.New(), uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed) values ($1, $2, 'B2', 'e', 'b', 'k', '\x00')`, []any{st, w.ws}},
+		{`insert into backup_policies (id, workspace_id, name, every, keep_daily) values ($1, $2, 'Nightly', 'day', 7)`, []any{policy, w.ws}},
+		{`insert into backup_policy_storages (policy_id, storage_id) values ($1, $2)`, []any{policy, st}},
+		{`insert into service_backup (service_id, policy_id, parts) values ($1, $2, '{settings}')`, []any{w.web, policy}},
+		{`insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, reason, queued_at, finished_at)
+			values ($1, $2, $3, $4, $5, 'settings', 'skipped', $6, $7, $7)`, []any{uuid.New(), w.ws, w.web, st, w.server,
+			"Skipped: b-web's database base backup had been running on main-01 since 03:00 UTC", w.now.Add(-time.Hour)}},
+	} {
+		if _, err := w.pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := w.ask(w.dev, all, "backup_status", map[string]any{"service": w.web.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reason, _ := out["untrusted_reason"].(string); strings.Contains(reason, "b-web") || !strings.Contains(reason, "another app's database base backup") {
+		t.Fatalf("a developer limited to A reads %q", reason)
+	}
+	out, _ = w.ask(owner, all, "backup_status", map[string]any{"service": w.web.String()})
+	if reason, _ := out["untrusted_reason"].(string); !strings.Contains(reason, "b-web's database base backup") {
+		t.Fatalf("an owner reads %q; the reason stays whole", reason)
+	}
+}

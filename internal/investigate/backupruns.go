@@ -8,8 +8,8 @@ package investigate
 
 import (
 	"context"
+	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -52,43 +52,48 @@ type BackupNow struct {
 	Waiting int             `json:"waiting"`
 }
 
-// hider rewords a skip reason that names a service of the workspace the
-// caller may not see: "Skipped: ingenuary's database base backup had been
-// running on biokpo" reads "Skipped: another app's database base backup…".
-// Only that form is touched (the one the backup slot writes), and only in a
-// skipped reason. A caller who sees every app gets it as it is.
+// hider rewords a skip reason that names an app the reader does not see:
+// "Skipped: ingenuary's database base backup had been running on biokpo"
+// reads "Skipped: another app's database base backup…". A reason is text kept
+// from when the skip happened, so the name in it may be one the app no longer
+// has: only the exact name of a service the reader sees is left. Only the
+// form the backup slot writes is touched, and only in a skipped reason. A
+// reader who sees every app gets it as it is.
 type hider struct {
-	hidden []string
+	all     bool
+	visible map[string]bool
 }
 
 func newHider(ctx context.Context, tx pgx.Tx, c actions.Call) (hider, error) {
-	all, ids, err := projects.VisibleTo(ctx, tx, c)
+	all, _, err := projects.VisibleTo(ctx, tx, c)
 	if err != nil || all {
-		return hider{}, err
+		return hider{all: all}, err
 	}
-	rows, err := tx.Query(ctx, `select s.name from services s join environments e on e.id = s.environment_id
-		where s.workspace_id = $1 and not (e.project_id = any($2))`, c.WorkspaceID, ids)
+	list, err := visibleServices(ctx, tx, c)
 	if err != nil {
 		return hider{}, err
 	}
-	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	return hider{hidden: names}, err
+	h := hider{visible: map[string]bool{}}
+	for _, t := range list {
+		h.visible[t.Name] = true
+	}
+	return h, nil
 }
 
+// heldName captures the app named in a skip reason the backup slot wrote
+// ("Skipped: <name>'s <what> had been running on <server> …"): a service-name
+// character set, nothing wider.
+var heldName = regexp.MustCompile(`^Skipped: ([a-z0-9][a-z0-9-]*)'s .* had been running on `)
+
 func (h hider) reason(s string) string {
-	if !strings.HasPrefix(s, "Skipped:") || !strings.Contains(s, " had been running on ") {
+	if h.all {
 		return s
 	}
-	for _, n := range h.hidden {
-		if n == "" {
-			continue
-		}
-		key := n + "'s "
-		if i := strings.Index(s, key); i >= 0 && (i == 0 || s[i-1] == ' ') && strings.Contains(s[i:], " had been running on ") {
-			return s[:i] + "another app's " + s[i+len(key):]
-		}
+	m := heldName.FindStringSubmatchIndex(s)
+	if m == nil || h.visible[s[m[2]:m[3]]] {
+		return s
 	}
-	return s
+	return "Skipped: another app's " + s[m[3]+len("'s "):]
 }
 
 func registerBackupRuns(reg *actions.Registry, d Deps) {

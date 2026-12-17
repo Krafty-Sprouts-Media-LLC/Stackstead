@@ -79,7 +79,6 @@ type AlertLine struct {
 type AlertPart struct {
 	App     string `json:"app"`
 	Service string `json:"service"`
-	Part    string `json:"part,omitempty"`
 }
 
 // ChangeLine is one thing that changed around a service.

@@ -231,3 +231,59 @@ func TestListAlertsGroupCountsOnlyVisibleParts(t *testing.T) {
 		t.Fatalf("a developer who sees none of the group reads %s", raw)
 	}
 }
+
+// The reason is text stored when the skip happened: renaming or deleting the app it names
+// later must not make it readable (#1952).
+func TestListBackupRunsReasonOfRenamedOrDeletedApp(t *testing.T) {
+	for _, how := range []string{"rename", "delete"} {
+		t.Run(how, func(t *testing.T) {
+			w := newWorld(t)
+			st := w.storage(t)
+			w.run(t, w.web, st, "volumes", "skipped", "Skipped: b-web's database base backup had been running on main-01 since 03:00 UTC", w.now.Add(-time.Hour))
+			q := `update services set name = 'shop' where id = $1`
+			if how == "delete" {
+				q = `delete from services where id = $1`
+			}
+			if _, err := w.pool.Exec(context.Background(), q, w.other); err != nil {
+				t.Fatal(err)
+			}
+			out, err := w.ask(w.dev, all, "list_backup_runs", map[string]any{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if raw := mustJSON(out); strings.Contains(string(raw), "b-web") || !strings.Contains(string(raw), "another app's database base backup") {
+				t.Fatalf("a developer limited to A reads %s", raw)
+			}
+		})
+	}
+}
+
+// Names that contain each other: only an exact name of an app the reader sees stays (#1952).
+func TestListBackupRunsNameBoundaries(t *testing.T) {
+	w := newWorld(t)
+	st := w.storage(t)
+	ctx := context.Background()
+	// A's service is "web"; B's is "b-web": a reason naming "b-web" must not be kept because "web" is visible.
+	if _, err := w.pool.Exec(ctx, `update services set name = 'web' where id = $1`, w.web); err != nil {
+		t.Fatal(err)
+	}
+	w.run(t, w.web, st, "volumes", "skipped", "Skipped: b-web's database base backup had been running on main-01 since 03:00 UTC", w.now.Add(-time.Hour))
+	w.run(t, w.web, st, "database", "skipped", "Skipped: web's database base backup had been running on main-01 since 03:00 UTC", w.now.Add(-2*time.Hour))
+	out, _ := w.ask(w.dev, all, "list_backup_runs", map[string]any{})
+	raw := string(mustJSON(out))
+	if strings.Contains(raw, "b-web") || !strings.Contains(raw, "Skipped: web's database base backup") || !strings.Contains(raw, "Skipped: another app's database base backup") {
+		t.Fatalf("a developer limited to A reads %s", raw)
+	}
+	// The reverse: A's service is "b-web", B's is "web": a reason naming "web" is hidden.
+	if _, err := w.pool.Exec(ctx, `update services set name = 'b-web' where id = $1`, w.web); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `update services set name = 'web' where id = $1`, w.other); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = w.ask(w.dev, all, "list_backup_runs", map[string]any{})
+	raw = string(mustJSON(out))
+	if strings.Contains(raw, "Skipped: web's") || !strings.Contains(raw, "Skipped: b-web's database base backup") {
+		t.Fatalf("a developer limited to A reads %s", raw)
+	}
+}
