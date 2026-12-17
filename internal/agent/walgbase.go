@@ -21,6 +21,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
@@ -224,11 +225,20 @@ var errArchiveStuck = errors.New("PostgreSQL cannot copy its changes into the se
 // database that only reports failing copies may be mending itself, so it
 // gets archiveWatchFailingStrikes (about 10 minutes) before the base backup
 // is stopped.
+//
+// They are atomic: tests change them while an earlier test's watch may still
+// be running.
 var (
-	archiveWatchEvery          = 30 * time.Second
-	archiveWatchStrikes        = 3
-	archiveWatchFailingStrikes = 20
+	archiveWatchEvery          atomic.Int64 // a time.Duration
+	archiveWatchStrikes        atomic.Int64
+	archiveWatchFailingStrikes atomic.Int64
 )
+
+func init() {
+	archiveWatchEvery.Store(int64(30 * time.Second))
+	archiveWatchStrikes.Store(3)
+	archiveWatchFailingStrikes.Store(20)
+}
 
 // watchArchive stops a running base backup of database id (by stuck) when
 // PostgreSQL cannot copy its changes for archiveWatchStrikes looks in a row.
@@ -237,7 +247,9 @@ func (r *Reconciler) watchArchive(ctx context.Context, id string, stuck context.
 	if ask == nil {
 		ask = r.askPGArchive
 	}
-	t := time.NewTicker(archiveWatchEvery)
+	every := time.Duration(archiveWatchEvery.Load())
+	strikes, failingStrikes := int(archiveWatchStrikes.Load()), int(archiveWatchFailingStrikes.Load())
+	t := time.NewTicker(every)
 	defer t.Stop()
 	missing, failing := 0, 0
 	for {
@@ -259,7 +271,7 @@ func (r *Reconciler) watchArchive(ctx context.Context, id string, stuck context.
 		default:
 			missing, failing = 0, 0
 		}
-		if missing >= archiveWatchStrikes || failing >= archiveWatchFailingStrikes {
+		if missing >= strikes || failing >= failingStrikes {
 			stuck(errArchiveStuck)
 			return
 		}
