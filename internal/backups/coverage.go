@@ -194,8 +194,26 @@ func Coverage(ctx context.Context, q db.Querier, ws uuid.UUID, actor actions.Act
 		ids[i] = p.ID
 	}
 	out, err := coverageOf(ctx, q, ws, nil, ids, now)
-	if err != nil || !actor.InstanceAdmin {
+	if err != nil {
 		return out, err
+	}
+	// What held a skipped backup is named only to someone who sees that app.
+	all, _, err := projects.Visible(ctx, q, actor, ws)
+	if err != nil {
+		return nil, err
+	}
+	names, err := VisibleNames(ctx, q, ws, all, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Reason = HideHolder(out[i].Reason, names)
+		if out[i].Now != nil {
+			out[i].Now.Reason = HideHolder(out[i].Now.Reason, names)
+		}
+	}
+	if !actor.InstanceAdmin {
+		return out, nil
 	}
 	// Instance admins also see the platform's own backup.
 	pc, err := PlatformCoverage(ctx, q, now)

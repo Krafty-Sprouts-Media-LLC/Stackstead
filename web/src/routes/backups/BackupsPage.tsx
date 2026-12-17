@@ -33,7 +33,7 @@ import { StateWord } from '@/components/state'
 import { BarCell } from '@/components/table-bits'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { clock, dayLabel } from '@/lib/format'
+import { clock, dayLabel, size } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { partLabel } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
@@ -46,8 +46,6 @@ import { keepWords, STATE_DOT, STATE_SHORT } from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const DAY = 86_400_000
-const size = (b: number) =>
-	b >= 1024 ** 3 ? `${+(b / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`
 
 /** A UTC "03:00" in the viewer's own time. */
 function localTime(utc: string) {
@@ -162,10 +160,18 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 	const ns = nights(runs.data ?? [])
 	const missed = ns.filter((n) => n.tone === 'err').length
 
-	// What each service's latest successful backup weighs, newest run first in the list.
+	// What each service's parts hold in their latest successful backups (the size of the data, not what
+	// last night added), and what those added: runs come newest first (#1947).
 	const lastSize = new Map<string, number>()
-	for (const r of runs.data ?? [])
-		if (r.status === 'succeeded' && r.bytes && !lastSize.has(r.serviceId)) lastSize.set(r.serviceId, r.bytes)
+	const lastAdded = new Map<string, number>()
+	const seen = new Set<string>()
+	for (const r of runs.data ?? []) {
+		const key = `${r.serviceId}/${r.part}`
+		if (r.status !== 'succeeded' || seen.has(key)) continue
+		seen.add(key)
+		if (r.sourceBytes != null) lastSize.set(r.serviceId, (lastSize.get(r.serviceId) ?? 0) + r.sourceBytes)
+		lastAdded.set(r.serviceId, (lastAdded.get(r.serviceId) ?? 0) + r.bytes)
+	}
 
 	const apps = new Map<string, AppLine>()
 	for (const c of coverage.data ?? []) {
@@ -398,10 +404,18 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 								{
 									id: 'size',
 									h: 'Size',
-									w: '90px',
+									w: '110px',
 									cell: (a) => {
 										const b = a.parts.reduce((n, p) => n + (lastSize.get(p.serviceId) ?? 0), 0)
-										return <span className="tabular-nums">{b ? size(b) : '—'}</span>
+										const added = a.parts.reduce((n, p) => n + (lastAdded.get(p.serviceId) ?? 0), 0)
+										return (
+											<span className="tabular-nums">
+												{b ? size(b) : '—'}
+												{b > 0 && added > 0 && (
+													<span className="block text-note text-ink-3">{size(added)} new</span>
+												)}
+											</span>
+										)
 									},
 								},
 								{

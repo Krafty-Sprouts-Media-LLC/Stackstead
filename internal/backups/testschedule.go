@@ -159,7 +159,10 @@ func lastScheduledStart(ctx context.Context, q db.Querier, ws uuid.UUID) (time.T
 
 // LastTest is the newest ended restore test, for the Backups page.
 type LastTest struct {
-	Part string `json:"part"`
+	// ServiceID is the part's service: the Backups page shows a part's own
+	// newest result in that part's panel (#1943).
+	ServiceID uuid.UUID `json:"serviceId"`
+	Part      string    `json:"part"`
 	// Engine is a database part's engine (postgres, redis), or "".
 	Engine   string             `json:"engine,omitempty"`
 	App      string             `json:"app"`
@@ -176,6 +179,8 @@ type TestsStatus struct {
 	Setting string     `json:"setting"`
 	Next    *time.Time `json:"next"`
 	Last    *LastTest  `json:"last"`
+	// Parts is the newest ended test of each part that has had one (#1943).
+	Parts []LastTest `json:"parts"`
 }
 
 // TestsOf is the workspace's restore-test setting, next run, and last result.
@@ -194,18 +199,58 @@ func TestsOf(ctx context.Context, q db.Querier, ws uuid.UUID) (TestsStatus, erro
 		return TestsStatus{}, err
 	}
 	out.Last = last
+	out.Parts, err = lastTestsByPart(ctx, q, ws)
+	if err != nil {
+		return TestsStatus{}, err
+	}
 	return out, nil
+}
+
+// lastTestsByPart is the newest ended restore test of each service's part.
+func lastTestsByPart(ctx context.Context, q db.Querier, ws uuid.UUID) ([]LastTest, error) {
+	rows, err := q.Query(ctx, `
+		select distinct on (t.service_id, t.part) t.service_id, t.part, t.state, coalesce(t.reason, ''), t.found, t.ended_at,
+			coalesce(p.name, ''), s.name, coalesce(s.settings->'database'->>'engine', '')
+		from restore_tests t
+		join services s on s.id = t.service_id
+		join environments e on e.id = s.environment_id
+		join projects p on p.id = e.project_id
+		where t.workspace_id = $1 and t.ended_at is not null
+		order by t.service_id, t.part, t.ended_at desc`, ws)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []LastTest{}
+	for rows.Next() {
+		var (
+			svc                                    uuid.UUID
+			part, state, reason, app, name, engine string
+			foundRaw                               []byte
+			ended                                  time.Time
+		)
+		if err := rows.Scan(&svc, &part, &state, &reason, &foundRaw, &ended, &app, &name, &engine); err != nil {
+			return nil, err
+		}
+		l := LastTest{ServiceID: svc, Part: part, Engine: engine, App: app, Label: testLabel(part, name, engine), State: state, Reason: reason, EndedAt: ended.UTC()}
+		if len(foundRaw) > 0 && string(foundRaw) != "null" {
+			_ = json.Unmarshal(foundRaw, &l.Found)
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
 }
 
 func lastEndedTest(ctx context.Context, q db.Querier, ws uuid.UUID) (*LastTest, error) {
 	var (
+		svc                                    uuid.UUID
 		part, state, reason, app, name, engine string
 		foundRaw                               []byte
 		ended                                  time.Time
 		runID                                  *uuid.UUID
 	)
 	err := q.QueryRow(ctx, `
-		select t.part, t.state, coalesce(t.reason, ''), t.found, t.ended_at, t.backup_run_id,
+		select t.service_id, t.part, t.state, coalesce(t.reason, ''), t.found, t.ended_at, t.backup_run_id,
 			coalesce(p.name, ''), s.name, coalesce(s.settings->'database'->>'engine', '')
 		from restore_tests t
 		join services s on s.id = t.service_id
@@ -213,14 +258,14 @@ func lastEndedTest(ctx context.Context, q db.Querier, ws uuid.UUID) (*LastTest, 
 		join projects p on p.id = e.project_id
 		where t.workspace_id = $1 and t.ended_at is not null
 		order by t.ended_at desc limit 1`, ws).
-		Scan(&part, &state, &reason, &foundRaw, &ended, &runID, &app, &name, &engine)
+		Scan(&svc, &part, &state, &reason, &foundRaw, &ended, &runID, &app, &name, &engine)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	last := &LastTest{Part: part, Engine: engine, App: app, Label: testLabel(part, name, engine), State: state, Reason: reason, EndedAt: ended.UTC()}
+	last := &LastTest{ServiceID: svc, Part: part, Engine: engine, App: app, Label: testLabel(part, name, engine), State: state, Reason: reason, EndedAt: ended.UTC()}
 	if len(foundRaw) > 0 && string(foundRaw) != "null" {
 		_ = json.Unmarshal(foundRaw, &last.Found)
 	}

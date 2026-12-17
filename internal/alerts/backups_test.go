@@ -168,3 +168,34 @@ func TestKeyWaitsAreClosesEveryServerNoLongerWaiting(t *testing.T) {
 		t.Fatal("an alert stayed open with no server waiting")
 	}
 }
+
+// Two apps can have a part of one name: the alert says which app (#1940).
+func TestBackupAlertsNameTheApp(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	b := &alerts.Backups{E: w.e}
+	b.TestFailed(ctx, w.ws, w.svc, "redis", "The copy had no keys.")
+	var title, what, todo string
+	if err := w.pool.QueryRow(ctx, `select title, what, todo from alerts where workspace_id = $1 and kind = $2 and subject_id = $3`,
+		w.ws, alerts.KindRestoreTestFailed, w.svc).Scan(&title, &what, &todo); err != nil {
+		t.Fatal(err)
+	}
+	if title != "Restore test failed: redis in Shop" || !strings.Contains(what, "redis in Shop") {
+		t.Fatalf("title %q, what %q; want the app named beside the part", title, what)
+	}
+	if !strings.Contains(todo, "top of the part's page") {
+		t.Fatalf("todo %q does not say where the reason is", todo)
+	}
+}
+
+func TestPartLabel(t *testing.T) {
+	for _, c := range []struct{ part, app, want string }{
+		{"redis", "ingenuary", "redis in ingenuary"},
+		{"shop-web", "Shop", "shop-web"},
+		{"redis", "", "redis"},
+	} {
+		if got := alerts.PartLabel(c.part, c.app); got != c.want {
+			t.Errorf("PartLabel(%q, %q) = %q; want %q", c.part, c.app, got, c.want)
+		}
+	}
+}
