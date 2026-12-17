@@ -337,3 +337,29 @@ func TestTestSaysRolesMadeWithoutALogin(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 }
+
+// A part's own newest restore test is on the tests status, so its panel can
+// show why it failed (#1943).
+func TestTestsStatusHasEachPartsNewest(t *testing.T) {
+	tw := newTestWorld(t)
+	ctx := context.Background()
+	ins := func(state, reason string, ended time.Time) {
+		if _, err := tw.pool.Exec(ctx, `insert into restore_tests (id, workspace_id, service_id, part, backup_run_id, state, reason, started_at, ended_at)
+			values ($1, $2, $3, 'database', $4, $5, $6, $7, $7)`, uuid.Must(uuid.NewV7()), tw.ws, tw.db, tw.runID, state, reason, ended); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ins("passed", "", tw.now.Add(-48*time.Hour))
+	ins("failed", "The restored copy had no keys.", tw.now.Add(-time.Hour))
+	got, err := backups.TestsOf(ctx, tw.pool, tw.ws, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Parts) != 1 {
+		t.Fatalf("Parts = %+v; want the one part's newest test", got.Parts)
+	}
+	p := got.Parts[0]
+	if p.ServiceID != tw.db || p.Part != "database" || p.State != "failed" || p.Reason != "The restored copy had no keys." {
+		t.Fatalf("part test = %+v; want the newest, failed, with its reason", p)
+	}
+}

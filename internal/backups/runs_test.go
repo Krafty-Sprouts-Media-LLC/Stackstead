@@ -52,3 +52,41 @@ func TestOldRunHasNoSaved(t *testing.T) {
 		t.Fatalf("SavedOf = %+v known=%v; want empty, known=false", got, known)
 	}
 }
+
+// The runs list says what a backup holds, not only what it added (#1947).
+func TestRunsListSourceBytes(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	st := w.storage(t, "b2")
+	mk := func(part string, source *int64) {
+		r := backups.Run{WorkspaceID: w.ws, ServiceID: w.app, StorageID: st.ID, ServerID: w.server, Part: part, Trigger: "schedule"}
+		if _, err := backups.QueueRun(ctx, w.pool, &r); err != nil {
+			t.Fatal(err)
+		}
+		if err := backups.FinishRun(ctx, w.pool, r.ID, backups.RunSucceeded, "", "abcd1234", 2048); err != nil {
+			t.Fatal(err)
+		}
+		if source != nil {
+			if err := backups.SetSourceBytes(ctx, w.pool, r.ID, *source); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	n := int64(412 << 20)
+	mk("database", &n)
+	mk("volumes", nil)
+	runs, err := backups.Runs(ctx, w.pool, w.ws, backups.RunFilter{ServiceID: &w.app})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]*int64{}
+	for _, r := range runs {
+		got[r.Part] = r.SourceBytes
+	}
+	if got["database"] == nil || *got["database"] != n {
+		t.Fatalf("database run SourceBytes = %v; want %d", got["database"], n)
+	}
+	if got["volumes"] != nil {
+		t.Fatalf("a run that never recorded its size has SourceBytes %d; want null", *got["volumes"])
+	}
+}

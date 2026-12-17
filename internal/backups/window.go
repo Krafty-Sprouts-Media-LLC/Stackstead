@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -598,7 +599,7 @@ func stillWords(to *time.Time) string {
 
 // CopyWords say that PostgreSQL cannot copy a database's changes out.
 func CopyWords(name string, since time.Time, to *time.Time, now time.Time) string {
-	return name + "'s PostgreSQL stopped copying its changes out to be sent, " + agoWords(now.Sub(since)) + "." + stillWords(to)
+	return "PostgreSQL of " + name + " stopped copying its changes out to be sent, " + agoWords(now.Sub(since)) + "." + stillWords(to)
 }
 
 // PGWALWords say that a database's pg_wal folder grows though its changes
@@ -623,7 +624,8 @@ func (s *Scheduler) checkSending(ctx context.Context, now time.Time) error {
 	if !ok {
 		return nil
 	}
-	rows, err := s.d.Pool.Query(ctx, `select g.workspace_id, g.service_id, s.name from pitr_generations g join services s on s.id = g.service_id
+	rows, err := s.d.Pool.Query(ctx, `select g.workspace_id, g.service_id, s.name, p.name from pitr_generations g join services s on s.id = g.service_id
+		join environments e on e.id = s.environment_id join projects p on p.id = e.project_id
 		where g.ended_at is null`)
 	if err != nil {
 		return err
@@ -634,7 +636,10 @@ func (s *Scheduler) checkSending(ctx context.Context, now time.Time) error {
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (open, error) {
 		var o open
-		return o, r.Scan(&o.ws, &o.svc, &o.name)
+		var app string
+		err := r.Scan(&o.ws, &o.svc, &o.name, &app)
+		o.name = alerts.PartLabel(o.name, app) // two apps' databases can share a name (#1940)
+		return o, err
 	})
 	if err != nil {
 		return err

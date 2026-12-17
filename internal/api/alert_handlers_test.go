@@ -5,6 +5,8 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -297,5 +299,42 @@ func TestAlertListCarriesRouteLevel(t *testing.T) {
 	list, _ := out["alerts"].([]any)
 	if len(list) != 1 || list[0].(map[string]any)["level"] != "wake" {
 		t.Fatalf("backup failing level = %v, want wake", out)
+	}
+}
+
+// A grouped skip alert's words name what held the server only to someone who
+// can see that app.
+func TestAlertSkipReasonNamesNoHiddenApp(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	_, _, svc, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	_, other := e.do(c, "POST", base+"/projects", map[string]any{"name": "Other"})
+	dev, devID := e.join(c, ws, "dev@example.com", "developer")
+	if code, out := e.do(c, "PUT", base+"/members/"+devID+"/projects", map[string]any{"projectIds": []string{other["id"].(string)}}); code != 200 {
+		t.Fatalf("set projects = %d %v", code, out)
+	}
+	var server, hidden string
+	ctx := context.Background()
+	_ = e.deps.Pool.QueryRow(ctx, `select id::text from servers where workspace_id = $1`, ws).Scan(&server)
+	_ = e.deps.Pool.QueryRow(ctx, `select name from services where id = $1`, svc).Scan(&hidden)
+	reason := "Skipped: " + hidden + "'s database base backup had been running on main-01 since 03:00 UTC, so this backup could not start."
+	w, srv := uuid.MustParse(ws), uuid.MustParse(server)
+	if err := e.deps.Alerts.Raise(ctx, alerts.Alert{WorkspaceID: &w, Kind: alerts.KindBackupGroup, SubjectKind: "server", SubjectID: uuid.New(), Name: "main-01",
+		Severity: alerts.Action, Title: "Backups skipped on main-01", What: "main-01 skipped backups. " + reason, Matters: "Restore points grow older.", Todo: "Wait.",
+		Detail: reason, Link: "/w/" + ws + "/backups", ServerID: &srv}); err != nil {
+		t.Fatal(err)
+	}
+	text := func(c *http.Client) string {
+		_, out := e.do(c, "GET", base+"/alerts?state=open", nil)
+		b, _ := json.Marshal(out)
+		return string(b)
+	}
+	if got := text(c); !strings.Contains(got, hidden+"'s database base backup") {
+		t.Fatalf("admin does not read the holder: %s", got)
+	}
+	got := text(dev)
+	if strings.Contains(got, hidden+"'s") || !strings.Contains(got, "another app's database base backup") {
+		t.Fatalf("limited developer reads: %s", got)
 	}
 }

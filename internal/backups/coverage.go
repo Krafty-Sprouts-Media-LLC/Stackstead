@@ -76,6 +76,13 @@ type ServiceCoverage struct {
 	Dump string `json:"dump"`
 	// Places is where in each storage's bucket its backups are (#1097).
 	Places []Place `json:"places"`
+	// SizeBytes is what the newest successful backup of each of its parts
+	// holds, added up; AddedBytes what those added to storage; Unmeasured how
+	// many of those parts have no size recorded (backups from before it was)
+	// (#1947).
+	SizeBytes  int64 `json:"sizeBytes"`
+	AddedBytes int64 `json:"addedBytes"`
+	Unmeasured int   `json:"unmeasured"`
 	// Now is a backup running now, or one started by hand that ended in
 	// the last 15 minutes (#1095); nil otherwise.
 	Now *BackupNow `json:"now"`
@@ -194,8 +201,29 @@ func Coverage(ctx context.Context, q db.Querier, ws uuid.UUID, actor actions.Act
 		ids[i] = p.ID
 	}
 	out, err := coverageOf(ctx, q, ws, nil, ids, now)
-	if err != nil || !actor.InstanceAdmin {
+	if err != nil {
 		return out, err
+	}
+	if err := addSizes(ctx, q, ws, out); err != nil {
+		return nil, err
+	}
+	// What held a skipped backup is named only to someone who sees that app.
+	all, _, err := projects.Visible(ctx, q, actor, ws)
+	if err != nil {
+		return nil, err
+	}
+	names, err := VisibleNames(ctx, q, ws, all, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Reason = HideHolder(out[i].Reason, names)
+		if out[i].Now != nil {
+			out[i].Now.Reason = HideHolder(out[i].Now.Reason, names)
+		}
+	}
+	if !actor.InstanceAdmin {
+		return out, nil
 	}
 	// Instance admins also see the platform's own backup.
 	pc, err := PlatformCoverage(ctx, q, now)
@@ -460,4 +488,37 @@ func (l *last) sqliteSeen() bool {
 		}
 	}
 	return n > 1
+}
+
+// addSizes fills each service's size from the newest successful run of each
+// of its parts, however many runs came since (#1947).
+func addSizes(ctx context.Context, q db.Querier, ws uuid.UUID, list []ServiceCoverage) error {
+	ids := make([]uuid.UUID, len(list))
+	at := make(map[uuid.UUID]int, len(list))
+	for i, c := range list {
+		ids[i], at[c.ServiceID] = c.ServiceID, i
+	}
+	rows, err := q.Query(ctx, `select distinct on (service_id, part) service_id, bytes, source_bytes from backup_runs
+		where workspace_id = $1 and service_id = any($2) and status = 'succeeded'
+		order by service_id, part, coalesce(finished_at, queued_at) desc, id desc`, ws, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var added int64
+		var source *int64
+		if err := rows.Scan(&id, &added, &source); err != nil {
+			return err
+		}
+		c := &list[at[id]]
+		c.AddedBytes += added
+		if source == nil {
+			c.Unmeasured++
+		} else {
+			c.SizeBytes += *source
+		}
+	}
+	return rows.Err()
 }

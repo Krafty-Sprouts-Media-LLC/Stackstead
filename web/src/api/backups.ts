@@ -26,6 +26,12 @@ export interface ServiceCoverage {
 	policy: string
 	state: CoverageState
 	reason: string
+	/** What the newest backup of each part holds, added up; absent from older servers (#1947). */
+	sizeBytes?: number
+	/** What those backups added to storage. */
+	addedBytes?: number
+	/** Parts whose newest backup has no size recorded yet. */
+	unmeasured?: number
 	parts: PartCoverage[]
 	lastOk: string | null
 	sqliteHint: boolean
@@ -131,7 +137,10 @@ export interface BackupRun {
 	status: 'queued' | 'running' | 'succeeded' | 'failed' | 'skipped'
 	reason: string
 	snapshotId: string
+	/** What the backup added to the storage after deduplication: what was new, not its size. */
 	bytes: number
+	/** The size of what the backup holds (#1947); null for a run from before the helper reported it. */
+	sourceBytes: number | null
 	kept: boolean
 	trigger: 'schedule' | 'manual' | 'undo' | 'update'
 	queuedAt: string
@@ -267,6 +276,8 @@ export const runsQuery = (ws: string, filter: { service?: string; status?: strin
 
 /** One restore-test result as the Backups page shows it. */
 export interface RestoreTestLast {
+	/** The part's service. Absent from older servers. */
+	serviceId?: string
 	part: string
 	/** A database part's engine (postgres, redis). Absent from older servers. */
 	engine?: string
@@ -284,6 +295,8 @@ export interface RestoreTests {
 	setting: 'week' | 'month' | 'never'
 	next: string | null
 	last: RestoreTestLast | null
+	/** The newest ended test of each part, for the part's own panel (#1943). Absent from older servers. */
+	parts?: RestoreTestLast[]
 }
 
 export const keyQuery = (ws: string) =>

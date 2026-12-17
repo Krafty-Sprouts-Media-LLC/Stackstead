@@ -19,6 +19,7 @@ import {
 	policiesQuery,
 	post,
 	restorePasswords,
+	testsQuery,
 } from '@/api/backups'
 import { dayTime, momentsQuery, pitrQuery, refuseSecond, utcEcho, windowSentence } from '@/api/pitr'
 import { FormError } from '@/auth/layout'
@@ -40,6 +41,7 @@ import { databaseOf } from '@/routes/apps/part/database/Connect'
 import { SnapshotsSection } from '@/routes/apps/part/database/Snapshots'
 import { ToneWord } from '@/routes/apps/part/tone'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
+import { RestoreTestBox } from '@/routes/backups/RestoreTestBox'
 import { RunsTable } from '@/routes/backups/Runs'
 import {
 	askedToConfirm,
@@ -328,6 +330,7 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 	const postgres = databaseOf(svc.data)?.engine === 'postgres'
 	const coverage = useQuery(coverageQuery(w.id))
 	const policies = useQuery(policiesQuery(w.id))
+	const tests = useQuery(testsQuery(w.id))
 	const dev = atLeast(w.role, 'developer')
 	const admin = atLeast(w.role, 'admin')
 	const c = coverage.data?.find((x) => x.serviceId === id)
@@ -366,6 +369,12 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 	const policy = policies.data?.find((p) => p.id === c?.policyId)
 	return (
 		<div className="mt-5 grid gap-5">
+			{/* This part's own restore test, its reason when it failed: where its alert points (#1943). */}
+			{(tests.data?.parts ?? [])
+				.filter((t) => t.serviceId === id)
+				.map((t) => (
+					<RestoreTestBox key={t.part} last={t} next={tests.data?.next ?? null} />
+				))}
 			{/* When it is backed up: its policy, with the schedule, apart from restoring (#1098). */}
 			<Section
 				title="When it is backed up"

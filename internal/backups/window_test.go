@@ -138,7 +138,7 @@ func TestSendingStoppedAndTheAlert(t *testing.T) {
 		t.Fatalf("window = %+v", w)
 	}
 	x.tick(t, at(14, 34))
-	want := "wal-stopped orders-db: orders-db stopped sending its changes, 12 minutes ago. You can still go back to any second up to 14:20 UTC, but not after."
+	want := "wal-stopped orders-db in Shop: orders-db in Shop stopped sending its changes, 12 minutes ago. You can still go back to any second up to 14:20 UTC, but not after."
 	if got := x.ev.last("wal-stopped"); got != want {
 		t.Fatalf("alert = %q", got)
 	}
@@ -188,7 +188,7 @@ func TestCopyingThatFailsIsStopped(t *testing.T) {
 		t.Fatalf("window = %+v", w)
 	}
 	x.tick(t, at(14, 30))
-	want := "wal-not-copied orders-db: orders-db's PostgreSQL stopped copying its changes out to be sent, 3 minutes ago. You can still go back to any second up to 14:20 UTC, but not after."
+	want := "wal-not-copied orders-db in Shop: PostgreSQL of orders-db in Shop stopped copying its changes out to be sent, 3 minutes ago. You can still go back to any second up to 14:20 UTC, but not after."
 	if got := x.ev.last("wal-not-copied"); !strings.HasPrefix(got, want+" | PostgreSQL cannot copy") {
 		t.Fatalf("alert = %q", got)
 	}
@@ -216,7 +216,7 @@ func TestCopyingThatFailsIsStopped(t *testing.T) {
 	if w := x.window(t, db); !w.Sending {
 		t.Fatalf("window = %+v", w)
 	}
-	if got := x.ev.last("wal-not-copied"); !strings.Contains(got, "orders-db keeps 2.5 GB of changes in its pg_wal folder.") {
+	if got := x.ev.last("wal-not-copied"); !strings.Contains(got, "orders-db in Shop keeps 2.5 GB of changes in its pg_wal folder.") {
 		t.Fatalf("alert = %q", got)
 	}
 	if n := len(x.gens(t, db)); n != 1 {

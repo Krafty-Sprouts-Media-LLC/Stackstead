@@ -63,5 +63,17 @@ func (s *server) databasePITR(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	// Why there is no window yet can name what held the server: only an app this person sees.
+	all, ids, err := s.visible(r)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	names, err := backups.VisibleNames(r.Context(), s.Pool, x.WorkspaceID, all, ids)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	win.WhyNone = backups.HideHolder(win.WhyNone, names)
 	writeJSON(w, 200, pitrView{On: databases.ArchiveOn(x), Window: win})
 }

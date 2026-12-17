@@ -33,7 +33,7 @@ import { StateWord } from '@/components/state'
 import { BarCell } from '@/components/table-bits'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { clock, dayLabel } from '@/lib/format'
+import { clock, dayLabel, size } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { partLabel } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
@@ -46,8 +46,7 @@ import { keepWords, STATE_DOT, STATE_SHORT } from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const DAY = 86_400_000
-const size = (b: number) =>
-	b >= 1024 ** 3 ? `${+(b / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`
+const count = (n: number) => `${n} ${n === 1 ? 'part' : 'parts'}`
 
 /** A UTC "03:00" in the viewer's own time. */
 function localTime(utc: string) {
@@ -162,11 +161,6 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 	const ns = nights(runs.data ?? [])
 	const missed = ns.filter((n) => n.tone === 'err').length
 
-	// What each service's latest successful backup weighs, newest run first in the list.
-	const lastSize = new Map<string, number>()
-	for (const r of runs.data ?? [])
-		if (r.status === 'succeeded' && r.bytes && !lastSize.has(r.serviceId)) lastSize.set(r.serviceId, r.bytes)
-
 	const apps = new Map<string, AppLine>()
 	for (const c of coverage.data ?? []) {
 		// Only a part that keeps something (a database, volumes) is a line here; a web part with no data is not "not backed up".
@@ -181,10 +175,12 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 		.filter((c) => c.kind !== 'platform' && !apps.has(c.projectId))
 		.map((c) => ({ id: c.projectId, name: c.project }))
 		.filter((a, i, l) => l.findIndex((x) => x.id === a.id) === i)
-	const kept = withData.reduce(
-		(n, a) => n + a.parts.reduce((m, p) => m + (lastSize.get(p.serviceId) ?? 0), 0),
-		0,
-	)
+	// Sizes come from the server, from the newest backup of each part (#1947).
+	const sizeOf = (a: AppLine) => a.parts.reduce((n, p) => n + (p.sizeBytes ?? 0), 0)
+	const addedOf = (a: AppLine) => a.parts.reduce((n, p) => n + (p.addedBytes ?? 0), 0)
+	const unmeasuredOf = (a: AppLine) => a.parts.reduce((n, p) => n + (p.unmeasured ?? 0), 0)
+	const kept = withData.reduce((n, a) => n + sizeOf(a), 0)
+	const unmeasured = withData.reduce((n, a) => n + unmeasuredOf(a), 0)
 
 	let sentence = 'Looking at the backups…'
 	if (coverage.data && storages.data && policies.data) {
@@ -244,7 +240,10 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 						tone: lastNight.length === 0 ? undefined : failedLast > 0 ? 'text-err-ink' : 'text-ok-ink',
 					},
 					{ label: 'Apps backed up', value: withData.length },
-					{ label: 'Their data', value: kept ? size(kept) : '—' },
+					{
+						label: unmeasured ? `Their data (${count(unmeasured)} not measured yet)` : 'Their data',
+						value: kept ? size(kept) : '—',
+					},
 					{ label: where, value: ready.length > 0 ? size(used) : '—' },
 				]}
 			/>
@@ -398,10 +397,22 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 								{
 									id: 'size',
 									h: 'Size',
-									w: '90px',
+									w: '110px',
 									cell: (a) => {
-										const b = a.parts.reduce((n, p) => n + (lastSize.get(p.serviceId) ?? 0), 0)
-										return <span className="tabular-nums">{b ? size(b) : '—'}</span>
+										const b = sizeOf(a)
+										const added = addedOf(a)
+										const rest = unmeasuredOf(a)
+										return (
+											<span className="tabular-nums">
+												{b ? size(b) : '—'}
+												{b > 0 && added > 0 && (
+													<span className="block text-note text-ink-3">{size(added)} new</span>
+												)}
+												{rest > 0 && (
+													<span className="block text-note text-ink-3">{count(rest)} not measured yet</span>
+												)}
+											</span>
+										)
 									},
 								},
 								{

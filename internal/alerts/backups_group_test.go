@@ -181,7 +181,7 @@ func TestSecondPartWithSameReasonGroupsAndFoldsTheFirst(t *testing.T) {
 		t.Fatalf("failing %d, group %d; want the two folded into one", g.open(t, alerts.KindBackupFailing), g.open(t, alerts.KindBackupGroup))
 	}
 	got := g.rec.subjects()
-	if len(got) != 2 || got[0] != "Backup failing: web" || !strings.Contains(got[1], "Backups failing on edge-01") {
+	if len(got) != 2 || got[0] != "Backup failing: web in store" || !strings.Contains(got[1], "Backups failing on edge-01") {
 		t.Fatalf("emails = %v, want the first part's, then the group's, and no \"working again\"", got)
 	}
 }
