@@ -171,7 +171,9 @@ var MakeSpoolDir = docker.MakeSpoolDir
 // timeline listed, before any copy is started, and notes where each sends.
 // What is no longer listed is removed: the folder of a database that was
 // removed, moved or stopped sending, and a timeline no longer listed.
-func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error {
+// heldAtCopy is the databases a deploy held when the caller copied d: one
+// held then keeps its folder even if the switch has ended the hold since (#1942).
+func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired, heldAtCopy map[string]bool) []error {
 	root := r.spoolRoot()
 	if len(d.Archives) == 0 {
 		// Nothing sends: there is nothing to make, and no folder means
@@ -298,10 +300,11 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 		// is bound to this folder: removing it leaves the container with a
 		// deleted folder it never sees again (#1939, #1750). The hold ends
 		// with the switch, or when the deploy is given up.
-		if !ok && !archiving[s.Name()] && !r.held(s.Name()) {
+		if !ok && !archiving[s.Name()] && !heldAtCopy[s.Name()] && !r.held(s.Name()) {
 			_ = os.RemoveAll(dir)
 			continue
 		}
+		awaitingSwitch := !ok && (heldAtCopy[s.Name()] || r.held(s.Name()))
 		folders, _ := os.ReadDir(dir)
 		for _, e := range folders {
 			if timelines[e.Name()] {
@@ -312,7 +315,9 @@ func (r *Reconciler) writeArchives(ctx context.Context, d proto.Desired) []error
 			case !ok || current(s.Name(), e.Name()):
 				// Still keeping its changes but not listed: they wait.
 				waiting(s.Name(), e.Name(), tl, "the database keeps its changes, but the control server has not said where to send them", !current(s.Name(), e.Name()))
-				if r.Logf != nil && hasSpooled(tl) {
+				// A database a deploy holds is not listed until the switch: that is
+				// expected, so it is not said at every heal (#1942).
+				if r.Logf != nil && hasSpooled(tl) && !awaitingSwitch {
 					r.Logf("database %s keeps its changes but was not in the list of where to send them; its unsent changes are kept until it is", s.Name())
 				}
 			case !hasSpooled(tl):

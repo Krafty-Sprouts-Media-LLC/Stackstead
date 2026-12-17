@@ -347,6 +347,53 @@ func (r *Reconciler) Hold(s proto.DesiredService, d time.Duration) {
 	r.holds[s.ID] = hold{until: r.Now().Add(d), version: proto.SpecHash(s)}
 }
 
+// Renew lengthens the hold on serviceID so it lasts at least d from now. It
+// does nothing for a service not held: a step that finds no deploy holding it
+// must not start one (#1942).
+func (r *Reconciler) Renew(serviceID string, d time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.renewLocked(serviceID, d)
+}
+
+// RenewAll lengthens every hold that is live now (see Renew). The release
+// step runs for the deploy group's app while its new database, started just
+// before, waits held: the step carries no database's id, so every deploy under
+// way keeps its hold through it (#1942).
+func (r *Reconciler) RenewAll(d time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id := range r.holds {
+		r.renewLocked(id, d)
+	}
+}
+
+func (r *Reconciler) renewLocked(serviceID string, d time.Duration) {
+	h, ok := r.holds[serviceID]
+	now := r.Now()
+	if !ok || !now.Before(h.until) {
+		return
+	}
+	if until := now.Add(d); until.After(h.until) {
+		h.until = until
+		r.holds[serviceID] = h
+	}
+}
+
+// heldSetLocked is the ids held now, read under r.mu with the desired state a
+// heal copies, so a switch that ends a hold between that copy and the heal's
+// spool step cannot make the heal see a database as unheld (#1942).
+func (r *Reconciler) heldSetLocked() map[string]bool {
+	now := r.Now()
+	out := map[string]bool{}
+	for id, h := range r.holds {
+		if now.Before(h.until) {
+			out[id] = true
+		}
+	}
+	return out
+}
+
 // Release ends a hold.
 func (r *Reconciler) Release(serviceID string) {
 	r.mu.Lock()
@@ -461,6 +508,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 	}
 	r.mu.Lock()
 	d := r.desired
+	heldAtCopy := r.heldSetLocked()
 	quiet := maps.Clone(r.quiet)
 	if quiet == nil && len(r.importHeld) > 0 {
 		quiet = map[string]bool{}
@@ -513,7 +561,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		}
 	}
 	// Key files first: a database that starts finds its own.
-	errs = append(errs, r.writeArchives(ctx, d)...)
+	errs = append(errs, r.writeArchives(ctx, d, heldAtCopy)...)
 	all, err := r.Driver.List(ctx, "")
 	if err != nil {
 		return err
@@ -614,7 +662,7 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		}
 	}
 	for id, cs := range byService {
-		if (wanted[id] || r.held(id)) && !stopped[id] {
+		if (wanted[id] || heldAtCopy[id] || r.held(id)) && !stopped[id] {
 			continue
 		}
 		for _, c := range cs {
