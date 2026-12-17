@@ -87,7 +87,7 @@ VIEWS.backups = () => {
 		</div>
 		<section style="margin-top:28px">
 			<div class="sec-h"><h2 class="h2">What is backed up <span class="sub num">${withData.length}</span></h2></div>
-			<div class="tb7" style="--cols:minmax(200px,1.3fr) minmax(200px,1.6fr) 110px 90px 250px">
+			<div class="tb7" style="--cols:minmax(200px,1.3fr) minmax(200px,1.6fr) 110px 110px 250px">
 				<div class="tb7-h" aria-hidden="true"><span>App</span><span>What</span><span>Last night</span><span>Size</span><span></span></div>
 				${withData.map((a) => `<div class="tb7-r">
 					<a class="tb7-n" href="#/app/${a.id}">${monoTile(a, 'xs')}<span><b>${esc(a.name)}</b></span></a>
