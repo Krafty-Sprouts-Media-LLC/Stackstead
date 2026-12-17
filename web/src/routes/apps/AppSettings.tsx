@@ -477,6 +477,14 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			save: async (x) => {
 				await api(`${wsPath(w.id)}/services/${s.id}`, { method: 'PATCH', body: { name: String(x) } })
 				await refresh(w.id, s.id, s.environmentId)
+				// The address names the part open (?part=<name>): follow the rename, so the page
+				// stays on this part instead of falling back to the app (#1920).
+				const now = String(x).trim().toLowerCase()
+				await navigate({
+					to: '.',
+					search: (prev: Record<string, unknown>) => (prev.part === s.name ? { ...prev, part: now } : prev),
+					replace: true,
+				})
 			},
 		},
 		// A ready-made image that is not the app's build is this part's own.

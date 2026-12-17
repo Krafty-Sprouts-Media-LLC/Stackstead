@@ -45,6 +45,9 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			return fail("%v", err)
 		}
 	case proto.JobRelease:
+		// A database started for this deploy waits held through the step,
+		// which may take its whole time limit (#1942).
+		r.RenewAll(timeout + DeployHold)
 		if err := r.previewGuard(s); err != nil {
 			return fail("%v", err)
 		}
@@ -80,6 +83,7 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			return fail("%s could not start: %v", s.Name, err)
 		}
 	case proto.JobHealth:
+		r.Renew(s.ID, DeployHold)
 		for _, name := range j.Old {
 			if err := r.Driver.Health(ctx, name, s.Health, s.Health.Timeout); err != nil {
 				// What the copy itself said is the reason; "exit code 1" alone is not (#896).

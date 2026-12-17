@@ -433,6 +433,57 @@ describe('Backups', () => {
 		expect(screen.getByText(/restored, but 0 tables; its backup had 4/)).toBeInTheDocument()
 	})
 
+	it("a part's own failed restore test and its reason are on that part's panel (#1943)", async () => {
+		const failed = {
+			serviceId: 'd1',
+			part: 'database',
+			engine: 'redis',
+			app: 'Shop',
+			label: 'Redis',
+			state: 'failed',
+			found: { keys: 0 },
+			reason: 'The restored copy had no keys; its backup had 12.',
+			endedAt: new Date().toISOString(),
+		}
+		api('admin', {
+			[`GET ${W}/backups/tests`]: { body: { setting: 'week', next: null, last: null, parts: [failed] } },
+			[`GET ${W}/backups/runs?service=d1&limit=50`]: { body: { runs: [] } },
+			[`GET ${W}/services/d1`]: {
+				body: {
+					id: 'd1',
+					name: 'shop-db',
+					kind: 'database',
+					environmentId: 'e1',
+					settings: { database: { engine: 'redis', version: '8' } },
+				},
+			},
+		})
+		renderAt('/w1/backups?app=p1&part=d1')
+		expect(await screen.findByText(/Restore test failed/)).toBeInTheDocument()
+		expect(screen.getByText(/The restored copy had no keys; its backup had 12/)).toBeInTheDocument()
+	})
+
+	it('Size is what the backups hold, from the server, with what was new and what is not measured (#1947)', async () => {
+		const sized = {
+			services: COVERAGE.services.map((c) =>
+				c.serviceId === 'a1'
+					? { ...c, sizeBytes: 400 * 1024 ** 2, addedBytes: 3 * 1024, unmeasured: 0 }
+					: c.serviceId === 'd1'
+						? { ...c, sizeBytes: 12 * 1024 ** 2, addedBytes: 2 * 1024, unmeasured: 1 }
+						: c,
+			),
+		}
+		api('owner', { [`GET ${W}/backups/coverage`]: { body: sized } })
+		renderAt('/w1/backups')
+		const table = await screen.findByRole('table', { name: 'What is backed up' })
+		expect(await within(table).findByText('412 MB')).toBeInTheDocument()
+		expect(within(table).getByText('5.0 KB new')).toBeInTheDocument()
+		expect(within(table).getByText('1 part not measured yet')).toBeInTheDocument()
+		const sum = screen.getByLabelText('The backups in numbers')
+		expect(sum).toHaveTextContent('412 MB')
+		expect(sum).toHaveTextContent('1 part not measured yet')
+	})
+
 	it('Test a restore is no longer Coming soon in Settings, Backups', async () => {
 		api('owner')
 		renderAt('/w1/settings/backups')

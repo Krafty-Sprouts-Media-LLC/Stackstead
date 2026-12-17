@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { type AppMap, appMapQuery } from '@/api/app-map'
 import { projectNotesQuery, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import { movesQuery } from '@/api/imports'
 import { Dot } from '@/components/dot'
 import { FactCell, FactsStrip } from '@/components/facts-strip'
 import { Glyph } from '@/components/glyph'
@@ -80,6 +81,9 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const alerts = useQuery(alertsQuery(w.id))
 	const notes = useQuery(projectNotesQuery(w.id, p?.id ?? id))
+	// Moves are the owner's to see; only they are shown the Dokploy strip.
+	const moves = useQuery({ ...movesQuery(w.id), enabled: w.role === 'owner' })
+	const fromDokploy = (moves.data?.length ?? 0) > 0
 	const [selected, setSelected] = useState<string | null>(null)
 	const [adding, setAdding] = useState(false)
 
@@ -141,7 +145,9 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const todos = (notes.data ?? []).filter((n) => n.kind === 'todo')
 	const todoLeft = todos.filter((n) => !n.doneAt).length
 	const exceptions = (notes.data ?? []).filter((n) => n.kind === 'exception')
-	const freshData = parts.some((x) => x.kind === 'database' && x.status === 'new')
+	// Only offered where there is somewhere to bring data from: this workspace has a Dokploy
+	// connection or move (#1908). A new app from GitHub has nothing to bring.
+	const freshData = fromDokploy && parts.some((x) => x.kind === 'database' && x.status === 'new')
 	const base = `/${w.id}/apps/${p.slug ?? p.id}`
 	const st = appState(
 		parts,

@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/uptime"
@@ -86,6 +87,12 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	list := []map[string]any{}
 	ws := workspaceFrom(r)
+	// A skipped backup's reason names what held its server's slot: not an app this person cannot see.
+	names, err := backups.VisibleNames(r.Context(), s.Pool, ws, all, ids)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	for rows.Next() {
 		var id, subject uuid.UUID
 		var svc *uuid.UUID
@@ -103,6 +110,8 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, err, s.Logf)
 			return
 		}
+		detail, what, causeText, short = backups.HideHolder(detail, names), backups.HideHolder(what, names),
+			backups.HideHolder(causeText, names), backups.HideHolder(short, names)
 		item := map[string]any{"id": id, "kind": kind, "subjectKind": subjectKind, "subjectId": subject, "serviceId": svc,
 			"name": name, "severity": severity, "state": st,
 			"level": alerts.LevelFor(r.Context(), s.Pool, alerts.Alert{WorkspaceID: &ws, Kind: kind, Severity: severity, SubjectKind: subjectKind, SubjectID: subject}), "openedAt": opened, "resolvedAt": resolved,

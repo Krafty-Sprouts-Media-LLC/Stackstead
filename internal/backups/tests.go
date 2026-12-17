@@ -164,7 +164,7 @@ func newestBackup(ctx context.Context, q db.Querier, service uuid.UUID, part str
 	err := q.QueryRow(ctx, `select `+runCols+` from backup_runs where service_id = $1 and part = $2
 		and status = 'succeeded' and snapshot_id <> '' order by finished_at desc nulls last, queued_at desc limit 1`,
 		service, part).Scan(&r.ID, &r.WorkspaceID, &r.ServiceID, &r.StorageID, &r.ServerID, &r.Part, &r.Status, &r.Reason,
-		&r.SnapshotID, &r.Bytes, &r.Kept, &r.Trigger, &r.SQLite, &r.QueuedAt, &r.StartedAt, &r.FinishedAt)
+		&r.SnapshotID, &r.Bytes, &r.Kept, &r.Trigger, &r.SQLite, &r.QueuedAt, &r.StartedAt, &r.FinishedAt, &r.SourceBytes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Run{}, nil
 	}

@@ -434,6 +434,45 @@ describe('an app whose backups fail but whose parts run (#1637)', () => {
 	})
 })
 
+// #1908: the Dokploy strip is for an app that has somewhere to bring data from.
+describe('the strip about data from Dokploy', () => {
+	const newDb: AppMap = {
+		...prodMap,
+		parts: prodMap.parts.map((x) => (x.kind === 'database' ? { ...x, status: 'new' } : x)),
+	}
+	const move = {
+		id: 'm1',
+		dokployUrl: 'https://dokploy.example.com',
+		version: 'v0.25.6',
+		projectName: 'Telema',
+		state: 'connected',
+		createdAt: '2026-11-01T10:00:00Z',
+		finishedAt: null,
+	}
+
+	it('is not shown on a new app with a database when the workspace has no Dokploy', async () => {
+		api('owner', [booking], {
+			[`GET ${W}/projects/p1/map`]: { body: newDb },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: newDb },
+			[`GET ${W}/imports`]: { body: { moves: [] } },
+		})
+		renderAt('/w1/apps/p1')
+		await screen.findByRole('heading', { level: 1, name: /Booking/ })
+		await waitFor(() => expect(screen.getAllByText(/db/).length).toBeGreaterThan(0))
+		expect(screen.queryByText('Its data can still come from Dokploy')).not.toBeInTheDocument()
+	})
+
+	it('is shown when the workspace has a Dokploy it moved from', async () => {
+		api('owner', [booking], {
+			[`GET ${W}/projects/p1/map`]: { body: newDb },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: newDb },
+			[`GET ${W}/imports`]: { body: { moves: [move] } },
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByText('Its data can still come from Dokploy')).toBeInTheDocument()
+	})
+})
+
 describe('one app', () => {
 	it('shows its header, its tabs, and its parts map with a wire for a real link', async () => {
 		api('owner', [booking])

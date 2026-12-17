@@ -266,11 +266,24 @@ var (
 	volumeName = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
 	maxWaitFor = 20
 	aliasName  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	userName   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,31})?$`)
+	// networkAlias is what an extra network name may be: a part's name, and
+	// also underscores, which a Compose service may have and which Docker's
+	// DNS answers to, so a renamed service's old name keeps working (#1919).
+	networkAlias = regexp.MustCompile(`^[a-z0-9]([a-z0-9_-]{0,61}[a-z0-9])?$`)
+	userName     = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,31})?$`)
 )
 
 // maxAliases is how many extra network names a service may have.
 const maxAliases = 5
+
+// ValidAlias says whether a may be one of a service's extra network names.
+// It cannot start with ss-: those are Stackstead's own, for proxy routes.
+func ValidAlias(a string) bool {
+	return networkAlias.MatchString(a) && !strings.HasPrefix(a, "ss-")
+}
+
+// MaxAliases is how many extra network names a service may have.
+const MaxAliases = maxAliases
 
 func validPort(p int) bool { return p >= 1 && p <= 65535 }
 
@@ -285,8 +298,8 @@ func (s *Settings) Check() error {
 		return actions.Invalid("A service can have at most 5 extra network names.")
 	}
 	for _, a := range s.Aliases {
-		if !aliasName.MatchString(a) || strings.HasPrefix(a, "ss-") {
-			return actions.Invalid("An extra network name uses lowercase letters, digits and dashes, at most 63 characters, and cannot start with ss-.")
+		if !ValidAlias(a) {
+			return actions.Invalid("An extra network name uses lowercase letters, digits, dashes and underscores, at most 63 characters, and cannot start with ss-.")
 		}
 	}
 	if len(s.WaitFor) > maxWaitFor {

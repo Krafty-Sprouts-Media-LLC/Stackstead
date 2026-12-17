@@ -19,6 +19,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/update"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -35,6 +36,9 @@ type Deps struct {
 	// Actual is a server's containers as its helper last reported them.
 	Actual func(serverID uuid.UUID) (proto.Actual, bool)
 	Now    func() time.Time
+	// Update is Stackstead's own update state (the control server's version,
+	// the version that is ready); nil when this build does not check.
+	Update func(ctx context.Context) (update.State, error)
 
 	slots *logSlots // set by Register
 }
@@ -51,6 +55,8 @@ func Register(reg *actions.Registry, d Deps) {
 	d.slots = &logSlots{person: map[uuid.UUID]int{}}
 	registerServices(reg, d)
 	registerHealth(reg, d)
+	registerBackupRuns(reg, d)
+	registerStackstead(reg, d)
 	registerLogs(reg, d)
 }
 
