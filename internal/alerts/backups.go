@@ -40,10 +40,11 @@ func servicePath(ctx context.Context, q db.Querier, ws, svc uuid.UUID) string {
 }
 
 // PartLabel names a part with its app, so two apps' parts of one name read
-// apart: "redis in ingenuary" (#1940). A part whose name already holds its
-// app's name ("shop-web" of shop) is not named twice.
+// apart: "redis in ingenuary" (#1940). A part named for its app ("shop" or
+// "shop-web" of shop) is not named twice.
 func PartLabel(part, app string) string {
-	if app == "" || strings.Contains(strings.ToLower(part), strings.ToLower(app)) {
+	p, a := strings.ToLower(part), strings.ToLower(app)
+	if app == "" || p == a || strings.HasPrefix(p, a+"-") {
 		return part
 	}
 	return part + " in " + app

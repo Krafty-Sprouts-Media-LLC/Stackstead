@@ -14,20 +14,22 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 )
 
-var holderRe = regexp.MustCompile(`(Skipped: )(.+?)'s ([a-z][a-z ]* had been running on )`)
+// holderRe is a service's name, strictly its own characters, right after
+// "Skipped: ". "a removal of ..." (no name) does not match.
+var holderRe = regexp.MustCompile(`Skipped: ([a-z0-9][a-z0-9-]*)'s `)
 
 // HideHolder is reason as someone who sees only the services named in visible
-// may read it. A nil visible is a reader who sees every app.
+// may read it: a name not in that list, whatever became of its service since,
+// reads "another app's". A nil visible is a reader who sees every app.
 func HideHolder(reason string, visible map[string]bool) string {
 	if visible == nil {
 		return reason
 	}
 	return holderRe.ReplaceAllStringFunc(reason, func(m string) string {
-		p := holderRe.FindStringSubmatch(m)
-		if visible[p[2]] {
+		if visible[holderRe.FindStringSubmatch(m)[1]] {
 			return m
 		}
-		return p[1] + "another app's " + p[3]
+		return "Skipped: another app's "
 	})
 }
 

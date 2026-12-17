@@ -463,40 +463,25 @@ describe('Backups', () => {
 		expect(screen.getByText(/The restored copy had no keys; its backup had 12/)).toBeInTheDocument()
 	})
 
-	it('Size is what the backup holds, with what last night added beside it (#1947)', async () => {
-		const run = (serviceId: string, part: string, bytes: number, sourceBytes: number | null) => ({
-			id: `r-${serviceId}-${part}`,
-			serviceId,
-			service: serviceId,
-			storageId: 'st1',
-			storage: 'B2 main',
-			part,
-			status: 'succeeded',
-			reason: '',
-			snapshotId: 'sn1',
-			bytes,
-			sourceBytes,
-			kept: false,
-			trigger: 'schedule',
-			queuedAt: new Date().toISOString(),
-			startedAt: null,
-			finishedAt: new Date().toISOString(),
-		})
-		api('owner', {
-			[`GET ${W}/backups/runs?limit=500`]: {
-				body: {
-					runs: [
-						run('a1', 'volumes', 3 * 1024, 400 * 1024 ** 2),
-						run('d1', 'database', 2 * 1024, 12 * 1024 ** 2),
-					],
-				},
-			},
-		})
+	it('Size is what the backups hold, from the server, with what was new and what is not measured (#1947)', async () => {
+		const sized = {
+			services: COVERAGE.services.map((c) =>
+				c.serviceId === 'a1'
+					? { ...c, sizeBytes: 400 * 1024 ** 2, addedBytes: 3 * 1024, unmeasured: 0 }
+					: c.serviceId === 'd1'
+						? { ...c, sizeBytes: 12 * 1024 ** 2, addedBytes: 2 * 1024, unmeasured: 1 }
+						: c,
+			),
+		}
+		api('owner', { [`GET ${W}/backups/coverage`]: { body: sized } })
 		renderAt('/w1/backups')
 		const table = await screen.findByRole('table', { name: 'What is backed up' })
 		expect(await within(table).findByText('412 MB')).toBeInTheDocument()
 		expect(within(table).getByText('5.0 KB new')).toBeInTheDocument()
-		expect(screen.getByLabelText('The backups in numbers')).toHaveTextContent('412 MB')
+		expect(within(table).getByText('1 part not measured yet')).toBeInTheDocument()
+		const sum = screen.getByLabelText('The backups in numbers')
+		expect(sum).toHaveTextContent('412 MB')
+		expect(sum).toHaveTextContent('1 part not measured yet')
 	})
 
 	it('Test a restore is no longer Coming soon in Settings, Backups', async () => {

@@ -192,6 +192,9 @@ func TestPartLabel(t *testing.T) {
 	for _, c := range []struct{ part, app, want string }{
 		{"redis", "ingenuary", "redis in ingenuary"},
 		{"shop-web", "Shop", "shop-web"},
+		{"Shop", "shop", "Shop"},
+		{"redis", "re", "redis in re"},
+		{"shopfront", "shop", "shopfront in shop"},
 		{"redis", "", "redis"},
 	} {
 		if got := alerts.PartLabel(c.part, c.app); got != c.want {

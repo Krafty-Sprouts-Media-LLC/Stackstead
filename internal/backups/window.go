@@ -599,7 +599,7 @@ func stillWords(to *time.Time) string {
 
 // CopyWords say that PostgreSQL cannot copy a database's changes out.
 func CopyWords(name string, since time.Time, to *time.Time, now time.Time) string {
-	return name + "'s PostgreSQL stopped copying its changes out to be sent, " + agoWords(now.Sub(since)) + "." + stillWords(to)
+	return "PostgreSQL of " + name + " stopped copying its changes out to be sent, " + agoWords(now.Sub(since)) + "." + stillWords(to)
 }
 
 // PGWALWords say that a database's pg_wal folder grows though its changes

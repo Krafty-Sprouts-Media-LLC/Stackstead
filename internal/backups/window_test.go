@@ -188,7 +188,7 @@ func TestCopyingThatFailsIsStopped(t *testing.T) {
 		t.Fatalf("window = %+v", w)
 	}
 	x.tick(t, at(14, 30))
-	want := "wal-not-copied orders-db in Shop: orders-db in Shop's PostgreSQL stopped copying its changes out to be sent, 3 minutes ago. You can still go back to any second up to 14:20 UTC, but not after."
+	want := "wal-not-copied orders-db in Shop: PostgreSQL of orders-db in Shop stopped copying its changes out to be sent, 3 minutes ago. You can still go back to any second up to 14:20 UTC, but not after."
 	if got := x.ev.last("wal-not-copied"); !strings.HasPrefix(got, want+" | PostgreSQL cannot copy") {
 		t.Fatalf("alert = %q", got)
 	}

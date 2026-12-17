@@ -26,6 +26,12 @@ export interface ServiceCoverage {
 	policy: string
 	state: CoverageState
 	reason: string
+	/** What the newest backup of each part holds, added up; absent from older servers (#1947). */
+	sizeBytes?: number
+	/** What those backups added to storage. */
+	addedBytes?: number
+	/** Parts whose newest backup has no size recorded yet. */
+	unmeasured?: number
 	parts: PartCoverage[]
 	lastOk: string | null
 	sqliteHint: boolean

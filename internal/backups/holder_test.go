@@ -14,35 +14,93 @@ import (
 )
 
 // A skipped backup's reason names what held the slot; a reader who cannot see
-// that app reads "another app's" instead.
+// that app reads "another app's" instead: an allow-list, so a name stays hidden
+// after its service was renamed or deleted.
 func TestHideHolder(t *testing.T) {
-	const held = "Skipped: ingenuary's database base backup had been running on biokpo since 03:00 UTC, so this backup could not start."
-	if got := backups.HideHolder(held, nil); got != held {
-		t.Fatalf("an owner (every name visible) read %q; want the reason as stored", got)
+	const tail = " had been running on biokpo since 03:00 UTC, so this backup could not start."
+	held := func(who, what string) string { return "Skipped: " + who + "'s " + what + tail }
+	hidden := func(what string) string { return "Skipped: another app's " + what + tail }
+	shop := map[string]bool{"shop": true}
+	cases := []struct {
+		name    string
+		in      string
+		visible map[string]bool
+		want    string
+	}{
+		{"an owner reads it as stored", held("ingenuary", "database base backup"), nil, held("ingenuary", "database base backup")},
+		{"a reader who sees the holder", held("shop", "backup"), shop, held("shop", "backup")},
+		{"a reader who does not", held("ingenuary", "database base backup"), shop, hidden("database base backup")},
+		{"renamed or deleted after the skip: no visible service has the name", held("old-name", "backup"), shop, hidden("backup")},
+		{"removal of a database's old changes, hidden", held("ingenuary", "removal of a database's old changes"), shop, hidden("removal of a database's old changes")},
+		{"removal of a database's old changes, visible", held("shop", "removal of a database's old changes"), shop, held("shop", "removal of a database's old changes")},
+		{"no name", "Skipped: a removal of a database's old changes" + tail, shop, "Skipped: a removal of a database's old changes" + tail},
+		{"embedded", "The last try: " + held("ingenuary", "backup"), shop, "The last try: " + hidden("backup")},
 	}
-	seeAll := map[string]bool{"ingenuary": true, "shop": true}
-	if got := backups.HideHolder(held, seeAll); got != held {
-		t.Fatalf("a reader who sees the holder read %q", got)
-	}
-	got := backups.HideHolder(held, map[string]bool{"shop": true})
-	want := "Skipped: another app's database base backup had been running on biokpo since 03:00 UTC, so this backup could not start."
-	if got != want {
-		t.Fatalf("limited reader read %q; want %q", got, want)
-	}
-	if got := backups.HideHolder("Skipped: a backup had been running on biokpo since 03:00 UTC", map[string]bool{}); got != "Skipped: a backup had been running on biokpo since 03:00 UTC" {
-		t.Fatalf("a reason with no app name changed: %q", got)
-	}
-	in := "The last try: " + held
-	if got := backups.HideHolder(in, map[string]bool{"shop": true}); got != "The last try: "+want {
-		t.Fatalf("embedded reason read %q", got)
+	for _, c := range cases {
+		if got := backups.HideHolder(c.in, c.visible); got != c.want {
+			t.Errorf("%s: read %q; want %q", c.name, got, c.want)
+		}
 	}
 }
 
 // A developer limited to another app reads "another app's" in the runs and the
-// coverage; an owner reads the name.
+// coverage; an owner reads the name; a hidden service renamed since still reads
+// "another app's".
 func TestSkippedReasonNamesNoHiddenApp(t *testing.T) {
-	w := newWorld(t) // Shop's shop-web is the holder
+	h := newHolderWorld(t)
 	ctx := context.Background()
+	st := h.storage(t, "b2")
+	const held = "Skipped: shop-web's backup had been running on main-01 since 03:00 UTC, so this backup could not start."
+	r := backups.Run{WorkspaceID: h.ws, ServiceID: h.blog, StorageID: st.ID, ServerID: h.server, Part: "volumes", Trigger: "schedule"}
+	if _, err := backups.QueueRun(ctx, h.pool, &r); err != nil {
+		t.Fatal(err)
+	}
+	if err := backups.FinishRun(ctx, h.pool, r.ID, backups.RunSkipped, held, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	read := func(a actions.Actor) string {
+		rs, err := backups.RunsFor(ctx, h.pool, h.ws, a, backups.RunFilter{ServiceID: &h.blog})
+		if err != nil || len(rs) != 1 {
+			t.Fatalf("runs for %s = %v, %v", a.Label, rs, err)
+		}
+		return rs[0].Reason
+	}
+	if got := read(owner); got != held {
+		t.Fatalf("owner read %q; want the name", got)
+	}
+	const want = "Skipped: another app's backup had been running on main-01 since 03:00 UTC, so this backup could not start."
+	if got := read(h.dev); got != want {
+		t.Fatalf("limited developer read %q; want %q", got, want)
+	}
+	if _, err := h.pool.Exec(ctx, `update services set name = 'shop-web-2' where id = $1`, h.app); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(h.dev); got != want {
+		t.Fatalf("after the hidden service was renamed the developer read %q", got)
+	}
+	cs, err := backups.Coverage(ctx, h.pool, h.ws, h.dev, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cs {
+		if strings.Contains(c.Reason, "shop-web") {
+			t.Fatalf("coverage reason %q names the hidden app", c.Reason)
+		}
+	}
+}
+
+// holderWorld is Shop (holder shop-web) and Blog (blog-web), with a developer
+// limited to Blog.
+type holderWorld struct {
+	*world
+	blog, blogProject uuid.UUID
+	dev               actions.Actor
+}
+
+func newHolderWorld(t *testing.T) *holderWorld {
+	t.Helper()
+	ctx := context.Background()
+	w := newWorld(t)
 	p, err := w.exec(t, owner, "project.create", map[string]any{"name": "Blog"})
 	if err != nil {
 		t.Fatal(err)
@@ -52,51 +110,99 @@ func TestSkippedReasonNamesNoHiddenApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.env = e["id"].(uuid.UUID)
-	blog := w.service(t, "blog-web")
-	st := w.storage(t, "b2")
-	const held = "Skipped: shop-web's backup had been running on main-01 since 03:00 UTC, so this backup could not start."
-	r := backups.Run{WorkspaceID: w.ws, ServiceID: blog, StorageID: st.ID, ServerID: w.server, Part: "volumes", Trigger: "schedule"}
-	if _, err := backups.QueueRun(ctx, w.pool, &r); err != nil {
-		t.Fatal(err)
-	}
-	if err := backups.FinishRun(ctx, w.pool, r.ID, backups.RunSkipped, held, "", 0); err != nil {
-		t.Fatal(err)
-	}
+	h := &holderWorld{world: w, blog: w.service(t, "blog-web"), blogProject: p["id"].(uuid.UUID)}
 	user := uuid.Must(uuid.NewV7())
 	for _, q := range []string{
 		`insert into users (id, email, password_hash) values ($1, 'dev@example.com', 'x')`,
 		`insert into memberships (workspace_id, user_id, role, projects_limited) values ($2, $1, 'developer', true)`,
 		`insert into member_projects (workspace_id, user_id, project_id) values ($2, $1, $3)`,
 	} {
-		args := []any{user, w.ws, p["id"]}[:strings.Count(q, "$")]
+		args := []any{user, w.ws, h.blogProject}[:strings.Count(q, "$")]
 		if _, err := w.pool.Exec(ctx, q, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	dev := actions.Actor{Kind: actions.ActorPerson, Label: "dev@example.com", Role: tenancy.RoleDeveloper, UserID: user}
-	reasons := func(a actions.Actor) (runs string, cov string) {
-		rs, err := backups.RunsFor(ctx, w.pool, w.ws, a, backups.RunFilter{ServiceID: &blog})
-		if err != nil || len(rs) != 1 {
-			t.Fatalf("runs for %s = %v, %v", a.Label, rs, err)
-		}
-		cs, err := backups.Coverage(ctx, w.pool, w.ws, a, time.Now())
-		if err != nil {
+	h.dev = actions.Actor{Kind: actions.ActorPerson, Label: "dev@example.com", Role: tenancy.RoleDeveloper, UserID: user}
+	return h
+}
+
+// Restore tests are the limited developer's own apps' only (#1943 review).
+func TestTestsStatusIsScopedToVisibleApps(t *testing.T) {
+	h := newHolderWorld(t)
+	ctx := context.Background()
+	now := time.Now()
+	for i, svc := range []uuid.UUID{h.app, h.blog} {
+		if _, err := h.pool.Exec(ctx, `insert into restore_tests (id, workspace_id, service_id, part, state, reason, started_at, ended_at)
+			values ($1, $2, $3, 'volumes', 'failed', $4, $5, $5)`, uuid.Must(uuid.NewV7()), h.ws, svc, []string{"shop reason", "blog reason"}[i], now.Add(time.Duration(i)*-time.Hour)); err != nil {
 			t.Fatal(err)
 		}
-		for _, c := range cs {
-			if c.ServiceID == blog {
-				cov = c.Reason
+	}
+	got, err := backups.TestsOf(ctx, h.pool, h.ws, owner)
+	if err != nil || got.Last == nil || len(got.Parts) != 2 {
+		t.Fatalf("owner: %+v, %v; want both apps' tests", got, err)
+	}
+	got, err = backups.TestsOf(ctx, h.pool, h.ws, h.dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Parts) != 1 || got.Parts[0].ServiceID != h.blog || got.Last == nil || got.Last.ServiceID != h.blog {
+		t.Fatalf("limited developer: %+v; want only Blog's test (last the newest of Blog's, not Shop's)", got)
+	}
+}
+
+// A service's size is its parts' newest successful backups, however many
+// runs came since, with the parts not measured counted apart (#1947 review).
+func TestCoverageSizesFromNewestRunOfEachPart(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	st := w.storage(t, "b2")
+	at := time.Now()
+	mk := func(part string, age time.Duration, added int64, source *int64) {
+		r := backups.Run{WorkspaceID: w.ws, ServiceID: w.app, StorageID: st.ID, ServerID: w.server, Part: part, Trigger: "schedule"}
+		if _, err := backups.QueueRun(ctx, w.pool, &r); err != nil {
+			t.Fatal(err)
+		}
+		if err := backups.FinishRunAt(ctx, w.pool, r.ID, backups.RunSucceeded, "", "abcd1234", added, at.Add(-age)); err != nil {
+			t.Fatal(err)
+		}
+		if source != nil {
+			if err := backups.SetSourceBytes(ctx, w.pool, r.ID, *source); err != nil {
+				t.Fatal(err)
 			}
 		}
-		return rs[0].Reason, cov
 	}
-	runs, _ := reasons(owner)
-	if runs != held {
-		t.Fatalf("owner read runs %q; want the name", runs)
+	n := func(v int64) *int64 { return &v }
+	// volumes: an old big run, then a newer smaller one (newest wins).
+	mk("volumes", 30*time.Hour, 900, n(900<<20))
+	mk("volumes", 20*time.Hour, 5, n(400<<20))
+	// database: many hourly runs, the newest measured.
+	for i := range 600 {
+		mk("database", time.Duration(i+1)*time.Minute, 1, n(1<<20))
 	}
-	runs, cov := reasons(dev)
-	if strings.Contains(runs, "shop-web") || !strings.Contains(runs, "another app's backup had been running") ||
-		strings.Contains(cov, "shop-web") {
-		t.Fatalf("limited developer read runs %q, coverage %q; want another app's", runs, cov)
+	mk("database", 0, 2, n(12<<20))
+	got := coverageOf(t, w, owner)
+	if got.SizeBytes != 412<<20 || got.Unmeasured != 0 {
+		t.Fatalf("size %d unmeasured %d; want 412 MB and none", got.SizeBytes, got.Unmeasured)
 	}
+	// A part whose newest backup has no size recorded.
+	mk("settings", 0, 3, nil)
+	got = coverageOf(t, w, owner)
+	if got.SizeBytes != 412<<20 || got.Unmeasured != 1 {
+		t.Fatalf("size %d unmeasured %d; want the same 412 MB and 1 not measured", got.SizeBytes, got.Unmeasured)
+	}
+}
+
+func coverageOf(t *testing.T, w *world, a actions.Actor) backups.ServiceCoverage {
+	t.Helper()
+	cs, err := backups.Coverage(context.Background(), w.pool, w.ws, a, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cs {
+		if c.ServiceID == w.app {
+			return c
+		}
+	}
+	t.Fatal("no coverage for the app")
+	return backups.ServiceCoverage{}
 }

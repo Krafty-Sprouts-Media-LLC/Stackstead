@@ -351,7 +351,7 @@ func TestTestsStatusHasEachPartsNewest(t *testing.T) {
 	}
 	ins("passed", "", tw.now.Add(-48*time.Hour))
 	ins("failed", "The restored copy had no keys.", tw.now.Add(-time.Hour))
-	got, err := backups.TestsOf(ctx, tw.pool, tw.ws)
+	got, err := backups.TestsOf(ctx, tw.pool, tw.ws, owner)
 	if err != nil {
 		t.Fatal(err)
 	}

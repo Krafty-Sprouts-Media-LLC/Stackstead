@@ -19,6 +19,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -184,7 +185,12 @@ type TestsStatus struct {
 }
 
 // TestsOf is the workspace's restore-test setting, next run, and last result.
-func TestsOf(ctx context.Context, q db.Querier, ws uuid.UUID) (TestsStatus, error) {
+// Only tests of services the actor may see are in it.
+func TestsOf(ctx context.Context, q db.Querier, ws uuid.UUID, actor actions.Actor) (TestsStatus, error) {
+	all, ids, err := projects.Visible(ctx, q, actor, ws)
+	if err != nil {
+		return TestsStatus{}, err
+	}
 	setting, _, err := restoreTestsOf(ctx, q, ws)
 	if err != nil {
 		return TestsStatus{}, err
@@ -194,12 +200,12 @@ func TestsOf(ctx context.Context, q db.Querier, ws uuid.UUID) (TestsStatus, erro
 		t := next.UTC()
 		out.Next = &t
 	}
-	last, err := lastEndedTest(ctx, q, ws)
+	last, err := lastEndedTest(ctx, q, ws, all, ids)
 	if err != nil {
 		return TestsStatus{}, err
 	}
 	out.Last = last
-	out.Parts, err = lastTestsByPart(ctx, q, ws)
+	out.Parts, err = lastTestsByPart(ctx, q, ws, all, ids)
 	if err != nil {
 		return TestsStatus{}, err
 	}
@@ -207,7 +213,7 @@ func TestsOf(ctx context.Context, q db.Querier, ws uuid.UUID) (TestsStatus, erro
 }
 
 // lastTestsByPart is the newest ended restore test of each service's part.
-func lastTestsByPart(ctx context.Context, q db.Querier, ws uuid.UUID) ([]LastTest, error) {
+func lastTestsByPart(ctx context.Context, q db.Querier, ws uuid.UUID, all bool, ids []uuid.UUID) ([]LastTest, error) {
 	rows, err := q.Query(ctx, `
 		select distinct on (t.service_id, t.part) t.service_id, t.part, t.state, coalesce(t.reason, ''), t.found, t.ended_at,
 			coalesce(p.name, ''), s.name, coalesce(s.settings->'database'->>'engine', '')
@@ -215,8 +221,8 @@ func lastTestsByPart(ctx context.Context, q db.Querier, ws uuid.UUID) ([]LastTes
 		join services s on s.id = t.service_id
 		join environments e on e.id = s.environment_id
 		join projects p on p.id = e.project_id
-		where t.workspace_id = $1 and t.ended_at is not null
-		order by t.service_id, t.part, t.ended_at desc`, ws)
+		where t.workspace_id = $1 and t.ended_at is not null and ($2::bool or e.project_id = any($3))
+		order by t.service_id, t.part, t.ended_at desc`, ws, all, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +247,7 @@ func lastTestsByPart(ctx context.Context, q db.Querier, ws uuid.UUID) ([]LastTes
 	return out, rows.Err()
 }
 
-func lastEndedTest(ctx context.Context, q db.Querier, ws uuid.UUID) (*LastTest, error) {
+func lastEndedTest(ctx context.Context, q db.Querier, ws uuid.UUID, all bool, ids []uuid.UUID) (*LastTest, error) {
 	var (
 		svc                                    uuid.UUID
 		part, state, reason, app, name, engine string
@@ -256,8 +262,8 @@ func lastEndedTest(ctx context.Context, q db.Querier, ws uuid.UUID) (*LastTest, 
 		join services s on s.id = t.service_id
 		join environments e on e.id = s.environment_id
 		join projects p on p.id = e.project_id
-		where t.workspace_id = $1 and t.ended_at is not null
-		order by t.ended_at desc limit 1`, ws).
+		where t.workspace_id = $1 and t.ended_at is not null and ($2::bool or e.project_id = any($3))
+		order by t.ended_at desc limit 1`, ws, all, ids).
 		Scan(&svc, &part, &state, &reason, &foundRaw, &ended, &runID, &app, &name, &engine)
 	if err == pgx.ErrNoRows {
 		return nil, nil

@@ -46,6 +46,7 @@ import { keepWords, STATE_DOT, STATE_SHORT } from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const DAY = 86_400_000
+const count = (n: number) => `${n} ${n === 1 ? 'part' : 'parts'}`
 
 /** A UTC "03:00" in the viewer's own time. */
 function localTime(utc: string) {
@@ -160,19 +161,6 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 	const ns = nights(runs.data ?? [])
 	const missed = ns.filter((n) => n.tone === 'err').length
 
-	// What each service's parts hold in their latest successful backups (the size of the data, not what
-	// last night added), and what those added: runs come newest first (#1947).
-	const lastSize = new Map<string, number>()
-	const lastAdded = new Map<string, number>()
-	const seen = new Set<string>()
-	for (const r of runs.data ?? []) {
-		const key = `${r.serviceId}/${r.part}`
-		if (r.status !== 'succeeded' || seen.has(key)) continue
-		seen.add(key)
-		if (r.sourceBytes != null) lastSize.set(r.serviceId, (lastSize.get(r.serviceId) ?? 0) + r.sourceBytes)
-		lastAdded.set(r.serviceId, (lastAdded.get(r.serviceId) ?? 0) + r.bytes)
-	}
-
 	const apps = new Map<string, AppLine>()
 	for (const c of coverage.data ?? []) {
 		// Only a part that keeps something (a database, volumes) is a line here; a web part with no data is not "not backed up".
@@ -187,10 +175,12 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 		.filter((c) => c.kind !== 'platform' && !apps.has(c.projectId))
 		.map((c) => ({ id: c.projectId, name: c.project }))
 		.filter((a, i, l) => l.findIndex((x) => x.id === a.id) === i)
-	const kept = withData.reduce(
-		(n, a) => n + a.parts.reduce((m, p) => m + (lastSize.get(p.serviceId) ?? 0), 0),
-		0,
-	)
+	// Sizes come from the server, from the newest backup of each part (#1947).
+	const sizeOf = (a: AppLine) => a.parts.reduce((n, p) => n + (p.sizeBytes ?? 0), 0)
+	const addedOf = (a: AppLine) => a.parts.reduce((n, p) => n + (p.addedBytes ?? 0), 0)
+	const unmeasuredOf = (a: AppLine) => a.parts.reduce((n, p) => n + (p.unmeasured ?? 0), 0)
+	const kept = withData.reduce((n, a) => n + sizeOf(a), 0)
+	const unmeasured = withData.reduce((n, a) => n + unmeasuredOf(a), 0)
 
 	let sentence = 'Looking at the backups…'
 	if (coverage.data && storages.data && policies.data) {
@@ -250,7 +240,10 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 						tone: lastNight.length === 0 ? undefined : failedLast > 0 ? 'text-err-ink' : 'text-ok-ink',
 					},
 					{ label: 'Apps backed up', value: withData.length },
-					{ label: 'Their data', value: kept ? size(kept) : '—' },
+					{
+						label: unmeasured ? `Their data (${count(unmeasured)} not measured yet)` : 'Their data',
+						value: kept ? size(kept) : '—',
+					},
 					{ label: where, value: ready.length > 0 ? size(used) : '—' },
 				]}
 			/>
@@ -406,13 +399,17 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 									h: 'Size',
 									w: '110px',
 									cell: (a) => {
-										const b = a.parts.reduce((n, p) => n + (lastSize.get(p.serviceId) ?? 0), 0)
-										const added = a.parts.reduce((n, p) => n + (lastAdded.get(p.serviceId) ?? 0), 0)
+										const b = sizeOf(a)
+										const added = addedOf(a)
+										const rest = unmeasuredOf(a)
 										return (
 											<span className="tabular-nums">
 												{b ? size(b) : '—'}
 												{b > 0 && added > 0 && (
 													<span className="block text-note text-ink-3">{size(added)} new</span>
+												)}
+												{rest > 0 && (
+													<span className="block text-note text-ink-3">{count(rest)} not measured yet</span>
 												)}
 											</span>
 										)
