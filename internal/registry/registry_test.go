@@ -427,3 +427,27 @@ func TestConfig_NoPlatformPrefersAmd64(t *testing.T) {
 		t.Fatalf("arm64 server: %+v, %v", got, err)
 	}
 }
+
+// Errors that waiting will not change are said as such (#1927): a registry
+// host that does not exist is "not found", and a refusal that is neither a
+// login nor a limit, or a certificate Stackstead does not trust, is
+// ErrRefused, never a bare error that reads as "try again later".
+func TestConfig_PermanentErrorsAreClassified(t *testing.T) {
+	c := registry.Client{Insecure: true, AllowPrivate: true}
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(bad.Close)
+	if _, err := c.Config(context.Background(), strings.TrimPrefix(bad.URL, "http://")+"/lib/app:1", nil, "linux/amd64"); !errors.Is(err, registry.ErrRefused) {
+		t.Fatalf("a 400: %v", err)
+	}
+	if _, err := c.Config(context.Background(), "registry.invalid/lib/app:1", nil, "linux/amd64"); !errors.Is(err, registry.ErrNotFound) {
+		t.Fatalf("no such host: %v", err)
+	}
+	tlsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	t.Cleanup(tlsSrv.Close)
+	secure := registry.Client{AllowPrivate: true}
+	if _, err := secure.Config(context.Background(), strings.TrimPrefix(tlsSrv.URL, "https://")+"/lib/app:1", nil, "linux/amd64"); !errors.Is(err, registry.ErrRefused) {
+		t.Fatalf("an untrusted certificate: %v", err)
+	}
+}

@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
+import { type Policy, policiesQuery, type Storage, storagesQuery } from '@/api/backups'
 import { api } from '@/api/client'
 import type { AppSource, Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
@@ -53,6 +54,7 @@ import {
 import { BuildSetUp } from '@/routes/apps/build-where'
 import { waitForImports } from '@/routes/apps/import-wait'
 import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
+import { localTime, scheduleWords } from '@/routes/backups/shared'
 import { secs } from '@/routes/deployments/model'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -815,6 +817,17 @@ function Choose({
 	const hasData = parts.some((p) => p.kind === 'database')
 	// Folders an image keeps its data in: the server says so in what it found (`VOLUME` in the image) (#192).
 	const folders = source?.kind === 'image' && proposal.found.some((f) => f.includes('`VOLUME` in the image'))
+	// What the workspace's default policy really does with a new part (#1932).
+	const policies = useQuery(policiesQuery(w.id))
+	const storages = useQuery(storagesQuery(w.id))
+	const backup = backupLine({
+		policies: policies.data,
+		storages: storages.data,
+		image: source?.kind === 'image',
+		hasData,
+		folders,
+		name,
+	})
 	// Left out, and kept anyway (an exception): both have a card under "Left out".
 	// A service only in a Compose profile has its own list, to keep (#1278).
 	const out = parts.filter((p) => !p.keepAs && (p.kind === 'left-out' || isException(p)))
@@ -1560,26 +1573,79 @@ function Choose({
 						note="The version before keeps serving until the new one does."
 						on
 					/>
-					{source?.kind === 'compose' && !hasData ? (
-						<Decided
-							title="Volume backups"
-							note="Any volumes follow the workspace's backup policy. Change it later in Backups."
-						/>
-					) : (
-						<Decided
-							title={hasData || folders ? 'Its data is backed up every night' : 'No backup'}
-							note={
-								hasData || folders
-									? `${hasData && folders ? 'Its databases and folders' : hasData ? 'Its databases' : 'Its folders'}, by the workspace's backup policy. Change it later in Backups.`
-									: `${name} keeps no data on the server.`
-							}
-							on={hasData || folders}
-						/>
-					)}
+					<Decided title={backup.title} note={backup.note} on={backup.on} />
 				</ul>
 			</Sec>
 		</Page>
 	)
+}
+
+/**
+ * The Add an app line on backups, as the workspace's default policy really
+ * has it (#1932): a new part follows that policy, and only that policy, and
+ * is sent nowhere when the policy has no storage that passed its test.
+ */
+export function backupLine({
+	policies,
+	storages,
+	image,
+	hasData,
+	folders,
+	name,
+}: {
+	policies?: Policy[]
+	storages?: Storage[]
+	image: boolean
+	hasData: boolean
+	folders: boolean
+	name: string
+}): { title: string; note: string; on?: boolean } {
+	// An image says which folders it keeps; other sources may have volumes in any part.
+	const what = image
+		? hasData && folders
+			? 'Its databases and folders'
+			: hasData
+				? 'Its databases'
+				: 'Its folders'
+		: hasData
+			? 'Its databases and any folders its parts keep'
+			: 'Any folders its parts keep'
+	if (image && !hasData && !folders) {
+		return { title: 'No backup', note: `${name} keeps no data on the server.` }
+	}
+	if (!policies || !storages) {
+		return {
+			title: 'Backups',
+			note: `${what} follow the workspace's backup policy. Change it later in Backups.`,
+		}
+	}
+	const def = policies.find((p) => p.isDefault)
+	if (!def) {
+		return {
+			title: 'Not backed up',
+			note: `The workspace has no default backup policy, so nothing backs up ${what.toLowerCase()}. Set one in Backups.`,
+		}
+	}
+	if (!storages.some((st) => st.ready && def.storageIds.includes(st.id))) {
+		return {
+			title: 'Not backed up yet',
+			note: `${def.name} has no storage that passed its test, so nothing is sent yet. Add or fix one in Backups.`,
+		}
+	}
+	// Said in the viewer's own time, as the Backups page says it; a policy on
+	// chosen days, weeks or months keeps its UTC words, as a day can differ.
+	const daily = def.every === 'day' && (def.days ?? []).length % 7 === 0
+	const when = daily
+		? `every night at ${localTime(def.at)}${def.at2 ? ` and ${localTime(def.at2)}` : ''} your time`
+		: (() => {
+				const w = scheduleWords(def)
+				return w.charAt(0).toLowerCase() + w.slice(1)
+			})()
+	return {
+		title: 'Its data is backed up',
+		note: `${what}, ${when}, by the ${def.name} policy. Change it later in Backups.`,
+		on: true,
+	}
 }
 
 /** How long the first deploy took, as the drawing says it once live ("In 9 s, on test-01."); '' while not known. */

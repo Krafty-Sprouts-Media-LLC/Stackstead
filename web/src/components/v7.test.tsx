@@ -209,4 +209,27 @@ describe('PageSum', () => {
 				.map((d) => d.textContent),
 		).toEqual(['11', '2'])
 	})
+
+	// #1948: on a phone a long name gives way to a short one, and what it leaves out goes under the number.
+	it('says a figure by a shorter name on a phone, with the rest under the number', () => {
+		render(
+			<PageSum
+				label="The backups in numbers"
+				items={[
+					{
+						label: 'In Cloudflare R2 Stackstead-apps-backup',
+						narrowLabel: 'In storage',
+						narrowNote: 'Cloudflare R2 Stackstead-apps-backup',
+						value: '61 GB',
+					},
+				]}
+			/>,
+		)
+		const sum = screen.getByLabelText('The backups in numbers')
+		expect(within(sum).getByText('In Cloudflare R2 Stackstead-apps-backup').className).toContain(
+			'max-sm:hidden',
+		)
+		expect(within(sum).getByText('In storage').className).toContain('sm:hidden')
+		expect(within(sum).getByRole('definition').textContent).toBe('61 GBCloudflare R2 Stackstead-apps-backup')
+	})
 })

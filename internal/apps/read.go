@@ -36,7 +36,10 @@ var (
 	overrideCompose = regexp.MustCompile(`^(docker-)?compose\.override\.ya?ml$`)
 	envNames        = []string{".env.example", ".env.sample", ".env.template"}
 	nameClean       = regexp.MustCompile(`[^a-z0-9-]+`)
-	limitName       = regexp.MustCompile(`_(CPU|CPUS|MEM|MEMORY)_LIMIT$`)
+	// maxVolumeBase is the longest a volume name made from a folder may be
+	// before its "-2": a volume name is at most 63 long (#1926).
+	maxVolumeBase = 60
+	limitName     = regexp.MustCompile(`_(CPU|CPUS|MEM|MEMORY)_LIMIT$`)
 )
 
 // madeSecrets are variables Stackstead fills with a random secret when the

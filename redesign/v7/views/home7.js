@@ -42,7 +42,7 @@ VIEWS.home = () => {
 			${hosts().map((s) => `<div class="host">
 				<a class="host-name" href="#/server/${s.id}">${dotFor(srvUnreachable(s) ? 'bad' : s.status)}<span><b>${s.name}</b><span>${s.region}, ${s.vcpu} vCPU, ${fmtMb(s.ramMb)}</span></span></a>
 				<div>${laneHTML(s)}
-					<p class="lane-names">${appsOn(s.id).map((a) => `<a href="#/app/${a.id}" data-float="app|${a.id}">${a.parts.some((p) => p.status === 'failing') ? dotFor('bad') : running().some((d) => d.app === a.id) ? dotFor('live') : ''}${esc(a.name)} <span class="pc">${a.parts.length}</span></a>`).join('') || `<button class="link" data-act="addTo" data-a="${s.id}">Empty. Add its first app</button>`}
+					<p class="lane-names">${appsOn(s.id).map((a) => `<a href="#/app/${a.id}" data-float="app|${a.id}"><i class="sw" style="--h:${a.hue}" aria-hidden="true"></i>${a.parts.some((p) => p.status === 'failing') ? dotFor('bad') : running().some((d) => d.app === a.id) ? dotFor('live') : ''}${esc(a.name)} <span class="pc">${a.parts.length}</span></a>`).join('') || `<button class="link" data-act="addTo" data-a="${s.id}">Empty. Add its first app</button>`}
 					<span class="muted">${fmtMb(freeMb(s))} free</span></p></div>
 				<div class="host-nums"><div data-b="hcpu:${s.id}">${BIND.hcpu(s.id)}</div><div data-b="hmem:${s.id}">${BIND.hmem(s.id)}</div><div data-b="hdisk:${s.id}">${BIND.hdisk(s.id)}</div></div>
 			</div>`).join('')}

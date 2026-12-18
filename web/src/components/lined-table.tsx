@@ -22,12 +22,16 @@ export interface LinedCol<T> {
 	 * share the first line, and every other cell stacks under the name.
 	 */
 	role?: 'name' | 'end'
+	/** When narrow, an end cell gets its own row under the name instead of sharing its line (#1948). */
+	narrowBelow?: boolean
 }
 
 // The drawing's narrow row (@container max-width 560px, the --container-row token): two columns, the end on the first line.
 const NARROW_ROW = '@max-row:grid-cols-(--cols-narrow) @max-row:gap-x-3.5 @max-row:gap-y-1.5'
 const NARROW_CELL = { name: '', end: '@max-row:col-2 @max-row:row-1' } as const
 const narrowCell = (role?: 'name' | 'end') => (role ? NARROW_CELL[role] : '@max-row:col-1')
+// An end cell on a row of its own under the name, the whole width (#1948).
+const NARROW_BELOW = '@max-row:col-span-full'
 // A stacked cell's label (#1779): beside its value, in a column of its own,
 // so the values line up; only when the table is narrow.
 const NARROW_LABELLED =
@@ -143,7 +147,11 @@ export function LinedTable<T>({
 										return (
 											<td
 												key={c.id}
-												className={cn('min-w-0', said ? NARROW_LABELLED : narrowCell(c.role), c.className)}
+												className={cn(
+													'min-w-0',
+													said ? NARROW_LABELLED : c.narrowBelow ? NARROW_BELOW : narrowCell(c.role),
+													c.className,
+												)}
 											>
 												{said && (
 													<span data-narrow-label aria-hidden="true" className={NARROW_LABEL}>

@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- An app built on GitHub whose first run built a part but failed to deploy it no longer says "GitHub has not built it yet". The deploy card now says GitHub built it and its first deploy failed, and says how to try again: **Try this deploy again** on the failed deploy when nothing needs changing, or run the workflow on GitHub (or push) when you changed the part's settings, since a retry uses the settings of the attempt that failed (#1915).
+- Add an app from an image whose data folder has a long name (60 letters or more) no longer fails with "Volume names use lowercase letters…". The volume name is shortened to fit (#1926).
+- Add an app from an image no longer says "try again in a few minutes" for a registry error that waiting will not fix: a mistyped registry address, a certificate Stackstead does not trust, or a request the registry refuses. Each now says what is wrong. Docker Hub's login request also reminds you to check the image name, because Docker Hub asks for a login for an image that does not exist. When Docker Hub limits reads, the refusal still says a saved login lifts the limit (#1927).
+- Add an app no longer promises "Its data is backed up every night" whatever the workspace has. The line now says what the workspace's default backup policy will really do, for example "every night at 03:00 your time, by the Daily policy". It says "Not backed up" when there is no default policy, and "Not backed up yet" when the policy has no storage that passed its test. Compose and repository apps now count the folders their parts keep, not only their databases (#1932).
+- Logs: when a stopped copy kept the same line twice and the search found only one of them, the part's count on the rail now includes the second. Live no longer drops a line a part writes twice at the same moment (#1909).
+- Server lanes on Home show an app's name inside its block only when the whole name fits. A name is no longer cut off ("telema" clipped) or left out of a block with room for it. Each app under the lane now has a small swatch in its block's colour, so you can tell which block is which without hovering (#1954).
+- The Backups page reads better on a phone. When the going-back-to-any-second line wraps, its dot sits on the first line. The storage figure is called "In storage" on a phone, with the storage's name under its size, so the four figures line up two by two. **Back up now** and **Restore** get their own row under the app's name. In a part's list of backups, storage names and sizes no longer break in the middle (#1948).
+
 ## [2.0.3] - 2026-12-17
 
 The assistant can now see Stackstead's own version and the update that is ready, and backup runs and alerts across all your servers, naming only the apps you can see. The Backups page shows the real size of each app's backups and a part's latest restore test with its reason, and backup alerts name the app beside the part. Renaming a server or a part keeps you on its page, a new database's spool folder is kept safer through its first deploy, and Discard no longer switches a part off Build on GitHub. Update with the **Update** button; helpers update themselves.

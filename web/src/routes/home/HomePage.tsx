@@ -26,7 +26,7 @@ import { useMe } from '@/auth/session'
 import { CHART_RANGES, ChartCard, ChartRow, compareWithBefore, meanOf } from '@/components/chart-card'
 import { Dot } from '@/components/dot'
 import { FactCell, FactsStrip } from '@/components/facts-strip'
-import { appHue, Lane, type LaneApp } from '@/components/lane'
+import { appHue, hueStyle, Lane, type LaneApp } from '@/components/lane'
 import { LineChart } from '@/components/line-chart'
 import { Go } from '@/components/link'
 import { StacksteadTile } from '@/components/mark'
@@ -194,6 +194,13 @@ function Host({
 							href={a.href}
 							className="inline-flex items-center gap-1.5 text-ink-2 hover:text-brand"
 						>
+							{/* Its block's colour, so a block too narrow for its name is known (#1954). */}
+							<i
+								data-swatch
+								aria-hidden
+								className="lane-part size-2.5 shrink-0 rounded-xs"
+								style={hueStyle(a.hue)}
+							/>
 							{a.parts.some((p) => p.bad) && <Dot tone="err" />}
 							{a.parts.some((p) => p.live) && <Dot tone="run" />}
 							{a.name} <span className="text-tag text-ink-3">{a.parts.length}</span>

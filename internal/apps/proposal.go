@@ -258,6 +258,10 @@ func (p *Proposal) cantMake(image string) string {
 		if !transient(p.unread) {
 			return whyUnread(image, p.unread) + " Nothing was made."
 		}
+		if errors.Is(p.unread, registry.ErrRateLimited) {
+			// Keep the advice the page gave: a saved login lifts the limit (#1927).
+			return whyUnread(image, p.unread) + " Nothing was made."
+		}
 		return "Stackstead could not read " + serverName(registry.ServerOf(image)) + " just now, so nothing was made. Try again in a few minutes."
 	}
 	if len(p.cannotKeep) > 0 {
