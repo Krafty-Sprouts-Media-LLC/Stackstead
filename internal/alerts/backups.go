@@ -42,9 +42,11 @@ func servicePath(ctx context.Context, q db.Querier, ws, svc uuid.UUID) string {
 // PartLabel names a part with its app, so two apps' parts of one name read
 // apart: "redis in ingenuary" (#1940). A part named for its app ("shop" or
 // "shop-web" of shop) is not named twice.
-func PartLabel(part, app string) string {
-	p, a := strings.ToLower(part), strings.ToLower(app)
-	if app == "" || p == a || strings.HasPrefix(p, a+"-") {
+func PartLabel(part, app, slug string) string {
+	p, a, s := strings.ToLower(part), strings.ToLower(app), strings.ToLower(slug)
+	if app == "" || p == a || strings.HasPrefix(p, a+"-") ||
+		// Its short name too: "shop-front-web" in "Shop Front" (#1967).
+		s != "" && (p == s || strings.HasPrefix(p, s+"-")) {
 		return part
 	}
 	return part + " in " + app
@@ -52,12 +54,12 @@ func PartLabel(part, app string) string {
 
 // label is name with its app beside it, when the part is known.
 func (b *Backups) label(ctx context.Context, ws, svc uuid.UUID, name string) string {
-	var app string
-	if err := b.E.Pool.QueryRow(ctx, `select p.name from services s join environments e on e.id = s.environment_id
-		join projects p on p.id = e.project_id where s.id = $1 and s.workspace_id = $2`, svc, ws).Scan(&app); err != nil {
+	var app, slug string
+	if err := b.E.Pool.QueryRow(ctx, `select p.name, coalesce(p.slug, '') from services s join environments e on e.id = s.environment_id
+		join projects p on p.id = e.project_id where s.id = $1 and s.workspace_id = $2`, svc, ws).Scan(&app, &slug); err != nil {
 		return name
 	}
-	return PartLabel(name, app)
+	return PartLabel(name, app, slug)
 }
 
 func failingAlert(ws, svc uuid.UUID, name, reason, link string) Alert {

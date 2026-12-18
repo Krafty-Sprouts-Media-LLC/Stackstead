@@ -189,16 +189,19 @@ func TestBackupAlertsNameTheApp(t *testing.T) {
 }
 
 func TestPartLabel(t *testing.T) {
-	for _, c := range []struct{ part, app, want string }{
-		{"redis", "ingenuary", "redis in ingenuary"},
-		{"shop-web", "Shop", "shop-web"},
-		{"Shop", "shop", "Shop"},
-		{"redis", "re", "redis in re"},
-		{"shopfront", "shop", "shopfront in shop"},
-		{"redis", "", "redis"},
+	for _, c := range []struct{ part, app, slug, want string }{
+		{"redis", "ingenuary", "ingenuary", "redis in ingenuary"},
+		{"shop-web", "Shop", "shop", "shop-web"},
+		{"Shop", "shop", "shop", "Shop"},
+		{"redis", "re", "re", "redis in re"},
+		{"shopfront", "shop", "shop", "shopfront in shop"},
+		{"redis", "", "", "redis"},
+		// #1967: an app named in words is matched by its slug too.
+		{"shop-front-web", "Shop Front", "shop-front", "shop-front-web"},
+		{"shop-front", "Shop Front", "shop-front", "shop-front"},
 	} {
-		if got := alerts.PartLabel(c.part, c.app); got != c.want {
-			t.Errorf("PartLabel(%q, %q) = %q; want %q", c.part, c.app, got, c.want)
+		if got := alerts.PartLabel(c.part, c.app, c.slug); got != c.want {
+			t.Errorf("PartLabel(%q, %q, %q) = %q; want %q", c.part, c.app, c.slug, got, c.want)
 		}
 	}
 }

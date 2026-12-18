@@ -498,9 +498,12 @@ func addSizes(ctx context.Context, q db.Querier, ws uuid.UUID, list []ServiceCov
 	for i, c := range list {
 		ids[i], at[c.ServiceID] = c.ServiceID, i
 	}
-	rows, err := q.Query(ctx, `select distinct on (service_id, part) service_id, bytes, source_bytes from backup_runs
-		where workspace_id = $1 and service_id = any($2) and status = 'succeeded'
-		order by service_id, part, coalesce(finished_at, queued_at) desc, id desc`, ws, ids)
+	// Only the parts the service backs up now: one it no longer backs up
+	// leaves the total (#1967). backup_runs_newest_succeeded keeps it quick.
+	rows, err := q.Query(ctx, `select distinct on (r.service_id, r.part) r.service_id, r.bytes, r.source_bytes from backup_runs r
+		join service_backup b on b.service_id = r.service_id and r.part = any(b.parts)
+		where r.workspace_id = $1 and r.service_id = any($2) and r.status = 'succeeded'
+		order by r.service_id, r.part, coalesce(r.finished_at, r.queued_at) desc, r.id desc`, ws, ids)
 	if err != nil {
 		return err
 	}
