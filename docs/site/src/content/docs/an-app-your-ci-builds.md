@@ -48,7 +48,7 @@ services:
 
 - **The image and its tag.** Write a plain tag (`:latest`, `:v2.3.1`) and no variable in the image's name. Stackstead takes the tag from each deploy, so what the file says only decides the first one. The app's parts deploy together as one deploy group, so the web part and the worker never run different versions.
 - **The first port** becomes the app's port, served at its address with HTTPS. A part with no port, such as the worker, gets no address.
-- **The database.** A `postgres` or `redis` image becomes a database that Stackstead runs: backed up every night, with its own password. Apps that `depends_on` it get `DATABASE_URL` or `REDIS_URL` by themselves, so leave a development address out of the file. See [Databases](/databases/).
+- **The database.** A `postgres` or `redis` image becomes a database that Stackstead runs: backed up by the workspace's default backup policy, with its own password. Apps that `depends_on` it get `DATABASE_URL` or `REDIS_URL` by themselves, so leave a development address out of the file. See [Databases](/databases/).
 - **Variables the app cannot start without** are written `${NAME:?why}`. Add an app lists them under **What it needs** as **Needed**, and the first deploy waits until each has a value. A name that looks like a password, secret, token or key and has no value is made for you as a random secret. See [Declare its variables](/make-your-app-ready/#declare-its-variables).
 
 ### 2. Keep local-only files under another name

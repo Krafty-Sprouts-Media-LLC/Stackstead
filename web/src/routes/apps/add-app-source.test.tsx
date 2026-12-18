@@ -1,5 +1,5 @@
 // Exercises the image and pasted Compose paths through the Add an app page.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it } from 'vitest'
 import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
@@ -28,8 +28,24 @@ function api(
 		},
 		[`POST ${workspace}/apps/proposal/source`]: proposal,
 		[`POST ${workspace}/apps`]: { body: { projectId: 'p1', groupId: 'g1', databaseIds: [], services: {} } },
+		[`GET ${workspace}/backups/policies`]: { body: { policies: [DAILY] } },
+		[`GET ${workspace}/backups/storages`]: { body: { storages: [{ id: 'st1', name: 'R2', ready: true }] } },
 		...extra,
 	})
+}
+
+// The workspace's default backup policy, as the Backups page keeps it.
+const DAILY = {
+	id: 'pol1',
+	name: 'Daily',
+	every: 'day',
+	at: '03:00',
+	at2: '',
+	days: [],
+	hours: 1,
+	monthDay: 1,
+	storageIds: ['st1'],
+	isDefault: true,
 }
 
 const volumeLine = 'It keeps its data in `/app/data` (`VOLUME` in the image)'
@@ -112,9 +128,11 @@ it('looks up an image while typing and opens its proposal with registry watching
 	expect(await screen.findByRole('heading', { name: 'Add Uptime Kuma' })).toBeInTheDocument()
 	expect(screen.queryByRole('heading', { name: /Where it builds/ })).not.toBeInTheDocument()
 	expect(screen.queryByText('Volume backups')).not.toBeInTheDocument()
-	const backup = screen.getByText('Its data is backed up every night')
+	const backup = await screen.findByText('Its data is backed up')
 	expect(
-		within(backup.closest('li') as HTMLElement).getByText(/Its folders, by the workspace/),
+		within(backup.closest('li') as HTMLElement).getByText(
+			'Its folders, every day at 03:00 UTC, by the Daily policy. Change it later in Backups.',
+		),
 	).toBeInTheDocument()
 	const setting = screen.getByText('Deploys a new 1.x version when the image gets one')
 	expect(
@@ -300,4 +318,31 @@ it('the registry could not be read: a warning is shown, there is no port box, an
 	expect(screen.queryByRole('spinbutton', { name: 'Port' })).not.toBeInTheDocument()
 	expect(screen.getByRole('button', { name: 'Nothing can be made from it yet' })).toBeDisabled()
 	expect(screen.getByText(cantMakeWhy)).toBeInTheDocument()
+})
+
+// #1932: the backup line says what the workspace's default policy really
+// does: nothing when there is no default policy, or no storage it can use.
+it('says no backup when the workspace has no default policy, or it has no storage that works', async () => {
+	for (const [policies, storages, title, note] of [
+		[[], [], 'Not backed up', /no default backup policy/],
+		[
+			[DAILY],
+			[{ id: 'st1', name: 'R2', ready: false }],
+			'Not backed up yet',
+			/Daily has no storage that passed its test/,
+		],
+	] as const) {
+		api(proposal('Uptime Kuma', { kind: 'image', image }, { found: ['A ready image', volumeLine] }), [], {
+			[`GET ${workspace}/backups/policies`]: { body: { policies } },
+			[`GET ${workspace}/backups/storages`]: { body: { storages } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
+		const line = await screen.findByText(title)
+		expect(within(line.closest('li') as HTMLElement).getByText(note)).toBeInTheDocument()
+		expect(screen.queryByText(/backed up every night/)).not.toBeInTheDocument()
+		cleanup()
+	}
 })
