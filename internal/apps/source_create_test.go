@@ -618,3 +618,24 @@ func TestCreateFromImageWithNoBuildForTheServerSaysSo(t *testing.T) {
 		t.Fatalf("made %s projects", got)
 	}
 }
+
+// A data folder with a long last name still makes a volume name Docker takes
+// (#1926): the name is shortened, and two such folders still differ.
+func TestCreateFromImageShortensALongFolderName(t *testing.T) {
+	long := strings.Repeat("a", 60)
+	cfg := registry.ImageConfig{Ports: []int{3001}, Volumes: []string{"/" + long, "/srv/" + long}}
+	w := newSourceWorld(t, func(context.Context, uuid.UUID, string, string) (registry.ImageConfig, error) { return cfg, nil })
+	if _, err := w.create(kumaInput(w)); err != nil {
+		t.Fatal(err)
+	}
+	got := w.one(t, `select coalesce(string_agg(v->>'name', ',' order by v->>'path'), '') from services, jsonb_array_elements(settings->'volumes') v`)
+	names := strings.Split(got, ",")
+	if len(names) != 2 || names[0] == names[1] {
+		t.Fatalf("volumes %q", got)
+	}
+	for _, n := range names {
+		if len(n) > 63 || n == "" {
+			t.Fatalf("volume name %q is %d long", n, len(n))
+		}
+	}
+}

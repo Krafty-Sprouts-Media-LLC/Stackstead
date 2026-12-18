@@ -10,6 +10,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ### Fixes
 
 - An app built on GitHub whose first run built a part but failed to deploy it no longer says "GitHub has not built it yet". The deploy card now says GitHub built it and its first deploy failed, and points at the failed deploy's **Try this deploy again** (#1915).
+- Add an app from an image whose data folder has a long name (60 letters or more) no longer fails with "Volume names use lowercase letters…". The volume name is shortened to fit (#1926).
 
 ## [2.0.3] - 2026-12-17
 

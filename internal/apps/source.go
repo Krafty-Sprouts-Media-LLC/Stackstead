@@ -572,6 +572,11 @@ func readImage(ctx context.Context, p *Proposal, src Source, look ImageLook) err
 		used := map[string]bool{}
 		for _, v := range keep {
 			base := svc + "-" + strings.Trim(nameClean.ReplaceAllString(strings.ToLower(path.Base(v)), "-"), "-")
+			// A volume name is at most 63 long: room is kept for a "-99"
+			// that tells two folders of the same name apart (#1926).
+			if len(base) > maxVolumeBase {
+				base = strings.TrimRight(base[:maxVolumeBase], "-_.")
+			}
 			vn := base
 			for i := 2; used[vn]; i++ {
 				vn = base + "-" + strconv.Itoa(i)
