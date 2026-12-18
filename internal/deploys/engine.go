@@ -84,6 +84,10 @@ type Plan struct {
 	// deploy from the dashboard has nothing to start. A deploy the workflow
 	// asked for names its images and never sets it.
 	FirstOnGitHub string
+	// FirstFailed says GitHub built the part for FirstOnGitHub, but the
+	// deploy of that image failed (#1915): the image exists, so the card
+	// points at trying that deploy again, not at GitHub.
+	FirstFailed bool
 	// Unreadable says each setting written with a variable (an imported
 	// Compose file's shm_size: ${SHM:-1g}) whose value at this deploy cannot
 	// be read; the deploy is held on them (#1236).
@@ -1462,11 +1466,11 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 			// container, before any desired state has named its network.
 			ds = AsPreview(ds)
 		}
-		firstGH, err := e.firstOnGitHub(ctx, q, req, s, snap)
+		firstGH, firstFailed, err := e.firstOnGitHub(ctx, q, req, s, snap)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Plan{Service: s, Desired: ds, Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, FirstOnGitHub: firstGH, Unreadable: unreadable, Reads: which})
+		out = append(out, Plan{Service: s, Desired: ds, Snapshot: snap, Resolved: res, ServerID: serverID, Built: isBuilt, FirstOnGitHub: firstGH, FirstFailed: firstFailed, Unreadable: unreadable, Reads: which})
 	}
 	return out, nil
 }
@@ -1477,37 +1481,52 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 // pushes, has never run that image, and this deploy names no image for it:
 // nothing can be pulled yet. A part that already runs, built on the server,
 // and was then switched to GitHub waits the same way until GitHub's first run.
-func (e *Engine) firstOnGitHub(ctx context.Context, q db.Querier, req Request, s services.Service, snap ServiceSnapshot) (string, error) {
+func (e *Engine) firstOnGitHub(ctx context.Context, q db.Querier, req Request, s services.Service, snap ServiceSnapshot) (branch string, failed bool, err error) {
 	if s.Kind == services.KindDatabase || s.Source.Git.RepoID == 0 || s.Source.Active != services.SourceRegistry ||
 		req.rollback != nil || req.retry || req.Tag != "" || req.tags[s.ID] != "" || req.fixed[s.ID].Image != "" || len(req.images) > 0 {
-		return "", nil
+		return "", false, nil
 	}
 	// It runs nothing yet, or what the server built; any other live image is
 	// not a sign that GitHub has not built it.
 	if s.LiveImage != "" && !strings.HasPrefix(s.LiveImage, builtPrefix) {
-		return "", nil
+		return "", false, nil
 	}
 	_, on, err := OnGitHub(ctx, q, s.WorkspaceID, []services.Service{s})
 	if err != nil || !on {
-		return "", err
+		return "", false, err
 	}
 	// A part that a deploy has put on the GitHub image before is a registry
 	// part, even when it was rolled back to a server build since (#1913).
+	// One whose deploy of GitHub's image only failed has that image, but has
+	// never run it (#1915).
 	var ran bool
-	if err := q.QueryRow(ctx, `select exists (select 1 from deployments where workspace_id = $1 and status = 'succeeded' and $2 = any(service_ids) and snapshot->($2::text)->>'image' = $3)`,
-		s.WorkspaceID, s.ID, s.Image).Scan(&ran); err != nil || ran {
-		return "", err
+	if err := q.QueryRow(ctx, `select coalesce(bool_or(status = 'succeeded'), false), coalesce(bool_or(status = 'failed'), false)
+		from deployments where workspace_id = $1 and $2 = any(service_ids) and snapshot->($2::text)->>'image' = $3`,
+		s.WorkspaceID, s.ID, s.Image).Scan(&ran, &failed); err != nil || ran {
+		return "", false, err
 	}
-	var branch string
 	if err := q.QueryRow(ctx, `select coalesce(git_branch, '') from environments where id = $1`, s.EnvironmentID).Scan(&branch); err != nil {
-		return "", err
+		return "", false, err
 	}
-	return cmp.Or(branch, "the deploy branch"), nil
+	return cmp.Or(branch, "the deploy branch"), failed, nil
 }
 
 // firstOnGitHubProblem says a part's first deploy comes from GitHub (#1906),
 // in the dialog's three parts.
 func firstOnGitHubProblem(p Plan) Problem {
+	if p.FirstFailed {
+		// GitHub built it; the deploy of that image is what failed (#1915).
+		keeps := "Nothing runs it yet."
+		if p.Service.LiveImage != "" {
+			keeps = p.Service.Name + " keeps running as it is until then."
+		}
+		return Problem{
+			What:    "GitHub built " + p.Service.Name + ", but its first deploy failed.",
+			Matters: "Its image is ready on GitHub, so this button has nothing newer to start. " + keeps,
+			ToDo:    "Open the failed deploy, read why it failed, then choose Try this deploy again. Or push to " + p.FirstOnGitHub + " to build and deploy it again.",
+			Code:    CodeFirstOnGitHub,
+		}
+	}
 	if p.Service.LiveImage != "" {
 		// It runs now, built on the server, so nothing is missing: it only
 		// has no GitHub image to switch to yet (#1913).

@@ -202,3 +202,27 @@ func TestCheck_PartLiveOnAnotherRegistryImageIsCheckedAsAnImage(t *testing.T) {
 		t.Fatalf("asked %v", asked)
 	}
 }
+
+// GitHub built the part and its first deploy failed (#1915): the image is in
+// the registry, so the card says the deploy failed, not that GitHub has not
+// built it, and points at trying that deploy again.
+func TestCheck_PartWhoseFirstGitHubDeployFailedIsNotToldGitHubHasNotBuiltIt(t *testing.T) {
+	g := setupGit(t, func(d *deploys.EngineDeps) { d.Checks = []deploys.Check{registryProbe(new([]string))} })
+	g.onGitHubApp(t)
+	g.neverBuilt(t, g.web, "web")
+	snap, _ := json.Marshal(map[string]any{g.web.String(): map[string]any{"image": "ghcr.io/harbourpine/booking/web", "tag": "sha1", "settings": map[string]any{"port": 3000}}})
+	if _, err := g.pool.Exec(context.Background(), `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status, source, snapshot, created_at, finished_at)
+		values ($1, $2, $3, $4, array[$4]::uuid[], 'ci', 'failed', 'registry', $5, now() - interval '1 hour', now() - interval '1 hour')`,
+		uuid.Must(uuid.NewV7()), g.ws, g.env, g.web, snap); err != nil {
+		t.Fatal(err)
+	}
+	probs, err := g.e.Check(context.Background(), deploys.Request{WorkspaceID: g.ws, Actor: dev, ServiceID: &g.web, IncludeStaged: true})
+	if err != nil || len(probs) != 1 {
+		t.Fatalf("%+v, %v", probs, err)
+	}
+	p := probs[0]
+	if p.Code != deploys.CodeFirstOnGitHub || strings.Contains(p.What, "has not built") ||
+		!strings.Contains(p.What, "first deploy failed") || !strings.Contains(p.ToDo, "Try this deploy again") {
+		t.Fatalf("problem %+v: GitHub built web and its first deploy failed", p)
+	}
+}

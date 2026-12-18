@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- An app built on GitHub whose first run built a part but failed to deploy it no longer says "GitHub has not built it yet". The deploy card now says GitHub built it and its first deploy failed, and points at the failed deploy's **Try this deploy again** (#1915).
+
 ## [2.0.3] - 2026-12-17
 
 The assistant can now see Stackstead's own version and the update that is ready, and backup runs and alerts across all your servers, naming only the apps you can see. The Backups page shows the real size of each app's backups and a part's latest restore test with its reason, and backup alerts name the app beside the part. Renaming a server or a part keeps you on its page, a new database's spool folder is kept safer through its first deploy, and Discard no longer switches a part off Build on GitHub. Update with the **Update** button; helpers update themselves.
