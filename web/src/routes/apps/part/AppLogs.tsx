@@ -299,18 +299,17 @@ export function AppLogs({
 	const all: Row[] = useMemo(() => {
 		const base = kept(page.data?.lines ?? [], every ? undefined : chosen?.id)
 		if (!live || streamed.length === 0) return base.sort(byTime)
-		// The stream starts with the part's last lines, which the first read may hold already.
-		// Counted, not a set: a part that wrote the same line twice shows it twice (#1909).
-		const have = countBy(base, (r) => `${r.partId}|${r.at}|${r.text}`)
+		// The stream starts with the part's last lines, which the first read may hold already,
+		// and sends them again each time it reconnects: a set, so each shows once. (Two lines a
+		// part wrote at the same instant with the same words show once here, as there is
+		// nothing else to tell them apart by; #1909 counts them on the rail.)
+		const seen = new Set(base.map((r) => `${r.partId}|${r.at}|${r.text}`))
 		const q = query.toLowerCase()
 		const more = streamed.filter((r) => {
 			const k = `${r.partId}|${r.at}|${r.text}`
-			const n = have.get(k) ?? 0
-			if (n > 0) {
-				have.set(k, n - 1)
-				return false
-			}
-			return !q || r.text.toLowerCase().includes(q)
+			if (seen.has(k) || (q && !r.text.toLowerCase().includes(q))) return false
+			seen.add(k)
+			return true
 		})
 		return [...base, ...more].sort(byTime)
 	}, [page.data, kept, every, chosen?.id, live, streamed, query])
