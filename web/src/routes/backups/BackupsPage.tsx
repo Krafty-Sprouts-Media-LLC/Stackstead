@@ -42,19 +42,11 @@ import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { DeletedApps } from '@/routes/backups/DeletedApps'
 import { RestoreTestBox, RestoreTestPending } from '@/routes/backups/RestoreTestBox'
 import { ServiceBackups } from '@/routes/backups/ServiceBackups'
-import { keepWords, STATE_DOT, STATE_SHORT } from '@/routes/backups/shared'
+import { keepWords, localTime, STATE_DOT, STATE_SHORT } from '@/routes/backups/shared'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const DAY = 86_400_000
 const count = (n: number) => `${n} ${n === 1 ? 'part' : 'parts'}`
-
-/** A UTC "03:00" in the viewer's own time. */
-function localTime(utc: string) {
-	const [h, m] = utc.split(':').map(Number)
-	const d = new Date()
-	d.setUTCHours(h, m || 0, 0, 0)
-	return clock(d.toISOString())
-}
 
 /** How far a PostgreSQL part can go back, under its app's line (design 4). */
 function PITRLine({ ws, id }: { ws: string; id: string }) {

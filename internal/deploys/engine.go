@@ -1523,8 +1523,10 @@ func firstOnGitHubProblem(p Plan) Problem {
 		return Problem{
 			What:    "GitHub built " + p.Service.Name + ", but its first deploy failed.",
 			Matters: "Its image is ready on GitHub, so this button has nothing newer to start. " + keeps,
-			ToDo:    "Open the failed deploy, read why it failed, then choose Try this deploy again. Or push to " + p.FirstOnGitHub + " to build and deploy it again.",
-			Code:    CodeFirstOnGitHub,
+			// A retry deploys the settings of the attempt that failed: a part whose
+			// settings were changed since (more memory, say) goes again from GitHub.
+			ToDo: "Open the failed deploy and read why it failed. If nothing needs changing, choose Try this deploy again. If you changed " + p.Service.Name + "'s settings since, push to " + p.FirstOnGitHub + " or run the Stackstead workflow on GitHub (the repository's Actions tab, then Stackstead, then Run workflow): a retry uses the settings of the attempt that failed.",
+			Code: CodeFirstOnGitHub,
 		}
 	}
 	if p.Service.LiveImage != "" {

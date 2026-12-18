@@ -54,7 +54,7 @@ import {
 import { BuildSetUp } from '@/routes/apps/build-where'
 import { waitForImports } from '@/routes/apps/import-wait'
 import { joinCommand, splitCommand } from '@/routes/apps/part/settings/Behaviour'
-import { scheduleWords } from '@/routes/backups/shared'
+import { localTime, scheduleWords } from '@/routes/backups/shared'
 import { secs } from '@/routes/deployments/model'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -1632,10 +1632,18 @@ export function backupLine({
 			note: `${def.name} has no storage that passed its test, so nothing is sent yet. Add or fix one in Backups.`,
 		}
 	}
-	const when = scheduleWords(def)
+	// Said in the viewer's own time, as the Backups page says it; a policy on
+	// chosen days, weeks or months keeps its UTC words, as a day can differ.
+	const daily = def.every === 'day' && (def.days ?? []).length % 7 === 0
+	const when = daily
+		? `every night at ${localTime(def.at)}${def.at2 ? ` and ${localTime(def.at2)}` : ''} your time`
+		: (() => {
+				const w = scheduleWords(def)
+				return w.charAt(0).toLowerCase() + w.slice(1)
+			})()
 	return {
 		title: 'Its data is backed up',
-		note: `${what}, ${when.charAt(0).toLowerCase()}${when.slice(1)}, by the ${def.name} policy. Change it later in Backups.`,
+		note: `${what}, ${when}, by the ${def.name} policy. Change it later in Backups.`,
 		on: true,
 	}
 }

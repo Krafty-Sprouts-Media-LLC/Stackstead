@@ -222,7 +222,8 @@ func TestCheck_PartWhoseFirstGitHubDeployFailedIsNotToldGitHubHasNotBuiltIt(t *t
 	}
 	p := probs[0]
 	if p.Code != deploys.CodeFirstOnGitHub || strings.Contains(p.What, "has not built") ||
-		!strings.Contains(p.What, "first deploy failed") || !strings.Contains(p.ToDo, "Try this deploy again") {
+		!strings.Contains(p.What, "first deploy failed") || !strings.Contains(p.ToDo, "Try this deploy again") ||
+		!strings.Contains(p.ToDo, "a retry uses the settings of the attempt that failed") {
 		t.Fatalf("problem %+v: GitHub built web and its first deploy failed", p)
 	}
 }

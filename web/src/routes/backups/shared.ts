@@ -2,6 +2,7 @@
 // service's backups are, and a policy in words.
 import type { CoverageState, Policy } from '@/api/backups'
 import type { DotTone } from '@/components/dot'
+import { clock } from '@/lib/format'
 
 /** How a coverage state looks. */
 export const STATE_DOT: Record<CoverageState, DotTone> = {
@@ -142,3 +143,11 @@ export function keepWords(p: Pick<Policy, 'keepHourly' | 'keepDaily' | 'keepWeek
 /** A link styled as a small outline button. */
 export const LINK_BUTTON =
 	'inline-flex h-7 items-center rounded-lg border border-line-strong bg-surface px-2.5 text-ui font-medium hover:bg-sunken'
+
+/** A UTC "03:00" in the viewer's own time. */
+export function localTime(utc: string) {
+	const [h, m] = utc.split(':').map(Number)
+	const d = new Date()
+	d.setUTCHours(h, m || 0, 0, 0)
+	return clock(d.toISOString())
+}

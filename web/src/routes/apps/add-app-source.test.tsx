@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it } from 'vitest'
+import { localTime } from '@/routes/backups/shared'
 import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 const workspace = '/api/v1/workspaces/w1'
@@ -131,7 +132,7 @@ it('looks up an image while typing and opens its proposal with registry watching
 	const backup = await screen.findByText('Its data is backed up')
 	expect(
 		within(backup.closest('li') as HTMLElement).getByText(
-			'Its folders, every day at 03:00 UTC, by the Daily policy. Change it later in Backups.',
+			`Its folders, every night at ${localTime('03:00')} your time, by the Daily policy. Change it later in Backups.`,
 		),
 	).toBeInTheDocument()
 	const setting = screen.getByText('Deploys a new 1.x version when the image gets one')

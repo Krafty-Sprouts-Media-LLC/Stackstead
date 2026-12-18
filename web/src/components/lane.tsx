@@ -106,6 +106,7 @@ function LaneName({ name }: { name: string }) {
 		setNeed(el.scrollWidth + 2 * NAME_PAD)
 		setRoom(block.current?.clientWidth ?? 0)
 	}, [need])
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the block is known once the name is first measured, so the watch starts again then.
 	useLayoutEffect(() => {
 		const b = block.current
 		if (!b || typeof ResizeObserver === 'undefined') return
