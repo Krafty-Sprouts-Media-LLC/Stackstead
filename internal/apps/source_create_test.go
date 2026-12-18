@@ -157,7 +157,7 @@ func TestCreateFromImageRegistryFailsAtCreate(t *testing.T) {
 	in.Parts[0].Port = 3001
 	_, err := w.create(in)
 	var inv *actions.InvalidError
-	if !errors.As(err, &inv) || err.Error() != "Stackstead could not read Docker Hub just now, so nothing was made. Try again in a few minutes." {
+	if !errors.As(err, &inv) || err.Error() != "Docker Hub is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, Integrations, which lifts the limit. Nothing was made." {
 		t.Fatalf("err = %v", err)
 	}
 	if got := w.one(t, `select count(*)::text from projects`); got != "0" {
@@ -227,6 +227,12 @@ func TestCreateFromImageSaysTheRealReason(t *testing.T) {
 		"login":     {registry.ErrAuth, "asked for a login", false},
 		"not found": {registry.ErrNotFound, "cannot be found on Docker Hub", false},
 		"down":      {errors.New("500"), "just now", true},
+		// #1927: a refusal waiting will not change, and Docker Hub's login
+		// answer for a name that does not exist, are not "try again".
+		"refused":   {&registry.Problem{Kind: registry.ErrRefused, Message: "docker.io refused to show it (it answered 400). Check the image's name."}, "answered 400", false},
+		"hub login": {registry.ErrAuth, "check its name", false},
+		// A limit keeps its advice: a saved login lifts it.
+		"limited": {registry.ErrRateLimited, "save a login", false},
 	} {
 		w := newSourceWorld(t, func(context.Context, uuid.UUID, string, string) (registry.ImageConfig, error) {
 			return registry.ImageConfig{}, c.err

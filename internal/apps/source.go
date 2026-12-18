@@ -635,7 +635,7 @@ func cutAll(in []string) []string {
 // a limit, a timeout or a server error. A login, a missing image or a wrong
 // platform stay as they are until the person changes something.
 func transient(err error) bool {
-	for _, e := range []error{registry.ErrAuth, registry.ErrNotFound, registry.ErrPlatform, registry.ErrPrivate} {
+	for _, e := range []error{registry.ErrAuth, registry.ErrNotFound, registry.ErrPlatform, registry.ErrPrivate, registry.ErrRefused} {
 		if errors.Is(err, e) {
 			return false
 		}
@@ -659,6 +659,10 @@ func whyUnread(ref string, err error) string {
 	case errors.Is(err, registry.ErrRateLimited):
 		return server + " is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, Integrations, which lifts the limit."
 	case errors.Is(err, registry.ErrAuth):
+		if server == "Docker Hub" {
+			// Docker Hub asks for a login for a name it does not have too (#1927).
+			return "Docker Hub asked for a login before it shows `" + ref + "`. It says that for an image that does not exist too, so check its name first; if it is private, save a login for Docker Hub in Settings, Integrations, then read it again."
+		}
 		return server + " asked for a login before it shows `" + ref + "`. Save one for it in Settings, Integrations, then read it again."
 	case errors.Is(err, registry.ErrNotFound):
 		return "The image `" + ref + "` cannot be found on " + server + ". Check its name and tag."
@@ -666,7 +670,7 @@ func whyUnread(ref string, err error) string {
 		if errors.As(err, &pr) {
 			return pr.Message
 		}
-	case errors.Is(err, registry.ErrPrivate):
+	case errors.Is(err, registry.ErrPrivate), errors.Is(err, registry.ErrRefused):
 		if errors.As(err, &pr) {
 			return pr.Message
 		}
