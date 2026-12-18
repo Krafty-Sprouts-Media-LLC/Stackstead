@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -366,4 +367,43 @@ type passwordBox struct{ secret, host string }
 func (p *passwordBox) Send(_ context.Context, c notify.Channel, secret string, _ notify.Message) error {
 	p.secret, p.host = secret, c.Config["host"]
 	return nil
+}
+
+// A member who sees only some apps is emailed only about those (private
+// security item, 2.0.5): an alert about another app, or one that names apps
+// they cannot see, does not reach them; the rest of the workspace still hears.
+func TestRecipientsOnlyOfAppsTheyCanSee(t *testing.T) {
+	w := newPWorld(t)
+	ctx := context.Background()
+	if _, err := w.as(t, "dev", "notify.choice.set", map[string]any{"choice": "all"}); err != nil {
+		t.Fatal(err)
+	}
+	mine, theirs := uuid.New(), uuid.New()
+	for _, p := range []uuid.UUID{mine, theirs} {
+		if _, err := w.pool.Exec(ctx, `insert into projects (id, workspace_id, name, slug) values ($1, $2, $3, $3)`, p, w.ws, "p-"+p.String()[:8]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.pool.Exec(ctx, `update memberships set projects_limited = true where workspace_id = $1 and user_id = $2`, w.ws, w.users["dev"]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `insert into member_projects (workspace_id, user_id, project_id) values ($1, $2, $3)`, w.ws, w.users["dev"], mine); err != nil {
+		t.Fatal(err)
+	}
+	has := func(r notify.Route) bool { return slices.Contains(w.send(t, r), "dev@example.com") }
+	if !has(notify.Route{Level: notify.Today, ProjectID: &mine}) {
+		t.Error("the developer is not told about their own app")
+	}
+	if has(notify.Route{Level: notify.Today, ProjectID: &theirs}) {
+		t.Error("the developer is told about an app they cannot see")
+	}
+	if has(notify.Route{Level: notify.Today, Apps: []uuid.UUID{mine, theirs}}) {
+		t.Error("the developer is sent words that name an app they cannot see")
+	}
+	if !has(notify.Route{Level: notify.Today, Apps: []uuid.UUID{mine}}) {
+		t.Error("the developer is not told about a server alert that names only their app")
+	}
+	if !slices.Contains(w.send(t, notify.Route{Level: notify.Wake, ProjectID: &theirs}), "owner@example.com") {
+		t.Error("the owner is not told")
+	}
 }
