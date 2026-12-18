@@ -29,6 +29,7 @@ type fakeDocker struct {
 	execGate   chan struct{}
 	execOut    string
 	execCode   int
+	execErr    error
 	healthErr  error // returned by every Health call
 	removeErr  error // returned by every Remove call, when set
 	listening  []int
@@ -167,7 +168,7 @@ func (f *fakeDocker) Exec(ctx context.Context, image string, s proto.DesiredServ
 			return "", -1, ctx.Err()
 		}
 	}
-	return f.execOut, f.execCode, nil
+	return f.execOut, f.execCode, f.execErr
 }
 func (f *fakeDocker) RemoveImage(_ context.Context, image string) error {
 	f.mu.Lock()
