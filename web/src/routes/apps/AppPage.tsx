@@ -145,8 +145,8 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const todos = (notes.data ?? []).filter((n) => n.kind === 'todo')
 	const todoLeft = todos.filter((n) => !n.doneAt).length
 	const exceptions = (notes.data ?? []).filter((n) => n.kind === 'exception')
-	// Only offered where there is somewhere to bring data from: this workspace has a Dokploy
-	// connection or move (#1908). A new app from GitHub has nothing to bring.
+	// Only offered where there is somewhere to bring data from: this workspace has made a
+	// Dokploy move (any state, read from Imports; #1908). A new app from GitHub has nothing to bring.
 	const freshData = fromDokploy && parts.some((x) => x.kind === 'database' && x.status === 'new')
 	const base = `/${w.id}/apps/${p.slug ?? p.id}`
 	const st = appState(

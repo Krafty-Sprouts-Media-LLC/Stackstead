@@ -479,6 +479,28 @@ describe('Review', () => {
 	})
 
 	// #1956: the switch to GitHub's image cannot be undone, and says why.
+	// #1968: when the switch to GitHub is the only change, there is nothing Undo all could do.
+	it('offers no Undo all when every change is the switch to GitHub', async () => {
+		const SWITCH = {
+			id: 'image:s1',
+			kind: 'image',
+			serviceId: 's1',
+			serviceName: 'web',
+			target: 'image',
+			change: 'changed',
+			before: 'stackstead/abc:1',
+			after: 'ghcr.io/org/web:main',
+			locked: "Switching to GitHub's image; it is replaced on the next GitHub build.",
+		}
+		api('developer', { [`GET ${W}/environments/e1/staged`]: { body: { changes: [SWITCH] } } })
+		renderAt('/w1/apps/p1')
+		await userEvent.click(within(await bar()).getByRole('button', { name: 'Review' }))
+		const sheet = await screen.findByRole('dialog')
+		expect(within(sheet).getByText(/it is replaced on the next GitHub build/)).toBeInTheDocument()
+		expect(within(sheet).queryByRole('button', { name: 'Undo all' })).not.toBeInTheDocument()
+		expect(within(sheet).queryByRole('button', { name: /^Undo web/ })).not.toBeInTheDocument()
+	})
+
 	it('offers no Undo for the switch to GitHub, and says why', async () => {
 		const SWITCH = {
 			id: 'image:s1',
