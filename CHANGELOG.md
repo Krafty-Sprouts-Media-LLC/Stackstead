@@ -11,6 +11,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 - Build on GitHub builds faster (#1975). The build cache now works whichever branch the app deploys from, not only the repository's default one. A public repository's images for an arm64 server build on GitHub's own ARM machines instead of being emulated, which is several times faster. Parts built from the same Dockerfile, folder and stage share one cache. An app that already builds on GitHub gets the new workflow when you choose **Open the pull request again** in its Settings, Code & build.
 - A release step killed for using all of its memory now says so, with the part's memory limit and how to raise it, instead of only "exited with code 137". A failed release step no longer says "Nothing was changed": what it ran before it stopped, such as a database migration, is not undone, and the message now says so (#1976).
+- Add an app from a repository now makes the app's own secrets, as the guides said it would: any empty `…SECRET`, `ENCRYPTION_KEY` or `SIGNING_KEY`, and the owner's or admin's password the app creates itself (`OWNER_PASSWORD`, `ADMIN_PASSWORD`), even when the Compose file marks them required. A made password says to read it under the app's Variables so you can sign in. Keys and passwords another service gives you, such as Stripe, OpenAI, AWS, a client secret or a database's password, are still asked for (#1973).
 
 ## [2.0.4] - 2026-12-18
 
