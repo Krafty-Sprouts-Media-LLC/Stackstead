@@ -300,13 +300,17 @@ export function AppLogs({
 		const base = kept(page.data?.lines ?? [], every ? undefined : chosen?.id)
 		if (!live || streamed.length === 0) return base.sort(byTime)
 		// The stream starts with the part's last lines, which the first read may hold already.
-		const seen = new Set(base.map((r) => `${r.partId}|${r.at}|${r.text}`))
+		// Counted, not a set: a part that wrote the same line twice shows it twice (#1909).
+		const have = countBy(base, (r) => `${r.partId}|${r.at}|${r.text}`)
 		const q = query.toLowerCase()
 		const more = streamed.filter((r) => {
 			const k = `${r.partId}|${r.at}|${r.text}`
-			if (seen.has(k) || (q && !r.text.toLowerCase().includes(q))) return false
-			seen.add(k)
-			return true
+			const n = have.get(k) ?? 0
+			if (n > 0) {
+				have.set(k, n - 1)
+				return false
+			}
+			return !q || r.text.toLowerCase().includes(q)
 		})
 		return [...base, ...more].sort(byTime)
 	}, [page.data, kept, every, chosen?.id, live, streamed, query])
@@ -322,14 +326,20 @@ export function AppLogs({
 	const missing: MissingServer[] = page.data?.missing ?? []
 	// Lines only the control server kept (a stopped copy's) count on the rail too.
 	const keptOnly = useMemo(() => {
-		const found = new Set((page.data?.lines ?? []).map((l) => `${l.at}|${l.text}`))
+		// Counted, as the list does: a second identical kept line the search did not find
+		// counts too (#1909).
+		const found = countBy(page.data?.lines ?? [], (l) => `${l.at}|${l.text}`)
 		const q = query.toLowerCase()
 		// A stop line shows whatever the text searched, but is no match unless it holds the text (#1786).
-		return kept([], undefined).filter(
-			(r) =>
-				!found.has(`${r.at}|${r.text}`) &&
-				(r.stream !== 'stackstead' || !q || r.text.toLowerCase().includes(q)),
-		)
+		return kept([], undefined).filter((r) => {
+			const k = `${r.at}|${r.text}`
+			const n = found.get(k) ?? 0
+			if (n > 0) {
+				found.set(k, n - 1)
+				return false
+			}
+			return r.stream !== 'stackstead' || !q || r.text.toLowerCase().includes(q)
+		})
 	}, [kept, page.data?.lines, query])
 	const partCount = (id: string) => {
 		const c = counted.find((x) => x.serviceId === id)
@@ -706,4 +716,14 @@ export function AppLogs({
 			</section>
 		</div>
 	)
+}
+
+/** How many times each key occurs in rows. */
+function countBy<T>(rows: T[], key: (r: T) => string): Map<string, number> {
+	const out = new Map<string, number>()
+	for (const r of rows) {
+		const k = key(r)
+		out.set(k, (out.get(k) ?? 0) + 1)
+	}
+	return out
 }

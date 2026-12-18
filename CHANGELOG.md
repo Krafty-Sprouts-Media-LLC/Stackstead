@@ -13,6 +13,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - Add an app from an image whose data folder has a long name (60 letters or more) no longer fails with "Volume names use lowercase letters…". The volume name is shortened to fit (#1926).
 - Add an app from an image no longer says "try again in a few minutes" for a registry error that waiting will not fix: a mistyped registry address, a certificate Stackstead does not trust, or a request the registry refuses. Each now says what is wrong. Docker Hub's login request also reminds you to check the image name, because Docker Hub asks for a login for an image that does not exist. When Docker Hub limits reads, the refusal still says a saved login lifts the limit (#1927).
 - Add an app no longer promises "Its data is backed up every night" whatever the workspace has. The line now says what the workspace's default backup policy will really do, for example "every day at 03:00 UTC, by the Daily policy". It says "Not backed up" when there is no default policy, and "Not backed up yet" when the policy has no storage that passed its test. Compose and repository apps now count the folders their parts keep, not only their databases (#1932).
+- Logs: when a stopped copy kept the same line twice and the search found only one of them, the part's count on the rail now includes the second. Live no longer drops a line a part writes twice at the same moment (#1909).
 
 ## [2.0.3] - 2026-12-17
 
