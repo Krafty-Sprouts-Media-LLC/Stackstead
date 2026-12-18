@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- Build on GitHub builds faster (#1975). The build cache now works whichever branch the app deploys from, not only the repository's default one. A public repository's images for an arm64 server build on GitHub's own ARM machines instead of being emulated, which is several times faster. Parts built from the same Dockerfile, folder and stage share one cache. An app that already builds on GitHub gets the new workflow when you choose **Open the pull request again** in its Settings, Code & build.
+
 ## [2.0.4] - 2026-12-18
 
 Add an app says what your backup policy really does, and gives plain reasons for registry errors that waiting will not fix. An app built on GitHub whose first deploy failed now says so, and how to try again. App names in server lanes show only when they fit, Logs count every line, and the Backups page reads better on a phone. Update with the **Update** button; helpers update themselves.
