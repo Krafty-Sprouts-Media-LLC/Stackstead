@@ -436,6 +436,30 @@ describe('Logs: copies that stopped (#960)', () => {
 		expect(screen.getAllByText('migrate failed, exiting')).toHaveLength(1)
 	})
 
+	// #1909: two identical lines a copy kept, of which the search found one: the list shows
+	// both, and the rail counts the one only the control server kept.
+	it('counts a second identical kept line on the rail', async () => {
+		const twice = {
+			at: minutesAgo(10),
+			stream: 'stdout',
+			text: 'retrying',
+			container: 'ss-1-aaaaaaaa-2',
+			level: '',
+		}
+		api()
+		mockSearches({
+			[`${W}/projects/p1/logs/stopped`]: stopped({ lines: [twice, twice] }),
+			[`${W}/projects/p1/logs?`]: {
+				...projectPage,
+				lines: [{ ...twice, cursor: '2026-11-29.7', serviceId: 'worker1' }],
+			},
+		})
+		renderAt('/w1/apps/telema/logs?part=all')
+		await waitFor(() => expect(screen.getAllByText('retrying')).toHaveLength(2))
+		// 13 the server counted, the second 'retrying', and the line saying where the copy stopped.
+		expect(await screen.findByRole('button', { name: 'Worker, 15 lines, 13 errors' })).toBeTruthy()
+	})
+
 	it("shows only the chosen part's stopped copies", async () => {
 		api()
 		mockSearches({

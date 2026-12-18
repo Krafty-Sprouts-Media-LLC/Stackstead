@@ -498,6 +498,45 @@ describe('Home', () => {
 		expect(within(where).getByText('edge-01')).toBeInTheDocument()
 	})
 
+	// #1954: each app under the lane has a swatch in its block's colour, so a block too
+	// narrow for its name is still known without hovering.
+	it("the legend gives each app a swatch in its block's colour", async () => {
+		api({
+			[`GET ${W}/overview?range=1h&compare=day`]: {
+				body: overview({
+					servers: [
+						{
+							id: 'sv1',
+							apps: [
+								{
+									projectId: 'p1',
+									name: 'Customer Portal',
+									parts: [
+										{
+											serviceId: 's1',
+											name: 'booking-api',
+											kind: 'app',
+											status: 'running',
+											memBytes: 300 * 1024 ** 2,
+											limitBytes: 512 * 1024 ** 2,
+										},
+									],
+								},
+							],
+						},
+					],
+				}),
+			},
+		})
+		renderAt('/w1')
+		const where = await screen.findByRole('region', { name: 'Where everything runs' })
+		const block = await within(where).findByRole('link', { name: 'Customer Portal' })
+		const entry = within(where).getByRole('link', { name: 'Customer Portal 1' })
+		const swatch = entry.querySelector('[data-swatch]') as HTMLElement
+		expect(swatch).not.toBeNull()
+		expect(swatch.style.getPropertyValue('--h')).toBe(block.style.getPropertyValue('--h'))
+	})
+
 	it('the Stackstead way counts apps that follow it', async () => {
 		api({
 			[`GET ${W}/projects/p1/notes`]: {

@@ -6,6 +6,8 @@ package registry
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -36,6 +38,10 @@ var (
 	ErrPlatform    = errors.New("image not built for this platform")
 	ErrAuth        = errors.New("registry login refused")
 	ErrRateLimited = errors.New("the registry asked us to slow down")
+	// ErrRefused is a registry that refused in a way waiting will not change:
+	// a request it rejects (a 4xx other than a login, a missing image or a
+	// limit), or a certificate Stackstead does not trust (#1927).
+	ErrRefused = errors.New("registry refused the request")
 	// ErrPrivate is a registry host that resolved to a private, loopback,
 	// link-local or unspecified address. The dialer refuses those so a typed
 	// image name cannot probe the control server's network (issue 501),
@@ -161,6 +167,22 @@ func classify(ref string, err error) error {
 				return problem(ErrNotFound, "The image %s cannot be found. Check its name and tag.", ref)
 			}
 		}
+		if te.StatusCode >= 400 && te.StatusCode < 500 {
+			return problem(ErrRefused, "%s refused to show %s (it answered %d). Check the image's name.", ServerOf(ref), ref, te.StatusCode)
+		}
+	}
+	// A registry host that does not exist is a mistyped name (#1927).
+	var dns *net.DNSError
+	if errors.As(err, &dns) && dns.IsNotFound {
+		return problem(ErrNotFound, "There is no registry at %s. Check the image's name.", ServerOf(ref))
+	}
+	var unknownCA x509.UnknownAuthorityError
+	var badHost x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	var verify *tls.CertificateVerificationError
+	var header tls.RecordHeaderError
+	if errors.As(err, &unknownCA) || errors.As(err, &badHost) || errors.As(err, &invalid) || errors.As(err, &verify) || errors.As(err, &header) {
+		return problem(ErrRefused, "%s answered with a certificate Stackstead does not trust, so it was not read. Check the registry's address.", ServerOf(ref))
 	}
 	return err
 }

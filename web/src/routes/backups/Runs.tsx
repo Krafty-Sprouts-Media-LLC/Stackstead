@@ -59,7 +59,8 @@ export function RunsTable({
 		cols.push({ id: 'service', h: 'Service', cell: (r) => <span className="font-medium">{r.service}</span> })
 	cols.push(
 		{ id: 'part', h: 'Part', cell: (r) => PART_LABEL[r.part] ?? r.part },
-		{ id: 'storage', h: 'Storage', cell: (r) => r.storage },
+		// Never broken mid-name on a narrow screen (#1948).
+		{ id: 'storage', h: 'Storage', cell: (r) => <span className="whitespace-nowrap">{r.storage}</span> },
 		{
 			id: 'status',
 			h: 'State',
@@ -72,7 +73,16 @@ export function RunsTable({
 				</div>
 			),
 		},
-		{ id: 'size', h: 'Added', cell: (r) => (r.status === 'succeeded' ? size(r.bytes) : '') },
+		{
+			id: 'size',
+			h: 'Added',
+			cell: (r) =>
+				r.status === 'succeeded' ? (
+					<span className="whitespace-nowrap tabular-nums">{size(r.bytes)}</span>
+				) : (
+					''
+				),
+		},
 		{
 			id: 'why',
 			h: 'Reason',

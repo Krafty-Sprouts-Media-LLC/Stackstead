@@ -157,7 +157,7 @@ func TestCreateFromImageRegistryFailsAtCreate(t *testing.T) {
 	in.Parts[0].Port = 3001
 	_, err := w.create(in)
 	var inv *actions.InvalidError
-	if !errors.As(err, &inv) || err.Error() != "Stackstead could not read Docker Hub just now, so nothing was made. Try again in a few minutes." {
+	if !errors.As(err, &inv) || err.Error() != "Docker Hub is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, Integrations, which lifts the limit. Nothing was made." {
 		t.Fatalf("err = %v", err)
 	}
 	if got := w.one(t, `select count(*)::text from projects`); got != "0" {
@@ -227,6 +227,12 @@ func TestCreateFromImageSaysTheRealReason(t *testing.T) {
 		"login":     {registry.ErrAuth, "asked for a login", false},
 		"not found": {registry.ErrNotFound, "cannot be found on Docker Hub", false},
 		"down":      {errors.New("500"), "just now", true},
+		// #1927: a refusal waiting will not change, and Docker Hub's login
+		// answer for a name that does not exist, are not "try again".
+		"refused":   {&registry.Problem{Kind: registry.ErrRefused, Message: "docker.io refused to show it (it answered 400). Check the image's name."}, "answered 400", false},
+		"hub login": {registry.ErrAuth, "check its name", false},
+		// A limit keeps its advice: a saved login lifts it.
+		"limited": {registry.ErrRateLimited, "save a login", false},
 	} {
 		w := newSourceWorld(t, func(context.Context, uuid.UUID, string, string) (registry.ImageConfig, error) {
 			return registry.ImageConfig{}, c.err
@@ -616,5 +622,26 @@ func TestCreateFromImageWithNoBuildForTheServerSaysSo(t *testing.T) {
 	}
 	if got := w.one(t, `select count(*)::text from projects`); got != "0" {
 		t.Fatalf("made %s projects", got)
+	}
+}
+
+// A data folder with a long last name still makes a volume name Docker takes
+// (#1926): the name is shortened, and two such folders still differ.
+func TestCreateFromImageShortensALongFolderName(t *testing.T) {
+	long := strings.Repeat("a", 60)
+	cfg := registry.ImageConfig{Ports: []int{3001}, Volumes: []string{"/" + long, "/srv/" + long}}
+	w := newSourceWorld(t, func(context.Context, uuid.UUID, string, string) (registry.ImageConfig, error) { return cfg, nil })
+	if _, err := w.create(kumaInput(w)); err != nil {
+		t.Fatal(err)
+	}
+	got := w.one(t, `select coalesce(string_agg(v->>'name', ',' order by v->>'path'), '') from services, jsonb_array_elements(settings->'volumes') v`)
+	names := strings.Split(got, ",")
+	if len(names) != 2 || names[0] == names[1] {
+		t.Fatalf("volumes %q", got)
+	}
+	for _, n := range names {
+		if len(n) > 63 || n == "" {
+			t.Fatalf("volume name %q is %d long", n, len(n))
+		}
 	}
 }

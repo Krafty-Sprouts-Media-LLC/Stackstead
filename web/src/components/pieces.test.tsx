@@ -1,7 +1,7 @@
 // v6's pieces used by Home and the screens after it.
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Empty } from '@/components/empty'
 import { Figures } from '@/components/figures'
 import { appHue, Lane } from '@/components/lane'
@@ -90,6 +90,41 @@ describe('Lane', () => {
 		expect(stripes).toHaveLength(2)
 		expect(stripes[0]).toHaveAttribute('data-kind', 'data')
 		expect(stripes[1]).toHaveAttribute('data-bad', 'true')
+	})
+
+	// #1954: a name shows only when it fits its block, whole, never clipped mid-word.
+	it("shows an app's name only when it fits its block", () => {
+		const widths = new Map([
+			['Wide', [200, 60]],
+			['Narrow', [40, 60]],
+		])
+		const cw = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+			this: HTMLElement,
+		) {
+			const name = this.getAttribute('aria-label') ?? ''
+			return widths.get(name)?.[0] ?? 0
+		})
+		const sw = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (
+			this: HTMLElement,
+		) {
+			const name = this.textContent ?? ''
+			return widths.get(name)?.[1] ?? 0
+		})
+		const part = (name: string) => ({ name, bytes: 100, data: false, bad: false, live: false })
+		wrap(
+			<Lane
+				totalBytes={1000}
+				systemBytes={0}
+				apps={[
+					{ id: 'a', name: 'Wide', href: '/w1/apps/a', hue: 10, parts: [part('web')] },
+					{ id: 'b', name: 'Narrow', href: '/w1/apps/b', hue: 200, parts: [part('web')] },
+				]}
+			/>,
+		)
+		expect(within(screen.getByRole('link', { name: 'Wide' })).getByText('Wide')).toBeVisible()
+		expect(within(screen.getByRole('link', { name: 'Narrow' })).queryByText('Narrow')).toBeNull()
+		cw.mockRestore()
+		sw.mockRestore()
 	})
 
 	it('a stable hue per app name', () => {
