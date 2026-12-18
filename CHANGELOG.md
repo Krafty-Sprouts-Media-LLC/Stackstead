@@ -14,6 +14,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - Add an app from a repository now makes the app's own secrets, as the guides said it would: any empty `…SECRET`, `ENCRYPTION_KEY` or `SIGNING_KEY`, and the owner's or admin's password the app creates itself (`OWNER_PASSWORD`, `ADMIN_PASSWORD`), even when the Compose file marks them required. A made password says to read it under the app's Variables so you can sign in. Keys and passwords another service gives you, such as Stripe, OpenAI, AWS, a client secret or a database's password, are still asked for (#1973).
 - A member who sees only some apps now sees only those apps in Activity and is emailed only about those apps. Entries and alerts about other apps, and grouped backup alerts that name apps they cannot see, are left out. Owners and admins see everything, as before.
 - The Backups page's sizes leave out a part an app no longer backs up, instead of counting its last backup for ever, and read quickly however many backups have run. Backup alerts name the app beside the part only when the part's name doesn't already start with the app's short name, so "shop-front-web" in Shop Front is no longer called "shop-front-web in Shop Front" (#1967).
+- Variables: the .env file view on **Every part** now names the variables that go to only some parts, which are in each of those parts' own file, and an empty file says why instead of showing a blank box (#1982).
 
 ## [2.0.4] - 2026-12-18
 

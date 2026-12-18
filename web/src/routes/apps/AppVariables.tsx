@@ -1057,6 +1057,18 @@ export function AppVariables({
 
 	// The .env view: what is in the file, and what is left out of it and why.
 	const secretsOut = rows.filter((v) => v.secret && v.set && (view !== EVERY_PART || scopeOf(v) === 'all'))
+	// On Every part, a variable that goes to some parts is in no file here: each part's file
+	// has it (#1982). Each name once, as a part's own may share a name.
+	// A name the file already has (one part's own beside the shared one) is not repeated.
+	const inFile = new Set(textRows().map((v) => v.name))
+	const someParts =
+		view === EVERY_PART
+			? [
+					...new Set(
+						rows.filter((v) => v.set && v.pending !== 'deleted' && scopeOf(v) !== 'all').map((v) => v.name),
+					),
+				].filter((n) => !inFile.has(n))
+			: []
 	const emptyOut = groups.needs
 	const envLines = draft.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#')).length
 	const mono = (xs: string[]) =>
@@ -1185,6 +1197,11 @@ export function AppVariables({
 								spellCheck={false}
 								rows={Math.max(12, draft.split('\n').length + 1)}
 								readOnly={!canChange}
+								placeholder={
+									view === EVERY_PART
+										? 'No variable goes to every part as plain text. Choose a part above to see its own, or add a line here for every part.'
+										: 'This part has no plain variable yet. Add a line for each.'
+								}
 								className="block w-full resize-none overflow-x-auto overflow-y-hidden bg-transparent px-4.5 py-3.5 font-mono text-more leading-env whitespace-pre text-ink outline-0"
 								value={draft}
 								onChange={(e) => setDraft(e.target.value)}
@@ -1210,6 +1227,12 @@ export function AppVariables({
 										<li>
 											{emptyOut.length} with no value yet: {mono(emptyOut.map((v) => v.name))}. Add a line for
 											each to set it.
+										</li>
+									)}
+									{someParts.length > 0 && (
+										<li>
+											{someParts.length} go to only some parts: {mono(someParts)}. Choose a part above to see
+											them in its file.
 										</li>
 									)}
 									{autoRows.length > 0 && (
