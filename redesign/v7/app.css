@@ -317,6 +317,7 @@ a.line:hover, .line.hit:hover { background: var(--fill); }
 .lane-names { display: flex; flex-wrap: wrap; gap: 3px 14px; margin-top: 8px; font-size: 12.5px; }
 .lane-names a { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
 .lane-names a:hover, .lane-names a.hot { color: var(--brand); }
+.lane-names .sw { width: 10px; height: 10px; flex: none; border-radius: 3px; background: hsl(var(--h) 55% 80%); }
 .lane-names .pc { color: var(--ink-3); font-size: 11.5px; }
 .ctl-lane { height: 14px; padding: 2px; border-radius: 7px; }
 .ctl-lane .sys { border-radius: 5px; background: var(--fill-2); }

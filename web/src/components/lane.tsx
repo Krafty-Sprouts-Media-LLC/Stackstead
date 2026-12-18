@@ -1,9 +1,9 @@
 // v6's server lane (redesign/v6 laneHTML, .lane): a bar the width of a server's
 // memory. The system's share first, then one block per app sized by its parts'
 // memory, a stripe per part (databases darker, failing ones red, deploying ones
-// moving), the app's name inside when it is wide enough, then what is free.
+// moving), the app's name inside when it fits whole, then what is free.
 // App colours come from a hue per app name (the hue classes in styles.css).
-import type { CSSProperties } from 'react'
+import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react'
 import { Go } from '@/components/link'
 import { cn } from '@/lib/utils'
 
@@ -77,15 +77,52 @@ export function Lane({
 								style={{ flex: Math.max(1, p.bytes) }}
 							/>
 						))}
-						{w > 9 && (
-							<span className="lane-name pointer-events-none absolute top-1/2 left-1.75 -translate-y-1/2 text-tag font-semibold whitespace-nowrap">
-								{a.name}
-							</span>
-						)}
+						<LaneName key={a.name} name={a.name} />
 					</Go>
 				)
 			})}
 			<span className="flex-1" />
 		</div>
+	)
+}
+
+/** Space kept either side of a name inside its block, in pixels (left-1.75). */
+const NAME_PAD = 7
+
+/**
+ * An app's name inside its block, shown only when it fits whole: never clipped
+ * mid-word, and never left out of a block with room for it (#1954). It is
+ * measured once, then the block's width is watched.
+ */
+function LaneName({ name }: { name: string }) {
+	const ref = useRef<HTMLSpanElement>(null)
+	const block = useRef<HTMLElement | null>(null)
+	const [need, setNeed] = useState<number | null>(null)
+	const [room, setRoom] = useState(0)
+	useLayoutEffect(() => {
+		const el = ref.current
+		if (!el || need !== null) return
+		block.current = el.parentElement
+		setNeed(el.scrollWidth + 2 * NAME_PAD)
+		setRoom(block.current?.clientWidth ?? 0)
+	}, [need])
+	useLayoutEffect(() => {
+		const b = block.current
+		if (!b || typeof ResizeObserver === 'undefined') return
+		const watch = new ResizeObserver(() => setRoom(b.clientWidth))
+		watch.observe(b)
+		return () => watch.disconnect()
+	}, [need])
+	if (need !== null && need > room) return null
+	return (
+		<span
+			ref={ref}
+			className={cn(
+				'lane-name pointer-events-none absolute top-1/2 left-1.75 -translate-y-1/2 text-tag font-semibold whitespace-nowrap',
+				need === null && 'invisible',
+			)}
+		>
+			{name}
+		</span>
 	)
 }
