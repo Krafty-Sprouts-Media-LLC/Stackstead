@@ -62,9 +62,12 @@ function PITRLine({ ws, id }: { ws: string; id: string }) {
 	const line = q.data && windowLine(q.data)
 	if (!line) return null
 	return (
-		<p className="mt-0.5 flex items-center gap-1.5 text-note text-ink-2">
-			<Dot tone={line.tone === 'ok' ? 'ok' : line.tone === 'warn' ? 'warn' : 'off'} />
-			{line.text}
+		// The dot sits on the first line when the sentence wraps, as on a phone (#1948).
+		<p className="mt-0.5 flex items-start gap-1.5 text-note text-ink-2">
+			<span className="flex h-lh shrink-0 items-center">
+				<Dot tone={line.tone === 'ok' ? 'ok' : line.tone === 'warn' ? 'warn' : 'off'} />
+			</span>
+			<span className="min-w-0">{line.text}</span>
 		</p>
 	)
 }
@@ -244,7 +247,13 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 						label: unmeasured ? `Their data (${count(unmeasured)} not measured yet)` : 'Their data',
 						value: kept ? size(kept) : '—',
 					},
-					{ label: where, value: ready.length > 0 ? size(used) : '—' },
+					{
+						label: where,
+						// On a phone a long storage name would push its value under the next figure's (#1948).
+						narrowLabel: 'In storage',
+						narrowNote: ready.length === 1 ? ready[0].name : undefined,
+						value: ready.length > 0 ? size(used) : '—',
+					},
 				]}
 			/>
 
@@ -421,7 +430,9 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 									h: '',
 									hLabel: 'Back up now and Restore',
 									w: '250px',
-									className: 'flex items-center justify-end gap-0.5',
+									// On a phone the buttons get their own row under the name (#1948).
+									narrowBelow: true,
+									className: 'flex items-center justify-end gap-0.5 @max-row:justify-start',
 									cell: (a) => (
 										<>
 											{dev && (

@@ -39,6 +39,22 @@ describe('LinedTable on a narrow screen', () => {
 		expect(cpu.className).not.toMatch(/@max-row:col-1(\s|$)/)
 	})
 
+	// #1948: an end that asks for it gets its own row under the name, not its line.
+	it('puts an end cell under the name when it asks to', () => {
+		render(
+			<LinedTable
+				label="Apps"
+				cols={[cols[0], { ...cols[2], narrowBelow: true }]}
+				rows={[{ name: 'kraftysprouts', cpu: '1%' }]}
+				rowKey={(r) => r.name}
+				empty="None"
+			/>,
+		)
+		const [, end] = within(screen.getAllByRole('row')[1]).getAllByRole('cell')
+		expect(end.className).toContain('@max-row:col-span-full')
+		expect(end.className).not.toContain('@max-row:row-1')
+	})
+
 	it('adds no labels to a table drawn without a header', () => {
 		render(
 			<LinedTable
