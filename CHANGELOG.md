@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.0.9] - 2026-12-19
+
+A WordPress site's worker now shares the site's database. Sites added before keep a worker that reads an empty database until you choose **Use web's database** for it, once. Update with the **Update** button.
+
 ### Fixes
 
 - **A WordPress worker no longer runs against an empty database** (#2010). When an app was added with a MariaDB or MySQL that Stackstead runs, each linked part got a database of its own, even when the Compose file gave two parts the same one. StacksteadPress's `worker` then read an empty database: every scheduled run failed, scheduled posts were not published, and plugins' background jobs did not run. Now parts whose variables name the same database share it, each still signing in as its own user. **For an app added before**: on the database's **Settings** tab, under **Who reaches it**, choose **Use web's database** on the worker's line, then deploy the worker. Its own database is left as it is. Each linked part's line now also says which database it uses.
