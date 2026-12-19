@@ -353,6 +353,55 @@ describe('service page', () => {
 		expect(screen.getByText(/^shop\.example\.com CNAME web\.sslip\.io$/)).toBeInTheDocument()
 	})
 
+	// #1983: an app with two public parts gives a domain to the part chosen (web by
+	// default, not the first by name), and each address says the part it reaches.
+	it('adds a domain to the part chosen, web first, and names the part on each address', async () => {
+		const part = (id: string, name: string) => ({
+			id,
+			name,
+			kind: 'app',
+			role: 'web',
+			replicas: 1,
+			status: 'running',
+			port: 8080,
+			public: true,
+			domains: [],
+			memBytes: 0,
+			limitBytes: 0,
+			cpuPct: null,
+			reaches: [],
+		})
+		const calls = api('admin', {
+			[`GET ${W}/services/s0/addresses`]: {
+				body: { addresses: [{ kind: 'temporary', host: 'api.sslip.io', note: 'for testing', role: 'main' }] },
+			},
+			[`GET ${W}/services/s1/addresses`]: {
+				body: { addresses: [{ kind: 'temporary', host: 'web.sslip.io', note: 'for testing', role: 'main' }] },
+			},
+			[`POST ${W}/services/s1/domains`]: { body: { host: 'example.com' } },
+			[`POST ${W}/services/s0/domains`]: { body: { host: 'api.example.com' } },
+			[`GET ${W}/projects/p1/map?env=e1`]: {
+				body: {
+					environment: { id: 'e1', name: 'production', serverId: 'srv1', serverName: 'apps-01' },
+					environments: [{ id: 'e1', name: 'production' }],
+					parts: [part('s0', 'api'), part('s1', 'web')],
+				},
+			},
+		})
+		renderAt('/w1/apps/p1/domains')
+		const pick = await screen.findByRole('combobox', { name: 'For which part' })
+		expect(pick).toHaveValue('s1')
+		const row = (host: string) => document.querySelector(`[data-host="${host}"]`) as HTMLElement
+		expect(within(row('api.sslip.io')).getByText('api')).toBeInTheDocument()
+		expect(within(row('web.sslip.io')).getByText('web')).toBeInTheDocument()
+		await userEvent.type(screen.getByRole('textbox', { name: 'Add a domain' }), 'example.com')
+		await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/services/s1/domains`)).toBe(true),
+		)
+		expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/services/s0/domains`)).toBe(false)
+	})
+
 	it('an address of an app with a password can be made public on purpose', async () => {
 		const calls = api('admin', {
 			[`GET ${W}/services/s1/addresses`]: {
