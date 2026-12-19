@@ -275,9 +275,19 @@ func (b *Backups) covered(ctx context.Context, ws, svc uuid.UUID) bool {
 func (b *Backups) refresh(ctx context.Context, ws, server, subject uuid.UUID, name, reason string) error {
 	ms := GroupMembers(ctx, b.E.Pool, ws, server, reason, b.E.now(), nil)
 	if len(ms) == 0 {
-		return b.E.ClearWhen(ctx, &ws, KindBackupGroup, subject, func(ctx context.Context, q db.Querier) bool {
+		empty := func(ctx context.Context, q db.Querier) bool {
 			return len(GroupMembers(ctx, q, ws, server, reason, b.E.now(), nil)) == 0
-		})
+		}
+		// "Working again" only when a part really backed up since it opened.
+		// Its parts muted, removed or not run for a week end it quietly (#1958).
+		var backedUp bool
+		_ = b.E.Pool.QueryRow(ctx, `select exists (select 1 from backup_runs r join alerts a on a.workspace_id = r.workspace_id
+			where a.workspace_id = $1 and a.kind = $2 and a.subject_id = $3 and a.state = 'open'
+			and r.server_id = $4 and r.status = 'succeeded' and r.finished_at > a.opened_at)`, ws, KindBackupGroup, subject, server).Scan(&backedUp)
+		if !backedUp {
+			return b.E.ClearQuietWhen(ctx, &ws, KindBackupGroup, subject, "Ended with no part left in it: its parts were turned off, removed, or have not run for a week.", empty)
+		}
+		return b.E.ClearWhen(ctx, &ws, KindBackupGroup, subject, empty)
 	}
 	if Muted(ctx, b.E.Pool, &ws, KindBackupGroup, subject) {
 		return nil
