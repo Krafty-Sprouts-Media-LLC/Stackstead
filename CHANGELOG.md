@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.0.8] - 2026-12-19
+
+When a server's Docker stops, Stackstead now says so instead of losing sight of the server. Build on GitHub skips rebuilding parts that did not change. Add an app's variables read more clearly: a filled one shows Given, an optional one says what empty does, and a Meilisearch or Typesense the app runs itself gets its key made. Several smaller fixes, and releases publish about 25 minutes sooner. Update with the **Update** button; helpers update themselves. Apps that build on GitHub get the faster workflow with **Open the pull request again**.
+
 ### Fixes
 
 - Add an app: a **Needed** variable's tag turns into a green **Given** once it has a value, and back to **Needed** if it is cleared. An optional one says what leaving it empty does: an override of the database address Stackstead sets ("Empty is fine: Stackstead sets DATABASE_URL…"), a name only tests read, or nothing the Compose file needs. When the app runs Meilisearch, Typesense or MinIO itself, its master key or root password is made like the app's own secrets. A key Meilisearch makes from its master key, `MEILI_API_KEY`, is still left to you (#1991).
