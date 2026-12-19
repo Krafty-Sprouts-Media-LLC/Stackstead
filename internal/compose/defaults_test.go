@@ -350,10 +350,10 @@ func TestPlan_CommandWithVariables(t *testing.T) {
 	}
 }
 
-// #2016: X: ${X:-} gives the part no value of its own, so a value set later
-// for every part reaches it (plantnimals' BOOTSTRAP_OWNER_EMAIL), and the
-// report says it was left unset.
-func TestPlan_EmptySelfDefaultIsLeftUnset(t *testing.T) {
+// #2016: X: ${X:-} is kept as a reference to itself, not as an empty value
+// of the part's own, so a value set later for every part reaches it at
+// deploy (plantnimals' BOOTSTRAP_OWNER_EMAIL).
+func TestPlan_EmptySelfDefaultStaysAReference(t *testing.T) {
 	p := plan(t, []byte(`services:
   worker:
     image: nginx:1.29
@@ -370,19 +370,15 @@ func TestPlan_EmptySelfDefaultIsLeftUnset(t *testing.T) {
 	for _, v := range w.Vars {
 		got[v.Name] = v
 	}
-	for _, n := range []string{"BOOTSTRAP_OWNER_EMAIL", "MEDIA_BASE"} {
-		if v, ok := got[n]; ok {
-			t.Errorf("%s was saved as %+v, want it left unset", n, v)
+	for n, want := range map[string]string{"BOOTSTRAP_OWNER_EMAIL": "${BOOTSTRAP_OWNER_EMAIL:-}", "MEDIA_BASE": "${MEDIA_BASE-}"} {
+		if v := got[n]; v.Value != want || !v.Expand {
+			t.Errorf("%s = %+v, want the reference %s kept", n, v, want)
 		}
 	}
-	if v := got["LOG_LEVEL"]; v.Value != "info" {
+	if v := got["LOG_LEVEL"]; v.Value != "info" || v.Expand {
 		t.Errorf("LOG_LEVEL = %+v, want the plain default", v)
 	}
-	var noted []string
-	for _, n := range p.Report {
-		noted = append(noted, n.Text)
-	}
-	if !strings.Contains(strings.Join(noted, "\n"), "BOOTSTRAP_OWNER_EMAIL is left unset") {
-		t.Errorf("notes = %v", noted)
+	if slices.Contains(w.Settings.RequiredVars, "BOOTSTRAP_OWNER_EMAIL") {
+		t.Errorf("an empty default made the name required: %v", w.Settings.RequiredVars)
 	}
 }

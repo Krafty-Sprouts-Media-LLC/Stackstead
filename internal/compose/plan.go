@@ -847,9 +847,11 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 			// nothing": saved as the part's own empty value, it would win
 			// over the shared value set later for every part, and the part
 			// would run with it empty (#2016: plantnimals' release step saw
-			// BOOTSTRAP_OWNER_EMAIL unset). It is left unset instead.
+			// BOOTSTRAP_OWNER_EMAIL unset). It stays a reference to itself
+			// instead, which a deploy reads from the value set for every
+			// part, or as empty.
 			if plain == "" {
-				p.note(Info, "%s: %s is left unset, as the file gives it no value; set it in Variables if the app needs it.", n, k)
+				ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: *v, Expand: true, Secret: variables.LooksSecret(k)})
 				continue
 			}
 			ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: plain, Secret: variables.LooksSecret(k)})
