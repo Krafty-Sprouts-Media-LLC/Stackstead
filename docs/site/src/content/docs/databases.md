@@ -88,7 +88,7 @@ What the release step gets is the part's own, as one more copy of it that starts
 - **The image's entrypoint runs**, with the step as its command, as with `docker run <image> <command>`. If the part has its own entrypoint, or none, that is used.
 - **At most 30 minutes.** A step still running then is stopped, and the deploy fails with the current version still serving. The commands before the release and after the deploy have 10 minutes each.
 
-If it fails, the deploy stops before any new copy starts: *The release step exited with code 1. Nothing was changed; the current version keeps running.*
+If it fails, the deploy stops before any new copy starts: *The release step exited with code 1. The new version did not start; what was running before keeps running.* What the step ran before it stopped, such as a migration, is not undone.
 
 **Migrations must keep working with the previous version.** The release step runs while the old version is still serving visitors, and if a later step fails, the old version keeps running against the migrated database. A rollback does not undo database changes either. So:
 

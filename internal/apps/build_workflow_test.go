@@ -99,7 +99,7 @@ func TestBuildWorkflowForABiobeleLikeApp(t *testing.T) {
 	if targets["worker-video"] != "video" || targets["worker-audio"] != "audio" || targets["web"] != "" {
 		t.Fatalf("targets = %v", targets)
 	}
-	got, err := BuildWorkflow(WorkflowInput{App: "biobele-v3", Branch: "main", DefaultBranch: "main", ControlURL: "https://panel.example.com/", Parts: parts})
+	got, err := BuildWorkflow(WorkflowInput{App: "biobele-v3", Branch: "main", ControlURL: "https://panel.example.com/", Parts: parts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestBuildWorkflowForABiobeleLikeApp(t *testing.T) {
 		t.Fatalf("args = %q", doc.Jobs["build"].Strategy.Matrix.Include[0]["args"])
 	}
 	for _, want := range []string{
-		"ghcr.io/acme-org/biobele-v3/worker-video", "target: ${{ matrix.target }}", "type=gha,mode=max,scope=${{ matrix.part }}",
+		"ghcr.io/acme-org/biobele-v3/worker-video", "target: ${{ matrix.target }}", "type=gha,mode=max,scope=${{ matrix.cache }}",
 		"packages: write", "needs: build", "id-token: write", "ACTIONS_ID_TOKEN_REQUEST_URL", `audience="https://panel.example.com"`, `"https://panel.example.com/api/v1/deploy"`,
 		"id: build", "steps.build.outputs.digest", "actions/upload-artifact@", "actions/download-artifact@", "type=gha,scope", "digest-${{ strategy.job-index }}", "digests: $digests", "sleep 60", "seq 1 20",
 		"STACKSTEAD_TAG: ${{ github.sha }}", "actions/runs/${{ github.run_id }}",
@@ -151,15 +151,16 @@ func TestBuildWorkflowForABiobeleLikeApp(t *testing.T) {
 }
 
 func TestBuildWorkflowSmallAppOnAnotherBranchAndProcessor(t *testing.T) {
-	got, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "release/2.x", DefaultBranch: "main", ControlURL: "https://10.0.0.5:8080", Platform: "linux/arm64",
+	got, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "release/2.x", ControlURL: "https://10.0.0.5:8080", Platform: "linux/arm64",
 		Parts: []BuildPart{{Name: "api", Image: "ghcr.io/acme/shop/api", Dockerfile: "docker/Dockerfile.api", Context: "services/api"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	golden(t, "small-arm64.yml", got)
-	// The deploy branch is not the default one: no build cache is read or written.
-	if strings.Contains(got, "cache-from") || strings.Contains(got, "cache-to") {
-		t.Fatalf("a deploy branch that is not the default uses the build cache:\n%s", got)
+	// A deploy branch that is not the default one still builds from its cache
+	// (#1975): GitHub keeps each branch's cache to that branch and the default one.
+	if !strings.Contains(got, "cache-from: type=gha,scope=${{ matrix.cache }}") || !strings.Contains(got, "cache-to: type=gha,mode=max,scope=${{ matrix.cache }}") {
+		t.Fatalf("a deploy branch that is not the default builds with no cache:\n%s", got)
 	}
 	if !strings.Contains(got, "docker/setup-qemu-action") || !strings.Contains(got, `platforms: "linux/arm64"`) {
 		t.Fatal("an arm64 server's images are built for arm64")
@@ -257,7 +258,7 @@ func TestTwoAppsInOneRepositoryShareNothing(t *testing.T) {
 
 // Every action is pinned to a commit, with its version in a comment.
 func TestBuildWorkflowPinsEveryActionToACommit(t *testing.T) {
-	got, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "main", DefaultBranch: "main", ControlURL: "https://panel.example.com", Platform: "linux/arm64",
+	got, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "main", ControlURL: "https://panel.example.com", Platform: "linux/arm64",
 		Parts: []BuildPart{{Name: "api", Image: "ghcr.io/acme/shop/api", Dockerfile: "Dockerfile", Context: "."}}})
 	if err != nil {
 		t.Fatal(err)
@@ -282,3 +283,56 @@ func TestBuildWorkflowPinsEveryActionToACommit(t *testing.T) {
 
 // hasKey is true for a key written with no value, like workflow_dispatch:.
 func hasKey(m map[string]any, k string) bool { _, ok := m[k]; return ok }
+
+// #1975: a public repository's arm64 images build on GitHub's own ARM
+// machines, not emulated on an Intel one; a private one keeps emulation,
+// as ARM machines may not be offered to it.
+func TestBuildWorkflowBuildsArmNativelyForAPublicRepository(t *testing.T) {
+	part := []BuildPart{{Name: "api", Image: "ghcr.io/acme/shop/api", Dockerfile: "Dockerfile", Context: "."}}
+	public, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "main", ControlURL: "https://panel.example.com", Platform: "linux/arm64", Public: true, Parts: part})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(public, "runs-on: ubuntu-24.04-arm") || strings.Contains(public, "setup-qemu-action") {
+		t.Fatalf("a public repository's arm64 build is emulated:\n%s", public)
+	}
+	private, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "main", ControlURL: "https://panel.example.com", Platform: "linux/arm64", Parts: part})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(private, "ubuntu-24.04-arm") || !strings.Contains(private, "setup-qemu-action") {
+		t.Fatalf("a private repository's arm64 build is not emulated:\n%s", private)
+	}
+}
+
+// #1975: parts built from the same Dockerfile, folder, stage and arguments
+// share one build cache, so what one built the other reuses.
+func TestBuildWorkflowPartsOfOneDockerfileShareACache(t *testing.T) {
+	same := BuildPart{Image: "ghcr.io/acme/shop/web", Dockerfile: "Dockerfile", Context: ".", Args: map[string]string{"APP": "x"}}
+	web, worker, other := same, same, same
+	web.Name, worker.Name, worker.Image = "web", "worker", "ghcr.io/acme/shop/worker"
+	other.Name, other.Image, other.Target = "admin", "ghcr.io/acme/shop/admin", "admin"
+	got, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "main", ControlURL: "https://panel.example.com", Parts: []BuildPart{web, worker, other}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Jobs map[string]struct {
+			Strategy struct {
+				Matrix struct {
+					Include []map[string]string `yaml:"include"`
+				} `yaml:"matrix"`
+			} `yaml:"strategy"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(got), &doc); err != nil {
+		t.Fatal(err)
+	}
+	cache := map[string]string{}
+	for _, e := range doc.Jobs["build"].Strategy.Matrix.Include {
+		cache[e["part"]] = e["cache"]
+	}
+	if cache["web"] == "" || cache["worker"] != cache["web"] || cache["admin"] == cache["web"] {
+		t.Fatalf("caches %v: web and worker build the same and share one; admin builds another stage", cache)
+	}
+}

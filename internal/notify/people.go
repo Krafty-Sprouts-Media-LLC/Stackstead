@@ -9,6 +9,7 @@ package notify
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -164,8 +165,23 @@ func Recipients(ctx context.Context, q db.Querier, ws *uuid.UUID, r Route) ([]Pe
 	for _, u := range r.Mine {
 		mine[u] = true
 	}
+	limited, err := limitedTo(ctx, q, ws)
+	if err != nil {
+		return nil, err
+	}
+	need := slices.Clone(r.Apps)
+	if r.ProjectID != nil {
+		need = append(need, *r.ProjectID)
+	}
 	var out []Person
 	for id, p := range ps {
+		// A member who sees only some apps hears of those alone (private
+		// security item, 2.0.5): the words may name the app and its reasons.
+		if sees, ok := limited[id]; ok {
+			if !everyIn(need, sees) || r.AppsUnknown && !mine[id] {
+				continue
+			}
+		}
 		if cs[id].Hears(r.Level, mine[id]) {
 			p.Mine = mine[id]
 			out = append(out, p)
@@ -180,4 +196,40 @@ func Recipients(ctx context.Context, q db.Querier, ws *uuid.UUID, r Route) ([]Pe
 func stillHears(ctx context.Context, q db.Querier, ws *uuid.UUID, user uuid.UUID, l Level, mine bool) bool {
 	c, err := ChoiceOf(ctx, q, ws, user)
 	return err == nil && c.Hears(l, mine)
+}
+
+// limitedTo is, for each member of ws who sees only some apps, the apps they
+// see. Admins and owners see every app, as everywhere else.
+func limitedTo(ctx context.Context, q db.Querier, ws *uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	out := map[uuid.UUID][]uuid.UUID{}
+	if ws == nil {
+		return out, nil
+	}
+	rows, err := q.Query(ctx, `select m.user_id, coalesce(array_agg(mp.project_id) filter (where mp.project_id is not null), '{}')
+		from memberships m left join member_projects mp on mp.workspace_id = m.workspace_id and mp.user_id = m.user_id
+		where m.workspace_id = $1 and m.projects_limited and m.role not in ('owner', 'admin')
+		group by m.user_id`, *ws)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var u uuid.UUID
+		var ids []uuid.UUID
+		if err := rows.Scan(&u, &ids); err != nil {
+			return nil, err
+		}
+		out[u] = ids
+	}
+	return out, rows.Err()
+}
+
+// everyIn says whether each of need is in have.
+func everyIn(need, have []uuid.UUID) bool {
+	for _, n := range need {
+		if !slices.Contains(have, n) {
+			return false
+		}
+	}
+	return true
 }

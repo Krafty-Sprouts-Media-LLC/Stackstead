@@ -272,7 +272,8 @@ The part's **Runs** list shows each run with when it started, how long it took, 
 | `booking-api did not answer on port 8080 within 5 min. It listens on 8000: set the port to 8000.` | The deploy failed at the health check; the current version keeps running. | Set the port in the part's **Settings** (and the health check's port), then deploy again. |
 | `booking-api stopped (exit code 1) before it was ready.` | The new version crashed on start; the current version keeps running. | Open the deployment's log, fix the cause (often a missing variable), then deploy again. |
 | `The server app-02 is not connected. Check it in Servers; deploy again once it is back.` | Nothing changed. | Check the server in **Servers**, then deploy again. |
-| `The release step exited with code 1. Nothing was changed; the current version keeps running.` | The release step failed before any new copy started. | Read the release step's output in the deployment log, fix it, and deploy again. |
+| `The release step exited with code 1. The new version did not start; …` | The release step failed before any new copy started. What it ran before it stopped, such as a migration, is not undone. | Read the release step's output in the deployment log, fix it, and deploy again. |
+| `The release step ran out of memory at its 512 MB cap. …` | The step needed more memory than the part's limit, which the release step runs with. | Give the part a higher memory limit in its settings, then deploy again. |
 | `The control server restarted during this deploy; nothing changed.` | The deploy was cut short before it switched. | Deploy again. |
 
 More in [Troubleshooting](/troubleshooting/).

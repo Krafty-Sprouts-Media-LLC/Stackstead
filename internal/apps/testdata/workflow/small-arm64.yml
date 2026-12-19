@@ -32,6 +32,7 @@ jobs:
             file: "docker/Dockerfile.api"
             target: ""
             args: ""
+            cache: "api"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
@@ -56,6 +57,8 @@ jobs:
           provenance: false
           tags: ${{ matrix.image }}:${{ github.sha }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.cache }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache }}
       - name: Keep the digest
         env:
           PART: ${{ matrix.part }}

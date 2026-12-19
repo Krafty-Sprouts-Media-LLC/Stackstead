@@ -7,6 +7,7 @@ package alerts
 
 import (
 	"context"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -103,6 +104,18 @@ func (e *Engine) route(ctx context.Context, q db.Querier, a Alert) notify.Route 
 		// About a server, for the people of the apps whose parts it holds.
 		r.Level = LevelOf(a.Kind, a.Severity, false, false)
 		r.Mine = e.groupPeople(ctx, q, a)
+		// Its words name each app: a member who sees only some apps hears of
+		// it only when they see all of them; its end names them as it began,
+		// so only those it was sent to hear that (private security item, 2.0.5).
+		if a.id != uuid.Nil {
+			r.AppsUnknown = true
+		} else if a.WorkspaceID != nil && a.ServerID != nil {
+			for _, m := range GroupMembers(ctx, q, *a.WorkspaceID, *a.ServerID, a.Detail, e.now(), nil) {
+				if !slices.Contains(r.Apps, m.App) {
+					r.Apps = append(r.Apps, m.App)
+				}
+			}
+		}
 		return r
 	}
 	svc := serviceOf(ctx, q, a)

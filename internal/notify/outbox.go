@@ -69,6 +69,13 @@ type Route struct {
 	// Skip is a channel not to use: the one a "Channel not delivering"
 	// alert is about.
 	Skip *uuid.UUID
+	// Apps are the apps its words name besides ProjectID (a grouped backup
+	// alert names each). A member who sees only some apps is sent it only
+	// when they see every one; AppsUnknown is a message that names apps no
+	// longer listed (a group that ended), sent to such a member only when it
+	// is theirs (Mine).
+	Apps        []uuid.UUID
+	AppsUnknown bool
 }
 
 // Enqueue queues m at level lvl for every channel of the workspace (or the

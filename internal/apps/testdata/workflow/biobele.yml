@@ -32,30 +32,35 @@ jobs:
             file: "apps/web/Dockerfile"
             target: ""
             args: "NEXT_PUBLIC_SITE=https://biobele.example.com\nNODE_ENV=production"
+            cache: "web"
           - part: "worker-audio"
             image: "ghcr.io/acme-org/biobele-v3/worker-audio"
             context: "."
             file: "apps/workers/Dockerfile"
             target: "audio"
             args: ""
+            cache: "worker-audio"
           - part: "worker-graphics"
             image: "ghcr.io/acme-org/biobele-v3/worker-graphics"
             context: "."
             file: "apps/workers/Dockerfile"
             target: "graphics"
             args: ""
+            cache: "worker-graphics"
           - part: "worker-light"
             image: "ghcr.io/acme-org/biobele-v3/worker-light"
             context: "."
             file: "apps/workers/Dockerfile"
             target: "light"
             args: ""
+            cache: "worker-light"
           - part: "worker-video"
             image: "ghcr.io/acme-org/biobele-v3/worker-video"
             context: "."
             file: "apps/workers/Dockerfile"
             target: "video"
             args: ""
+            cache: "worker-video"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -78,8 +83,8 @@ jobs:
           provenance: false
           tags: ${{ matrix.image }}:${{ github.sha }}
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha,scope=${{ matrix.part }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.part }}
+          cache-from: type=gha,scope=${{ matrix.cache }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache }}
       - name: Keep the digest
         env:
           PART: ${{ matrix.part }}

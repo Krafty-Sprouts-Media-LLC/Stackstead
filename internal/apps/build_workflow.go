@@ -51,17 +51,16 @@ type WorkflowInput struct {
 	App string
 	// Branch is the branch a push to deploys: the production environment's.
 	Branch string
-	// DefaultBranch is the repository's default branch. The build cache of
-	// GitHub Actions is read only when the deploy branch is the default one:
-	// a cache written by a run on another branch (a pull request, say) is not
-	// something a deploy of the branch should build from. Empty (not known)
-	// reads none.
-	DefaultBranch string
+	// Public is true for a public repository. Its arm64 images build on
+	// GitHub's own ARM machines; a private one's are emulated, as GitHub may
+	// not offer it ARM machines (#1975).
+	Public bool
 	// ControlURL is the control server's public address, no path.
 	ControlURL string
 	// Platform is the processor the app's server has (linux/arm64): when it
-	// is not linux/amd64, the images are built for it with QEMU. Empty builds
-	// for the runner's own.
+	// is not linux/amd64, the images are built for it, on an ARM machine for
+	// a public repository and with QEMU otherwise. Empty builds for the
+	// runner's own.
 	Platform string
 	Parts    []BuildPart
 }
@@ -142,7 +141,12 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	if in.Platform != "" && !platformName.MatchString(in.Platform) {
 		return "", fmt.Errorf("the platform %q is not one a workflow can build for", in.Platform)
 	}
-	qemu := in.Platform != "" && in.Platform != "linux/amd64"
+	nativeArm := in.Platform == "linux/arm64" && in.Public
+	qemu := in.Platform != "" && in.Platform != "linux/amd64" && !nativeArm
+	runner := "ubuntu-latest"
+	if nativeArm {
+		runner = "ubuntu-24.04-arm"
+	}
 	seen := map[string]bool{}
 	for _, p := range in.Parts {
 		if p.Name == "" || seen[p.Name] {
@@ -191,11 +195,14 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	w("jobs:")
 	w("  build:")
 	w("    name: Build ${{ matrix.part }}")
-	w("    runs-on: ubuntu-latest")
+	w("    runs-on: %s", runner)
 	w("    strategy:")
 	w("      fail-fast: true")
 	w("      matrix:")
 	w("        include:")
+	// Parts built the same way (Dockerfile, folder, stage and arguments) share
+	// one cache, named for the first of them (#1975).
+	caches := map[string]string{}
 	for _, p := range in.Parts {
 		ctx := p.Context
 		if ctx == "" {
@@ -216,6 +223,11 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 			lines = append(lines, k+"="+p.Args[k])
 		}
 		w("            args: %s", quote(strings.Join(lines, "\n")))
+		same := strings.Join([]string{ctx, p.Dockerfile, p.Target, strings.Join(lines, "\n")}, "\x00")
+		if caches[same] == "" {
+			caches[same] = p.Name
+		}
+		w("            cache: %s", quote(caches[same]))
 	}
 	w("    steps:")
 	w("      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7")
@@ -245,10 +257,11 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	w("          provenance: false")
 	w("          tags: ${{ matrix.image }}:${{ github.sha }}")
 	w("          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}")
-	if in.DefaultBranch == in.Branch {
-		w("          cache-from: type=gha,scope=${{ matrix.part }}")
-		w("          cache-to: type=gha,mode=max,scope=${{ matrix.part }}")
-	}
+	// Every run builds from its cache, whichever branch it deploys: GitHub
+	// lets a run read only its own branch's cache and the default branch's,
+	// so a pull request's never reaches a deploy (#1975).
+	w("          cache-from: type=gha,scope=${{ matrix.cache }}")
+	w("          cache-to: type=gha,mode=max,scope=${{ matrix.cache }}")
 	// The digest of what this run pushed travels to the deploy job in an
 	// artifact of this run, which no other workflow can change.
 	w("      - name: Keep the digest")

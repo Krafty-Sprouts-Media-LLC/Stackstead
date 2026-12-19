@@ -43,7 +43,39 @@ type Filter struct {
 	// Actions keeps only entries whose action matches one of these SQL LIKE
 	// patterns (platform.update%); none keeps every entry.
 	Actions []string
+	// Limited keeps, for a member who sees only some apps, the entries about
+	// the apps in Projects and about the workspace itself: never another
+	// app's, nor a grouped backup alert that names other apps.
+	Limited  bool
+	Projects []uuid.UUID
 }
+
+// workspaceKinds are the kinds of entry about the workspace itself, which
+// every member reads. Any kind not here and not tied to an app is left out
+// for a limited member: unknown is not shown.
+var workspaceKinds = []string{"workspace", "member", "user", "invite", "token", "installation", "github_app", "integration",
+	"backup-storage", "backup-policy", "backup-key-change", "notification-channel", "notification-mail", "notification-choice",
+	"instance", "limit"}
+
+// limitedScope is the condition for a limited member's entries ($6 the
+// workspace kinds, $7 the projects they see): each kind tied to an app is
+// joined to it, a server's entry shows when they run something on it.
+const limitedScope = ` and (not $8::boolean or a.target_kind = any($6::text[])
+	or (a.target_kind = 'project' and a.target_id = any($7::uuid[]::text[]))
+	or (a.target_kind = 'service' and exists (select 1 from services s join environments e on e.id = s.environment_id
+		where s.id::text = a.target_id and e.project_id = any($7)))
+	or (a.target_kind = 'environment' and exists (select 1 from environments e where e.id::text = a.target_id and e.project_id = any($7)))
+	or (a.target_kind = 'deployment' and exists (select 1 from deployments d join environments e on e.id = d.environment_id
+		where d.id::text = a.target_id and e.project_id = any($7)))
+	or (a.target_kind = 'domain' and exists (select 1 from domains m join services s on s.id = m.service_id join environments e on e.id = s.environment_id
+		where m.id::text = a.target_id and e.project_id = any($7)))
+	or (a.target_kind = 'group' and exists (select 1 from deploy_groups g join environments e on e.id = g.environment_id
+		where g.id::text = a.target_id and e.project_id = any($7)))
+	or (a.target_kind = 'project-note' and exists (select 1 from project_notes n where n.id::text = a.target_id and n.project_id = any($7)))
+	or (a.target_kind = 'variable' and exists (select 1 from variables v join environments e on e.id = v.environment_id
+		where v.id::text = a.target_id and e.project_id = any($7)))
+	or (a.target_kind = 'server' and coalesce(a.detail->>'kind', '') <> 'backup-group'
+		and exists (select 1 from environments e where e.server_id::text = a.target_id and e.project_id = any($7))))`
 
 // actions is the patterns as the query takes them: never a nil array.
 func actions(p []string) []string {
@@ -96,13 +128,13 @@ func list(ctx context.Context, q db.Querier, scope string, wsID any, f Filter) (
 	rows, err := q.Query(ctx, `
 		select id, at, workspace_id, actor_kind, actor_id, actor_label, action,
 		       coalesce(target_kind, ''), coalesce(target_id, ''), summary, coalesce(tag, ''), detail
-		from activity
+		from activity a
 		where `+scope+`
 		  and ($2 = '' or actor_kind = $2)
 		  and ($3 = 0 or id < $3)
-		  and (cardinality($5::text[]) = 0 or action like any($5::text[]))
+		  and (cardinality($5::text[]) = 0 or action like any($5::text[]))`+limitedScope+`
 		order by id desc
-		limit $4`, wsID, f.ActorKind, f.Before, ClampLimit(f.Limit), actions(f.Actions))
+		limit $4`, wsID, f.ActorKind, f.Before, ClampLimit(f.Limit), actions(f.Actions), workspaceKinds, projectsOf(f.Projects), f.Limited)
 	if err != nil {
 		return nil, err
 	}
@@ -172,4 +204,12 @@ func Things(ctx context.Context, q db.Querier, ws uuid.UUID, rows []Row) (map[in
 		}
 	}
 	return out, nil
+}
+
+// projectsOf is the projects as the query takes them: never a nil array.
+func projectsOf(p []uuid.UUID) []uuid.UUID {
+	if p == nil {
+		return []uuid.UUID{}
+	}
+	return p
 }

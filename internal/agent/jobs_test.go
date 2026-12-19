@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -99,7 +100,7 @@ func TestJobs_ReleaseOutputReturned(t *testing.T) {
 	s := svc("aaaaaaaa-0000", "app:v2", 1)
 	s.Command = []string{"php", "artisan", "migrate", "--force"}
 	res := r.RunJob(context.Background(), job(proto.JobRelease, s))
-	if res.OK || !strings.Contains(res.Output, "column already exists") || res.Message != "The release step exited with code 1. Nothing was changed; the current version keeps running." {
+	if res.OK || !strings.Contains(res.Output, "column already exists") || !strings.HasPrefix(res.Message, "The release step exited with code 1. The new version did not start") {
 		t.Fatalf("release = %+v", res)
 	}
 }
@@ -448,5 +449,26 @@ func TestJobs_ReleaseStopsWhenAVolumeIsSomeoneElses(t *testing.T) {
 	}
 	if f.countCalls("exec "+s.ID) != 0 {
 		t.Fatal("the step ran on a volume it does not own")
+	}
+}
+
+// #1976: a release step killed for memory says so, with its cap, and how to
+// give it more; a step that failed does not claim it changed nothing, since
+// what it ran before it stopped (a migration, say) stays.
+func TestJobs_ReleaseStepSaysWhyItStopped(t *testing.T) {
+	f := newFakeDocker()
+	f.execOut, f.execCode = "Killed", 137
+	f.execErr = &docker.ExitError{Code: 137, OutOfMemory: true, Memory: 512 << 20}
+	r := newReconciler(t, f, t.TempDir())
+	s := svc("aaaaaaaa-0000", "app:v2", 1)
+	res := r.RunJob(context.Background(), job(proto.JobRelease, s))
+	if res.OK || !strings.Contains(res.Message, "ran out of memory at its 512 MB cap") || !strings.Contains(res.Message, "memory limit") || res.Output != "Killed" {
+		t.Fatalf("killed for memory: %+v", res)
+	}
+
+	f.execErr, f.execCode = nil, 1
+	res = r.RunJob(context.Background(), job(proto.JobRelease, s))
+	if res.OK || strings.Contains(res.Message, "Nothing was changed") || !strings.Contains(res.Message, "exited with code 1") {
+		t.Fatalf("exited with 1: %+v", res)
 	}
 }

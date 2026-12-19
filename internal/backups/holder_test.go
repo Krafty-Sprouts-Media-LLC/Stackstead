@@ -78,14 +78,37 @@ func TestSkippedReasonNamesNoHiddenApp(t *testing.T) {
 	if got := read(h.dev); got != want {
 		t.Fatalf("after the hidden service was renamed the developer read %q", got)
 	}
+	// Blog follows a policy, so its coverage says why its last backup was
+	// skipped, and that sentence is checked too (#1967: it was not before).
+	p := backups.Policy{WorkspaceID: h.ws, Name: "Daily", Every: "day", At: "03:00", KeepDaily: 7, StorageIDs: []uuid.UUID{st.ID}}
+	if err := backups.SavePolicy(ctx, h.pool, &p); err != nil {
+		t.Fatal(err)
+	}
+	// Its settings were skipped the same night, for the same reason.
+	sr := backups.Run{WorkspaceID: h.ws, ServiceID: h.blog, StorageID: st.ID, ServerID: h.server, Part: "settings", Trigger: "schedule"}
+	if _, err := backups.QueueRun(ctx, h.pool, &sr); err != nil {
+		t.Fatal(err)
+	}
+	if err := backups.FinishRun(ctx, h.pool, sr.ID, backups.RunSkipped, held, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.pool.Exec(ctx, `insert into service_backup (service_id, policy_id, parts) values ($1, $2, '{settings}')
+		on conflict (service_id) do update set policy_id = excluded.policy_id, parts = excluded.parts`, h.blog, p.ID); err != nil {
+		t.Fatal(err)
+	}
 	cs, err := backups.Coverage(ctx, h.pool, h.ws, h.dev, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
+	said := false
 	for _, c := range cs {
 		if strings.Contains(c.Reason, "shop-web") {
 			t.Fatalf("coverage reason %q names the hidden app", c.Reason)
 		}
+		said = said || strings.Contains(c.Reason, "another app's")
+	}
+	if !said {
+		t.Fatalf("no coverage reason says the skip at all: %+v", cs)
 	}
 }
 
@@ -156,6 +179,7 @@ func TestCoverageSizesFromNewestRunOfEachPart(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 	st := w.storage(t, "b2")
+	backsUp(t, w, w.app, "volumes", "database", "settings")
 	at := time.Now()
 	mk := func(part string, age time.Duration, added int64, source *int64) {
 		r := backups.Run{WorkspaceID: w.ws, ServiceID: w.app, StorageID: st.ID, ServerID: w.server, Part: part, Trigger: "schedule"}
@@ -205,4 +229,49 @@ func coverageOf(t *testing.T, w *world, a actions.Actor) backups.ServiceCoverage
 	}
 	t.Fatal("no coverage for the app")
 	return backups.ServiceCoverage{}
+}
+
+// #1967: a part the service no longer backs up leaves the total; its last
+// backup is not counted for ever.
+func TestCoverageSizeLeavesOutAPartNoLongerBackedUp(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	st := w.storage(t, "b2")
+	backsUp(t, w, w.app, "volumes", "settings")
+	for _, part := range []string{"volumes", "settings"} {
+		r := backups.Run{WorkspaceID: w.ws, ServiceID: w.app, StorageID: st.ID, ServerID: w.server, Part: part, Trigger: "schedule"}
+		if _, err := backups.QueueRun(ctx, w.pool, &r); err != nil {
+			t.Fatal(err)
+		}
+		if err := backups.FinishRunAt(ctx, w.pool, r.ID, backups.RunSucceeded, "", "abcd1234", 1, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := backups.SetSourceBytes(ctx, w.pool, r.ID, 100<<20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := coverageOf(t, w, owner); got.SizeBytes != 200<<20 {
+		t.Fatalf("size %d; want both parts, 200 MB", got.SizeBytes)
+	}
+	if _, err := w.pool.Exec(ctx, `update service_backup set parts = array['volumes'] where service_id = $1`, w.app); err != nil {
+		t.Fatal(err)
+	}
+	if got := coverageOf(t, w, owner); got.SizeBytes != 100<<20 {
+		t.Fatalf("size %d; want only volumes, 100 MB, once settings is no longer backed up", got.SizeBytes)
+	}
+}
+
+// backsUp attaches the workspace's default policy to svc for parts, as a real
+// service that has backups has it.
+func backsUp(t *testing.T, w *world, svc uuid.UUID, parts ...string) {
+	t.Helper()
+	p := backups.Policy{WorkspaceID: w.ws, Name: "Daily " + svc.String()[:8], Every: "day", At: "03:00", KeepDaily: 7}
+	if err := backups.SavePolicy(context.Background(), w.pool, &p); err != nil {
+		t.Fatal(err)
+	}
+	policy := p.ID
+	if _, err := w.pool.Exec(context.Background(), `insert into service_backup (service_id, policy_id, parts) values ($1, $2, $3)
+		on conflict (service_id) do update set parts = excluded.parts`, svc, policy, parts); err != nil {
+		t.Fatal(err)
+	}
 }

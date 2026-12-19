@@ -51,10 +51,12 @@ func RenderWorkflow(ctx context.Context, q db.Querier, a actions.Actor, ws, proj
 	}
 	var arch string
 	_ = q.QueryRow(ctx, `select coalesce(arch, '') from servers where id = $1`, plan.Environment.ServerID).Scan(&arch)
-	var defaultBranch string
-	_ = q.QueryRow(ctx, `select coalesce(default_branch, '') from github_repositories where installation_id = $1 and repo_id = $2`,
-		plan.InstallationID, plan.RepoID).Scan(&defaultBranch)
-	in := WorkflowInput{DefaultBranch: defaultBranch, App: plan.Project.Slug, Branch: plan.Environment.GitBranch, ControlURL: controlURL}
+	// Not known (an older record) reads as private: the images then build
+	// emulated, which works everywhere (#1975).
+	var private = true
+	_ = q.QueryRow(ctx, `select private from github_repositories where installation_id = $1 and repo_id = $2`,
+		plan.InstallationID, plan.RepoID).Scan(&private)
+	in := WorkflowInput{Public: !private, App: plan.Project.Slug, Branch: plan.Environment.GitBranch, ControlURL: controlURL}
 	if arch == "arm64" {
 		in.Platform = "linux/arm64"
 	}

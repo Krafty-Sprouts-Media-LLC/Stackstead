@@ -43,9 +43,44 @@ var (
 )
 
 // madeSecrets are variables Stackstead fills with a random secret when the
-// example leaves them empty.
+// example leaves them empty, whatever their name says.
 var madeSecrets = map[string]bool{"BETTER_AUTH_SECRET": true, "NEXTAUTH_SECRET": true, "AUTH_SECRET": true, "SESSION_SECRET": true,
 	"JWT_SECRET": true, "APP_KEY": true, "SECRET_KEY_BASE": true, "SECRET_KEY": true}
+
+// otherServices are words in a name that say its value comes from another
+// service: a key or password only that service can give (#1973).
+var otherServices = []string{"API_KEY", "ACCESS_KEY", "CLIENT_SECRET", "CLIENT_ID", "WEBHOOK", "TOKEN",
+	"STRIPE", "OPENAI", "ANTHROPIC", "AWS", "S3_", "R2_", "GITHUB", "GITLAB", "GOOGLE", "MICROSOFT", "AZURE", "SMTP", "MAIL",
+	"SENDGRID", "RESEND", "POSTMARK", "TWILIO", "SLACK", "DISCORD", "CLOUDFLARE", "SENTRY", "PAYPAL", "PADDLE", "FIREBASE",
+	"SUPABASE", "PUSHER", "ALGOLIA", "MEILI", "TYPESENSE", "ELEVENLABS", "REPLICATE", "FAL_", "HUGGINGFACE", "GROQ", "GEMINI",
+	"DATABASE", "POSTGRES", "PG_", "MYSQL", "MARIADB", "MONGO", "REDIS", "VALKEY", "RABBIT", "AMQP", "LDAP", "OAUTH", "SAML"}
+
+// ownSecret says whether Stackstead makes name's value when the example
+// leaves it empty (#1973): one of madeSecrets, or the app's own secret, a
+// SECRET, an ENCRYPTION_KEY or a SIGNING_KEY, or the password of the owner
+// or admin the app makes itself. A name that belongs to another service
+// (otherServices) never is: a random value there would only fail later.
+func ownSecret(name string) bool {
+	if madeSecrets[name] {
+		return true
+	}
+	for _, w := range otherServices {
+		if strings.Contains(name, w) {
+			return false
+		}
+	}
+	switch {
+	case strings.Contains(name, "SECRET"), strings.Contains(name, "ENCRYPTION_KEY"), strings.Contains(name, "SIGNING_KEY"):
+		return true
+	case strings.Contains(name, "PASSWORD"):
+		for _, who := range []string{"OWNER_", "ADMIN_", "ROOT_", "SUPERUSER_", "INITIAL_"} {
+			if strings.HasPrefix(name, who) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // ownURLs are variables that hold the app's own address.
 var ownURLs = map[string]bool{"BETTER_AUTH_URL": true, "NEXTAUTH_URL": true, "APP_URL": true, "PUBLIC_URL": true, "SITE_URL": true,
@@ -892,9 +927,12 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 			v.State, v.Note = VarSet, "Points at the PostgreSQL above"
 		case isDatabaseURL(e.Name, "redis") && db["redis"] != "":
 			v.State, v.Note = VarSet, "Points at the "+engineName(db["redis"])+" above"
-		case madeSecrets[e.Name] && e.Value == "" && e.Name == "APP_KEY":
+		case e.Name == "APP_KEY" && e.Value == "":
 			v.State, v.Note = VarSet, "Made by Stackstead as Laravel expects: base64: and 32 random bytes, sealed"
-		case madeSecrets[e.Name] && e.Value == "":
+		case ownSecret(e.Name) && e.Value == "" && strings.Contains(e.Name, "PASSWORD"):
+			// The person signs in with it, so it is said where to read it (#1973).
+			v.State, v.Note = VarSet, "Made by Stackstead: 48 random characters, sealed. Read it in the app's Variables to sign in, or type your own there"
+		case ownSecret(e.Name) && e.Value == "":
 			v.State, v.Note = VarSet, "Made by Stackstead: 48 random characters, sealed"
 		case ownURLs[e.Name]:
 			v.State, v.Note = VarSet, "This app's address: its Stackstead address, or the domain you give it"
