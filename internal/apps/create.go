@@ -291,7 +291,9 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 			return actions.Result{}, err
 		}
 		changed = "The file changed since it was read. Read it again, then deploy."
-		// Refused exactly when the proposal says canMake is false (#1925).
+		// Refused exactly when the proposal says canMake is false (#1925), on a
+		// server the proposal says it fits: one the image is not built for is
+		// shown as not fitting (#1955).
 		if !p.CanMake {
 			return actions.Result{}, actions.Invalid(p.CantMakeWhy)
 		}

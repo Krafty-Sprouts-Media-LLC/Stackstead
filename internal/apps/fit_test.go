@@ -157,3 +157,34 @@ func TestFitsRanksOfflineServersLast(t *testing.T) {
 		}
 	}
 }
+
+// #1955: an image built for some processors only does not fit a server of
+// another, and says why, so the server shown on Add an app can be chosen.
+func TestFitsLeavesOutServersTheImageIsNotBuiltFor(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	for name, arch := range map[string]string{"intel": "amd64", "graviton": "arm64", "unknown": ""} {
+		if _, err := pool.Exec(ctx, `insert into servers (id, workspace_id, name, cpu_count, mem_total_bytes, arch, last_seen_at)
+			values ($1, $2, $3, 2, $4, nullif($5, ''), now())`, uuid.New(), ws.ID, name, 4096*mb, arch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := Proposal{Name: "A", Parts: []Part{{MemoryMB: 256}}, platforms: []string{"linux/arm64"}}
+	fs, err := Fits(ctx, pool, ws.ID, p)
+	if err != nil || len(fs) != 3 {
+		t.Fatalf("fits = %+v, %v", fs, err)
+	}
+	for _, f := range fs {
+		switch f.Name {
+		case "intel":
+			if f.Fits || !strings.Contains(f.Why, "built for arm64 only") {
+				t.Errorf("intel: %+v, want not fitting: built for arm64 only", f)
+			}
+		default: // arm64, and a server not yet known, which create reads for any platform
+			if !f.Fits {
+				t.Errorf("%s: %+v, want it to fit", f.Name, f)
+			}
+		}
+	}
+}

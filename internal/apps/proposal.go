@@ -192,6 +192,9 @@ type Proposal struct {
 	// unread is why an image's registry could not be read, when it could
 	// not: app.create refuses then, for what the image keeps cannot be known.
 	unread error
+	// platforms are what an image is built for ("linux/arm64"), when read:
+	// a server of another processor does not fit it (#1955).
+	platforms []string
 	// cannotKeep are the image's data folders Stackstead cannot keep; the
 	// app is not made without them.
 	cannotKeep []string
