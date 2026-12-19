@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.0.10] - 2026-12-19
+
+Nothing changes in Stackstead itself: this release makes Stackstead's own checks faster, so fixes reach you sooner. There is no need to update until the next release, though updating does no harm.
+
+### Changed
+
+- Stackstead's check that every dashboard page still matches its design now runs on several machines at once, and on an ordinary fix only for the pages that fix can change. Every release is still checked page by page in full (#1818).
+
 ## [2.0.9] - 2026-12-19
 
 A WordPress site's worker now shares the site's database. Sites added before keep a worker that reads an empty database until you choose **Use web's database** for it, once. Update with the **Update** button.
