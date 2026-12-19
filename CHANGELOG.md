@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.0.5] - 2026-12-19
+
+Build on GitHub builds faster: the cache works on any deploy branch, and a public repository's arm64 images build on GitHub's own ARM machines. Add an app makes the app's own secrets, such as ENCRYPTION_KEY or the owner's password. A release step killed for memory says so and how to fix it. People who see only some apps see only those in Activity and alert emails. The Backups page sizes and the .env view on Every part read more clearly. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - Build on GitHub builds faster (#1975). The build cache now works whichever branch the app deploys from, not only the repository's default one. A public repository's images for an arm64 server build on GitHub's own ARM machines instead of being emulated, which is several times faster. Parts built from the same Dockerfile, folder and stage share one cache. An app that already builds on GitHub gets the new workflow when you choose **Open the pull request again** in its Settings, Code & build.
