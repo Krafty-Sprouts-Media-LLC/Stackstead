@@ -49,8 +49,11 @@ export function AlertFix({ ws, alert, fix }: { ws: string; alert: Alert; fix: Fi
 		try {
 			// Read fresh, never from the cache: what is shown is what a deploy would take live.
 			const svc = await qc.fetchQuery({ ...serviceQuery(ws, fix.serviceId), staleTime: 0 })
-			const staged = await qc.fetchQuery({ ...stagedQuery(ws, svc.environmentId), staleTime: 0 })
-			const waiting = staged.filter((c) => c.serviceId === fix.serviceId || c.serviceId === null)
+			const waiting = fix.database
+				? []
+				: (await qc.fetchQuery({ ...stagedQuery(ws, svc.environmentId), staleTime: 0 })).filter(
+						(c) => c.serviceId === fix.serviceId || c.serviceId === null,
+					)
 			setScope('all')
 			setAsk({ running: svc.status === 'running', waiting })
 		} catch {

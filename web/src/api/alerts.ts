@@ -60,6 +60,8 @@ export interface AlertFix {
 	sizes?: { mb: number; current?: boolean; suggested?: boolean }[]
 	/** Build memory: what the fix sets (MB). */
 	toMb?: number
+	/** True when the part is a managed database (resized via PUT /databases/{id}/size). */
+	database?: boolean
 }
 
 /** An alert's cause (redesign/v3/alert-cause.html). */
@@ -233,6 +235,17 @@ export async function applyFix(ws: string, fix: AlertFix, mb: number, deploy = t
 	const root = `/api/v1/workspaces/${ws}`
 	const memory = fix.kind === 'memory'
 	const size = mb * MB
+	if (memory && fix.database) {
+		try {
+			await api(`${root}/databases/${fix.serviceId}/size`, {
+				method: 'PUT',
+				body: { memoryBytes: size },
+			})
+		} catch (e) {
+			throw new FixError(`The memory was not changed: ${why(e)}.`, false)
+		}
+		return
+	}
 	try {
 		if (memory) {
 			await api(`${root}/services/${fix.serviceId}/settings`, {
