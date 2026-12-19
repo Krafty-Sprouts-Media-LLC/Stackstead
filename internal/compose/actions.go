@@ -273,6 +273,10 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					}
 					byID[ids[app]] = dbName
 				}
+				// Parts that name the same database are one program: they share it (#2010).
+				if err := databases.ShareNamed(ctx, tx, ids[d.Name], byID); err != nil {
+					return actions.Result{}, err
+				}
 				src := databases.ImportSource{Engine: d.Engine, Line: d.Version, Moving: d.Moving, DataVolume: d.DataVolume, Project: p.Project, Database: d.Database}
 				if err := databases.QueueImport(ctx, tx, c.WorkspaceID, ids[d.Name], src, byID, c.Actor.Label); err != nil {
 					return actions.Result{}, err

@@ -116,6 +116,8 @@ export type DatabaseLink = {
 	/** The part's last deploy gave it this variable. */
 	live: boolean
 	linkedAt: string
+	/** MariaDB or MySQL: the databases its user is granted on, the first in its address; none until its user is recorded (#2010). */
+	databases: string[]
 }
 
 /** GET /databases/{id}/links: the parts a database is linked to. */

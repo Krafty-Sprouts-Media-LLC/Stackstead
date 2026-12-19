@@ -34,6 +34,44 @@ func (s *server) mountDatabaseUsers(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/databases/{id}/users/{app}/password", sess(s.databasePassword))
 	h("POST /api/v1/workspaces/{ws}/databases/{id}/users/{app}/retry", sess(s.databaseUserRetry))
 	h("POST /api/v1/workspaces/{ws}/databases/{id}/users/{app}/give", sess(s.databaseUserGive))
+	h("POST /api/v1/workspaces/{ws}/databases/{id}/users/{app}/share", sess(s.databaseLinkShare))
+}
+
+// databaseLinkShare is "Use web's database" (#2010): the part's link takes
+// another linked part's database, and its own user is granted on it now. It
+// answers when the grant is done: ok, or why it failed (the link has
+// changed either way; Try again grants it).
+func (s *server) databaseLinkShare(w http.ResponseWriter, r *http.Request) {
+	id, err1 := uuid.Parse(r.PathValue("id"))
+	app, err2 := uuid.Parse(r.PathValue("app"))
+	if err1 != nil || err2 != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	if s.DBUsers == nil {
+		WriteError(w, invalid("Sharing a database is not available on this control server."), s.Logf)
+		return
+	}
+	var in struct {
+		From uuid.UUID `json:"from"`
+	}
+	if err := decode(r, &in); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	out, err := s.Actions.Execute(r.Context(), "database.link.share", callFor(r, mustJSON(map[string]any{"databaseId": id, "serviceId": app, "from": in.From})))
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	ls := out.(databases.LinkShare)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Minute)
+	defer cancel()
+	if err := s.DBUsers.Retry(ctx, workspaceFrom(r), ls.DatabaseID, ls.ServiceID); err != nil {
+		writeJSON(w, 200, map[string]any{"ok": false, "databases": ls.Databases, "error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "databases": ls.Databases})
 }
 
 // databaseUserGive is "Give them to the data role" before a move (#546):
