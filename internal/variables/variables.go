@@ -295,11 +295,24 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 			final[x.Name] = val{string(v), *m, layer}
 		}
 	}
-	// References read the other variables' own values (one level, no chains).
+	// base is each variable's value as stored, for the checks on what a
+	// value refers to; a deploy's own filling-in reads filledOf instead.
 	base := make(map[string]string, len(final))
 	for n, v := range final {
 		base[n] = v.value
 	}
+	// A reference reads the referred variable's value filled in itself, so a
+	// chain (APP_URL=${SITE_URL}, SITE_URL=${PUBLIC_URL}) arrives as an
+	// address, not as the text "${PUBLIC_URL}" (#2016). Each is filled once;
+	// a loop (A=${B}, B=${A}) leaves the names in it unfilled.
+	type filledVal struct {
+		value                  string
+		secret, unfilled, bare bool
+	}
+	memo := map[string]filledVal{}
+	visiting := map[string]bool{}
+	looped := map[string]bool{}
+	var filledOf func(n string) (filledVal, bool)
 	// fill fills in a value's references. A reference to its own name reads
 	// the layer under it, itself filled in: an imported part's
 	// BETTER_AUTH_URL: ${BETTER_AUTH_URL:?why} gets the environment's
@@ -318,15 +331,47 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 			secret = secret || ss
 			return sv, true
 		}
-		value, refs, unfilled, bare := expandRefs(v.value, base, n, self)
+		lookup := func(name string) (string, bool) {
+			f, ok := filledOf(name)
+			return f.value, ok
+		}
+		value, refs, unfilled, bare := expandRefsWith(v.value, lookup, n, self)
 		secret = secret || v.meta.Secret
-		// A value made from a secret is a secret itself.
+		// A value made from a secret is a secret itself, along the chain.
 		for _, ref := range refs {
-			if ref != n && final[ref].meta.Secret {
+			if ref == n {
+				continue
+			}
+			if f, ok := filledOf(ref); ok && f.secret || final[ref].meta.Secret {
 				secret = true
+			}
+			if looped[ref] {
+				unfilled = true
 			}
 		}
 		return value, secret, unfilled, bare
+	}
+	filledOf = func(n string) (filledVal, bool) {
+		v, ok := final[n]
+		if !ok {
+			return filledVal{}, false
+		}
+		if f, ok := memo[n]; ok {
+			return f, true
+		}
+		if !v.meta.Expand {
+			return filledVal{value: v.value, secret: v.meta.Secret}, true
+		}
+		if visiting[n] {
+			looped[n] = true
+			return filledVal{unfilled: true}, true
+		}
+		visiting[n] = true
+		value, secret, unfilled, bare := fill(n, v, below[n])
+		visiting[n] = false
+		f := filledVal{value, secret, unfilled || looped[n], bare}
+		memo[n] = f
+		return f, true
 	}
 	// emptyAddresses is the addresses a value needs (no default) that are
 	// empty here, its own name read in the layer below: an imported part's
@@ -378,7 +423,8 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		if !v.meta.Expand {
 			continue
 		}
-		value, secret, hard, bare := fill(n, v, below[n])
+		f, _ := filledOf(n)
+		value, secret, hard, bare := f.value, f.secret, f.unfilled || looped[n], f.bare
 		if len(value) > MaxValue {
 			return Resolved{}, actions.Invalid(n + " is longer than 64 KB once its references are filled in. Shorten it or the variables it refers to.")
 		}
@@ -776,14 +822,22 @@ func SelfDefault(name, value string) (plain string, ok bool) {
 // value has a reference with no default, which Resolve holds on when a
 // part's own value comes out empty as a whole (#1188).
 func expandRefs(value string, vars map[string]string, self string, selfValue func() (string, bool)) (out string, used []string, unfilled, bare bool) {
+	return expandRefsWith(value, func(name string) (string, bool) { v, ok := vars[name]; return v, ok }, self, selfValue)
+}
+
+// expandRefsWith is expandRefs reading each other variable through lookup,
+// which Resolve uses to give a referred variable's own value filled in.
+func expandRefsWith(value string, lookup func(string) (string, bool), self string, selfValue func() (string, bool)) (out string, used []string, unfilled, bare bool) {
 	var r Reader
 	r.At = func(name, op, arg string) string {
-		v, set := vars[name]
+		var v string
+		var set bool
 		if name == self {
-			v, set = "", false
 			if selfValue != nil {
 				v, set = selfValue()
 			}
+		} else {
+			v, set = lookup(name)
 		}
 		if op == "" || op == ":?" || op == "?" {
 			bare = true

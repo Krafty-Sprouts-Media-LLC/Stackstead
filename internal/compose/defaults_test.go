@@ -349,3 +349,40 @@ func TestPlan_CommandWithVariables(t *testing.T) {
 		t.Errorf("the report does not say redis's command reads REDIS_MAXMEMORY: %+v", p.Report)
 	}
 }
+
+// #2016: X: ${X:-} gives the part no value of its own, so a value set later
+// for every part reaches it (plantnimals' BOOTSTRAP_OWNER_EMAIL), and the
+// report says it was left unset.
+func TestPlan_EmptySelfDefaultIsLeftUnset(t *testing.T) {
+	p := plan(t, []byte(`services:
+  worker:
+    image: nginx:1.29
+    environment:
+      BOOTSTRAP_OWNER_EMAIL: ${BOOTSTRAP_OWNER_EMAIL:-}
+      MEDIA_BASE: ${MEDIA_BASE-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+`), nil)
+	w := svc(p, "worker")
+	if w == nil {
+		t.Fatal("worker not imported")
+	}
+	got := map[string]compose.PlannedVar{}
+	for _, v := range w.Vars {
+		got[v.Name] = v
+	}
+	for _, n := range []string{"BOOTSTRAP_OWNER_EMAIL", "MEDIA_BASE"} {
+		if v, ok := got[n]; ok {
+			t.Errorf("%s was saved as %+v, want it left unset", n, v)
+		}
+	}
+	if v := got["LOG_LEVEL"]; v.Value != "info" {
+		t.Errorf("LOG_LEVEL = %+v, want the plain default", v)
+	}
+	var noted []string
+	for _, n := range p.Report {
+		noted = append(noted, n.Text)
+	}
+	if !strings.Contains(strings.Join(noted, "\n"), "BOOTSTRAP_OWNER_EMAIL is left unset") {
+		t.Errorf("notes = %v", noted)
+	}
+}

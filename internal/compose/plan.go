@@ -843,6 +843,15 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 		// to fill in: it becomes the default, a plain value to see and change
 		// (#1086).
 		if plain, ok := variables.SelfDefault(k, *v); ok {
+			// An empty default (X: ${X:-}) only says "from outside, or
+			// nothing": saved as the part's own empty value, it would win
+			// over the shared value set later for every part, and the part
+			// would run with it empty (#2016: plantnimals' release step saw
+			// BOOTSTRAP_OWNER_EMAIL unset). It is left unset instead.
+			if plain == "" {
+				p.note(Info, "%s: %s is left unset, as the file gives it no value; set it in Variables if the app needs it.", n, k)
+				continue
+			}
 			ps.Vars = append(ps.Vars, PlannedVar{Name: k, Value: plain, Secret: variables.LooksSecret(k)})
 			if strings.Contains(plain, "localhost") || strings.Contains(plain, "127.0.0.1") {
 				p.note(Warn, "%s: %s defaults to an address on the same machine; set it to the app's public address.", n, k)
