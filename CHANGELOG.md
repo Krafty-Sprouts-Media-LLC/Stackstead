@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.0.11] - 2026-12-19
+
+Servers no longer run out of room for new apps, variables that refer to other references get their final value, and backups wait for a busy server instead of skipping the day. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **Servers no longer run out of room for new apps** (#2026). Every backup restore test ran its copies on a network of its own, and Stackstead never removed that network. Each one took one of Docker's limited address ranges, so after a few weeks a server could start no new app ("all predefined address pools have been fully subnetted"). The helper now removes networks nothing uses within a few minutes, so a server that had run out recovers by itself after you update; if it still says so, `sudo docker network prune` on the server frees them at once, and that message now says this. Helpers update themselves.
+- **A variable that refers to another variable that is itself a reference now gets the final value** (#2016). `APP_URL=${SITE_URL}` with `SITE_URL=${PUBLIC_URL}` used to deploy the text `${PUBLIC_URL}`, which broke sign-in and start-up on apps added from a Compose file. Two variables that refer to each other are named and hold the deploy, and a required value left empty along such a chain holds it too, instead of starting the app with the text. Adding an app from a Compose file no longer saves `X: ${X:-}` as an empty value of the part's own, which hid a value you later set for every part.
+- **Backups queued behind a long job now wait for it** (#2009). A server runs one backup job at a time, and backups queued behind a long one, such as the weekly clean-up of a storage, were skipped after 2 hours and not tried again until the next day. They now wait while that job runs, up to 12 hours.
+
 ## [2.0.10] - 2026-12-19
 
 Nothing changes in Stackstead itself: this release makes Stackstead's own checks faster, so fixes reach you sooner. There is no need to update until the next release, though updating does no harm.

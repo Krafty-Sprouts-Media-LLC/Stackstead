@@ -214,6 +214,52 @@ func TestResolve_UnfilledRequiredReferences(t *testing.T) {
 	}
 }
 
+// #2016: a reference to a variable that is itself a reference is filled in
+// along the chain, not as the referred variable's text (bingegy's
+// APP_URL=${SITE_URL:-${PUBLIC_URL}} with SITE_URL=${PUBLIC_URL}, plantnimals'
+// BETTER_AUTH_URL=${SITE_URL:?why} with SITE_URL its own ${SITE_URL:?why}
+// over a shared ${PUBLIC_URL}). A loop is left unfilled, and a secret stays
+// secret along the chain.
+func TestResolve_ReferencesFollowChains(t *testing.T) {
+	f := setup(t)
+	f.set(t, map[string]any{"name": "SITE_URL", "value": "${PUBLIC_URL}", "expand": true})
+	f.set(t, map[string]any{"name": "APP_URL", "value": "${SITE_URL:-${PUBLIC_URL}}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "SITE_URL", "value": "${SITE_URL:?the public address}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "BETTER_AUTH_URL", "value": "${SITE_URL:?the public address}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "CALLBACK", "value": "${APP_URL}/auth/callback", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "DB_PASSWORD", "value": "s3cret-value", "secret": true})
+	f.set(t, map[string]any{"name": "DB_PASS", "value": "${DB_PASSWORD}", "expand": true})
+	f.set(t, map[string]any{"name": "DSN", "value": "pg://app:${DB_PASS}@db", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "LOOP_A", "value": "${LOOP_B}", "expand": true, "serviceId": f.web})
+	f.set(t, map[string]any{"name": "LOOP_B", "value": "x${LOOP_A}", "expand": true, "serviceId": f.web})
+	auto := map[string]variables.Automatic{"PUBLIC_URL": {Value: "https://web.example"}}
+	r := f.resolve(t, f.web, variables.Next, auto)
+	for name, want := range map[string]string{"SITE_URL": "https://web.example", "APP_URL": "https://web.example",
+		"BETTER_AUTH_URL": "https://web.example", "CALLBACK": "https://web.example/auth/callback", "DSN": "pg://app:s3cret-value@db"} {
+		if r.Env[name] != want {
+			t.Errorf("%s = %q, want %q", name, r.Env[name], want)
+		}
+	}
+	for n, v := range r.Env {
+		if strings.Contains(v, "${") {
+			t.Errorf("%s still holds a reference: %q", n, v)
+		}
+	}
+	if !r.Secret["DSN"] || !r.Secret["DB_PASS"] {
+		t.Errorf("a value filled in from a secret along a chain is not secret: %v", r.Secret)
+	}
+	if got := strings.Join(r.Unfilled, ","); got != "LOOP_A,LOOP_B" {
+		t.Errorf("Unfilled = %q, want the loop, LOOP_A,LOOP_B", got)
+	}
+	// With no address, the chain is unfilled where it is required.
+	r = f.resolve(t, f.web, variables.Next, nil)
+	for _, n := range []string{"BETTER_AUTH_URL", "SITE_URL"} {
+		if !slices.Contains(r.Unfilled, n) {
+			t.Errorf("%s, required along a chain to an address that is not there, is not unfilled: %v", n, r.Unfilled)
+		}
+	}
+}
+
 // References cannot make a value bigger than any value may be.
 func TestResolve_ExpandedValueIsCapped(t *testing.T) {
 	f := setup(t)
