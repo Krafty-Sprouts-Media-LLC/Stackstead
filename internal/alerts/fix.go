@@ -59,6 +59,8 @@ type Fix struct {
 	Sizes []FixSize `json:"sizes,omitempty"`
 	// ToMB is the build memory FixBuildMemory sets.
 	ToMB int `json:"toMb,omitempty"`
+	// Database is true when the part is a managed database (resized via PUT /databases/{id}/size).
+	Database bool `json:"database,omitempty"`
 }
 
 // MemoryChoices are the sizes a part with a limit of currentMB may be given
@@ -111,18 +113,19 @@ func FixFor(ctx context.Context, q db.Querier, st *servers.Store, ws uuid.UUID, 
 // never past the server's memory less its margin.
 func memoryFix(ctx context.Context, q db.Querier, ws, svc uuid.UUID) *Fix {
 	var f Fix
+	var svcKind string
 	var limit, total, booked, own, copies int64
-	err := q.QueryRow(ctx, `select s.id, s.name, v.id, v.name, coalesce((s.live_settings ->> 'memoryBytes')::bigint, 0), coalesce(v.mem_total_bytes, 0),
+	err := q.QueryRow(ctx, `select s.id, s.name, s.kind, v.id, v.name, coalesce((s.live_settings ->> 'memoryBytes')::bigint, 0), coalesce(v.mem_total_bytes, 0),
 			`+booking.OnServer("v.id")+`, `+booking.Part("s", "e")+` * `+booking.Copies("s")+`, greatest(`+booking.Copies("s")+`, 1)
 		from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
 		where s.id = $1 and s.workspace_id = $2 and v.removed_at is null`, svc, ws).
-		Scan(&f.ServiceID, &f.Service, &f.ServerID, &f.Server, &limit, &total, &booked, &own, &copies)
+		Scan(&f.ServiceID, &f.Service, &svcKind, &f.ServerID, &f.Server, &limit, &total, &booked, &own, &copies)
 	if err != nil || limit <= 0 || total <= 0 {
 		return nil // no limit set: it is the server's memory that ran out, not a setting
 	}
 	can := total - booking.Margin(total)
 	room := min(can, (can-booked+own)/copies)
-	f.Kind, f.CurrentMB = FixMemory, int(limit>>20)
+	f.Kind, f.CurrentMB, f.Database = FixMemory, int(limit>>20), svcKind == "database"
 	f.Sizes = MemoryChoices(f.CurrentMB, max(int(room>>20)-f.CurrentMB, 0))
 	if f.Sizes == nil {
 		return nil
