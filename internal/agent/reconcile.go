@@ -706,7 +706,31 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
+	// Networks of environments and restores this state no longer lists,
+	// with nothing on them (#2026): each holds one of Docker's address pools.
+	if nc, ok := r.Driver.(NetworkCleaner); ok {
+		keep := map[string]bool{}
+		for _, n := range d.Networks {
+			keep[n.Name] = true
+		}
+		if r.PreviewBuilder != nil {
+			keep[r.PreviewBuilder.Network] = true
+		}
+		removed, err := nc.RemoveIdleNetworks(ctx, keep, r.now())
+		if err != nil {
+			errs = append(errs, err)
+		}
+		for _, n := range removed {
+			r.logf("Removed the unused network %s.", n)
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// NetworkCleaner removes the networks of environments and restores that
+// nothing uses any more (docker.Driver, #2026).
+type NetworkCleaner interface {
+	RemoveIdleNetworks(ctx context.Context, keep map[string]bool, now time.Time) ([]string, error)
 }
 
 // PreviewCleaner removes deleted previews' networks (with their firewall
