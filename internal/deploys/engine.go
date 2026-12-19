@@ -407,6 +407,10 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 		e.actuals[serverID] = a
 		e.actualAt[serverID] = time.Now()
 		e.mu.Unlock()
+		// A report means Docker answers again (#1961).
+		if _, err := e.d.Pool.Exec(ctx, `update servers set docker_error = null, docker_error_at = null where id = $1 and docker_error is not null`, serverID); err != nil {
+			e.d.Logf("could not clear the Docker error of %s: %v", serverID, err)
+		}
 		if e.d.OnActual != nil {
 			go e.d.OnActual(context.WithoutCancel(ctx), serverID, a)
 		}
@@ -416,6 +420,19 @@ func (e *Engine) HandleMessage(ctx context.Context, serverID uuid.UUID, env prot
 			}
 		}()
 		go e.resend(context.WithoutCancel(ctx), serverID, a.Revision)
+	case proto.TypeDockerDown:
+		// Docker answered that it is not running; the helper itself is fine (#1961).
+		var d proto.DockerDown
+		if json.Unmarshal(env.Body, &d) != nil {
+			return
+		}
+		msg := d.Error
+		if len(msg) > 500 {
+			msg = msg[:500]
+		}
+		if _, err := e.d.Pool.Exec(ctx, `update servers set docker_error = $2, docker_error_at = coalesce(docker_error_at, now()) where id = $1`, serverID, msg); err != nil {
+			e.d.Logf("could not keep the Docker error of %s: %v", serverID, err)
+		}
 	case proto.TypeJobRun:
 		var r proto.JobRun
 		if json.Unmarshal(env.Body, &r) != nil {
@@ -1501,8 +1518,8 @@ func (e *Engine) firstOnGitHub(ctx context.Context, q db.Querier, req Request, s
 	// never run it (#1915).
 	var ran bool
 	if err := q.QueryRow(ctx, `select coalesce(bool_or(status = 'succeeded'), false), coalesce(bool_or(status = 'failed'), false)
-		from deployments where workspace_id = $1 and $2 = any(service_ids) and snapshot->($2::text)->>'image' = $3`,
-		s.WorkspaceID, s.ID, s.Image).Scan(&ran, &failed); err != nil || ran {
+		from deployments where workspace_id = $1 and environment_id = $4 and $2 = any(service_ids) and snapshot->($2::text)->>'image' = $3`,
+		s.WorkspaceID, s.ID, s.Image, s.EnvironmentID).Scan(&ran, &failed); err != nil || ran {
 		return "", false, err
 	}
 	if err := q.QueryRow(ctx, `select coalesce(git_branch, '') from environments where id = $1`, s.EnvironmentID).Scan(&branch); err != nil {

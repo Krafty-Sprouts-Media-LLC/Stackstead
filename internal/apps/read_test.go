@@ -418,3 +418,64 @@ func TestTheAppsOwnSecretsAreMadeOthersAsk(t *testing.T) {
 		}
 	}
 }
+
+// #1991: a service the stack runs itself (Meilisearch here) has its master key
+// made like the app's own; one only a hosted service gives still asks, and a
+// key that service derives from its master (MEILI_API_KEY) is never made.
+func TestASelfRunServicesMasterKeyIsMade(t *testing.T) {
+	read := func(compose string) map[string]Var {
+		dir := t.TempDir()
+		_ = os.WriteFile(filepath.Join(dir, ".env.example"), []byte("MEILI_MASTER_KEY=\nMEILI_API_KEY=\n"), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM node\nEXPOSE 3000\n"), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(compose), 0o600)
+		p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/plantnimals", DefaultBranch: "main"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := map[string]Var{}
+		for _, x := range p.Vars {
+			v[x.Name] = x
+		}
+		return v
+	}
+	self := read("services:\n  web:\n    build: .\n    environment:\n      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?made for you}\n" +
+		"  meilisearch:\n    image: getmeili/meilisearch:v1.12\n    environment:\n      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?made for you}\n")
+	if v := self["MEILI_MASTER_KEY"]; v.State != VarSet || !strings.HasPrefix(v.Note, "Made by Stackstead") {
+		t.Errorf("MEILI_MASTER_KEY with Meilisearch in the stack = %+v, want made", v)
+	}
+	if self["MEILI_API_KEY"].State == VarSet {
+		t.Error("MEILI_API_KEY is made, but Meilisearch derives it from the master key")
+	}
+	hosted := read("services:\n  web:\n    build: .\n")
+	if hosted["MEILI_MASTER_KEY"].State == VarSet {
+		t.Error("MEILI_MASTER_KEY is made with no Meilisearch in the stack: only the hosted service can give it")
+	}
+}
+
+// #1975: a Dockerfile that copies the whole repository before it installs
+// packages reinstalls them on every change; the proposal says how to keep
+// them, and says nothing of one that copies the manifest first.
+func TestDockerfileInstallingAfterCopyingEverythingGetsAHint(t *testing.T) {
+	for _, c := range []struct {
+		file string
+		hint bool
+	}{
+		{"FROM node:22\nWORKDIR /app\nCOPY . .\nRUN npm ci\nEXPOSE 3000\n", true},
+		{"FROM python:3.13\nCOPY . /app\nRUN pip install -r /app/requirements.txt\nEXPOSE 8000\n", true},
+		{"FROM node:22\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci\nCOPY . .\nEXPOSE 3000\n", false},
+		{"FROM node:22\nCOPY . .\nRUN --mount=type=cache,target=/root/.npm npm ci\nEXPOSE 3000\n", false},
+		// A later stage that copies everything after the install stage is fine.
+		{"FROM node:22 AS deps\nCOPY package.json ./\nRUN npm install\nFROM node:22\nCOPY . .\nEXPOSE 3000\n", false},
+	} {
+		dir := t.TempDir()
+		_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(c.file), 0o600)
+		p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/app", DefaultBranch: "main"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Contains(strings.Join(p.Found, "\n"), "installs its packages again")
+		if got != c.hint {
+			t.Errorf("%q: hint %v, want %v; found %q", c.file, got, c.hint, p.Found)
+		}
+	}
+}

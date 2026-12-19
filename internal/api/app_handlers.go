@@ -96,6 +96,10 @@ func (s *server) imagePort(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"ports": []int{}, "port": FallbackPort, "found": false}
 	switch {
+	case errors.Is(err, registry.ErrPlatform):
+		// Say the real reason: no build for this server's processor (#1960).
+		out["note"] = err.Error() + " Choose a server it is built for, or another tag."
+		out["unread"] = true
 	case err != nil:
 		out["note"] = "Its port could not be read from the registry, so 3000 is proposed. Change it if the image says otherwise."
 		out["unread"] = true

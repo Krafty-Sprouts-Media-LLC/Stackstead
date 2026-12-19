@@ -7,6 +7,24 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.0.8] - 2026-12-19
+
+When a server's Docker stops, Stackstead now says so instead of losing sight of the server. Build on GitHub skips rebuilding parts that did not change. Add an app's variables read more clearly: a filled one shows Given, an optional one says what empty does, and a Meilisearch or Typesense the app runs itself gets its key made. Several smaller fixes, and releases publish about 25 minutes sooner. Update with the **Update** button; helpers update themselves. Apps that build on GitHub get the faster workflow with **Open the pull request again**.
+
+### Fixes
+
+- Add an app: a **Needed** variable's tag turns into a green **Given** once it has a value, and back to **Needed** if it is cleared. An optional one says what leaving it empty does: an override of the database address Stackstead sets ("Empty is fine: Stackstead sets DATABASE_URL…"), a name only tests read, or nothing the Compose file needs. When the app runs Meilisearch, Typesense or MinIO itself, its master key or root password is made like the app's own secrets. A key Meilisearch makes from its master key, `MEILI_API_KEY`, is still left to you (#1991).
+- Add an app from an image built for one processor only (say arm64) shows a server of another processor as not fitting, with the reason, instead of letting you choose it and then refusing (#1955).
+- **When a server's Docker stops, Stackstead now says so** (#1961). Before, the helper went quiet with it: the server read as Offline, "Not reporting" told you to check the helper, and its disk and memory, which often explain why, stopped coming in. Now the helper keeps reporting, and after 2 minutes a **Docker not answering** alert gives Docker's own words and how to start it again. A Docker that hangs without answering still makes the helper stop saying it is there. Helpers update themselves.
+- A database command that is cancelled or runs out of time, such as a backup's `pg_dump` or a query's `psql`, is now stopped inside the database container too. Before, Stackstead stopped waiting, but the command ran on, holding locks and a connection until it ended by itself (#1957).
+- A grouped backup alert whose parts were turned off, removed, or have not run for a week now ends quietly, instead of emailing "Backups working again" when nothing backed up. Asked about one part, the assistant now also sees the grouped backup alert that holds it (#1958).
+- After a base backup, the change Stackstead writes so that going back to any second opens is now made in the second after the backup ends. A database image that copies its changes with whole-second times (Alpine's) could otherwise read that change as made before the backup, and keep the window shut until the next night (#1959).
+- An image whose config names no processor is no longer refused as "built for  only". On Add an app, an image with no build for the server's processor says so in the port step, instead of "its port could not be read". Checking whether a part was ever deployed from GitHub reads only its own environment's deploys, so it stays quick (#1960).
+- Build on GitHub no longer rebuilds a part nothing of which changed (#1975). On a push, a part whose own folder and Dockerfile are untouched since the previous push reuses that push's image under the new commit, and still deploys together with the rest. A part built from the whole repository (`context: .`), or any push that changes the workflow, builds as before. A reused image keeps the previous commit in its `STACKSTEAD_COMMIT` build argument, since its code is the same. An app that already builds on GitHub gets this with **Open the pull request again**.
+- Add an app points out a Dockerfile that copies everything before it installs packages (`COPY . .` then `npm ci`, `pip install` and the like). Every code change then reinstalls all its packages. It says how to keep installs between builds; nothing is changed for you (#1975).
+- Pending changes: a part that ran an image picked from a registry when its app moved to Build on GitHub now has its switch to GitHub's image locked too, as a part built on the server already had, until GitHub's image runs (#1968).
+- Releases are published about 25 minutes sooner. The release no longer waits for the tests to run again on the merge commit when its files are the same as the Release PR's, which already passed (#1996).
+
 ## [2.0.7] - 2026-12-19
 
 A Redis that Stackstead runs can no longer grow until it is killed and then be killed again at every start: with no memory limit of its own it gets one under its part's, and a Redis made from a Compose file keeps the file's own memory and saving settings. Update with the **Update** button; an existing Redis gets its limit at its next deploy.

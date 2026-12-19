@@ -427,10 +427,14 @@ func alertsFor(ctx context.Context, tx pgx.Tx, c actions.Call, svc *uuid.UUID, o
 	if err != nil {
 		return nil, err
 	}
-	var svcIDs, srvIDs []uuid.UUID
+	// groupSrv are the servers whose grouped backup alerts may cover the
+	// parts asked about: asked about one part, its server's, kept only when
+	// the group holds that part (#1958).
+	var svcIDs, srvIDs, groupSrv []uuid.UUID
 	for _, t := range list {
 		if svc == nil || t.ID == *svc {
 			svcIDs = append(svcIDs, t.ID)
+			groupSrv = append(groupSrv, t.ServerID)
 			if svc == nil {
 				srvIDs = append(srvIDs, t.ServerID)
 			}
@@ -441,10 +445,10 @@ func alertsFor(ctx context.Context, tx pgx.Tx, c actions.Call, svc *uuid.UUID, o
 		return nil, err
 	}
 	rows, err := tx.Query(ctx, `select title, severity, state, opened_at, resolved_at, what, matters, todo, cause_strength, cause_text, id, kind, name, detail from alerts
-		where workspace_id = $1 and ((subject_kind = 'service' and subject_id = any($2)) or (subject_kind = 'server' and subject_id = any($3)) or (kind = 'backup-group' and server_id = any($3)))
+		where workspace_id = $1 and ((subject_kind = 'service' and subject_id = any($2)) or (subject_kind = 'server' and subject_id = any($3)) or (kind = 'backup-group' and server_id = any($5)))
 		and (state = 'open' or (not $4 and resolved_at > now() - interval '7 days'))
 		order by case severity when 'outage' then 0 when 'action' then 1 else 2 end, opened_at desc limit 50`,
-		c.WorkspaceID, svcIDs, srvIDs, openOnly)
+		c.WorkspaceID, svcIDs, srvIDs, openOnly, groupSrv)
 	if err != nil {
 		return nil, err
 	}
@@ -470,6 +474,9 @@ func alertsFor(ctx context.Context, tx pgx.Tx, c actions.Call, svc *uuid.UUID, o
 		// A grouped backup alert names the apps it holds: someone who sees only some read only those (#1951).
 		if l.kind == alerts.KindBackupGroup {
 			every := alerts.GroupMembersOf(ctx, tx, l.id, time.Now()) // none once it has ended
+			if svc != nil && !slices.ContainsFunc(every, func(m alerts.GroupMember) bool { return m.Service == *svc }) {
+				continue // another part's group on the same server
+			}
 			var seen []alerts.GroupMember
 			for _, m := range every {
 				if all || slices.Contains(ids, m.App) {

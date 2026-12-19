@@ -144,15 +144,17 @@ type Reconciler struct {
 
 	disk diskMeasure // the last measure of what fills the disk (#845)
 
-	mu        sync.Mutex
-	desired   proto.Desired
-	applied   int64                // the desired revision last applied in full (proxy included)
-	appliedCh chan struct{}        // closed, and replaced, each time a revision is applied
-	holds     map[string]hold      // service id -> the deploy that holds it
-	images    map[string]bool      // every image a desired version used
-	made      map[string]time.Time // images built or copied here, and when
-	foreign   map[string]bool      // images on the server before Stackstead first used them
-	pulled    map[string]time.Time // images pulled lately, for a deploy on its way (not saved)
+	mu sync.Mutex
+	// dockerDown is Docker's error when its last listing failed at once (#1961).
+	dockerDown string
+	desired    proto.Desired
+	applied    int64                // the desired revision last applied in full (proxy included)
+	appliedCh  chan struct{}        // closed, and replaced, each time a revision is applied
+	holds      map[string]hold      // service id -> the deploy that holds it
+	images     map[string]bool      // every image a desired version used
+	made       map[string]time.Time // images built or copied here, and when
+	foreign    map[string]bool      // images on the server before Stackstead first used them
+	pulled     map[string]time.Time // images pulled lately, for a deploy on its way (not saved)
 	// ownDigests are digest references seen on images under names
 	// Stackstead tracks: once such an image loses its name, it is still
 	// known to be Stackstead's (#845).
@@ -1014,6 +1016,16 @@ func (r *Reconciler) ActualWithin(ctx context.Context, listWithin, usageWithin t
 	if err != nil {
 		r.Logf("Could not list containers: %v", err)
 	}
+	// An error at once, not a listing cut short, is a Docker that is not
+	// running: said as that, while the helper keeps reporting (#1961).
+	r.mu.Lock()
+	switch {
+	case err == nil:
+		r.dockerDown = ""
+	case !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) && ctx.Err() == nil:
+		r.dockerDown = err.Error()
+	}
+	r.mu.Unlock()
 	kept := make([]proto.ContainerState, 0, len(all))
 	for _, c := range all {
 		if !isProxy(c.ServiceID) && c.ServiceID != BuilderName {
@@ -1160,4 +1172,12 @@ func (r *Reconciler) MadeImage(ref string) {
 	if err := saveJSON(r.StateDir, madeFile, made); err != nil {
 		r.Logf("could not save the images made here: %v", err)
 	}
+}
+
+// DockerDown is Docker's own error when its last listing failed at once, as
+// a stopped dockerd does, or "" (#1961).
+func (r *Reconciler) DockerDown() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.dockerDown
 }

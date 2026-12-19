@@ -178,3 +178,45 @@ func parseEnvExample(b []byte) []envLine {
 	}
 	return out
 }
+
+// installWords start a package install a build reruns in full when it runs again.
+var installWords = []string{"npm ci", "npm install", "pnpm install", "yarn install", "yarn --frozen", "bun install",
+	"pip install", "poetry install", "uv sync", "bundle install", "composer install", "go mod download"}
+
+// installsAfterWholeCopy says whether a stage copies the whole build folder
+// (COPY . or ADD .) and then installs packages with no cache mount: any
+// change to the code then installs every package again (#1975).
+func installsAfterWholeCopy(b []byte) bool {
+	copied := false
+	for _, l := range dockerLines(b) {
+		f := strings.Fields(l)
+		if len(f) == 0 {
+			continue
+		}
+		switch strings.ToUpper(f[0]) {
+		case "FROM":
+			copied = false
+		case "COPY", "ADD":
+			args := f[1:]
+			for len(args) > 0 && strings.HasPrefix(args[0], "--") {
+				args = args[1:]
+			}
+			if len(args) >= 2 && (args[0] == "." || args[0] == "./") {
+				copied = true
+			}
+		case "RUN":
+			if !copied || strings.Contains(l, "--mount=type=cache") {
+				continue
+			}
+			for _, w := range installWords {
+				if strings.Contains(l, w) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// installHint is the proposal's line for installsAfterWholeCopy.
+const installHint = "Its Dockerfile copies everything before it installs packages, so any change installs its packages again. Copy the package list and its lock file first, install, then copy the rest: installs are then reused between builds."

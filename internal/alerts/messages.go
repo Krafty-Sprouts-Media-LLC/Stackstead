@@ -95,6 +95,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			name + "'s memory is back at or under 85% in use, after " + after + ".",
 			"Its apps have room to grow again.",
 			"Nothing to do."
+	case KindDockerDown:
+		return "Docker answers again: " + name,
+			name + "'s Docker answers again, back after " + after + ".",
+			"Its apps start again as Stackstead puts back what should run.",
+			"Nothing to do."
 	case KindSitesDown:
 		return "Sites answer again: " + name,
 			"The sites on " + name + " answer again, back after " + after + ".",

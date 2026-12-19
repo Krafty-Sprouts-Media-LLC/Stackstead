@@ -555,6 +555,7 @@ func readImage(ctx context.Context, p *Proposal, src Source, look ImageLook) err
 		p.Warnings = append(p.Warnings, "Stackstead cannot keep the folder "+quoteAll(cutAll(p.cannotKeep))+" the image keeps data in, so nothing can be made from it. Use another image or tag.")
 	}
 	if lookErr == nil && len(cfg.Platforms) > 0 {
+		p.platforms = slices.Clone(cfg.Platforms)
 		p.Found = append(p.Found, "Built for "+arches(cfg.Platforms))
 	}
 	if !named {
