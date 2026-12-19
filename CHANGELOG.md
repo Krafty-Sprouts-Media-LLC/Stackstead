@@ -7,10 +7,6 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
-## [2.0.7] - 2026-12-19
-
-A Redis that Stackstead runs can no longer grow until it is killed and then be killed again at every start: with no memory limit of its own it gets one under its part's, and a Redis made from a Compose file keeps the file's own memory and saving settings. Update with the **Update** button; an existing Redis gets its limit at its next deploy.
-
 ### Fixes
 
 - Add an app: a **Needed** variable's tag turns into a green **Given** once it has a value, and back to **Needed** if it is cleared. An optional one says what leaving it empty does: an override of the database address Stackstead sets ("Empty is fine: Stackstead sets DATABASE_URL…"), a name only tests read, or nothing the Compose file needs. When the app runs Meilisearch, Typesense or MinIO itself, its master key or root password is made like the app's own secrets. A key Meilisearch makes from its master key, `MEILI_API_KEY`, is still left to you (#1991).
@@ -24,6 +20,12 @@ A Redis that Stackstead runs can no longer grow until it is killed and then be k
 - Add an app points out a Dockerfile that copies everything before it installs packages (`COPY . .` then `npm ci`, `pip install` and the like). Every code change then reinstalls all its packages. It says how to keep installs between builds; nothing is changed for you (#1975).
 - Pending changes: a part that ran an image picked from a registry when its app moved to Build on GitHub now has its switch to GitHub's image locked too, as a part built on the server already had, until GitHub's image runs (#1968).
 - Releases are published about 25 minutes sooner. The release no longer waits for the tests to run again on the merge commit when its files are the same as the Release PR's, which already passed (#1996).
+
+## [2.0.7] - 2026-12-19
+
+A Redis that Stackstead runs can no longer grow until it is killed and then be killed again at every start: with no memory limit of its own it gets one under its part's, and a Redis made from a Compose file keeps the file's own memory and saving settings. Update with the **Update** button; an existing Redis gets its limit at its next deploy.
+
+### Fixes
 
 - **A Redis Stackstead runs no longer grows until it is killed** (#1987). With no memory limit of its own, it now gets one 64 MB under its part's memory limit at each deploy. Before, it grew until the part's limit killed it, and with its saved data it was killed again at every start, in a loop (seen on a WordPress site with a big cache). A Redis made from a Compose file also keeps the file's own `--maxmemory`, `--maxmemory-policy` and saving (`--save ""`, `--appendonly`), which were dropped before, so StacksteadPress's cache Redis now evicts old entries instead of filling up. An existing Redis gets the limit at its next deploy. To make it evict like a cache, choose **allkeys-lru** under **When memory is full** in its Settings.
 
