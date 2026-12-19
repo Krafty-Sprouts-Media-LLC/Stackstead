@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.0.6] - 2026-12-19
+
+An emergency fix: an app with more than one public part (an `api` and a `web`, say) can now give each its own domain, and every address says which part it reaches. Before, a new domain always went to the first part by name. Update with the **Update** button.
+
 ### Fixes
 
 - **Addresses: a domain goes to the part you choose.** An app with more than one public part (say `api` and `web`) put every new domain on the first part by name, so `example.com` reached the API instead of the website, and nothing showed it. **Add a domain** now has a part picker, which starts on `web` when there is one, and each address says which part it reaches. To move a domain added to the wrong part, make another of that part's addresses the main one, remove the domain, then add it again for the right part (#1983).
