@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.0.11] - 2026-12-19
+
+Servers no longer run out of room for new apps, variables that refer to other references get their final value, and backups wait for a busy server instead of skipping the day. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **Servers no longer run out of room for new apps** (#2026). Every backup restore test ran its copies on a network of its own, and Stackstead never removed that network. Each one took one of Docker's limited address ranges, so after a few weeks a server could start no new app ("all predefined address pools have been fully subnetted"). The helper now removes networks nothing uses within a few minutes, so a server that had run out recovers by itself after you update; if it still says so, `sudo docker network prune` on the server frees them at once, and that message now says this. Helpers update themselves.
