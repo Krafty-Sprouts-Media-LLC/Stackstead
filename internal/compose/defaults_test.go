@@ -349,3 +349,36 @@ func TestPlan_CommandWithVariables(t *testing.T) {
 		t.Errorf("the report does not say redis's command reads REDIS_MAXMEMORY: %+v", p.Report)
 	}
 }
+
+// #2016: X: ${X:-} is kept as a reference to itself, not as an empty value
+// of the part's own, so a value set later for every part reaches it at
+// deploy (plantnimals' BOOTSTRAP_OWNER_EMAIL).
+func TestPlan_EmptySelfDefaultStaysAReference(t *testing.T) {
+	p := plan(t, []byte(`services:
+  worker:
+    image: nginx:1.29
+    environment:
+      BOOTSTRAP_OWNER_EMAIL: ${BOOTSTRAP_OWNER_EMAIL:-}
+      MEDIA_BASE: ${MEDIA_BASE-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+`), nil)
+	w := svc(p, "worker")
+	if w == nil {
+		t.Fatal("worker not imported")
+	}
+	got := map[string]compose.PlannedVar{}
+	for _, v := range w.Vars {
+		got[v.Name] = v
+	}
+	for n, want := range map[string]string{"BOOTSTRAP_OWNER_EMAIL": "${BOOTSTRAP_OWNER_EMAIL:-}", "MEDIA_BASE": "${MEDIA_BASE-}"} {
+		if v := got[n]; v.Value != want || !v.Expand {
+			t.Errorf("%s = %+v, want the reference %s kept", n, v, want)
+		}
+	}
+	if v := got["LOG_LEVEL"]; v.Value != "info" || v.Expand {
+		t.Errorf("LOG_LEVEL = %+v, want the plain default", v)
+	}
+	if slices.Contains(w.Settings.RequiredVars, "BOOTSTRAP_OWNER_EMAIL") {
+		t.Errorf("an empty default made the name required: %v", w.Settings.RequiredVars)
+	}
+}

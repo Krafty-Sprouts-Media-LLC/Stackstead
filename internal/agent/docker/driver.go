@@ -190,12 +190,21 @@ func (d *Driver) EnsureNetwork(ctx context.Context, name string, labels map[stri
 		opts.Options = map[string]string{"com.docker.network.bridge.name": proto.PreviewBridge(name), "com.docker.network.enable_ipv6": "false"}
 	}
 	if _, err = d.c.NetworkCreate(ctx, name, opts); err != nil {
-		return err
+		return poolsWords(err)
 	}
 	if preview {
 		return d.previewWalls(ctx, name)
 	}
 	return nil
+}
+
+// poolsWords says what Docker's "all predefined address pools have been
+// fully subnetted" means and what to do (#2026).
+func poolsWords(err error) error {
+	if err == nil || !strings.Contains(err.Error(), "fully subnetted") {
+		return err
+	}
+	return fmt.Errorf("%w. This server has used all of Docker's address ranges for networks. Stackstead now removes networks nothing uses within a few minutes; to free them at once, run sudo docker network prune on the server, then deploy again", err)
 }
 
 // ErrPreviewUnwalled says a preview would run without its walls, so it doesn't.
@@ -819,6 +828,52 @@ func (d *Driver) RemovePreviews(ctx context.Context, keepNetworks, keepVolumes, 
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// IdleNetworkAge is how old a network with no container must be before
+// RemoveIdleNetworks takes it: a job makes a network, then starts its
+// container on it, and the two must never be split by a clean-up.
+const IdleNetworkAge = 10 * time.Minute
+
+// RemoveIdleNetworks removes the networks Stackstead made for an app's
+// environment (ss-env-) or for a restore's copies (ss-net-restore-) that are
+// not in keep, have no container on them and are older than IdleNetworkAge
+// (#2026). Each takes one of Docker's address pools, and a restore test's
+// network was never removed: a server with daily restore tests ran out
+// within weeks ("all predefined address pools have been fully subnetted").
+// A preview's network is RemovePreviews' to take, and any other network is
+// left alone. An environment's network is made again by its next start.
+func (d *Driver) RemoveIdleNetworks(ctx context.Context, keep map[string]bool, now time.Time) (removed []string, err error) {
+	nets, err := d.c.NetworkList(ctx, client.NetworkListOptions{Filters: client.Filters{}.Add("label", LabelManaged+"=true")})
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
+	for _, n := range nets.Items {
+		if keep[n.Name] || n.Labels[LabelManaged] != "true" || n.Labels[proto.LabelPreview] == "true" ||
+			!strings.HasPrefix(n.Name, "ss-env-") && !strings.HasPrefix(n.Name, "ss-net-restore-") {
+			continue
+		}
+		in, err := d.c.NetworkInspect(ctx, n.Name, client.NetworkInspectOptions{})
+		if err != nil {
+			if !cerrdefs.IsNotFound(err) {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		if len(in.Network.Containers) > 0 || now.Sub(in.Network.Created) < IdleNetworkAge {
+			continue
+		}
+		if _, err := d.c.NetworkRemove(ctx, n.Name, client.NetworkRemoveOptions{}); err != nil {
+			// A container joined meanwhile: it stays, and the next pass looks again.
+			if !cerrdefs.IsNotFound(err) && !cerrdefs.IsConflict(err) && !cerrdefs.IsPermissionDenied(err) {
+				errs = append(errs, fmt.Errorf("could not remove unused network %s: %w", n.Name, err))
+			}
+			continue
+		}
+		removed = append(removed, n.Name)
+	}
+	return removed, errors.Join(errs...)
 }
 
 // Resolve returns the addresses of the running copies of one version (an

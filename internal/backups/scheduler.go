@@ -40,7 +40,12 @@ var snapshotName = regexp.MustCompile(`^[0-9a-f]{8,64}$`)
 
 // How long things wait (design, Global Constraints of the plan).
 const (
-	staleAfter    = 2 * time.Hour
+	staleAfter = 2 * time.Hour
+	// busyWait is how long a queued run waits for a server whose slot a
+	// job this control server runs holds, within that job's own limit
+	// (#2009): a weekly storage clean-up that takes hours no longer costs
+	// every app on the server its daily backup.
+	busyWait      = 12 * time.Hour
 	lateAfter     = 26 * time.Hour
 	hourlyFresh   = 3 * time.Hour
 	undoKeep      = 7 * 24 * time.Hour
@@ -349,8 +354,7 @@ func (s *Scheduler) queueDue(ctx context.Context, now time.Time) error {
 // (#1179).
 func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 	const noKey = "Skipped: this server has not been given the backup key yet. A server that holds it must be online to share it, or give it from your recovery kit in Settings, Backups."
-	cutoff := now.Add(-staleAfter)
-	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from backup_runs where status = 'queued' and queued_at < $1`, cutoff)
+	rows, err := s.d.Pool.Query(ctx, `select distinct server_id from backup_runs where status = 'queued' and queued_at < $1`, now.Add(-staleAfter))
 	if err != nil {
 		return err
 	}
@@ -365,10 +369,20 @@ func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 	var hits []hit
 	seen := map[uuid.UUID]bool{}
 	for _, server := range servers {
+		cutoff := now.Add(-staleAfter)
 		busy := "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
 		if server != nil && s.d.online(*server) {
+			// A job this control server runs holds the slot, within its own
+			// time limit: the runs behind it wait for it (#2009), up to
+			// busyWait, instead of losing the day's backup.
+			if _, running := s.d.slots.oldest(*server); running {
+				cutoff = now.Add(-busyWait)
+			}
 			if held := s.d.heldBy(ctx, *server); held != "" {
 				busy = "Skipped: " + held + ", so this backup could not start."
+				if cutoff.Before(now.Add(-staleAfter)) {
+					busy = "Skipped: " + held + " and kept the server busy for over 12 hours, so this backup could not start."
+				}
 			}
 		}
 		rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'skipped', finished_at = $1,
