@@ -384,3 +384,37 @@ func TestManagedMariaDBAsksForNoPassword(t *testing.T) {
 		}
 	}
 }
+
+// #1973: Stackstead makes the app's own secrets (a SECRET, an ENCRYPTION_KEY,
+// a SIGNING_KEY, the password of the owner or admin the app creates itself),
+// even when the Compose file calls them required. Keys and passwords another
+// service gives (Stripe, OpenAI, AWS, a client secret, a database's) still ask.
+func TestTheAppsOwnSecretsAreMadeOthersAsk(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, ".env.example"), []byte(
+		"ENCRYPTION_KEY=\nJWT_SIGNING_KEY=\nCOOKIE_SECRET=\nOWNER_PASSWORD=\nADMIN_PASSWORD=\n"+
+			"STRIPE_SECRET_KEY=\nOPENAI_API_KEY=\nAWS_SECRET_ACCESS_KEY=\nGITHUB_CLIENT_SECRET=\nSMTP_PASSWORD=\nPOSTGRES_PASSWORD=\nSTRIPE_WEBHOOK_SECRET=\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM node\nEXPOSE 3000\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte("services:\n  web:\n    build: .\n    environment:\n      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?a secret of 32 characters or more}\n      OWNER_PASSWORD: ${OWNER_PASSWORD:?the owner's password}\n"), 0o600)
+	p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/biobele", DefaultBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := map[string]Var{}
+	for _, x := range p.Vars {
+		v[x.Name] = x
+	}
+	for _, name := range []string{"ENCRYPTION_KEY", "JWT_SIGNING_KEY", "COOKIE_SECRET", "OWNER_PASSWORD", "ADMIN_PASSWORD"} {
+		if v[name].State != VarSet || !strings.HasPrefix(v[name].Note, "Made by Stackstead") {
+			t.Errorf("%s = %+v, want made by Stackstead", name, v[name])
+		}
+	}
+	if !strings.Contains(v["OWNER_PASSWORD"].Note, "Variables") {
+		t.Errorf("a made sign-in password does not say where to read it: %q", v["OWNER_PASSWORD"].Note)
+	}
+	for _, name := range []string{"STRIPE_SECRET_KEY", "OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "GITHUB_CLIENT_SECRET", "SMTP_PASSWORD", "POSTGRES_PASSWORD", "STRIPE_WEBHOOK_SECRET"} {
+		if v[name].State == VarSet {
+			t.Errorf("%s is made, but only its own service can give it", name)
+		}
+	}
+}

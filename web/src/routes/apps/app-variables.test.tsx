@@ -477,6 +477,31 @@ describe('Edit as .env', () => {
 		])
 	})
 
+	// #1982: Every part's file holds only what goes to every part; one that goes to some
+	// parts is named under it, and an empty file says why.
+	it('on Every part, names the variables that go to some parts only, and says why the file is empty', async () => {
+		api('developer', {
+			[`GET ${W}/environments/e1/variables`]: {
+				body: {
+					variables: [
+						v('v-a', 'API_ONLY', { value: '1', serviceId: 'web', scope: 'part' }),
+						v('v-b', 'TWO_PARTS', { value: '2', scope: 'parts', limitedTo: ['web', 'worker'] }),
+						v('v-s', 'ADMIN_PASSWORD', { secret: true, value: undefined }),
+					],
+				},
+			},
+		})
+		await open()
+		await userEvent.click(screen.getByRole('radio', { name: '.env file' }))
+		const box = screen.getByRole('textbox', { name: 'The .env file' })
+		expect(box).toHaveValue('')
+		expect(box).toHaveAttribute('placeholder', expect.stringMatching(/Choose a part above/))
+		const note = screen.getByText(/go to only some parts/).closest('li') as HTMLElement
+		expect(note).toHaveTextContent(
+			'2 go to only some parts: API_ONLY, TWO_PARTS. Choose a part above to see them in its file.',
+		)
+	})
+
 	it('in one part’s view, saves a changed shared value as that part’s own', async () => {
 		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
 		await open()

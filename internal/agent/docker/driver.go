@@ -1194,6 +1194,11 @@ func (d *Driver) Exec(ctx context.Context, image string, s proto.DesiredService,
 		}
 		return out, -1, waitErr
 	}
+	// Killed for memory is said as that, with its cap, not as a bare exit
+	// code (#1976).
+	if code != 0 && d.killedForMemory(ctx, id, code, s.MemoryBytes > 0) {
+		return out, code, &ExitError{Code: code, OutOfMemory: true, Memory: s.MemoryBytes}
+	}
 	return out, code, nil
 }
 

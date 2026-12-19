@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -70,11 +71,18 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		}
 		out, code, err := r.Driver.Exec(ctx, s.Image, Prepare(s), s.Command, timeout)
 		res.Output = out
+		// What the step ran before it stopped (a database migration, say) is
+		// not undone, and on a first deploy nothing ran before: neither is
+		// "nothing was changed" (#1976).
+		const after = " The new version did not start; what was running before keeps running. What the step did before it stopped, such as a database migration, is not undone."
+		if m := docker.OutOfMemoryAs(err, "The release step"); m != "" {
+			return fail("%s Give %s a higher memory limit in its settings, then deploy again.%s", m, s.Name, after)
+		}
 		if err != nil {
-			return fail("The release step did not finish: %v. Nothing was changed; the current version keeps running.", err)
+			return fail("The release step did not finish: %v.%s", err, after)
 		}
 		if code != 0 {
-			return fail("The release step exited with code %d. Nothing was changed; the current version keeps running.", code)
+			return fail("The release step exited with code %d.%s", code, after)
 		}
 	case proto.JobStart:
 		names, err := r.startCopies(ctx, s)
