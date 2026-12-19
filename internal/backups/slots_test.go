@@ -288,3 +288,63 @@ func TestSkippedRunOfAnOfflineServerKeepsItsWords(t *testing.T) {
 		}
 	}
 }
+
+// #2009: while a job this control server runs holds the server's slot,
+// within its own limit, the runs queued behind it wait for it instead of
+// being skipped after 2 hours (a weekly storage clean-up that took hours
+// cost every app on biokpo its daily backup); after 12 hours they are
+// skipped, saying so.
+func TestQueuedRunsWaitForAJobThatHoldsTheServer(t *testing.T) {
+	defer backups.SetSlotLimits(5*time.Second, 5*time.Second, time.Second, time.Hour)()
+	x := newSched(t)
+	second := x.service(t, "shop-worker")
+	x.f.hang.Store(true)
+	x.setNow(at(2, 0))
+	if err := x.s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for x.f.byKindCount(proto.JobBackup) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if x.f.byKindCount(proto.JobBackup) == 0 {
+		t.Fatal("no backup took the slot")
+	}
+	runs := func() []backups.Run { return append(x.runs(t, x.app), x.runs(t, second)...) }
+	// Three hours on, the job still holds the slot: nothing is skipped.
+	x.setNow(at(5, 0))
+	if err := x.s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	queued := 0
+	for _, r := range runs() {
+		if r.Status == backups.RunSkipped {
+			t.Fatalf("a run was skipped while a running job held the server: %+v", r)
+		}
+		if r.Status == backups.RunQueued {
+			queued++
+		}
+	}
+	if queued == 0 {
+		t.Fatalf("no run waited behind the job: %+v", runs())
+	}
+	// Past 12 hours they are skipped, saying how long the server was held.
+	x.setNow(at(14, 30))
+	if err := x.s.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	skipped := 0
+	for _, r := range runs() {
+		if r.Status == backups.RunSkipped {
+			skipped++
+			if !strings.Contains(r.Reason, "kept the server busy for over 12 hours") {
+				t.Errorf("reason = %q", r.Reason)
+			}
+		}
+	}
+	if skipped == 0 {
+		t.Fatalf("nothing was skipped after 12 hours: %+v", runs())
+	}
+	x.f.hang.Store(false)
+	x.s.Wait()
+}
