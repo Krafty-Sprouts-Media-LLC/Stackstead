@@ -451,3 +451,31 @@ func TestASelfRunServicesMasterKeyIsMade(t *testing.T) {
 		t.Error("MEILI_MASTER_KEY is made with no Meilisearch in the stack: only the hosted service can give it")
 	}
 }
+
+// #1975: a Dockerfile that copies the whole repository before it installs
+// packages reinstalls them on every change; the proposal says how to keep
+// them, and says nothing of one that copies the manifest first.
+func TestDockerfileInstallingAfterCopyingEverythingGetsAHint(t *testing.T) {
+	for _, c := range []struct {
+		file string
+		hint bool
+	}{
+		{"FROM node:22\nWORKDIR /app\nCOPY . .\nRUN npm ci\nEXPOSE 3000\n", true},
+		{"FROM python:3.13\nCOPY . /app\nRUN pip install -r /app/requirements.txt\nEXPOSE 8000\n", true},
+		{"FROM node:22\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci\nCOPY . .\nEXPOSE 3000\n", false},
+		{"FROM node:22\nCOPY . .\nRUN --mount=type=cache,target=/root/.npm npm ci\nEXPOSE 3000\n", false},
+		// A later stage that copies everything after the install stage is fine.
+		{"FROM node:22 AS deps\nCOPY package.json ./\nRUN npm install\nFROM node:22\nCOPY . .\nEXPOSE 3000\n", false},
+	} {
+		dir := t.TempDir()
+		_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(c.file), 0o600)
+		p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/app", DefaultBranch: "main"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Contains(strings.Join(p.Found, "\n"), "installs its packages again")
+		if got != c.hint {
+			t.Errorf("%q: hint %v, want %v; found %q", c.file, got, c.hint, p.Found)
+		}
+	}
+}

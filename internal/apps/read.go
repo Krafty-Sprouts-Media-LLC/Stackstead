@@ -846,6 +846,9 @@ func fromDockerfile(p *Proposal, f files, readFile func(string) []byte) Part {
 	}
 	port, health, base := parseDockerfile(readFile(df))
 	x.Port, x.Health = port, fillHealth(health, port)
+	if installsAfterWholeCopy(readFile(df)) {
+		p.Found = append(p.Found, installHint) // a hint only: nothing is changed (#1975)
+	}
 	if nextJS(base, readFile(path.Join(x.Context, "package.json"))) {
 		x.MemoryMB = 512
 	}
