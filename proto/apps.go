@@ -28,6 +28,7 @@ func (h Hello) SupportsApps() bool { return h.ProtocolLevel >= 2 }
 const (
 	TypeDesired         = "desired"         // brain -> helper: everything this server should run
 	TypeActual          = "actual"          // helper -> brain: what it runs, on connect and every 30 s
+	TypeDockerDown      = "docker-down"     // helper -> brain: Docker answers that it is not running (#1961), in place of actual
 	TypeJob             = "job"             // brain -> helper: one deploy step
 	TypeJobResult       = "jobResult"       // helper -> brain: the step's outcome
 	TypeJobRun          = "jobRun"          // helper -> brain: a scheduled job finished
@@ -750,4 +751,11 @@ func HealthLine(out string) string {
 		return line
 	}
 	return ""
+}
+
+// DockerDown is what the helper sends in place of its report when Docker
+// answered a listing with an error, at once, as a stopped dockerd does: the
+// helper is fine, Docker is not (#1961). Error is Docker's own words.
+type DockerDown struct {
+	Error string `json:"error"`
 }

@@ -5,6 +5,7 @@ package alerts_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -346,6 +347,43 @@ func TestServerSilentAfter5Minutes(t *testing.T) {
 	w.tick(t, 0)
 	if w.open(t, alerts.KindServerSilent) != 0 {
 		t.Fatal("still open once it reports")
+	}
+}
+
+// #1961: a Docker that answers it is not running, while the helper reports,
+// is said after 2 minutes as Docker not answering, never as Not reporting,
+// with Docker's own words, and ends when Docker answers.
+func TestDockerNotAnsweringAfter2Minutes(t *testing.T) {
+	w := newRWorld(t)
+	set := func(e any, at any) {
+		t.Helper()
+		if _, err := w.pool.Exec(context.Background(), `update servers set docker_error = $2, docker_error_at = $3, last_seen_at = $4 where id = $1`, w.server, e, at, w.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := w.now
+	set("Cannot connect to the Docker daemon. Is the docker daemon running?", since)
+	w.now = w.now.Add(time.Minute)
+	set("Cannot connect to the Docker daemon. Is the docker daemon running?", since)
+	w.step(t)
+	if w.open(t, alerts.KindDockerDown) != 0 {
+		t.Fatal("Docker said down after 1 minute")
+	}
+	w.now = w.now.Add(2 * time.Minute)
+	set("Cannot connect to the Docker daemon. Is the docker daemon running?", since)
+	w.step(t)
+	if w.open(t, alerts.KindDockerDown) != 1 || w.open(t, alerts.KindServerSilent) != 0 {
+		t.Fatal("want Docker not answering, and not Not reporting")
+	}
+	var what string
+	_ = w.pool.QueryRow(context.Background(), `select what from alerts where kind = 'docker-down'`).Scan(&what)
+	if !strings.Contains(what, "Is the docker daemon running?") {
+		t.Fatalf("what %q does not give Docker's words", what)
+	}
+	set(nil, nil)
+	w.step(t)
+	if w.open(t, alerts.KindDockerDown) != 0 {
+		t.Fatal("still open once Docker answers")
 	}
 }
 

@@ -783,3 +783,52 @@ func TestRun_AHungDockerStopsHeartbeating(t *testing.T) {
 		t.Fatalf("a helper whose Docker never answers is still heard from: last seen %v ago", time.Since(seen))
 	}
 }
+
+// stoppedList is a Docker that answers at once that it is not running, as a
+// stopped dockerd does (#1961).
+type stoppedList struct {
+	*fakeDocker
+	down atomic.Bool
+}
+
+func (s *stoppedList) List(ctx context.Context, id string) ([]proto.ContainerState, error) {
+	if s.down.Load() {
+		return nil, errors.New("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?")
+	}
+	return s.fakeDocker.List(ctx, id)
+}
+
+// #1961: a stopped Docker is not a silent helper. The helper keeps saying it
+// is there, and says Docker is not answering, with Docker's own words; the
+// server then reads Docker's error, and it clears when Docker answers again.
+func TestRun_AStoppedDockerIsSaidAndTheHelperStaysHeard(t *testing.T) {
+	oldA, oldH, oldP, oldT := agent.ActualEvery, agent.HeartbeatEvery, agent.ProgressLimit, agent.ActualTimeout
+	agent.ActualEvery, agent.HeartbeatEvery, agent.ProgressLimit, agent.ActualTimeout = 100*time.Millisecond, 50*time.Millisecond, 600*time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() {
+		agent.ActualEvery, agent.HeartbeatEvery, agent.ProgressLimit, agent.ActualTimeout = oldA, oldH, oldP, oldT
+	})
+	d := &stoppedList{fakeDocker: newFakeDocker()}
+	b, id := runWithDocker(t, d)
+	waitFor(t, "first actual", 3*time.Second, func() bool { return len(b.received(proto.TypeActual)) > 0 })
+	d.down.Store(true)
+	time.Sleep(1200 * time.Millisecond) // past the limit
+	if _, err := b.pool.Exec(context.Background(), `update servers set last_seen_at = $2 where id = $1`, id, time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the helper still heard from", 3*time.Second, func() bool {
+		var seen time.Time
+		_ = b.pool.QueryRow(context.Background(), `select last_seen_at from servers where id = $1`, id).Scan(&seen)
+		return time.Since(seen) < time.Minute
+	})
+	waitFor(t, "Docker's error kept on the server", 3*time.Second, func() bool {
+		var e string
+		_ = b.pool.QueryRow(context.Background(), `select coalesce(docker_error, '') from servers where id = $1`, id).Scan(&e)
+		return strings.Contains(e, "Is the docker daemon running?")
+	})
+	d.down.Store(false)
+	waitFor(t, "Docker's error cleared once it answers", 3*time.Second, func() bool {
+		var e *string
+		_ = b.pool.QueryRow(context.Background(), `select docker_error from servers where id = $1`, id).Scan(&e)
+		return e == nil
+	})
+}

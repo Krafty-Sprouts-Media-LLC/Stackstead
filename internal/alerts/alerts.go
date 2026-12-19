@@ -32,12 +32,15 @@ const (
 
 // Kinds of alert: one per rule.
 const (
-	KindSiteDown      = "site-down"
-	KindErrors        = "errors"
-	KindSlow          = "slow"
-	KindCrashing      = "crashing"
-	KindStopped       = "stopped"
-	KindServerSilent  = "server-silent"
+	KindSiteDown     = "site-down"
+	KindErrors       = "errors"
+	KindSlow         = "slow"
+	KindCrashing     = "crashing"
+	KindStopped      = "stopped"
+	KindServerSilent = "server-silent"
+	// KindDockerDown is a server whose Docker answers that it is not running
+	// while its helper is heard (#1961).
+	KindDockerDown    = "docker-down"
 	KindDiskFilling   = "disk-filling"
 	KindDiskFull      = "disk-full"
 	KindDeployFailed  = "deploy-failed"
@@ -106,7 +109,7 @@ const (
 )
 
 // Kinds lists every kind, for checking input.
-var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDiskFilling, KindDiskFull,
+var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDockerDown, KindDiskFilling, KindDiskFull,
 	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate, KindBackupGroup,
 	KindStorageFull, KindPlatformBackup, KindControlOffline, KindControlUnreached, KindChecksOverCap, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort,
 	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn, KindVisitorsStopped, KindWALStopped, KindPartErrors, KindMailStopped, KindSitesDown,

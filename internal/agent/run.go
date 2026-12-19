@@ -752,6 +752,12 @@ func session(ctx context.Context, connectURL string, tlsCfg *tls.Config, hello p
 		}
 		a, ok := rec.ActualWithin(sctx, ActualTimeout, UsageBudget)
 		if !ok {
+			// Docker answered that it is not running: the helper is fine and keeps
+			// saying so, with Docker's words, so the server is not Offline (#1961).
+			if msg := rec.DockerDown(); msg != "" {
+				listed.Store(time.Now().UnixNano())
+				return send(proto.TypeDockerDown, proto.DockerDown{Error: msg})
+			}
 			// A report with no listing would say nothing runs: it is not sent, and
 			// the heartbeat stops if Docker stays silent past the limit.
 			return nil
