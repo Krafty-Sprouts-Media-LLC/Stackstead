@@ -159,6 +159,33 @@ func TestListAlertsGroupGivesIDAndVisibleParts(t *testing.T) {
 	}
 }
 
+// #1958: asked about one part, list_alerts gives the grouped backup alert that
+// holds it, and not a group on the same server that does not.
+func TestListAlertsForOnePartGivesItsGroup(t *testing.T) {
+	w := newWorld(t)
+	st := w.storage(t)
+	reason := "Skipped: the server was busy."
+	w.run(t, w.web, st, "volumes", "skipped", reason, w.now)
+	if _, err := w.pool.Exec(context.Background(), `insert into alerts (id, workspace_id, kind, subject_kind, subject_id, name, severity, opened_at, title, what, matters, todo, detail, server_id)
+		values ($1, $2, 'backup-group', 'server', $3, 'main-01', 'action', $4, 't', 'w', 'x', 'y', $5, $6)`,
+		uuid.New(), w.ws, uuid.New(), w.now.Add(-time.Hour), reason, w.server); err != nil {
+		t.Fatal(err)
+	}
+	count := func(svc uuid.UUID) int {
+		out, err := w.ask(owner, all, "list_alerts", map[string]any{"service": svc.String()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(out["alerts"].([]any))
+	}
+	if n := count(w.web); n != 1 {
+		t.Fatalf("asked about web: %d alerts; want its group", n)
+	}
+	if n := count(w.other); n != 0 {
+		t.Fatalf("asked about a part not in the group: %d alerts; want none", n)
+	}
+}
+
 func TestStacksteadVersion(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()

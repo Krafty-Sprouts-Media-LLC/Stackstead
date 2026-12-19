@@ -291,7 +291,9 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 			return actions.Result{}, err
 		}
 		changed = "The file changed since it was read. Read it again, then deploy."
-		// Refused exactly when the proposal says canMake is false (#1925).
+		// Refused exactly when the proposal says canMake is false (#1925), on a
+		// server the proposal says it fits: one the image is not built for is
+		// shown as not fitting (#1955).
 		if !p.CanMake {
 			return actions.Result{}, actions.Invalid(p.CantMakeWhy)
 		}
@@ -821,11 +823,11 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 			value, meta.FromExample = v.Value, true
 		case v.State == VarSet && v.Name == "PORT" && port > 0:
 			value = fmt.Sprint(port)
-		case v.State == VarSet && ownSecret(v.Name) && strings.TrimSpace(values[v.Name]) != "":
+		case v.State == VarSet && v.made && strings.TrimSpace(values[v.Name]) != "":
 			// A secret Stackstead would make, given by the person: theirs is
 			// kept exactly as pasted (#1216, #1973).
 			value, meta.Secret = strings.TrimSpace(values[v.Name]), true
-		case v.State == VarSet && ownSecret(v.Name):
+		case v.State == VarSet && v.made:
 			made, err := madeSecret(v.Name)
 			if err != nil {
 				return err

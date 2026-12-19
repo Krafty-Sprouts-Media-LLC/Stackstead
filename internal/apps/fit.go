@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strings"
 
@@ -65,7 +66,7 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `select v.id, v.name, coalesce(v.cpu_count, 0), coalesce(v.mem_total_bytes, 0),
-			coalesce((v.build_limits ->> 'off')::boolean, false), coalesce(v.public_ip, ''), coalesce(v.last_seen_at > now() - make_interval(secs => $2), false),
+			coalesce((v.build_limits ->> 'off')::boolean, false), coalesce(v.public_ip, ''), coalesce(v.last_seen_at > now() - make_interval(secs => $2), false), coalesce(v.arch, ''),
 			`+booking.OnServer("v.id")+`
 		from servers v where v.workspace_id = $1 and v.removed_at is null`, ws, fleet.OfflineAfter.Seconds())
 	if err != nil {
@@ -79,8 +80,8 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 		var f ServerFit
 		var cpus int
 		var total, booked int64
-		var ip string
-		if err := rows.Scan(&f.ID, &f.Name, &cpus, &total, &f.BuildsOff, &ip, &f.Online, &booked); err != nil {
+		var ip, arch string
+		if err := rows.Scan(&f.ID, &f.Name, &cpus, &total, &f.BuildsOff, &ip, &f.Online, &arch, &booked); err != nil {
 			return nil, err
 		}
 		switch {
@@ -99,7 +100,16 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 		known := total > 0
 		tooBig := known && largestMB > 0 && int64(largestMB)<<20 > total-margin
 		f.Fits = known && !tooBig && need <= f.FreeMB
+		// An image not built for the server's processor cannot run there, and
+		// app.create refuses it: it does not fit (#1955). A server that has
+		// not said its processor is read for any, as create does.
+		wrongArch := arch != "" && len(p.platforms) > 0 && !slices.Contains(p.platforms, "linux/"+arch)
+		if wrongArch {
+			f.Fits = false
+		}
 		switch {
+		case wrongArch:
+			f.Why = fmt.Sprintf("Not this server: the image is built for %s only, and %s is %s.", arches(p.platforms), f.Name, arch)
 		case !f.Online && f.Fits:
 			f.Why = fmt.Sprintf("Offline: %s is not reporting, so %s is not put there by itself.", f.Name, p.Name)
 		case !f.Online && !known:

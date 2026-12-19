@@ -163,6 +163,9 @@ func fromPlan(p *Proposal, f files, plan compose.ImportPlan, readFile func(strin
 				} else {
 					p.Found = append(p.Found, "Found the Dockerfile at the top")
 				}
+				if installsAfterWholeCopy(df) {
+					p.Found = append(p.Found, installHint) // a hint only: nothing is changed (#1975)
+				}
 				if x.Port > 0 {
 					p.Found = append(p.Found, answering(fw, x.Port))
 				}

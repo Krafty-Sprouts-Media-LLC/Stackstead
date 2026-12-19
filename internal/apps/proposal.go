@@ -178,6 +178,10 @@ type Var struct {
 	// Value is the repository's example value, kept for VarDefault; never
 	// a secret's.
 	Value string `json:"-"`
+	// made says Stackstead makes its value at random when nothing is given:
+	// the app's own secret (#1973), or the master key of a service the stack
+	// runs itself (#1991).
+	made bool
 }
 
 // Proposal is what Stackstead would make from a repository.
@@ -188,6 +192,9 @@ type Proposal struct {
 	// unread is why an image's registry could not be read, when it could
 	// not: app.create refuses then, for what the image keeps cannot be known.
 	unread error
+	// platforms are what an image is built for ("linux/arm64"), when read:
+	// a server of another processor does not fit it (#1955).
+	platforms []string
 	// cannotKeep are the image's data folders Stackstead cannot keep; the
 	// app is not made without them.
 	cannotKeep []string

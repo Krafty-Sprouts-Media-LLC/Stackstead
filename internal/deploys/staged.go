@@ -253,7 +253,10 @@ func buildsOnGitHub(ctx context.Context, q db.Querier, wsID, envID uuid.UUID) (b
 // Once it has deployed from GitHub, a tag changed by hand is an ordinary
 // change and is undone as one.
 func switchingToGitHub(s services.Service, appBuildsOnGitHub bool) bool {
-	return appBuildsOnGitHub && s.Source.BeforeGitHub != nil && strings.HasPrefix(s.LiveImage, builtPrefix) && s.Source.Git.RepoID != 0
+	// Switching until GitHub's image runs: from a server build, or from an
+	// image picked from a registry before the move (#1968).
+	return appBuildsOnGitHub && s.Source.BeforeGitHub != nil && s.Source.Git.RepoID != 0 &&
+		s.LiveImage != "" && s.LiveImage != s.Image
 }
 
 func mergeKeys(a, b map[string]json.RawMessage) map[string]bool {
