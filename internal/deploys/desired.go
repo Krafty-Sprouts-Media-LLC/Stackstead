@@ -77,6 +77,11 @@ func toDesired(s services.Service, image string, st services.Settings, res varia
 		if cmd, ok := databases.MySQLCommandFor(st); ok {
 			d.Command = cmd
 		}
+		// A Redis with no memory limit of its own gets one under its part's,
+		// so it evicts or refuses writes instead of being killed (#1987).
+		if cmd, ok := databases.RedisCommandFor(st); ok {
+			d.Command = cmd
+		}
 	}
 	for _, v := range st.Volumes {
 		d.Volumes = append(d.Volumes, proto.Mount{Volume: PartVolume(s.EnvironmentID, v), Path: v.Path, ReadOnly: v.ReadOnly, Adopted: v.Adopted})

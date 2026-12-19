@@ -27,7 +27,7 @@ import (
 
 // redisRoom is the room a Redis needs above its own memory limit
 // (maxmemory) for its connections and its copy-on-write while it saves.
-const redisRoom = 64 << 20
+const redisRoom = databases.RedisRoom
 
 // databaseFor is the database id names, which the caller may see.
 func databaseFor(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (services.Service, databases.Settings, error) {
