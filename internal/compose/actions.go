@@ -152,7 +152,16 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			managed := map[string]databases.Settings{}
 			for _, d := range p.Databases {
 				if in.Choices[d.Name] == "managed" {
-					managed[d.Name] = databases.Settings{Engine: d.Engine, Version: d.Version}
+					s := databases.Settings{Engine: d.Engine, Version: d.Version}
+					// The file's own Redis memory and saving are kept (#1987).
+					if databases.RedisLike(d.Engine) {
+						for _, ps := range p.Services {
+							if ps.Name == d.Name {
+								s.Redis = databases.RedisFromCommand(ps.Settings.Command)
+							}
+						}
+					}
+					managed[d.Name] = s
 				}
 			}
 			if len(managed) > 0 && !c.Actor.Role.AtLeast(tenancy.RoleAdmin) {

@@ -484,7 +484,12 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 		var id uuid.UUID
 		switch x.Kind {
 		case KindDatabase:
-			id, err = databases.Create(ctx, tx, box, c.WorkspaceID, env, x.Name, databases.Settings{Engine: x.Engine, Version: x.Version})
+			d := databases.Settings{Engine: x.Engine, Version: x.Version}
+			// A Compose file's own Redis memory and saving are kept (#1987).
+			if databases.RedisLike(x.Engine) && x.Planned != nil {
+				d.Redis = databases.RedisFromCommand(x.Planned.Settings.Command)
+			}
+			id, err = databases.Create(ctx, tx, box, c.WorkspaceID, env, x.Name, d)
 			if err == nil {
 				_, err = tx.Exec(ctx, `update services set settings = jsonb_set(settings, '{memoryBytes}', to_jsonb($2::bigint)) where id = $1`, id, int64(x.MemoryMB)<<20)
 			}
