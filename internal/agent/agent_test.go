@@ -820,15 +820,17 @@ func TestRun_AStoppedDockerIsSaidAndTheHelperStaysHeard(t *testing.T) {
 		_ = b.pool.QueryRow(context.Background(), `select last_seen_at from servers where id = $1`, id).Scan(&seen)
 		return time.Since(seen) < time.Minute
 	})
-	waitFor(t, "Docker's error kept on the server", 3*time.Second, func() bool {
-		var e string
-		_ = b.pool.QueryRow(context.Background(), `select coalesce(docker_error, '') from servers where id = $1`, id).Scan(&e)
-		return strings.Contains(e, "Is the docker daemon running?")
+	// The control server is told, in Docker's own words (deploys keeps it on the server).
+	waitFor(t, "Docker's error said to the control server", 3*time.Second, func() bool {
+		for _, raw := range b.received(proto.TypeDockerDown) {
+			var d proto.DockerDown
+			if json.Unmarshal(raw, &d) == nil && strings.Contains(d.Error, "Is the docker daemon running?") {
+				return true
+			}
+		}
+		return false
 	})
+	reports := len(b.received(proto.TypeActual))
 	d.down.Store(false)
-	waitFor(t, "Docker's error cleared once it answers", 3*time.Second, func() bool {
-		var e *string
-		_ = b.pool.QueryRow(context.Background(), `select docker_error from servers where id = $1`, id).Scan(&e)
-		return e == nil
-	})
+	waitFor(t, "reports again once Docker answers", 3*time.Second, func() bool { return len(b.received(proto.TypeActual)) > reports })
 }

@@ -152,3 +152,44 @@ func TestRemovedServerIsNotSentItsFirstDesiredState(t *testing.T) {
 		t.Fatalf("revision = %d (%v), want it left at 0", rev, err)
 	}
 }
+
+// #1961: a helper's word that Docker is not running is kept on its server, with
+// Docker's own words and since when; its next report clears it.
+func TestDockerDownIsKeptUntilTheNextReport(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	var server uuid.UUID
+	if err := f.pool.QueryRow(ctx, `select server_id from environments where id = $1`, f.env).Scan(&server); err != nil {
+		t.Fatal(err)
+	}
+	h := newHelper()
+	e, err := deploys.NewEngine(ctx, deploys.EngineDeps{Pool: f.pool, Box: f.box, Hub: h})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.eng = e
+	read := func() (*string, *time.Time) {
+		var msg *string
+		var at *time.Time
+		if err := f.pool.QueryRow(ctx, `select docker_error, docker_error_at from servers where id = $1`, server).Scan(&msg, &at); err != nil {
+			t.Fatal(err)
+		}
+		return msg, at
+	}
+	down, _ := json.Marshal(proto.DockerDown{Error: "Cannot connect to the Docker daemon. Is the docker daemon running?"})
+	e.HandleMessage(ctx, server, proto.Envelope{V: proto.Version, Type: proto.TypeDockerDown, Body: down})
+	msg, first := read()
+	if msg == nil || *msg != "Cannot connect to the Docker daemon. Is the docker daemon running?" || first == nil {
+		t.Fatalf("docker_error %v at %v; want Docker's words and a time", msg, first)
+	}
+	// Said again, it keeps the time it was first said.
+	e.HandleMessage(ctx, server, proto.Envelope{V: proto.Version, Type: proto.TypeDockerDown, Body: down})
+	if _, again := read(); again == nil || !again.Equal(*first) {
+		t.Fatalf("since %v, then %v; want the first time kept", first, again)
+	}
+	raw, _ := json.Marshal(proto.Actual{Revision: 1})
+	e.HandleMessage(ctx, server, proto.Envelope{V: proto.Version, Type: proto.TypeActual, Body: raw})
+	if msg, at := read(); msg != nil || at != nil {
+		t.Fatalf("docker_error %v at %v after a report; want both cleared", msg, at)
+	}
+}
