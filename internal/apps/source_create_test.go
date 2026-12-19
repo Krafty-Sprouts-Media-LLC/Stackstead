@@ -645,3 +645,31 @@ func TestCreateFromImageShortensALongFolderName(t *testing.T) {
 		}
 	}
 }
+
+// #1987: a pasted Compose file's Redis that Stackstead runs keeps the file's
+// memory limit, its eviction and its saving off.
+func TestCreateFromComposeKeepsRedisMemoryAndSaving(t *testing.T) {
+	w := newSourceWorld(t, nil)
+	file := "services:\n  web:\n    image: nginx:1\n    ports: ['8080:80']\n    depends_on: [redis]\n" +
+		"  redis:\n    image: redis:8-alpine\n    command: [\"redis-server\", \"--maxmemory\", \"96mb\", \"--maxmemory-policy\", \"allkeys-lru\", \"--save\", \"\", \"--appendonly\", \"no\"]\n"
+	if _, err := w.create(CreateInput{Source: &Source{Kind: "compose", File: file}, ServerID: w.server}); err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	if err := w.pool.QueryRow(context.Background(), `select settings->>'database' from services where name = 'redis'`).Scan(&raw); err != nil {
+		t.Fatalf("no redis database: %v", err)
+	}
+	var d struct {
+		Redis struct {
+			MaxmemoryBytes int64  `json:"maxmemoryBytes"`
+			Policy         string `json:"policy"`
+			Persistence    string `json:"persistence"`
+		} `json:"redis"`
+	}
+	if err := json.Unmarshal([]byte(raw), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Redis.MaxmemoryBytes != 96<<20 || d.Redis.Policy != "allkeys-lru" || d.Redis.Persistence != "none" {
+		t.Fatalf("redis settings %+v; want 96 MB, allkeys-lru, none", d.Redis)
+	}
+}

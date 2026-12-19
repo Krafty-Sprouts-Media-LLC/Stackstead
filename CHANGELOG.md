@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- **A Redis Stackstead runs no longer grows until it is killed** (#1987). With no memory limit of its own, it now gets one 64 MB under its part's memory limit at each deploy. Before, it grew until the part's limit killed it, and with its saved data it was killed again at every start, in a loop (seen on a WordPress site with a big cache). A Redis made from a Compose file also keeps the file's own `--maxmemory`, `--maxmemory-policy` and saving (`--save ""`, `--appendonly`), which were dropped before, so StacksteadPress's cache Redis now evicts old entries instead of filling up. An existing Redis gets the limit at its next deploy. To make it evict like a cache, choose **allkeys-lru** under **When memory is full** in its Settings.
+
 ## [2.0.6] - 2026-12-19
 
 An emergency fix: an app with more than one public part (an `api` and a `web`, say) can now give each its own domain, and every address says which part it reaches. Before, a new domain always went to the first part by name. Update with the **Update** button.
