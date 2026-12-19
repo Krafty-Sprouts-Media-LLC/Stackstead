@@ -178,6 +178,10 @@ type Var struct {
 	// Value is the repository's example value, kept for VarDefault; never
 	// a secret's.
 	Value string `json:"-"`
+	// made says Stackstead makes its value at random when nothing is given:
+	// the app's own secret (#1973), or the master key of a service the stack
+	// runs itself (#1991).
+	made bool
 }
 
 // Proposal is what Stackstead would make from a repository.

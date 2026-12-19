@@ -821,11 +821,11 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 			value, meta.FromExample = v.Value, true
 		case v.State == VarSet && v.Name == "PORT" && port > 0:
 			value = fmt.Sprint(port)
-		case v.State == VarSet && ownSecret(v.Name) && strings.TrimSpace(values[v.Name]) != "":
+		case v.State == VarSet && v.made && strings.TrimSpace(values[v.Name]) != "":
 			// A secret Stackstead would make, given by the person: theirs is
 			// kept exactly as pasted (#1216, #1973).
 			value, meta.Secret = strings.TrimSpace(values[v.Name]), true
-		case v.State == VarSet && ownSecret(v.Name):
+		case v.State == VarSet && v.made:
 			made, err := madeSecret(v.Name)
 			if err != nil {
 				return err

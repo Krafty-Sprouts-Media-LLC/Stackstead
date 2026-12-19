@@ -418,3 +418,36 @@ func TestTheAppsOwnSecretsAreMadeOthersAsk(t *testing.T) {
 		}
 	}
 }
+
+// #1991: a service the stack runs itself (Meilisearch here) has its master key
+// made like the app's own; one only a hosted service gives still asks, and a
+// key that service derives from its master (MEILI_API_KEY) is never made.
+func TestASelfRunServicesMasterKeyIsMade(t *testing.T) {
+	read := func(compose string) map[string]Var {
+		dir := t.TempDir()
+		_ = os.WriteFile(filepath.Join(dir, ".env.example"), []byte("MEILI_MASTER_KEY=\nMEILI_API_KEY=\n"), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM node\nEXPOSE 3000\n"), 0o600)
+		_ = os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(compose), 0o600)
+		p, err := Read(context.Background(), dirReader{root: dir}, Repo{FullName: "acme/plantnimals", DefaultBranch: "main"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := map[string]Var{}
+		for _, x := range p.Vars {
+			v[x.Name] = x
+		}
+		return v
+	}
+	self := read("services:\n  web:\n    build: .\n    environment:\n      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?made for you}\n" +
+		"  meilisearch:\n    image: getmeili/meilisearch:v1.12\n    environment:\n      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY:?made for you}\n")
+	if v := self["MEILI_MASTER_KEY"]; v.State != VarSet || !strings.HasPrefix(v.Note, "Made by Stackstead") {
+		t.Errorf("MEILI_MASTER_KEY with Meilisearch in the stack = %+v, want made", v)
+	}
+	if self["MEILI_API_KEY"].State == VarSet {
+		t.Error("MEILI_API_KEY is made, but Meilisearch derives it from the master key")
+	}
+	hosted := read("services:\n  web:\n    build: .\n")
+	if hosted["MEILI_MASTER_KEY"].State == VarSet {
+		t.Error("MEILI_MASTER_KEY is made with no Meilisearch in the stack: only the hosted service can give it")
+	}
+}

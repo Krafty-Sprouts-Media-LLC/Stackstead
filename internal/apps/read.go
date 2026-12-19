@@ -893,6 +893,7 @@ func nextJS(base string, pkg []byte) bool {
 // inside a part.
 func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 	port, db := 0, map[string]string{}
+	selfRun := selfRunPrefixes(parts)
 	for _, x := range parts {
 		if x.Kind == KindBuild && x.Public && port == 0 {
 			port = x.Port
@@ -928,12 +929,15 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 		case isDatabaseURL(e.Name, "redis") && db["redis"] != "":
 			v.State, v.Note = VarSet, "Points at the "+engineName(db["redis"])+" above"
 		case e.Name == "APP_KEY" && e.Value == "":
-			v.State, v.Note = VarSet, "Made by Stackstead as Laravel expects: base64: and 32 random bytes, sealed"
+			v.State, v.Note, v.made = VarSet, "Made by Stackstead as Laravel expects: base64: and 32 random bytes, sealed", true
 		case ownSecret(e.Name) && e.Value == "" && strings.Contains(e.Name, "PASSWORD"):
 			// The person signs in with it, so it is said where to read it (#1973).
-			v.State, v.Note = VarSet, "Made by Stackstead: 48 random characters, sealed. Read it in the app's Variables to sign in, or type your own there"
+			v.State, v.Note, v.made = VarSet, "Made by Stackstead: 48 random characters, sealed. Read it in the app's Variables to sign in, or type your own there", true
 		case ownSecret(e.Name) && e.Value == "":
-			v.State, v.Note = VarSet, "Made by Stackstead: 48 random characters, sealed"
+			v.State, v.Note, v.made = VarSet, "Made by Stackstead: 48 random characters, sealed", true
+		case selfRunKey(e.Name, selfRun) && e.Value == "":
+			// A service the stack runs itself takes any key it is started with (#1991).
+			v.State, v.Note, v.made = VarSet, "Made by Stackstead for the service this app runs itself: 48 random characters, sealed. Keep it: the service needs the same key at every start", true
 		case ownURLs[e.Name]:
 			v.State, v.Note = VarSet, "This app's address: its Stackstead address, or the domain you give it"
 		case isDatabaseAddress(e.Name) && !usable(e.Value):
@@ -1337,4 +1341,37 @@ func family(engine string) string {
 		return proto.EngineRedis
 	}
 	return engine
+}
+
+// selfRunServices are images of services a stack may run itself, and the
+// prefix of their variables (#1991).
+var selfRunServices = []struct{ image, prefix string }{
+	{"meilisearch", "MEILI_"}, {"typesense", "TYPESENSE_"}, {"minio", "MINIO_"},
+}
+
+// selfRunPrefixes are the variable prefixes of the services parts run.
+func selfRunPrefixes(parts []Part) []string {
+	var out []string
+	for _, x := range parts {
+		img := strings.ToLower(x.Image)
+		for _, s := range selfRunServices {
+			if strings.Contains(img, s.image) && !slices.Contains(out, s.prefix) {
+				out = append(out, s.prefix)
+			}
+		}
+	}
+	return out
+}
+
+// selfRunKey says whether name is the key a self-run service is started with,
+// which it takes whatever it is: a master key or a root password, and
+// Typesense's API key. A key such a service derives from its master
+// (MEILI_API_KEY) is never one (#1991).
+func selfRunKey(name string, prefixes []string) bool {
+	for _, p := range prefixes {
+		if strings.HasPrefix(name, p) && (strings.HasSuffix(name, "MASTER_KEY") || strings.HasSuffix(name, "ROOT_PASSWORD") || name == "TYPESENSE_API_KEY") {
+			return true
+		}
+	}
+	return false
 }
