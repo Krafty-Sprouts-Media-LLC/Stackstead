@@ -544,6 +544,7 @@ function useLinks(c: DatabaseCtx) {
 		// Linked but not deployed since: it changes nothing live yet.
 		staged: !l.deployed,
 		next: l.variable,
+		databases: l.databases ?? [],
 	}))
 	const candidates = services
 		.filter((x) => x.kind === 'app' && !linkedIds.has(x.id))
@@ -580,6 +581,7 @@ function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode
 	}
 	const last = useLast(unlinking)
 	const canLink = atLeast(c.w.role, 'developer')
+	const canShare = atLeast(c.w.role, 'admin')
 	const redis = redisLike(c.d.engine)
 	const engineName = c.d.engine === 'valkey' ? 'Valkey' : 'Redis'
 	const post = (serviceIds: string[], unlink?: boolean) =>
@@ -592,6 +594,27 @@ function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode
 				qc.invalidateQueries({ queryKey: ['database-links', c.w.id, c.s.id] }),
 				qc.invalidateQueries({ queryKey: ['projects', c.w.id, c.s.projectId, 'map'] }),
 			]),
+		)
+	// #2010: a MariaDB or MySQL link takes another linked part's database
+	// (web and worker of one WordPress), its own user granted on it now.
+	const [sharing, setSharing] = useState<{
+		app: ServiceSummary
+		from: { id: string; name: string; db: string }
+	} | null>(null)
+	const lastShare = useLast(sharing)
+	const share = (app: ServiceSummary, from: string) =>
+		api<{ ok: boolean; error?: string }>(
+			`/api/v1/workspaces/${c.w.id}/databases/${c.s.id}/users/${app.id}/share`,
+			{
+				method: 'POST',
+				body: { from },
+			},
+		).then((r) =>
+			Promise.all([
+				qc.invalidateQueries({ queryKey: ['service-variables', c.w.id, app.id] }),
+				qc.invalidateQueries({ queryKey: ['database-links', c.w.id, c.s.id] }),
+				qc.invalidateQueries({ queryKey: ['database-users', c.w.id, c.s.id] }),
+			]).then(() => r),
 		)
 	// A link not deployed yet changes nothing live, so Undo takes it back at once.
 	const undo = (app: ServiceSummary) =>
@@ -681,6 +704,28 @@ function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode
 		/>
 	)
 
+	const shareQuestion = (
+		<Confirm
+			open={!!sharing}
+			onOpenChange={(o) => !o && setSharing(null)}
+			title={`Use ${lastShare?.from.name}'s database for ${lastShare?.app.name}?`}
+			desc={`${lastShare?.app.name} reads and writes ${lastShare?.from.db}, the database ${lastShare?.from.name} uses, still signing in as its own user. Deploy ${lastShare?.app.name} afterwards so it uses it. Its own database is left as it is.`}
+			action="Use it"
+			onConfirm={async () => {
+				if (!lastShare) return
+				const r = await share(lastShare.app, lastShare.from.id)
+				if (r.ok)
+					toast.success(
+						`${lastShare.app.name} now uses ${lastShare.from.name}'s database. Deploy ${lastShare.app.name} so it reads it.`,
+					)
+				else
+					toast.error(
+						`${lastShare.app.name} now uses ${lastShare.from.name}'s database, but its user could not be given it yet: ${r.error ?? 'no reason given'}. Use Try again under Users.`,
+					)
+			}}
+		/>
+	)
+
 	// #837: Who reaches it draws each of the app's parts as one line, linked
 	// or not, with the variable it gets (redesign/v7 reach837.js).
 	if (draw) {
@@ -697,15 +742,33 @@ function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode
 				(err: Error) => toast.error(`Could not link ${app.name}. ${err.message}`),
 			)
 		const lines: Line[] = [
-			...links.linked.map(
-				(r): Line => ({
+			...links.linked.map((r): Line => {
+				const db = r.databases[0]
+				// Other linked parts whose database differs: this part can take theirs (#2010).
+				const others = mysqlLike(c.d.engine)
+					? links.linked.filter((o) => o.app.id !== r.app.id && o.databases[0] && o.databases[0] !== db)
+					: []
+				const sharedWith =
+					mysqlLike(c.d.engine) && db
+						? links.linked
+								.filter((o) => o.app.id !== r.app.id && o.databases[0] === db)
+								.map((o) => o.app.name)
+						: []
+				const where =
+					!mysqlLike(c.d.engine) || !db
+						? ''
+						: sharedWith.length > 0
+							? `, on ${db} with ${sharedWith.join(', ')}`
+							: `, on its own database ${db}`
+				return {
 					k: `link-${r.app.id}`,
 					label: r.app.name,
 					type: 'custom',
 					apply: 'deploy',
 					tip,
-					readonly,
-					hint: r.staged ? `Gets ${r.gets} at its next deploy` : 'Signs in as its own user',
+					readonly:
+						canShare || !others.length ? readonly : "Only admins and owners choose another part's database.",
+					hint: r.staged ? `Gets ${r.gets} at its next deploy` : `Signs in as its own user${where}`,
 					render: () => (
 						<Pick
 							label={`${r.app.name}: ${c.s.name}`}
@@ -713,17 +776,26 @@ function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode
 							disabled={!canLink || busy.has(r.app.id)}
 							options={[
 								['link', `Gets ${r.gets}`],
+								...(canShare
+									? others.map((o): [string, string] => [`share:${o.app.id}`, `Use ${o.app.name}'s database`])
+									: []),
 								['none', 'Not linked'],
 							]}
 							onChange={(v) => {
+								if (v.startsWith('share:')) {
+									const o = others.find((x) => `share:${x.app.id}` === v)
+									if (o)
+										setSharing({ app: r.app, from: { id: o.app.id, name: o.app.name, db: o.databases[0] } })
+									return
+								}
 								if (v !== 'none') return
 								if (r.staged) once(r.app.id, () => undo(r.app))
 								else setUnlinking(r.app)
 							}}
 						/>
 					),
-				}),
-			),
+				}
+			}),
 			...links.candidates.map(
 				(r): Line => ({
 					k: `link-${r.app.id}`,
@@ -752,6 +824,7 @@ function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode
 			<>
 				{lines.map(draw)}
 				{unlinkQuestion}
+				{shareQuestion}
 			</>
 		)
 	}

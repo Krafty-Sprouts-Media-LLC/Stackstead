@@ -415,6 +415,45 @@ describe("a database part's Settings", () => {
 		)
 	})
 
+	it("a MariaDB part's worker takes web's database, after confirming (#2010)", async () => {
+		const both = {
+			...MAP,
+			parts: [
+				...MAP.parts,
+				{ ...MAP.parts[0], id: 'a2', name: 'worker', kind: 'app', role: 'worker', reaches: ['d1'] },
+			],
+		}
+		const calls = api(
+			'owner',
+			{ engine: 'mariadb', version: '11.8' },
+			{
+				[`GET ${W}/projects/p1/map?env=e1`]: { body: both },
+				[`GET ${W}/databases/d1/links`]: {
+					body: {
+						links: [
+							{ ...WEB_LINK, databases: ['shop_web'] },
+							{ ...WORKER_LINK, deployed: true, live: true, databases: ['shop_worker'] },
+						],
+					},
+				},
+				[`POST ${W}/databases/d1/users/a2/share`]: { body: { ok: true, databases: ['shop_web'] } },
+			},
+		)
+		renderAt(`${SETTINGS}?part=app-db&sec=users`)
+		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
+		expect(
+			await within(linked).findByText('Signs in as its own user, on its own database shop_worker'),
+		).toBeInTheDocument()
+		await userEvent.click(within(linked).getByRole('combobox', { name: 'worker: app-db' }))
+		await userEvent.click(await screen.findByRole('option', { name: "Use web's database" }))
+		// Nothing is sent before the question is answered.
+		expect(calls.some((c) => c.path.endsWith('/share'))).toBe(false)
+		const ask = await screen.findByRole('alertdialog')
+		expect(ask).toHaveTextContent('shop_web')
+		await userEvent.click(within(ask).getByRole('button', { name: 'Use it' }))
+		await waitFor(() => expect(calls.find((c) => c.path.endsWith('/share'))?.body).toEqual({ from: 'a1' }))
+	})
+
 	it('shows a link made but not deployed yet at once, with Undo', async () => {
 		// The link is made; the part has not deployed since.
 		const staged = {
