@@ -124,11 +124,20 @@ func (r *Reconciler) pitrJob(ctx context.Context, res proto.JobResult, kind prot
 	if err != nil || len(list) == 0 {
 		return fail("The base backup finished, but the storage does not list it: %v", err)
 	}
+	newest := list[len(list)-1]
 	// A quiet database writes nothing more, so no change would be sent after
 	// the base backup and the window would stay shut (#1949): write one, after
-	// WAL-G's finish time, which is where the window starts.
+	// WAL-G's finish time, which is where the window starts. A spool copied
+	// with whole-second times (busybox cp -p) reads that change as sent in
+	// the second it was made, so the change waits for the second after the
+	// finish, or it could read as before it (#1959).
+	if wait := time.Until(newest.Finish.Truncate(time.Second).Add(time.Second)); wait > 0 && wait <= 2*time.Second {
+		select {
+		case <-ctx.Done():
+		case <-time.After(wait):
+		}
+	}
 	r.nudgeWAL(ctx, b.Database)
-	newest := list[len(list)-1]
 	res.Backup.Base = &proto.PITRBase{Name: newest.Name, Bytes: newest.Compressed, FinishedAt: newest.Finish}
 	// Keep the newest base backup at or before KeepFrom and everything
 	// after it: the window reaches back to KeepFrom, and no further.

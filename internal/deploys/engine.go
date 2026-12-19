@@ -1518,8 +1518,8 @@ func (e *Engine) firstOnGitHub(ctx context.Context, q db.Querier, req Request, s
 	// never run it (#1915).
 	var ran bool
 	if err := q.QueryRow(ctx, `select coalesce(bool_or(status = 'succeeded'), false), coalesce(bool_or(status = 'failed'), false)
-		from deployments where workspace_id = $1 and $2 = any(service_ids) and snapshot->($2::text)->>'image' = $3`,
-		s.WorkspaceID, s.ID, s.Image).Scan(&ran, &failed); err != nil || ran {
+		from deployments where workspace_id = $1 and environment_id = $4 and $2 = any(service_ids) and snapshot->($2::text)->>'image' = $3`,
+		s.WorkspaceID, s.ID, s.Image, s.EnvironmentID).Scan(&ran, &failed); err != nil || ran {
 		return "", false, err
 	}
 	if err := q.QueryRow(ctx, `select coalesce(git_branch, '') from environments where id = $1`, s.EnvironmentID).Scan(&branch); err != nil {
