@@ -170,6 +170,8 @@ On an app's first deploy with a new database, the deploy starts the database, ma
 
 The part panel says, for each linked part, whether it signed in and when. Under **Users** on the database's **Settings** tab, each part's user is listed with its sign-in. Only the names show; no password is ever shown.
 
+**MariaDB and MySQL: one database for parts that are one program.** In a MariaDB or MySQL part, each linked part gets a database of its own, named for its user. Parts that are one program, such as a WordPress site's `web` and its `worker`, must read the same tables. When you add an app or import a Compose file, parts whose own variables named the same database (`WORDPRESS_DB_NAME: wordpress` on both) share that database, each still signing in as its own user. For an app added before Stackstead 2.0.9, open the database's **Settings** tab, and under **Who reaches it** choose **Use web's database** on the worker's line (admins and owners). Its user is given web's database at once; deploy the worker so it uses it. Its own database is left as it is.
+
 **Change password** (admins and owners) changes one app's password without cutting the app off. A second user takes over, the app's part is deployed again with the new address (the same image, nothing built, nothing staged), the second user signs in, and the first is removed. The app keeps answering while this happens. If it cannot sign in, it goes back to its first user, and the change says so.
 
 ## Connect from your computer
