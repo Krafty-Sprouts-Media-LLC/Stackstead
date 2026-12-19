@@ -7,6 +7,7 @@
 // follows on the same page (AddAppDeploy.tsx).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { CheckIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
 import { type Policy, policiesQuery, type Storage, storagesQuery } from '@/api/backups'
@@ -1417,7 +1418,13 @@ function Choose({
 						<div key={v.name} data-v7="vrow" className="grid items-center gap-3.5 py-2 page:grid-cols-vrow">
 							<label htmlFor={`var-${v.name}`} className="min-w-0">
 								<span className="font-mono text-mono font-medium break-all">{v.name}</span>
-								{required(v) ? (
+								{/* The tag follows the field: a value given is no longer a to-do (#1991). */}
+								{values[v.name]?.trim() ? (
+									<Tag className="ml-2 bg-ok-soft text-ok-ink">
+										<CheckIcon className="size-3" aria-hidden="true" />
+										Given
+									</Tag>
+								) : required(v) ? (
 									<Tag className="ml-2 bg-warn-soft text-warn-ink">Needed</Tag>
 								) : (
 									<Tag className="ml-2">Optional</Tag>
@@ -1427,7 +1434,11 @@ function Choose({
 										{v.reason ?? `${name} cannot start without it.`}
 									</span>
 								)}
-								{v.note && <span className="block text-fine text-ink-3">{v.note}</span>}
+								{!required(v) && optionalWhy(v.name, parts) ? (
+									<span className="block text-fine text-ink-3">{optionalWhy(v.name, parts)}</span>
+								) : (
+									v.note && <span className="block text-fine text-ink-3">{v.note}</span>
+								)}
 							</label>
 							<SecretInput
 								plain
@@ -1578,6 +1589,23 @@ function Choose({
 			</Sec>
 		</Page>
 	)
+}
+
+/**
+ * What leaving an optional variable empty does (#1991): an override of an
+ * address Stackstead sets for a database it runs, a name only tests read, or
+ * else nothing the Compose file needs. "" when it is none of these and the
+ * row's own note says enough.
+ */
+export function optionalWhy(name: string, parts: { kind: string; engine?: string }[]): string {
+	const n = name.toUpperCase()
+	if (/(^|_)TESTS?_/.test(n)) return "Only used when running tests, so it's not needed on a server."
+	const runs = (re: RegExp) => parts.some((p) => p.kind === 'database' && re.test(p.engine ?? ''))
+	if (n.endsWith('DATABASE_URL') && n !== 'DATABASE_URL' && runs(/postgres|mysql|mariadb/))
+		return 'Empty is fine: Stackstead sets DATABASE_URL for the database it runs. Fill this only to use a different one.'
+	if (n.endsWith('REDIS_URL') && n !== 'REDIS_URL' && runs(/redis|valkey/))
+		return 'Empty is fine: Stackstead sets REDIS_URL for the Redis it runs. Fill this only to use a different one.'
+	return "Empty leaves it unset: the Compose file doesn't require it."
 }
 
 /**

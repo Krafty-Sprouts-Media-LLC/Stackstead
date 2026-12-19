@@ -1466,6 +1466,60 @@ describe('Add an app', () => {
 		expect(screen.getByRole('switch', { name: 'Keep worker' })).not.toBeChecked()
 	})
 
+	// #1991: a Needed variable's tag follows its field, and an optional one says what
+	// leaving it empty does.
+	it('marks a filled Needed variable Given, and says what an empty optional one means', async () => {
+		api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						parts: [
+							happy.parts[0],
+							{
+								name: 'postgres',
+								kind: 'database',
+								engine: 'postgres',
+								version: '18',
+								what: 'A PostgreSQL Stackstead runs',
+								memoryMb: 512,
+								public: false,
+							},
+						],
+						variables: [
+							{ name: 'FAL_KEY', state: 'need', note: '', required: true },
+							{
+								name: 'CUSTOM_DATABASE_URL',
+								state: 'need',
+								note: 'Its example value points at a developer’s computer or is a placeholder. Give the real one.',
+							},
+							{ name: 'CUSTOM_TEST_DATABASE_URL', state: 'need', note: '' },
+							{ name: 'SENTRY_DSN', state: 'need', note: '' },
+						],
+					},
+					servers: [test01],
+				},
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		const row = (n: string) => document.querySelector(`label[for="var-${n}"]`) as HTMLElement
+		expect(within(await waitFor(() => row('FAL_KEY'))).getByText('Needed')).toBeInTheDocument()
+		await userEvent.type(document.getElementById('var-FAL_KEY') as HTMLInputElement, 'fal-123')
+		expect(within(row('FAL_KEY')).getByText('Given')).toBeInTheDocument()
+		expect(within(row('FAL_KEY')).queryByText('Needed')).not.toBeInTheDocument()
+		await userEvent.clear(document.getElementById('var-FAL_KEY') as HTMLInputElement)
+		expect(within(row('FAL_KEY')).getByText('Needed')).toBeInTheDocument()
+		expect(
+			within(row('CUSTOM_DATABASE_URL')).getByText(/Empty is fine: Stackstead sets DATABASE_URL/),
+		).toBeInTheDocument()
+		expect(within(row('CUSTOM_DATABASE_URL')).queryByText(/developer’s computer/)).not.toBeInTheDocument()
+		expect(
+			within(row('CUSTOM_TEST_DATABASE_URL')).getByText(/Only used when running tests/),
+		).toBeInTheDocument()
+		expect(within(row('SENTRY_DSN')).getByText(/Empty leaves it unset/)).toBeInTheDocument()
+	})
+
 	it('offers the Railpack part left out when no app code was found, and keeps it when asked (#1707)', async () => {
 		const happyPart = {
 			name: 'happy',
