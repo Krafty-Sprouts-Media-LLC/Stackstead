@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.0.6] - 2026-12-19
+
+An emergency fix: an app with more than one public part (an `api` and a `web`, say) can now give each its own domain, and every address says which part it reaches. Before, a new domain always went to the first part by name. Update with the **Update** button.
+
+### Fixes
+
+- **Addresses: a domain goes to the part you choose.** An app with more than one public part (say `api` and `web`) put every new domain on the first part by name, so `example.com` reached the API instead of the website, and nothing showed it. **Add a domain** now has a part picker, which starts on `web` when there is one, and each address says which part it reaches. To move a domain added to the wrong part, make another of that part's addresses the main one, remove the domain, then add it again for the right part (#1983).
+
 ## [2.0.5] - 2026-12-19
 
 Build on GitHub builds faster: the cache works on any deploy branch, and a public repository's arm64 images build on GitHub's own ARM machines. Add an app makes the app's own secrets, such as ENCRYPTION_KEY or the owner's password. A release step killed for memory says so and how to fix it. People who see only some apps see only those in Activity and alert emails. The Backups page sizes and the .env view on Every part read more clearly. Update with the **Update** button; helpers update themselves.

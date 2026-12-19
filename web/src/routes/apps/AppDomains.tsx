@@ -182,6 +182,9 @@ export function AppDomains({
 	const results = useQueries({ queries: web.map((p) => addressListQuery(w.id, p.id)) })
 	const [host, setHost] = useState('')
 	const [mainPick, setMakeMain] = useState<boolean | null>(null)
+	// Which public part a new domain is for (#1983): web when there is one, as most
+	// apps serve their site from it, else the first; chosen when there are several.
+	const [partPick, setPartPick] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 	const [checking, setChecking] = useState<string | null>(null)
@@ -208,10 +211,14 @@ export function AppDomains({
 	const limits = LIMITS.includes(limit)
 		? LIMITS
 		: [...LIMITS, limit].sort((x, y) => (x || 100 * MB) - (y || 100 * MB))
+	const target =
+		web.find((p) => p.id === partPick) ?? web.find((p) => p.name.toLowerCase() === 'web') ?? web[0]
+	// Each part has its own main address: the one the chosen part has now.
+	const targetMain = lines.find((l) => l.part.id === target?.id && roleOf(l.a) === 'main')
 	// Checked unless the main address is already a domain of yours, as drawn.
-	const makeMain = mainPick ?? main?.a.kind !== 'own'
+	const makeMain = mainPick ?? targetMain?.a.kind !== 'own'
 	const waiting = checking ? lines.find((l) => l.a.host === checking) : undefined
-	const target = web[0]
+	const several = web.length > 1
 
 	// While a new domain waits for its DNS, look every few seconds.
 	useEffect(() => {
@@ -361,6 +368,23 @@ export function AppDomains({
 							onChange={(e) => setHost(e.target.value)}
 							className="h-9 min-w-0 flex-add rounded-9 bg-bg px-2.75 shadow-edge transition-edge outline-none focus:shadow-focus"
 						/>
+						{several && (
+							<select
+								aria-label="For which part"
+								value={target?.id}
+								onChange={(e) => {
+									setPartPick(e.target.value)
+									setMakeMain(null)
+								}}
+								className="h-9 rounded-9 bg-bg px-2.5 shadow-edge outline-none focus:shadow-focus"
+							>
+								{web.map((p) => (
+									<option key={p.id} value={p.id}>
+										For {p.name}
+									</option>
+								))}
+							</select>
+						)}
 						<label data-v7="dm7-chk" className="inline-flex items-center gap-2 text-more text-ink-2">
 							<input
 								type="checkbox"
@@ -449,6 +473,13 @@ export function AppDomains({
 								<span className="min-w-0">
 									<b className="block font-semibold break-all">{a.host}</b>
 									<span className="block text-fine text-ink-3">
+										{/* Which part it reaches, when the app has several public ones (#1983). */}
+										{several && (
+											<>
+												<span className="font-medium text-ink-2">{l.part.name}</span>
+												{' · '}
+											</>
+										)}
 										{a.kind === 'own'
 											? 'Your domain'
 											: a.kind === 'kept'
