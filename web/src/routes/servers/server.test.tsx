@@ -412,6 +412,43 @@ describe('one server', () => {
 				await screen.findByText('Counted for its apps 712 MB of 11.4 GB · in use 3.8 GB'),
 			).toBeInTheDocument()
 		})
+
+		// #2039: the server counts its own busiest moment, less than its apps' own figures added up.
+		it('says why its apps add up to more than the server counts', async () => {
+			api(
+				{ ...big, bookedBytes: 5 * GB },
+				{
+					[`GET ${W}/overview?range=1h`]: {
+						body: booked([
+							{ bookedBytes: 4 * GB, limitBytes: 8 * GB, memBytes: 2 * GB },
+							{ bookedBytes: 2.1 * GB, limitBytes: 4 * GB, memBytes: GB },
+						]),
+					},
+				},
+			)
+			renderAt('/w1/servers/s1')
+			expect(
+				await screen.findByText(
+					'Their own figures add up to 6.1 GB: they are not all busy at once, so the server counts its own busiest moment.',
+				),
+			).toBeInTheDocument()
+		})
+
+		// #2040: each app's CPU, and a part with no limit said, not left out of the limit unsaid.
+		it("says each app's CPU and which parts have no limit", async () => {
+			api(big, {
+				[`GET ${W}/overview?range=1h`]: {
+					body: booked([
+						{ bookedBytes: GB, limitBytes: GB, memBytes: 512 * MB, cpuPct: 20.5 },
+						{ bookedBytes: 512 * MB, limitBytes: 11.4 * GB, memBytes: 300 * MB, cpuPct: 0.25 },
+					] as never),
+				},
+			})
+			renderAt('/w1/servers/s1')
+			expect(await screen.findByRole('columnheader', { name: 'CPU' })).toBeInTheDocument()
+			expect(screen.getByText('21%')).toBeInTheDocument()
+			expect(screen.getByText(/· no limit on 1 part/)).toBeInTheDocument()
+		})
 	})
 
 	it('says when visitors cannot reach it, with the cause and Restart it for a stopped proxy (#455)', async () => {

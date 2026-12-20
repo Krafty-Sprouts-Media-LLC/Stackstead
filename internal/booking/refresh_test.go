@@ -227,6 +227,9 @@ func TestServerSQLCountsQueuedAndCopies(t *testing.T) {
 	w.part(w.env, "paused", "app", `{"memoryBytes": 536870912, "paused": true}`, false)
 	w.part(w.env, "cron", "app", `{"memoryBytes": 536870912, "schedule": "* * * * *"}`, false)
 	w.refresh()
+	// web's two copies are busiest together at 636 MB in an hour, 15 % more
+	// 768 MB; a server never counts less than its largest part's whole
+	// booking, both copies' 896 MB (#2039).
 	if got, want := w.onServer(), 2*448*mib+256*mib+256*mib; got != want {
 		t.Fatalf("server books %d MiB, want %d", got/mib, want/mib)
 	}

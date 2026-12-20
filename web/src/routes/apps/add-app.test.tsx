@@ -1268,7 +1268,7 @@ describe('Add an app', () => {
 		})
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
-		expect(await screen.findByText(/No server has that much free/)).toBeInTheDocument()
+		expect(await screen.findByText(/No server has that much room/)).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /test-01/ })).toBeDisabled()
 	})
 
@@ -1289,7 +1289,7 @@ describe('Add an app', () => {
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		expect(
 			await screen.findByText(
-				/Fits on no server that is online: serverla has 1\.2 GB free, this needs 2\.4 GB set aside/,
+				/Fits on no server that is online: serverla has 1\.2 GB of room, this needs about 2\.4 GB/,
 			),
 		).toBeInTheDocument()
 		expect(screen.getByText(/Offline\./)).toBeInTheDocument()
@@ -1352,7 +1352,7 @@ describe('Add an app', () => {
 		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
 		expect(
 			await screen.findByText(
-				'test-01 was chosen, but Happy needs about 1 GB set aside and it has 824 MB free. apps-01 is chosen instead.',
+				'test-01 was chosen, but Happy needs about 1 GB of room and it has 824 MB. apps-01 is chosen instead.',
 			),
 		).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /apps-01/ })).toHaveAttribute('aria-pressed', 'true')
@@ -1372,7 +1372,7 @@ describe('Add an app', () => {
 		)
 		renderAt('/w1/new/app?server=s1')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
-		expect(await screen.findByText(/No server has that much free/)).toBeInTheDocument()
+		expect(await screen.findByText(/No server has that much room/)).toBeInTheDocument()
 		expect(screen.queryByText(/was chosen, but/)).toBeNull()
 	})
 
@@ -2035,7 +2035,7 @@ describe('Add an app, memory booked beside the ceilings (#1619)', () => {
 			),
 		).toBeInTheDocument()
 		const sum = screen.getByRole('complementary', { name: 'Summary' })
-		expect(within(sum).getByText('1.5 GB limits · sets aside about 700 MB')).toBeInTheDocument()
+		expect(within(sum).getByText('1.5 GB limits · needs about 700 MB of room')).toBeInTheDocument()
 		expect(within(sum).getByText('biokposerver · 7.2 GB left after')).toBeInTheDocument()
 	})
 

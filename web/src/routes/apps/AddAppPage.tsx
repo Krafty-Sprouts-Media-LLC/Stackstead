@@ -560,7 +560,7 @@ function fitText(s: ServerFit & { fits: boolean }, need: number, name: string, l
 			? s.totalMb === 0
 				? `Waiting: ${s.name} has not said yet how much memory it has.`
 				: `Does not fit: ${largest.name} may use up to ${size(largest.memoryMb)}, more than ${s.name} can give.`
-			: `Does not fit: ${name} needs about ${size(need)} set aside.`
+			: `Does not fit: ${name} needs about ${size(need)} of room.`
 	// A server not reporting says so first, whatever room it has (#1617).
 	if (s.online === false) {
 		return (
@@ -994,7 +994,7 @@ function Choose({
 			`${kept.length}${dbs ? `, ${dbs} run by Stackstead` : ''}${stillOut.length ? `, ${stillOut.map((p) => p.name).join(', ')} left out` : ''}`,
 		],
 		['Server', chosen ? `${chosen.name} · ${size(chosen.freeMb - need)} left after` : 'None fits'],
-		['Memory', `${size(ceilingMb(parts))} limits · sets aside about ${size(need)}`],
+		['Memory', `${size(ceilingMb(parts))} limits · needs about ${size(need)} of room`],
 		['Release step', release.trim() || 'None'],
 		[
 			'Address',
@@ -1243,8 +1243,8 @@ function Choose({
 			<Sec title="Where it runs" v7="runs">
 				{passed && (
 					<p data-v7="passed" className="mt-1.5 text-note text-warn-ink">
-						{passed.name} was chosen, but {proposal.name} needs about {size(need)} set aside and it has{' '}
-						{size(passed.freeMb)} free. {chosen?.name} is chosen instead.
+						{passed.name} was chosen, but {proposal.name} needs about {size(need)} of room and it has{' '}
+						{size(passed.freeMb)}. {chosen?.name} is chosen instead.
 					</p>
 				)}
 				<div className="mt-2.5 grid grid-cols-srv gap-2.5">
@@ -1267,7 +1267,7 @@ function Choose({
 						>
 							<b className="font-semibold">{s.name}</b>
 							<span className="block text-note text-ink-3">
-								{s.spec}, {size(s.freeMb)} free
+								{s.spec}, {size(s.freeMb)} room for new apps
 							</span>
 							<span className="mt-1 block text-note">{fitText(s, need, proposal.name, largest)}</span>
 						</button>
@@ -1286,13 +1286,13 @@ function Choose({
 							<>
 								Fits on no server that is online
 								{roomiest
-									? `: ${roomiest.name} has ${size(roomiest.freeMb)} free, this needs ${size(need)} set aside`
+									? `: ${roomiest.name} has ${size(roomiest.freeMb)} of room, this needs about ${size(need)}`
 									: ''}
 								. Lower the parts' memory, or add a bigger server.
 							</>
 						) : (
 							<>
-								{proposal.name} needs about {size(need)} set aside. No server has that much free. Make parts
+								{proposal.name} needs about {size(need)} of room. No server has that much room. Make parts
 								smaller above, or add a bigger server.
 							</>
 						)}
