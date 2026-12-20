@@ -211,7 +211,7 @@ function Host({
 							Empty. Add its first app
 						</Go>
 					)}
-					{!unread && <span className="text-ink-3">{fmtBytes(free)} free</span>}
+					{!unread && <span className="text-ink-3">{fmtBytes(free)} room left</span>}
 				</p>
 			</div>
 			<div className="grid gap-1 text-note text-ink-3 md:w-37.5 md:shrink-0">

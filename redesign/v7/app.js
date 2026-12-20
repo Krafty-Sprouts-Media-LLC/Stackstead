@@ -75,7 +75,11 @@ const partMem = (p) => (p.external ? 0 : p.memLimit * (p.kind === 'web' ? p.copi
 const appLimit = (a) => sum(a.parts, partMem)
 const appMem = (a) => sum(a.parts, (p) => p.mem * (p.kind === 'web' ? p.running : 1))
 
-function reservedMb(s) { return s.sysMb + sum(appsOn(s.id), appLimit) }
+// What a part counts against its server's room (#1619, #2034): its busiest moment this week and a
+// quarter more, in 64 MB steps, at least 64 MB, never above its limit.
+const partBooked = (p) => (p.external ? 0 : Math.min(p.memLimit, Math.max(64, Math.ceil((p.mem * 1.25) / 64) * 64)) * (p.kind === 'web' ? p.running : 1))
+const appBooked = (a) => sum(a.parts, partBooked)
+function reservedMb(s) { return s.sysMb + sum(appsOn(s.id), appBooked) }
 function usedMb(s) { return s.sysMb + sum(appsOn(s.id), appMem) }
 function freeMb(s) { return s.ramMb - reservedMb(s) }
 function memPct(s) { return Math.round((usedMb(s) / s.ramMb) * 100) }

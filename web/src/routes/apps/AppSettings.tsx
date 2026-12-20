@@ -642,6 +642,20 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 						...booksLine(s, c.server),
 						tip: 'The memory Stackstead keeps free on its server for this part, so another app cannot take it. The memory above stays the most it may use.',
 					},
+					{
+						k: 'bookFull',
+						label: 'Keep its full size',
+						type: 'switch' as const,
+						value: s.bookedWhy === 'full',
+						def: false,
+						apply: 'now' as const,
+						readonly: notDev,
+						tip: 'For a part that rarely needs much but then needs it all (a video worker, an import): its whole limit stays set aside on its server, whatever it uses most days, so a new app never takes the room it needs then.',
+						save: async (x: unknown) => {
+							await api(`${wsPath(w.id)}/services/${s.id}/book-full`, { method: 'PUT', body: { on: !!x } })
+							await refresh(w.id, s.id, s.environmentId)
+						},
+					},
 				]
 			: []),
 		staged({
@@ -1591,6 +1605,10 @@ export function booksLine(
 	let text = `about ${b}`
 	let why: string
 	switch (s.bookedWhy) {
+		case 'full':
+			text = b
+			why = `Kept at its whole limit, whatever it uses, as Keep its full size is on.`
+			break
 		case 'measured': {
 			text = b
 			const peak = s.bookedPeakBytes ?? 0
@@ -1602,6 +1620,7 @@ export function booksLine(
 					: `It follows what the part really uses: ${was}, and it keeps a quarter more for room.`
 			break
 		}
+		case 'yours':
 		case 'kind':
 		case 'half':
 			why = startWords(s.bookedWhy, limitMb, bookedMb, fmtMb)

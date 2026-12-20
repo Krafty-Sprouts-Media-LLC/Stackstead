@@ -62,7 +62,7 @@ function srv7Cards(s) {
 		<div class="sec-h"><h2 class="h2">How it is doing</h2>${segHTML('homeRange', [['live', 'Live'], ['24h', '24 hours'], ['7d', '7 days']], r, 'sm')}</div>
 		<div class="v7c-charts">
 			${card({ k: 'CPU', v: `<span data-b="scpu:${s.id}">${BIND.scpu(s.id)}</span><small>of ${s.vcpu} CPUs</small>`, d: 'Steady', chart: ch('s7c-' + s.id, () => history('scpu' + s.id, s.cpu, 3, r === 'live' ? 'live' : r), { color: 'var(--ink-2)', fill: 'var(--fill)', fmt: (v) => Math.round(v) + '%' }) })}
-			${card({ k: 'Memory in use', v: `<span data-b="smem:${s.id}">${BIND.smem(s.id)}</span><small>of ${fmtMb(s.ramMb)}</small>`, d: `${fmtMb(freeMb(s))} free to set aside`, chart: ch('s7m-' + s.id, () => history('smem' + s.id, usedMb(s), usedMb(s) * 0.03, r === 'live' ? 'live' : r), { color: 'var(--ink-2)', fill: 'var(--fill)', max: s.ramMb * 1.05, limit: s.ramMb, fmt: fmtMb }) })}
+			${card({ k: 'Memory in use', v: `<span data-b="smem:${s.id}">${BIND.smem(s.id)}</span><small>of ${fmtMb(s.ramMb)}</small>`, d: `${fmtMb(freeMb(s))} room for new apps`, chart: ch('s7m-' + s.id, () => history('smem' + s.id, usedMb(s), usedMb(s) * 0.03, r === 'live' ? 'live' : r), { color: 'var(--ink-2)', fill: 'var(--fill)', max: s.ramMb * 1.05, limit: s.ramMb, fmt: fmtMb }) })}
 			${card({ k: 'Disk', v: `${diskPct(s)}<small>% of ${s.diskGb} GB</small>`, d: `Full in ${fullIn}`, warn: diskPct(s) >= 80, bad: diskPct(s) >= 80, chart: ch('s7d-' + s.id, () => history('sdisk' + s.id, s.diskUsed, 0.4, r === 'live' ? '24h' : r), { color: diskPct(s) >= 80 ? 'var(--warn)' : 'var(--ink-2)', fill: 'var(--fill)', max: s.diskGb, limit: s.diskGb * 0.9, fmt: (v) => fmtGb(v) }) })}
 			${card({ k: 'Network', v: `<span data-b="snet:${s.id}">${BIND.snet(s.id)}</span>`, d: 'In and out', chart: ch('s7n-' + s.id, () => history('snet' + s.id, s.net, 0.6, r === 'live' ? 'live' : r), { fmt: (v) => v.toFixed(1) + ' MB/s' }) })}
 		</div>
@@ -82,19 +82,19 @@ function srv7Overview(s) {
 			<section>
 				<div class="sec-h"><h2 class="h2">What runs here <span class="sub num">${apps.length}</span></h2><button class="btn ghost sm" data-act="addTo" data-a="${s.id}">${ic('plus', 'sm')}Add an app here</button></div>
 				<div class="tb7" style="--cols:minmax(160px,1.3fr) 90px minmax(160px,1.4fr) 70px 84px">
-					<div class="tb7-h" aria-hidden="true"><span>App</span><span>Parts</span><span>Memory, used of set aside</span><span>Share</span><span></span></div>
+					<div class="tb7-h" aria-hidden="true"><span>App</span><span>Parts</span><span>Memory: in use, counted, its limit</span><span>Share</span><span></span></div>
 					${apps.map((a) => {
 						const pct = Math.round((appLimit(a) / s.ramMb) * 100)
 						return `<div class="tb7-r">
 							<a class="tb7-n" href="#/app/${a.id}">${monoTile(a, 'xs')}<span><b>${esc(a.name)}</b>${needsYou(a) ? `<span class="count bad num" style="margin-left:6px">${needsYou(a)}</span>` : ''}</span></a>
 							<span>${plural(a.parts.filter((p) => !p.external).length, 'part')}</span>
-							<span class="tb7-bar"><span class="num">${fmtMb(appMem(a))} of ${fmtMb(appLimit(a))}</span>${meter((appMem(a) / appLimit(a)) * 100)}</span>
+							<span class="tb7-bar"><span class="num">${fmtMb(appMem(a))}<span class="muted"> · ${fmtMb(appBooked(a))} counted · ${fmtMb(appLimit(a))} limit</span></span>${meter(Math.min(100, (appMem(a) / appBooked(a)) * 100))}</span>
 							<span class="num">${pct}%</span>
 							<span class="tb7-a"><a class="btn ghost icon sm" href="#/app/${a.id}/logs" aria-label="Logs" data-tip="Its logs">${ic('logs', 'sm')}</a><div class="rel"><button class="btn ghost icon sm" data-act="menu" data-a="mv-${a.id}" aria-label="More">${ic('more')}</button>${S.ui.menu === 'mv-' + a.id ? `<div class="menu" style="right:0;top:34px"><p class="tiny muted" style="padding:4px 10px">Move to</p>${hosts().filter((h) => h.id !== s.id).map((h) => { const fits = freeMb(h) >= appLimit(a); return `<button class="${fits ? '' : 'dim'}" data-act="moveApp" data-a="${a.id}|${h.id}">${ic('arrow')}<span>${h.name}<small>${fits ? fmtMb(freeMb(h)) + ' free, fits' : 'Needs ' + fmtMb(appLimit(a)) + ', has ' + fmtMb(freeMb(h))}</small></span></button>` }).join('')}</div>` : ''}</div></span>
 						</div>`
 					}).join('') || `<p class="empty" style="padding:18px">Nothing runs here yet.</p>`}
 				</div>
-				<p class="small muted" style="margin-top:10px"><span style="display:block">Set aside ${fmtMb(reservedMb(s) - s.sysMb).replace(/ GB$/, s.ramMb >= 1000 && reservedMb(s) - s.sysMb >= 1000 ? '' : ' GB')} of ${fmtMb(s.ramMb)} · in use ${fmtMb(usedMb(s))}</span><span style="display:block">${fmtMb(Math.max(1024, s.ramMb / 10))} kept free for the system and builds.</span></p>
+				<p class="small muted" style="margin-top:10px"><span style="display:block">Counted for its apps ${fmtMb(reservedMb(s) - s.sysMb).replace(/ GB$/, s.ramMb >= 1000 && reservedMb(s) - s.sysMb >= 1000 ? '' : ' GB')} of ${fmtMb(s.ramMb)} · in use ${fmtMb(usedMb(s))}</span><span style="display:block">${fmtMb(Math.max(1024, s.ramMb / 10))} kept free for the system and builds.</span></p>
 			</section>
 			<aside class="v7-side">
 				<section>

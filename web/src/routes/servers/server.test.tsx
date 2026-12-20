@@ -185,13 +185,13 @@ describe('one server', () => {
 		expect(screen.queryByText('Running, disk 85% full')).not.toBeInTheDocument()
 	})
 
-	it('words each card as drawn: CPUs, steady, free to set aside, MB/s in and out', async () => {
+	it('words each card as drawn: CPUs, steady, room for new apps, MB/s in and out', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
 		const figs = await screen.findByRole('region', { name: 'How it is doing' })
 		expect(within(figs).getByLabelText('CPU')).toHaveTextContent(/of \d+ CPUs?/)
 		expect(within(figs).getByText('Steady')).toBeInTheDocument()
-		expect(within(figs).getByText(/free to set aside$/)).toBeInTheDocument()
+		expect(within(figs).getByText(/room for new apps$/)).toBeInTheDocument()
 		expect(within(figs).getByText('MB/s')).toBeInTheDocument()
 		expect(within(figs).getByText('In and out')).toBeInTheDocument()
 	})
@@ -375,10 +375,10 @@ describe('one server', () => {
 				},
 			})
 			renderAt('/w1/servers/s1')
-			expect(await screen.findByText('Set aside 6.1 of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
+			expect(await screen.findByText('Counted for its apps 6.1 of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
 			expect(screen.getByText('1.1 GB kept free for the system and builds.')).toBeInTheDocument()
 			// Free to book: 11.4 less 6.1 booked less the 1.1 kept free.
-			expect(screen.getByText('4.2 GB free to set aside')).toBeInTheDocument()
+			expect(screen.getByText('4.2 GB room for new apps')).toBeInTheDocument()
 		})
 
 		// #1731: a member sees only some apps; the server says what it books in all.
@@ -392,8 +392,8 @@ describe('one server', () => {
 				},
 			)
 			renderAt('/w1/servers/s1')
-			expect(await screen.findByText('Set aside 8 of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
-			expect(screen.getByText('2.3 GB free to set aside')).toBeInTheDocument()
+			expect(await screen.findByText('Counted for its apps 8 of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
+			expect(screen.getByText('2.3 GB room for new apps')).toBeInTheDocument()
 		})
 
 		it('counts a part an older control server sends without a booking by its limit, else its use', async () => {
@@ -406,7 +406,7 @@ describe('one server', () => {
 				},
 			})
 			renderAt('/w1/servers/s1')
-			expect(await screen.findByText('Set aside 712 MB of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
+			expect(await screen.findByText('Counted for its apps 712 MB of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
 		})
 	})
 

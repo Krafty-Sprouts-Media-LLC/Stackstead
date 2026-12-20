@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changed
+
+- **Room for new apps follows what your apps really use, better** (#2034). Stackstead already counts each part's busiest moment of the week, not its memory limit, when it decides whether an app fits. Three things now make that count closer to what really runs:
+  - **A new part starts at what your own parts of its kind use.** A new StacksteadPress site's `web`, `worker`, `mariadb` and `redis` count what your other StacksteadPress sites' parts of the same name use, from the first minute, instead of half their limits for a whole day. Add an app shows it: "what your own parts of this kind use at their busiest".
+  - **A part that gets busy counts at once.** When a part uses more than it is counted for, it counts what it uses now, plus a quarter, without waiting for the hourly update, so a new app is never placed on top of it. It counts less again only from the week's peak.
+  - **Keep its full size**, a switch in a part's **Parts & resources** settings, counts its whole limit whatever it uses most days: for a part that rarely needs much but then needs it all, such as a video worker. It applies at once, with no deploy.
+- **The server page says what each number is.** "Free to set aside" reads **room for new apps**; each app shows what it uses, what it is counted for, and its limit, where "2.0 GB of 6.1 GB set aside" read as if the whole limit were held. On Home, each server's "free" reads **room left**.
+
 ## [2.0.11] - 2026-12-19
 
 Servers no longer run out of room for new apps, variables that refer to other references get their final value, and backups wait for a busy server instead of skipping the day. Update with the **Update** button; helpers update themselves.
