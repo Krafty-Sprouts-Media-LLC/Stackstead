@@ -77,3 +77,35 @@ func TestLearningFullAndScheduledCountOnTop(t *testing.T) {
 		t.Fatalf("busy now: server counts %d MiB, want %d", got/mib, want/mib)
 	}
 }
+
+// A deploy runs the new container beside the old one: in that hour the part is
+// still one copy, and counts its largest container's peak, not both (#2045).
+func TestADeployHourCountsThePartOnce(t *testing.T) {
+	w := setup(t)
+	gb := `{"memoryBytes": 2147483648}`
+	a := w.part(w.env, "a", "app", gb, false)
+	b := w.part(w.env, "b", "app", gb, false)
+	w.hours(a, "c1", flat(48, 1024*mib)...)
+	w.hours(b, "c1", flat(48, 1024*mib)...)
+	// The newest hour, a deploy of each: a second container at the same peak.
+	w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, samples) values ($1, $2, 'c2', $3, 3600, $3, $4, $4, 10), ($5, $2, 'c2', $3, 3600, $3, $4, $4, 10)`,
+		a, w.server, w.now.Add(-time.Hour), 1024*mib, b)
+	w.refresh()
+	// 2048 MB in each hour, 15 % more 2368 MB; summing the containers would say 4096 MB.
+	if got, want := w.onServer(), int64(2368)*mib; got != want {
+		t.Fatalf("server counts %d MiB, want %d", got/mib, want/mib)
+	}
+}
+
+// A part still in its first day stores its estimate, so its page can say why
+// it counts what it does (#2045).
+func TestALearningPartStoresItsEstimate(t *testing.T) {
+	w := setup(t)
+	svc := w.part(w.env, "web", "app", `{"memoryBytes": 1073741824}`, false)
+	w.hours(svc, "c1", flat(5, 300*mib)...)
+	w.refresh()
+	s := w.stored(svc)
+	if s.why == nil || *s.why != "half" || s.bytes == nil || *s.bytes != 512*mib {
+		t.Fatalf("stored %v %v, want half 512 MiB", s.why, s.bytes)
+	}
+}

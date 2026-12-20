@@ -177,7 +177,7 @@ func Copies(s string) string {
 // its copies). Parts still learning, kept full, scheduled and restores' copies count
 // their own booking on top.
 func OnServer(server string) string {
-	parts := fmt.Sprintf(`select bs.id, bs.workspace_id, %[1]s * %[2]s as book,
+	parts := fmt.Sprintf(`select bs.id, bs.workspace_id, %[1]s * %[2]s as book, %[2]s as copies,
 			(bs.restore_of is null and bs.booked_why = 'measured' and bs.booked_peak_bytes is not null
 				and not (bs.book_full and %[4]s > 0) and %[2]s > 0
 				and coalesce(coalesce(bs.live_settings, bs.settings) ->> 'schedule', '') = '') as pooled,
@@ -189,10 +189,15 @@ func OnServer(server string) string {
 				where r.workspace_id = bs.workspace_id and r.copies ->> bs.restore_of::text = bs.id::text
 				and r.detail ->> 'server' <> '' limit 1), be.server_id) = %[3]s)`,
 		Part("bs", "be"), Copies("bs"), server, Ceiling("bs", "be"), int(LiveWindow.Seconds()))
-	busiest := fmt.Sprintf(`(select coalesce(max(t), 0) from (select sum(cm.peak_bytes) as t from copy_memory cm
+	// Each part's hour counts as its booking does (#1723, #2045): its largest copy's peak in
+	// that hour, for each copy it runs. A deploy's new container beside the old one is the
+	// same copy, not a second one, so a deploy hour does not count the part twice.
+	busiest := fmt.Sprintf(`(select coalesce(max(t), 0) from (select sum(h.peak * h.copies) as t from (
+			select cm.at, q.copies, max(cm.peak_bytes) as peak from copy_memory cm
 			join servers cv on cv.id = cm.server_id
 			join (%[1]s) q on q.id = cm.service_id and q.pooled and q.workspace_id = cv.workspace_id
-			where cm.step = 3600 and cm.at >= now() - interval '%[2]d seconds' group by cm.at) x)`, parts, int(Window.Seconds()))
+			where cm.step = 3600 and cm.at >= now() - interval '%[2]d seconds' group by cm.service_id, q.copies, cm.at) h
+			group by h.at) x)`, parts, int(Window.Seconds()))
 	together := fmt.Sprintf(`((((greatest(coalesce(sum(p.live) filter (where p.pooled), 0), %[1]s))::bigint * %[2]d + %[3]d) / 100 + %[4]d) / %[5]d) * %[5]d`,
 		busiest, 100+TogetherPct, 99, MinBytes-1, MinBytes)
 	return fmt.Sprintf(`(select coalesce(sum(p.book) filter (where not p.pooled), 0)
@@ -262,14 +267,15 @@ func refresh(ctx context.Context, q db.Querier, now time.Time, only *uuid.UUID) 
 	if len(ids) == 0 {
 		return nil
 	}
-	// A part still learning (under a day) keeps a measured booking it had,
+	// A part still learning (under a day) keeps a measured booking it had
+	// (one with none yet stores its estimate: booked_why is null, #2045),
 	// rather than fall back to an estimate. A part with no fresh rows (its
 	// helper offline, or its samples stopped) may only rise: the week's
 	// window sliding past its old peak is not the part using less
 	// (Review Focus 1).
 	_, err = q.Exec(ctx, `update services s set booked_bytes = n.bytes, booked_why = n.why, booked_peak_bytes = n.peak, booked_at = $5
 		from unnest($1::uuid[], $2::bigint[], $3::text[], $4::bigint[], $6::bool[]) as n(id, bytes, why, peak, fresh)
-		where s.id = n.id and not (n.why <> 'measured' and s.booked_why = 'measured')
+		where s.id = n.id and not (n.why <> 'measured' and coalesce(s.booked_why, '') = 'measured')
 		and (n.fresh or s.booked_peak_bytes is null or n.peak > s.booked_peak_bytes)`, ids, bytes, whys, peaks, now, fresh)
 	return err
 }
