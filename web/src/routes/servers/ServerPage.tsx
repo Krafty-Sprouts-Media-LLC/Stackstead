@@ -127,6 +127,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 		.sort((x, y) => (cpuHigh ? y.cpu - x.cpu : 0) || y.bytes - x.bytes)
 	// The apps' own figures add up to more than the server counts when they are not all busy at once (#2039).
 	const bookedApps = listed.reduce((t, x) => t + x.booked, 0)
+	// Apps with a part in its first day count it in full until it has run a day (#2045).
+	const learning = listed.filter((x) => x.a.parts.some((p) => p.learning)).map((x) => x.a.name)
 	const facts: Fact[] = [
 		{
 			id: 'machine',
@@ -437,6 +439,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								{bookedApps > setAside + 64 * 1024 ** 2 && (
 									<span className="block">{togetherWords(bookedApps)}</span>
 								)}
+								{learning.length > 0 && <span className="block">{learningWords(learning)}</span>}
 								<span className="block">
 									{mem(margin)} kept free for the system and builds.
 									{own != null && ` Stackstead itself uses ${mem(own)}.`}
@@ -512,4 +515,12 @@ export function cpuWords(pct: number): string {
 /** Under the list when the apps' own figures add up to more than the server counts (#2039). */
 export function togetherWords(apps: number): string {
 	return `Their own figures add up to ${mem(apps)}: they are not all busy at once, so the server counts its own busiest moment.`
+}
+
+/** Under the list when apps are in their first day (#2045): why the room is lower than their use says. */
+export function learningWords(names: string[]): string {
+	const list =
+		names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+	const are = names.length === 1 ? 'is' : 'are'
+	return `${list} ${are} in ${names.length === 1 ? 'its' : 'their'} first day: counted at an estimate in full until ${names.length === 1 ? 'it has' : 'they have'} run a day, then at what ${names.length === 1 ? 'it uses' : 'they use'}, with the other apps.`
 }
