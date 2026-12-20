@@ -9,6 +9,23 @@
 // its own line. So typing, hovering and scrolling are never interrupted.
 
 const S = makeData()
+// ?many: 30 apps on the same servers, to see the lists at scale (design run
+// "apps at scale", 2026-12-20). Copies of the sample apps, renamed.
+if (location.search.includes('many')) {
+	const base = S.apps.slice()
+	const names = ['Almanac', 'Bramble', 'Cobalt', 'Dovetail', 'Ember', 'Fernway', 'Glint', 'Harbor', 'Inkwell', 'Juniper', 'Kestrel', 'Lantern', 'Meadow', 'Nimbus', 'Orchard', 'Pebble', 'Quill', 'Rookery']
+	names.forEach((n, i) => {
+		const a = JSON.parse(JSON.stringify(base[i % base.length]))
+		a.id = n.toLowerCase(); a.name = n; a.mono = n[0]; a.hue = (a.hue + 40 * (i + 1)) % 360
+		a.server = 'apps-01'
+		a.exceptions = []
+		a.parts.forEach((pt) => { pt.status = 'running'; pt.restarts = 0; if (pt.memLimit) { pt.memLimit = 64; pt.mem = 30 } })
+		a.parts = a.parts.slice(0, 2)
+		S.apps.push(a)
+	})
+}
+// ?v8: the proposals of that run.
+const V8 = location.search.includes('v8')
 const VIEWS = {}, ACT = {}, BIND = {}, INPUT = {}, CHARTS = {}
 S.ui = {
 	theme: 'light', navOpen: false, palette: false, pq: '', pi: 0, menu: null, confirm: null,

@@ -23,7 +23,7 @@ function sideV7() {
 
 	// Apps: the ones that need you first, then the rest by name; five shown.
 	const apps = [...S.apps].sort((x, y) => needsYou(y) - needsYou(x) || x.name.localeCompare(y.name))
-	const showA = more.apps ? apps : apps.slice(0, 5)
+	const showA = more.apps && !V8 ? apps : apps.slice(0, 5)
 	const appRow = (a) => {
 		const n = needsYou(a), st = appState(a), dep = runs.some((d) => d.app === a.id)
 		const mark = dep ? `<span class="s7m live" data-tip="Deploying">${ic('spin', 'sm')}</span>` : n ? `<span class="count bad num" data-tip="${n} ${n === 1 ? 'thing needs' : 'things need'} you">${n}</span>` : `<span class="s7m">${dotFor(st.tone)}</span>`
@@ -63,7 +63,10 @@ function sideV7() {
 
 			<div class="s7h"><a href="#/apps" class="${ar === 'apps' && !curApp ? 'on' : ''}">Apps <span class="num">${S.apps.length}</span></a></div>
 			${showA.map(appRow).join('')}
-			${apps.length > 5 ? `<button class="s7more" data-act="sideMore" data-a="apps">${more.apps ? 'Fewer' : 'All ' + apps.length + ' apps'}</button>` : ''}
+			${apps.length > 5 ? (V8
+				// v8 (apps at scale): the rest of the list is the Apps page, never unfolded here.
+				? `<a class="s7more" href="#/apps">All ${apps.length} apps ${ic('arrow', 'sm')}</a>`
+				: `<button class="s7more" data-act="sideMore" data-a="apps">${more.apps ? 'Fewer' : 'All ' + apps.length + ' apps'}</button>`) : ''}
 
 			<div class="s7h"><a href="#/servers" class="${ar === 'servers' && !curSrv ? 'on' : ''}">Servers <span class="num">${servers.length}</span></a></div>
 			${servers.map(srvRow).join('')}
