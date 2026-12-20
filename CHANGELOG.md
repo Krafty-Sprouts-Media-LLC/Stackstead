@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-20
+
+A deploy no longer makes a server look full, and the server page says which apps are still in their first day. Update with the **Update** button.
+
 ### Fixes
 
 - **A deploy no longer makes a server look full** (#2045). A deploy runs an app's new container beside the old one for a moment, and 2.1.1 counted both in that hour, so the server's busiest hour of the week could be an hour of deploys: on one server, 12 extra containers made it look 1.6 GB busier than it ever was. An app now counts once in each hour, as its own figure always did.
