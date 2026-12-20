@@ -375,7 +375,9 @@ describe('one server', () => {
 				},
 			})
 			renderAt('/w1/servers/s1')
-			expect(await screen.findByText('Counted for its apps 6.1 of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
+			expect(
+				await screen.findByText('Counted for its apps 6.1 of 11.4 GB · in use 3.8 GB'),
+			).toBeInTheDocument()
 			expect(screen.getByText('1.1 GB kept free for the system and builds.')).toBeInTheDocument()
 			// Free to book: 11.4 less 6.1 booked less the 1.1 kept free.
 			expect(screen.getByText('4.2 GB room for new apps')).toBeInTheDocument()
@@ -406,7 +408,9 @@ describe('one server', () => {
 				},
 			})
 			renderAt('/w1/servers/s1')
-			expect(await screen.findByText('Counted for its apps 712 MB of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
+			expect(
+				await screen.findByText('Counted for its apps 712 MB of 11.4 GB · in use 3.8 GB'),
+			).toBeInTheDocument()
 		})
 	})
 
