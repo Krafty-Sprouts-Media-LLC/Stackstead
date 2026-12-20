@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-20
+
+Servers fit more apps: a new app starts at what your own apps of its kind really use, a busy app counts at once, and a part that needs its whole memory now and then can keep it. The server page now says what each memory number means. Update with the **Update** button.
+
 ### Changed
 
 - **Room for new apps follows what your apps really use, better** (#2034). Stackstead already counts each part's busiest moment of the week, not its memory limit, when it decides whether an app fits. Three things now make that count closer to what really runs:
