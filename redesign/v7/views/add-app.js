@@ -80,7 +80,7 @@ function summaryHTML() {
 	const rows = [
 		['Parts', parts.length + (managed ? ', ' + managed + ' run by Stackstead' : '') + (rd.leftOut.length && !exc ? ', ' + rd.leftOut.map((l) => l.name).join(', ') + ' left out' : '')],
 		['Server', srv ? srv.name + ' · ' + fmtMb(freeMb(srv) - addBooked()) + ' left after' : 'None fits'],
-		['Memory', fmtMb(addTotal()) + ' limits · sets aside about ' + fmtMb(addBooked())],
+		['Memory', fmtMb(addTotal()) + ' limits · needs about ' + fmtMb(addBooked()) + ' of room'],
 		['Address', addr],
 		['Variables', miss.length ? miss.length + ' still need you' : 'All set'],
 		...(rd.mounts ? [['Files', mountsLeft.length ? mountsLeft.length + ' still to paste' : 'All pasted']] : []),
@@ -118,7 +118,7 @@ function addAppView() {
 			<div class="lines repo-list">${repos.map((r) => `<a class="line repo" href="#/new/app" data-act="pickRepo" data-a="${r.id}">${ic('github', 'muted')}<span style="flex:1;min-width:0"><b>${esc(r.name)}</b> <span class="mono small muted">${esc(r.full)}</span><span class="small muted" style="display:block">${r.added ? 'Already here' : esc(r.what)}</span></span>${r.added ? `<span class="tag ok">Added</span>` : `<span class="small muted hide-s">pushed ${agoText(r.pushed)}</span>`}${ic('right', 'muted')}</a>`).join('') || '<p class="empty">No repository called that. <button class="link" data-act="openSite" data-a="github.com/apps/stackstead">Share more on GitHub</button></p>'}</div>`}
 	</section>`
 
-	if (!rd) return `<header><h1 class="h1">Add an app</h1><p class="lead">Say where its code is. Stackstead reads it and fills in the rest; you change only what you want different.</p>${fromSrv ? `<p class="small" style="margin-top:8px">${ic('server', 'sm brand-t')} For <b>${esc(fromSrv.name)}</b>: ${fromSrv.vcpu} vCPU, ${fmtMb(fromSrv.ramMb)}, ${fmtMb(freeMb(fromSrv))} free.</p>` : ''}</header><div style="margin-top:28px;max-width:760px">${pick}</div>`
+	if (!rd) return `<header><h1 class="h1">Add an app</h1><p class="lead">Say where its code is. Stackstead reads it and fills in the rest; you change only what you want different.</p>${fromSrv ? `<p class="small" style="margin-top:8px">${ic('server', 'sm brand-t')} For <b>${esc(fromSrv.name)}</b>: ${fromSrv.vcpu} vCPU, ${fmtMb(fromSrv.ramMb)}, ${fmtMb(freeMb(fromSrv))} room for new apps.</p>` : ''}</header><div style="margin-top:28px;max-width:760px">${pick}</div>`
 
 	const found = `<section class="sec" style="margin-top:30px"><h2 class="h2">${A.phase === 'reading' ? ic('spin', 'spin brand-t') + 'Reading ' + esc(name) : 'Read just now'}</h2>
 		<div class="found">${rd.found.slice(0, A.phase === 'reading' ? A.shown : 99).map(([t]) => `<div>${ic('check')}<span>${t}</span></div>`).join('')}</div></section>`
@@ -130,7 +130,7 @@ function addAppView() {
 	for (const v of rd.vars) counts[v.to] = (counts[v.to] || 0) + 1
 	const toWord = { need: 'need you', set: 'set by Stackstead', default: 'keep their defaults', empty: 'left empty', out: 'left out' }
 	const goesIcon = { proxy: ['shield', 'ok-t', "Stackstead's proxy"], address: ['globe', 'ok-t', 'Its address'], todo: ['list', 'brand-t', 'Its To do'], none: ['check', 'muted', 'Not needed'], stackstead: ['shield', 'ok-t', 'Stackstead'] }
-	const fitTxt = (h) => { const need = addBooked(), free = freeMb(h); return free >= need ? `<span class="ok-t">Fits.</span> ${fmtMb(free - need)} left after` : `<span class="warn-t">Does not fit: ${esc(name)} needs about ${fmtMb(need)} set aside.</span>` }
+	const fitTxt = (h) => { const need = addBooked(), free = freeMb(h); return free >= need ? `<span class="ok-t">Fits.</span> ${fmtMb(free - need)} left after` : `<span class="warn-t">Does not fit: ${esc(name)} needs about ${fmtMb(need)} of room.</span>` }
 
 	return `<header><h1 class="h1">Add ${esc(name)}</h1><p class="lead">What Stackstead found, and what it would do the Stackstead way. Everything is chosen; change a line only if it is wrong.</p></header>
 	<div class="a-grid" style="margin-top:28px">
@@ -154,8 +154,8 @@ function addAppView() {
 			</section>` : ''}
 
 			<section class="sec"><h2 class="h2">Where it runs</h2>
-				${fromSrv && freeMb(fromSrv) < addBooked() ? `<p class="small warn-t" style="margin-top:6px">${esc(fromSrv.name)} was chosen from Home, but ${esc(name)} needs about ${fmtMb(addBooked())} set aside and it has ${fmtMb(freeMb(fromSrv))} free. ${srv ? esc(srv.name) + ' is chosen instead.' : ''}</p>` : ''}
-				<div class="srv-pick">${hosts().map((h) => { const fits = freeMb(h) >= addBooked(); return `<button class="srv ${S.add.server === h.id ? 'on' : ''} ${fits ? '' : 'no'}" data-act="addServer" data-a="${h.id}" ${fits ? '' : 'aria-disabled="true"'}><b>${h.name}</b><span class="small muted" style="display:block">${h.vcpu} vCPU, ${fmtMb(h.ramMb)}, ${fmtMb(freeMb(h))} free</span><span class="small" style="display:block;margin-top:4px">${fitTxt(h)}</span></button>` }).join('')}</div>
+				${fromSrv && freeMb(fromSrv) < addBooked() ? `<p class="small warn-t" style="margin-top:6px">${esc(fromSrv.name)} was chosen from Home, but ${esc(name)} needs about ${fmtMb(addBooked())} of room and it has ${fmtMb(freeMb(fromSrv))}. ${srv ? esc(srv.name) + ' is chosen instead.' : ''}</p>` : ''}
+				<div class="srv-pick">${hosts().map((h) => { const fits = freeMb(h) >= addBooked(); return `<button class="srv ${S.add.server === h.id ? 'on' : ''} ${fits ? '' : 'no'}" data-act="addServer" data-a="${h.id}" ${fits ? '' : 'aria-disabled="true"'}><b>${h.name}</b><span class="small muted" style="display:block">${h.vcpu} vCPU, ${fmtMb(h.ramMb)}, ${fmtMb(freeMb(h))} room for new apps</span><span class="small" style="display:block;margin-top:4px">${fitTxt(h)}</span></button>` }).join('')}</div>
 				${srv && srv.vcpu === 1 && !isSrc() ? `<p class="small muted" style="margin-top:8px">${esc(srv.name)} has one CPU, so ${esc(name)} is built on apps-01 and only runs here. No CPU limit is offered.</p>` : ''}
 			</section>
 
