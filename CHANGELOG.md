@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-20
+
+A server's room for new apps comes from its own busiest moment, so a server with plenty free no longer shows none; the server page shows each app's CPU; and the server terminal's cursor and last line sit where they should. Update with the **Update** button.
+
 ### Fixes
 
 - **A server no longer runs out of room while it has plenty** (#2039). Since 2.1.0 each app counts its own busiest hour of the week, and a server added those up as if every app were at its busiest at the same moment, so a server using 6.3 GB of 11.4 could show no room at all. A server now counts its own busiest moment: the most its apps used together in any one hour of the week, or what they use now if that is more, plus 15 %. Apps still learning, kept at full size, scheduled ones and restores' copies count on top. Nothing to do: the room shows on the server page and in Add an app as soon as you update.
