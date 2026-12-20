@@ -171,3 +171,14 @@ App Settings, Deploy behaviour, Deploy group, Change opens a side panel ordered 
 | 1 | `/v7/index.html#/new/app`, then **An image** (try `louislam/uptime-kuma:1`) or **A Compose file** (Use Plausible's file) | **An image:** a name, and what its registry says as you type (public, version, port, its data folder, processors). **A Compose file:** a large paste box with a line count. Both have **Its name** and **Read it**. Then the same proposal. Files the Compose file mounts from beside it are listed under **Files it reads**, each pasted, and Deploy waits until they are. The deploy pulls images and keeps their digest. | **Approved** (2026-12-12) |
 
 Code: `views/add-source7.js` (sample reads `uptime-kuma` and `plausible`), with small hooks in `views/add-app.js` (`isSrc()`, `srcSeg()`, `mountsHTML()`).
+
+## Apps at scale (sidebar and Home, 2026-12-20)
+
+With 12 apps on 3 servers the owner called the sidebar's apps list "a disaster if I keep adding more sites/servers". A first try (new sidebar sections, a bigger Home section drawn alone) confused more than it helped; this one changes as little as it can.
+
+| Version | Address | What it tries | Verdict |
+|---|---|---|---|
+| today | `/v7/index.html?many=1#/` (click "All 29 apps") | "All N apps" unfolds every app into the sidebar; under each server on Home, every app's name, wrapping, then "N free" | — |
+| v8 | `/v7/index.html?many=1&v8=1#/` | "All N apps →" opens the Apps page (the sidebar keeps its 5, needs-you first); on Home each server lists the apps that need you, then the biggest, up to 5, then "+ N more" (opens the server); "free" reads "left to set aside" | "ok… file this drawing" (2026-12-20) |
+
+`?many=1` adds 18 small sample apps, to see the lists at scale. Code: `V8` in `app.js`, `views/side7.js`, `views/home7.js`.
