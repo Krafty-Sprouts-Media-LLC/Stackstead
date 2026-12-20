@@ -129,7 +129,7 @@ export type Service = ServiceSummary & {
 	minMemoryBytes?: number
 	/** What one copy books of its server's memory, and why; the busiest moment it came from when measured (#1619). */
 	bookedBytes?: number
-	bookedWhy?: 'measured' | 'kind' | 'half' | 'no-ceiling'
+	bookedWhy?: 'full' | 'measured' | 'yours' | 'kind' | 'half' | 'no-ceiling'
 	bookedPeakBytes?: number
 }
 

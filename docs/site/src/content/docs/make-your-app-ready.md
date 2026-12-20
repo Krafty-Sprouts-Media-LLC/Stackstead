@@ -106,11 +106,12 @@ A part gets Docker's default 64 MB of shared memory (`/dev/shm`). Headless Chrom
 
 ## Memory: ceilings and bookings
 
-A part's memory has two numbers. Its **ceiling** is the most it may ever use: you set it, and the kernel stops the part past it. What it **books** is what Stackstead counts on the server: what the part really uses. A new part books Stackstead's measured figure for its kind, else half its ceiling; after a day, each part books its busiest moment of the week plus a quarter. Each copy books; a scheduled part books one, since it needs its memory whenever it runs, and a paused part books nothing. A server fits an app when what its parts book, plus what is kept free for the system and builds (1 GB, or a tenth of a larger server), fits in its memory.
+A part's memory has two numbers. Its **ceiling** is the most it may ever use: you set it, and the kernel stops the part past it. What it **books** is what Stackstead counts on the server: what the part really uses. A new part books what your own parts of its kind book (the same image and part name in another of your apps: a new StacksteadPress site's `web` books what your other sites' `web` uses), else Stackstead's measured figure for its kind, else half its ceiling; after a day, each part books its busiest moment of the week plus a quarter. A part that gets busier than it books counts what it uses at once, plus a quarter, so a new app is never placed on top of it; it books less again only from the week's peak, checked every hour. Each copy books; a scheduled part books one, since it needs its memory whenever it runs, and a paused part books nothing. A server fits an app when what its parts book, plus what is kept free for the system and builds (1 GB, or a tenth of a larger server), fits in its memory.
 
 - **Set honest ceilings:** the most a part may ever need, such as a video render. Don't shrink them to "fit", and don't inflate them "to be safe". A ceiling no longer fills the server on paper.
 - **Shared memory counts inside the ceiling.** Keep it small: Chrome needs 256 MB or less headless, or none with `--disable-dev-shm-usage` ([#1719](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/issues/1719)).
 - **Heavy work that's rare belongs in its own part,** such as a video worker, so its ceiling doesn't bloat the parts that run all the time.
+- **Keep its full size,** in the part's **Parts & resources** settings, makes a part book its whole ceiling whatever it uses most days: for a part that rarely needs much but then needs it all, such as a video worker or an import, so a new app never takes the room it needs then. It applies at once; no deploy.
 - **Stackstead learns the rest:** after a day, each part books what it really uses.
 
 ## Leave these out

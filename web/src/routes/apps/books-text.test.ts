@@ -13,6 +13,28 @@ const HALF = `${KEEPS} Until it has run for a day, that's half of its 512 MB lim
 const SCHEDULE = " It's kept free even between runs, so the memory is there when its schedule starts it."
 
 describe('booksLine', () => {
+	it("yours: what the owner's own parts of its kind use (#2034)", () => {
+		expect(
+			booksLine(
+				{ ...base, bookedBytes: 320 * MB, bookedWhy: 'yours', settings: set({ memoryBytes: 512 * MB }) },
+				'biokpo',
+			),
+		).toEqual({
+			text: 'about 320 MB',
+			note: `${KEEPS} Until it has run for a day, that's what your own parts of this kind use at their busiest; then it follows what it really uses.`,
+		})
+	})
+	it('full: kept at its whole limit, whatever it uses (#2034)', () => {
+		expect(
+			booksLine(
+				{ ...base, bookedBytes: 3072 * MB, bookedWhy: 'full', settings: set({ memoryBytes: 3072 * MB }) },
+				'biokpo',
+			),
+		).toEqual({
+			text: '3 GB',
+			note: `${KEEPS} Kept at its whole limit, whatever it uses, as Keep its full size is on.`,
+		})
+	})
 	it('half: the text is short, the note names the server and the limit', () => {
 		expect(booksLine({ ...base, settings: set({ memoryBytes: 512 * MB }) }, 'biokpo')).toEqual({
 			text: 'about 256 MB',

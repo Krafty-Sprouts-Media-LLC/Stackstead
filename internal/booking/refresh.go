@@ -46,14 +46,25 @@ type Booked struct {
 
 // Of is what the part id books now.
 func Of(ctx context.Context, q db.Querier, id uuid.UUID) (Booked, error) {
-	var ceiling int64
-	var preview bool
+	var ceiling, learned int64
+	var preview, full bool
 	var image, engine, why string
 	var peak *int64
 	if err := q.QueryRow(ctx, `select `+Ceiling("s", "e")+`, e.pull_request is not null, s.image, coalesce(s.settings -> 'database' ->> 'engine', ''),
-			coalesce(s.booked_why, ''), s.booked_peak_bytes
-		from services s join environments e on e.id = s.environment_id and e.workspace_id = s.workspace_id where s.id = $1`, id).Scan(&ceiling, &preview, &image, &engine, &why, &peak); err != nil {
+			coalesce(s.booked_why, ''), s.booked_peak_bytes, `+learnedSQL("s")+`, s.book_full
+		from services s join environments e on e.id = s.environment_id and e.workspace_id = s.workspace_id where s.id = $1`, id).Scan(&ceiling, &preview, &image, &engine, &why, &peak, &learned, &full); err != nil {
 		return Booked{}, err
+	}
+	if full && ceiling > 0 {
+		// Kept at its whole limit, whatever it uses (#2034).
+		return Booked{Bytes: ceiling, Why: "full", PeakBytes: peak}, nil
+	}
+	if !preview && (why != "measured" || peak == nil) && learned > 0 {
+		// Learning, and the owner's own parts of its kind say what it needs (#2034).
+		if ceiling > 0 {
+			learned = min(learned, ceiling)
+		}
+		return Booked{Bytes: learned, Why: "yours"}, nil
 	}
 	var h *History
 	if why == "measured" && peak != nil {
@@ -111,10 +122,23 @@ func Part(s, e string) string {
 	}
 	measured := capped(fmt.Sprintf(`greatest((((%[1]s.booked_peak_bytes * 5 + 3) / 4 + %[2]d) / %[3]d) * %[3]d, %[3]d)`, s, MinBytes-1, MinBytes))
 	est := estimateSQL(s, e)
-	return fmt.Sprintf(`(case when %[1]s.booked_why = 'measured' and %[1]s.booked_peak_bytes is not null then %[2]s
+	// Before a day of its own history: what the owner's own parts of its
+	// kind book (#2034), else the figure measured for its kind, else half
+	// its ceiling. A preview's part learns from nobody (decision 0014).
+	learned := fmt.Sprintf(`(case when %s.pull_request is not null then 0 else %s end)`, e, learnedSQL(s))
+	// Up at once (#2034): a part using more right now than it books counts
+	// what it uses now and a quarter more, before the hourly refresh sees it,
+	// so a new app is never placed on top of a part that just got busy. Down
+	// only with the refresh, from the week's peak.
+	now := capped(fmt.Sprintf(`((((coalesce((select max(cs.mem_bytes) from container_samples cs
+		where cs.service_id = %[1]s.id and cs.at >= now() - interval '%[2]d seconds'), 0) * 5 + 3) / 4 + %[3]d) / %[4]d) * %[4]d)`,
+		s, int(LiveWindow.Seconds()), MinBytes-1, MinBytes))
+	base := fmt.Sprintf(`(case when %[1]s.booked_why = 'measured' and %[1]s.booked_peak_bytes is not null then %[2]s
+		when %[8]s > 0 then %[9]s
 		when %[3]s > 0 then %[4]s
 		when %[5]s > 0 then %[6]s
-		else %[7]d end)::bigint`, s, measured, est, capped(est), c, capped(fmt.Sprintf(`greatest(%s / 2, %d)`, c, NewMinBytes)), NoCeilingBytes)
+		else %[7]d end)`, s, measured, est, capped(est), c, capped(fmt.Sprintf(`greatest(%s / 2, %d)`, c, NewMinBytes)), NoCeilingBytes, learned, capped(learned))
+	return fmt.Sprintf(`(case when %[1]s.book_full and %[2]s > 0 then %[2]s else greatest(%[3]s, %[4]s) end)::bigint`, s, c, base, now)
 }
 
 // NewPreview is the SQL for what a preview copy of the part s books when
