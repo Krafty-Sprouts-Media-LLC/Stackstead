@@ -130,7 +130,7 @@ function addAppView() {
 	for (const v of rd.vars) counts[v.to] = (counts[v.to] || 0) + 1
 	const toWord = { need: 'need you', set: 'set by Stackstead', default: 'keep their defaults', empty: 'left empty', out: 'left out' }
 	const goesIcon = { proxy: ['shield', 'ok-t', "Stackstead's proxy"], address: ['globe', 'ok-t', 'Its address'], todo: ['list', 'brand-t', 'Its To do'], none: ['check', 'muted', 'Not needed'], stackstead: ['shield', 'ok-t', 'Stackstead'] }
-	const fitTxt = (h) => { const need = addBooked(), free = freeMb(h); return free >= need ? `<span class="ok-t">Fits.</span> ${fmtMb(free - need)} left after` : `<span class="warn-t">Does not fit: ${esc(name)} needs about ${fmtMb(need)} set aside.</span>` }
+	const fitTxt = (h) => { const need = addBooked(), free = freeMb(h); return free >= need ? (V9 ? `<span class="ok-t">Fits.</span> It should use about ${fmtMb(need)}, like your other sites of its kind; ${fmtMb(free - need)} room left after` : `<span class="ok-t">Fits.</span> ${fmtMb(free - need)} left after`) : `<span class="warn-t">Does not fit: ${esc(name)} needs about ${fmtMb(need)}${V9 ? '' : ' set aside'}.</span>` }
 
 	return `<header><h1 class="h1">Add ${esc(name)}</h1><p class="lead">What Stackstead found, and what it would do the Stackstead way. Everything is chosen; change a line only if it is wrong.</p></header>
 	<div class="a-grid" style="margin-top:28px">
@@ -140,7 +140,7 @@ function addAppView() {
 			<section class="sec"><h2 class="h2">What it is <span class="sub num">${parts.length} ${parts.length === 1 ? 'part' : 'parts'}</span></h2>
 				${parts.map((p) => `<div class="a-part"><span class="pi">${ic(partIcon({ kind: p.kind }))}</span>
 					<div style="flex:1;min-width:0"><p><b>${esc(p.name)}</b> ${p.public ? '<span class="tag">Public</span>' : p.managed ? '<span class="tag ok">Run by Stackstead</span>' : p.kept ? '<span class="tag warn">Exception</span>' : '<span class="tag">Private</span>'}</p><p class="small muted" style="margin-top:2px">${p.line}</p>
-						<div class="row-flex small" style="margin-top:8px;gap:8px"><span class="muted">Memory</span>${memSeg(p, srv)}${p.mem === (rd.parts.find((x) => x.id === p.id) || {}).mem ? '<span class="tag brand" style="height:18px">suggested</span>' : ''}</div><p class="small muted" style="margin-top:4px">Set aside on the server: about ${fmtMb(bookOf(p))}. Stackstead keeps this much of the server's memory free for it, so other apps can't take it. Until it has run for a day, that's half of its ${fmtMb(p.mem)} limit; then it follows what it really uses.</p></div></div>`).join('')}
+						<div class="row-flex small" style="margin-top:8px;gap:8px"><span class="muted">Memory</span>${memSeg(p, srv)}${p.mem === (rd.parts.find((x) => x.id === p.id) || {}).mem ? '<span class="tag brand" style="height:18px">suggested</span>' : ''}</div><p class="small muted" style="margin-top:4px">${V9 ? `Expected to use about ${fmtMb(bookOf(p))}; it can grow to ${fmtMb(p.mem)} while the server has memory spare. After a few days Stackstead sizes it from what it really uses, without a restart.` : `Set aside on the server: about ${fmtMb(bookOf(p))}. Stackstead keeps this much of the server's memory free for it, so other apps can't take it. Until it has run for a day, that's half of its ${fmtMb(p.mem)} limit; then it follows what it really uses.`}</p></div></div>`).join('')}
 			</section>
 
 			${mountsHTML(rd)}
@@ -155,7 +155,7 @@ function addAppView() {
 
 			<section class="sec"><h2 class="h2">Where it runs</h2>
 				${fromSrv && freeMb(fromSrv) < addBooked() ? `<p class="small warn-t" style="margin-top:6px">${esc(fromSrv.name)} was chosen from Home, but ${esc(name)} needs about ${fmtMb(addBooked())} set aside and it has ${fmtMb(freeMb(fromSrv))} free. ${srv ? esc(srv.name) + ' is chosen instead.' : ''}</p>` : ''}
-				<div class="srv-pick">${hosts().map((h) => { const fits = freeMb(h) >= addBooked(); return `<button class="srv ${S.add.server === h.id ? 'on' : ''} ${fits ? '' : 'no'}" data-act="addServer" data-a="${h.id}" ${fits ? '' : 'aria-disabled="true"'}><b>${h.name}</b><span class="small muted" style="display:block">${h.vcpu} vCPU, ${fmtMb(h.ramMb)}, ${fmtMb(freeMb(h))} free</span><span class="small" style="display:block;margin-top:4px">${fitTxt(h)}</span></button>` }).join('')}</div>
+				<div class="srv-pick">${hosts().map((h) => { const fits = freeMb(h) >= addBooked(); return `<button class="srv ${S.add.server === h.id ? 'on' : ''} ${fits ? '' : 'no'}" data-act="addServer" data-a="${h.id}" ${fits ? '' : 'aria-disabled="true"'}><b>${h.name}</b><span class="small muted" style="display:block">${h.vcpu} vCPU, ${fmtMb(h.ramMb)}, ${fmtMb(freeMb(h))} ${V9 ? 'room, by real use' : 'free'}</span><span class="small" style="display:block;margin-top:4px">${fitTxt(h)}</span></button>` }).join('')}</div>
 				${srv && srv.vcpu === 1 && !isSrc() ? `<p class="small muted" style="margin-top:8px">${esc(srv.name)} has one CPU, so ${esc(name)} is built on apps-01 and only runs here. No CPU limit is offered.</p>` : ''}
 			</section>
 

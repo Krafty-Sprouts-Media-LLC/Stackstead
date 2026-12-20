@@ -92,7 +92,13 @@ const partMem = (p) => (p.external ? 0 : p.memLimit * (p.kind === 'web' ? p.copi
 const appLimit = (a) => sum(a.parts, partMem)
 const appMem = (a) => sum(a.parts, (p) => p.mem * (p.kind === 'web' ? p.running : 1))
 
-function reservedMb(s) { return s.sysMb + sum(appsOn(s.id), appLimit) }
+// ?v9 (#2034, sizes follow use): each part has what it is expected to use
+// (its highest use over 7 days and 30% more, in 64 MB steps, at least 128 MB)
+// and a cap (its limit). A server's room is counted from expected, not caps.
+const V9 = location.search.includes('v9')
+const partExpected = (p) => (p.external ? 0 : Math.min(p.memLimit, Math.max(128, Math.ceil((p.mem * 1.3) / 64) * 64)) * (p.kind === 'web' ? p.running : 1))
+const appExpected = (a) => sum(a.parts, partExpected)
+function reservedMb(s) { return s.sysMb + sum(appsOn(s.id), V9 ? appExpected : appLimit) }
 function usedMb(s) { return s.sysMb + sum(appsOn(s.id), appMem) }
 function freeMb(s) { return s.ramMb - reservedMb(s) }
 function memPct(s) { return Math.round((usedMb(s) / s.ramMb) * 100) }
