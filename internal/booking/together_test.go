@@ -59,7 +59,7 @@ func TestLearningFullAndScheduledCountOnTop(t *testing.T) {
 	b := w.part(w.env, "b", "app", gb, false)
 	w.hours(a, "c1", flat(48, 512*mib)...)
 	w.hours(b, "c1", flat(48, 512*mib)...)
-	w.part(w.env, "new", "app", `{"memoryBytes": 1073741824}`, false)                           // half: 512 MB
+	w.part(w.env, "new", "app", `{"memoryBytes": 1073741824}`, false)                          // half: 512 MB
 	w.part(w.env, "cron", "app", `{"memoryBytes": 536870912, "schedule": "0 * * * *"}`, false) // half: 256 MB
 	full := w.part(w.env, "full", "app", `{"memoryBytes": 1073741824}`, false)
 	w.hours(full, "c1", flat(48, 128*mib)...)

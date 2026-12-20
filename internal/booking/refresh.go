@@ -173,11 +173,11 @@ func Copies(s string) string {
 // the time (not kept full, not scheduled, not a restore's copy) count
 // together, as the highest sum of their hour peaks in one hour over the
 // Window, or their summed use now if higher, and TogetherPct more; never more
-// than their own bookings added up, never less than the largest one.
-// Parts still learning, kept full, scheduled and restores' copies count
+// than their own bookings added up, never less than the largest one (all
+// its copies). Parts still learning, kept full, scheduled and restores' copies count
 // their own booking on top.
 func OnServer(server string) string {
-	parts := fmt.Sprintf(`select bs.id, bs.workspace_id, %[1]s as one, %[1]s * %[2]s as book,
+	parts := fmt.Sprintf(`select bs.id, bs.workspace_id, %[1]s * %[2]s as book,
 			(bs.restore_of is null and bs.booked_why = 'measured' and bs.booked_peak_bytes is not null
 				and not (bs.book_full and %[4]s > 0) and %[2]s > 0
 				and coalesce(coalesce(bs.live_settings, bs.settings) ->> 'schedule', '') = '') as pooled,
@@ -196,7 +196,7 @@ func OnServer(server string) string {
 	together := fmt.Sprintf(`((((greatest(coalesce(sum(p.live) filter (where p.pooled), 0), %[1]s))::bigint * %[2]d + %[3]d) / 100 + %[4]d) / %[5]d) * %[5]d`,
 		busiest, 100+TogetherPct, 99, MinBytes-1, MinBytes)
 	return fmt.Sprintf(`(select coalesce(sum(p.book) filter (where not p.pooled), 0)
-		+ coalesce(least(sum(p.book) filter (where p.pooled), greatest(max(p.one) filter (where p.pooled), %[1]s)), 0)
+		+ coalesce(least(sum(p.book) filter (where p.pooled), greatest(max(p.book) filter (where p.pooled), %[1]s)), 0)
 		from (%[2]s) p)::bigint`, together, parts)
 }
 
