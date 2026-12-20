@@ -7,6 +7,11 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- **A deploy no longer makes a server look full** (#2045). A deploy runs an app's new container beside the old one for a moment, and 2.1.1 counted both in that hour, so the server's busiest hour of the week could be an hour of deploys: on one server, 12 extra containers made it look 1.6 GB busier than it ever was. An app now counts once in each hour, as its own figure always did.
+- **The server page says when apps are in their first day.** A new app counts an estimate in full until it has run a day, then what it really uses, together with the other apps; until then a server can show little room while using much less. The page now names those apps, and a new app's own page says why it counts what it does from its first hour.
+
 ## [2.1.1] - 2026-12-20
 
 A server's room for new apps comes from its own busiest moment, so a server with plenty free no longer shows none; the server page shows each app's CPU; and the server terminal's cursor and last line sit where they should. Update with the **Update** button.

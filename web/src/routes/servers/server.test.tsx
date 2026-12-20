@@ -434,6 +434,24 @@ describe('one server', () => {
 			).toBeInTheDocument()
 		})
 
+		// #2045: an app in its first day counts in full; the page says so, and until when.
+		it('says which apps are in their first day', async () => {
+			api(big, {
+				[`GET ${W}/overview?range=1h`]: {
+					body: booked([
+						{ bookedBytes: GB, limitBytes: 2 * GB, memBytes: 300 * MB, learning: true },
+						{ bookedBytes: 512 * MB, limitBytes: GB, memBytes: 300 * MB },
+					] as never),
+				},
+			})
+			renderAt('/w1/servers/s1')
+			expect(
+				await screen.findByText(
+					'Booking is in its first day: counted at an estimate in full until it has run a day, then at what it uses, with the other apps.',
+				),
+			).toBeInTheDocument()
+		})
+
 		// #2040: each app's CPU, and a part with no limit said, not left out of the limit unsaid.
 		it("says each app's CPU and which parts have no limit", async () => {
 			api(big, {
