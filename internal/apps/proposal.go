@@ -5,6 +5,7 @@
 package apps
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
@@ -109,15 +110,40 @@ type Part struct {
 	// switch (#1733): the server counts a plain part by its image alone.
 	EstimateDatabaseMB int `json:"estimateDatabaseMb,omitempty"`
 	EstimatePlainMB    int `json:"estimatePlainMb,omitempty"`
+	// EstimateYours says the estimate is what the owner's own parts of this
+	// kind (same image, same name) book (#2034), not a figure measured elsewhere.
+	EstimateYours bool `json:"estimateYours,omitempty"`
+	// learnedDatabase and learnedPlain are what the owner's own parts of
+	// this kind book, as a database Stackstead runs and as a plain part; 0
+	// when none (booking.Learned, set by Learn).
+	learnedDatabase, learnedPlain int64
 }
 
 // estimate is booking.Estimate for x as it is made: a plain part's engine
 // does not count, as the server reads none from its settings (#1733).
 func (x Part) estimate() int64 {
 	if x.madeAs() == KindDatabase {
+		if x.learnedDatabase > 0 {
+			return x.learnedDatabase
+		}
 		return booking.Estimate(x.Image, x.Engine)
 	}
+	if x.learnedPlain > 0 {
+		return x.learnedPlain
+	}
 	return booking.Estimate(x.plainImage(), "")
+}
+
+// Learn gives each part what the owner's own parts of its kind book
+// (booking.Learned: image repository and name), then fills the booking
+// figures again (#2034).
+func (p *Proposal) Learn(learned map[string]int64) {
+	for i := range p.Parts {
+		x := &p.Parts[i]
+		x.learnedDatabase = learned[booking.Key(x.Image, x.Name)]
+		x.learnedPlain = learned[booking.Key(x.plainImage(), x.Name)]
+	}
+	p.FillBooking()
 }
 
 // plainImage is the image x runs as a plain part: a database part keeps its
@@ -288,11 +314,12 @@ func (p *Proposal) FillBooking() {
 	for i := range p.Parts {
 		x := &p.Parts[i]
 		x.EstimateMB = int(x.estimate() >> 20)
+		x.EstimateYours = (x.madeAs() == KindDatabase && x.learnedDatabase > 0) || (x.madeAs() != KindDatabase && x.learnedPlain > 0)
 		x.Copies = x.copies()
 		x.EstimateDatabaseMB, x.EstimatePlainMB = 0, 0
 		if x.Engine != "" {
-			x.EstimateDatabaseMB = int(booking.Estimate(x.Image, x.Engine) >> 20)
-			x.EstimatePlainMB = int(booking.Estimate(x.plainImage(), "") >> 20)
+			x.EstimateDatabaseMB = int(cmp.Or(x.learnedDatabase, booking.Estimate(x.Image, x.Engine)) >> 20)
+			x.EstimatePlainMB = int(cmp.Or(x.learnedPlain, booking.Estimate(x.plainImage(), "")) >> 20)
 		}
 	}
 }

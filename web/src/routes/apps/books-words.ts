@@ -18,7 +18,7 @@ export function limitWords(limitMb: number, fmt: (mb: number) => string): string
  * and never more than the limit, so the words say which of those applied.
  */
 export function startWords(
-	why: 'kind' | 'half' | 'no-ceiling',
+	why: 'yours' | 'kind' | 'half' | 'no-ceiling',
 	limitMb: number,
 	bookedMb: number,
 	fmt: (mb: number) => string,
@@ -27,6 +27,10 @@ export function startWords(
 	const limit = limitWords(limitMb, fmt)
 	const all = limitMb > 0 && bookedMb >= limitMb
 	switch (why) {
+		case 'yours':
+			return all
+				? `Until it has run for a day, that's all of ${limit}, as your own parts of this kind use at least that; ${then}`
+				: `Until it has run for a day, that's what your own parts of this kind use at their busiest; ${then}`
 		case 'kind':
 			return all
 				? `Until it has run for a day, that's all of ${limit}, as the usual figure for this kind of part is at least that; ${then}`

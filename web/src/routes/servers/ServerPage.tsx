@@ -112,6 +112,9 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			a,
 			bytes: a.parts.reduce((t, p) => t + p.memBytes, 0),
 			limit: a.parts.reduce((t, p) => t + p.limitBytes, 0),
+			// What it books: what counts against the server's room (#1619, #2034), its busiest
+			// moment this week plus a quarter, never its limit unless it uses that much.
+			booked: a.parts.reduce((t, p) => t + (p.bookedBytes ?? p.limitBytes), 0),
 		}))
 		.sort((x, y) => y.bytes - x.bytes)
 	const facts: Fact[] = [
@@ -239,7 +242,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								label="Memory in use"
 								value={u ? gb(used) : '—'}
 								unit={u ? `of ${gb(s.memTotalBytes)}` : undefined}
-								compare={{ text: u ? `${gb(free)} free to set aside` : none }}
+								compare={{ text: u ? `${gb(free)} room for new apps` : none }}
 								chart={
 									d && (
 										<LineChart
@@ -358,17 +361,20 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									},
 									{
 										id: 'memory',
-										h: 'Memory, used of set aside',
-										w: 'minmax(160px, 1.4fr)',
-										cell: ({ a, bytes, limit }) => (
+										h: 'Memory: in use, counted, its limit',
+										w: 'minmax(180px, 1.5fr)',
+										// The limit is only its most; what counts against the server's room is
+										// what it books (#2034): the owner read "2.0 of 6.1 GB set aside" as 6.1 held.
+										cell: ({ a, bytes, booked, limit }) => (
 											<span className="grid min-w-0 gap-1">
 												<span className="tabular-nums">
 													{bytes ? gb(bytes) : '—'}
-													{limit > 0 && ` of ${gb(limit)}`}
+													<span className="text-ink-2"> · {gb(booked)} counted</span>
+													{limit > 0 && <span className="text-ink-3"> · {gb(limit)} limit</span>}
 												</span>
 												<Meter
-													pct={limit > 0 ? Math.round((bytes / limit) * 100) : 0}
-													label={`${a.name}'s memory against what is set aside`}
+													pct={booked > 0 ? Math.min(100, Math.round((bytes / booked) * 100)) : 0}
+													label={`${a.name}'s memory against what counts for it`}
 												/>
 											</span>
 										),
@@ -454,10 +460,10 @@ function securityNote(u: { on: boolean; nextAt?: string } | undefined): string |
 
 const GiB = 1024 ** 3
 
-/** "Set aside 6.1 of 11.4 GB · in use 3.8 GB" (#1619): one unit said once when both are in it. */
+/** "Counted for its apps 6.1 of 11.4 GB · in use 3.8 GB" (#1619, #2034): one unit said once when both are in it. */
 export function bookedOf(booked: number, total: number, used: number): string {
 	const b = mem(booked)
 	const t = mem(total)
 	const both = b.endsWith(' GB') && t.endsWith(' GB')
-	return `Set aside ${both ? b.slice(0, -3) : b} of ${t} · in use ${mem(used)}`
+	return `Counted for its apps ${both ? b.slice(0, -3) : b} of ${t} · in use ${mem(used)}`
 }

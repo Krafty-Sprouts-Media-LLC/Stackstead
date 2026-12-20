@@ -24,6 +24,9 @@ const (
 	// ends, so a live part's newest is under two hours old. A part whose
 	// samples stopped keeps its booking and may only rise.
 	Stale = 3 * time.Hour
+	// LiveWindow is how recent a memory sample must be to raise a booking at
+	// once (#2034): a helper reports each few seconds.
+	LiveWindow = 5 * time.Minute
 )
 
 // History is what a part used over the last Window.

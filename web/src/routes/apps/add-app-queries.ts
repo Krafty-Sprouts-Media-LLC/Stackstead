@@ -40,6 +40,8 @@ export type Part = {
 	/** For a part with an engine: what it books as a Stackstead database, and as a plain part (by its image alone), so the figure follows the switch (#1733). */
 	estimateDatabaseMb?: number
 	estimatePlainMb?: number
+	/** The estimate is what the owner's own parts of this kind use (#2034). */
+	estimateYours?: boolean
 	/** How many copies of it book memory once made: 1 for a scheduled part, which needs its memory whenever it runs (#1724). */
 	copies?: number
 }
@@ -157,7 +159,7 @@ export function size(mb: number): string {
 }
 
 /** Why a new part books what it does (internal/booking Book, #1619). */
-export type BookWhy = 'kind' | 'half' | 'no-ceiling'
+export type BookWhy = 'yours' | 'kind' | 'half' | 'no-ceiling'
 
 /**
  * What one copy of a new part books of its server's memory: booking.Book with
@@ -166,7 +168,9 @@ export type BookWhy = 'kind' | 'half' | 'no-ceiling'
  */
 export function bookMb(
 	p: Pick<Part, 'memoryMb' | 'estimateMb'> &
-		Partial<Pick<Part, 'kind' | 'keepAs' | 'engine' | 'estimateDatabaseMb' | 'estimatePlainMb'>>,
+		Partial<
+			Pick<Part, 'kind' | 'keepAs' | 'engine' | 'estimateDatabaseMb' | 'estimatePlainMb' | 'estimateYours'>
+		>,
 ): { mb: number; why: BookWhy } {
 	const c = p.memoryMb
 	const cap = (mb: number) => (c > 0 ? Math.min(mb, c) : mb)
@@ -174,7 +178,7 @@ export function bookMb(
 	const made = p.kind === 'left-out' ? p.keepAs : p.kind
 	const estimate =
 		p.engine && made ? (made === 'database' ? p.estimateDatabaseMb : p.estimatePlainMb) : p.estimateMb
-	if (estimate) return { mb: cap(estimate), why: 'kind' }
+	if (estimate) return { mb: cap(estimate), why: p.estimateYours ? 'yours' : 'kind' }
 	if (c > 0) return { mb: cap(Math.max(Math.floor(c / 2), 128)), why: 'half' }
 	return { mb: 256, why: 'no-ceiling' }
 }
