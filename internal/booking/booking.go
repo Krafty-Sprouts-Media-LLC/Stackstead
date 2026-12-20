@@ -27,6 +27,9 @@ const (
 	// LiveWindow is how recent a memory sample must be to raise a booking at
 	// once (#2034): a helper reports each few seconds.
 	LiveWindow = 5 * time.Minute
+	// TogetherPct is the share added on top of a server's own busiest
+	// moment, when its parts count together (#2039).
+	TogetherPct = 15
 )
 
 // History is what a part used over the last Window.

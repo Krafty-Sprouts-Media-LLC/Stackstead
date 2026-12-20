@@ -167,13 +167,37 @@ func Copies(s string) string {
 // A move's or restore's copy (restore_of) sits in its part's environment but
 // runs on its restore's server when the restore names one (a move to B), so
 // it books there and not on the environment's server (#1725).
+//
+// The server's own busiest moment (#2039): its parts are not all at their
+// busiest in the same hour, so the parts with a measured week that run all
+// the time (not kept full, not scheduled, not a restore's copy) count
+// together, as the highest sum of their hour peaks in one hour over the
+// Window, or their summed use now if higher, and TogetherPct more; never more
+// than their own bookings added up, never less than the largest one.
+// Parts still learning, kept full, scheduled and restores' copies count
+// their own booking on top.
 func OnServer(server string) string {
-	return fmt.Sprintf(`coalesce((select sum(%[1]s * %[2]s)
+	parts := fmt.Sprintf(`select bs.id, bs.workspace_id, %[1]s as one, %[1]s * %[2]s as book,
+			(bs.restore_of is null and bs.booked_why = 'measured' and bs.booked_peak_bytes is not null
+				and not (bs.book_full and %[4]s > 0) and %[2]s > 0
+				and coalesce(coalesce(bs.live_settings, bs.settings) ->> 'schedule', '') = '') as pooled,
+			coalesce((select max(cs.mem_bytes) from container_samples cs
+				where cs.service_id = bs.id and cs.at >= now() - interval '%[5]d seconds'), 0) as live
 		from services bs join environments be on be.id = bs.environment_id
 		where (bs.restore_of is null and be.server_id = %[3]s)
 			or (bs.restore_of is not null and coalesce((select (r.detail ->> 'server')::uuid from restores r
 				where r.workspace_id = bs.workspace_id and r.copies ->> bs.restore_of::text = bs.id::text
-				and r.detail ->> 'server' <> '' limit 1), be.server_id) = %[3]s)), 0)::bigint`, Part("bs", "be"), Copies("bs"), server)
+				and r.detail ->> 'server' <> '' limit 1), be.server_id) = %[3]s)`,
+		Part("bs", "be"), Copies("bs"), server, Ceiling("bs", "be"), int(LiveWindow.Seconds()))
+	busiest := fmt.Sprintf(`(select coalesce(max(t), 0) from (select sum(cm.peak_bytes) as t from copy_memory cm
+			join servers cv on cv.id = cm.server_id
+			join (%[1]s) q on q.id = cm.service_id and q.pooled and q.workspace_id = cv.workspace_id
+			where cm.step = 3600 and cm.at >= now() - interval '%[2]d seconds' group by cm.at) x)`, parts, int(Window.Seconds()))
+	together := fmt.Sprintf(`((((greatest(coalesce(sum(p.live) filter (where p.pooled), 0), %[1]s))::bigint * %[2]d + %[3]d) / 100 + %[4]d) / %[5]d) * %[5]d`,
+		busiest, 100+TogetherPct, 99, MinBytes-1, MinBytes)
+	return fmt.Sprintf(`(select coalesce(sum(p.book) filter (where not p.pooled), 0)
+		+ coalesce(least(sum(p.book) filter (where p.pooled), greatest(max(p.one) filter (where p.pooled), %[1]s)), 0)
+		from (%[2]s) p)::bigint`, together, parts)
 }
 
 // Refresh works out every part's booking from the hour peaks of its copies

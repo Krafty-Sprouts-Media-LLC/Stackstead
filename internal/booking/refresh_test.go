@@ -227,14 +227,16 @@ func TestServerSQLCountsQueuedAndCopies(t *testing.T) {
 	w.part(w.env, "paused", "app", `{"memoryBytes": 536870912, "paused": true}`, false)
 	w.part(w.env, "cron", "app", `{"memoryBytes": 536870912, "schedule": "* * * * *"}`, false)
 	w.refresh()
-	if got, want := w.onServer(), 2*448*mib+256*mib+256*mib; got != want {
+	// web's two copies are busiest together at 636 MB in an hour: 15 % more
+	// is 768 MB, less than the 896 MB their own peaks book (#2039).
+	if got, want := w.onServer(), 768*mib+256*mib+256*mib; got != want {
 		t.Fatalf("server books %d MiB, want %d", got/mib, want/mib)
 	}
 	// A running part given a schedule, not yet deployed, still books its copies.
 	run := w.part(w.env, "runs", "app", `{"memoryBytes": 536870912, "replicas": 2}`, false)
 	w.exec(`update services set settings = settings || '{"schedule": "0 * * * *"}' where id = $1`, run)
 	w.refresh()
-	if got, want := w.onServer(), 2*448*mib+256*mib+256*mib+2*256*mib; got != want {
+	if got, want := w.onServer(), 768*mib+256*mib+256*mib+2*256*mib; got != want {
 		t.Fatalf("server books %d MiB, want %d", got/mib, want/mib)
 	}
 }

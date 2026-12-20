@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- **A server no longer runs out of room while it has plenty** (#2039). Since 2.1.0 each app counts its own busiest hour of the week, and a server added those up as if every app were at its busiest at the same moment, so a server using 6.3 GB of 11.4 could show no room at all. A server now counts its own busiest moment: the most its apps used together in any one hour of the week, or what they use now if that is more, plus 15 %. Apps still learning, kept at full size, scheduled ones and restores' copies count on top. Nothing to do: the room shows on the server page and in Add an app as soon as you update.
+- **The server terminal's last line and cursor are where they should be** (#2031). The terminal measured its letters before its font had loaded, so the cursor could sit inside the prompt where nothing can be typed, and it counted its own padding as room, so long output lost its last line below the box.
+
+### Changed
+
+- **The server page shows each app's CPU** (#2040), as a share of the whole server, beside its memory; when the server's CPU is high, the busiest apps come first. Under the list, the page says when the apps' own figures add up to more than the server counts. A part with no memory limit now says "no limit on 1 part", where its app read as counted above its limit.
+- **Add an app uses the server page's words**: each server's **room for new apps**, and what the app "needs about 384 MB of room", where it said "free" and "set aside".
+
 ## [2.1.0] - 2026-12-20
 
 Servers fit more apps: a new app starts at what your own apps of its kind really use, a busy app counts at once, and a part that needs its whole memory now and then can keep it. The server page now says what each memory number means. Update with the **Update** button.

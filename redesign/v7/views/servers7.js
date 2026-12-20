@@ -81,14 +81,15 @@ function srv7Overview(s) {
 		<div class="v7-grid v7c-grid">
 			<section>
 				<div class="sec-h"><h2 class="h2">What runs here <span class="sub num">${apps.length}</span></h2><button class="btn ghost sm" data-act="addTo" data-a="${s.id}">${ic('plus', 'sm')}Add an app here</button></div>
-				<div class="tb7" style="--cols:minmax(160px,1.3fr) 90px minmax(160px,1.4fr) 70px 84px">
-					<div class="tb7-h" aria-hidden="true"><span>App</span><span>Parts</span><span>Memory: in use, counted, its limit</span><span>Share</span><span></span></div>
+				<div class="tb7" style="--cols:minmax(160px,1.3fr) 70px minmax(160px,1.5fr) 56px 56px 84px">
+					<div class="tb7-h" aria-hidden="true"><span>App</span><span>Parts</span><span>Memory: in use, counted, its limit</span><span>CPU</span><span>Share</span><span></span></div>
 					${apps.map((a) => {
 						const pct = Math.round((appLimit(a) / s.ramMb) * 100)
 						return `<div class="tb7-r">
 							<a class="tb7-n" href="#/app/${a.id}">${monoTile(a, 'xs')}<span><b>${esc(a.name)}</b>${needsYou(a) ? `<span class="count bad num" style="margin-left:6px">${needsYou(a)}</span>` : ''}</span></a>
 							<span>${plural(a.parts.filter((p) => !p.external).length, 'part')}</span>
 							<span class="tb7-bar"><span class="num">${fmtMb(appMem(a))}<span class="muted"> · ${fmtMb(appBooked(a))} counted · ${fmtMb(appLimit(a))} limit</span></span>${meter(Math.min(100, (appMem(a) / appBooked(a)) * 100))}</span>
+							<span class="num">${Math.round(a.parts.reduce((t, p) => t + (p.external ? 0 : p.cpu), 0))}%</span>
 							<span class="num">${pct}%</span>
 							<span class="tb7-a"><a class="btn ghost icon sm" href="#/app/${a.id}/logs" aria-label="Logs" data-tip="Its logs">${ic('logs', 'sm')}</a><div class="rel"><button class="btn ghost icon sm" data-act="menu" data-a="mv-${a.id}" aria-label="More">${ic('more')}</button>${S.ui.menu === 'mv-' + a.id ? `<div class="menu" style="right:0;top:34px"><p class="tiny muted" style="padding:4px 10px">Move to</p>${hosts().filter((h) => h.id !== s.id).map((h) => { const fits = freeMb(h) >= appLimit(a); return `<button class="${fits ? '' : 'dim'}" data-act="moveApp" data-a="${a.id}|${h.id}">${ic('arrow')}<span>${h.name}<small>${fits ? fmtMb(freeMb(h)) + ' free, fits' : 'Needs ' + fmtMb(appLimit(a)) + ', has ' + fmtMb(freeMb(h))}</small></span></button>` }).join('')}</div>` : ''}</div></span>
 						</div>`

@@ -101,7 +101,9 @@ export function TerminalBox({
 		let gone = false
 		const el = host.current
 		let observer: ResizeObserver | undefined
-		void import('./xterm').then(({ makeScreen }) => {
+		// Its font first (#2031): xterm measures its cells once, as it opens, and measured with the
+		// fallback font it draws the web font's wider letters past them, and the cursor columns early.
+		void Promise.all([import('./xterm'), fontReady(el)]).then(([{ makeScreen }]) => {
 			if (gone) return
 			const s = makeScreen(el)
 			screen.current = s
@@ -157,7 +159,8 @@ export function TerminalBox({
 	// box is drawn again when a session ends or a new one starts.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the phase decides whether the box (host) is drawn.
 	useEffect(() => {
-		const el = host.current
+		// On the box around the terminal (#2031), so a paste anywhere in it is asked about.
+		const el = host.current?.parentElement ?? host.current
 		if (!el) return
 		const onPaste = (e: ClipboardEvent) => {
 			const text = e.clipboardData?.getData('text/plain') ?? ''
@@ -290,7 +293,6 @@ export function TerminalBox({
 					</div>
 				) : (
 					<div
-						ref={host}
 						role="application"
 						aria-label="Terminal"
 						data-v7="t7-box"
@@ -302,7 +304,11 @@ export function TerminalBox({
 						}}
 						onClick={() => setMenu(null)}
 						onKeyDown={() => setMenu(null)}
-					/>
+					>
+						{/* xterm opens inside the box's padding (#2031): its fit counts its parent's whole
+						    height, padding and all, so in the padded box itself the last rows fell below it. */}
+						<div ref={host} className="size-full" />
+					</div>
 				)}
 				{t.state.phase === 'closed' && !never && (
 					<p role="status" data-v7="t7-sr" className="sr-only">
@@ -409,5 +415,16 @@ export function TerminalBox({
 				)}
 			</div>
 		</section>
+	)
+}
+
+/** Resolves once the font the terminal's box asks for has loaded, or could not; at once where the browser cannot say. */
+export function fontReady(el: HTMLElement): Promise<void> {
+	const fonts = typeof document !== 'undefined' ? document.fonts : undefined
+	if (!fonts?.load) return Promise.resolve()
+	const b = getComputedStyle(el)
+	return fonts.load(`${b.fontSize} ${b.fontFamily}`).then(
+		() => undefined,
+		() => undefined,
 	)
 }

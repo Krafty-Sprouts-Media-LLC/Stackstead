@@ -6,7 +6,7 @@ import { api } from './client'
 
 type Values = (number | null)[]
 
-/** One part on one server, with its newest memory sample (0 when none). */
+/** One part on one server, with its newest memory and CPU sample (0 when none). */
 export interface OverviewPart {
 	serviceId: string
 	name: string
@@ -16,6 +16,8 @@ export interface OverviewPart {
 	limitBytes: number
 	/** What its copies book of the server's memory (#1619); an older control server sends none. */
 	bookedBytes?: number
+	/** Its newest CPU sample, as a share of the whole server (#2040); an older control server sends none. */
+	cpuPct?: number
 }
 
 /** GET /api/v1/workspaces/{ws}/overview. */
