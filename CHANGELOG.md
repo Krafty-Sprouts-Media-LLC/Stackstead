@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-21
+
+A server's room for new apps now comes from what the server really uses, and nothing is set aside per app any more: servers that showed no room have room again, and Add an app warns instead of refusing. Update with the **Update** button.
+
 ### Changed
 
 - **A server's room for new apps is measured, not set aside** (#2050). Stackstead used to set memory aside for every app at its busiest moment of the week plus a quarter, and add those up as if every app were at its busiest at once: a server whose apps used 5.4 GB showed none of its 11.4 GB as room. Room is now what the server itself really used at its most in the last 7 days (builds left out), less what is kept free for the system and builds, as Coolify, Dokploy, CapRover and Dokku do it: nothing is set aside. Each app's memory limit stays its ceiling, so one app can never take the whole server.
