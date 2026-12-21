@@ -285,6 +285,9 @@ func (d *Deps) undoPoints(ctx context.Context, x Restore) ([]uuid.UUID, error) {
 						if res.Backup.Saved.Objects != nil {
 							_ = SetSavedObjects(ctx, d.Pool, r.ID, res.Backup.Saved.Objects)
 						}
+						if res.Backup.Saved.Rows != nil {
+							_ = SetSavedRows(ctx, d.Pool, r.ID, res.Backup.Saved.Rows)
+						}
 					}
 					continue
 				}
