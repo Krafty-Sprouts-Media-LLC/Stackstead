@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"path"
 	"sort"
 	"strconv"
@@ -124,8 +125,15 @@ func chBackupCounts(ctx context.Context, run DBExec, dir string) (*proto.BackupS
 	var counts []string // data files holding a count.txt's bytes, one per part
 	partOf := map[string][]int{}
 	var parts [][2]string
+	hasData := map[[2]string]bool{}
 	for _, e := range entries {
 		f := strings.Split(e.name, "/")
+		// The backup's file names are escaped as ClickHouse escapes them
+		// (a view's inner table .inner_id.… is %2Einner_id%2E…); the
+		// restored copy's tables are counted by their real names.
+		for i := 1; i < len(f) && i < 3; i++ {
+			f[i] = chUnescape(f[i])
+		}
 		switch {
 		case len(f) == 2 && f[0] == "metadata" && strings.HasSuffix(f[1], ".sql"):
 			dbSet[strings.TrimSuffix(f[1], ".sql")] = true
@@ -135,13 +143,16 @@ func chBackupCounts(ctx context.Context, run DBExec, dir string) (*proto.BackupS
 			if tables[[2]string{db, t}] == nil {
 				tables[[2]string{db, t}] = &proto.TableRows{Database: db, Table: t}
 			}
-		case len(f) == 5 && f[0] == "data" && f[4] == "count.txt":
-			src := cmpOr(e.dataFile, e.name)
-			if _, seen := partOf[src]; !seen {
-				counts = append(counts, src)
+		case len(f) >= 4 && f[0] == "data":
+			hasData[[2]string{f[1], f[2]}] = true
+			if len(f) == 5 && f[4] == "count.txt" {
+				src := cmpOr(e.dataFile, e.name)
+				if _, seen := partOf[src]; !seen {
+					counts = append(counts, src)
+				}
+				partOf[src] = append(partOf[src], len(parts))
+				parts = append(parts, [2]string{f[1], f[2]})
 			}
-			partOf[src] = append(partOf[src], len(parts))
-			parts = append(parts, [2]string{f[1], f[2]})
 		}
 	}
 	// Each count file's bytes, in one go: its path, a tab, its number.
@@ -189,7 +200,12 @@ func chBackupCounts(ctx context.Context, run DBExec, dir string) (*proto.BackupS
 		}
 	}
 	saved := &proto.BackupSaved{Rows: []proto.TableRows{}}
-	for _, tr := range tables {
+	for k, tr := range tables {
+		// No data at all: an empty table or a view holds no rows. Data
+		// without counts (a Memory or Log table) cannot be counted here.
+		if !tr.Counted && !hasData[k] {
+			tr.Counted = true
+		}
 		saved.Rows = append(saved.Rows, *tr)
 	}
 	sort.Slice(saved.Rows, func(i, j int) bool {
@@ -295,6 +311,13 @@ func (r *Reconciler) restoreClickHouse(ctx context.Context, res proto.JobResult,
 		"SYSTEM STOP TTL MERGES",
 		from + " SETTINGS allow_non_empty_tables = true",
 	}
+	// Merges run again once the rows are counted, whatever happened: a
+	// ClickHouse that never merges gathers parts until it refuses inserts.
+	defer func() {
+		for _, q := range []string{"SYSTEM START MERGES", "SYSTEM START TTL MERGES"} {
+			_, _ = run(context.WithoutCancel(ctx), chClient("-q", q), nil, io.Discard)
+		}
+	}()
 	for _, q := range steps {
 		if se, err := run(ctx, chClient("-q", q), nil, io.Discard); err != nil {
 			return fail("The backup did not load: %s", chError(se, err))
@@ -325,7 +348,7 @@ func (r *Reconciler) restoreClickHouse(ctx context.Context, res proto.JobResult,
 // chCount counts every table's rows in a loaded copy, as sum(rows) over its
 // active parts (decision 0015 section 4), with tables that hold no parts.
 func chCount(ctx context.Context, run DBExec) (*proto.BackupSaved, error) {
-	rows, err := chQuery(ctx, run, `SELECT t.database, t.name, t.engine LIKE '%MergeTree', coalesce(p.rows, 0)
+	rows, err := chQuery(ctx, run, `SELECT t.database, t.name, t.engine LIKE '%MergeTree', coalesce(p.rows, 0), t.engine, toString(t.uuid)
 FROM system.tables t LEFT JOIN (SELECT database, table, sum(rows) AS rows FROM system.parts WHERE active GROUP BY database, table) p
 ON p.database = t.database AND p.table = t.name
 WHERE t.database NOT IN ('system', 'INFORMATION_SCHEMA', 'information_schema') AND NOT t.is_temporary
@@ -333,14 +356,52 @@ ORDER BY t.database, t.name`)
 	if err != nil {
 		return nil, fmt.Errorf("it could not be counted: %w", err)
 	}
-	saved := &proto.BackupSaved{Rows: []proto.TableRows{}}
+	// A materialized view keeps its rows in an inner table, .inner_id.<its
+	// uuid> (or .inner.<its name>); a backup holds them under the view's own
+	// name, so they are counted as the view's here too.
+	type row struct {
+		tr     proto.TableRows
+		view   bool
+		uuid   string
+		folded bool
+	}
+	var all []*row
 	for _, r := range rows {
-		if len(r) != 4 {
+		if len(r) != 6 {
 			continue
 		}
 		n, _ := strconv.ParseInt(r[3], 10, 64)
-		saved.Rows = append(saved.Rows, proto.TableRows{Database: r[0], Table: r[1], Rows: n, Counted: r[2] == "1"})
+		all = append(all, &row{tr: proto.TableRows{Database: r[0], Table: r[1], Rows: n, Counted: r[2] == "1"}, view: r[4] == "MaterializedView", uuid: r[5]})
+	}
+	for _, v := range all {
+		if !v.view {
+			continue
+		}
+		for _, in := range all {
+			if in.tr.Database == v.tr.Database && (in.tr.Table == ".inner_id."+v.uuid || in.tr.Table == ".inner."+v.tr.Table) {
+				v.tr.Rows, v.tr.Counted, in.folded = in.tr.Rows, in.tr.Counted, true
+			}
+		}
+	}
+	saved := &proto.BackupSaved{Rows: []proto.TableRows{}}
+	for _, r := range all {
+		if !r.folded {
+			saved.Rows = append(saved.Rows, r.tr)
+		}
 	}
 	saved.Tables = int64(len(saved.Rows))
 	return saved, nil
+}
+
+// chUnescape reads a name as ClickHouse writes it into a file name: every
+// byte but letters, digits and _ as %XX. A name it cannot read stays as it
+// is.
+func chUnescape(name string) string {
+	if !strings.Contains(name, "%") {
+		return name
+	}
+	if u, err := url.PathUnescape(name); err == nil {
+		return u
+	}
+	return name
 }

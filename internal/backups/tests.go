@@ -383,8 +383,9 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 
 // RowsDiffer compares a restored ClickHouse copy's tables with its backup's
 // (#715, decision 0015 section 4): every table there, with the same rows. A
-// table whose rows the backup could not count fails with that reason rather
-// than passing. A backup with no counts of its own compares nothing.
+// table whose rows the backup holds no count of (a Memory or Log table)
+// must be there; its rows are not compared. A backup with no counts of its
+// own compares nothing.
 func RowsDiffer(found []proto.TableRows, expected *proto.BackupSaved) string {
 	if expected == nil || expected.Rows == nil {
 		return ""
@@ -399,9 +400,7 @@ func RowsDiffer(found []proto.TableRows, expected *proto.BackupSaved) string {
 		switch {
 		case !ok:
 			return "restored, but the table " + name + " is missing"
-		case !want.Counted:
-			return "restored, but the rows of " + name + " could not be counted from its backup, so they cannot be compared"
-		case got.Rows != want.Rows:
+		case want.Counted && got.Rows != want.Rows:
 			return fmt.Sprintf("restored, but %s has %d rows; its backup had %d", name, got.Rows, want.Rows)
 		}
 	}
