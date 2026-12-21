@@ -91,7 +91,7 @@ Files are copied while the app runs. That is fine for uploads and media. If an a
 
 **ClickHouse run as an app part** (the `clickhouse/clickhouse-server` image, which analytics apps such as Countlytics, Plausible or Umami use) is backed up with ClickHouse's own `BACKUP` command before its files are copied, since ClickHouse merges its data files in the background and a plain copy can catch them half-merged. Stackstead runs it in the part's own container, as the image's `CLICKHOUSE_USER` (or `default`), and writes every database but ClickHouse's own `system` to `backups/stackstead-dump.zip` in the data folder (`/var/lib/clickhouse`). The password never leaves the container.
 
-- If ClickHouse does not start from the copied files, or a table is missing rows, load the backup into a fresh one: put `stackstead-dump.zip` in its `/var/lib/clickhouse/backups` folder and run `clickhouse-client -q "RESTORE ALL FROM File('stackstead-dump.zip')"`.
+- If ClickHouse does not start from the copied files, or a table is missing rows, load the backup into a fresh one: put `stackstead-dump.zip` in the `backups` folder of its data folder and run `clickhouse-client -q "RESTORE ALL FROM File('stackstead-dump.zip')"`.
 - The backup needs about as much free disk as ClickHouse's data takes; the backup fails, saying how much, when there is not enough.
 - The rest is as for MySQL above: a failed backup fails the restore point, a stopped part is copied as files, and a helper older than 2.3.1 copies without a backup.
 
