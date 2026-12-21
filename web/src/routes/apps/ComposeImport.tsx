@@ -84,6 +84,8 @@ const ENGINE: Record<string, string> = {
 	redis: 'Redis',
 	mariadb: 'MariaDB',
 	mysql: 'MySQL',
+	valkey: 'Valkey',
+	clickhouse: 'ClickHouse',
 }
 
 type Extra = { key: number; name: string; content: string }

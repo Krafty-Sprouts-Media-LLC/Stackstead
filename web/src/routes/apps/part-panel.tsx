@@ -94,7 +94,7 @@ export function PartPanel({
 	// PostgreSQL's own tools (Look inside, where time goes, going back to a
 	// second, updates offered); MariaDB and MySQL have Users, Backups,
 	// Numbers, Terminal, Memory & CPU and Settings (decision 0020).
-	// ClickHouse has neither (#715): Backups, Numbers, Terminal and Settings.
+	// ClickHouse has neither (#715): its Backups, Terminal and Settings only.
 	const pg = db && part.role === 'database' && !mysqlLike(part.engine) && part.engine !== 'clickhouse'
 	// MariaDB and MySQL: Look inside holds only Change data, for owners (decision 0020, owner 2026-12-07).
 	const my = db && part.role === 'database' && mysqlLike(part.engine)

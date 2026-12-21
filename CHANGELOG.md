@@ -7,6 +7,20 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-21
+
+Stackstead now runs ClickHouse for you, as it runs PostgreSQL and MariaDB, for analytics apps such as Countlytics, Plausible and Umami. Update with the **Update** button; helpers update themselves.
+
+### Added
+
+- **ClickHouse databases Stackstead runs** (#715, decision 0015). Add one from **Add a part**, then **Database**, with version 26.8 or 26.3, or let Add an app make one from a `clickhouse/clickhouse-server` image in a Compose file. It is set up for a small server: 1 GB of memory at least, at most 80% of it used so a heavy query fails instead of the part being killed, its own logs kept 7 days, and no `default` user. Each linked part gets its own user and database through `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE` and `CLICKHOUSE_DATABASE_URL`; parts that named the same database share it. Terminal opens `clickhouse-client`, and a statement that deletes data asks first.
+- **Backups and restore tests for it.** It is backed up with ClickHouse's own `BACKUP`, with each table's rows counted from the backup; a restore loads it into a fresh copy, makes the apps' users again, and checks every table is there with the same rows.
+- Not yet for ClickHouse: version updates, **Numbers**, **Look inside**, connecting from your computer, and moving the data of a ClickHouse that runs as an app. A new one starts empty: to keep an existing ClickHouse's data, keep it **As an app**, which is backed up safely since 2.3.1.
+
+### Fixes
+
+- **Add an app no longer asks for files a database Stackstead runs never uses.** A pasted Compose file whose database mounted its own settings files (Plausible's ClickHouse mounts three) asked for each before it could deploy, though the managed database sets itself up. They are asked for only when the part runs as a plain app.
+
 ## [2.3.1] - 2026-12-21
 
 ClickHouse run as an app, as analytics apps such as Countlytics use it, is now backed up safely. Update with the **Update** button; helpers update themselves.

@@ -95,6 +95,8 @@ Files are copied while the app runs. That is fine for uploads and media. If an a
 - The backup needs about as much free disk as ClickHouse's data takes; the backup fails, saying how much, when there is not enough.
 - The rest is as for MySQL above: a failed backup fails the restore point, a stopped part is copied as files, and a helper older than 2.3.1 copies without a backup.
 
+**ClickHouse databases Stackstead runs** are backed up with ClickHouse's own `BACKUP` into the `backups` folder of their data volume, sent to the storage and removed. The rows of each table are read from the backup itself and kept with the restore point. A restore loads it into a fresh copy in two steps (the tables, then their data, with background merges held until the rows are counted), makes your apps' users again, and checks that every table is there with the same rows. A view's rows are counted as its own; a `Memory` table must be there, but its rows are not compared, since it loses them at every restart. The backup needs free disk about the size of the data.
+
 **MariaDB and MySQL databases Stackstead runs** are backed up by a dump in one transaction, counted as it streams (tables, views, routines, triggers, events), and stored as the restore point. A restore loads it into a fresh copy, makes your apps' users again and reads every table.
 
 - **A single value can be at most 16 MB.** The database refuses a larger one with its own error ("max_allowed_packet") when the app writes it. A backup writes each row as one statement, twice the size of its binary values, so this limit is what lets every backup load again, even into a 512 MB copy.
