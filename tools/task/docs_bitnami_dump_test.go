@@ -40,12 +40,16 @@ func TestBackupsGuideNamesTheDumpDataFolders(t *testing.T) {
 	if !ok {
 		t.Fatal("backups.md lost its PostgreSQL app part paragraph")
 	}
-	pgSec, _, _ := strings.Cut(rest, "**MariaDB and MySQL databases Stackstead runs**")
-	mysql, pg := backups.DumpDataPaths()
+	pgSec, rest, ok := strings.Cut(rest, "**ClickHouse run as an app part**")
+	if !ok {
+		t.Fatal("backups.md lost its ClickHouse app part paragraph")
+	}
+	chSec, _, _ := strings.Cut(rest, "**MariaDB and MySQL databases Stackstead runs**")
+	mysql, pg, ch := backups.DumpDataPaths()
 	for name, c := range map[string]struct {
 		sec  string
 		want []string
-	}{"MySQL and MariaDB": {mysqlSec, mysql}, "PostgreSQL": {pgSec, pg}} {
+	}{"MySQL and MariaDB": {mysqlSec, mysql}, "PostgreSQL": {pgSec, pg}, "ClickHouse": {chSec, ch}} {
 		got := dataFolders(c.sec)
 		for _, p := range c.want {
 			if !slices.Contains(got, p) {

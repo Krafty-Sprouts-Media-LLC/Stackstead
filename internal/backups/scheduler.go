@@ -586,12 +586,13 @@ func (s *Scheduler) job(ctx context.Context, r Run) (proto.Job, string, error) {
 			b.Volumes = append(b.Volumes, deploys.PartVolume(a.env, v))
 		}
 		b.Dump = dumpFirst(kind, image, vols)
-		if b.Dump != nil && b.Dump.Engine == "postgres" {
-			// Helpers 1.9 and 1.10 dump MySQL only and fail any other
-			// engine's backup (#1559 review): an older helper copies the
-			// files as before, and the volume keeps its note.
+		if b.Dump != nil && b.Dump.Engine != "mysql" {
+			// Helpers 1.9 and 1.10 dump MySQL only, and helpers before 2.3.1
+			// no ClickHouse (#2061): they fail any other engine's backup
+			// (#1559 review), so an older helper copies the files as before,
+			// and the volume keeps its note.
 			var v string
-			if err := s.d.Pool.QueryRow(ctx, `select coalesce(agent_version, '') from servers where id = $1`, r.ServerID).Scan(&v); err != nil || !helperDumpsPostgres(v) {
+			if err := s.d.Pool.QueryRow(ctx, `select coalesce(agent_version, '') from servers where id = $1`, r.ServerID).Scan(&v); err != nil || !helperDumps(b.Dump.Engine, v) {
 				b.Dump = nil
 				s.withheld.Store(r.ID, true)
 			}
@@ -1076,11 +1077,15 @@ var sqlDataPaths = []string{"/var/lib/mysql", "/bitnami/mariadb", "/bitnami/mysq
 // and timescaledb-ha.
 var pgDataPaths = []string{"/var/lib/postgresql/data", "/var/lib/postgresql", "/bitnami/postgresql", "/home/postgres/pgdata"}
 
+// chDataPaths are where ClickHouse's server image keeps its data (#2061).
+var chDataPaths = []string{"/var/lib/clickhouse"}
+
 // DumpDataPaths are the data folders a volumes backup dumps first: those of
-// the MySQL and MariaDB images, and those of the PostgreSQL images. The
-// backups guide names them, and a test holds the guide to this list.
-func DumpDataPaths() (mysql, postgres []string) {
-	return slices.Clone(sqlDataPaths), slices.Clone(pgDataPaths)
+// the MySQL and MariaDB images, those of the PostgreSQL images, and
+// ClickHouse's (#2061). The backups guide names them, and a test holds the
+// guide to this list.
+func DumpDataPaths() (mysql, postgres, clickhouse []string) {
+	return slices.Clone(sqlDataPaths), slices.Clone(pgDataPaths), slices.Clone(chDataPaths)
 }
 
 // dumpFirst is the dump a volumes backup of this part takes before its
@@ -1098,6 +1103,8 @@ func dumpFirst(kind, image string, vols []services.Volume) *proto.VolumeDump {
 		engine, paths = "mysql", sqlDataPaths
 	case proto.PGImage(image):
 		engine, paths = "postgres", pgDataPaths
+	case proto.ClickHouseImage(image):
+		engine, paths = "clickhouse", chDataPaths
 	default:
 		return nil
 	}
@@ -1107,6 +1114,37 @@ func dumpFirst(kind, image string, vols []services.Volume) *proto.VolumeDump {
 		}
 	}
 	return nil
+}
+
+// helperDumps reports whether a helper of this version dumps an app part of
+// engine: PostgreSQL from 1.11 (#1559), ClickHouse from 2.3.1 (#2061), MySQL
+// from 1.9. Release candidates count, and a development build does all.
+// Unknown versions do not.
+func helperDumps(engine, version string) bool {
+	switch engine {
+	case "postgres":
+		return helperDumpsPostgres(version)
+	case "clickhouse":
+		return helperAtLeast(version, "v2.3.1")
+	}
+	return true
+}
+
+// helperAtLeast reports whether a helper's version is at least min; a
+// development build is, an unknown version is not.
+func helperAtLeast(version, min string) bool {
+	if version == "dev" {
+		return true
+	}
+	v := version
+	if !strings.HasPrefix(v, "v") {
+		v = "v" + v
+	}
+	if !semver.IsValid(v) {
+		return false
+	}
+	// A release candidate of min counts as min.
+	return semver.Compare(semver.Canonical(strings.SplitN(v, "-", 2)[0]), min) >= 0
 }
 
 // helperDumpsPostgres reports whether a helper of this version dumps a
@@ -1128,8 +1166,11 @@ func helperDumpsPostgres(version string) bool {
 
 // dumpedEngine is the LiveDB name of the engine a dump made safe.
 func dumpedEngine(d *proto.VolumeDump) string {
-	if d != nil && d.Engine == "postgres" {
+	switch {
+	case d != nil && d.Engine == "postgres":
 		return "PostgreSQL"
+	case d != nil && d.Engine == "clickhouse":
+		return "ClickHouse"
 	}
 	return "MySQL"
 }

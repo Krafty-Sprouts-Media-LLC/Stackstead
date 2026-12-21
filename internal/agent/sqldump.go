@@ -86,6 +86,8 @@ func (r *Reconciler) dumpBeforeCopy(ctx context.Context, b *proto.BackupJob) (st
 		script = sqlDumpScript
 	case "postgres":
 		script = pgDumpScript
+	case "clickhouse":
+		script = chDumpScript
 	default:
 		return "", fmt.Errorf("this helper cannot dump a %q database; update it", d.Engine)
 	}
@@ -127,7 +129,7 @@ func (r *Reconciler) dumpBeforeCopy(ctx context.Context, b *proto.BackupJob) (st
 // read their password variables only when the data folder is first made,
 // so a password changed since (in phpMyAdmin, say) no longer matches them.
 func dumpWhy(msg string) string {
-	if strings.Contains(msg, "Access denied") || strings.Contains(msg, "password authentication failed") {
+	if strings.Contains(msg, "Access denied") || strings.Contains(msg, "password authentication failed") || strings.Contains(msg, "AUTHENTICATION_FAILED") {
 		return msg + ". The password in this part's variables no longer opens its database: it was probably changed after the part first started. Set the variable to the current password."
 	}
 	return msg

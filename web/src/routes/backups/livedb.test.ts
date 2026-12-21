@@ -24,6 +24,9 @@ describe('liveDbNote', () => {
 describe('dumpNote', () => {
 	it('says the dump is in each restore point', () => {
 		expect(dumpNote('dump')).toContain('stackstead-dump.sql')
+		// #2061: ClickHouse's own backup, by its file.
+		expect(dumpNote('dump', false, 'backups/stackstead-dump.zip')).toContain('backups/stackstead-dump.zip')
+		expect(dumpNote('dump', false, 'backups/stackstead-dump.zip')).not.toContain('stackstead-dump.sql')
 	})
 	it('names the TimescaleDB exception for PostgreSQL only', () => {
 		expect(dumpNote('dump', true)).toContain('TimescaleDB')

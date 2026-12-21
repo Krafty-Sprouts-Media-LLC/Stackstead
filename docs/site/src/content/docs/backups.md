@@ -89,6 +89,12 @@ Files are copied while the app runs. That is fine for uploads and media. If an a
 - **A dump from a recent PostgreSQL minor version (17.6 and later, and the matching fixes in older lines) starts with `\restrict` lines.** An older `psql` cannot read them and prints errors. Load the dump with a `psql` of the same release or newer, or delete the `\restrict` and `\unrestrict` lines first.
 - The rest is as for MySQL above: a failed dump fails the backup, a stopped part is copied as files, and a helper older than 1.11.0 copies without a dump.
 
+**ClickHouse run as an app part** (the `clickhouse/clickhouse-server` image, which analytics apps such as Countlytics, Plausible or Umami use) is backed up with ClickHouse's own `BACKUP` command before its files are copied, since ClickHouse merges its data files in the background and a plain copy can catch them half-merged. Stackstead runs it in the part's own container, as the image's `CLICKHOUSE_USER` (or `default`), and writes every database but ClickHouse's own `system` to `backups/stackstead-dump.zip` in the data folder (`/var/lib/clickhouse`). The password never leaves the container.
+
+- If ClickHouse does not start from the copied files, or a table is missing rows, load the backup into a fresh one: put `stackstead-dump.zip` in the `backups` folder of its data folder and run `clickhouse-client -q "RESTORE ALL FROM File('stackstead-dump.zip')"`.
+- The backup needs about as much free disk as ClickHouse's data takes; the backup fails, saying how much, when there is not enough.
+- The rest is as for MySQL above: a failed backup fails the restore point, a stopped part is copied as files, and a helper older than 2.3.1 copies without a backup.
+
 **MariaDB and MySQL databases Stackstead runs** are backed up by a dump in one transaction, counted as it streams (tables, views, routines, triggers, events), and stored as the restore point. A restore loads it into a fresh copy, makes your apps' users again and reads every table.
 
 - **A single value can be at most 16 MB.** The database refuses a larger one with its own error ("max_allowed_packet") when the app writes it. A backup writes each row as one statement, twice the size of its binary values, so this limit is what lets every backup load again, even into a 512 MB copy.
