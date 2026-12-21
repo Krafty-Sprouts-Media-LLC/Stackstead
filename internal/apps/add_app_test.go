@@ -9,7 +9,8 @@ import (
 )
 
 // ClickHouse is not a web page. Its image publishes a port for local work;
-// it must not come in public, and 256 MB would have it killed.
+// it must not come in public, and 256 MB would have it killed. Stackstead
+// runs it (#715): a database part on the newest line, which reads 25.3's data.
 func TestClickHouseComesInPrivateWithMemory(t *testing.T) {
 	p := readRepo(t, repoOf(t, map[string]string{
 		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  clickhouse:\n    image: clickhouse/clickhouse-server:25.3\n    ports: ['8123:8123']\n",
@@ -19,8 +20,8 @@ func TestClickHouseComesInPrivateWithMemory(t *testing.T) {
 	if ch.Public {
 		t.Fatalf("clickhouse is public: %+v", ch)
 	}
-	if ch.Kind != KindImage || ch.MemoryMB < 1024 {
-		t.Fatalf("clickhouse = %+v, want a private image part with at least 1024 MB", ch)
+	if ch.Kind != KindDatabase || ch.Engine != "clickhouse" || ch.Version != "26.8" || ch.MemoryMB < 1024 || strings.Contains(ch.What, "upgrades") {
+		t.Fatalf("clickhouse = %+v, want a private ClickHouse part with at least 1024 MB", ch)
 	}
 	if w := part(t, p, "web"); !w.Public {
 		t.Fatalf("web = %+v, want it public", w)
@@ -106,6 +107,23 @@ func TestTheFilesLargeMemoryIsKept(t *testing.T) {
 		}))
 		if w := part(t, p, "worker-video"); w.MemoryMB != 3072 {
 			t.Errorf("%s: worker-video memory = %d, want the file's 3072", line, w.MemoryMB)
+		}
+	}
+}
+
+// #715: when Stackstead runs the ClickHouse, the file's CLICKHOUSE_PASSWORD
+// is used only by the database's own settings and by the parts' values the
+// link replaces: it is not asked of the person.
+func TestManagedClickHouseAsksForNoPassword(t *testing.T) {
+	file := "services:\n  clickhouse:\n    image: clickhouse/clickhouse-server:26.8\n    environment:\n      CLICKHOUSE_USER: countlytics\n      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set it}\n" +
+		"  web:\n    image: ghcr.io/example/countlytics-web:1.0.0\n    ports: ['3000:3000']\n    environment:\n      CLICKHOUSE_URL: http://clickhouse:8123\n      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set it}\n"
+	p := mustPasted(t, file, nil)
+	if k := part(t, p, "clickhouse").Kind; k != KindDatabase {
+		t.Fatalf("clickhouse is a %s part, want a database Stackstead runs", k)
+	}
+	for _, v := range p.Vars {
+		if v.Name == "CLICKHOUSE_PASSWORD" && (v.State == VarNeed || v.Required) {
+			t.Errorf("CLICKHOUSE_PASSWORD is asked of the person (%s, required %v)", v.State, v.Required)
 		}
 	}
 }

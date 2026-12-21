@@ -300,11 +300,6 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 		if in.Source.Kind == SourceImage {
 			changed = "The image changed since it was read. Read it again, then deploy."
 		}
-		// A file mounted from beside the Compose file is needed to start it.
-		if len(p.NeedFiles) > 0 {
-			f := p.NeedFiles[0]
-			return actions.Result{}, actions.Invalid(f.Path + " is mounted by " + f.Service + " and has not been pasted. Paste it, then deploy.")
-		}
 	} else {
 		// The repository must be one GitHub shares with this workspace; its
 		// name and branch are as GitHub last told us, never as the page says.
@@ -341,6 +336,12 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 	}
 	if err := apply(&p, in.Parts); err != nil {
 		return actions.Result{}, err
+	}
+	// A file mounted from beside the Compose file is needed to start the
+	// part that mounts it, once the person's choices are applied (#715).
+	if need := needed(p.needAll, p.Parts); len(need) > 0 {
+		f := need[0]
+		return actions.Result{}, actions.Invalid(f.Path + " is mounted by " + f.Service + " and has not been pasted. Paste it, then deploy.")
 	}
 	// No part kept: an app with nothing in it is not made (#1686).
 	if !slices.ContainsFunc(p.Parts, func(x Part) bool { return x.Kind != KindLeftOut }) && in.Source != nil {

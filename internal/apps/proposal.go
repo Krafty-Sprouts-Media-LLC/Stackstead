@@ -199,8 +199,13 @@ type Proposal struct {
 	// back to make the app, and the control server reads it again.
 	Source *Source `json:"source,omitempty"`
 	// NeedFiles are the files a pasted Compose file mounts from beside it
-	// that are not pasted yet: the app cannot be made until each is.
+	// that are not pasted yet: the app cannot be made until each is. A
+	// database Stackstead runs sets itself up and uses none of its service's
+	// files, so they are not asked for (#715).
 	NeedFiles []compose.NeedFile `json:"needFiles,omitempty"`
+	// needAll is every file not pasted yet, a database's too: a database
+	// the person keeps as a plain part needs its files after all.
+	needAll []compose.NeedFile
 	// NeedPort is set when an image's port could not be read, or it says
 	// none: the person says it, and no port is ever guessed (#192).
 	NeedPort bool `json:"needPort,omitempty"`

@@ -186,6 +186,10 @@ func fromPlan(p *Proposal, f files, plan compose.ImportPlan, readFile func(strin
 				p.Warnings = append(p.Warnings, w)
 			}
 			x.What = "A " + engineName(d.Engine) + " Stackstead runs: backed up every night, with upgrades offered when they are safe"
+			if d.Engine == proto.EngineClickHouse {
+				// Its updates come later (#715): say only what is true now.
+				x.What = "A ClickHouse Stackstead runs: backed up every night"
+			}
 			if x.MemoryMB == 0 {
 				x.MemoryMB = 512
 				if proto.RedisLike(d.Engine) {

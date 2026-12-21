@@ -329,21 +329,23 @@ func plausibleSource(files map[string]string) *Source {
 	return &Source{Kind: "compose", File: string(b), Files: files}
 }
 
-// Plausible, pasted with its three files: a PostgreSQL Stackstead runs
-// linked to the app, ClickHouse with the files mounted, no repository.
+// Plausible, pasted with its three files: a PostgreSQL and a ClickHouse
+// Stackstead runs, both linked to the app (#715), no repository. The
+// ClickHouse sets itself up: its settings, users and client files are its
+// own, and the pasted ones are not mounted.
 func TestCreateFromCompose(t *testing.T) {
 	w := newSourceWorld(t, nil)
 	in := CreateInput{Source: plausibleSource(plausibleMounts), ServerID: w.server, Parts: []Part{{Name: "plausible", Kind: KindImage, Public: true, Port: 8000, MemoryMB: 512}}}
 	if _, err := w.create(in); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.one(t, `select string_agg(name || ':' || kind, ',' order by name) from services`); got != "plausible:app,plausible-db:database,plausible-events-db:app" {
+	if got := w.one(t, `select string_agg(name || ':' || kind, ',' order by name) from services`); got != "plausible:app,plausible-db:database,plausible-events-db:database" {
 		t.Fatalf("services %s", got)
 	}
-	if got := w.one(t, `select count(*)::text from database_links`); got != "1" {
+	if got := w.one(t, `select count(*)::text from database_links`); got != "2" {
 		t.Fatalf("links %s", got)
 	}
-	if got := w.one(t, `select count(*)::text from variables v join services s on s.id = v.service_id where s.name = 'plausible-events-db' and v.next->>'asFile' is not null`); got != "3" {
+	if got := w.one(t, `select string_agg(v.next->>'asFile', ',' order by v.next->>'asFile') from variables v join services s on s.id = v.service_id where s.name = 'plausible-events-db' and v.next->>'asFile' is not null`); got != "/etc/clickhouse-client/config.d/stackstead.xml,/etc/clickhouse-server/config.d/stackstead.xml,/etc/clickhouse-server/users.d/stackstead.xml" {
 		t.Fatalf("files mounted %s", got)
 	}
 	if got := w.one(t, `select summary from activity where action = 'app.create'`); got != "Added the app Plausible from a pasted Compose file on apps-01: plausible, plausible-db, plausible-events-db" {
@@ -375,7 +377,8 @@ func TestCreateFromComposeKeepsOldNamesAsAliases(t *testing.T) {
 }
 
 // A file mounted from beside the Compose file that was not pasted stops the
-// deploy and names the file.
+// deploy and names the file, when the part that mounts it runs as a plain
+// container. A database Stackstead runs needs none of them (#715).
 func TestCreateFromComposeMissingFile(t *testing.T) {
 	w := newSourceWorld(t, nil)
 	files := map[string]string{}
@@ -384,13 +387,17 @@ func TestCreateFromComposeMissingFile(t *testing.T) {
 			files[k] = v
 		}
 	}
-	_, err := w.create(CreateInput{Source: plausibleSource(files), ServerID: w.server})
+	plain := []Part{{Name: "plausible-events-db", Kind: KindImage}}
+	_, err := w.create(CreateInput{Source: plausibleSource(files), ServerID: w.server, Parts: plain})
 	var inv *actions.InvalidError
 	if !errors.As(err, &inv) || !strings.Contains(err.Error(), "logs.xml") {
 		t.Fatalf("err = %v", err)
 	}
 	if got := w.one(t, `select count(*)::text from projects`); got != "0" {
 		t.Fatalf("made %s projects", got)
+	}
+	if _, err := w.create(CreateInput{Source: plausibleSource(nil), ServerID: w.server}); err != nil {
+		t.Fatalf("a ClickHouse Stackstead runs, no file pasted: %v", err)
 	}
 }
 
@@ -671,5 +678,59 @@ func TestCreateFromComposeKeepsRedisMemoryAndSaving(t *testing.T) {
 	}
 	if d.Redis.MaxmemoryBytes != 96<<20 || d.Redis.Policy != "allkeys-lru" || d.Redis.Persistence != "none" {
 		t.Fatalf("redis settings %+v; want 96 MB, allkeys-lru, none", d.Redis)
+	}
+}
+
+// Countlytics (#715): a web part and a jobs part share one ClickHouse
+// database the file names. Stackstead runs the ClickHouse, links both parts
+// to the database named countlytics, and drops the file's CLICKHOUSE_*
+// values, as the link gives each part its own sign-in.
+func TestCreateFromComposeClickHouseShared(t *testing.T) {
+	w := newSourceWorld(t, nil)
+	file := `services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8.36.3
+    environment:
+      CLICKHOUSE_DB: countlytics
+      CLICKHOUSE_USER: countlytics
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+    mem_limit: 2g
+    volumes:
+      - chdata:/var/lib/clickhouse
+  jobs:
+    image: ghcr.io/example/countlytics-jobs:1.0.0
+    environment:
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: countlytics
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DATABASE: countlytics
+    depends_on: [clickhouse]
+  web:
+    image: ghcr.io/example/countlytics-web:1.0.0
+    ports: ["3000:3000"]
+    environment:
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: countlytics
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DATABASE: countlytics
+    depends_on: [clickhouse]
+volumes:
+  chdata:
+`
+	in := CreateInput{Source: &Source{Kind: "compose", File: file}, ServerID: w.server, Parts: []Part{{Name: "web", Kind: KindImage, Public: true, Port: 3000, MemoryMB: 512}}}
+	if _, err := w.create(in); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.one(t, `select string_agg(name || ':' || kind, ',' order by name) from services`); got != "clickhouse:database,jobs:app,web:app" {
+		t.Fatalf("services %s", got)
+	}
+	if got := w.one(t, `select (settings->>'memoryBytes') || ' ' || (settings->'database'->>'engine') || ' ' || tag from services where name = 'clickhouse'`); got != "2147483648 clickhouse 26.8" {
+		t.Fatalf("clickhouse %s", got)
+	}
+	if got := w.one(t, `select string_agg(s.name || '=' || l.databases::text, ',' order by s.name) from database_links l join services s on s.id = l.service_id`); got != "jobs={countlytics},web={countlytics}" {
+		t.Fatalf("links %s", got)
+	}
+	if got := w.one(t, `select count(*)::text from variables v join services s on s.id = v.service_id where s.name in ('web', 'jobs') and v.name like 'CLICKHOUSE%'`); got != "0" {
+		t.Fatalf("the file's CLICKHOUSE_* stayed on the parts: %s", got)
 	}
 }
