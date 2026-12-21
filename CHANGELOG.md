@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-21
+
+Servers stop filling their disks with old images, restore tests' copies and a build cache nothing uses. Update with the **Update** button; helpers update themselves, and the space is freed at their next clean-up.
+
 ### Fixes
 
 - **Old images no longer fill servers** (#2056). Each part kept the images of its last 5 deploys, and every failed deploy's image for a day, so an app with five parts redeployed often held 35 images of 4 GB: 103 GB on one server. A server now keeps each part's live image and, for an image built from Git, the one before it, so rolling back one step stays instant; a failed deploy's image goes once a later deploy succeeds. Rolling back to an older registry image downloads it again. Space is freed at the next clean-up after you update.
