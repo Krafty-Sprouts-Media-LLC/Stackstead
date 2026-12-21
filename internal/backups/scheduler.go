@@ -1081,10 +1081,11 @@ var pgDataPaths = []string{"/var/lib/postgresql/data", "/var/lib/postgresql", "/
 var chDataPaths = []string{"/var/lib/clickhouse"}
 
 // DumpDataPaths are the data folders a volumes backup dumps first: those of
-// the MySQL and MariaDB images, and those of the PostgreSQL images. The
-// backups guide names them, and a test holds the guide to this list.
-func DumpDataPaths() (mysql, postgres []string) {
-	return slices.Clone(sqlDataPaths), slices.Clone(pgDataPaths)
+// the MySQL and MariaDB images, those of the PostgreSQL images, and
+// ClickHouse's (#2061). The backups guide names them, and a test holds the
+// guide to this list.
+func DumpDataPaths() (mysql, postgres, clickhouse []string) {
+	return slices.Clone(sqlDataPaths), slices.Clone(pgDataPaths), slices.Clone(chDataPaths)
 }
 
 // dumpFirst is the dump a volumes backup of this part takes before its
