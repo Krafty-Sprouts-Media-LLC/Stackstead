@@ -71,7 +71,6 @@ import { isBuiltTag, versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { LastBackup, Moments } from '@/routes/apps/app-backups'
 import { AppTile } from '@/routes/apps/app-header'
-import { keepsWords, limitWords, startWords } from '@/routes/apps/books-words'
 import { WhereItBuilds } from '@/routes/apps/build-where'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
@@ -633,31 +632,6 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			tip: `The most memory ${s.name} may use; above it, it is restarted.`,
 			save: (x) => stage({ settings: { memoryBytes: Number(x) * MB } }),
 		}),
-		...(s.bookedBytes !== undefined
-			? [
-					{
-						k: 'books',
-						label: 'Set aside on the server',
-						type: 'info' as const,
-						...booksLine(s, c.server),
-						tip: 'The memory Stackstead keeps free on its server for this part, so another app cannot take it. The memory above stays the most it may use.',
-					},
-					{
-						k: 'bookFull',
-						label: 'Keep its full size',
-						type: 'switch' as const,
-						value: s.bookedWhy === 'full',
-						def: false,
-						apply: 'now' as const,
-						readonly: notDev,
-						tip: 'For a part that rarely needs much but then needs it all (a video worker, an import): its whole limit stays set aside on its server, whatever it uses most days, so a new app never takes the room it needs then.',
-						save: async (x: unknown) => {
-							await api(`${wsPath(w.id)}/services/${s.id}/book-full`, { method: 'PUT', body: { on: !!x } })
-							await refresh(w.id, s.id, s.environmentId)
-						},
-					},
-				]
-			: []),
 		staged({
 			k: 'cpu',
 			label: 'CPU limit',
@@ -1584,58 +1558,6 @@ function partWords(s: Service): string {
 	if (k === 'data') return 'Plain data'
 	const mem = Math.round((s.settings.memoryBytes ?? 0) / MB)
 	return mem ? `Runs its code · ${fmtMb(mem)}` : 'Runs its code'
-}
-
-/**
- * What a part sets aside of its server's memory, and why (#1619, #1808): a short
- * value (the figure) and a note that says it in plain words. Its busiest moment this
- * week plus a quarter, capped at its limit; until it has run a day, a starting estimate.
- */
-export function booksLine(
-	s: Pick<Service, 'bookedBytes' | 'bookedWhy' | 'bookedPeakBytes' | 'settings' | 'liveSettings'>,
-	server?: string,
-): { text: string; note: string } {
-	const v = s.liveSettings ?? s.settings
-	const on = server ?? 'its server'
-	if (v.paused) return { text: 'Nothing', note: `It's stopped, so nothing is set aside for it on ${on}.` }
-	const b = fmtMb(Math.round((s.bookedBytes ?? 0) / MB))
-	const limitMb = Math.round((v.memoryBytes ?? 0) / MB)
-	const bookedMb = Math.round((s.bookedBytes ?? 0) / MB)
-	const keeps = keepsWords(server)
-	let text = `about ${b}`
-	let why: string
-	switch (s.bookedWhy) {
-		case 'full':
-			text = b
-			why = `Kept at its whole limit, whatever it uses, as Keep its full size is on.`
-			break
-		case 'measured': {
-			text = b
-			const peak = s.bookedPeakBytes ?? 0
-			const quarter = Math.max(Math.ceil((peak * 1.25) / (64 * MB)) * 64 * MB, 64 * MB)
-			const was = `its busiest moment this week was ${fmtMb(Math.round(peak / MB))}`
-			why =
-				(s.bookedBytes ?? 0) < quarter
-					? `It follows what the part really uses: ${was}, but a quarter more would pass ${limitWords(limitMb, fmtMb)}, so the limit is what it keeps.`
-					: `It follows what the part really uses: ${was}, and it keeps a quarter more for room.`
-			break
-		}
-		case 'yours':
-		case 'kind':
-		case 'half':
-			why = startWords(s.bookedWhy, limitMb, bookedMb, fmtMb)
-			break
-		default:
-			why = startWords('no-ceiling', limitMb, bookedMb, fmtMb)
-	}
-	let note = `${keeps} ${why}`
-	// A scheduled part counts one copy, as the server's total counts it (#1724).
-	if (v.schedule)
-		note += " It's kept free even between runs, so the memory is there when its schedule starts it."
-	// The server counts each copy (#1757).
-	const copies = Math.max(v.replicas ?? 1, 1)
-	if (copies > 1) note += ` Each of its ${copies} copies has this much set aside.`
-	return { text, note }
 }
 
 /** Its published ports: a short count, with each as a note under the label (#1808). */

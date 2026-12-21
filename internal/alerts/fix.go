@@ -15,8 +15,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/room"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 )
 
@@ -106,24 +106,25 @@ func FixFor(ctx context.Context, q db.Querier, st *servers.Store, ws uuid.UUID, 
 	return nil
 }
 
-// memoryFix is the memory choice for a part with a limit: sizes up to what
-// the server can still book for it (#1619), its own booking included, and
-// never past the server's memory less its margin.
+// memoryFix is the memory choice for a part with a limit: sizes up to its
+// limit and the server's room for new apps (#2050), for each copy, and
+// never past the server's memory less its margin. A higher limit holds
+// nothing: it is only how far the part may grow.
 func memoryFix(ctx context.Context, q db.Querier, ws, svc uuid.UUID) *Fix {
 	var f Fix
-	var limit, total, booked, own, copies int64
+	var limit, total, used, copies int64
 	err := q.QueryRow(ctx, `select s.id, s.name, v.id, v.name, coalesce((s.live_settings ->> 'memoryBytes')::bigint, 0), coalesce(v.mem_total_bytes, 0),
-			`+booking.OnServer("v.id")+`, `+booking.Part("s", "e")+` * `+booking.Copies("s")+`, greatest(`+booking.Copies("s")+`, 1)
+			`+room.Used("v.id")+`, greatest(`+room.Copies("s")+`, 1)
 		from services s join environments e on e.id = s.environment_id join servers v on v.id = e.server_id
 		where s.id = $1 and s.workspace_id = $2 and v.removed_at is null`, svc, ws).
-		Scan(&f.ServiceID, &f.Service, &f.ServerID, &f.Server, &limit, &total, &booked, &own, &copies)
+		Scan(&f.ServiceID, &f.Service, &f.ServerID, &f.Server, &limit, &total, &used, &copies)
 	if err != nil || limit <= 0 || total <= 0 {
 		return nil // no limit set: it is the server's memory that ran out, not a setting
 	}
-	can := total - booking.Margin(total)
-	room := min(can, (can-booked+own)/copies)
+	r := room.New(total, used)
+	most := min(total-r.MarginBytes, limit+r.RoomBytes/copies)
 	f.Kind, f.CurrentMB = FixMemory, int(limit>>20)
-	f.Sizes = MemoryChoices(f.CurrentMB, max(int(room>>20)-f.CurrentMB, 0))
+	f.Sizes = MemoryChoices(f.CurrentMB, max(int(most>>20)-f.CurrentMB, 0))
 	if f.Sizes == nil {
 		return nil
 	}

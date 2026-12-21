@@ -212,7 +212,7 @@ func TestMake_WaitsForRoomOnTheServer(t *testing.T) {
 	}
 	fl.gh.prs[12] = open(12, "aaaaaaa1")
 	fl.deliver(t, 12)
-	if s, why := fl.preview(t, 12); s != previews.StateWaiting || !strings.Contains(why, "the server's memory is booked") {
+	if s, why := fl.preview(t, 12); s != previews.StateWaiting || !strings.Contains(why, "of room for new apps") {
 		t.Fatalf("state %q %q", s, why)
 	}
 	if _, err := fl.pool.Exec(ctx, `update servers set mem_total_bytes = 8::bigint << 30 where id = $1`, fl.srv); err != nil {
@@ -462,35 +462,45 @@ func TestMake_CopyNeverLeftOff(t *testing.T) {
 	}
 }
 
-// #1619: a server's room for a preview is counted by what its parts book,
-// with its margin kept: a part whose ceiling alone is more than the server
-// books half of it while new, which leaves room; when what it books leaves
-// less than the preview books, the preview waits.
-func TestServerRoomCountsBookings(t *testing.T) {
+// #2050: a server's room for a preview is measured: what the server really
+// used at its most this week, its margin kept, and the limits of a part added
+// within the hour until the server's measure includes it.
+func TestServerRoomIsMeasured(t *testing.T) {
 	fl := following(t)
 	ctx := context.Background()
-	if _, err := fl.pool.Exec(ctx, `update servers set mem_total_bytes = 8::bigint << 30 where id = $1`, fl.srv); err != nil {
-		t.Fatal(err)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := fl.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
 	}
+	exec(`update servers set mem_total_bytes = 8::bigint << 30 where id = $1`, fl.srv)
 	other := fl.must(t, as(tenancy.RoleOwner), "project.create", map[string]any{"name": "Big"})
 	env := fl.must(t, as(tenancy.RoleOwner), "environment.create", map[string]any{"projectId": other["id"], "name": "production", "serverId": fl.srv})["id"]
 	big := fl.must(t, as(tenancy.RoleOwner), "service.create", map[string]any{"environmentId": env, "name": "big", "image": "x"})["id"]
-	// A 12 GiB ceiling on an 8 GiB server books 6 GiB while new.
-	if _, err := fl.pool.Exec(ctx, `update services set settings = settings || '{"memoryBytes": 12884901888}', live_settings = settings || '{"memoryBytes": 12884901888}' where id = $1`, big); err != nil {
-		t.Fatal(err)
-	}
+	// Just added with a 12 GiB limit: it counts its limit, and the preview waits.
+	exec(`update services set settings = settings || '{"memoryBytes": 12884901888}', live_settings = settings || '{"memoryBytes": 12884901888}' where id = $1`, big)
 	fl.gh.prs[12] = open(12, "aaaaaaa1")
 	fl.deliver(t, 12)
-	if s, why := fl.preview(t, 12); s != previews.StateReady {
-		t.Fatalf("state %q %q: ceilings counted, not bookings", s, why)
+	if s, why := fl.preview(t, 12); s != previews.StateWaiting || !strings.Contains(why, "0 MB of room for new apps") {
+		t.Fatalf("state %q %q", s, why)
 	}
-	// 13.8 GiB books 6.9 GiB, which leaves under 128 MB past the 1 GiB margin.
-	if _, err := fl.pool.Exec(ctx, `update services set settings = settings || '{"memoryBytes": 14817828864}', live_settings = settings || '{"memoryBytes": 14817828864}' where id = $1`, big); err != nil {
+	// A day on, the server's measure includes it, and it used little: the preview is made.
+	exec(`update services set created_at = now() - interval '1 day' where id = $1`, big)
+	exec(`insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum) values (60, 'server', $1, 'mem', now() - interval '1 hour', $2, $2, $2)`,
+		fl.srv.String(), float64(1<<30))
+	if err := fl.eng.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if s, why := fl.preview(t, 12); s != previews.StateReady {
+		t.Fatalf("state %q %q: the limit counted, not what the server uses", s, why)
+	}
+	// The server used 6.9 GiB at its most: under 128 MB past the 1 GiB margin, so the next waits.
+	exec(`insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum) values (60, 'server', $1, 'mem', now() - interval '2 hours', $2, $2, $2)`,
+		fl.srv.String(), float64(6900<<20))
 	fl.gh.prs[13] = open(13, "aaaaaaa3")
 	fl.deliver(t, 13)
-	if s, why := fl.preview(t, 13); s != previews.StateWaiting || !strings.Contains(why, "kept free for the system and builds") {
+	if s, why := fl.preview(t, 13); s != previews.StateWaiting || !strings.Contains(why, "of room for new apps") {
 		t.Fatalf("state %q %q", s, why)
 	}
 }

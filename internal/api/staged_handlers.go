@@ -26,7 +26,6 @@ func (s *server) mountStaged(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/environments/{id}/staged/discard", act("staged.discard", 200, map[string]string{"id": "environmentId"}))
 	h("PATCH /api/v1/workspaces/{ws}/services/{id}/settings", act("service.update_settings", 200, map[string]string{"id": "serviceId"}))
 	// Keep its full size (#2034): what the part counts on its server, at once; no deploy.
-	h("PUT /api/v1/workspaces/{ws}/services/{id}/book-full", act("service.book_full", 200, map[string]string{"id": "serviceId"}))
 	h("GET /api/v1/workspaces/{ws}/services/{id}/deployments", ws(s.serviceDeployments))
 	h("GET /api/v1/workspaces/{ws}/deployments", ws(s.workspaceDeployments))
 	h("GET /api/v1/workspaces/{ws}/services/{id}/triggers", ws(s.serviceTriggers))

@@ -71,7 +71,7 @@ function srvFigs(s) {
 	const fullIn = s.id === 'apps-01' ? (S.fixed['p-disk'] ? 'about 9 weeks' : 'about 21 days') : 'months'
 	return `<div class="figs">
 		<div class="fig"><p class="lbl">CPU <span class="muted">of ${s.vcpu}</span></p><p class="v num" data-b="scpu:${s.id}">${BIND.scpu(s.id)}</p></div>
-		<div class="fig"><p class="lbl">Memory in use ${hint('What its parts use right now. Set aside for them: ' + fmtMb(reservedMb(s)) + ', so ' + fmtMb(freeMb(s)) + ' is free for new apps.')}</p><p class="v num" data-b="smem:${s.id}">${BIND.smem(s.id)}</p><p class="n">of ${fmtMb(s.ramMb)}; ${fmtMb(freeMb(s))} free to set aside</p></div>
+		<div class="fig"><p class="lbl">Memory in use ${hint('What its parts use right now; ' + fmtMb(freeMb(s)) + ' is room for new apps.')}</p><p class="v num" data-b="smem:${s.id}">${BIND.smem(s.id)}</p><p class="n">of ${fmtMb(s.ramMb)}; ${fmtMb(freeMb(s))} room for new apps</p></div>
 		<div class="fig"><p class="lbl">Disk</p><p class="v num">${diskPct(s)}<small>%</small></p><p class="n ${diskPct(s) >= 80 ? 'warn-t' : ''}">${fmtGb(s.diskUsed)} of ${s.diskGb} GB, full in ${fullIn}</p></div>
 		<div class="fig"><p class="lbl">Network</p><p class="v num" data-b="snet:${s.id}">${BIND.snet(s.id)}</p></div>
 	</div>`
@@ -100,7 +100,7 @@ function srvOverview(s) {
 						${hosts().filter((h) => h.id !== s.id).map((h) => freeMb(h) >= appLimit(a) ? `<button class="btn sm ghost" data-act="moveApp" data-a="${a.id}|${h.id}">${ic('arrow')}Move to ${h.name}</button>` : `<span class="small muted" style="margin-left:6px">Not ${h.name}: needs ${fmtMb(appLimit(a))}, has ${fmtMb(freeMb(h))}</span>`).join('')}</div></div>` : ''}
 				</div>`
 			}).join('') || `<p class="empty">Nothing runs here yet. <button class="link" data-act="addTo" data-a="${s.id}">Add its first app</button></p>`}</div>
-			<p class="small muted" style="margin-top:8px">${fmtMb(reservedMb(s) - s.sysMb)} set aside for apps, ${fmtMb(s.sysMb)} for the system, ${fmtMb(freeMb(s))} free. Every part has a limit, so one app cannot starve the rest.</p>
+			<p class="small muted" style="margin-top:8px">${fmtMb(usedMb(s) - s.sysMb)} used by apps, ${fmtMb(s.sysMb)} by the system, ${fmtMb(freeMb(s))} room for new apps. Every part has a limit, so one app cannot starve the rest.</p>
 		</section>
 
 		<section class="sec"><div class="sec-h"><h2 class="h2">What fills the disk</h2>${s.oldImagesGb ? `<button class="btn sm" data-act="cleanDisk" data-a="${s.id}">${ic('broom')}Clear ${s.oldImagesGb} GB</button>` : ''}</div>

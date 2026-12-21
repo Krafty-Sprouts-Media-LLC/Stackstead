@@ -53,13 +53,14 @@ func TestFits(t *testing.T) {
 	if len(fs) != 1 || fs[0].Fits || fs[0].Why != "Does not fit: web may use up to 0.5 GB, more than test-01 can give." || fs[0].ID != test {
 		t.Fatalf("only test-01 = %+v", fs)
 	}
-	// 16 GB with 11 GB of ceilings, booking half each while new, and one
-	// part with none (256 MB). Telema books half its ceilings, 128 MB at least.
+	// 16 GB with an 11.25 GB part and one with no limit, both just added: the
+	// server's measure does not include them yet, so their limits count (the
+	// one with none, 1 GB) until it does (#2050).
 	apps := server("apps-01", 8, 16*1024, 11*1024+512-256, 0)
 	fs, _ = Fits(ctx, pool, ws.ID, telema)
-	booked := (11*1024+512-256)/2 + 256
-	if len(fs) != 2 || fs[0].ID != apps || !fs[0].Fits || fs[0].BookedMB != booked || fs[0].MarginMB != 1638 ||
-		fs[0].FreeMB != int((16<<30-16<<30/10)>>20)-booked || fs[0].Spec != "8 vCPU, 16 GB" || fs[0].NeedMB != 3*256+128+128 || fs[0].CeilingMB != 1920 || fs[1].Fits {
+	used := 11*1024 + 512 - 256 + 1024
+	if len(fs) != 2 || fs[0].ID != apps || !fs[0].Fits || fs[0].Tight || fs[0].UsedMB != used || fs[0].MarginMB != 1638 ||
+		fs[0].FreeMB != int((16<<30-16<<30/10-int64(used)<<20)>>20) || fs[0].Spec != "8 vCPU, 16 GB" || fs[0].NeedMB != 1920 || fs[0].CeilingMB != 1920 || fs[1].Fits {
 		t.Fatalf("fits = %+v", fs)
 	}
 	if fs[0].Why != "Fits." {
