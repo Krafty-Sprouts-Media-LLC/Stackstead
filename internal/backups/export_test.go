@@ -105,4 +105,6 @@ func SetSlotLimits(min, unknown, grace, look time.Duration) (restore func()) {
 func (d *Deps) RemoveVolumes(ctx context.Context, ws, server uuid.UUID, vols []string) {
 	d.removeVolumes(ctx, ws, server, vols)
 }
-func (d *Deps) RetryRemovals(ctx context.Context, now time.Time) error { return d.retryRemovals(ctx, now) }
+func (d *Deps) RetryRemovals(ctx context.Context, now time.Time) error {
+	return d.retryRemovals(ctx, now)
+}
