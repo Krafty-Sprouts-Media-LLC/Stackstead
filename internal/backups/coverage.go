@@ -24,6 +24,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // What backup_runs.dump and ServiceCoverage.Dump say (#1428).
@@ -74,6 +75,9 @@ type ServiceCoverage struct {
 	// part made its database safe to restore (#1428): DumpDone,
 	// DumpStopped, DumpMissing, or "" for any other part.
 	Dump string `json:"dump"`
+	// DumpFile is where a dumped app part's dump is in its data folder when
+	// it is not stackstead-dump.sql: ClickHouse's own backup (#2061).
+	DumpFile string `json:"dumpFile,omitempty"`
 	// Places is where in each storage's bucket its backups are (#1097).
 	Places []Place `json:"places"`
 	// SizeBytes is what the newest successful backup of each of its parts
@@ -253,7 +257,7 @@ type partKey struct {
 // coverageOf computes coverage for a workspace's services: one service when
 // service is set, those in the given projects when projects is not nil.
 func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.UUID, projectIDs []uuid.UUID, now time.Time) ([]ServiceCoverage, error) {
-	rows, err := q.Query(ctx, `select s.id, s.name, s.kind, coalesce(s.settings->'database'->>'engine', ''), e.project_id, p.name, e.name,
+	rows, err := q.Query(ctx, `select s.id, s.name, s.kind, coalesce(s.settings->'database'->>'engine', ''), s.image, e.project_id, p.name, e.name,
 			coalesce(jsonb_array_length(s.settings->'volumes'), 0), b.parts, bp.id, coalesce(bp.name, ''), coalesce(bp.every, ''), coalesce(bp.hours, 1), coalesce(bp.at, ''),
 			coalesce(bp.at2, ''), coalesce(bp.days, '{}'), coalesce(bp.month_day, 0),
 			coalesce((select array_agg(storage_id order by storage_id) from backup_policy_storages where policy_id = bp.id), '{}'),
@@ -276,9 +280,13 @@ func coverageOf(ctx context.Context, q db.Querier, ws uuid.UUID, service *uuid.U
 	}
 	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (svc, error) {
 		var x svc
-		err := r.Scan(&x.c.ServiceID, &x.c.Name, &x.c.Kind, &x.c.Engine, &x.c.ProjectID, &x.c.Project, &x.c.Env, &x.volumes, &x.parts,
+		var image string
+		err := r.Scan(&x.c.ServiceID, &x.c.Name, &x.c.Kind, &x.c.Engine, &image, &x.c.ProjectID, &x.c.Project, &x.c.Env, &x.volumes, &x.parts,
 			&x.c.PolicyID, &x.c.Policy, &x.policy.Every, &x.policy.Hours, &x.policy.At,
 			&x.policy.At2, &x.policy.Days, &x.policy.MonthDay, &x.storages, &x.stopped)
+		if x.c.Kind == "app" && proto.ClickHouseImage(image) {
+			x.c.DumpFile = "backups/" + proto.ClickHouseDumpFile
+		}
 		return x, err
 	})
 	if err != nil {
