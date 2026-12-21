@@ -388,7 +388,8 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 				onConfirm={async () => {
 					await api(`${path}/build-cache`, { method: 'DELETE' })
 					await refresh()
-					toast.success('Build cache cleared.')
+					// It runs on the server and waits for builds that run now: what it freed is said in Activity (#2057).
+					toast.success('Clearing the build cache. Activity says what it freed.')
 				}}
 			/>
 			<Confirm
