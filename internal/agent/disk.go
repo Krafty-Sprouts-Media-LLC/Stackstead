@@ -320,6 +320,26 @@ func dirSize(dirs ...string) int64 {
 	return n
 }
 
+// lastVolumeSize is a volume's size at the last measure, 0 when unknown.
+func (r *Reconciler) lastVolumeSize(name string) int64 {
+	r.disk.mu.Lock()
+	defer r.disk.mu.Unlock()
+	for _, v := range r.disk.use.Volumes {
+		if v.Name == name && v.Size > 0 {
+			return v.Size
+		}
+	}
+	return 0
+}
+
+// remeasureDisk makes the next disk report measure everything again,
+// volumes included, as after a clean-up (#2057).
+func (r *Reconciler) remeasureDisk() {
+	r.disk.mu.Lock()
+	r.disk.at, r.disk.volsAt = time.Time{}, time.Time{}
+	r.disk.mu.Unlock()
+}
+
 // DiskReport measures what fills the server's disk.
 func (r *Reconciler) DiskReport(ctx context.Context) (proto.DiskReport, error) {
 	d, ok := r.Driver.(diskDriver)

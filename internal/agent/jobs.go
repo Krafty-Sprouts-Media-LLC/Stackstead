@@ -194,12 +194,20 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 			return fail("This server is not set up for builds, so it has no build cache to clear.")
 		}
 		// Clearing waits for the builds that run now, for as long as the
-		// job allows.
+		// job allows. With builds off it removes the cache's volume, whose
+		// size the last disk measure knows (#2057).
+		left := r.lastVolumeSize(builderVolume)
 		cctx, cancel := context.WithTimeout(ctx, timeout)
 		freed, err := r.Builder.Clear(cctx)
 		cancel()
+		// What fills the disk is measured again at once, volumes too, so
+		// the server's page shows what is left (#2057).
+		r.remeasureDisk()
 		if err != nil {
 			return fail("%v", err)
+		}
+		if freed == 0 && r.Builder.Off() {
+			freed = left
 		}
 		res.FreedBytes = freed
 	case proto.JobProxyRestart:
