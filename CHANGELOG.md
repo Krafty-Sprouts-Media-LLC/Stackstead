@@ -19,7 +19,7 @@ Stackstead now runs ClickHouse for you, as it runs PostgreSQL and MariaDB, for a
 
 ### Fixes
 
-- **Add an app no longer asks for files a database Stackstead runs never uses.** A pasted Compose file whose database mounted its own settings files (Plausible's ClickHouse mounts three) asked for each before it could deploy, though the managed database sets itself up. They are asked for only when the part runs as a plain app.
+- **Add an app no longer asks for files a database Stackstead runs never uses** (#2074). A pasted Compose file whose database mounted its own settings files (Plausible's ClickHouse mounts three) asked for each before it could deploy, though the managed database sets itself up. They are asked for only when the part runs as a plain app.
 
 ## [2.3.1] - 2026-12-21
 
