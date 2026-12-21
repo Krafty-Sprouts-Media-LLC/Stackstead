@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.3.1] - 2026-12-21
+
+ClickHouse run as an app, as analytics apps such as Countlytics use it, is now backed up safely. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **ClickHouse run as an app is backed up safely** (#2061). ClickHouse merges its data files in the background, so a copy of them taken while it ran could hold half-merged parts and not restore, with no warning; analytics apps such as Countlytics, Plausible and Umami keep all their visits there. Before its files are copied, Stackstead now has ClickHouse make its own backup with its `BACKUP` command, in the part's container, into `backups/stackstead-dump.zip` in the data folder, so every restore point holds a whole copy that `RESTORE ALL FROM File('stackstead-dump.zip')` loads. The password never leaves the container. Helpers update themselves; a helper older than 2.3.1 copies the files as before, with the copied-while-running note.
