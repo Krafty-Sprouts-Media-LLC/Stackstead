@@ -299,6 +299,11 @@ func (t *Terminals) prepare(ctx context.Context, o proto.TermOpen) (spec TermSpe
 		spec.Cmd = []string{proto.MySQLClient(eng), "--defaults-extra-file=" + proto.MySQLClientFile, "--protocol=TCP",
 			"-h", "127.0.0.1", "-P", strconv.Itoa(proto.MySQLPort)}
 		opened.As = "root"
+	case proto.TermClickHouse:
+		// As the owner, signed in with the client file the part has, so the
+		// password is never typed or shown (#715).
+		spec.Cmd = []string{"clickhouse-client"}
+		opened.As = proto.ClickHouseOwner
 	case proto.TermRedis:
 		if !t.Docker.HasPath(ctx, spec.Container, "/bin/sh") {
 			return spec, opened, proto.TermEndNoShell, ""

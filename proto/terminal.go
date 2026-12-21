@@ -39,6 +39,9 @@ const (
 	TermPsql  = "psql"      // PostgreSQL's client, as the app's database user
 	TermRedis = "redis-cli" // Redis's client, with the password from its config file
 	TermMySQL = "mysql"     // MariaDB's or MySQL's client, as root from its client file (#96)
+	// TermClickHouse is ClickHouse's client, as Stackstead's owner from its
+	// client file (#715).
+	TermClickHouse = "clickhouse-client"
 )
 
 // Reasons a helper ends a terminal, in TermClose.Reason. The control server
