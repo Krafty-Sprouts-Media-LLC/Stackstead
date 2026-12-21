@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-21
+
+Servers stop filling their disks with old images, restore tests' copies and a build cache nothing uses. Update with the **Update** button; helpers update themselves, and the space is freed at their next clean-up.
+
+### Fixes
+
+- **Old images no longer fill servers** (#2056). Each part kept the images of its last 5 deploys, and every failed deploy's image for a day, so an app with five parts redeployed often held 35 images of 4 GB: 103 GB on one server. A server now keeps each part's live image and, for an image built from Git, the one before it, so rolling back one step stays instant; a failed deploy's image goes once a later deploy succeeds. Rolling back to an older registry image downloads it again. Space is freed at the next clean-up after you update.
+- **Restore tests no longer leave copies on the disk** (#2055). When a restore ended, its copy's volume was removed only if the server answered within 20 seconds; otherwise it stayed for good (10 GB on one server). The volume is now kept on a list and removed as soon as the server can, tried again every 15 minutes.
+- **Turning builds off removes the build cache, and Clear the build cache says what happens** (#2057). A server with builds turned off kept its cache forever, and Clear refused while saying "Build cache cleared." Turning builds off now removes the cache, Clear works with builds off, the page says the clear has started and Activity says what it freed, and the disk card measures again at once.
+
 ## [2.2.0] - 2026-12-21
 
 A server's room for new apps now comes from what the server really uses, and nothing is set aside per app any more: servers that showed no room have room again, and Add an app warns instead of refusing. Update with the **Update** button.

@@ -33,6 +33,21 @@ type fakeBuilderDocker struct {
 
 func (f *fakeBuilderDocker) LoadImage(context.Context, io.Reader) error { return nil }
 
+// RemoveVolume removes a volume, as the driver does: one already gone is done (#2057).
+func (f *fakeBuilderDocker) RemoveVolume(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.volumes, name)
+	return nil
+}
+
+func (f *fakeBuilderDocker) hasVolume(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.volumes[name]
+	return ok
+}
+
 func (f *fakeBuilderDocker) ImageID(_ context.Context, ref string) (string, error) {
 	f.imu.Lock()
 	defer f.imu.Unlock()
@@ -352,6 +367,9 @@ func TestBuilder_BuildsOffSaysSoAndRemovesTheBuilder(t *testing.T) {
 	if !d.exists(agent.BuilderName) {
 		t.Fatal("no builder while builds are on")
 	}
+	if !d.hasVolume("stackstead-buildkit") {
+		t.Fatal("no build cache volume while builds are on")
+	}
 	b.Set(nil, "edge-01")
 	b.SetOff(true)
 	_, err := b.Slot(ctx)
@@ -364,6 +382,10 @@ func TestBuilder_BuildsOffSaysSoAndRemovesTheBuilder(t *testing.T) {
 	}
 	if d.exists(agent.BuilderName) {
 		t.Fatal("the builder container is still there where builds are off")
+	}
+	// Its cache goes with it: nothing builds from it while builds are off (#2057).
+	if d.hasVolume("stackstead-buildkit") {
+		t.Fatal("the build cache's volume is still there where builds are off")
 	}
 	// Turned on again with its limits, it builds.
 	b.SetOff(false)
@@ -893,5 +915,51 @@ func TestBuilder_ABuildThatEndsClearsTheBackOff(t *testing.T) {
 			t.Fatal("a new size waited for the back-off after a build ended")
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// #2057: a cache left from before builds were turned off (no builder, its
+// volume still there) goes at the next Ensure, and Clear removes it too,
+// rather than refusing because builds are off.
+func TestBuilder_BuildsOffRemovesALeftCache(t *testing.T) {
+	b, d, _ := newBuilder(ownersLimits)
+	ctx := context.Background()
+	b.Set(nil, "biokpo")
+	b.SetOff(true)
+	d.mu.Lock()
+	if d.volumes == nil {
+		d.volumes = map[string]map[string]string{}
+	}
+	d.volumes["stackstead-buildkit"] = map[string]string{"stackstead.managed": "true"}
+	d.mu.Unlock()
+	if _, err := b.Clear(ctx); err != nil {
+		t.Fatalf("Clear with builds off: %v", err)
+	}
+	if d.hasVolume("stackstead-buildkit") {
+		t.Fatal("Clear left the cache's volume")
+	}
+	d.mu.Lock()
+	d.volumes["stackstead-buildkit"] = map[string]string{"stackstead.managed": "true"}
+	d.mu.Unlock()
+	if err := b.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if d.hasVolume("stackstead-buildkit") {
+		t.Fatal("Ensure left the cache's volume where builds are off")
+	}
+	// Not set up yet (no limits, not turned off): the cache stays.
+	b2, d2, _ := newBuilder(ownersLimits)
+	b2.Set(nil, "biokpo")
+	d2.mu.Lock()
+	if d2.volumes == nil {
+		d2.volumes = map[string]map[string]string{}
+	}
+	d2.volumes["stackstead-buildkit"] = map[string]string{"stackstead.managed": "true"}
+	d2.mu.Unlock()
+	if err := b2.Ensure(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !d2.hasVolume("stackstead-buildkit") {
+		t.Fatal("a helper still waiting for its limits removed the cache")
 	}
 }

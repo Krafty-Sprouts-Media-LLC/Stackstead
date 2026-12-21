@@ -225,7 +225,7 @@ On the **Deployments** tab, choose **Roll back to this** on a deployment that su
 
 > Runs the image and settings of the deployment from (its date) again. Database changes are not undone, and variables keep their current values. The version running now is kept, so you can deploy it again.
 
-Each deployment keeps a snapshot of its image and settings; the last 5 are kept for rollback. A rollback runs the same steps as any deploy, so it has no downtime either.
+Each deployment keeps a snapshot of its image and settings, so any of them can be rolled back to. The server keeps each part's live image, and for an image built from Git the one before it; a rollback to an older registry image downloads it again. A rollback runs the same steps as any deploy, so it has no downtime either.
 
 ## Copies of an app
 

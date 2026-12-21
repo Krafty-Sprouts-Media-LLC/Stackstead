@@ -210,6 +210,26 @@ func (b *Builder) SetOff(off bool) {
 	b.mu.Unlock()
 }
 
+// Off says whether builds are turned off on this server (#780).
+func (b *Builder) Off() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.off
+}
+
+// dropVolume removes the build cache's volume (#2057): with builds turned
+// off nothing builds from it again, so the cache only holds disk. Turning
+// builds on again starts from an empty cache. A volume already gone is done.
+func (b *Builder) dropVolume(ctx context.Context) error {
+	rv, ok := b.Driver.(interface {
+		RemoveVolume(ctx context.Context, name string) error
+	})
+	if !ok {
+		return nil
+	}
+	return rv.RemoveVolume(ctx, b.volume())
+}
+
 func notSetUp(server string) error {
 	return sentence(server + " is not set up for builds yet. Try again in a minute; the control server sends its build limits when the helper connects.")
 }
@@ -387,6 +407,10 @@ func (b *Builder) Ensure(ctx context.Context) error {
 			return err
 		}
 	} else if st, err := b.Driver.BuilderState(ctx, b.name()); err != nil || !st.Exists {
+		if err == nil && b.Off() {
+			// No builder, and builds are off: no cache is left behind (#2057).
+			return b.dropVolume(ctx)
+		}
 		return err
 	}
 	release, err := b.exclusive(ctx)
@@ -402,10 +426,19 @@ func (b *Builder) settle(ctx context.Context) error {
 	limits, server := b.settings() // again: they may have changed while waiting
 	if !buildsOn(limits) {
 		st, err := b.Driver.BuilderState(ctx, b.name())
-		if err != nil || !st.Exists {
+		if err != nil {
 			return err
 		}
-		return b.discard(ctx)
+		if st.Exists {
+			if err := b.discard(ctx); err != nil {
+				return err
+			}
+		}
+		if b.Off() {
+			// Turned off, not only waiting for its limits: its cache goes too (#2057).
+			return b.dropVolume(ctx)
+		}
+		return nil
 	}
 	spec := b.spec(limits)
 	ok, st, err := b.current(ctx, spec)
@@ -691,10 +724,14 @@ func (b *Builder) Tick(ctx context.Context, now time.Time) {
 
 // Clear empties the build cache and returns the bytes freed. It waits for
 // running builds to finish, keeps the builder container, and removes no
-// image.
+// image. With builds turned off there is no builder: it removes the cache's
+// volume, if one was left, and returns 0 (the caller knows its size, #2057).
 func (b *Builder) Clear(ctx context.Context) (int64, error) {
 	limits, server := b.settings()
 	if !buildsOn(limits) {
+		if b.Off() {
+			return 0, b.dropVolume(ctx)
+		}
 		return 0, b.refused(server)
 	}
 	release, err := b.exclusive(ctx)

@@ -45,13 +45,15 @@ func (e *ImageMissingError) Error() string {
 	return msg + " Rebuild it from its commit (a rebuild is not the exact same image), or copy it from another server once one has it."
 }
 
-// keepImages lists the images a server keeps when it cleans up: each
-// service's last 5 images built from Git that went live, whatever their
-// age; images from a registry that went live in the past day (5 per
-// service, Phase 2's rule); and images a deploy from Git built in the past
-// day without taking them live, for a retry.
+// keepImages lists the images a server keeps when it cleans up (#2056): for
+// each service, the image that went live last, whatever its age; for an image
+// built from Git (on the server or on GitHub), the one before it too, so a
+// rollback to it needs no copy or rebuild; and an image a deploy in the past
+// day made without taking it live, for a retry, unless a later deploy of that
+// service went live. An older image from a registry is not kept: a rollback
+// to it downloads it again. Coolify keeps 2, Dokku 1; this kept 5 per part.
 func keepImages(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]string, error) {
-	rows, err := q.Query(ctx, `select d.snapshot, d.status, d.finished_at > now() - $2::interval from deployments d join environments e on e.id = d.environment_id
+	rows, err := q.Query(ctx, `select d.snapshot, d.image_digests, d.status, d.finished_at > now() - $2::interval from deployments d join environments e on e.id = d.environment_id
 		where e.server_id = $1 and d.snapshot is not null
 		and (d.status = 'succeeded' or (d.image_digests is not null and d.status in ('failed', 'cancelled') and d.finished_at > now() - $2::interval))
 		order by d.created_at desc`, serverID, fmt.Sprintf("%d seconds", int(KeepFor.Seconds())))
@@ -59,36 +61,40 @@ func keepImages(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]string
 		return nil, err
 	}
 	defer rows.Close()
-	built := map[uuid.UUID][]string{} // distinct images that went live, newest first
-	pulled := map[uuid.UUID]int{}
+	live := map[uuid.UUID][]string{} // distinct images that went live, newest first
 	var out []string
 	for rows.Next() {
-		var raw []byte
+		var raw, rawDigests []byte
 		var status Status
 		var recent bool
-		if err := rows.Scan(&raw, &status, &recent); err != nil {
+		if err := rows.Scan(&raw, &rawDigests, &status, &recent); err != nil {
 			return nil, err
 		}
 		var snaps map[uuid.UUID]ServiceSnapshot
 		if json.Unmarshal(raw, &snaps) != nil {
 			continue
 		}
+		var digests map[uuid.UUID]BuiltImage
+		if len(rawDigests) > 0 {
+			_ = json.Unmarshal(rawDigests, &digests)
+		}
 		for id, s := range snaps {
 			image := s.Image + ":" + s.Tag
+			fromGit := strings.HasPrefix(s.Image, builtPrefix) || digests[id].Digest != ""
 			switch {
 			case status != StatusSucceeded:
-				out = append(out, image) // built for a deploy that did not go live: kept for a retry
-			case strings.HasPrefix(s.Image, builtPrefix):
-				if len(built[id]) < KeepDeployments && !slices.Contains(built[id], image) {
-					built[id] = append(built[id], image)
+				// Made for a deploy that did not go live: kept for a retry, unless a
+				// later deploy of the service went live (rows come newest first).
+				if len(live[id]) == 0 {
+					out = append(out, image)
 				}
-			case recent && pulled[id] < KeepDeployments:
-				pulled[id]++
-				out = append(out, image)
+			case slices.Contains(live[id], image):
+			case len(live[id]) == 0, fromGit && len(live[id]) < KeepBuilt:
+				live[id] = append(live[id], image)
 			}
 		}
 	}
-	for _, images := range built {
+	for _, images := range live {
 		out = append(out, images...)
 	}
 	slices.Sort(out)
