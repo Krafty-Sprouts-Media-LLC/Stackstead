@@ -40,7 +40,6 @@ import {
 	type SourceRead,
 } from '@/routes/apps/AddAppSource'
 import {
-	bookMb,
 	canGive,
 	ceilingMb,
 	largestCeiling,
@@ -550,17 +549,15 @@ function Proposed({
 }
 
 /**
- * The server cards show what is free after the app, as the drawing says it.
- * Room is what parts book, not their ceilings (#1619); largest is the part
- * with the largest ceiling, which must fit in what the server can give.
+ * The server cards show the room left after the app's limits, as the drawing says it. Room is
+ * what the server really uses, measured (#2050); limits past it are said, not refused: they are
+ * ceilings. largest is the part with the largest limit, which must fit in what the server can give.
  */
-function fitText(s: ServerFit & { fits: boolean }, need: number, name: string, largest?: Part) {
+function fitText(s: ServerFit & { fits: boolean; tight: boolean }, need: number, largest?: Part) {
 	const why =
-		largest && !canGive(s, largest.memoryMb)
-			? s.totalMb === 0
-				? `Waiting: ${s.name} has not said yet how much memory it has.`
-				: `Does not fit: ${largest.name} may use up to ${size(largest.memoryMb)}, more than ${s.name} can give.`
-			: `Does not fit: ${name} needs about ${size(need)} of room.`
+		s.totalMb === 0
+			? `Waiting: ${s.name} has not said yet how much memory it has.`
+			: `Does not fit: ${largest?.name} may use up to ${size(largest?.memoryMb ?? 0)}, more than ${s.name} can give.`
 	// A server not reporting says so first, whatever room it has (#1617).
 	if (s.online === false) {
 		return (
@@ -569,6 +566,12 @@ function fitText(s: ServerFit & { fits: boolean }, need: number, name: string, l
 			</span>
 		)
 	}
+	if (s.fits && s.tight)
+		return (
+			<span className="text-warn-ink">
+				Tight: its limits add up to {size(need)}, and {s.name} has {size(s.freeMb)} of room.
+			</span>
+		)
 	return s.fits ? (
 		<>
 			<span className="text-ok-ink">Fits.</span> {size(s.freeMb - need)} left after
@@ -583,15 +586,19 @@ function fitText(s: ServerFit & { fits: boolean }, need: number, name: string, l
  * that fits. An app built from Git skips servers with builds off while any
  * other server fits (#1032).
  */
-export function pickFirstFit<T extends { id: string; fits: boolean; online?: boolean; buildsOff?: boolean }>(
-	fits: T[],
-	builds: boolean,
-	prefer?: string,
-): T | undefined {
+export function pickFirstFit<
+	T extends { id: string; fits: boolean; tight?: boolean; online?: boolean; buildsOff?: boolean },
+>(fits: T[], builds: boolean, prefer?: string): T | undefined {
 	// A server that is not reporting is never picked by itself (#1617).
 	const up = (s: T) => s.fits && s.online !== false
 	const ok = (s: T) => up(s) && !(builds && s.buildsOff)
-	return fits.find((s) => ok(s) && (prefer ? s.id === prefer : true)) ?? fits.find(ok) ?? fits.find(up)
+	// The server the person came from is kept, tight or not; else one with room comes first (#2050).
+	return (
+		(prefer ? fits.find((s) => ok(s) && s.id === prefer) : undefined) ??
+		fits.find((s) => ok(s) && !s.tight) ??
+		fits.find(ok) ??
+		fits.find(up)
+	)
 }
 
 function Choose({
@@ -649,10 +656,16 @@ function Choose({
 	const [showAll, setShowAll] = useState(false)
 	// Variables every part sets the same are shared unless the person keeps them apart (#1088).
 	const [unshared, setUnshared] = useState<Set<string>>(new Set())
-	// What the kept parts book, not their ceilings (#1619); every ceiling must still fit in what a server can give.
+	// The kept parts' limits, against each server's measured room (#2050): short of it is said, not
+	// refused; every limit must still fit in what a server can give.
 	const need = needMb(parts)
 	const largest = largestCeiling(parts)
-	const fits = servers.map((s) => ({ ...s, fits: need <= s.freeMb && canGive(s, largest?.memoryMb ?? 0) }))
+	const fits = servers.map((s) => ({
+		...s,
+		// An older control server sends no total: what it sent decides.
+		fits: s.totalMb === undefined ? s.fits : s.totalMb > 0 && canGive(s, largest?.memoryMb ?? 0),
+		tight: need > s.freeMb,
+	}))
 	// An app built from Git needs a server that builds (#1014), so it comes first (#1032).
 	const builds = !source && parts.some((p) => p.kind === 'build')
 	// Where it builds (#1800): On GitHub unless the person says otherwise, and
@@ -863,7 +876,6 @@ function Choose({
 	const chosen = fits.find((s) => s.id === server)
 	// Some server has the room but none of them is reporting (#1617): say so with the numbers.
 	const noneOnline = fits.some((s) => s.fits && s.online === false)
-	const roomiest = [...fits].filter((s) => s.online !== false).sort((a, b) => b.freeMb - a.freeMb)[0]
 	// The server the person came with cannot fit the app, and another is chosen: say so (fromSrv).
 	// When none fits, "No server fits" below says it all.
 	const passed = prefer && chosen ? fits.find((s) => s.id === prefer && !s.fits) : undefined
@@ -936,14 +948,8 @@ function Choose({
 			</Page>
 		)
 	const suggested = (n: string) => proposal.parts.find((p) => p.name === n)
-	// Whether the chosen server has room for p at ceiling mb: what it would book, beside the others' bookings.
-	const room = (p: Part) =>
-		chosen
-			? (mb: number) =>
-					canGive(chosen, mb) &&
-					need - (p.copies ?? 1) * bookMb(p).mb + (p.copies ?? 1) * bookMb({ ...p, memoryMb: mb }).mb <=
-						chosen.freeMb
-			: null
+	// Whether the chosen server can give p a limit of mb at all: a limit is a ceiling, not held (#2050).
+	const room = (_p: Part) => (chosen ? (mb: number) => canGive(chosen, mb) : null)
 	// What the button does while something is missing: take the person to it.
 	const focus = (id: string) => document.getElementById(id)?.focus()
 	const ready = !missing && !noPort && !firstFile && !missingImagePort && !unmakable && !!server
@@ -993,8 +999,11 @@ function Choose({
 			// "2, 1 run by Stackstead, nginx left out".
 			`${kept.length}${dbs ? `, ${dbs} run by Stackstead` : ''}${stillOut.length ? `, ${stillOut.map((p) => p.name).join(', ')} left out` : ''}`,
 		],
-		['Server', chosen ? `${chosen.name} · ${size(chosen.freeMb - need)} left after` : 'None fits'],
-		['Memory', `${size(ceilingMb(parts))} limits · needs about ${size(need)} of room`],
+		[
+			'Server',
+			chosen ? `${chosen.name} · ${size(Math.max(0, chosen.freeMb - need))} left after` : 'None fits',
+		],
+		['Memory', `${size(ceilingMb(parts))} limits`],
 		['Release step', release.trim() || 'None'],
 		[
 			'Address',
@@ -1243,8 +1252,7 @@ function Choose({
 			<Sec title="Where it runs" v7="runs">
 				{passed && (
 					<p data-v7="passed" className="mt-1.5 text-note text-warn-ink">
-						{passed.name} was chosen, but {proposal.name} needs about {size(need)} of room and it has{' '}
-						{size(passed.freeMb)}. {chosen?.name} is chosen instead.
+						{passed.name} was chosen, but {proposal.name} cannot go there. {chosen?.name} is chosen instead.
 					</p>
 				)}
 				<div className="mt-2.5 grid grid-cols-srv gap-2.5">
@@ -1269,7 +1277,7 @@ function Choose({
 							<span className="block text-note text-ink-3">
 								{s.spec}, {size(s.freeMb)} room for new apps
 							</span>
-							<span className="mt-1 block text-note">{fitText(s, need, proposal.name, largest)}</span>
+							<span className="mt-1 block text-note">{fitText(s, need, largest)}</span>
 						</button>
 					))}
 				</div>
@@ -1283,16 +1291,10 @@ function Choose({
 				{!firstFit && (
 					<p className="mt-2 text-note text-warn-ink">
 						{noneOnline ? (
-							<>
-								Fits on no server that is online
-								{roomiest
-									? `: ${roomiest.name} has ${size(roomiest.freeMb)} of room, this needs about ${size(need)}`
-									: ''}
-								. Lower the parts' memory, or add a bigger server.
-							</>
+							<>Fits on no server that is online. Lower the parts' memory, or add a bigger server.</>
 						) : (
 							<>
-								{proposal.name} needs about {size(need)} of room. No server has that much room. Make parts
+								{largest?.name ?? proposal.name} may use more memory than any server can give. Make its limit
 								smaller above, or add a bigger server.
 							</>
 						)}

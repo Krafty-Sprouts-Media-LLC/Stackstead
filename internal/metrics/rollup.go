@@ -59,6 +59,9 @@ func rawMinutes(kind, from, to, subject string) string {
 			avg(x.v) as avg, max(x.v) as peak, sum(x.v) as sum
 		from server_metrics m,
 		     lateral (values ('cpu', m.cpu_pct::float8), ('mem', m.mem_used_bytes::float8),
+		                     -- What it uses less what builds use (#2050): builds are what the margin keeps room for.
+		                     ('mem_apps', (m.mem_used_bytes - coalesce((select sum((o ->> 'memBytes')::bigint) from jsonb_array_elements(
+		                         case when jsonb_typeof(m.own) = 'array' then m.own else '[]'::jsonb end) o where o ->> 'name' = 'builder'), 0))::float8),
 		                     ('disk', m.disk_used_bytes::float8), ('load1', m.load1::float8),
 		                     ('net_rx', m.net_rx_bps::float8), ('net_tx', m.net_tx_bps::float8)) x(n, v)
 		where m.at >= %s and m.at < %s and x.v is not null%s

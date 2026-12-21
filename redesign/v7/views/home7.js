@@ -32,7 +32,7 @@ VIEWS.home = () => {
 	</section>`
 
 	const fleet = `<section>
-		<div class="sec-h"><h2 class="h2">Where everything runs <span class="sub num">${hosts().length + 1} servers</span> ${hint('Each server, with one block per app sized by the memory set aside for it. The stripes inside a block are its parts; databases are darker. Point at a block for its parts; click to open the app.')}</h2><a class="btn ghost sm" href="#/new/server">${ic('plus', 'sm')}Add a server</a></div>
+		<div class="sec-h"><h2 class="h2">Where everything runs <span class="sub num">${hosts().length + 1} servers</span> ${hint('Each server, with one block per app sized by its parts’ memory limits. The stripes inside a block are its parts; databases are darker. Point at a block for its parts; click to open the app.')}</h2><a class="btn ghost sm" href="#/new/server">${ic('plus', 'sm')}Add a server</a></div>
 		<div class="fleet">
 			<div class="host">
 				<a class="host-name" href="#/server/control-01"><span class="mono-tile sm" style="--h:222;background:var(--ink);color:var(--bg)">${LOGO.replace('<svg', '<svg width="15" height="15"')}</span><span><b>control-01</b><span>Runs Stackstead</span></span></a>

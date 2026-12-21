@@ -13,10 +13,11 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	memroom "github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/room"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
 // StateMaking is a preview whose copy is made, waiting to deploy
@@ -243,27 +244,26 @@ func (e *Engine) remove(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// serverRoom: the server's memory, less its margin and what its parts book
-// (#1619), must hold what the preview's parts book, and its disk must have
-// 2 GB free. "" when it has room, else the reason it waits.
+// serverRoom: the server's room for new apps (#2050) must hold the preview's
+// limits, and its disk must have 2 GB free. "" when it has room, else the
+// reason it waits.
 func serverRoom(ctx context.Context, q db.Querier, server uuid.UUID, from uuid.UUID) (string, error) {
 	var total, need, disk, diskUsed *int64
 	var used int64
-	err := q.QueryRow(ctx, `select v.mem_total_bytes, `+booking.OnServer("v.id")+`,
-			(select sum(`+booking.NewPreview("s")+`) from services s
+	err := q.QueryRow(ctx, `select v.mem_total_bytes, `+memroom.Used("v.id")+`,
+			(select sum(least(coalesce(nullif((coalesce(s.live_settings, s.settings) ->> 'memoryBytes')::bigint, 0), $3), $3)) from services s
 				where s.environment_id = $2 and coalesce(coalesce(s.live_settings, s.settings) ->> 'schedule', '') = ''),
 			v.disk_total_bytes,
 			(select m.disk_used_bytes from server_metrics m where m.server_id = v.id order by m.at desc limit 1)
-		from servers v where v.id = $1`, server, from).Scan(&total, &used, &need, &disk, &diskUsed)
+		from servers v where v.id = $1`, server, from, int64(proto.PreviewMemoryBytes)).Scan(&total, &used, &need, &disk, &diskUsed)
 	if err != nil {
 		return "", err
 	}
 	switch {
 	case total == nil || disk == nil || diskUsed == nil:
 		return "Waiting: the server hasn't said yet how much room it has.", nil
-	case need != nil && *total-booking.Margin(*total)-used < *need:
-		return "Waiting: the server's memory is booked by what runs there, past the " + mb(booking.Margin(*total)) +
-			" kept free for the system and builds; the preview books about " + mb(*need) + ".", nil
+	case need != nil && memroom.New(*total, used).RoomBytes < *need:
+		return "Waiting: the server has " + mb(memroom.New(*total, used).RoomBytes) + " of room for new apps; the preview's limits are " + mb(*need) + ".", nil
 	case *disk-*diskUsed < minFreeDisk:
 		return "Waiting: the server has less than 2 GB of disk free.", nil
 	}

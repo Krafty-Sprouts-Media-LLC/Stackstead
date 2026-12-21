@@ -322,7 +322,7 @@ func Read(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 		p.Shared = []SharedVar{}
 	}
 	p.CanMake = true // a repository is always made; only an image can be refused (#1925)
-	p.FillBooking()
+	p.FillCopies()
 	return p, err
 }
 

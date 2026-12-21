@@ -5,11 +5,9 @@
 package apps
 
 import (
-	"cmp"
 	"context"
 	"errors"
 
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -97,65 +95,12 @@ type Part struct {
 	// MySQL is the planner's MariaDB or MySQL database, kept for its import
 	// (decision 0020 section 7).
 	MySQL *compose.PlannedDatabase `json:"-"`
-	// EstimateMB is what Stackstead measured for this kind of part, 0 when
-	// none; Copies is how many copies of it book their server's memory once
-	// it is made, 1 for a scheduled part, which needs its memory whenever
-	// it runs (#1724). FillBooking
-	// sets both, so the page works out what a part books as its memory
-	// changes, by the same rule as booking.Book.
-	EstimateMB int `json:"estimateMb,omitempty"`
-	Copies     int `json:"copies"`
-	// For a part that can be a Stackstead database or a plain part (it has
-	// an engine), what it would book each way, so the page follows the
-	// switch (#1733): the server counts a plain part by its image alone.
-	EstimateDatabaseMB int `json:"estimateDatabaseMb,omitempty"`
-	EstimatePlainMB    int `json:"estimatePlainMb,omitempty"`
-	// EstimateYours says the estimate is what the owner's own parts of this
-	// kind (same image, same name) book (#2034), not a figure measured elsewhere.
-	EstimateYours bool `json:"estimateYours,omitempty"`
-	// learnedDatabase and learnedPlain are what the owner's own parts of
-	// this kind book, as a database Stackstead runs and as a plain part; 0
-	// when none (booking.Learned, set by Learn).
-	learnedDatabase, learnedPlain int64
+	// Copies is how many copies of it run once made: one for a scheduled
+	// part, else its replicas. FillCopies sets it, for the page.
+	Copies int `json:"copies"`
 }
 
-// estimate is booking.Estimate for x as it is made: a plain part's engine
-// does not count, as the server reads none from its settings (#1733).
-func (x Part) estimate() int64 {
-	if x.madeAs() == KindDatabase {
-		if x.learnedDatabase > 0 {
-			return x.learnedDatabase
-		}
-		return booking.Estimate(x.Image, x.Engine)
-	}
-	if x.learnedPlain > 0 {
-		return x.learnedPlain
-	}
-	return booking.Estimate(x.plainImage(), "")
-}
-
-// Learn gives each part what the owner's own parts of its kind book
-// (booking.Learned: image repository and name), then fills the booking
-// figures again (#2034).
-func (p *Proposal) Learn(learned map[string]int64) {
-	for i := range p.Parts {
-		x := &p.Parts[i]
-		x.learnedDatabase = learned[booking.Key(x.Image, x.Name)]
-		x.learnedPlain = learned[booking.Key(x.plainImage(), x.Name)]
-	}
-	p.FillBooking()
-}
-
-// plainImage is the image x runs as a plain part: a database part keeps its
-// Compose image in Planned, as create makes it when switched to plain.
-func (x Part) plainImage() string {
-	if x.Image == "" && x.Planned != nil {
-		return x.Planned.Image
-	}
-	return x.Image
-}
-
-// copies is how many copies of x book memory once made: one for a
+// copies is how many copies of x run once made: one for a
 // scheduled part, else its replicas. A part left out is made of none; one
 // only in a profile still says how many it would be, for when it is kept.
 func (x Part) copies() int {
@@ -167,13 +112,6 @@ func (x Part) copies() int {
 		return max(x.Planned.Settings.Replicas, 1)
 	}
 	return 1
-}
-
-// BookMB is what one copy of x books while it is new: booking.Book with no
-// history.
-func (x Part) BookMB() int {
-	b, _ := booking.Book(int64(x.MemoryMB)<<20, nil, x.estimate())
-	return int(b >> 20)
 }
 
 // madeAs is what a part is made as: a profiled part counts as kept.
@@ -309,31 +247,11 @@ func (p *Proposal) setCanMake(image string) {
 	p.CanMake = p.CantMakeWhy == ""
 }
 
-// FillBooking sets each part's EstimateMB and Copies, for the page.
-func (p *Proposal) FillBooking() {
+// FillCopies sets each part's Copies, for the page.
+func (p *Proposal) FillCopies() {
 	for i := range p.Parts {
-		x := &p.Parts[i]
-		x.EstimateMB = int(x.estimate() >> 20)
-		x.EstimateYours = (x.madeAs() == KindDatabase && x.learnedDatabase > 0) || (x.madeAs() != KindDatabase && x.learnedPlain > 0)
-		x.Copies = x.copies()
-		x.EstimateDatabaseMB, x.EstimatePlainMB = 0, 0
-		if x.Engine != "" {
-			x.EstimateDatabaseMB = int(cmp.Or(x.learnedDatabase, booking.Estimate(x.Image, x.Engine)) >> 20)
-			x.EstimatePlainMB = int(cmp.Or(x.learnedPlain, booking.Estimate(x.plainImage(), "")) >> 20)
-		}
+		p.Parts[i].Copies = p.Parts[i].copies()
 	}
-}
-
-// BookMB is what the kept parts book together while new (#1619): each
-// copy's booking.
-func (p Proposal) BookMB() int {
-	n := 0
-	for _, x := range p.Parts {
-		if x.Kind != KindLeftOut {
-			n += x.copies() * x.BookMB()
-		}
-	}
-	return n
 }
 
 // CeilingMB is the kept parts' memory ceilings together, for each copy;

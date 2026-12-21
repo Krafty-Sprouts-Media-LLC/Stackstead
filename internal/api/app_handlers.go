@@ -14,7 +14,6 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/apps"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/registry"
@@ -187,13 +186,6 @@ func (s *server) answerProposal(w http.ResponseWriter, r *http.Request, p apps.P
 		WriteError(w, err, s.Logf)
 		return
 	}
-	// What the owner's own parts of each kind book: a new part starts there (#2034).
-	learned, err := booking.Learned(ctx, s.Pool, workspaceFrom(r))
-	if err != nil {
-		WriteError(w, err, s.Logf)
-		return
-	}
-	p.Learn(learned)
 	fits, err := apps.Fits(ctx, s.Pool, workspaceFrom(r), p)
 	if err != nil {
 		WriteError(w, err, s.Logf)

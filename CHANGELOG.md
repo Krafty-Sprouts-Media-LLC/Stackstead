@@ -7,6 +7,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changed
+
+- **A server's room for new apps is measured, not set aside** (#2050). Stackstead used to set memory aside for every app at its busiest moment of the week plus a quarter, and add those up as if every app were at its busiest at once: a server whose apps used 5.4 GB showed none of its 11.4 GB as room. Room is now what the server itself really used at its most in the last 7 days (builds left out), less what is kept free for the system and builds, as Coolify, Dokploy, CapRover and Dokku do it: nothing is set aside. Each app's memory limit stays its ceiling, so one app can never take the whole server.
+- **Add an app warns, it doesn't refuse.** When an app's limits are more than a server's room, the server card says **Tight**, and you can still choose it. Moving an app says the same. A part whose limit is more than the server can give is still refused.
+- **Less on screen.** The server page shows each app's memory as **used / limit**; "counted", the first-day notes and the long lines under the list are gone, and so are **Set aside on the server** and **Keep its full size** in a part's settings. The Servers list shows **Memory in use**.
+
 ## [2.1.2] - 2026-12-20
 
 A deploy no longer makes a server look full, and the server page says which apps are still in their first day. Update with the **Update** button.

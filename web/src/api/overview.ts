@@ -14,12 +14,8 @@ export interface OverviewPart {
 	status: string
 	memBytes: number
 	limitBytes: number
-	/** What its copies book of the server's memory (#1619); an older control server sends none. */
-	bookedBytes?: number
 	/** Its newest CPU sample, as a share of the whole server (#2040); an older control server sends none. */
 	cpuPct?: number
-	/** Running, without a day of its own samples yet: it counts its estimate in full (#2045). */
-	learning?: boolean
 }
 
 /** GET /api/v1/workspaces/{ws}/overview. */

@@ -366,7 +366,7 @@ function tabOverview7b(a) {
 					<dl class="v7-facts">
 						${web ? `<div><dt>Address</dt><dd>${esc(envAddress(a))}<a class="link small" href="#/app/${a.id}/domains">Add your own domain</a></dd></div>` : ''}
 						<div><dt>${a.source === 'image' ? 'Image' : 'Code'}</dt><dd class="${a.source === 'image' ? 'mono' : ''}">${a.source === 'image' ? esc(a.image) + ':' + esc(a.tag) : `${esc(a.repo)}<span class="note">Deploys on every push to <code>${esc(a.branch)}</code></span>`}</dd></div>
-						<div><dt>Server</dt><dd><a href="#/server/${envServer(a)}">${esc(envServer(a))}</a><span class="note">${fmtMb(envHeldNow(a))} of ${fmtMb(srvOf(envServer(a)).ramMb)} set aside</span></dd></div>
+						<div><dt>Server</dt><dd><a href="#/server/${envServer(a)}">${esc(envServer(a))}</a><span class="note">${fmtMb(envHeldNow(a))} limits of ${fmtMb(srvOf(envServer(a)).ramMb)}</span></dd></div>
 						<div><dt>Variables</dt><dd><a href="#/app/${a.id}/variables">${vars.length}, ${empty.length ? empty.length + ' empty' : 'all set'}</a></dd></div>
 						<div><dt>The Stackstead way</dt><dd><a href="#/app/${a.id}/way">${todo.length ? plural(todo.length, 'To do', 'To do') + ' left' : 'Follows it'}</a></dd></div>
 					</dl>
@@ -439,7 +439,7 @@ function tabOverview(a) {
 		${a.source === 'image'
 			? fact('Image', `<span class="mono">${esc(a.image)}:${esc(a.tag)}</span>`, `<a class="link" href="#/app/${a.id}/settings/code">Change</a>`)
 			: fact('Code', esc(a.repo), `Deploys on every push to <code>${esc(a.branch)}</code>`)}
-		${fact('Server', `<a href="#/server/${envServer(a)}">${esc(envServer(a))}</a>`, `${fmtMb(envHeldNow(a))} of ${fmtMb(srvOf(envServer(a)).ramMb)} set aside`)}
+		${fact('Server', `<a href="#/server/${envServer(a)}">${esc(envServer(a))}</a>`, `${fmtMb(envHeldNow(a))} limits of ${fmtMb(srvOf(envServer(a)).ramMb)}`)}
 		${keeps.length ? fact('Backups', `Last night, ${clock(S.backups.lastAt)}`, `Kept 14 nights · <button class="link" data-act="backupNow" data-a="${a.id}">Back up now</button>`) : ''}
 		${fact('Variables', `<a href="#/app/${a.id}/variables">${vars.length} set</a>`, empty.length ? `<span class="warn-t">${empty.length} empty</span>` : 'None empty')}
 		${fact(`The Stackstead way ${hint('How ' + a.name + ' fits what Stackstead expects of an app, and what Stackstead does for it. Something to finish once, not to watch, so it is here and not a tab.')}`, `<a href="#/app/${a.id}/way-2">${todo.length ? plural(todo.length, 'To do', 'To do') + ' left' : 'Follows it'}${a.exceptions.length ? ', ' + plural(a.exceptions.length, 'exception') : ''}</a>`, todo[0] ? `Next: ${esc(todo[0].t)}` : a.exceptions.length ? `Kept on purpose: ${esc(a.exceptions[0].t)}` : `${a.todo.length} of ${a.todo.length} done`)}

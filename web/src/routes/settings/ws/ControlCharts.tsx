@@ -80,7 +80,7 @@ export function ControlCharts({ machine, range }: { machine?: ControlMachine; ra
 					compare={{
 						text:
 							now && machine
-								? `${gb(Math.max(0, machine.memTotalBytes - now.memUsedBytes))} free to set aside`
+								? `${gb(Math.max(0, machine.memTotalBytes - now.memUsedBytes))} free`
 								: none,
 					}}
 					chart={

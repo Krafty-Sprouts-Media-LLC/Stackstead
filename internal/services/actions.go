@@ -121,34 +121,6 @@ var errDatabase = actions.Invalid("This is a database: change it from its databa
 
 // RegisterActions adds the service and deploy group actions to reg.
 func RegisterActions(reg *actions.Registry) {
-	// service.book_full: the part counts at its whole memory limit on its
-	// server (#2034), at once: it changes only what Stackstead counts, not
-	// what runs, so it needs no deploy.
-	reg.Register(actions.Definition{
-		Name: "service.book_full", Risk: actions.RiskLow, MinRole: tenancy.RoleDeveloper,
-		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
-			var in struct {
-				ServiceID uuid.UUID `json:"serviceId"`
-				On        bool      `json:"on"`
-			}
-			if err := c.Decode(&in); err != nil {
-				return actions.Result{}, err
-			}
-			s, err := Get(ctx, tx, c.Actor, c.WorkspaceID, in.ServiceID)
-			if err != nil {
-				return actions.Result{}, err
-			}
-			if _, err := tx.Exec(ctx, `update services set book_full = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID, in.On); err != nil {
-				return actions.Result{}, err
-			}
-			summary := s.Name + " now counts at its whole memory limit on its server, whatever it uses."
-			if !in.On {
-				summary = s.Name + " counts what it really uses at its busiest on its server again, not its whole memory limit."
-			}
-			return actions.Result{Output: map[string]any{"on": in.On},
-				Activity: activity.Entry{Summary: summary, TargetKind: "service", TargetID: s.ID.String()}}, nil
-		},
-	})
 	reg.Register(actions.Definition{
 		Name: "service.create", Risk: actions.RiskLow, MinRole: tenancy.RoleDeveloper,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {

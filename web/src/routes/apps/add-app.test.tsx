@@ -1268,12 +1268,12 @@ describe('Add an app', () => {
 		})
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
-		expect(await screen.findByText(/No server has that much room/)).toBeInTheDocument()
+		expect(await screen.findByText(/may use more memory than any server can give/)).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /test-01/ })).toBeDisabled()
 	})
 
-	// #1617: a server that is not reporting is never chosen by itself, and the
-	// page says no online server fits, with the numbers.
+	// #1617: a server that is not reporting is never chosen by itself; an online
+	// one short of room is chosen, and says it is tight (#2050).
 	it('never picks an offline server by itself', async () => {
 		const offline = { ...test01, id: 's2', name: 'test001', freeMb: 16000, online: false }
 		const online = { ...test01, id: 's3', name: 'serverla', freeMb: 1228, online: true }
@@ -1288,12 +1288,10 @@ describe('Add an app', () => {
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		expect(
-			await screen.findByText(
-				/Fits on no server that is online: serverla has 1\.2 GB of room, this needs about 2\.4 GB/,
-			),
+			await screen.findByText('Tight: its limits add up to 4.8 GB, and serverla has 1.2 GB of room.'),
 		).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /serverla/ })).toHaveAttribute('aria-pressed', 'true')
 		expect(screen.getByText(/Offline\./)).toBeInTheDocument()
-		expect(screen.getByRole('button', { name: /Deploy|No server has room/ })).toBeDisabled()
 	})
 
 	// #1611: the name field says what the name is, and starts with the name the server found free.
@@ -1351,9 +1349,7 @@ describe('Add an app', () => {
 		expect(await screen.findByText(/1 vCPU, 1 GB\./)).toHaveTextContent('For test-01: 1 vCPU, 1 GB.')
 		await userEvent.click(screen.getByRole('button', { name: /Happy/ }))
 		expect(
-			await screen.findByText(
-				'test-01 was chosen, but Happy needs about 1 GB of room and it has 824 MB. apps-01 is chosen instead.',
-			),
+			await screen.findByText('test-01 was chosen, but Happy cannot go there. apps-01 is chosen instead.'),
 		).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /apps-01/ })).toHaveAttribute('aria-pressed', 'true')
 	})
@@ -1372,7 +1368,7 @@ describe('Add an app', () => {
 		)
 		renderAt('/w1/new/app?server=s1')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
-		expect(await screen.findByText(/No server has that much room/)).toBeInTheDocument()
+		expect(await screen.findByText(/may use more memory than any server can give/)).toBeInTheDocument()
 		expect(screen.queryByText(/was chosen, but/)).toBeNull()
 	})
 
@@ -1982,10 +1978,10 @@ describe('Add an app, a variable every part sets the same (#1088)', () => {
 	})
 })
 
-// #1619: a server's room is what its parts book, not their ceilings. Each
-// part says what it books under its Memory, and the Summary gives both.
-describe('Add an app, memory booked beside the ceilings (#1619)', () => {
-	const booked: Proposal = {
+// #2050: a server's room is measured from what it really uses; the new app's
+// limits past it are said ("Tight"), not refused, and the Summary gives the limits.
+describe('Add an app, memory against the measured room (#2050)', () => {
+	const two: Proposal = {
 		...happy,
 		parts: [
 			{ ...happy.parts[0], memoryMb: 1024 },
@@ -1996,8 +1992,6 @@ describe('Add an app, memory booked beside the ceilings (#1619)', () => {
 				version: '18',
 				what: 'A PostgreSQL Stackstead runs',
 				memoryMb: 512,
-				estimateMb: 188,
-				estimateDatabaseMb: 188,
 				copies: 1,
 				public: false,
 			},
@@ -2006,40 +2000,31 @@ describe('Add an app, memory booked beside the ceilings (#1619)', () => {
 	}
 	const biokpo: ServerFit = {
 		...test01,
-		name: 'biokposerver',
-		spec: '4 vCPU, 11.4 GB',
-		freeMb: 8073,
-		needMb: 700,
+		name: 'biokpo',
+		spec: '6 vCPU, 11.4 GB',
+		freeMb: 3100,
+		needMb: 1536,
 		totalMb: 11673,
 		marginMb: 1167,
-		bookedMb: 2433,
+		usedMb: 7400,
 		ceilingMb: 1536,
 	}
 
-	it('says what each part books, and the Summary both sums', async () => {
+	it('says no per-part figure, and the Summary gives the limits and what is left', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
-				body: { proposal: booked, servers: [biokpo] },
+				body: { proposal: two, servers: [biokpo] },
 			},
 		})
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
-		expect(
-			await screen.findByText(
-				"Set aside on the server: about 512 MB. Stackstead keeps this much of the server's memory free for it, so other apps can't take it. Until it has run for a day, that's half of its 1 GB limit; then it follows what it really uses.",
-			),
-		).toBeInTheDocument()
-		expect(
-			screen.getByText(
-				"Set aside on the server: about 188 MB. Stackstead keeps this much of the server's memory free for it, so other apps can't take it. Until it has run for a day, that's the usual figure for this kind of part; then it follows what it really uses.",
-			),
-		).toBeInTheDocument()
-		const sum = screen.getByRole('complementary', { name: 'Summary' })
-		expect(within(sum).getByText('1.5 GB limits · needs about 700 MB of room')).toBeInTheDocument()
-		expect(within(sum).getByText('biokposerver · 7.2 GB left after')).toBeInTheDocument()
+		const sum = await screen.findByRole('complementary', { name: 'Summary' })
+		expect(within(sum).getByText('1.5 GB limits')).toBeInTheDocument()
+		expect(within(sum).getByText('biokpo · 1.5 GB left after')).toBeInTheDocument()
+		expect(screen.queryByText(/Set aside on the server/)).toBeNull()
 	})
 
-	it('fits by bookings: a 2 GB ceiling that books 1 GB fits in 1.1 GB free', async () => {
+	it('lets a tight server be chosen, and says it is tight', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
 				body: {
@@ -2050,7 +2035,12 @@ describe('Add an app, memory booked beside the ceilings (#1619)', () => {
 		})
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
-		expect(await screen.findByRole('button', { name: /test-01/ })).toHaveAttribute('aria-pressed', 'true')
+		const card = await screen.findByRole('button', { name: /test-01/ })
+		expect(card).toHaveAttribute('aria-pressed', 'true')
+		expect(card).toBeEnabled()
+		expect(
+			within(card).getByText('Tight: its limits add up to 2 GB, and test-01 has 1.1 GB of room.'),
+		).toBeInTheDocument()
 	})
 
 	// #1720: a server with room offers more than 2 GB, and the file's own 3 GB

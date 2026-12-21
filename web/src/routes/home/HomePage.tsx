@@ -161,10 +161,10 @@ function Host({
 			live: deploying.has(p.serviceId),
 		})),
 	}))
-	const set = laneApps.reduce((t, a) => t + a.parts.reduce((u, p) => u + p.bytes, 0), 0)
 	const used = s.latest?.memUsedBytes ?? 0
 	const system = Math.max(0, used - apps.reduce((t, a) => t + a.parts.reduce((u, p) => u + p.memBytes, 0), 0))
-	const free = Math.max(0, s.memTotalBytes - set - system)
+	// Room for new apps, as the server page says it (#2050): measured, not the sum of the limits.
+	const free = s.roomBytes ?? Math.max(0, s.memTotalBytes - used - Math.max(1024 ** 3, s.memTotalBytes / 10))
 	const pct = (v: number, of: number) => (of > 0 ? (v / of) * 100 : 0)
 	const online = s.status === 'online'
 	return (
@@ -694,7 +694,7 @@ export function HomePage() {
 				<Section
 					title="Where everything runs"
 					count={`${servers_.length + 1} servers`}
-					hint="Each server, with one block per app sized by the memory set aside for its parts (or what they use, when no limit is set). The stripes inside a block are its parts; databases are darker. Click a block to open the app."
+					hint="Each server, with one block per app sized by its parts' memory limits (or what they use, when no limit is set). The stripes inside a block are its parts; databases are darker. Click a block to open the app."
 					action={
 						w.role === 'owner' || w.role === 'admin' ? (
 							<Go

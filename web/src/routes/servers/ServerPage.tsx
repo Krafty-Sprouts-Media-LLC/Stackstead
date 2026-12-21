@@ -74,21 +74,12 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const apps = ov.data?.servers.find((x) => x.id === s.id)?.apps ?? []
 	const used = s.latest?.memUsedBytes ?? 0
 	const d = m.data
-	const online = s.status === 'online'
-	// What the parts book (#1619): each its busiest moment this week plus a quarter, as the control
-	// server stores it. The server's own total counts every part, not only those the viewer sees (#1731);
-	// an older control server sends none, and then the parts shown count, by limit, else by use.
-	const setAside =
-		s.bookedBytes ??
-		apps.reduce(
-			(t, a) => t + a.parts.reduce((v, p) => v + (p.bookedBytes ?? (p.limitBytes || p.memBytes)), 0),
-			0,
-		)
-	// Kept free for the system and builds, as Add app, moves and previews keep it: 1 GB, or a tenth.
-	const margin = Math.max(GiB, s.memTotalBytes / 10)
+	// Room for new apps (#2050): the server's memory less the most it really used this week and
+	// what stays free for the system and builds, as the control server works it out; an older one
+	// sends none, and then it is worked out from the newest sample.
 	// What Stackstead itself uses (#781); an older helper does not say.
 	const own = s.latest?.own ? s.latest.own.reduce((t, p) => t + p.memBytes, 0) : null
-	const free = Math.max(0, s.memTotalBytes - setAside - margin)
+	const room = s.roomBytes ?? Math.max(0, s.memTotalBytes - used - Math.max(GiB, s.memTotalBytes / 10))
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const backups = partBackups(alerts.data ?? [])
 	const last = (vals: (number | null)[] | undefined) => [...(vals ?? [])].reverse().find((x) => x != null)
@@ -118,17 +109,9 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			bytes: a.parts.reduce((t, p) => t + p.memBytes, 0),
 			limit: a.parts.reduce((t, p) => t + (unlimited(p) ? 0 : p.limitBytes), 0),
 			noLimit: a.parts.filter(unlimited).length,
-			stopped: a.parts.filter((p) => p.limitBytes === 0).length,
 			cpu: a.parts.reduce((t, p) => t + (p.cpuPct ?? 0), 0),
-			// What it books: what counts against the server's room (#1619, #2034), its busiest
-			// moment this week plus a quarter, never its limit unless it uses that much.
-			booked: a.parts.reduce((t, p) => t + (p.bookedBytes ?? p.limitBytes), 0),
 		}))
 		.sort((x, y) => (cpuHigh ? y.cpu - x.cpu : 0) || y.bytes - x.bytes)
-	// The apps' own figures add up to more than the server counts when they are not all busy at once (#2039).
-	const bookedApps = listed.reduce((t, x) => t + x.booked, 0)
-	// Apps with a part in its first day count it in full until it has run a day (#2045).
-	const learning = listed.filter((x) => x.a.parts.some((p) => p.learning)).map((x) => x.a.name)
 	const facts: Fact[] = [
 		{
 			id: 'machine',
@@ -254,7 +237,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								label="Memory in use"
 								value={u ? gb(used) : '—'}
 								unit={u ? `of ${gb(s.memTotalBytes)}` : undefined}
-								compare={{ text: u ? `${gb(free)} room for new apps` : none }}
+								compare={{ text: u ? `${gb(room)} room for new apps` : none }}
 								chart={
 									d && (
 										<LineChart
@@ -373,20 +356,16 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									},
 									{
 										id: 'memory',
-										h: 'Memory: in use, counted, its limit',
+										h: 'Memory used / limit',
 										w: 'minmax(160px, 1.5fr)',
-										// The limit is only its most; what counts against the server's room is
-										// what it books (#2034): the owner read "2.0 of 6.1 GB set aside" as 6.1 held.
-										cell: ({ a, bytes, booked, limit, noLimit, stopped }) => (
+										cell: ({ a, bytes, limit, noLimit }) => (
 											<span className="grid min-w-0 gap-1">
 												<span className="tabular-nums">
-													{bytes ? gb(bytes) : '—'}
-													<span className="text-ink-2"> · {gb(booked)} counted</span>
-													<span className="text-ink-3">{limitWords(limit, noLimit, stopped)}</span>
+													{bytes ? gb(bytes) : '—'} / {limit > 0 && !noLimit ? gb(limit) : 'no limit'}
 												</span>
 												<Meter
-													pct={booked > 0 ? Math.min(100, Math.round((bytes / booked) * 100)) : 0}
-													label={`${a.name}'s memory against what counts for it`}
+													pct={limit > 0 && !noLimit ? Math.min(100, Math.round((bytes / limit) * 100)) : 0}
+													label={`${a.name}'s memory against its limit`}
 												/>
 											</span>
 										),
@@ -433,17 +412,10 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								]}
 							/>
 						)}
-						{online && apps.length > 0 && s.memTotalBytes > 0 && (
+						{s.status === 'online' && apps.length > 0 && s.memTotalBytes > 0 && (
 							<p className="mt-2.5 text-note text-ink-3">
-								<span className="block">{bookedOf(setAside, s.memTotalBytes, used)}</span>
-								{bookedApps > setAside + 64 * 1024 ** 2 && (
-									<span className="block">{togetherWords(bookedApps)}</span>
-								)}
-								{learning.length > 0 && <span className="block">{learningWords(learning)}</span>}
-								<span className="block">
-									{mem(margin)} kept free for the system and builds.
-									{own != null && ` Stackstead itself uses ${mem(own)}.`}
-								</span>
+								{mem(Math.max(GiB, s.memTotalBytes / 10))} kept free for the system and builds.
+								{own != null && ` Stackstead itself uses ${mem(own)}.`}
 							</p>
 						)}
 
@@ -488,39 +460,8 @@ function securityNote(u: { on: boolean; nextAt?: string } | undefined): string |
 
 const GiB = 1024 ** 3
 
-/** "Counted for its apps 6.1 of 11.4 GB · in use 3.8 GB" (#1619, #2034): one unit said once when both are in it. */
-export function bookedOf(booked: number, total: number, used: number): string {
-	const b = mem(booked)
-	const t = mem(total)
-	const both = b.endsWith(' GB') && t.endsWith(' GB')
-	return `Counted for its apps ${both ? b.slice(0, -3) : b} of ${t} · in use ${mem(used)}`
-}
-
-/** The limit after "counted" (#2040): what the parts with a limit add up to, and which parts have none or are not running. */
-export function limitWords(limit: number, noLimit: number, stopped: number): string {
-	const parts = (n: number) => `${n} ${n === 1 ? 'part' : 'parts'}`
-	const out: string[] = []
-	if (limit > 0) out.push(`${gb(limit)} limit`)
-	if (noLimit > 0) out.push(`no limit on ${parts(noLimit)}`)
-	if (stopped > 0 && limit > 0) out.push(`${parts(stopped)} not running`)
-	return out.map((x) => ` · ${x}`).join('')
-}
-
 /** An app's CPU, its share of the whole server: "12%", "0.4%", "0%". */
 export function cpuWords(pct: number): string {
 	if (pct <= 0) return '0%'
 	return pct < 1 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`
-}
-
-/** Under the list when the apps' own figures add up to more than the server counts (#2039). */
-export function togetherWords(apps: number): string {
-	return `Their own figures add up to ${mem(apps)}: they are not all busy at once, so the server counts its own busiest moment.`
-}
-
-/** Under the list when apps are in their first day (#2045): why the room is lower than their use says. */
-export function learningWords(names: string[]): string {
-	const list =
-		names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-	const are = names.length === 1 ? 'is' : 'are'
-	return `${list} ${are} in ${names.length === 1 ? 'its' : 'their'} first day: counted at an estimate in full until ${names.length === 1 ? 'it has' : 'they have'} run a day, then at what ${names.length === 1 ? 'it uses' : 'they use'}, with the other apps.`
 }

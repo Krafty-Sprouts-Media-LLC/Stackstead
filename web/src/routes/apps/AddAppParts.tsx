@@ -8,8 +8,7 @@ import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
-import { bookMb, type Part, size } from '@/routes/apps/add-app-queries'
-import { keepsWords, startWords } from '@/routes/apps/books-words'
+import { type Part, size } from '@/routes/apps/add-app-queries'
 
 /** The memory choices a part offers, as the drawing does. */
 const MEMORY = [128, 256, 384, 512, 768, 1024, 2048]
@@ -135,9 +134,6 @@ export function PartRow({
 						{`Its ${size(p.shmMb)} of shared memory counts inside this: pick more than ${size(p.shmMb)}${p.shmVar ? `, or lower ${p.shmVar}` : ''}.`}
 					</p>
 				)}
-				<p data-v7="part-books" className="mt-1 text-note text-ink-3">
-					{booksLine(p)}
-				</p>
 				{(p.kind === 'database' || (p.kind === 'image' && p.engine)) && (
 					<Choice
 						label={`Run ${p.name} as a plain part`}
@@ -301,12 +297,4 @@ export function ProfiledCard({ part, onKeep }: { part: Part; onKeep: (keep: bool
 			</div>
 		</div>
 	)
-}
-
-/** What a new part sets aside of its server's memory, and why (#1619, #1808): the limit above is only its most. */
-export function booksLine(p: Part): string {
-	const b = bookMb(p)
-	const why = startWords(b.why, p.memoryMb, b.mb, size)
-	const each = (p.copies ?? 1) > 1 ? ` Each of its ${p.copies} copies has this much set aside.` : ''
-	return `Set aside on the server: about ${size(b.mb)}. ${keepsWords('the server')} ${why}${each}`
 }

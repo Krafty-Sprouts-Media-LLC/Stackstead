@@ -35,14 +35,7 @@ export type Part = {
 	keepWhat?: string
 	/** The services it needs to run, kept with it. */
 	needs?: string[]
-	/** What Stackstead measured for this kind of part, in MB; none when never measured (#1619). */
-	estimateMb?: number
-	/** For a part with an engine: what it books as a Stackstead database, and as a plain part (by its image alone), so the figure follows the switch (#1733). */
-	estimateDatabaseMb?: number
-	estimatePlainMb?: number
-	/** The estimate is what the owner's own parts of this kind use (#2034). */
-	estimateYours?: boolean
-	/** How many copies of it book memory once made: 1 for a scheduled part, which needs its memory whenever it runs (#1724). */
+	/** How many copies of it run once made: 1 for a scheduled part. */
 	copies?: number
 }
 
@@ -109,8 +102,10 @@ export type ServerFit = {
 	/** The server's memory, 0 while it has not said; and what it keeps free for the system, the helper and builds (#1619). */
 	totalMb?: number
 	marginMb?: number
-	/** What its parts book now. */
-	bookedMb?: number
+	/** The most the server really used this week (#2050). */
+	usedMb?: number
+	/** The new app's limits are more than the room: it may go there, and is warned (#2050). */
+	tight?: boolean
 	/** The new app's memory ceilings together. */
 	ceilingMb?: number
 }
@@ -158,36 +153,11 @@ export function size(mb: number): string {
 	return Number.isInteger(g) ? `${g} GB` : `${g.toFixed(1)} GB`
 }
 
-/** Why a new part books what it does (internal/booking Book, #1619). */
-export type BookWhy = 'yours' | 'kind' | 'half' | 'no-ceiling'
-
-/**
- * What one copy of a new part books of its server's memory: booking.Book with
- * no history. Its kind's measured figure, else half its ceiling (at least
- * 128 MB), never more than its ceiling; 256 MB with no ceiling.
- */
-export function bookMb(
-	p: Pick<Part, 'memoryMb' | 'estimateMb'> &
-		Partial<
-			Pick<Part, 'kind' | 'keepAs' | 'engine' | 'estimateDatabaseMb' | 'estimatePlainMb' | 'estimateYours'>
-		>,
-): { mb: number; why: BookWhy } {
-	const c = p.memoryMb
-	const cap = (mb: number) => (c > 0 ? Math.min(mb, c) : mb)
-	// A part left out says what it books once kept, as what it is kept as.
-	const made = p.kind === 'left-out' ? p.keepAs : p.kind
-	const estimate =
-		p.engine && made ? (made === 'database' ? p.estimateDatabaseMb : p.estimatePlainMb) : p.estimateMb
-	if (estimate) return { mb: cap(estimate), why: p.estimateYours ? 'yours' : 'kind' }
-	if (c > 0) return { mb: cap(Math.max(Math.floor(c / 2), 128)), why: 'half' }
-	return { mb: 256, why: 'no-ceiling' }
-}
-
 const kept = (parts: Part[]) => parts.filter((p) => p.kind !== 'left-out')
 
-/** What the kept parts book together: each copy's booking (#1619). */
+/** What the new app needs of a server's room: its kept parts' limits, for each copy (#2050). */
 export function needMb(parts: Part[]): number {
-	return kept(parts).reduce((a, p) => a + (p.copies ?? 1) * bookMb(p).mb, 0)
+	return ceilingMb(parts)
 }
 
 /** The kept parts' memory ceilings together, for each copy. */
