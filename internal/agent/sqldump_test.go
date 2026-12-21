@@ -275,7 +275,7 @@ func TestClickHouseImage(t *testing.T) {
 	for image, want := range map[string]bool{
 		"clickhouse/clickhouse-server": true, "clickhouse/clickhouse-server:26.8": true, "yandex/clickhouse-server:21.3": true,
 		"docker.io/clickhouse/clickhouse-server@sha256:abc": true,
-		"clickhouse/clickhouse-keeper": false, "f1yegor/clickhouse-exporter": false, "clickhouse": false, "postgres": false, "": false,
+		"clickhouse/clickhouse-keeper":                      false, "f1yegor/clickhouse-exporter": false, "clickhouse": false, "postgres": false, "": false,
 	} {
 		if got := proto.ClickHouseImage(image); got != want {
 			t.Errorf("ClickHouseImage(%q) = %v, want %v", image, got, want)
