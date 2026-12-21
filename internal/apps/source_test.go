@@ -11,7 +11,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/compose"
 )
 
 // plausibleFile is the Compose file the drawing pastes (redesign/v7).
@@ -45,8 +44,9 @@ func mustPasted(t *testing.T, file string, files map[string]string) Proposal {
 	return p
 }
 
-// A pasted Plausible: its app, a PostgreSQL Stackstead runs and a plain
-// ClickHouse, with the three files it mounts asked for.
+// A pasted Plausible: its app, a PostgreSQL and a ClickHouse Stackstead
+// runs (#715). The files the ClickHouse mounts tune a server Stackstead now
+// sets up itself: they are not asked for.
 func TestReadPastedPlausible(t *testing.T) {
 	p := mustPasted(t, plausibleFile(t), nil)
 	if len(p.Parts) != 3 {
@@ -61,17 +61,10 @@ func TestReadPastedPlausible(t *testing.T) {
 		t.Fatalf("plausible-db = %+v", db)
 	}
 	ch := part(t, p, "plausible-events-db")
-	if ch.Kind != KindImage || ch.Public || ch.Planned == nil || len(ch.Planned.Settings.Volumes) != 2 {
+	if ch.Kind != KindDatabase || ch.Engine != "clickhouse" || ch.Version != "26.8" || ch.Public || ch.MemoryMB < 1024 {
 		t.Fatalf("plausible-events-db = %+v", ch)
 	}
-	want := []compose.NeedFile{
-		{Service: "plausible-events-db", Path: "clickhouse/ipv4-only.xml", Target: "/etc/clickhouse-server/config.d/ipv4-only.xml"},
-		{Service: "plausible-events-db", Path: "clickhouse/logs.xml", Target: "/etc/clickhouse-server/config.d/logs.xml"},
-		{Service: "plausible-events-db", Path: "clickhouse/low-resources.xml", Target: "/etc/clickhouse-server/config.d/low-resources.xml"},
-	}
-	got := slices.Clone(p.NeedFiles)
-	slices.SortFunc(got, func(a, b compose.NeedFile) int { return strings.Compare(a.Path, b.Path) })
-	if !slices.Equal(got, want) {
+	if len(p.NeedFiles) != 0 {
 		t.Fatalf("need files = %+v", p.NeedFiles)
 	}
 	notes := ""

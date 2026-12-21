@@ -258,6 +258,8 @@ func checkFor(i Info) DangerContext {
 		return DangerContext{Client: danger.ClientRedis}
 	case databases.MySQLLike(i.Engine):
 		return DangerContext{Client: danger.ClientMySQL}
+	case i.Engine == databases.ClickHouse:
+		return DangerContext{Client: danger.ClientClickHouse}
 	}
 	return DangerContext{Client: danger.ClientShell, Volumes: i.Volumes}
 }

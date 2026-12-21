@@ -906,7 +906,7 @@ func (d *Deps) reviveData(ctx context.Context, ws uuid.UUID, e reviveEnv) ([]str
 	}
 	for _, m := range e.Members {
 		pt, ok := m.Points[PartDatabase]
-		if !ok || (m.Engine != databases.Postgres && !databases.MySQLLike(m.Engine)) {
+		if !ok || (m.Engine != databases.Postgres && !databases.OwnDatabaseEach(m.Engine)) {
 			continue
 		}
 		s, err := services.Get(ctx, d.Pool, actions.Actor{Kind: actions.ActorSystem}, ws, m.New)

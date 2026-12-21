@@ -25,6 +25,9 @@ const (
 	ClientPsql  = "psql"
 	ClientRedis = "redis"
 	ClientMySQL = "mysql" // MariaDB's or MySQL's client (#96)
+	// ClientClickHouse is ClickHouse's client (#715): SQL, with its own
+	// statements that delete data.
+	ClientClickHouse = "clickhouse"
 )
 
 // Path is a folder that must not be deleted whole: an app's volume, or on
@@ -48,7 +51,7 @@ type Context struct {
 // as the start of a sentence ("This deletes the table users").
 func Check(line string, c Context) (what string, ok bool) {
 	switch c.Client {
-	case ClientPsql, ClientMySQL:
+	case ClientPsql, ClientMySQL, ClientClickHouse:
 		return checkSQL(line, c)
 	case ClientRedis:
 		return checkRedis(words(line))
@@ -418,7 +421,12 @@ func checkSQL(text string, c Context) (string, bool) {
 				return "This deletes the schema " + name, true
 			}
 		}
-		if m := sqlUser.FindStringSubmatch(stmt); m != nil && c.Client == ClientMySQL {
+		if c.Client == ClientClickHouse {
+			if w, bad := checkClickHouse(stmt); bad {
+				return w, true
+			}
+		}
+		if m := sqlUser.FindStringSubmatch(stmt); m != nil && (c.Client == ClientMySQL || c.Client == ClientClickHouse) {
 			if strings.EqualFold(m[1], "DROP") {
 				return "This removes a database user; an app that signs in with it can no longer reach its data", true
 			}
@@ -433,6 +441,29 @@ func checkSQL(text string, c Context) (string, bool) {
 		if m := sqlUpdate.FindStringSubmatch(stmt); m != nil && !sqlWhere.MatchString(stmt) {
 			return "This changes every row in " + unquoteIdent(m[1]), true
 		}
+	}
+	return "", false
+}
+
+// ClickHouse's own statements that delete data (#715, decision 0015 section 5).
+var (
+	chAlterDelete   = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s+(\S+)(?:\s+ON\s+CLUSTER\s+\S+)?\s+DELETE\b`)
+	chDropPartition = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s+(\S+)(?:\s+ON\s+CLUSTER\s+\S+)?\s+DROP\s+(?:DETACHED\s+)?PART(?:ITION)?\b`)
+	chDetach        = regexp.MustCompile(`(?is)^DETACH\s+(?:TABLE\s+|DATABASE\s+|VIEW\s+|DICTIONARY\s+)?(?:IF\s+EXISTS\s+)?(\S+)`)
+	chSystemDrop    = regexp.MustCompile(`(?is)^SYSTEM\s+DROP\s+(\S+)`)
+)
+
+// checkClickHouse catches ClickHouse's own statements that delete data.
+func checkClickHouse(stmt string) (string, bool) {
+	switch {
+	case chDropPartition.MatchString(stmt):
+		return "This deletes a partition of the table " + unquoteIdent(chDropPartition.FindStringSubmatch(stmt)[1]) + " and every row in it", true
+	case chAlterDelete.MatchString(stmt):
+		return "This deletes rows from the table " + unquoteIdent(chAlterDelete.FindStringSubmatch(stmt)[1]) + ", and ClickHouse cannot take it back", true
+	case chDetach.MatchString(stmt):
+		return "This takes " + unquoteIdent(chDetach.FindStringSubmatch(stmt)[1]) + " away from the apps until it is attached again", true
+	case chSystemDrop.MatchString(stmt):
+		return "This drops ClickHouse's " + strings.ToLower(chSystemDrop.FindStringSubmatch(stmt)[1]), true
 	}
 	return "", false
 }

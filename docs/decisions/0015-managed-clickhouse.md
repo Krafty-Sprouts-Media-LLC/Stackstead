@@ -1,6 +1,6 @@
 # 0015: Managed ClickHouse (#715)
 
-Date: 2026-12-03. Status: approved for 1.8.0 by the owner (2026-12-04). This is the design only: nothing for it is built in 1.7.0. It is built in 1.8.0, in the PRs listed under "Order of work".
+Date: 2026-12-03. Status: approved for 1.8.0 by the owner (2026-12-04); not built then. Built in 2.4.0 (2026-12-21, owner's goal), with the corrections in "Checked on the real image" below.
 
 ## The question
 
@@ -160,3 +160,17 @@ Steps 1 and 2 are the ones that make it "managed". Without 2, a ClickHouse part 
 - **`FREEZE` and copying the frozen parts.** It is per table, has no restore of its own, and needs file-level work the helper would have to get right for every table engine.
 - **`SELECT … FORMAT Native` per table.** It loses table engines, settings and materialised views.
 - **One user for every app.** One app could read another's events. PostgreSQL already gives each app its own.
+
+## Checked on the real image (2026-12-21, `clickhouse/clickhouse-server:26.8.72.6`)
+
+Before 2.4.0 was built, each assumption above was tried on the real image:
+
+- **Memory ratio.** With a 1 GB container limit and `max_server_memory_usage_to_ram_ratio` 0.8 in `config.d`, the server set `max_server_memory_usage` to 819 MiB ("1.00 GiB available memory * 0.80"). Holds.
+- **Users.** A `users.d` file that removes `default` and defines `stackstead` with `password_sha256_hex` and `access_management`: `default` is refused, `stackstead` signs in, and an app user made with `CREATE USER … IDENTIFIED WITH sha256_password` and `GRANT ALL ON app_x.*` sees only its own database. Holds.
+- **`BACKUP` deduplicates files.** A backup stores a file once when two parts hold the same bytes: three parts of 1,000 rows each kept one `count.txt` on disk, and the other two only as entries in the backup's `.backup` index (`<data_file>` names the file holding the bytes). **Correction to section 4 step 3:** the counts are read through the `.backup` index (every `data/<db>/<table>/<part>/count.txt` entry, its bytes from `data_file` when set), not by summing the `count.txt` files on disk, which undercounts.
+- **Merges after `RESTORE`.** `SYSTEM STOP MERGES` server-wide, then `RESTORE`: the restored ReplacingMergeTree table's three parts were merged at once into one (3,000 rows became 1,000). A server-wide stop does not cover tables `RESTORE` creates. **So the two-step restore in section 4 is the one used:** `RESTORE … SETTINGS structure_only = true`, `SYSTEM STOP MERGES` and `SYSTEM STOP TTL MERGES`, then `RESTORE … SETTINGS allow_non_empty_tables = true`, which kept 3 parts and 3,000 rows.
+- **Where the backup is written.** The stock config allows `BACKUP … TO File(…)` in `backups` under the data folder, with no `Disk` to declare. **Change to section 4 step 2:** the managed part backs up with `File('stackstead-<id>')` into its data volume's `backups` folder, as ClickHouse run as an app does since 2.3.1 (#2061), instead of a second volume and a `stackstead_backups` disk. The folder is sent to restic and removed, as planned; the space check is of the data volume. Fewer moving parts, the same consistency. The backups folder is made by ClickHouse itself: one made by root in the container cannot be written by the server (found in 2.3.1).
+- **Merges start again after a restore.** `SYSTEM STOP MERGES` lasts until the server restarts. The restore starts merges again once its rows are counted, whatever happened, or the restored database would gather parts until it refuses inserts. The real-image test checks that `OPTIMIZE … FINAL` merges a restored table afterwards.
+- **Names in the backup are escaped.** The backup's file names are written as ClickHouse writes file names: every byte except letters, digits and `_` becomes `%XX`. The counts read them back to the real names before comparing them with the restored copy.
+- **Materialized views.** A backup holds a view's rows under the view's own name; the live server keeps them in `.inner_id.<the view's uuid>`. The restored copy's count gives the inner table's rows to the view, so both sides compare the same thing.
+- **Empty tables, views and Memory tables.** An empty table or a plain view has no data in a backup: it counts 0 rows. A Memory table has data but no counts, and `RESTORE` did not load its rows (a Memory table loses them at every restart anyway). The restore test requires it to be there and does not compare its rows.

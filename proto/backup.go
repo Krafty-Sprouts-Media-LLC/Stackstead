@@ -425,6 +425,18 @@ type BackupSaved struct {
 	// from the dump as it streamed (#96, decision 0020 section 2); Tables
 	// is their tables added up.
 	Objects []DBObjects `json:"objects,omitempty"`
+	// Rows are a ClickHouse backup's tables and their rows, read from the
+	// backup itself (#715, decision 0015 section 4); Tables is how many.
+	Rows []TableRows `json:"rows,omitempty"`
+}
+
+// TableRows is one ClickHouse table and its rows. Counted is false for a
+// table whose rows a backup cannot say (not a MergeTree table).
+type TableRows struct {
+	Database string `json:"database"`
+	Table    string `json:"table"`
+	Rows     int64  `json:"rows"`
+	Counted  bool   `json:"counted"`
 }
 
 // DBObjects are what one MariaDB or MySQL database holds.

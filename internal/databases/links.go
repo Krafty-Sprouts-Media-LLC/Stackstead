@@ -36,6 +36,8 @@ func baseVariable(engine string) string {
 		return "DATABASE_URL"
 	case Redis, Valkey:
 		return "REDIS_URL"
+	case ClickHouse:
+		return "CLICKHOUSE_URL"
 	}
 	return ""
 }

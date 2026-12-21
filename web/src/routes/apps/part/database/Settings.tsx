@@ -53,6 +53,7 @@ import {
 	linkVariable,
 	MARIADB_VERSIONS,
 	mysqlLike,
+	ownDatabaseEach,
 	POSTGRES_VERSIONS,
 	redisLike,
 } from '@/routes/apps/part/database/queries'
@@ -103,6 +104,9 @@ export function databaseLines(x: {
 	// and links; version moves come with step 5, and connecting from a
 	// computer is not drawn for them.
 	const mysql = mysqlLike(d.engine)
+	// ClickHouse (#715): like MySQL, a database and user per app; no version moves yet.
+	const clickhouse = d.engine === 'clickhouse'
+	const own = mysql || clickhouse
 	const r = d.redis ?? {}
 	const mb = r.maxmemoryBytes ? Math.round(r.maxmemoryBytes / 1024 / 1024) : 0
 
@@ -112,15 +116,17 @@ export function databaseLines(x: {
 			label: `${s.name}: engine`,
 			type: 'info',
 			text: engineLabel(d),
-			tip: mysql
-				? d.engine === 'mysql'
-					? 'MySQL 8.4, its long-term line. It stays on that line.'
-					: 'MariaDB 12.3 or 11.8 for a new database; 11.4 and 10.11 for one brought from elsewhere. It moves only up to a newer line, tried on a copy first. One value can be at most 16 MB; the database refuses a larger one, so that every backup loads again.'
-				: d.engine === 'valkey'
-					? 'Valkey 9 or 8. A newer minor version of the same major is looked for once a day and suggested on its part panel; it never updates by itself.'
-					: redis
-						? 'Redis 8 is the version offered. A newer 8 is looked for once a day and suggested on its part panel; it never updates by itself.'
-						: 'PostgreSQL 16, 17 or 18. A newer minor version is looked for once a day and suggested on its part panel; it never updates by itself. A major version stays until you change it.',
+			tip: clickhouse
+				? 'ClickHouse 26.8 or 26.3, its long-term lines. It stays on its line.'
+				: mysql
+					? d.engine === 'mysql'
+						? 'MySQL 8.4, its long-term line. It stays on that line.'
+						: 'MariaDB 12.3 or 11.8 for a new database; 11.4 and 10.11 for one brought from elsewhere. It moves only up to a newer line, tried on a copy first. One value can be at most 16 MB; the database refuses a larger one, so that every backup loads again.'
+					: d.engine === 'valkey'
+						? 'Valkey 9 or 8. A newer minor version of the same major is looked for once a day and suggested on its part panel; it never updates by itself.'
+						: redis
+							? 'Redis 8 is the version offered. A newer 8 is looked for once a day and suggested on its part panel; it never updates by itself.'
+							: 'PostgreSQL 16, 17 or 18. A newer minor version is looked for once a day and suggested on its part panel; it never updates by itself. A major version stays until you change it.',
 		},
 		{
 			k: 'exact-version',
@@ -140,7 +146,7 @@ export function databaseLines(x: {
 						render: () => <WithDatabase s={s}>{(c) => <VersionControl c={c} />}</WithDatabase>,
 					},
 				] satisfies Line[])
-			: mysql
+			: own
 				? []
 				: !redis
 					? ([
@@ -226,7 +232,7 @@ export function databaseLines(x: {
 
 	return {
 		parts,
-		databases: redis || mysql ? null : <WithDatabase s={s}>{(c) => <PartDatabases c={c} />}</WithDatabase>,
+		databases: redis || own ? null : <WithDatabase s={s}>{(c) => <PartDatabases c={c} />}</WithDatabase>,
 		reach: (draw) => (
 			<WithDatabase s={s}>
 				{(c) => (
@@ -237,7 +243,7 @@ export function databaseLines(x: {
 				)}
 			</WithDatabase>
 		),
-		connect: mysql
+		connect: own
 			? []
 			: [
 					{
@@ -745,17 +751,17 @@ function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode
 			...links.linked.map((r): Line => {
 				const db = r.databases[0]
 				// Other linked parts whose database differs: this part can take theirs (#2010).
-				const others = mysqlLike(c.d.engine)
+				const others = ownDatabaseEach(c.d.engine)
 					? links.linked.filter((o) => o.app.id !== r.app.id && o.databases[0] && o.databases[0] !== db)
 					: []
 				const sharedWith =
-					mysqlLike(c.d.engine) && db
+					ownDatabaseEach(c.d.engine) && db
 						? links.linked
 								.filter((o) => o.app.id !== r.app.id && o.databases[0] === db)
 								.map((o) => o.app.name)
 						: []
 				const where =
-					!mysqlLike(c.d.engine) || !db
+					!ownDatabaseEach(c.d.engine) || !db
 						? ''
 						: sharedWith.length > 0
 							? `, on ${db} with ${sharedWith.join(', ')}`

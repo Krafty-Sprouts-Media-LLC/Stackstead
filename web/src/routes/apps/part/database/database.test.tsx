@@ -276,6 +276,35 @@ describe('no Databases pages', () => {
 		})
 	}, 20_000)
 
+	it('adding a ClickHouse offers its long-term lines, 26.8 first, and says it needs 1 GB (#715)', async () => {
+		const calls = api('owner', PG, {
+			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
+		})
+		renderAt(`${SETTINGS}?sec=parts`)
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		await userEvent.click(
+			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
+		)
+		const dialog = await screen.findByRole('dialog')
+		const engines = within(dialog).getByRole('radiogroup', { name: 'Engine' })
+		expect(within(engines).getByText(/Needs 1 GB of memory at least/)).toBeInTheDocument()
+		await userEvent.click(within(engines).getByRole('radio', { name: /ClickHouse/ }))
+		const lines = within(dialog).getByRole('radiogroup', { name: 'ClickHouse version' })
+		expect(
+			within(lines)
+				.getAllByRole('radio')
+				.map((r) => r.getAttribute('aria-label')),
+		).toEqual(['26.8', '26.3'])
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'events')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Create database' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+			name: 'events',
+			engine: 'clickhouse',
+			version: '26.8',
+		})
+	}, 20_000)
+
 	it('developers add a part, but a database is only for owners and admins', async () => {
 		api('developer', PG)
 		renderAt(`${SETTINGS}?sec=parts`)
