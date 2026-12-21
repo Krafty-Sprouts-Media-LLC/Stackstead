@@ -231,6 +231,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"looking for late backups", s.late},
 		{"handing off restore tests", s.startRestoreTests},
 		{"removing old test copies", s.d.cleanCopies},
+		{"removing volumes left on servers", s.d.retryRemovals},
 		{"removing data replaced over 7 days ago", s.d.removeReplaced},
 	} {
 		if err := step.fn(ctx, now); err != nil {
