@@ -221,8 +221,11 @@ func (r *Reconciler) dbUser(ctx context.Context, j proto.Job) proto.JobResult {
 	if u != nil && proto.MySQLLike(u.Database.Engine) {
 		return r.mysqlUser(ctx, j, res, fail)
 	}
+	if u != nil && u.Database.Engine == proto.EngineClickHouse {
+		return r.clickHouseUser(ctx, j, res, fail)
+	}
 	if u == nil || u.Database.Engine != "postgres" {
-		return fail("Only a PostgreSQL, MariaDB or MySQL database has users of its own.")
+		return fail("Only a PostgreSQL, MariaDB, MySQL or ClickHouse database has users of its own.")
 	}
 	owner, db := u.Database.PGUser(), u.Database.PGName()
 	switch {

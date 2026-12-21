@@ -237,6 +237,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		return ok, ok && h.RunsMySQLParts()
 	}
 	databases.HelperRunsMySQL = helperRunsMySQL
+	databases.HelperRunsClickHouse = func(server uuid.UUID) (known, can bool) {
+		h, ok := hub.Hello(server)
+		return ok, ok && h.RunsClickHouseParts()
+	}
 	tunnels = fleet.NewTunnels(hub)
 	terms = terminals.New(pool, hub)
 	terms.Logf = logf

@@ -306,7 +306,7 @@ func (u *Users) targetOf(ctx context.Context, ws, databaseID, appID uuid.UUID) (
 // userName is the name a new user of t takes: within MySQL's length and
 // rules for MariaDB and MySQL (#96), PostgreSQL's otherwise.
 func (t target) userName(taken func(string) bool) string {
-	if MySQLLike(t.ref.Engine) {
+	if OwnDatabaseEach(t.ref.Engine) {
 		return MySQLUserName(t.appName, t.partName, taken)
 	}
 	return UserName(t.appName, t.partName, taken)
@@ -325,7 +325,7 @@ func (u *Users) job(ctx context.Context, t target, j proto.DBUserJob) (proto.DBU
 	j.Database = t.ref
 	// A MariaDB or MySQL user is granted on the databases its link holds
 	// (#96, section 3); a new link's is named for its user.
-	if MySQLLike(t.ref.Engine) && len(j.Databases) == 0 && t.appID != uuid.Nil && j.Op != proto.DBUserDrop {
+	if OwnDatabaseEach(t.ref.Engine) && len(j.Databases) == 0 && t.appID != uuid.Nil && j.Op != proto.DBUserDrop {
 		dbs, err := linkDatabases(ctx, u.Pool, t.dbID, t.appID)
 		if err != nil {
 			return proto.DBUserResult{}, err
@@ -555,7 +555,7 @@ func (u *Users) makeOne(ctx context.Context, ws, dbID, appID uuid.UUID, prove bo
 		if name, done, err = u.rename(ctx, t, id, map[string]bool{old: true}); err != nil || done {
 			return "", err
 		}
-		if MySQLLike(t.ref.Engine) {
+		if OwnDatabaseEach(t.ref.Engine) {
 			renamed = name
 		}
 	}
@@ -796,7 +796,7 @@ func (u *Users) rename(ctx context.Context, t target, id uuid.UUID, also map[str
 	if tag.RowsAffected() != 1 {
 		return "", false, fmt.Errorf("the user %s changed while it was being renamed", cur)
 	}
-	if MySQLLike(t.ref.Engine) {
+	if OwnDatabaseEach(t.ref.Engine) {
 		// A new link's database was named for the user and is not made
 		// (a make makes nothing when either name is there): it takes the
 		// new name too. Kept databases stay as they are.
@@ -1084,8 +1084,8 @@ func registerUserActions(reg *actions.Registry) {
 			if err := tx.QueryRow(ctx, `select coalesce(settings->'database'->>'engine', '') from services where id = $1`, x.DatabaseID).Scan(&engine); err != nil {
 				return actions.Result{}, err
 			}
-			if MySQLLike(engine) {
-				then = " signs in as it; its address has named it from the start." // there is no shared user (#96)
+			if OwnDatabaseEach(engine) {
+				then = " signs in as it; its address has named it from the start." // there is no shared user (#96, #715)
 			}
 			return actions.Result{Output: map[string]any{"id": x.ID}, Activity: activity.Entry{
 				Summary:    "Made " + x.Name + " in " + dbName + ", " + appName + "’s own user. " + appName + then,
