@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/room"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 
@@ -139,7 +139,7 @@ func (s *server) listServers(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	booked, err := s.bookedOn(r.Context(), workspaceFrom(r), ids)
+	rooms, err := s.roomOn(r.Context(), workspaceFrom(r), ids)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
@@ -151,29 +151,28 @@ func (s *server) listServers(w http.ResponseWriter, r *http.Request) {
 			l = &m
 		}
 		item := s.serverJSON(r.Context(), x, l)
-		item["bookedBytes"] = booked[x.ID]
+		item["usedBytes"], item["roomBytes"] = rooms[x.ID].UsedBytes, rooms[x.ID].RoomBytes
 		items = append(items, item)
 	}
 	writeJSON(w, 200, map[string]any{"servers": items})
 }
 
-// bookedOn is what each of the workspace's servers ids books of its memory
-// (#1731): every part on it, as Add app, moves and previews count it, not
-// only the parts the viewer can see.
-func (s *server) bookedOn(ctx context.Context, ws uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]int64, error) {
-	rows, err := s.Pool.Query(ctx, `select v.id, `+booking.OnServer("v.id")+` from servers v where v.workspace_id = $1 and v.id = any($2)`, ws, ids)
+// roomOn is each of the workspace's servers ids' memory as Stackstead counts
+// it (#2050): the most it really used this week, and its room for new apps.
+func (s *server) roomOn(ctx context.Context, ws uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]room.Server, error) {
+	rows, err := s.Pool.Query(ctx, `select v.id, coalesce(v.mem_total_bytes, 0), `+room.Used("v.id")+` from servers v where v.workspace_id = $1 and v.id = any($2)`, ws, ids)
 	if err != nil {
 		return nil, err
 	}
-	out := map[uuid.UUID]int64{}
+	out := map[uuid.UUID]room.Server{}
 	for rows.Next() {
 		var id uuid.UUID
-		var b int64
-		if err := rows.Scan(&id, &b); err != nil {
+		var total, used int64
+		if err := rows.Scan(&id, &total, &used); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		out[id] = b
+		out[id] = room.New(total, used)
 	}
 	return out, rows.Err()
 }
@@ -207,14 +206,14 @@ func (s *server) getServer(w http.ResponseWriter, r *http.Request) {
 	if m, ok := latest[x.ID]; ok {
 		l = &m
 	}
-	booked, err := s.bookedOn(r.Context(), workspaceFrom(r), []uuid.UUID{x.ID})
+	rooms, err := s.roomOn(r.Context(), workspaceFrom(r), []uuid.UUID{x.ID})
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
 	out := s.serverJSON(r.Context(), x, l)
 	out["builds"] = buildsJSON(x)
-	out["bookedBytes"] = booked[x.ID]
+	out["usedBytes"], out["roomBytes"] = rooms[x.ID].UsedBytes, rooms[x.ID].RoomBytes
 	writeJSON(w, 200, out)
 }
 

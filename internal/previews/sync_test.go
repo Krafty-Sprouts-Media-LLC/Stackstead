@@ -86,6 +86,11 @@ func following(t *testing.T) *follow {
 		t.Fatal(err)
 	}
 	f.must(t, as(tenancy.RoleAdmin), "previews.set", map[string]any{"projectId": f.project, "on": true})
+	// Shop's parts have run for a day: the server's own measure includes them,
+	// so their limits no longer count as new (#2050).
+	if _, err := f.pool.Exec(context.Background(), `update services set created_at = now() - interval '1 day' where workspace_id = $1`, f.ws); err != nil {
+		t.Fatal(err)
+	}
 	g := &gh{prs: map[int]github.PullRequest{}}
 	fl := &follow{fixture: f, gh: g, now: time.Now()}
 	fl.eng = &previews.Engine{Pool: f.pool, Pull: g.pull, Box: f.box, Now: func() time.Time { return fl.now }}

@@ -523,33 +523,13 @@ describe('service page', () => {
 	})
 
 	// #1619: a part says what it books of its server, beside its ceiling.
-	it('says what a part books, and why', async () => {
-		api('developer', {
-			[`GET ${W}/services/s1`]: {
-				body: {
-					...service,
-					bookedBytes: 448 * 2 ** 20,
-					bookedWhy: 'measured',
-					bookedPeakBytes: 336 * 2 ** 20,
-				},
-			},
-		})
+	// #2050: nothing is set aside for a part, so its settings say nothing about it.
+	it('says nothing is set aside for a part', async () => {
+		api('developer', { [`GET ${W}/services/s1`]: { body: service } })
 		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
 		const parts = await screen.findByRole('region', { name: 'Memory, CPU & copies' })
-		expect(within(parts).getByText('Set aside on the server')).toBeInTheDocument()
-		expect(within(parts).getByText('448 MB')).toBeInTheDocument()
-		expect(
-			within(parts).getByText(
-				/its busiest moment this week was 336 MB, and it keeps a quarter more for room\./,
-			),
-		).toBeInTheDocument()
-		cleanup()
-		api('developer', {
-			[`GET ${W}/services/s1`]: { body: { ...service, bookedBytes: 512 * 2 ** 20, bookedWhy: 'half' } },
-		})
-		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
-		expect(await screen.findByText('about 512 MB')).toBeInTheDocument()
-		expect(screen.getByText(/that's half of its .+ limit/)).toBeInTheDocument()
+		expect(within(parts).queryByText('Set aside on the server')).toBeNull()
+		expect(within(parts).queryByText('Keep its full size')).toBeNull()
 	})
 
 	it('a service never deployed does not connect to its output', async () => {

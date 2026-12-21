@@ -51,7 +51,7 @@ Each server shows one of four states:
 ## Read a server's page
 
 - **System** says which system the server runs, and under it when security updates install: **Security updates at 04:10 your time** (the time of the next nightly run, in your time zone), **Security updates run by themselves** (on, but the time is not known or has passed), or **Security updates are off on this server**. Stackstead only looks: it never changes the server's settings. "On" is said only when `unattended-upgrade` is installed, apt's setting turns it on, and the systemd timer that runs it is enabled. Nothing is said when the helper cannot tell (a system that is not apt-based, or has no systemd), or when the helper is older than 1.7.0.
-- The sentence under the apps' memory splits the server's memory into what is **set aside for apps**, **what Stackstead itself uses**, what the system uses and what is free: for example "6 GB set aside for apps, 300 MB for Stackstead itself, 1.4 GB for the system, 5.8 GB free." Stackstead's own share is its helper, its web proxy, its builds and Docker. It is memory only. A helper older than 1.7.0 does not say, and the sentence leaves that part out.
+- The memory card says the server's **room for new apps**: its memory, less the most it really used in the last 7 days, less what is kept free for the system and builds. Under each app, **What runs here** shows its memory used / limit and its CPU. The line under the list says what is kept free and what Stackstead itself uses (its helper, its web proxy, its builds and Docker); a helper older than 1.7.0 does not say. See [Memory: limits and room](/make-your-app-ready/#memory-limits-and-room).
 - To see what fills the disk, see [A server's disk](/server-disk/).
 
 ## Rename or remove a server

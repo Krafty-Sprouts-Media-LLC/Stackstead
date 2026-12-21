@@ -68,11 +68,12 @@ const HAPPY = {
 	todo: ['Set cache headers for images and CSS in Express (nginx did this)'],
 }
 
-/** The drawing's servers (redesign/v7/data.js), with what each has free there. */
+/** The drawing's servers (redesign/v7/data.js), with each one's room for new apps there (#2050):
+ * its memory less what it uses and the margin; a 1 GB server is all margin. */
 const SERVERS = [
-	{ id: 'apps-01', name: 'apps-01', spec: '8 vCPU, 16 GB', freeMb: 9216 },
-	{ id: 'apps-02', name: 'apps-02', spec: '4 vCPU, 8 GB', freeMb: 4608 },
-	{ id: 'test-01', name: 'test-01', spec: '1 vCPU, 1 GB', freeMb: 644 },
+	{ id: 'apps-01', name: 'apps-01', spec: '8 vCPU, 16 GB', freeMb: 7855 },
+	{ id: 'apps-02', name: 'apps-02', spec: '4 vCPU, 8 GB', freeMb: 1748 },
+	{ id: 'test-01', name: 'test-01', spec: '1 vCPU, 1 GB', freeMb: 0 },
 ].map((s) => ({ ...s, needMb: 256, fits: true, why: '', addressDomain: 'kraftysprouts.app' }))
 
 /** The servers as the control server lists them: the drawing's, by id, as Home sends one (?server=test-01). */
@@ -391,8 +392,8 @@ const live = [
 	{ name: 'sugg-open', draw: '.sugg .btn' },
 ]
 
-/** test-01, chosen from Home, has 200 MB free: too little for Happy's 256 MB. */
-const SMALL = SERVERS.map((s) => (s.id === 'test-01' ? { ...s, freeMb: 100, fits: false } : s))
+/** test-01, chosen from Home, has no room for Happy's 256 MB: it stays chosen, and says it is tight (#2050). */
+const SMALL = SERVERS.map((s) => (s.id === 'test-01' ? { ...s, freeMb: 0 } : s))
 const smallRoutes = (p) =>
 	p.route(/\/api\/v1\/workspaces\/[^/]+\/apps\/proposal\?/, (r) =>
 		r.fulfill({ json: { proposal: HAPPY, servers: SMALL, takenNames: [] } }),
@@ -406,12 +407,11 @@ const tooSmall = [
 		live: '[data-v7="srv"][aria-pressed="true"]',
 		data: 'what the server has free',
 	},
-	{ name: 'passed', draw: `${P}:has(.srv-pick) p.warn-t` },
 	{
 		name: 'kv Server',
 		draw: '.a-sum .kv:nth-child(2)',
 		live: '[data-v7="kv"]:nth-child(2)',
-		// apps-01 is chosen here; what it has left after follows the apps on it, as on its card (#1619).
+		// test-01 stays chosen here; what it has left after follows the apps on it, as on its card (#2050).
 		data: 'what the server has left after',
 	},
 ]
@@ -469,8 +469,7 @@ export const addApp7 = {
 			elements: tooSmall,
 			routes: smallRoutes,
 			prepareLive: openHappyLive,
-			// Room for the system only: 100 MB free on test-01, as the live proposal says, less than
-			// Happy's 128 MB booking (#1619).
+			// No room on test-01, as the live proposal says: less than Happy's 256 MB limit (#2050).
 			prepareDraw: async (p) => {
 				await p.evaluate(() => {
 					srvOf('test-01').sysMb = 924

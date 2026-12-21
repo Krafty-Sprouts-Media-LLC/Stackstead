@@ -273,7 +273,7 @@ describe('control server', () => {
 		const how = await screen.findByRole('region', { name: 'How it is doing' })
 		expect(await within(how).findByText('12%')).toBeInTheDocument()
 		expect(within(how).getByText('of 2 CPUs')).toBeInTheDocument()
-		expect(within(how).getByText('3.0 GB free to set aside')).toBeInTheDocument()
+		expect(within(how).getByText('3.0 GB free')).toBeInTheDocument()
 		expect(within(how).getByText('25')).toBeInTheDocument()
 		expect(await within(how).findByText('Not filling')).toBeInTheDocument()
 		expect(within(how).getByText('1.5')).toBeInTheDocument()

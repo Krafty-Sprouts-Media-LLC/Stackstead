@@ -257,7 +257,7 @@ export function CodeFact({ ws, mainId, branch }: { ws: string; mainId?: string; 
 	)
 }
 
-/** The server, and how much of its memory the app sets aside. */
+/** The server, and the app's memory limits against the server's memory. */
 export function ServerFact({
 	ws,
 	server,
@@ -280,7 +280,7 @@ export function ServerFact({
 				</Go>
 			}
 			note={
-				held ? `${memWords(held)}${total ? ` of ${memWords(total)}` : ''} set aside` : 'No memory figures yet'
+				held ? `${memWords(held)} limits${total ? ` of ${memWords(total)}` : ''}` : 'No memory figures yet'
 			}
 		/>
 	)
