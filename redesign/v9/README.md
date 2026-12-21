@@ -1,7 +1,7 @@
 <!-- How to review the offline Stackstead V9 drawing and repeat its browser checks. -->
 # Stackstead V9
 
-V9 is V8.1 brought up to date with how Stackstead counts memory (2.1.0, 2.1.1): a server's **Memory** panel shows what is in use, what is counted (from the server's own busiest moment of the week, plus 15 %), what is kept free for the system and builds, and the **room for new apps**; **Will it fit?** counts a new part at half its limit, as a new part is counted until it has run a day; each app shows in use, counted and its limit. Not yet up to date: the server's provider and region, uptime and firewall rules shown in the drawing are figures Stackstead does not record.
+V9 is V8.1 with memory counted as Stackstead counts it from 2.2.0 (#2050): room for new apps is the server's memory less what it really uses and what is kept free for the system and builds; nothing is set aside. Not yet in Stackstead: the server's provider and region, uptime and firewall rules shown in the drawing.
 
 Open `stackstead-v9.html` directly in a browser. The file includes the fonts, icons, styles, scripts and sample workspace. No installation or server is needed.
 

@@ -11114,38 +11114,19 @@ tabOverview=function(a){
 </script>
   <script>
 // Server planning and deployment inspection use the same sample state as the dashboard.
-// Memory as Stackstead counts it (2.1.0, #2034; 2.1.1, #2039): each part counts its busiest moment
-// plus a quarter, never its limit; a server counts its own busiest moment, when its parts are busy
-// together, plus 15 %; 1 GB, or a tenth of a larger server, stays free for the system and builds.
-const copies9=p=>p.kind==='web'?p.running:1
-const pooled9=p=>!p.external&&p.kind!=='job'
-function together9(s){
-  const parts=appsOn(s.id).flatMap(a=>a.parts).filter(pooled9)
-  if(!parts.length)return 0
-  const n=Math.max(...parts.map(p=>p.hist.mem.length))
-  let most=0
-  for(let i=0;i<n;i++)most=Math.max(most,sum(parts,p=>(p.hist.mem[i]??p.mem)*copies9(p)))
-  return Math.ceil(most*1.15/64)*64
-}
-function counted9(s){
-  const apps=appsOn(s.id),parts=apps.flatMap(a=>a.parts)
-  const pool=parts.filter(pooled9),own=sum(pool,partBooked)
-  const together=pool.length?Math.min(own,Math.max(Math.max(...pool.map(partBooked)),together9(s))):0
-  return together+sum(parts.filter(p=>!pooled9(p)),partBooked)
-}
-const margin9=s=>Math.max(1024,s.ramMb/10)
-const room9=s=>Math.max(0,s.ramMb-counted9(s)-margin9(s))
-const inUse9=s=>sum(appsOn(s.id),appMem)
-// A new part counts half its limit until it has run a day (at least 128 MB), then what it really uses.
-const newBook9=mb=>Math.min(mb,Math.max(128,mb/2))
+// Room for new apps (#2050): the server's memory less what it really uses and what stays free for
+// the system and builds. Nothing is set aside: each limit is only a ceiling.
+const used9=s=>s.sysMb+sum(appsOn(s.id),appMem)
+const margin9=s=>Math.max(1024,Math.round(s.ramMb/10))
+const room9=s=>Math.max(0,s.ramMb-used9(s)-margin9(s))
 const plans81={}
 function plan81(s){return plans81[s.id]??={copies:2,memory:512}}
 function estimate81(s){
   const {copies,memory}=plan81(s)
   if(!Number.isInteger(copies)||copies<1||copies>1000)return 'Enter 1 to 1,000 copies.'
-  const needed=newBook9(memory)*copies,rem=room9(s)-needed
-  return `<b class="${rem<0?'bad-t':'ok-t'}">${rem<0?fmtMb(-rem)+' short':fmtMb(rem)+' left after'}</b>
-    <span>Needs about ${fmtMb(needed)} of room · Up to ${Math.max(0,Math.floor(room9(s)/newBook9(memory)))} copies fit</span>`
+  const needed=memory*copies,rem=room9(s)-needed
+  return `<b class="${rem<0?'bad-t':'ok-t'}">${rem<0?fmtMb(-rem)+' short':fmtMb(rem)+' left'}</b>
+    <span>${fmtMb(needed)} needed · Up to ${Math.max(0,Math.floor(room9(s)/memory))} copies fit</span>`
 }
 for(const k of ['copies','memory'])INPUT[k+'81']=value=>{
   const s=srvOf(R.id)
@@ -11154,25 +11135,21 @@ for(const k of ['copies','memory'])INPUT[k+'81']=value=>{
 }
 function planner81(s){
   const plan=plan81(s)
-  return `<section class="panel8 projection81"><header><h2>Will it fit?</h2>${ic('cpu','brand-t')}</header>
+  return `<section class="panel8 projection81"><header><h2>Capacity planner</h2>${ic('cpu','brand-t')}</header>
     <p>${fmtMb(room9(s))} room for new apps.</p>
     <div><label>Copies<input id="copies81" class="input" type="number" min="1" max="1000" data-in="copies81" value="${plan.copies}"></label>
-    <label>Memory limit per copy<select data-ch="memory81" class="input">${[128,256,512,1024,2048,4096,8192].map(m=>`<option value="${m}" ${m===plan.memory?'selected':''}>${fmtMb(m)}</option>`).join('')}</select></label></div>
+    <label>Memory per copy<select data-ch="memory81" class="input">${[128,256,512,1024,2048,4096,8192].map(m=>`<option value="${m}" ${m===plan.memory?'selected':''}>${fmtMb(m)}</option>`).join('')}</select></label></div>
     <output id="estimate81" aria-live="polite">${estimate81(s)}</output>
-    <p>A new part counts half its limit until it has run a day, then what it really uses at its busiest. Memory only: CPU and disk vary.</p></section>`
+    <p>Memory estimate only. CPU and disk needs vary. Nothing is reserved.</p></section>`
 }
 const colors81=['#7765ed','#21a77e','#468be7','#ea8869','#d5609a','#17aabd','#bf9030','#9760ce']
 BIND.appCpu81=id=>Math.round(sum(appOf(id).parts,p=>p.cpu*(p.kind==='web'?p.running:1)))+'%'
 function allocation81(s){
-  const apps=appsOn(s.id).slice().sort((a,b)=>appBooked(b)-appBooked(a))
-  const used=inUse9(s),counted=counted9(s),own=sum(apps,appBooked)
-  // One bar: what the apps use, what they are counted for beyond that, what stays free, and the room.
-  const slices=[['In use',used,'var(--brand)'],['Counted beyond use',Math.max(0,counted-used),'color-mix(in srgb, var(--brand) 35%, transparent)'],
-    ['Kept free for the system and builds',margin9(s),'var(--ink-3)'],['Room for new apps',room9(s),'var(--fill-2)']]
-  return `<section class="panel8 allocation81"><header><h2>Memory</h2><span>${fmtMb(counted)} counted of ${fmtMb(s.ramMb)} · in use ${fmtMb(used)}</span></header>
-    <div class="bar81">${slices.map(([name,mb,c])=>`<span style="flex:${mb};background:${c}" data-tip="${esc(name)} · ${fmtMb(mb)}"></span>`).join('')}</div>
-    <div class="legend81">${slices.map(([name,mb,c])=>`<span><i style="background:${c}"></i>${esc(name)} <b>${fmtMb(mb)}</b></span>`).join('')}</div>
-    <footer>${ic('info','sm')}Counted from the server’s own busiest moment this week, plus 15 %. ${own>counted+64?`Its apps’ own figures add up to ${fmtMb(own)}: they are not all busy at once.`:''}</footer></section>`
+  const apps=appsOn(s.id).slice().sort((a,b)=>appMem(b)-appMem(a))
+  const slices=[...apps.map((a,i)=>[a.name,appMem(a),colors81[i%colors81.length],a]),['System',s.sysMb,'var(--ink-3)'],['Free',room9(s),'var(--fill-2)']]
+  return `<section class="panel8 allocation81"><header><h2>Memory allocation</h2><span>${fmtMb(used9(s))} of ${fmtMb(s.ramMb)}</span></header>
+    <div class="bar81">${slices.map(([name,mb,c,a])=>`<span style="flex:${mb};background:${c}" data-tip="${esc(name)} · ${fmtMb(mb)}"></span>`).join('')}</div>
+    <div class="legend81">${slices.map(([name,mb,c,a])=>`<${a?'a href="#/app/'+a.id+'"':'span'}><i style="background:${c}"></i>${esc(name)} <b>${fmtMb(mb)}</b></${a?'a':'span'}>`).join('')}</div></section>`
 }
 const originalServer81=srv7Overview
 srv7Overview=function(s){
@@ -11184,7 +11161,7 @@ srv7Overview=function(s){
    <div class="pair8">${allocation81(s)}${planner81(s)}</div>
    <section class="panel8 usage81"><header><h2>Apps on this server ${amount8(apps.length)}</h2><button class="btn sm" data-act="addTo" data-a="${s.id}">${ic('plus','sm')}Add app</button></header>
     ${apps.map(a=>`<article><a href="#/app/${a.id}">${mark8(a)}<strong>${esc(a.name)}</strong></a><div><small>CPU</small>${live('appCpu81',a.id)}</div>
-     <div><small>Memory: in use · counted · limit</small>${live('amem',a.id)} · ${fmtMb(appBooked(a))} counted · ${fmtMb(appLimit(a))} limit</div>
+     <div><small>Memory used / limit</small>${live('amem',a.id)} / ${fmtMb(appLimit(a))}</div>
      <div><small>Parts</small>${a.parts.length}</div>${jump8('app/'+a.id+'/logs','Logs')}</article>`).join('')||'<p class="empty8">This server is ready for its first app.</p>'}</section>
     <details class="fold81 panel8"><summary>Resource history, storage and moving apps</summary>${originalServer81(s)}</details>
    </div>`
