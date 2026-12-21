@@ -44,6 +44,8 @@ export interface ServiceCoverage {
 	 * Absent from older servers.
 	 */
 	dump?: string
+	/** Where a dumped app part's dump is in its data folder when it is not stackstead-dump.sql: ClickHouse's own backup (#2061). */
+	dumpFile?: string
 	/** A backup running now, or one started by hand that ended lately (#1095). Absent from older servers. */
 	now?: BackupNow | null
 	/** Where in each storage's bucket its backups are (#1097). Absent from older servers. */

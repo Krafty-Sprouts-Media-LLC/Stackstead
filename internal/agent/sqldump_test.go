@@ -241,3 +241,44 @@ func TestCancelledDumpIsStoppedInTheContainer(t *testing.T) {
 		t.Fatalf("the dump was not stopped in the container: %q", stop)
 	}
 }
+
+// #2061: a ClickHouse app part is backed up with ClickHouse's own BACKUP
+// first, signed in from its environment, never on a command line.
+func TestBackupVolumesBacksUpClickHouseFirst(t *testing.T) {
+	h := newHelperWorld(t)
+	h.d.containers["ss-app-ch-1"] = &proto.ContainerState{Name: "ss-app-ch-1", ServiceID: "svc1", State: "running"}
+	h.d.execOut = func([]string) (string, bool) { return "", true }
+	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"volumes"}, Volumes: []string{"ss-vol-a-data"},
+		Tags: []string{"service:svc1", "run:r1"}, Dump: &proto.VolumeDump{Engine: "clickhouse", Path: "/var/lib/clickhouse"}})
+	if !res.OK || res.Backup.Dumped != proto.DumpedDump {
+		t.Fatalf("ok %v, dumped %q: %s", res.OK, res.Backup.Dumped, res.Message)
+	}
+	cmd := h.d.findExec("BACKUP ALL")
+	if cmd == nil || cmd[0] != "sh" || cmd[len(cmd)-1] != "/var/lib/clickhouse" {
+		t.Fatalf("backup command = %q", cmd)
+	}
+	script := cmd[2]
+	for _, want := range []string{"clickhouse-client", "BACKUP_CREATED", proto.ClickHouseDumpFile, proto.ClickHouseDumpPart, "CLICKHOUSE_PASSWORD", "_FILE", "not enough free disk", "EXCEPT DATABASES system"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("the backup script lacks %q", want)
+		}
+	}
+	if strings.Contains(script, "--password") {
+		t.Fatal("the backup script puts the password on a command line")
+	}
+	if len(h.f.find("backup")) != 1 {
+		t.Fatalf("%d copies, want 1", len(h.f.find("backup")))
+	}
+}
+
+func TestClickHouseImage(t *testing.T) {
+	for image, want := range map[string]bool{
+		"clickhouse/clickhouse-server": true, "clickhouse/clickhouse-server:26.8": true, "yandex/clickhouse-server:21.3": true,
+		"docker.io/clickhouse/clickhouse-server@sha256:abc": true,
+		"clickhouse/clickhouse-keeper": false, "f1yegor/clickhouse-exporter": false, "clickhouse": false, "postgres": false, "": false,
+	} {
+		if got := proto.ClickHouseImage(image); got != want {
+			t.Errorf("ClickHouseImage(%q) = %v, want %v", image, got, want)
+		}
+	}
+}

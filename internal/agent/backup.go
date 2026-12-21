@@ -657,6 +657,8 @@ var liveDBFiles = map[string]string{
 	"ibdata1": "MySQL", "ib_logfile0": "MySQL", "#innodb_redo": "MySQL", "mysql.ibd": "MySQL",
 	"WiredTiger": "MongoDB", "WiredTiger.wt": "MongoDB", "mongod.lock": "MongoDB",
 	"PG_VERSION": "PostgreSQL",
+	// ClickHouse's data folder (#2061): its parts merge in the background.
+	"preprocessed_configs": "ClickHouse", "format_schemas": "ClickHouse",
 }
 
 // liveDBEngine names the engine a file name belongs to, or "".
