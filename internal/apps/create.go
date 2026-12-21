@@ -608,6 +608,40 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 		}
 		looking = append(looking, ids[y.Name])
 	}
+	// A ClickHouse one (#715): the parts that reach it or whose addresses
+	// name it are linked, each with its own user; parts that name the same
+	// database share it, as Countlytics's jobs and web do. It starts empty:
+	// moving data from a ClickHouse run before is a later step.
+	for _, y := range p.Parts {
+		if y.Kind != KindDatabase || y.Engine != proto.EngineClickHouse || ids[y.Name] == uuid.Nil {
+			continue
+		}
+		apps := map[uuid.UUID]string{}
+		for _, x := range p.Parts {
+			if x.Kind != KindBuild && x.Kind != KindImage || ids[x.Name] == uuid.Nil {
+				continue
+			}
+			vars := map[string]string{}
+			if x.Planned != nil {
+				for _, v := range x.Planned.Vars {
+					vars[v.Name] = v.Value
+				}
+			}
+			drop, named := databases.ClickHouseAppVars(vars, y.Name)
+			reaches := contains(x.DependsOn, y.Name) || len(x.DependsOn) == 0 && x.Kind == KindBuild
+			if len(drop) == 0 && !reaches {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2) on conflict do nothing`, ids[y.Name], ids[x.Name]); err != nil {
+				return actions.Result{}, err
+			}
+			linked[ids[y.Name]] = true
+			apps[ids[x.Name]] = named
+		}
+		if err := databases.ShareNamed(ctx, tx, ids[y.Name], apps); err != nil {
+			return actions.Result{}, err
+		}
+	}
 	// A linked database is started by the app's first deploy, which takes a
 	// new linked database along (#977). Started on its own as well, the two
 	// deploys overlapped and the app's was refused ("A deploy of postgres is
@@ -675,6 +709,10 @@ func partService(x Part, p Proposal) compose.PlannedService {
 	for _, y := range p.Parts {
 		if y.Kind == KindDatabase && proto.MySQLLike(y.Engine) {
 			drop, _ := databases.MySQLAppVars(vars, y.Name)
+			mysqlDrop = append(mysqlDrop, drop...)
+		}
+		if y.Kind == KindDatabase && y.Engine == proto.EngineClickHouse {
+			drop, _ := databases.ClickHouseAppVars(vars, y.Name)
 			mysqlDrop = append(mysqlDrop, drop...)
 		}
 	}

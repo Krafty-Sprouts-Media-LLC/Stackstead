@@ -10,6 +10,7 @@ import (
 	"errors"
 	neturl "net/url"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -104,21 +105,58 @@ func ClickHouseVariables(password string, set func(n, v string, m variables.Meta
 }
 
 // clickHouseNames are the variables a linked app is given (decision 0015
-// section 3): its address, and its user, password and database apart.
-var clickHouseNames = []string{"CLICKHOUSE_URL", "CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD", "CLICKHOUSE_DATABASE"}
+// section 3, as Countlytics reads them): the server's HTTP address, the
+// user, password and database apart, and the whole address with them in it
+// (http://user:password@host:8123/database, as Plausible reads it).
+var clickHouseNames = []string{"CLICKHOUSE_URL", "CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD", "CLICKHOUSE_DATABASE", "CLICKHOUSE_DATABASE_URL"}
+
+// ClickHouseAppVars names, of an app's own variables, those a ClickHouse
+// part Stackstead runs (named host) fills through its link, when one of the
+// app's addresses names it: they go, so the app's own user (which the part
+// never has) does not win over its own. database is the database they name.
+func ClickHouseAppVars(vars map[string]string, host string) (drop []string, database string) {
+	names := false
+	for _, n := range []string{"CLICKHOUSE_URL", "CLICKHOUSE_DATABASE_URL", "CLICKHOUSE_HOST"} {
+		if namesHost(vars[n], strings.ToLower(host)) {
+			names = true
+		}
+	}
+	if !names {
+		return nil, ""
+	}
+	for _, n := range clickHouseNames {
+		if _, set := vars[n]; set {
+			drop = append(drop, n)
+		}
+	}
+	sort.Strings(drop)
+	database = cmpOrStr(vars["CLICKHOUSE_DATABASE"], vars["CLICKHOUSE_DB"])
+	if database == "" {
+		if u, err := neturl.Parse(vars["CLICKHOUSE_DATABASE_URL"]); err == nil {
+			database = strings.Trim(u.Path, "/")
+		}
+	}
+	return drop, database
+}
+
+func cmpOrStr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
 
 // clickHouseAddress fills a linked app's ClickHouse variables, suffixed for
-// a second ClickHouse part, unless the app set one of them itself. The
-// address carries the database in its query, the form ClickHouse's HTTP
-// interface reads.
+// a second ClickHouse part, unless the app set one of them itself.
 func clickHouseAddress(ctx context.Context, q db.Querier, box *secrets.Box, s, d services.Service, suffix string, out map[string]variables.Automatic) error {
 	user, pw, dbs, err := mysqlLinkUser(ctx, q, box, s.WorkspaceID, d.ID, s.ID)
 	if err != nil {
 		return err
 	}
 	database := dbs[0]
-	u := neturl.URL{Scheme: "http", User: neturl.UserPassword(user, pw), Host: d.Name + ":" + strconv.Itoa(proto.ClickHouseHTTPPort), Path: "/",
-		RawQuery: neturl.Values{"database": {database}}.Encode()}
+	host := d.Name + ":" + strconv.Itoa(proto.ClickHouseHTTPPort)
+	plain := neturl.URL{Scheme: "http", Host: host}
+	whole := neturl.URL{Scheme: "http", User: neturl.UserPassword(user, pw), Host: host, Path: "/" + database}
 	sfxNames := make([]string, len(clickHouseNames))
 	for i, n := range clickHouseNames {
 		sfxNames[i] = n + suffix
@@ -132,9 +170,9 @@ func clickHouseAddress(ctx context.Context, q db.Querier, box *secrets.Box, s, d
 			return nil // the app set one itself: none of the family
 		}
 	}
-	values := []string{u.String(), user, pw, database}
+	values := []string{plain.String(), user, pw, database, whole.String()}
 	for i, n := range sfxNames {
-		out[n] = variables.Automatic{Value: values[i], Secret: i == 0 || i == 2}
+		out[n] = variables.Automatic{Value: values[i], Secret: i == 2 || i == 4}
 	}
 	return nil
 }

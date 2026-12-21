@@ -191,6 +191,9 @@ func fromPlan(p *Proposal, f files, plan compose.ImportPlan, readFile func(strin
 				if proto.RedisLike(d.Engine) {
 					x.MemoryMB = 128
 				}
+				if d.Engine == proto.EngineClickHouse {
+					x.MemoryMB = 1024 // its floor (decision 0015 section 2)
+				}
 			}
 		case proxies[imageName(ps.Image)] && frontsBuilt(ps.DependsOn, built):
 			x.Kind = KindLeftOut
@@ -305,6 +308,8 @@ func offered(engine, version string) string {
 	case "valkey":
 		// 9 and 8 are offered; latest is 9, older Valkey data (7.2) loads in 8.
 		return proto.ValkeyVersion(version)
+	case proto.EngineClickHouse:
+		return proto.ClickHouseVersion(version)
 	}
 	return version
 }
@@ -321,6 +326,8 @@ func engineName(e string) string {
 		return "MariaDB"
 	case proto.EngineMySQL:
 		return "MySQL"
+	case proto.EngineClickHouse:
+		return "ClickHouse"
 	}
 	return e
 }
@@ -400,7 +407,7 @@ func composeOnly(file []byte, parts []Part) map[string]bool {
 	dropped := droppedByManagedMySQL(parts)
 	used, dropRefs := map[string]bool{}, map[string]bool{}
 	for _, x := range parts {
-		if x.madeAs() == KindLeftOut || x.Planned == nil || x.madeAs() == KindDatabase && proto.MySQLLike(x.Engine) {
+		if x.madeAs() == KindLeftOut || x.Planned == nil || x.madeAs() == KindDatabase && (proto.MySQLLike(x.Engine) || x.Engine == proto.EngineClickHouse) {
 			continue
 		}
 		for _, v := range x.Planned.Vars {
@@ -447,7 +454,7 @@ func composeOnly(file []byte, parts []Part) map[string]bool {
 func droppedByManagedMySQL(parts []Part) map[string]map[string]bool {
 	out := map[string]map[string]bool{}
 	for _, y := range parts {
-		if y.madeAs() != KindDatabase || !proto.MySQLLike(y.Engine) {
+		if y.madeAs() != KindDatabase || !proto.MySQLLike(y.Engine) && y.Engine != proto.EngineClickHouse {
 			continue
 		}
 		for _, x := range parts {
@@ -459,6 +466,9 @@ func droppedByManagedMySQL(parts []Part) map[string]map[string]bool {
 				vars[v.Name] = v.Value
 			}
 			drop, _ := databases.MySQLAppVars(vars, y.Name)
+			if y.Engine == proto.EngineClickHouse {
+				drop, _ = databases.ClickHouseAppVars(vars, y.Name)
+			}
 			for _, n := range drop {
 				if out[x.Name] == nil {
 					out[x.Name] = map[string]bool{}
