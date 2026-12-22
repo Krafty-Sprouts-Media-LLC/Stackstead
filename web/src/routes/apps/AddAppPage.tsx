@@ -83,7 +83,7 @@ const ULINK =
 
 /** A field as the drawing draws it (redesign/v7 .input): 36px, an inset outline, 9px corners. */
 const FIELD =
-	'h-9 w-full min-w-0 rounded-9 bg-bg px-2.75 text-ink shadow-edge transition-input outline-none placeholder:text-ink-3 focus:shadow-focus'
+	'h-9 w-full min-w-0 rounded-9 bg-surface px-2.75 text-ink shadow-edge transition-input outline-none placeholder:text-ink-3 focus:shadow-focus'
 
 /** Code inside a line (redesign/v7 code). */
 export const CODE = 'rounded-5 bg-fill px-1.25 py-px font-mono text-mono'
@@ -1111,13 +1111,13 @@ function Choose({
 				<ul className="mt-3.5 grid gap-1.5">
 					{proposal.found.map((f) => (
 						<li key={f} data-v7="found-line" className="flex items-start gap-2.5 text-ui">
-							<Glyph name="check" className="mt-px text-ok" />
+							<Glyph name="check" className="mt-px text-ok-ink" />
 							<span>{plain(f)}</span>
 						</li>
 					))}
 					{(proposal.warnings ?? []).map((w) => (
 						<li key={w} className="flex items-start gap-2.5 text-ui text-warn-ink">
-							<Glyph name="warn" className="mt-px text-warn" />
+							<Glyph name="warn" className="mt-px text-warn-ink" />
 							<span className="whitespace-pre-line">{w}</span>
 						</li>
 					))}
@@ -1489,9 +1489,9 @@ function Choose({
 										<Tag
 											className={
 												v.state === 'set'
-													? 'bg-ok-soft text-ok'
+													? 'bg-ok-soft text-ok-ink'
 													: v.state === 'out'
-														? 'bg-warn-soft text-warn'
+														? 'bg-warn-soft text-warn-ink'
 														: undefined
 											}
 										>
@@ -1738,7 +1738,7 @@ function Decided({
 				<span className="block text-note leading-sh text-ink-3">{note}</span>
 			</span>
 			{control ??
-				(on != null && <Tag className={on ? 'bg-ok-soft text-ok' : undefined}>{on ? 'On' : 'Off'}</Tag>)}
+				(on != null && <Tag className={on ? 'bg-ok-soft text-ok-ink' : undefined}>{on ? 'On' : 'Off'}</Tag>)}
 		</li>
 	)
 }

@@ -109,7 +109,7 @@ export function NewMenu() {
 							type="button"
 							aria-label="New"
 							title="New: an app, a server, a database"
-							className="grid size-8.5 shrink-0 place-items-center rounded-lg bg-ink text-bg transition-colors hover:bg-ink-2"
+							className="grid size-8.5 shrink-0 place-items-center rounded-lg bg-brand text-brand-ink shadow-primary transition-colors hover:bg-brand-2"
 						/>
 					}
 				>

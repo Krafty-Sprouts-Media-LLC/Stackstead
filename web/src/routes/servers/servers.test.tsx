@@ -224,6 +224,6 @@ describe('Servers', () => {
 		})
 		renderAt('/w1/servers')
 		const word = await screen.findByText('Healthy · disk filling')
-		expect(word).toHaveClass('text-warn')
+		expect(word).toHaveClass('text-warn-ink')
 	})
 })

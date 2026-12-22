@@ -92,7 +92,11 @@ export function PartRow({
 					<b className="font-bold">{p.kind === 'database' ? engineName(p) : p.name}</b>{' '}
 					<Tag
 						className={
-							exception ? 'bg-warn-soft text-warn' : p.kind === 'database' ? 'bg-ok-soft text-ok' : undefined
+							exception
+								? 'bg-warn-soft text-warn-ink'
+								: p.kind === 'database'
+									? 'bg-ok-soft text-ok-ink'
+									: undefined
 						}
 					>
 						{mark}
@@ -201,7 +205,7 @@ export function LeftOutCard({ part, onKeep }: { part: Part; onKeep: (keep: boole
 	})
 	return (
 		<div data-v7="out" className="flex items-start gap-3.5 pt-3.5 pb-1">
-			<span className="grid size-7.5 flex-none place-items-center rounded-9 bg-warn-soft text-warn">
+			<span className="grid size-7.5 flex-none place-items-center rounded-9 bg-warn-soft text-warn-ink">
 				<Glyph name="ban" className="size-4" />
 			</span>
 			<div className="min-w-0 flex-1">
@@ -219,7 +223,7 @@ export function LeftOutCard({ part, onKeep }: { part: Part; onKeep: (keep: boole
 				{!kept && lines.length > 0 && (
 					<ul
 						data-v7="out-box"
-						className="mt-3 rounded-14 bg-fill px-4 py-3.5"
+						className="mt-3 rounded-card bg-fill px-4 py-3.5"
 						aria-label={`What ${part.name} did`}
 					>
 						{lines.map(({ job, where }) => (

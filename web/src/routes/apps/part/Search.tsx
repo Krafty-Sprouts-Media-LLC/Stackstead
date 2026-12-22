@@ -247,7 +247,9 @@ function Line({
 			</span>
 			{partName && <span className="hidden w-24 shrink-0 truncate text-term-part md:inline">{partName}</span>}
 			{!partName && <span className="hidden shrink-0 opacity-55 md:inline">{l.container}</span>}
-			<span className={cn('min-w-0 flex-1 break-words', l.stream === 'stderr' && 'text-warn')}>{l.text}</span>
+			<span className={cn('min-w-0 flex-1 break-words', l.stream === 'stderr' && 'text-warn-ink')}>
+				{l.text}
+			</span>
 			{onAround && l.cursor && (
 				<button
 					type="button"

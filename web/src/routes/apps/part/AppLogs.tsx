@@ -425,7 +425,7 @@ export function AppLogs({
 						setTime(e.target.value as Time)
 						setRange(null)
 					}}
-					className="h-8.5 w-full rounded-9 bg-bg px-2.75 text-ink shadow-edge transition-input outline-none focus:shadow-focus"
+					className="h-8.5 w-full rounded-9 bg-surface px-2.75 text-ink shadow-edge transition-input outline-none focus:shadow-focus"
 				>
 					{TIMES.map(([v, l]) => (
 						<option key={v} value={v}>
@@ -507,7 +507,7 @@ export function AppLogs({
 			<section
 				aria-label="Lines"
 				data-v7="l7-panel"
-				className="flex h-logs min-h-130 min-w-0 flex-col overflow-hidden rounded-16 shadow-line"
+				className="flex h-logs min-h-130 min-w-0 flex-col overflow-hidden rounded-16 bg-surface shadow-line"
 			>
 				<div
 					data-v7="l7-top"
@@ -524,7 +524,7 @@ export function AppLogs({
 							<Glyph name={frozen ? 'play' : 'pause'} size="sm" />
 							{frozen ? 'Follow' : 'Pause'}
 							{frozen && fresh > 0 && (
-								<span className="inline-flex h-5 items-center gap-1 rounded-6 bg-brand-soft px-1.75 text-tag font-medium text-brand">
+								<span className="inline-flex h-5 items-center gap-1 rounded-pill bg-brand-soft px-1.75 text-tag font-medium text-brand">
 									{fresh} new
 								</span>
 							)}

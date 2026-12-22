@@ -1,4 +1,4 @@
-// v6's segmented switch, as V7 draws it (redesign/v7 app.css .seg): a few choices side by side, one on.
+// v6's segmented switch, as V7 draws it (redesign/v7 app.css .seg) in v10's look (.switch8): a few choices side by side, one on.
 // It is a radio group: one tab stop (the choice that is on), and the arrow keys
 // move the choice, wrapping at either end.
 import type { KeyboardEvent, ReactNode } from 'react'
@@ -61,6 +61,7 @@ export function Seg<T extends string>({
 			className={cn(
 				'inline-flex flex-wrap gap-0.5 rounded-10 p-0.75',
 				tint ? 'seg-tint' : 'bg-fill',
+				!dark && 'shadow-line',
 				dark && 'bg-term-seg',
 				fit && 'max-sm:grid max-sm:w-full max-sm:grid-cols-2',
 			)}
@@ -83,7 +84,7 @@ export function Seg<T extends string>({
 						fit && 'justify-center',
 						dark
 							? 'text-term-seg-ink aria-checked:bg-term-seg-on aria-checked:text-term-seg-on-ink'
-							: 'text-ink-2 hover:text-ink aria-checked:bg-bg aria-checked:text-ink aria-checked:shadow-seg',
+							: 'text-ink-2 hover:text-brand aria-checked:bg-surface aria-checked:text-brand aria-checked:shadow-seg',
 						v === current &&
 							'pointer-events-none text-ink-3 line-through decoration-line-strong aria-disabled:opacity-100',
 					)}

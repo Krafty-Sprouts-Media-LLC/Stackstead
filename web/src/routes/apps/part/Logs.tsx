@@ -67,7 +67,9 @@ export function LogView({
 					<div key={i} className="flex gap-3 whitespace-pre-wrap">
 						<span className="shrink-0 opacity-55">{clock(l.at)}</span>
 						<span className="hidden shrink-0 opacity-55 md:inline">{l.container}</span>
-						<span className={cn('min-w-0 break-words', l.stream === 'stderr' && 'text-warn')}>{l.text}</span>
+						<span className={cn('min-w-0 break-words', l.stream === 'stderr' && 'text-warn-ink')}>
+							{l.text}
+						</span>
 					</div>
 				))}
 			</div>
@@ -114,7 +116,7 @@ export function LogsTab({
 			onClick={() => setMode(m)}
 			className={cn(
 				'h-7 rounded-md px-2.75 text-ui font-medium',
-				mode === m ? 'bg-bg text-ink shadow-xs ring-1 ring-line' : 'text-ink-2 hover:text-ink',
+				mode === m ? 'bg-surface text-ink shadow-xs ring-1 ring-line' : 'text-ink-2 hover:text-ink',
 			)}
 		>
 			{label}

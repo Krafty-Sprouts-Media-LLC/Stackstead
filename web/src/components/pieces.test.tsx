@@ -195,7 +195,7 @@ describe('Meter and Section', () => {
 
 	it('a state word says the state in words and hides its dot from screen readers', () => {
 		const { container } = render(<StateWord tone="err">Failing</StateWord>)
-		expect(screen.getByText('Failing')).toHaveClass('text-err')
+		expect(screen.getByText('Failing')).toHaveClass('text-err-ink')
 		expect(container.querySelector('[aria-hidden="true"]')).toHaveClass('bg-err')
 	})
 

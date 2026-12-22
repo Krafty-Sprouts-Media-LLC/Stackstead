@@ -140,7 +140,7 @@ export function StepLog({
 						</>
 					)}
 				</h2>
-				<label className="flex h-8 w-60 max-w-full items-center gap-2 rounded-lg px-2.5 ring-1 ring-line-strong ring-inset">
+				<label className="flex h-8 w-60 max-w-full items-center gap-2 rounded-lg bg-surface px-2.5 ring-1 ring-line-strong ring-inset">
 					<SearchIcon className="size-3.5 text-ink-3" aria-hidden="true" />
 					<input
 						aria-label="Find in this log"

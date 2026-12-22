@@ -95,7 +95,7 @@ export function AddEnvironmentPanel({
 }) {
 	return (
 		<InlineCtx.Provider value={true}>
-			<section aria-label="Add a copy" className="rounded-lg border border-line bg-bg p-5">
+			<section aria-label="Add a copy" className="rounded-lg border border-line bg-surface p-5">
 				<AddEnvironment ws={ws} p={p} from={from} close={close} />
 			</section>
 		</InlineCtx.Provider>

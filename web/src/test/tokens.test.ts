@@ -1,4 +1,4 @@
-// v6's tokens are the dashboard's tokens (docs/superpowers/plans/2026-11-23-dashboard-v6-foundation.md, Task 1).
+// The dashboard's tokens: v10's values (redesign/v10/HANDOFF.md, #2046) under the names the screens already use.
 /// <reference types="node" />
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -19,37 +19,58 @@ const own = (b: string) =>
 		[...b.matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)].filter((m) => !m[2].startsWith('var(')).map((m) => m[1]),
 	)
 
-describe('v6 tokens', () => {
-	it('light tokens are v6', () => {
-		for (const t of [
-			'--bg: #ffffff',
-			'--side: #f6f7f9',
-			'--sunken: #f3f4f7',
-			'--line: #e7e9ee',
-			'--line-strong: #d6d9e0',
-			'--ink: #12151c',
-			'--ink-2: #4a5160',
-			'--ink-3: #6f7686',
-			'--brand: #2b59e6',
-			'--brand-soft: #edf1ff',
-			'--ok: #108a56',
-			'--warn: #ad5f00',
-			'--err: #d03b3b',
-		])
-			expect(light).toContain(t)
+// V10's tokens (redesign/v10/HANDOFF.md, "Step 1: the tokens", #2046): the same names the
+// screens already use, given the drawing's values. The page is grey and panels are white.
+const TABLE: [name: string, light: string, dark: string][] = [
+	['--bg', '#f6f7fb', '#10121c'],
+	['--surface', '#ffffff', '#191d2b'],
+	['--sunken', '#f4f5f9', '#222637'],
+	['--fill-2', '#e9ebf2', '#30364a'],
+	['--line', '#e6e8ef', '#2a3042'],
+	['--line-strong', '#d9dce7', '#383e51'],
+	['--ink', '#191c2c', '#f1f3fc'],
+	['--ink-2', '#52596e', '#c0c5d8'],
+	['--ink-3', '#60687f', '#9ca4bf'],
+	['--brand', '#6250eb', '#a092ff'],
+	['--run', '#6250eb', '#a092ff'],
+	['--data', '#6250eb', '#a092ff'],
+	['--brand-2', '#5040d4', '#b9afff'],
+	['--brand-soft', '#f0eeff', '#302d53'],
+	['--run-soft', '#f0eeff', '#302d53'],
+	['--brand-ink', '#ffffff', '#18132b'],
+	['--ok', '#13ab79', '#44cf8f'],
+	['--ok-ink', '#06714e', '#44cf8f'],
+	['--ok-soft', '#e5f8f0', '#0f2a1f'],
+	['--warn', '#ee9819', '#f0b34a'],
+	['--warn-ink', '#985307', '#f0b34a'],
+	['--warn-soft', '#fff3df', '#2d2410'],
+	['--err', '#e6495f', '#ff7d7d'],
+	['--err-ink', '#ba2e47', '#ff7d7d'],
+	['--err-soft', '#ffebee', '#351819'],
+	['--rail', '#171a29', '#141723'],
+	['--rail-text', '#c3c8d9', '#c3c8d9'],
+	['--rail-label', '#929ab3', '#929ab3'],
+	['--rail-line', '#2c3041', '#2c3041'],
+	['--compare', '#acb2c6', '#656e8a'],
+]
+
+describe('v10 tokens', () => {
+	it('light tokens are v10', () => {
+		for (const [name, value] of TABLE) expect(light).toContain(`${name}: ${value};`)
 	})
 
-	it('dark tokens are v6', () => {
-		for (const t of [
-			'--bg: #0d0f14',
-			'--side: #0a0c10',
-			'--ink: #eceef4',
-			'--brand: #7392ff',
-			'--ok: #44cf8f',
-			'--warn: #f0b34a',
-			'--err: #ff7d7d',
-		])
-			expect(dark).toContain(t)
+	it('dark tokens are v10', () => {
+		for (const [name, , value] of TABLE) expect(dark).toContain(`${name}: ${value};`)
+	})
+
+	it('the page and the panels on it are no longer the same colour', () => {
+		const value = (b: string, name: string) => b.match(new RegExp(`\\n\\t${name}: ([^;]+);`))?.[1]
+		expect(value(light, '--bg')).not.toBe(value(light, '--surface'))
+		expect(value(dark, '--bg')).not.toBe(value(dark, '--surface'))
+	})
+
+	it('the old blue is gone', () => {
+		expect(css).not.toMatch(/#2b59e6|#7392ff|rgb\(43 89 230/)
 	})
 
 	it('every light token has a dark value', () => {

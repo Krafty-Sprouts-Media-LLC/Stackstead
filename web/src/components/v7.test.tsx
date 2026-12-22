@@ -114,7 +114,7 @@ describe('ChartCard', () => {
 		const card = screen.getByRole('figure', { name: 'Failed' })
 		expect(card).toHaveAttribute('data-bad', 'true')
 		expect(within(card).getByText('All on /api/clusters')).toBeInTheDocument()
-		expect(within(card).getByText('Up from 0.1% yesterday').className).toContain('text-err')
+		expect(within(card).getByText('Up from 0.1% yesterday').className).toContain('text-err-ink')
 	})
 })
 

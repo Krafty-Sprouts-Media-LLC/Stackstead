@@ -127,7 +127,7 @@ export function SettingsPane7({
 					<span
 						aria-hidden="true"
 						data-v7="s7-sw"
-						className="relative h-5.25 w-9 flex-none rounded-pill bg-line-strong transition-sw group-aria-pressed/only:bg-ok"
+						className="relative h-5.25 w-9 flex-none rounded-pill bg-line-strong transition-sw group-aria-pressed/only:bg-brand"
 					>
 						<span className="sw-knob absolute size-4 rounded-pill bg-knob shadow-xs group-aria-pressed/only:translate-x-3.75" />
 					</span>
@@ -333,7 +333,7 @@ export function SettingsPane7({
 							<div
 								data-v7="s7-card"
 								className={cn(
-									'min-w-0 rounded-card bg-bg px-5.5 py-0.5',
+									'min-w-0 rounded-card bg-surface px-5.5 py-0.5',
 									sec.id === 'danger' ? 'shadow-danger' : 'shadow-line',
 								)}
 							>

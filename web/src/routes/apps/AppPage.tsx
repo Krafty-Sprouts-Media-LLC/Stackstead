@@ -68,7 +68,7 @@ function sampleReadAt(m: AppMap | undefined, dataUpdatedAt: number): number {
 	return dataUpdatedAt - Math.max(0, serverNow - newest)
 }
 
-const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong bg-bg')
+const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong bg-surface')
 
 /** One app's page; env is the environment's name from the address. */
 export function AppPage({ id, env }: { id: string; env?: string }) {

@@ -252,14 +252,14 @@ export function AppsPage() {
 								'needs',
 								<>
 									Needs you{' '}
-									<Tag className="ml-0.5 h-4.25 bg-err-soft text-err tabular-nums">{needs.length}</Tag>
+									<Tag className="ml-0.5 h-4.25 bg-err-soft text-err-ink tabular-nums">{needs.length}</Tag>
 								</>,
 							],
 							[
 								'exc',
 								<>
 									Exceptions{' '}
-									<Tag className="ml-0.5 h-4.25 bg-warn-soft text-warn tabular-nums">{exc.length}</Tag>
+									<Tag className="ml-0.5 h-4.25 bg-warn-soft text-warn-ink tabular-nums">{exc.length}</Tag>
 								</>,
 							],
 						]}
@@ -340,7 +340,7 @@ export function AppsPage() {
 										{ex && (
 											<>
 												{' '}
-												<Tag className="bg-warn-soft text-warn">
+												<Tag className="bg-warn-soft text-warn-ink">
 													<FlagIcon className="size-3.75" role="img" aria-label="Exception" />
 													<span className="sr-only">{ex.text}</span>
 												</Tag>

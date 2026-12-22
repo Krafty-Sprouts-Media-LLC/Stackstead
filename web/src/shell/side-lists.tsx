@@ -97,7 +97,7 @@ export function memShare(s: Server): number | undefined {
 
 // V7 .nav a.s7i (redesign/v7 app.css): 30px high, 9px gap, weight 450, the current one lifted.
 const ROW =
-	'group flex h-7.5 w-full items-center gap-2.25 rounded-lg px-2.5 font-row text-ink-2 transition-nav hover:bg-fill-2 hover:text-ink current:bg-bg current:text-ink current:shadow-on'
+	'group flex h-7.5 w-full items-center gap-2.25 rounded-lg px-2.5 font-row text-ink-2 transition-nav hover:bg-fill-2 hover:text-ink current:bg-surface current:text-ink current:shadow-on'
 /** The mark at a row's right. */
 const MARK = 'ml-auto inline-flex items-center text-tag text-ink-3 tabular-nums'
 
@@ -168,7 +168,7 @@ export function AppList({ ws }: { ws: string }) {
 						) : a.need > 0 ? (
 							<span
 								data-v7="count-row"
-								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-err px-1.25 text-mini font-medium text-brand-ink tabular-nums"
+								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-err-ink px-1.25 text-mini font-medium text-brand-ink tabular-nums"
 								role="img"
 								aria-label={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
 								data-tip={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
@@ -178,7 +178,7 @@ export function AppList({ ws }: { ws: string }) {
 						) : a.backup > 0 ? (
 							<span
 								data-v7="count-row"
-								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-warn px-1.25 text-mini font-medium text-brand-ink tabular-nums"
+								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-warn-ink px-1.25 text-mini font-medium text-brand-ink tabular-nums"
 								role="img"
 								aria-label={`${a.backup} ${a.backup === 1 ? 'backup problem' : 'backup problems'}`}
 								data-tip={`${a.backup} ${a.backup === 1 ? 'backup problem' : 'backup problems'}`}

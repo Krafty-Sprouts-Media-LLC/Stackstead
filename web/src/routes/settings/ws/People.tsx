@@ -114,14 +114,14 @@ export function People() {
 						value={draft}
 						onChange={(e) => setDraft(e.target.value)}
 						autoComplete="off"
-						className="h-8.5 flex-field rounded-lg border-0 bg-bg px-2.75 py-0 leading-normal ring-1 ring-line-strong ring-inset"
+						className="h-8.5 flex-field rounded-lg border-0 bg-surface px-2.75 py-0 leading-normal ring-1 ring-line-strong ring-inset"
 					/>
 					<Pick
 						label="Role"
 						value={inviteRole}
 						onChange={(r) => setInviteRole(r as Role)}
 						options={roleOptions}
-						className="w-auto gap-0 border-0 bg-bg px-2.75 py-0 text-sm ring-1 ring-line-strong ring-inset h-8.5! rounded-lg!"
+						className="w-auto gap-0 border-0 bg-surface px-2.75 py-0 text-sm ring-1 ring-line-strong ring-inset h-8.5! rounded-lg!"
 					/>
 					<Button type="submit" size="sm" className="gap-1.75">
 						Invite
@@ -151,11 +151,11 @@ export function People() {
 							</span>
 							<span>
 								{m.totpEnabled ? (
-									<Tag className="bg-ok-soft text-ok">Two-step on</Tag>
+									<Tag className="bg-ok-soft text-ok-ink">Two-step on</Tag>
 								) : (
 									<Tooltip>
 										<TooltipTrigger render={<span />}>
-											<Tag className="bg-warn-soft text-warn">Two-step off</Tag>
+											<Tag className="bg-warn-soft text-warn-ink">Two-step off</Tag>
 										</TooltipTrigger>
 										<TooltipContent>Developers can still deploy; owners must use it</TooltipContent>
 									</Tooltip>

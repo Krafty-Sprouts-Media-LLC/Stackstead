@@ -86,7 +86,7 @@ export function InvitePage({ token }: { token: string }) {
 				</>
 			}
 		>
-			<dl className="mb-3.5 rounded-xl px-3.5 py-0.5 text-ui ring-1 ring-line ring-inset">
+			<dl className="mb-3.5 rounded-xl bg-surface px-3.5 py-0.5 text-ui ring-1 ring-line ring-inset">
 				<div className="flex justify-between gap-4 border-b border-line py-2.5">
 					<dt className="text-ink-3">You join as</dt>
 					<dd className="font-medium">{roleLabel}</dd>

@@ -48,7 +48,7 @@ export function MailSwitch({ serviceId, label }: { serviceId: string; label?: st
 	if (!m) return null
 	const canChange = atLeast(w.role, 'developer') && (m.ready || m.on)
 	return (
-		<div className="mb-3 rounded-lg border px-4 py-3">
+		<div className="mb-3 rounded-lg border bg-surface px-4 py-3">
 			{label && <p className="mb-1 text-note text-ink-3">{label}</p>}
 			<div className="flex items-center justify-between gap-4">
 				<label htmlFor={`mail-${serviceId}`} className="font-medium">

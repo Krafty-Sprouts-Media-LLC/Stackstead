@@ -390,11 +390,11 @@ export function AppDomains({
 				n={lines.length}
 				note={`Reach ${web.map((p) => p.name).join(' and ')} over HTTPS`}
 			/>
-			<div data-v7="dm7-table" className="rounded-14 shadow-line">
+			<div data-v7="dm7-table" className="rounded-card bg-surface shadow-line">
 				<div
 					data-v7="dm7-head"
 					aria-hidden="true"
-					className="grid h-9.5 grid-cols-dm7 items-center gap-4.5 rounded-t-14 border-b border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
+					className="grid h-9.5 grid-cols-dm7 items-center gap-4.5 rounded-t-card border-b border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
 				>
 					<span>Address</span>
 					<span>What it does</span>
@@ -419,7 +419,7 @@ export function AppDomains({
 							spellCheck={false}
 							value={host}
 							onChange={(e) => setHost(e.target.value)}
-							className="h-9 min-w-0 flex-add rounded-9 bg-bg px-2.75 shadow-edge transition-edge outline-none focus:shadow-focus"
+							className="h-9 min-w-0 flex-add rounded-9 bg-surface px-2.75 shadow-edge transition-edge outline-none focus:shadow-focus"
 						/>
 						{several && (
 							<select
@@ -429,7 +429,7 @@ export function AppDomains({
 									setPartPick(e.target.value)
 									setMakeMain(null)
 								}}
-								className="h-9 rounded-9 bg-bg px-2.5 shadow-edge outline-none focus:shadow-focus"
+								className="h-9 rounded-9 bg-surface px-2.5 shadow-edge outline-none focus:shadow-focus"
 							>
 								{web.map((p) => (
 									<option key={p.id} value={p.id}>
@@ -468,7 +468,7 @@ export function AppDomains({
 							{busy ? 'Adding…' : 'Add'}
 						</Button>
 						{more && (
-							<div className="grid w-full gap-3 rounded-12 bg-bg p-3.5 text-more shadow-edge">
+							<div className="grid w-full gap-3 rounded-12 bg-surface p-3.5 text-more shadow-edge">
 								<label className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
 									<span className="w-32">Only this path</span>
 									<input
@@ -534,7 +534,7 @@ export function AppDomains({
 								<Glyph
 									name={found ? 'check' : warn ? 'warn' : 'spin'}
 									size="sm"
-									className={cn(found ? 'text-ok' : warn ? 'text-warn-ink' : 'animate-spin')}
+									className={cn(found ? 'text-ok-ink' : warn ? 'text-warn-ink' : 'animate-spin')}
 								/>
 							</span>
 							<b className="block font-semibold break-all">{checking}</b>
@@ -587,7 +587,7 @@ export function AppDomains({
 								<Glyph
 									name={own?.noPassword ? 'globe' : 'lock'}
 									size="sm"
-									className={cn('mt-0.75 shrink-0', pointsHere(a) ? 'text-ok' : 'text-warn')}
+									className={cn('mt-0.75 shrink-0', pointsHere(a) ? 'text-ok-ink' : 'text-warn-ink')}
 								/>
 								<span className="min-w-0">
 									<b className="block font-semibold break-all">{fullName(a)}</b>
@@ -623,7 +623,7 @@ export function AppDomains({
 									`Only this path, to ${l.part.name}`
 								) : role === 'main' ? (
 									<>
-										<span className="inline-flex h-5 items-center rounded-6 bg-brand-soft px-1.75 text-tag font-medium text-brand">
+										<span className="inline-flex h-5 items-center rounded-pill bg-brand-soft px-1.75 text-tag font-medium text-brand">
 											Main
 										</span>
 										Visitors land here
@@ -657,12 +657,12 @@ export function AppDomains({
 							>
 								{a.kind !== 'own' ? (
 									<>
-										<Glyph name="check" size="sm" className="text-ok" />
+										<Glyph name="check" size="sm" className="text-ok-ink" />
 										Made by Stackstead
 									</>
 								) : pointsHere(a) ? (
 									<>
-										<Glyph name="check" size="sm" className="text-ok" />
+										<Glyph name="check" size="sm" className="text-ok-ink" />
 										{a.dns.state === 'proxied-cloudflare'
 											? 'Through Cloudflare'
 											: `Points to ${server ?? 'this server'}`}
@@ -728,7 +728,7 @@ export function AppDomains({
 												<div
 													role="menu"
 													data-v7="menu"
-													className="absolute top-8.5 right-0 z-40 w-max min-w-55 rounded-12 bg-bg p-1.5 shadow-float"
+													className="absolute top-8.5 right-0 z-40 w-max min-w-55 rounded-13 bg-surface p-1.5 shadow-float"
 												>
 													{pathOf(a) ? (
 														<MenuItem icon="copy" onClick={() => copy(`https://${fullName(a)}`)}>
@@ -783,7 +783,7 @@ export function AppDomains({
 				})}
 				<div
 					data-v7="dm7-foot"
-					className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-b-14 border-t border-line bg-side px-4.5 py-2.5"
+					className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-b-card border-t border-line bg-side px-4.5 py-2.5"
 				>
 					<span className="inline-flex items-center gap-1 text-note text-ink-3">
 						Largest upload
@@ -813,7 +813,7 @@ export function AppDomains({
 	) : (
 		<div
 			data-v7="dm7-empty"
-			className="mt-6 flex max-w-190 items-start gap-3.5 rounded-14 bg-side px-5.5 py-5 text-ink-2"
+			className="mt-6 flex max-w-190 items-start gap-3.5 rounded-card bg-side px-5.5 py-5 text-ink-2"
 		>
 			<Glyph name="globe" />
 			<p>
@@ -831,11 +831,11 @@ export function AppDomains({
 				n={shown.length}
 				note={`How ${app}’s parts reach each other, by name${server ? `, on ${server}` : ''}`}
 			/>
-			<div data-v7="dm7-table" className="rounded-14 shadow-line">
+			<div data-v7="dm7-table" className="rounded-card bg-surface shadow-line">
 				<div
 					data-v7="dm7-head"
 					aria-hidden="true"
-					className="grid h-9.5 grid-cols-dm7-in items-center gap-4.5 rounded-t-14 border-b border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
+					className="grid h-9.5 grid-cols-dm7-in items-center gap-4.5 rounded-t-card border-b border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
 				>
 					<span>Part</span>
 					<span>Private address</span>
@@ -850,7 +850,7 @@ export function AppDomains({
 							key={p.id}
 							data-v7="dm7-row"
 							className={cn(
-								'grid min-h-15 grid-cols-dm7-in items-center gap-4.5 px-4.5 py-2.5 last:rounded-b-14 @max-dm7:grid-cols-1 @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
+								'grid min-h-15 grid-cols-dm7-in items-center gap-4.5 px-4.5 py-2.5 last:rounded-b-card @max-dm7:grid-cols-1 @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
 								i > 0 && 'border-t border-line',
 							)}
 						>
@@ -916,7 +916,7 @@ export function AppDomains({
 									</>
 								) : (
 									<>
-										<Glyph name="lock" size="sm" className="text-ok" />
+										<Glyph name="lock" size="sm" className="text-ok-ink" />
 										Closed
 									</>
 								)}
@@ -970,7 +970,7 @@ export function AppDomains({
 }
 
 /** A field of More options, as the add row's own. */
-const FIELD = 'h-9 rounded-9 bg-bg px-2.75 shadow-edge transition-edge outline-none focus:shadow-focus'
+const FIELD = 'h-9 rounded-9 bg-surface px-2.75 shadow-edge transition-edge outline-none focus:shadow-focus'
 
 /** One yes or no of More options. */
 function Tick({ on, set, children }: { on: boolean; set: (on: boolean) => void; children: ReactNode }) {
@@ -1014,12 +1014,12 @@ function MenuItem({
 	children: ReactNode
 }) {
 	const look = cn(
-		'flex min-h-8.5 w-full items-center gap-2.25 rounded-7 px-2.5 py-1.25 text-left text-ui hover:bg-fill',
-		bad && 'text-err-ink',
+		'group/item flex min-h-8.5 w-full items-center gap-2.25 rounded-8 px-2.5 py-1.25 text-left text-ui',
+		bad ? 'text-err-ink hover:bg-err-soft' : 'hover:bg-brand-soft hover:text-brand',
 	)
 	const inner = (
 		<>
-			<Glyph name={icon} className="size-4 text-ink-3" />
+			<Glyph name={icon} className="size-4 text-ink-3 group-hover/item:text-current" />
 			<span className="flex-1">{children}</span>
 		</>
 	)
@@ -1048,7 +1048,7 @@ function MenuItem({
 			>
 				<span
 					className={cn(
-						'absolute top-0.5 size-3 rounded-full bg-bg transition-transform',
+						'absolute top-0.5 size-3 rounded-full bg-knob transition-transform',
 						checked ? 'translate-x-3.5' : 'translate-x-0.5',
 					)}
 				/>

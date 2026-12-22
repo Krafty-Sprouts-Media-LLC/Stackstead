@@ -319,7 +319,7 @@ export function TerminalBox({
 					<div
 						role="menu"
 						aria-label="Terminal"
-						className="absolute z-10 grid min-w-36 rounded-lg bg-bg p-1 text-ui text-ink shadow-lg ring-1 ring-line"
+						className="absolute z-10 grid min-w-36 rounded-lg bg-surface p-1 text-ui text-ink shadow-lg ring-1 ring-line"
 						style={{ left: menu.x, top: menu.y }}
 					>
 						{(
@@ -359,7 +359,7 @@ export function TerminalBox({
 						className="absolute inset-x-3 bottom-3 rounded-lg border border-err/60 bg-term px-3 py-2.5 font-sans text-ui shadow-lg"
 					>
 						<p>
-							<b className="block font-semibold text-err">Stopped before it ran</b>
+							<b className="block font-semibold text-err-ink">Stopped before it ran</b>
 							{t.stopped.words}
 						</p>
 						{!t.stopped.canRun && t.stopped.why && <p className="mt-1 opacity-80">{t.stopped.why}</p>}
@@ -386,7 +386,7 @@ export function TerminalBox({
 					<div
 						role="alertdialog"
 						aria-label="Paste into the terminal"
-						className="absolute inset-x-3 bottom-3 rounded-lg bg-bg px-3 py-2.5 text-ui text-ink shadow-lg ring-1 ring-line"
+						className="absolute inset-x-3 bottom-3 rounded-lg bg-surface px-3 py-2.5 text-ui text-ink shadow-lg ring-1 ring-line"
 					>
 						<p>{ask.words}</p>
 						<div className="mt-2 flex gap-2">

@@ -319,7 +319,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 			<Banner d={d} steps={steps} list={list} />
 			<dl
 				data-v7="d7p-facts"
-				className="m-0 grid grid-cols-facts gap-x-6 gap-y-4 rounded-14 bg-side px-6 py-4.5 shadow-line"
+				className="m-0 grid grid-cols-facts gap-x-6 gap-y-4 rounded-card bg-side px-6 py-4.5 shadow-line"
 			>
 				<Fact k="Started">
 					{when(d.createdAt)}, by {by}
@@ -395,7 +395,7 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 										h.state === 'ok' && 'bg-ok-soft text-ok-ink',
 										h.state === 'bad' && 'bg-err-soft text-err-ink',
 										h.state === 'run' && 'bg-brand-soft text-brand',
-										h.state === 'wait' && 'bg-bg text-ink-3 shadow-line',
+										h.state === 'wait' && 'bg-surface text-ink-3 shadow-line',
 									)}
 								>
 									<Glyph
@@ -537,9 +537,9 @@ function Fact({ k, children }: { k: string; children: ReactNode }) {
 
 /** The state word's colours, as v6's tags (redesign/v6 .tag.ok, .brand, .warn, .bad). */
 const TAG: Record<DotTone, string> = {
-	ok: 'bg-ok-soft text-ok',
+	ok: 'bg-ok-soft text-ok-ink',
 	run: 'bg-brand-soft text-brand',
-	warn: 'bg-warn-soft text-warn',
-	err: 'bg-err-soft text-err',
+	warn: 'bg-warn-soft text-warn-ink',
+	err: 'bg-err-soft text-err-ink',
 	off: '',
 }

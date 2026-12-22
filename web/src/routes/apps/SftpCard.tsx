@@ -78,7 +78,11 @@ export function SftpCard({ ws, service, volume }: { ws: string; service: string;
 		<div data-v7="f7-sftp" className="mx-0.5 grid gap-2 rounded-12 bg-side p-3.5">
 			<p data-v7="f7-sftp-h" className="flex flex-wrap items-center gap-1.5 text-more font-semibold">
 				SFTP for <span className="font-mono text-mono">{volume}</span>{' '}
-				{s.on && s.until ? <Tag className="bg-ok-soft text-ok">On until {day(s.until)}</Tag> : <Tag>Off</Tag>}
+				{s.on && s.until ? (
+					<Tag className="bg-ok-soft text-ok-ink">On until {day(s.until)}</Tag>
+				) : (
+					<Tag>Off</Tag>
+				)}
 			</p>
 			{s.on ? (
 				<>
@@ -190,7 +194,7 @@ function ShownOnce({ made, onClose }: { made: Made | null; onClose: () => void }
 				/>
 				<AlertDialog.Popup
 					data-v7="dlg"
-					className="fixed top-1/2 left-1/2 z-71 w-dlg -translate-x-1/2 -translate-y-1/2 animate-dlg rounded-14 bg-bg p-5.5 text-ink shadow-float outline-none motion-reduce:animate-none"
+					className="fixed top-1/2 left-1/2 z-71 w-dlg -translate-x-1/2 -translate-y-1/2 animate-dlg rounded-card bg-surface p-5.5 text-ink shadow-float outline-none motion-reduce:animate-none"
 				>
 					<AlertDialog.Title data-v7="dlg-h" className="text-head font-semibold tracking-lead">
 						{made?.password ? 'The SFTP password' : 'The SFTP key'}
