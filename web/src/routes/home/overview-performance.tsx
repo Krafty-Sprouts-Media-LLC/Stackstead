@@ -201,7 +201,10 @@ export function PerformancePanel({
 			id: 'uptime',
 			name: 'Uptime',
 			value: up == null ? '—' : up >= 99.995 ? '100%' : share(up),
-			note: <span className="sr-only">, last 30 days</span>,
+			// Always 30 days, whatever range is chosen above: said beside it.
+			note: up != null && (
+				<small className="ml-1.5 text-tag text-ink-3 @max-perf-s:ml-0 @max-perf-s:block">30 days</small>
+			),
 		},
 	]
 

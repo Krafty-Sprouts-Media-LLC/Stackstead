@@ -20,7 +20,7 @@ import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { useMe } from '@/auth/session'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { ago, clock, mem } from '@/lib/format'
+import { ago, agoTiny, clock, mem } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { mainEnv } from '@/routes/apps/trouble'
 import { attention, type Waiting } from '@/routes/home/attention'
@@ -178,26 +178,34 @@ export function HomePage() {
 		.map((r) => r.finishedAt as string)
 		.sort()
 		.at(-1)
+	// A clock time only while it is today's news; an older one says how long ago it was.
+	const lastWhen = !lastBackup
+		? '—'
+		: Date.now() - Date.parse(lastBackup) < 86_400_000
+			? clock(lastBackup)
+			: agoTiny(lastBackup)
 	const backup: { value: string; note: string; warn?: boolean } =
 		runs.isError || coverage.isError
 			? { value: '—', note: 'Could not be read', warn: true }
-			: coverage.isSuccess && backedUp.length === 0
-				? { value: '—', note: 'No backups are set up yet' }
-				: lastDay.some((r) => r.status === 'failed')
-					? {
-							value: lastBackup ? clock(lastBackup) : '—',
-							note: 'Something failed in the last 24 hours',
-							warn: true,
-						}
-					: lastDay.some((r) => r.status === 'succeeded')
-						? { value: lastBackup ? clock(lastBackup) : '—', note: 'Every night finished' }
-						: lastDay.length
-							? { value: lastBackup ? clock(lastBackup) : '—', note: 'Backing up now' }
-							: {
-									value: lastBackup ? clock(lastBackup) : '—',
-									note: 'Nothing backed up in the last 24 hours',
-									warn: !!runs.data,
-								}
+			: runs.isPending || coverage.isPending
+				? { value: '—', note: 'Looking…' }
+				: coverage.isSuccess && backedUp.length === 0
+					? { value: '—', note: 'No backups are set up yet' }
+					: lastDay.some((r) => r.status === 'failed')
+						? {
+								value: lastWhen,
+								note: 'Something failed in the last 24 hours',
+								warn: true,
+							}
+						: lastDay.some((r) => r.status === 'succeeded')
+							? { value: lastWhen, note: 'All finished' }
+							: lastDay.length
+								? { value: lastWhen, note: 'Backing up now' }
+								: {
+										value: lastWhen,
+										note: 'Nothing backed up in the last 24 hours',
+										warn: true,
+									}
 
 	const totals: Total[] = [
 		{
@@ -205,8 +213,12 @@ export function HomePage() {
 			icon: 'box',
 			tone: 'brand',
 			name: 'Apps',
-			value: projects.isError ? '—' : list.length,
-			note: `${warnings ? `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}, ` : ''}${parts} ${parts === 1 ? 'part' : 'parts'}`,
+			value: projects.isSuccess ? list.length : '—',
+			note: !projects.isSuccess
+				? projects.isError
+					? 'Could not be read'
+					: 'Looking…'
+				: `${warnings ? `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}, ` : ''}${parts} ${parts === 1 ? 'part' : 'parts'}`,
 			warn: warnings > 0,
 		},
 		{
@@ -214,16 +226,20 @@ export function HomePage() {
 			icon: 'server',
 			tone: 'blue',
 			name: 'Servers',
-			value: servers.isError ? '—' : servers_.length + (control.data ? 1 : 0),
-			note: `${servers_.length} app ${servers_.length === 1 ? 'server' : 'servers'}`,
+			value: servers.isSuccess ? servers_.length + (control.data ? 1 : 0) : '—',
+			note: servers.isSuccess
+				? `${servers_.length} app ${servers_.length === 1 ? 'server' : 'servers'}`
+				: servers.isError
+					? 'Could not be read'
+					: 'Looking…',
 		},
 		{
 			href: `/${w.id}/deployments`,
 			icon: 'rocket',
 			tone: 'amber',
 			name: 'Deployments',
-			value: many.isError ? '—' : saturated && day.length === all.length ? `${DEPLOYS_READ}+` : day.length,
-			note: 'Last 24 hours',
+			value: !many.isSuccess ? '—' : saturated && day.length === all.length ? `${DEPLOYS_READ}+` : day.length,
+			note: many.isPending ? 'Looking…' : many.isError ? 'Could not be read' : 'Last 24 hours',
 		},
 		{
 			href: `/${w.id}/backups`,
@@ -408,6 +424,7 @@ export function HomePage() {
 				ws={w.id}
 				cards={cards}
 				failed={servers.isError ? servers.error.message : undefined}
+				loading={servers.isPending}
 				action={
 					atLeast(w.role, 'admin') ? (
 						<Go
@@ -431,7 +448,7 @@ export function HomePage() {
 			>
 				<h1 className="flex items-center gap-3.75 text-page font-title8 tracking-title8 max-page:text-page-s">
 					Overview
-					{!overview.isError && (
+					{ov && !overview.isError && (
 						<span
 							data-v7="live"
 							className="inline-flex items-center gap-1 text-fine leading-tight font-live tracking-none text-ink-3 @max-title-s/page:hidden"

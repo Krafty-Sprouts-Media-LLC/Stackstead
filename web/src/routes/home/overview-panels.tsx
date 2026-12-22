@@ -129,7 +129,7 @@ export function NeedsPanel({
 	return (
 		<Panel
 			title="Needs attention"
-			count={items.length}
+			count={looking ? undefined : items.length}
 			countTone={items.length ? 'err' : undefined}
 			v7="queue"
 			className="flex flex-col"
@@ -185,7 +185,7 @@ export function NeedsPanel({
 				data-v7="advice"
 				className="mx-5.5 mt-3.25 mb-5 flex min-h-10.5 items-center gap-2.25 rounded-9 bg-brand-soft px-3 text-note font-badge-s text-brand hover:shadow-edge @max-dash-m/page:mx-4"
 			>
-				<Glyph name="sparkle" />
+				<Glyph name="clock" />
 				View alert history
 				<Glyph name="right" size="sm" className="ml-auto" />
 			</Go>
@@ -328,7 +328,7 @@ export function AppsPanel({
 	return (
 		<Panel
 			title="Apps"
-			count={apps.length}
+			count={loading || failed ? undefined : apps.length}
 			v7="inventory"
 			className="self-start overflow-hidden"
 			action={
@@ -687,17 +687,20 @@ export function ServersPanel({
 	ws,
 	cards,
 	failed,
+	loading,
 	action,
 }: {
 	ws: string
 	cards: ServerCard[]
 	failed?: string
+	/** The servers are still being read: no count, and it says so. */
+	loading?: boolean
 	action?: ReactNode
 }) {
 	return (
 		<Panel
 			title="Servers"
-			count={cards.length}
+			count={loading || failed ? undefined : cards.length}
 			v7="fleet"
 			action={
 				<span className="flex items-center gap-3.75">
@@ -707,6 +710,7 @@ export function ServersPanel({
 			}
 		>
 			{failed && <p className={cn(SIDES, 'pb-5 text-ink-2')}>The servers could not be read. {failed}</p>}
+			{loading && <p className={cn(SIDES, 'pb-5 text-ink-3')}>Looking…</p>}
 			<div className="grid grid-cols-fleet border-t border-line">
 				{cards.map((c) => (
 					<article

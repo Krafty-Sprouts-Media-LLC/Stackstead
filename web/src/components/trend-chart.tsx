@@ -28,6 +28,21 @@ export function trendPath(values: (number | null)[], min: number, max: number): 
 	return out
 }
 
+/** The fill under a series: one closed shape per unbroken run, so a gap stays empty. */
+export function trendArea(values: (number | null)[], min: number, max: number): string {
+	const n = values.length
+	const x = (i: number) => (n > 1 ? (i * W) / (n - 1) : 0).toFixed(2)
+	let out = ''
+	for (let i = 0; i < n; i++) {
+		if (values[i] == null) continue
+		const from = i
+		while (i + 1 < n && values[i + 1] != null) i++
+		const run = values.map((v, k) => (k >= from && k <= i ? v : null))
+		out += `${trendPath(run, min, max)}L${x(i)} ${H}L${x(from)} ${H}Z`
+	}
+	return out
+}
+
 /** A round top for the axis: the next step above the highest value (1, 2 or 5 times a power of ten). */
 export function niceTop(highest: number): number {
 	if (!(highest > 0)) return 1
@@ -142,9 +157,7 @@ export function TrendChart({
 							vectorEffect="non-scaling-stroke"
 						/>
 					))}
-					{line && (
-						<path d={`${line} L${W} ${H}H0Z`} fill={`url(#${id}-under)`} vectorEffect="non-scaling-stroke" />
-					)}
+					{line && <path data-v7="under" d={trendArea(values, min, top)} fill={`url(#${id}-under)`} />}
 					{before && (
 						<path
 							data-v7="compare"

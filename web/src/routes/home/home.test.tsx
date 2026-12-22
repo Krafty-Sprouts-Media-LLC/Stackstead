@@ -880,7 +880,43 @@ describe('Home, backups and certificates', () => {
 		})
 		renderAt('/w1')
 		const totals = await region('Workspace totals')
-		expect(await within(totals).findByText('Every night finished')).toBeInTheDocument()
+		expect(await within(totals).findByText('All finished')).toBeInTheDocument()
+	})
+
+	it('an old backup says how long ago it was, never only a clock time', async () => {
+		const at = new Date(Date.now() - 5 * 86_400_000).toISOString()
+		api({
+			[`GET ${W}/backups/coverage`]: {
+				body: { services: [{ serviceId: 's1', service: 'booking-api', kind: 'app', state: 'covered' }] },
+			},
+			[`GET ${W}/backups/runs?limit=300`]: {
+				body: { runs: [{ id: 'r1', serviceId: 's1', status: 'succeeded', queuedAt: at, finishedAt: at }] },
+			},
+		})
+		renderAt('/w1')
+		const totals = await region('Workspace totals')
+		expect(await within(totals).findByText('Nothing backed up in the last 24 hours')).toBeInTheDocument()
+		expect(within(totals).getByText('5d ago')).toBeInTheDocument()
+	})
+
+	it('totals still being read say so, never 0', async () => {
+		const wait = () => new Promise<never>(() => {})
+		const fetched = globalThis.fetch
+		api()
+		const answered = globalThis.fetch
+		globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+			/\/(projects|servers|deployments\?limit=200|backups\/runs\?limit=300)$/.test(String(input))
+				? wait()
+				: answered(input, init)) as typeof fetch
+		try {
+			renderAt('/w1')
+			const totals = await region('Workspace totals')
+			expect(within(totals).getAllByText('Looking…')).toHaveLength(4)
+			expect(within(totals).getAllByText('—')).toHaveLength(4)
+			expect(within(totals).queryByText('0')).not.toBeInTheDocument()
+		} finally {
+			globalThis.fetch = fetched
+		}
 	})
 
 	it('certificates say all valid and when the next one renews (#862)', async () => {

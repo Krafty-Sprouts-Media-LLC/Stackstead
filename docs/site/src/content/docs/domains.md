@@ -85,12 +85,12 @@ While a domain's DNS is wrong, a deploy shows a **Warning**: *shop.example.com d
 
 ## Certificates on Overview
 
-When Stackstead holds a certificate for one of your apps' addresses, **Overview** shows a **Certificates** fact:
+When Stackstead holds a certificate for one of your apps' addresses, **Overview** says so in its last line, after *Certificates:*
 
 - **All valid**, with "Next renews in 12 days, by itself" (or "today"): every certificate is good. A certificate is renewed 30 days before it ends, without you doing anything.
 - **2 of 9 not valid**, with a link to **Addresses**: a certificate has ended, or the web proxy reported an error getting it. Open **Addresses** to see which address and why.
 
-It counts the addresses of the apps you can see. When Stackstead cannot read the certificates, or none exists yet, the fact is left out rather than say they are fine. See [How certificates are made](#how-certificates-are-made).
+It counts the addresses of the apps you can see. When Stackstead cannot read the certificates, or none exists yet, the line is left out rather than say they are fine. See [How certificates are made](#how-certificates-are-made).
 
 ## Other options
 
