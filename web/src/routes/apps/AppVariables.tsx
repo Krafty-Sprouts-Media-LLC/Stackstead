@@ -1,4 +1,4 @@
-// An app's Variables, V7 version b (redesign/v7/views/vars7.js tabVars7b), with the
+// An app's Variables in v10 (redesign/v10 interiors.js tabVars7b over v7's list), with the
 // content of the one list (#900, #975). Each
 // variable is shown once and says where it applies: every part (said once, so
 // no label), or only the parts it names. A part picker shows what one part
@@ -19,9 +19,9 @@ import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
+import { Panel } from '@/components/panel'
 import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
 import { noAutofill } from '@/components/secret-input'
-import { Section } from '@/components/section'
 import { Seg } from '@/components/seg'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -34,7 +34,7 @@ import {
 	pointsAtLocalhost,
 } from '@/routes/apps/env-text'
 import { partHref } from '@/routes/apps/PartChoice'
-import { appMailQuery, MailSwitch } from '@/routes/apps/part/settings/MailSwitch'
+import { appMailQuery, MailToggle, OwnMail, useMail } from '@/routes/apps/part/settings/MailSwitch'
 import {
 	envVarsQuery,
 	type ResolvedVar,
@@ -218,6 +218,7 @@ function WarnLine({ children }: { children: ReactNode }) {
 function Row({
 	staged,
 	gone,
+	secret,
 	name,
 	notes,
 	later,
@@ -230,6 +231,8 @@ function Row({
 }: {
 	staged?: boolean
 	gone?: boolean
+	/** A dot before the name: the value is kept secret. */
+	secret?: boolean
 	name: string
 	notes: ReactNode[]
 	/** When a part takes a change of this value (an address: at its next deploy), after the notes. */
@@ -246,7 +249,7 @@ function Row({
 			data-v7="v7-row"
 			data-name={name}
 			className={cn(
-				'group/row relative grid min-h-12 grid-cols-vars items-center gap-x-4.5 gap-y-1 border-t border-line px-4.5 py-2.25 transition-bg first-of-type:border-t-0 hover:bg-side @max-fold:grid-cols-fold',
+				'group/row relative grid min-h-12 grid-cols-vars items-center gap-x-4.5 gap-y-1 border-t border-line px-4.5 py-3 transition-bg first-of-type:border-t-0 hover:bg-fill @max-fold:grid-cols-fold',
 				staged &&
 					'before:absolute before:top-2 before:bottom-2 before:left-0 before:w-0.75 before:rounded-r-xs before:bg-warn',
 			)}
@@ -256,9 +259,18 @@ function Row({
 					data-v7="v7-nm"
 					className={cn(
 						'block font-mono text-more font-medium wrap-anywhere',
+						secret && 'relative pl-3.5',
 						gone && 'text-ink-3 line-through',
 					)}
 				>
+					{secret && (
+						<i
+							role="img"
+							aria-label="Secret"
+							data-v7="v7-secret"
+							className="absolute top-1.75 left-0 size-1.5 rounded-full bg-brand"
+						/>
+					)}
 					{name}
 				</p>
 				{(notes.some(Boolean) || later) && (
@@ -332,9 +344,12 @@ function Group({
 		<section aria-label={title} data-v7="v7-groupbox">
 			<div
 				data-v7="v7-group"
-				className={cn('flex items-baseline gap-2 px-4.5 pt-4 pb-2', !first && 'border-t border-line')}
+				className={cn(
+					'flex items-baseline gap-2 border-b border-line bg-fill px-4.5 py-2.75',
+					!first && 'border-t',
+				)}
 			>
-				<b className="text-ui font-semibold">{title}</b>
+				<b className="flex-none text-ui font-semibold">{title}</b>
 				<span className="text-note text-ink-3 tabular-nums">{n}</span>
 				{note && <span className="ml-2 min-w-0 truncate text-note text-ink-3">{note}</span>}
 			</div>
@@ -373,7 +388,7 @@ function Need({
 	return (
 		<li
 			data-v7="v7-need"
-			className="grid grid-cols-vars-need items-center gap-x-3.5 gap-y-2 border-t border-warn-line py-2.5 pl-8 @max-fold:grid-cols-1 @max-fold:pl-0"
+			className="mx-5.5 grid grid-cols-vars-need items-center gap-x-3.5 gap-y-2 border-t border-line py-3.25 pl-8 first:border-t-0 @max-fold:mx-4 @max-fold:grid-cols-1 @max-fold:pl-0"
 		>
 			<div className="min-w-0">
 				<p className="block font-mono text-more font-medium wrap-anywhere">{v.name}</p>
@@ -562,7 +577,7 @@ function EditLine({
 				// biome-ignore lint/a11y/noAutofocus: the person just asked to change this value.
 				autoFocus
 				aria-label={`New value for ${v.name}`}
-				className={cn(INPUT, 'h-8.5 flex-1 basis-65 font-mono text-more')}
+				className={cn(INPUT, 'h-8.5 flex-1 basis-65 font-mono text-more', v.secret && 'secret-dots')}
 				placeholder={v.secret ? 'Paste the new value' : ''}
 				value={value}
 				onChange={(e) => setValue(e.target.value)}
@@ -587,19 +602,86 @@ function EditLine({
 	)
 }
 
-/** Mail: one switch per part that can send, shown only once a part's mail setting has been read. */
-function MailSection({ parts }: { parts: PartRef[] }) {
-	const w = useCurrentWorkspace()
-	const reads = useQueries({ queries: parts.map((p) => appMailQuery(w.id, p.id)) })
-	if (parts.length === 0 || !reads.some((r) => r.data)) return null
+/** The sentence most parts share, or '' when no two do: said once, above their lines (#2104). */
+export function sharedLine(lines: string[]): string {
+	if (lines.length === 1) return lines[0]
+	const n = (x: string) => lines.filter((y) => y === x).length
+	const top = [...lines].sort((a, b) => n(b) - n(a))[0] ?? ''
+	return n(top) > 1 ? top : ''
+}
+
+/** One part's line in the Mail card: its name, its switch, and only what is true of it alone. */
+function MailLine({ part, said }: { part: PartRef; said: string }) {
+	const m = useMail(part.id)
+	if (!m.data) return null
 	return (
-		<Section title="Mail" hint="Send email through the workspace's mail. Takes effect at the next deploy.">
-			{parts.map((p) => (
-				<MailSwitch key={p.id} serviceId={p.id} label={parts.length > 1 ? p.name : undefined} />
-			))}
-		</Section>
+		<li className="border-t border-line px-5.5 py-3 @max-fold:px-4">
+			<div className="flex items-center justify-between gap-4">
+				<label htmlFor={`mail-${part.id}`} className="min-w-0 text-ui font-name wrap-anywhere">
+					{part.name}
+				</label>
+				<MailToggle serviceId={part.id} mail={m} />
+			</div>
+			{m.data.ready && m.data.line !== said && <p className="mt-1 text-ui text-ink-3">{m.data.line}</p>}
+			<OwnMail mail={m.data} />
+		</li>
 	)
 }
+
+/** The switch of an app with one part that can send: on the card's own line. */
+function OneMail({ part }: { part: PartRef }) {
+	return <MailToggle serviceId={part.id} mail={useMail(part.id)} />
+}
+
+/** Mail: one card, a switch per part that can send (#2104); shown only once a part's mail setting has been read. */
+function MailCard({ parts }: { parts: PartRef[] }) {
+	const w = useCurrentWorkspace()
+	const reads = useQueries({ queries: parts.map((p) => appMailQuery(w.id, p.id)) })
+	const got = reads.flatMap((r) => (r.data ? [r.data] : []))
+	if (got.length === 0) return null
+	const one = parts.length === 1
+	const said = sharedLine(got.filter((m) => m.ready).map((m) => m.line))
+	return (
+		<Panel label="Mail" v7="v7-mail">
+			<div className="flex items-start justify-between gap-4 px-5.5 py-4 @max-fold:px-4">
+				<div className="min-w-0">
+					{one ? (
+						<label htmlFor={`mail-${parts[0].id}`} className="font-panel">
+							{MAIL_TITLE}
+						</label>
+					) : (
+						<h2 className="font-panel">{MAIL_TITLE}</h2>
+					)}
+					{got.some((m) => !m.ready) ? (
+						<p className="mt-1 text-ui text-ink-3">
+							Add a key for apps in{' '}
+							<Go href={`/${w.id}/settings/mail`} className="text-brand hover:underline">
+								Settings, Mail
+							</Go>
+							.
+						</p>
+					) : (
+						said && <p className="mt-1 text-ui text-ink-3">{said}</p>
+					)}
+					{one && <OwnMail mail={got[0]} />}
+				</div>
+				{one && <OneMail part={parts[0]} />}
+			</div>
+			{!one && (
+				<ul>
+					{parts.map((p) => (
+						<MailLine key={p.id} part={p} said={said} />
+					))}
+				</ul>
+			)}
+		</Panel>
+	)
+}
+
+const MAIL_TITLE = 'Send email through the workspace’s mail'
+
+/** What the table shows: every variable, the secret ones, or the ones that wait for a deploy. */
+type Kind = 'all' | 'secrets' | 'pending'
 
 /** The whole app's variables in one list, as the part picker shows them. */
 export function AppVariables({
@@ -632,6 +714,7 @@ export function AppVariables({
 	const [asText, setAsText] = useState(false)
 	const [edited, setEdited] = useState<{ view: string; text: string } | null>(null)
 	const [query, setQuery] = useState('')
+	const [kind, setKind] = useState<Kind>('all')
 	const [name, setName] = useState('')
 	const [value, setValue] = useState('')
 	const [applyTo, setApplyTo] = useState(EVERY_PART)
@@ -672,7 +755,6 @@ export function AppVariables({
 		return i < 0 ? RANK.length : i
 	}
 	const autoRows = [...auto.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
-	const total = rows.length + autoRows.length
 
 	const change = (v: VarEntry): StagedChange | undefined =>
 		staged.data?.find((c) => c.kind === 'variable' && c.id === v.id)
@@ -942,6 +1024,7 @@ export function AppVariables({
 				key={v.id}
 				staged={!!v.pending}
 				gone={v.pending === 'deleted'}
+				secret={isSecret}
 				name={v.name}
 				notes={[
 					own && 'Its own, over the shared value',
@@ -1012,14 +1095,15 @@ export function AppVariables({
 								</Button>
 							) : (
 								<>
-									<Button
-										variant="ghost"
-										size="sm"
-										aria-label={`${v.set ? 'Change' : 'Set'} ${v.name}`}
+									<button
+										type="button"
+										className={cn(buttonVariants({ variant: 'ghost', size: 'icon-sm' }), 'text-brand')}
+										data-tip="Change the value"
+										aria-label={`Change ${v.name}`}
 										onClick={() => setEditing(v.id)}
 									>
-										{v.set ? 'Change' : 'Set'}
-									</Button>
+										<Glyph name="pencil" size="sm" />
+									</button>
 								</>
 							))}
 					</>
@@ -1050,9 +1134,18 @@ export function AppVariables({
 		v.name.toLowerCase().includes(find) ||
 		(!v.secret && (v.value ?? '').toLowerCase().includes(find))
 	const needsShown = groups.needs.filter(found)
-	const yoursShown = groups.yours.filter(found)
-	const autoShown = autoRows.filter(([n, { v }]) => found({ name: n, value: v.value, secret: v.secret }))
-	const exampleShown = groups.example.filter(found)
+	const yoursFound = groups.yours.filter(found)
+	const autoFound = autoRows.filter(([n, { v }]) => found({ name: n, value: v.value, secret: v.secret }))
+	const exampleFound = groups.example.filter(found)
+	const isKind = (v: { secret?: boolean; pending?: unknown }) =>
+		kind === 'all' || (kind === 'secrets' ? v.secret : !!v.pending)
+	const yoursShown = yoursFound.filter(isKind)
+	const autoShown = autoFound.filter(([, { v }]) => isKind(v))
+	const exampleShown = exampleFound.filter(isKind)
+	// What Stackstead sets is read part by part: no counts, and no "none", until all of it is here.
+	const reading = per.some((r) => r.isPending)
+	const tableRows = [...yoursFound, ...exampleFound, ...autoFound.map(([, { v }]) => ({ secret: v.secret }))]
+	const counted = (name: string, n: number) => (reading ? name : `${name} · ${n}`)
 	const anyShown = yoursShown.length + autoShown.length + exampleShown.length > 0
 
 	// The .env view: what is in the file, and what is left out of it and why.
@@ -1087,7 +1180,7 @@ export function AppVariables({
 	}
 
 	return (
-		<div data-v7="v7v" className="@container mt-6 min-h-0">
+		<div data-v7="v7v" className="@container min-h-0">
 			<div data-v7="v7-bar" className="flex flex-wrap items-center gap-2.5">
 				<PartPick
 					label="Part"
@@ -1121,7 +1214,7 @@ export function AppVariables({
 					]}
 				/>
 				{!asText && (
-					<label data-v7="v7-find" className="relative w-70">
+					<label data-v7="v7-find" className="relative ml-auto w-70 max-w-full @max-history:ml-0">
 						<Glyph
 							name="search"
 							size="sm"
@@ -1138,18 +1231,9 @@ export function AppVariables({
 					</label>
 				)}
 			</div>
-			<p
-				data-v7="v7-say"
-				className="mt-3 max-w-190 text-more leading-say-s font-semibold tracking-say-s text-ink-3"
-			>
-				{view === EVERY_PART ? (
-					`${total} ${total === 1 ? 'variable' : 'variables'} for ${app}’s ${codeParts.length} ${codeParts.length === 1 ? 'part' : 'parts'} that run code. Secrets are sealed and never shown to the assistant. A change waits for the next deploy.`
-				) : (
-					<>
-						What <b className="font-semibold text-ink">{viewName}</b> gets: the shared variables and its own.
-						Its own wins over a shared one with the same name.
-					</>
-				)}
+			<p data-v7="v7-say" className="mt-3.25 flex items-center gap-1.75 text-note text-ink-3">
+				<Glyph name="lock" size="sm" className="flex-none" />
+				Secrets stay hidden from the assistant. Changes take effect on the next deployment.
 			</p>
 
 			{asText ? (
@@ -1157,7 +1241,7 @@ export function AppVariables({
 					<section
 						data-v7="v7-env"
 						aria-label=".env file"
-						className="mt-4.5 overflow-hidden rounded-card bg-surface shadow-line"
+						className="mt-4.5 overflow-hidden rounded-card border border-line bg-surface shadow-panel"
 					>
 						<header
 							data-v7="v7-env-h"
@@ -1267,9 +1351,9 @@ export function AppVariables({
 						<section
 							data-v7="v7-needs"
 							aria-label="Needs a value"
-							className="rounded-card bg-warn-soft px-5 pt-4 pb-2"
+							className="overflow-hidden rounded-card border border-warn-line bg-surface shadow-panel"
 						>
-							<div className="flex items-start gap-3 pb-2.5">
+							<div className="flex items-start gap-3 bg-warn-soft px-5.5 py-3.5 @max-fold:px-4">
 								<Glyph name="alert" className="mt-0.5 flex-none text-warn-ink" />
 								<div>
 									<p className="font-semibold">
@@ -1288,11 +1372,34 @@ export function AppVariables({
 							</ul>
 						</section>
 					)}
-					<div data-v7="v7-table" className="overflow-hidden rounded-card bg-surface shadow-line">
+					<div
+						data-v7="v7-table"
+						className="overflow-hidden rounded-card border border-line bg-surface shadow-panel"
+					>
+						<header
+							data-v7="v7-bar82"
+							className="flex flex-wrap items-center justify-between gap-3 px-5.5 py-3.5 @max-fold:px-4"
+						>
+							<h2 className="font-panel">Variables</h2>
+							<Seg
+								label="Show"
+								small
+								value={kind}
+								onChange={setKind}
+								options={[
+									['all', counted('All', tableRows.length)],
+									['secrets', counted('Secrets', tableRows.filter((v) => v.secret).length)],
+									[
+										'pending',
+										counted('Pending', tableRows.filter((v) => 'pending' in v && v.pending).length),
+									],
+								]}
+							/>
+						</header>
 						<div
 							data-v7="v7-head"
 							aria-hidden="true"
-							className="grid h-9.5 grid-cols-vars items-center gap-x-4.5 gap-y-1 border-b border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-fold:hidden"
+							className="grid h-9.5 grid-cols-vars items-center gap-x-4.5 gap-y-1 border-y border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-fold:hidden"
 						>
 							<span>Name</span>
 							<span>Value</span>
@@ -1304,7 +1411,7 @@ export function AppVariables({
 								data-v7="v7-addrow"
 								aria-label="Add a variable"
 								onSubmit={add}
-								className="grid grid-cols-vars align-start gap-x-4.5 gap-y-2.5 border-b border-line bg-brand-soft px-4.5 py-3 @max-fold:grid-cols-fold"
+								className="grid grid-cols-vars align-start gap-x-4.5 gap-y-2.5 border-b border-line px-4.5 py-3 @max-fold:grid-cols-fold @max-fold:border-t"
 							>
 								<textarea
 									{...NO_FILL}
@@ -1384,6 +1491,7 @@ export function AppVariables({
 								return (
 									<Row
 										key={n}
+										secret={v.secret}
 										name={n}
 										notes={[
 											src &&
@@ -1442,13 +1550,17 @@ export function AppVariables({
 						</Group>
 						{!anyShown && (
 							<p data-v7="v7-empty" className="p-4.5 text-center text-ink-3">
-								{find ? 'No variable called that.' : 'No variables yet.'}
+								{reading
+									? 'Reading what Stackstead sets…'
+									: kind !== 'all' && tableRows.length > 0
+										? 'Nothing matches. Choose All to see every variable.'
+										: find
+											? 'No variable called that.'
+											: 'No variables yet.'}
 							</p>
 						)}
 					</div>
-					<div data-v7="v7-mail" className="grid">
-						<MailSection parts={mailParts} />
-					</div>
+					<MailCard parts={mailParts} />
 				</div>
 			)}
 

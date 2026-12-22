@@ -154,6 +154,22 @@ describe('Only this path (#2093)', () => {
 	}, 20_000)
 })
 
+describe('Public addresses and Private network', () => {
+	it('shows one at a time, with the main address as a link beside the switch', async () => {
+		api()
+		await open()
+		expect(screen.getByRole('region', { name: 'From the internet' })).toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'Inside the server' })).toBeNull()
+		expect(screen.getByRole('link', { name: 'count.example.com' })).toHaveAttribute(
+			'href',
+			'https://count.example.com',
+		)
+		await userEvent.click(screen.getByRole('radio', { name: 'Private network' }))
+		expect(screen.getByRole('region', { name: 'Inside the server' })).toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'From the internet' })).toBeNull()
+	}, 20_000)
+})
+
 describe('typed addresses', () => {
 	it('reads a host and a path the way people paste them', () => {
 		expect(typedAddress(' https://Shop.example.com/api/ ')).toEqual({

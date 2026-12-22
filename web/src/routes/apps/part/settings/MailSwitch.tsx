@@ -21,7 +21,6 @@ export type AppMail = {
 	line: string
 }
 
-/** The switch for one part. `label` names the part when several stand together. */
 /** The query for one part's mail setting, shared by its switch and the Variables tab's Mail section. */
 export const appMailQuery = (ws: string, serviceId: string) =>
 	queryOptions({
@@ -29,13 +28,14 @@ export const appMailQuery = (ws: string, serviceId: string) =>
 		queryFn: () => api<AppMail>(`/api/v1/workspaces/${ws}/services/${serviceId}/mail`),
 	})
 
-export function MailSwitch({ serviceId, label }: { serviceId: string; label?: string }) {
+/** One part's mail setting: what the server says of it, and turning it on or off. */
+export function useMail(serviceId: string) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
-	const path = `/api/v1/workspaces/${w.id}/services/${serviceId}/mail`
 	const q = useQuery(appMailQuery(w.id, serviceId))
 	const set = useMutation({
-		mutationFn: (on: boolean) => api(path, { method: 'PUT', body: { on } }),
+		mutationFn: (on: boolean) =>
+			api(`/api/v1/workspaces/${w.id}/services/${serviceId}/mail`, { method: 'PUT', body: { on } }),
 		onSuccess: (_, on) => {
 			qc.invalidateQueries({ queryKey: ['service-mail', w.id, serviceId] })
 			toast.success(on ? 'The workspace’s mail is on' : 'The workspace’s mail is off', {
@@ -44,22 +44,47 @@ export function MailSwitch({ serviceId, label }: { serviceId: string; label?: st
 		},
 		onError: (e) => toast.error('Not changed', { description: e.message }),
 	})
-	const m = q.data
+	return { data: q.data, set }
+}
+
+/** The switch itself, named by the label with htmlFor `mail-<part>`. */
+export function MailToggle({ serviceId, mail }: { serviceId: string; mail: ReturnType<typeof useMail> }) {
+	const w = useCurrentWorkspace()
+	const m = mail.data
 	if (!m) return null
-	const canChange = atLeast(w.role, 'developer') && (m.ready || m.on)
+	return (
+		<Switch
+			id={`mail-${serviceId}`}
+			checked={m.on}
+			disabled={!atLeast(w.role, 'developer') || !(m.ready || m.on) || mail.set.isPending}
+			onCheckedChange={(v) => mail.set.mutate(v)}
+		/>
+	)
+}
+
+/** The part's own mail variables that replace the workspace's, while its switch is on. */
+export function OwnMail({ mail }: { mail: AppMail }) {
+	if (!mail.on) return null
+	return mail.own.map((n) => (
+		<p key={n} className="mt-1 text-ui text-ink-3">
+			Your <span className="font-mono">{n}</span> replaces the workspace’s.
+		</p>
+	))
+}
+
+/** The switch for one part, on its own settings. */
+export function MailSwitch({ serviceId }: { serviceId: string }) {
+	const w = useCurrentWorkspace()
+	const mail = useMail(serviceId)
+	const m = mail.data
+	if (!m) return null
 	return (
 		<div className="mb-3 rounded-lg border bg-surface px-4 py-3">
-			{label && <p className="mb-1 text-note text-ink-3">{label}</p>}
 			<div className="flex items-center justify-between gap-4">
 				<label htmlFor={`mail-${serviceId}`} className="font-medium">
 					Send email through the workspace’s mail
 				</label>
-				<Switch
-					id={`mail-${serviceId}`}
-					checked={m.on}
-					disabled={!canChange || set.isPending}
-					onCheckedChange={(v) => set.mutate(v)}
-				/>
+				<MailToggle serviceId={serviceId} mail={mail} />
 			</div>
 			<p className="mt-1 text-ui text-ink-3">
 				{m.ready ? (
@@ -70,12 +95,7 @@ export function MailSwitch({ serviceId, label }: { serviceId: string; label?: st
 					</>
 				)}
 			</p>
-			{m.on &&
-				m.own.map((n) => (
-					<p key={n} className="mt-1 text-ui text-ink-3">
-						Your <span className="font-mono">{n}</span> replaces the workspace’s.
-					</p>
-				))}
+			<OwnMail mail={m} />
 		</div>
 	)
 }

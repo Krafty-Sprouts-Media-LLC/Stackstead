@@ -1185,9 +1185,6 @@
 @utility flex-deploy-words {
 	flex: 999 1 380px;
 }
-@utility flex-deploy-chips {
-	flex: 1 1 200px;
-}
 
 /* v6 (app.css, max-width 760px): page titles are 23px on a phone. */
 @layer utilities {
@@ -1530,10 +1527,6 @@
 	--text-fine: 12px;
 	/* A row's figure (redesign/v7 .m7-m b): 16px. */
 	--text-h3: 16px;
-}
-/* A part's row: its name, CPU, memory, restarts. */
-@utility grid-cols-m7 {
-	grid-template-columns: minmax(180px, 230px) minmax(0, 1fr) minmax(0, 1fr) 110px;
 }
 /* A deploy across a chart (redesign/v7 .m7-marks i): a dashed line with a dot on top. */
 @utility mark-deploy {

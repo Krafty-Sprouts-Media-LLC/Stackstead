@@ -169,6 +169,14 @@ export const GLYPHS = {
 			},
 		],
 	],
+	pencil: [
+		[
+			'path',
+			{
+				d: 'M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4',
+			},
+		],
+	],
 	star: [
 		[
 			'path',

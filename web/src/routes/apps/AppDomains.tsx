@@ -1,9 +1,10 @@
-// An app's Addresses, V7 version b (redesign/v7 views/domains7.js tabDomains7b).
-//   - "From the internet": one table of the web part's addresses, the main
+// An app's Addresses in v10 (redesign/v10 interiors.js tabDomains7b over v7's tables): a switch
+// between the two, and the main address as a link at its right.
+//   - Public addresses, "From the internet": one table of the web part's addresses, the main
 //     one first and marked Main; the add row on top, with "Make it the main
 //     address"; while a new domain's DNS is not there yet, the record to add
 //     in its own row; the largest upload and the certificate words under it.
-//   - "Inside the server": each part's private address on the server's
+//   - Private network, "Inside the server": each part's private address on the server's
 //     network, who reaches it, and whether the internet can.
 // Beyond the drawing (#1181): an address of an app with a password has the
 // switch "No password on this address" in its menu.
@@ -228,6 +229,7 @@ export function AppDomains({
 	const [checking, setChecking] = useState<string | null>(null)
 	const [menu, setMenu] = useState<string | null>(null)
 	const [removing, setRemoving] = useState<Line | null>(null)
+	const [view, setView] = useState<'public' | 'internal'>('public')
 
 	useEffect(() => {
 		if (!menu) return
@@ -384,17 +386,17 @@ export function AppDomains({
 	const warn = words.line.tone === 'warn'
 
 	const outside = target ? (
-		<section aria-label="From the internet" data-v7="dm7-sec">
+		<section aria-label="From the internet" data-v7="dm7-sec" className={PANEL}>
 			<SecH
 				title="From the internet"
 				n={lines.length}
 				note={`Reach ${web.map((p) => p.name).join(' and ')} over HTTPS`}
 			/>
-			<div data-v7="dm7-table" className="rounded-card bg-surface shadow-line">
+			<div data-v7="dm7-table">
 				<div
 					data-v7="dm7-head"
 					aria-hidden="true"
-					className="grid h-9.5 grid-cols-dm7 items-center gap-4.5 rounded-t-card border-b border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
+					className="grid h-9.5 grid-cols-dm7 items-center gap-4.5 border-y border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
 				>
 					<span>Address</span>
 					<span>What it does</span>
@@ -410,7 +412,7 @@ export function AppDomains({
 							e.preventDefault()
 							void add()
 						}}
-						className="flex flex-wrap items-center gap-x-4.5 gap-y-3 border-b border-line bg-brand-soft px-4.5 py-3"
+						className="flex flex-wrap items-center gap-x-4.5 gap-y-3 border-b border-line px-4.5 py-3 @max-dm7:border-t"
 					>
 						<input
 							aria-label="Add a domain"
@@ -578,7 +580,7 @@ export function AppDomains({
 							data-v7="dm7-row"
 							data-host={fullName(a)}
 							className={cn(
-								'grid min-h-15 grid-cols-dm7 items-center gap-4.5 px-4.5 py-2.5 @max-dm7:grid-cols-dm7-fold @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
+								'grid min-h-16.75 grid-cols-dm7 items-center gap-4.5 px-4.5 py-2.5 hover:bg-fill @max-dm7:grid-cols-dm7-fold @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
 								i > 0 && 'border-t border-line',
 								role === 'main' && 'main-row-tint',
 							)}
@@ -783,7 +785,7 @@ export function AppDomains({
 				})}
 				<div
 					data-v7="dm7-foot"
-					className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-b-card border-t border-line bg-side px-4.5 py-2.5"
+					className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-b-card border-t border-line bg-side px-5.5 py-3.75 @max-history:px-4"
 				>
 					<span className="inline-flex items-center gap-1 text-note text-ink-3">
 						Largest upload
@@ -811,10 +813,7 @@ export function AppDomains({
 			</div>
 		</section>
 	) : (
-		<div
-			data-v7="dm7-empty"
-			className="mt-6 flex max-w-190 items-start gap-3.5 rounded-card bg-side px-5.5 py-5 text-ink-2"
-		>
+		<div data-v7="dm7-empty" className={cn(PANEL, 'flex items-start gap-3.5 p-5.5 text-ink-2')}>
 			<Glyph name="globe" />
 			<p>
 				<b className="text-ink">{app} is not reached from the internet</b>, so it has no address there. A part
@@ -825,17 +824,17 @@ export function AppDomains({
 
 	const shown = parts.filter((p) => p.kind !== 'outside' || p.outside)
 	const inside = (
-		<section aria-label="Inside the server" data-v7="dm7-sec">
+		<section aria-label="Inside the server" data-v7="dm7-sec" className={PANEL}>
 			<SecH
 				title="Inside the server"
 				n={shown.length}
 				note={`How ${app}’s parts reach each other, by name${server ? `, on ${server}` : ''}`}
 			/>
-			<div data-v7="dm7-table" className="rounded-card bg-surface shadow-line">
+			<div data-v7="dm7-table">
 				<div
 					data-v7="dm7-head"
 					aria-hidden="true"
-					className="grid h-9.5 grid-cols-dm7-in items-center gap-4.5 rounded-t-card border-b border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
+					className="grid h-9.5 grid-cols-dm7-in items-center gap-4.5 border-y border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
 				>
 					<span>Part</span>
 					<span>Private address</span>
@@ -850,7 +849,7 @@ export function AppDomains({
 							key={p.id}
 							data-v7="dm7-row"
 							className={cn(
-								'grid min-h-15 grid-cols-dm7-in items-center gap-4.5 px-4.5 py-2.5 last:rounded-b-card @max-dm7:grid-cols-1 @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
+								'grid min-h-16.75 grid-cols-dm7-in items-center gap-4.5 px-4.5 py-2.5 hover:bg-fill @max-dm7:grid-cols-1 @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
 								i > 0 && 'border-t border-line',
 							)}
 						>
@@ -925,7 +924,7 @@ export function AppDomains({
 					)
 				})}
 			</div>
-			<p className="mt-2.5 text-note text-ink-3">
+			<p className="rounded-b-card border-t border-line bg-side px-5.5 py-3.75 text-note text-ink-3 @max-history:px-4">
 				These names work only between {app}’s own parts. Stackstead writes them into variables for you, like
 				DATABASE_URL, and they follow if a part moves.
 			</p>
@@ -933,9 +932,32 @@ export function AppDomains({
 	)
 
 	return (
-		<div data-v7="dm7" className="@container mt-6 grid min-h-0 gap-7.5">
-			{outside}
-			{inside}
+		<div data-v7="dm7" className="@container grid min-h-0 gap-4.25">
+			<div data-v7="dm7-bar" className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+				<Seg
+					label="Which addresses"
+					value={view}
+					onChange={setView}
+					options={[
+						['public', 'Public addresses'],
+						['internal', 'Private network'],
+					]}
+				/>
+				{main && (
+					<a
+						href={`https://${fullName(main.a)}`}
+						target="_blank"
+						rel="noreferrer"
+						data-tip="Open in a new tab"
+						className="flex min-w-0 items-center gap-1.5 text-more font-name text-brand hover:underline"
+					>
+						<Glyph name="lock" size="sm" className="shrink-0" />
+						<span className="min-w-0 wrap-anywhere">{fullName(main.a)}</span>
+						<Glyph name="external" size="sm" className="shrink-0" />
+					</a>
+				)}
+			</div>
+			{view === 'public' ? outside : inside}
 			<Confirm7
 				open={!!removing}
 				onOpenChange={(o) => !o && setRemoving(null)}
@@ -969,6 +991,9 @@ export function AppDomains({
 	)
 }
 
+/** A v10 panel, as its own container so its table folds by its own width. */
+const PANEL = '@container min-w-0 rounded-card border border-line bg-surface shadow-panel'
+
 /** A field of More options, as the add row's own. */
 const FIELD = 'h-9 rounded-9 bg-surface px-2.75 shadow-edge transition-edge outline-none focus:shadow-focus'
 
@@ -990,8 +1015,11 @@ function Tick({ on, set, children }: { on: boolean; set: (on: boolean) => void; 
 /** A section's heading (redesign/v7 .sec-h .h2): its name and count, and a quiet line at its right. */
 function SecH({ title, n, note }: { title: string; n: number; note: string }) {
 	return (
-		<div data-v7="sec-h" className="mb-3 flex flex-wrap items-center justify-between gap-3">
-			<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
+		<div
+			data-v7="sec-h"
+			className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5.5 py-4 @max-history:px-4"
+		>
+			<h2 className="flex items-center gap-1.75 text-h2 leading-snug font-panel tracking-panel">
 				{title} <span className="font-medium text-ink-3 tabular-nums">{n}</span>
 			</h2>
 			<span className="ml-auto text-note text-ink-3">{note}</span>

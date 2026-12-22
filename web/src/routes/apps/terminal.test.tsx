@@ -89,20 +89,16 @@ describe("an app's Terminal tab", () => {
 			part('db', 'orders-db', 'database', 'running', 'postgres'),
 		])
 		renderAt('/w1/apps/telema/terminal')
-		const rail = await screen.findByRole('complementary', { name: 'Where' })
-		await within(rail).findByText('Open a terminal in')
-		const rows = within(rail)
-			.getAllByRole('button')
-			.filter((b) => b.hasAttribute('aria-pressed'))
-		expect(rows.map((r) => r.textContent)).toEqual(['webshell', 'workershell', 'orders-dbpsql'])
+		const rows = within(await screen.findByRole('group', { name: 'Connect to' })).getAllByRole('button')
+		expect(rows.map((r) => r.textContent)).toEqual(['web shell', 'worker not running', 'orders-db psql'])
 		expect(rows[0]).toHaveAttribute('aria-pressed', 'true')
 		expect(rows[1]).toBeDisabled()
 		expect(
-			within(rail).getByText(
+			screen.getByText(
 				'It opens inside the running part on apps-01. Everything typed is in Activity. A command that deletes data is stopped and asks first. Files changed here are gone at the next deploy.',
 			),
 		).toBeInTheDocument()
-		expect(within(rail).getByText('Its variables, secrets hidden')).toBeInTheDocument()
+		expect(screen.getByText('Its variables, secrets hidden')).toBeInTheDocument()
 		expect(FakeSocket.last().url).toContain('terminals?app=p1&env=e1&part=web')
 	})
 
