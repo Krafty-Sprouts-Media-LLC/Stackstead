@@ -12,7 +12,7 @@ description: Read what the control server and each server's helper wrote, find a
 
 ## Open a log
 
-- **The control server:** open the control server (first in the sidebar's list of servers) and choose its **Logs** tab.
+- **The control server:** open the control server (at the bottom of the menu) and choose its **Logs** tab.
 - **A server's helper:** open the server, and choose its **Logs** tab.
 
 ## What you should see

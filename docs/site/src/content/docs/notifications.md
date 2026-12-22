@@ -9,7 +9,7 @@ description: Get told by email or Telegram when something breaks, once when it s
 
 Every alert: a site down, an app erroring, slow, crashing or stopped, a server not reporting or filling up, a failed deploy or scheduled run, a missed check-in, a certificate ending, and backups that fail, are late or fill a storage. See [Alerts and uptime](/alerts-and-uptime/) for each rule.
 
-Each problem is sent once when it starts, then at most once a day while it lasts, and once more when it is fixed, saying how long it lasted. Every message says what happened, whether it matters, what to do, and the technical detail, with a link. The same problems always show in the bell, on **Alerts** and on **Home**, with or without a channel.
+Each problem is sent once when it starts, then at most once a day while it lasts, and once more when it is fixed, saying how long it lasted. Every message says what happened, whether it matters, what to do, and the technical detail, with a link. The same problems always show in the bell, on **Alerts** and on **Overview**, with or without a channel.
 
 ## Before you start
 

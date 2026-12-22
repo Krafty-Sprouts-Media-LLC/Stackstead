@@ -7,11 +7,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-22
+
+The new menu and top bar. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **A new menu and top bar** (#2046, step 2 of the v10 redesign). The menu is dark and lists Overview (Home before), Apps, Deployments, Servers, Addresses, Backups, Alerts and Activity, with your pinned apps, the control server and Settings below. The workspace switcher, **Search anything** (Ctrl K) and **Ask AI** (Ctrl J) are in the top bar. Nothing was removed.
 - **An app, a server and the control server have their own menu** beside the page, with a switcher that keeps you on the same section. It takes the place of the tabs on a wide screen; on a phone both are there.
 - **Pinned apps**: choose which apps stay in the menu with the pin button. The choice is kept in your browser.
+
+### Fixes
+
+- **A crashing database can be given more memory from its alert** (#1992, by Ashish Dhillon). **Apply and restart** used an app's action, which a database refuses, so nothing changed. It now uses the database's own, which restarts it once and keeps its data. Only owners and admins may do this; everyone else sees **Open it**.
 
 ## [2.5.0] - 2026-12-22
 
