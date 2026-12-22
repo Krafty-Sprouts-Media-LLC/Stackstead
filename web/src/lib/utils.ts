@@ -2,7 +2,8 @@
 // told about v6's own font sizes (styles.css @theme: text-title, text-ui,
 // text-note, text-tag, and text-title-s, text-say, text-head, text-h2, text-more, and V7's text-figure, text-lead,
 // text-mono, text-mini, text-tile-xs, text-tile-lg, text-smaller, text-chip, Add an app's text-go, and v10's frame:
-// text-wordmark, text-cap-s, text-switch, text-kbd-s) so they are not mistaken for colours and dropped.
+// text-wordmark, text-cap-s, text-switch, text-kbd-s; and v10's Overview: text-page, text-total, text-metric,
+// text-amount, text-row-xs) so they are not mistaken for colours and dropped.
 import { createCn } from 'cn/config'
 
 export const cn = createCn({
@@ -46,6 +47,13 @@ export const cn = createCn({
 						'cap-s',
 						'switch',
 						'kbd-s',
+						'page',
+						'page-s',
+						'total',
+						'total-s',
+						'metric',
+						'amount',
+						'row-xs',
 					],
 				},
 			],
@@ -66,11 +74,37 @@ export const cn = createCn({
 						'side-cap',
 						'switch',
 						'body',
+						'title8',
+						'panel',
+						'total',
+						'metric',
+						'none',
+						'step',
 					],
 				},
 			],
 			'font-weight': [
-				{ font: ['row', 'tile', 'nav', 'nav-on', 'item', 'item-on', 'switch', 'back', 'person'] },
+				{
+					font: [
+						'row',
+						'tile',
+						'nav',
+						'nav-on',
+						'item',
+						'item-on',
+						'switch',
+						'back',
+						'person',
+						'title8',
+						'panel',
+						'name',
+						'jump',
+						'badge',
+						'badge-s',
+						'live',
+						'hello',
+					],
+				},
 			],
 			leading: [
 				{
@@ -87,10 +121,13 @@ export const cn = createCn({
 						'row',
 						'say-s',
 						'sh',
+						'issue',
+						'small8',
+						'start',
 					],
 				},
 			],
-			rounded: [{ rounded: ['chip', 'night', 'avatar', 'panel', 'warn', 'try', 'tick', 'dot', '11'] }],
+			rounded: [{ rounded: ['chip', 'night', 'avatar', 'panel', 'warn', 'try', 'tick', 'dot', '11', '20'] }],
 		},
 	},
 })

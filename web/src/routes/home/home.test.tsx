@@ -1,7 +1,7 @@
-// Tests for Home, v6 (redesign/v6/views/home.js): what needs you is worked out
-// from real data; the headline, the figures from the overview, the servers as
-// lanes of app blocks, the Stackstead way; an empty workspace gets the guide;
-// a source that cannot be read says so, and no traffic is never a made-up number.
+// Tests for Home: the Overview, v10 (redesign/v10 overview.js, #2046 step 3). What needs you is
+// worked out from real data and shown with its fix and "Ask why"; the totals, Performance, the
+// apps, the activity and the servers come from the API; an empty workspace gets the first run; a source that cannot be read says so, and no traffic is
+// never a made-up number.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -260,14 +260,16 @@ const projects = [
 ]
 
 const overview = (over: Record<string, unknown> = {}) => ({
-	range: '1h',
-	stepSeconds: 60,
-	times: Array.from({ length: 60 }, (_, i) => new Date(Date.now() - (59 - i) * 60_000).toISOString()),
-	traffic: { requests: Array(60).fill(null), r5xx: Array(60).fill(null), p50Ms: Array(60).fill(null) },
+	range: '24h',
+	stepSeconds: 600,
+	times: Array.from({ length: 144 }, (_, i) => new Date(Date.now() - (143 - i) * 600_000).toISOString()),
+	traffic: { requests: Array(144).fill(null), r5xx: Array(144).fill(null), p50Ms: Array(144).fill(null) },
 	lastMinute: { requests: 0, failedPct: 0, p50Ms: null },
 	servers: [],
 	...over,
 })
+
+const OV = `GET ${W}/overview?range=24h&compare=day`
 
 function api(extra: Parameters<typeof mockApi>[0] = {}) {
 	return mockApi({
@@ -277,8 +279,9 @@ function api(extra: Parameters<typeof mockApi>[0] = {}) {
 		[`GET ${W}/projects`]: { body: { projects } },
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
 		[`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({})] } },
+		[`GET ${W}/deployments?limit=200`]: { body: { deployments: [dep({})] } },
 		[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
-		[`GET ${W}/overview?range=1h&compare=day`]: { body: overview() },
+		[OV]: { body: overview() },
 		[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },
 		[`GET ${W}/alerts/count`]: { body: { open: 0, outage: 0 } },
 		[`GET ${W}/activity?limit=6`]: { body: { items: [] } },
@@ -290,7 +293,46 @@ function api(extra: Parameters<typeof mockApi>[0] = {}) {
 	})
 }
 
+const region = (name: string) => screen.findByRole('region', { name })
+
+/** One open alert, as the alerts list gives it. */
+const alert = (over: Partial<Alert> = {}) =>
+	({
+		id: 'a1',
+		kind: 'restore-test-failed',
+		subjectKind: 'service',
+		subjectId: 's1',
+		serviceId: 's1',
+		name: 'redis',
+		severity: 'action',
+		state: 'open',
+		openedAt: new Date().toISOString(),
+		resolvedAt: null,
+		snoozedUntil: null,
+		snoozedTillResolved: false,
+		title: 'Restore test failed: redis',
+		what: 'A restore test of redis failed.',
+		matters: '',
+		todo: '',
+		detail: '',
+		link: '/w1/backups?app=p1&part=redis',
+		...over,
+	}) as Alert
+
 describe('Home', () => {
+	it('is the Overview: its heading, New and the six panels in the drawing’s order', async () => {
+		api()
+		renderAt('/w1')
+		expect(await screen.findByRole('heading', { level: 1, name: /^Overview/ })).toBeInTheDocument()
+		// The drawing's Customize waits on #2091.
+		expect(screen.queryByRole('button', { name: /Customize/ })).not.toBeInTheDocument()
+		expect(screen.getAllByRole('button', { name: /^New/ }).length).toBeGreaterThan(0)
+		const names = ['Workspace totals', 'Performance', 'Needs attention', 'Apps', 'Recent activity', 'Servers']
+		const found = await Promise.all(names.map((n) => region(n)))
+		for (let i = 1; i < found.length; i++)
+			expect(found[i - 1].compareDocumentPosition(found[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+	})
+
 	it('says when an outage would reach nobody, and links to Where alerts go', async () => {
 		api({
 			[`GET ${W}/notifications`]: {
@@ -306,43 +348,16 @@ describe('Home', () => {
 			},
 		})
 		renderAt('/w1')
-		expect(await screen.findByText('An outage would reach nobody')).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: /Choose where alerts go/ })).toHaveAttribute(
+		const needs = await region('Needs attention')
+		expect(await within(needs).findByText('An outage would reach nobody')).toBeInTheDocument()
+		expect(within(needs).getByRole('link', { name: /Choose where alerts go/ })).toHaveAttribute(
 			'href',
 			'/w1/settings/alerts',
 		)
 	})
 
 	it("an alert's 'Open it' goes to its link as given, with the workspace once (#1941)", async () => {
-		api({
-			[`GET ${W}/alerts?state=open`]: {
-				body: {
-					alerts: [
-						{
-							id: 'a1',
-							kind: 'restore-test-failed',
-							subjectKind: 'service',
-							subjectId: 's1',
-							serviceId: 's1',
-							name: 'redis',
-							severity: 'action',
-							state: 'open',
-							openedAt: new Date().toISOString(),
-							resolvedAt: null,
-							snoozedUntil: null,
-							snoozedTillResolved: false,
-							title: 'Restore test failed: redis',
-							what: 'A restore test of redis failed.',
-							matters: '',
-							todo: '',
-							detail: '',
-							// Alert links are stored named: the workspace's slug, not /w/<id>.
-							link: '/w1/backups?app=p1&part=redis',
-						},
-					],
-				},
-			},
-		})
+		api({ [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert()] } } })
 		renderAt('/w1')
 		expect(await screen.findByRole('link', { name: 'Open it' })).toHaveAttribute(
 			'href',
@@ -356,24 +371,12 @@ describe('Home', () => {
 			[`GET ${W}/alerts?state=open`]: {
 				body: {
 					alerts: [
-						{
-							id: 'a1',
+						alert({
 							kind: 'crashing',
-							subjectKind: 'service',
-							subjectId: 's1',
-							serviceId: 's1',
 							name: 'web',
 							severity: 'outage',
-							state: 'open',
-							openedAt: new Date().toISOString(),
-							resolvedAt: null,
-							snoozedUntil: null,
-							snoozedTillResolved: false,
 							title: 'Crashing: web',
 							what: 'web keeps stopping.',
-							matters: '',
-							todo: '',
-							detail: '',
 							link: '/w1/apps/p1',
 							cause: {
 								strength: 'known',
@@ -394,7 +397,7 @@ describe('Home', () => {
 									{ mb: 1024, suggested: true },
 								],
 							},
-						},
+						} as Partial<Alert>),
 					],
 				},
 			},
@@ -403,11 +406,11 @@ describe('Home', () => {
 			[`GET ${W}/services/s1`]: {
 				body: { id: 's1', name: 'web', status: 'running', environmentId: 'e1', projectId: 'p1' },
 			},
-			[`GET ${W}/environments/e1/staged`]: { body: { changes: [] } },
 		})
 		renderAt('/w1')
-		const apply = await screen.findByRole('button', { name: 'Apply and restart' })
-		expect(screen.queryByRole('link', { name: 'Open it' })).not.toBeInTheDocument()
+		const needs = await region('Needs attention')
+		const apply = await within(needs).findByRole('button', { name: 'Apply and restart' })
+		expect(within(needs).queryByRole('link', { name: 'Open it' })).not.toBeInTheDocument()
 		await userEvent.click(apply)
 		const box = await screen.findByRole('alertdialog')
 		expect(within(box).getByText('Give web 1 GB and restart it')).toBeInTheDocument()
@@ -419,91 +422,102 @@ describe('Home', () => {
 		})
 	})
 
-	it('the headline says what needs you', async () => {
+	it('counts what needs you, and the failed deploy is in the list', async () => {
 		api({ [`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({ status: 'failed' })] } } })
 		renderAt('/w1')
-		expect(
-			await screen.findByRole('heading', { level: 1, name: '1 app is running. One thing needs you.' }),
-		).toBeInTheDocument()
+		const needs = await region('Needs attention')
+		expect(await within(needs).findByText("booking-api's last deploy failed")).toBeInTheDocument()
+		expect(within(needs).getByRole('heading', { level: 2 })).toHaveTextContent('Needs attention1')
 	})
 
 	it('says everything is running when nothing needs you', async () => {
 		api()
 		renderAt('/w1')
-		expect(
-			await screen.findByRole('heading', { level: 1, name: 'Everything is running. Nothing needs you.' }),
-		).toBeInTheDocument()
+		const needs = await region('Needs attention')
+		expect(await within(needs).findByText('Everything is running. Nothing needs you.')).toBeInTheDocument()
 	})
 
-	it('the figures come from the overview', async () => {
-		const requests = Array(60).fill(10)
+	it('shows five problems, and the rest one press away, never hidden', async () => {
+		const many = Array.from({ length: 8 }, (_, i) =>
+			alert({
+				id: `a${i}`,
+				kind: `kind-${i}`,
+				subjectKind: 'server',
+				subjectId: `sv${i}`,
+				serviceId: null,
+				title: `Problem ${i + 1}`,
+			}),
+		)
+		api({ [`GET ${W}/alerts?state=open`]: { body: { alerts: many } } })
+		renderAt('/w1')
+		const needs = await region('Needs attention')
+		await within(needs).findByText('Problem 1')
+		expect(within(needs).queryByText('Problem 6')).not.toBeInTheDocument()
+		await userEvent.click(within(needs).getByRole('button', { name: 'Show all 8' }))
+		expect(within(needs).getByText('Problem 8')).toBeInTheDocument()
+		expect(within(needs).getByRole('link', { name: 'View alert history' })).toHaveAttribute(
+			'href',
+			'/w1/alerts',
+		)
+	})
+
+	it('the figures come from the overview, over the range chosen', async () => {
+		const requests = Array(144).fill(100)
 		api({
-			[`GET ${W}/overview?range=1h&compare=day`]: {
+			[OV]: {
 				body: overview({
-					traffic: { requests, r5xx: Array(60).fill(0), p50Ms: Array(60).fill(84) },
+					traffic: { requests, r5xx: Array(144).fill(1), p50Ms: Array(144).fill(84) },
 					lastMinute: { requests: 120, failedPct: 0.5, p50Ms: 84 },
 				}),
 			},
 		})
 		renderAt('/w1')
-		const figs = await screen.findByRole('region', { name: 'How everything is doing' })
-		expect(await within(figs).findByText('120')).toBeInTheDocument()
-		expect(within(figs).getByText('0.5')).toBeInTheDocument()
-		expect(within(figs).getByText('84')).toBeInTheDocument()
-		expect(screen.getByRole('img', { name: /Requests a minute/ })).toBeInTheDocument()
+		const perf = await region('Performance')
+		expect(await within(perf).findByText('14.4K')).toBeInTheDocument()
+		expect(within(perf).getByText('84 ms')).toBeInTheDocument()
+		expect(within(perf).getByText('1%')).toBeInTheDocument()
+		expect(within(perf).getByRole('slider', { name: /Requests per minute/ })).toBeInTheDocument()
+		expect(within(perf).getByText(/120 in the last minute/)).toBeInTheDocument()
 	})
 
 	it('no traffic says so, and draws no chart', async () => {
 		api()
 		renderAt('/w1')
-		const figs = await screen.findByRole('region', { name: 'How everything is doing' })
-		expect((await within(figs).findAllByText('No traffic yet')).length).toBeGreaterThan(0)
-		expect(screen.queryByRole('img', { name: /Requests a minute/ })).not.toBeInTheDocument()
+		const perf = await region('Performance')
+		expect(await within(perf).findByText('No traffic yet')).toBeInTheDocument()
+		expect(within(perf).queryByRole('slider')).not.toBeInTheDocument()
 	})
 
-	it('a server shows its apps as blocks', async () => {
+	it('compares with the same hours a day before, and the arrow keys move the reading', async () => {
 		api({
-			[`GET ${W}/overview?range=1h&compare=day`]: {
+			[OV]: {
 				body: overview({
-					servers: [
-						{
-							id: 'sv1',
-							apps: [
-								{
-									projectId: 'p1',
-									name: 'Customer Portal',
-									parts: [
-										{
-											serviceId: 's1',
-											name: 'booking-api',
-											kind: 'app',
-											status: 'running',
-											memBytes: 300 * 1024 ** 2,
-											limitBytes: 512 * 1024 ** 2,
-										},
-									],
-								},
-							],
-						},
-					],
+					traffic: { requests: Array(144).fill(20), r5xx: Array(144).fill(0), p50Ms: Array(144).fill(84) },
+					before: { requests: Array(144).fill(10), r5xx: Array(144).fill(0), p50Ms: Array(144).fill(84) },
 				}),
 			},
 		})
 		renderAt('/w1')
-		const where = await screen.findByRole('region', { name: 'Where everything runs' })
-		expect(await within(where).findByRole('link', { name: 'Customer Portal' })).toHaveAttribute(
-			'href',
-			'/w1/apps/p1',
+		const perf = await region('Performance')
+		const up = await within(perf).findByTitle('Compared with: previous 24h')
+		expect(up).toHaveTextContent('Up100%')
+		const plot = within(perf).getByRole('slider')
+		plot.focus()
+		await userEvent.keyboard('{ArrowLeft}')
+		expect(plot).toHaveAttribute('aria-valuenow', '142')
+		expect(plot.getAttribute('aria-valuetext')).toMatch(/: 2$/)
+		await userEvent.click(within(perf).getByRole('button', { name: 'Previous 24h' }))
+		expect(within(perf).getByRole('button', { name: 'Previous 24h' })).toHaveAttribute(
+			'aria-pressed',
+			'false',
 		)
-		expect(within(where).getByText('edge-01')).toBeInTheDocument()
 	})
 
-	// #1954: each app under the lane has a swatch in its block's colour, so a block too
-	// narrow for its name is still known without hovering.
-	it("the legend gives each app a swatch in its block's colour", async () => {
+	it('lists the apps with their state, server and last deploy, and lays them out as a map by server', async () => {
 		api({
-			[`GET ${W}/overview?range=1h&compare=day`]: {
+			[OV]: {
 				body: overview({
+					appRequests: { p1: 42 },
 					servers: [
 						{
 							id: 'sv1',
@@ -529,12 +543,14 @@ describe('Home', () => {
 			},
 		})
 		renderAt('/w1')
-		const where = await screen.findByRole('region', { name: 'Where everything runs' })
-		const block = await within(where).findByRole('link', { name: 'Customer Portal' })
-		const entry = within(where).getByRole('link', { name: 'Customer Portal 1' })
-		const swatch = entry.querySelector('[data-swatch]') as HTMLElement
-		expect(swatch).not.toBeNull()
-		expect(swatch.style.getPropertyValue('--h')).toBe(block.style.getPropertyValue('--h'))
+		const apps = await region('Apps')
+		const row = await within(apps).findByRole('link', { name: /^Customer Portal/ })
+		expect(row).toHaveAttribute('href', '/w1/apps/p1')
+		expect(within(row).getByText('edge-01')).toBeInTheDocument()
+		expect(await within(row).findByText('42')).toBeInTheDocument()
+		await userEvent.click(within(apps).getByRole('radio', { name: 'Server map' }))
+		const host = within(apps).getByRole('region', { name: 'edge-01' })
+		expect(within(host).getByRole('link', { name: /Customer Portal/ })).toHaveAttribute('href', '/w1/apps/p1')
 	})
 
 	it('the Stackstead way counts apps that follow it', async () => {
@@ -544,12 +560,109 @@ describe('Home', () => {
 			},
 		})
 		renderAt('/w1')
-		const rest = await screen.findByLabelText('And the rest')
-		expect(await within(rest).findByText('0 of 1 apps follow it')).toBeInTheDocument()
-		expect(within(rest).getByText(/1 To do left/)).toBeInTheDocument()
+		const apps = await region('Apps')
+		expect(await within(apps).findByText(/0 of 1 apps follow it, 1 To do left/)).toBeInTheDocument()
 	})
 
-	it('a new workspace gets the guide, and no figures', async () => {
+	it('apps whose notes could not be read do not count as following the Stackstead way', async () => {
+		api({
+			[`GET ${W}/projects/p1/notes`]: {
+				status: 500,
+				body: { error: { code: 'internal', message: 'Something went wrong.' } },
+			},
+		})
+		renderAt('/w1')
+		const apps = await region('Apps')
+		expect(await within(apps).findByText(/could not be read/)).toBeInTheDocument()
+		expect(within(apps).queryByText(/1 of 1 apps follow it/)).not.toBeInTheDocument()
+	})
+
+	it('each server shows its apps, size, room and meters; an empty one offers its first app', async () => {
+		api({
+			[`GET ${W}/servers`]: { body: { servers: [server({ roomBytes: 3 * 1024 ** 3 })] } },
+			[OV]: { body: overview({ servers: [{ id: 'sv1', apps: [] }] }) },
+		})
+		renderAt('/w1')
+		const fleet = await region('Servers')
+		expect(await within(fleet).findByText(/0 apps · 4 vCPU · 8 GB · 3 GB room left/)).toBeInTheDocument()
+		expect(within(fleet).getByRole('meter', { name: 'edge-01 Disk' })).toHaveAttribute('aria-valuenow', '40')
+		expect(within(fleet).getByRole('link', { name: 'Add its first app' })).toHaveAttribute(
+			'href',
+			'/w1/new/app',
+		)
+	})
+
+	it('Recent activity shows a deploy under way first, with its step', async () => {
+		api({
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({ status: 'running' })] } },
+			[`GET ${W}/activity?limit=6`]: {
+				body: {
+					items: [
+						{
+							id: 1,
+							at: new Date().toISOString(),
+							actorKind: 'user',
+							actorLabel: 'Ada',
+							action: 'deploy',
+							targetKind: 'project',
+							targetId: 'p1',
+							summary: 'Deployed Customer Portal',
+							tag: '',
+							detail: null,
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1')
+		const act = await region('Recent activity')
+		const going = await within(act).findByText(/Customer Portal is deploying/)
+		const done = within(act).getByText('Deployed Customer Portal')
+		expect(going.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+		expect(within(act).getByRole('link', { name: 'View all' })).toHaveAttribute('href', '/w1/activity')
+	})
+
+	it('an unread source is named, and the rest still shows', async () => {
+		api({
+			[`GET ${W}/servers`]: {
+				status: 500,
+				body: { error: { code: 'internal', message: 'Something went wrong.' } },
+			},
+		})
+		renderAt('/w1')
+		expect(await screen.findByText(/the servers did not answer/)).toBeInTheDocument()
+		expect(screen.queryByText('Everything is running. Nothing needs you.')).not.toBeInTheDocument()
+		expect(await region('Performance')).toBeInTheDocument()
+		expect(within(await region('Servers')).getByText(/The servers could not be read/)).toBeInTheDocument()
+	})
+
+	it('never says nothing needs you when the deployments could not be read', async () => {
+		api({
+			[`GET ${W}/deployments?limit=50`]: {
+				status: 500,
+				body: { error: { code: 'internal', message: 'Something went wrong.' } },
+			},
+		})
+		renderAt('/w1')
+		expect(await screen.findByText(/the deployments did not answer/)).toBeInTheDocument()
+		expect(screen.queryByText(/Nothing needs you/)).not.toBeInTheDocument()
+	})
+
+	it('a failed overview says so, not no traffic and empty servers', async () => {
+		api({
+			[OV]: { status: 500, body: { error: { code: 'internal', message: 'Something went wrong.' } } },
+		})
+		renderAt('/w1')
+		const perf = await region('Performance')
+		expect(await within(perf).findByText('Could not be read')).toBeInTheDocument()
+		expect(within(perf).queryByText('No traffic yet')).not.toBeInTheDocument()
+		expect(within(await region('Servers')).getByText(/What runs here could not be read/)).toBeInTheDocument()
+		expect(screen.getByText(/the traffic and memory/)).toBeInTheDocument()
+	})
+})
+
+describe('Home, the first run', () => {
+	it('a new workspace gets the first run, and no panels', async () => {
 		api({
 			[`GET ${W}/servers`]: { body: { servers: [] } },
 			[`GET ${W}/projects`]: { body: { projects: [] } },
@@ -557,10 +670,10 @@ describe('Home', () => {
 		})
 		renderAt('/w1')
 		expect(await screen.findByText('Join your first server')).toBeInTheDocument()
-		expect(screen.queryByRole('region', { name: 'How everything is doing' })).not.toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'Performance' })).not.toBeInTheDocument()
 	})
 
-	it('draws the guide as v7 does (#1801): three step cards, the first thing to do marked, the rest waiting', async () => {
+	it('draws the first run as v10 does: a welcome, three steps, the first thing to do marked, the rest waiting', async () => {
 		api({
 			[`GET ${W}/servers`]: { body: { servers: [] } },
 			[`GET ${W}/projects`]: { body: { projects: [] } },
@@ -568,47 +681,46 @@ describe('Home', () => {
 		})
 		renderAt('/w1')
 		expect(
-			await screen.findByRole('heading', {
-				level: 1,
-				name: 'Welcome to Stackstead. Three steps to your first app.',
-			}),
+			await screen.findByRole('heading', { level: 1, name: 'Welcome to Stackstead.' }),
 		).toBeInTheDocument()
-		const guide = screen.getByRole('region', { name: 'Getting started' })
-		const cards = within(guide).getAllByRole('listitem')
-		expect(cards.map((c) => within(c).getByRole('heading', { level: 2 }).textContent)).toEqual([
+		expect(screen.getByRole('progressbar', { name: 'Steps done' })).toHaveAttribute('aria-valuenow', '0')
+		const steps = within(screen.getByRole('list', { name: 'Getting started' })).getAllByRole('listitem')
+		expect(steps.map((c) => within(c).getByRole('heading', { level: 2 }).textContent)).toEqual([
 			'Join your first server',
 			'Add your first app',
 			'Deploy it',
 		])
-		expect(cards.map((c) => c.dataset.state)).toEqual(['now', 'wait', 'wait'])
-		expect(within(cards[0]).getByRole('link', { name: 'Add a server' })).toHaveAttribute(
+		expect(steps.map((c) => c.dataset.state)).toEqual(['now', 'wait', 'wait'])
+		expect(steps[0]).toHaveAttribute('aria-current', 'step')
+		expect(within(steps[0]).getByRole('link', { name: 'Add a server' })).toHaveAttribute(
 			'href',
 			'/w1/new/server',
 		)
 		// With no server, the app step says what it waits for and offers nothing.
-		expect(within(cards[1]).getByText('Once a server has joined.')).toBeInTheDocument()
-		expect(within(cards[1]).queryByRole('link')).not.toBeInTheDocument()
+		expect(within(steps[1]).getByText('Once a server has joined.')).toBeInTheDocument()
+		expect(within(steps[1]).queryByRole('link')).not.toBeInTheDocument()
 	})
 
 	const states = () =>
-		within(screen.getByRole('region', { name: 'Getting started' }))
+		within(screen.getByRole('list', { name: 'Getting started' }))
 			.getAllByRole('listitem')
 			.map((c) => c.dataset.state)
 
-	it('keeps the guide after the app is added, until its first deploy has succeeded (#1801)', async () => {
+	it('keeps the first run after the app is added, until its first deploy has succeeded (#1801)', async () => {
 		api({ [`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } } })
 		renderAt('/w1')
 		const open = await screen.findByRole('link', { name: 'Open the app' })
 		expect(open).toHaveAttribute('href', '/w1/apps/p1')
 		expect(states()).toEqual(['done', 'done', 'now'])
-		expect(screen.queryByRole('region', { name: 'How everything is doing' })).not.toBeInTheDocument()
+		expect(screen.getByText('2 of 3 done')).toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'Performance' })).not.toBeInTheDocument()
 	})
 
-	it('a first deploy that failed ends the guide: its failure is what needs you (#1801)', async () => {
+	it('a first deploy that failed ends the first run: its failure is what needs you (#1801)', async () => {
 		api({ [`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({ status: 'failed' })] } } })
 		renderAt('/w1')
-		expect(await screen.findByRole('region', { name: 'How everything is doing' })).toBeInTheDocument()
-		expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument()
+		expect(await region('Needs attention')).toBeInTheDocument()
+		expect(screen.queryByRole('list', { name: 'Getting started' })).not.toBeInTheDocument()
 	})
 
 	it('an old deploy of a deleted app does not tick the deploy step (#1801)', async () => {
@@ -617,15 +729,9 @@ describe('Home', () => {
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({ status: 'succeeded' })] } },
 		})
 		renderAt('/w1')
+		await screen.findByRole('list', { name: 'Getting started' })
 		await screen.findByRole('link', { name: 'Add an app' })
 		expect(states()).toEqual(['done', 'now', 'wait'])
-	})
-
-	it('a workspace whose app has deployed gets the main Home, not the guide (#1801)', async () => {
-		api()
-		renderAt('/w1')
-		expect(await screen.findByRole('region', { name: 'How everything is doing' })).toBeInTheDocument()
-		expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument()
 	})
 
 	it('ticks no step while the servers are being read (#1801)', async () => {
@@ -635,7 +741,7 @@ describe('Home', () => {
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		})
 		renderAt('/w1')
-		await screen.findByRole('region', { name: 'Getting started' })
+		await screen.findByRole('list', { name: 'Getting started' })
 		expect(states()).toEqual(['wait', 'wait', 'wait'])
 		expect(screen.queryByRole('link', { name: 'Add a server' })).not.toBeInTheDocument()
 	})
@@ -650,7 +756,7 @@ describe('Home', () => {
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		})
 		renderAt('/w1')
-		expect(await screen.findByText('The servers could not be read.')).toBeInTheDocument()
+		expect((await screen.findAllByText('The servers could not be read.')).length).toBeGreaterThan(0)
 		expect(states()).toEqual(['wait', 'wait', 'wait'])
 	})
 
@@ -677,52 +783,17 @@ describe('Home', () => {
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		})
 		renderAt('/w1')
-		await screen.findByRole('link', { name: 'Add an app' })
-		const cards = within(screen.getByRole('region', { name: 'Getting started' })).getAllByRole('listitem')
-		expect(cards.map((c) => c.dataset.state)).toEqual(['done', 'now', 'wait'])
-		expect(within(cards[0]).getByText('Done')).toBeInTheDocument()
-		expect(within(cards[0]).queryByRole('link')).not.toBeInTheDocument()
-		expect(within(cards[2]).getByText('Ticks when the app is live.')).toBeInTheDocument()
-	})
-
-	it('the guide stays after the server joins, until there is an app (#414)', async () => {
-		api({
-			[`GET ${W}/projects`]: { body: { projects: [] } },
-			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
-		})
-		renderAt('/w1')
+		await screen.findByRole('list', { name: 'Getting started' })
 		const add = await screen.findByRole('link', { name: 'Add an app' })
 		expect(add).toHaveAttribute('href', '/w1/new/app')
+		const steps = within(screen.getByRole('list', { name: 'Getting started' })).getAllByRole('listitem')
+		expect(steps.map((c) => c.dataset.state)).toEqual(['done', 'now', 'wait'])
+		expect(within(steps[0]).getAllByText('Done').length).toBeGreaterThan(0)
+		expect(within(steps[0]).queryByRole('link')).not.toBeInTheDocument()
+		expect(within(steps[2]).getByText('Ticks when the app is live.')).toBeInTheDocument()
 	})
 
-	it('an unread source is named, and the rest still shows', async () => {
-		api({
-			[`GET ${W}/servers`]: {
-				status: 500,
-				body: { error: { code: 'internal', message: 'Something went wrong.' } },
-			},
-		})
-		renderAt('/w1')
-		expect(await screen.findByText(/the servers did not answer/)).toBeInTheDocument()
-		expect(
-			screen.queryByRole('heading', { level: 1, name: 'Everything is running. Nothing needs you.' }),
-		).not.toBeInTheDocument()
-		expect(await screen.findByRole('region', { name: 'How everything is doing' })).toBeInTheDocument()
-	})
-
-	it('never says nothing needs you when the deployments could not be read', async () => {
-		api({
-			[`GET ${W}/deployments?limit=50`]: {
-				status: 500,
-				body: { error: { code: 'internal', message: 'Something went wrong.' } },
-			},
-		})
-		renderAt('/w1')
-		expect(await screen.findByText(/the deployments did not answer/)).toBeInTheDocument()
-		expect(screen.queryByText(/Nothing needs you/)).not.toBeInTheDocument()
-	})
-
-	it("a viewer's first-run guide does not offer what they cannot do", async () => {
+	it("a viewer's first run does not offer what they cannot do", async () => {
 		mockApi({
 			'GET /api/v1/setup/status': { body: { needed: false } },
 			'GET /api/v1/me': {
@@ -740,47 +811,10 @@ describe('Home', () => {
 	})
 })
 
-describe('Home, V7', () => {
-	it('what needs you comes first as flat strips, with the fix beside', async () => {
-		api({ [`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({ status: 'failed' })] } } })
-		renderAt('/w1')
-		const strip = (await screen.findAllByRole('article')).find((a) => a.dataset.tone === 'err')
-		expect(strip).toBeDefined()
-		const where = screen.getByRole('region', { name: 'How everything is doing' })
-		expect(strip?.compareDocumentPosition(where) ?? 0).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-	})
-
-	it('says in words how the last hour compares with the same hour yesterday', async () => {
-		const mine = Array(60).fill(20)
-		const was = Array(60).fill(10)
+describe('Home, the Stackstead fact and the control server', () => {
+	it('says how far an update has gone', async () => {
 		api({
-			[`GET ${W}/overview?range=1h&compare=day`]: {
-				body: overview({
-					traffic: { requests: mine, r5xx: Array(60).fill(0), p50Ms: Array(60).fill(84) },
-					before: { requests: was, r5xx: Array(60).fill(0), p50Ms: Array(60).fill(84) },
-					lastMinute: { requests: 20, failedPct: 0, p50Ms: 84 },
-				}),
-			},
-		})
-		renderAt('/w1')
-		const figs = await screen.findByRole('region', { name: 'How everything is doing' })
-		expect(await within(figs).findByText('Up 100% on yesterday')).toBeInTheDocument()
-	})
-
-	it('Where everything runs and Now sit side by side, and the rest is one strip of facts', async () => {
-		api()
-		renderAt('/w1')
-		const rest = await screen.findByLabelText('And the rest')
-		expect(within(rest).getByText('Backups', { selector: 'dt' })).toBeInTheDocument()
-		expect(within(rest).getByText('The Stackstead way')).toBeInTheDocument()
-		expect(await within(rest).findByText(/^1 app, \d+ parts?$/)).toBeInTheDocument()
-		expect(screen.getByRole('region', { name: 'Now' })).toBeInTheDocument()
-	})
-})
-
-describe('Home, the Stackstead fact (home7)', () => {
-	it('says how far an update has gone, and has no What changes? (the drawing has none on Home)', async () => {
-		api({
+			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: false } },
 			'GET /api/v1/admin/updates': {
 				body: {
 					running: '0.8.0',
@@ -791,66 +825,47 @@ describe('Home, the Stackstead fact (home7)', () => {
 			},
 		})
 		renderAt('/w1')
-		const rest = await screen.findByLabelText('And the rest')
-		expect(await within(rest).findByText('Updating, 50%')).toBeInTheDocument()
-		expect(within(rest).queryByText('What changes?')).not.toBeInTheDocument()
+		const fleet = await region('Servers')
+		expect(await within(fleet).findByText('Stackstead 0.8.0, updating, 50%')).toBeInTheDocument()
 	})
 
 	it('an offer says it is ready, with Update now beside it', async () => {
 		api({
-			'GET /api/v1/admin/updates': {
-				body: { running: '0.8.0', channel: 'rc', offer: { version: '0.8.1' } },
-			},
+			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: true } },
+			'GET /api/v1/admin/updates': { body: { running: '0.8.0', channel: 'rc', offer: { version: '0.8.1' } } },
 		})
 		renderAt('/w1')
-		const rest = await screen.findByLabelText('And the rest')
-		expect(await within(rest).findByText(/0\.8\.1 is ready/)).toBeInTheDocument()
-		expect(within(rest).getByRole('link', { name: 'Update now' })).toBeInTheDocument()
+		const fleet = await region('Servers')
+		expect(await within(fleet).findByText(/0\.8\.1 is ready/)).toBeInTheDocument()
+		expect(within(fleet).getByRole('link', { name: 'Update now' })).toBeInTheDocument()
+	})
+
+	it('shows a workspace owner who is not an instance admin the control server, not a link to it (#1742)', async () => {
+		api({
+			'GET /api/v1/me': { body: { ...ME, user: { ...ME.user, instanceAdmin: false } } },
+			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: true } },
+		})
+		renderAt('/w1')
+		const fleet = await region('Servers')
+		const name = await within(fleet).findByText('control-01')
+		expect(name.closest('a')).toBeNull()
+		expect(within(fleet).getByText('Control server · runs Stackstead')).toBeInTheDocument()
+		expect(within(fleet).getByText('Stackstead 0.8.0')).toBeInTheDocument()
 	})
 })
 
-describe('Home, review fixes', () => {
-	it('says nothing is all clear while it is still looking', () => {
+describe('Home, backups and certificates', () => {
+	it('says the words today’s Home led with', () => {
 		expect(headline(0, false, true)).toBe('Looking at everything…')
 		expect(headline(0, false, false)).toBe('Everything is running. Nothing needs you.')
 		expect(headline(2, false, false, 5)).toBe('5 apps are running. 2 things need you.')
 	})
 
-	it('a failed overview says so, not no traffic and empty servers', async () => {
-		api({
-			[`GET ${W}/overview?range=1h&compare=day`]: {
-				status: 500,
-				body: { error: { code: 'internal', message: 'Something went wrong.' } },
-			},
-		})
-		renderAt('/w1')
-		const figs = await screen.findByRole('region', { name: 'How everything is doing' })
-		expect((await within(figs).findAllByText('Could not be read')).length).toBeGreaterThan(0)
-		expect(within(figs).queryByText('No traffic yet')).not.toBeInTheDocument()
-		const where = screen.getByRole('region', { name: 'Where everything runs' })
-		expect(await within(where).findByText(/could not be read/)).toBeInTheDocument()
-		expect(within(where).queryByText('Nothing runs here yet.')).not.toBeInTheDocument()
-		expect(screen.getByText(/the traffic and memory/)).toBeInTheDocument()
-	})
-
-	it('apps whose notes could not be read do not count as following the Stackstead way', async () => {
-		api({
-			[`GET ${W}/projects/p1/notes`]: {
-				status: 500,
-				body: { error: { code: 'internal', message: 'Something went wrong.' } },
-			},
-		})
-		renderAt('/w1')
-		const rest = await screen.findByLabelText('And the rest')
-		expect(await within(rest).findByText(/could not be read/)).toBeInTheDocument()
-		expect(within(rest).queryByText(/1 of 1 apps follow it/)).not.toBeInTheDocument()
-	})
-
 	it('with no backups set up, says so instead of a missed night', async () => {
 		api()
 		renderAt('/w1')
-		const rest = await screen.findByLabelText('And the rest')
-		expect(await within(rest).findByText(/No backups are set up yet/)).toBeInTheDocument()
+		const totals = await region('Workspace totals')
+		expect(await within(totals).findByText('No backups are set up yet')).toBeInTheDocument()
 	})
 
 	it('"last night" is the last 24 hours, not the calendar date', async () => {
@@ -864,53 +879,66 @@ describe('Home, review fixes', () => {
 			},
 		})
 		renderAt('/w1')
-		const rest = await screen.findByLabelText('And the rest')
-		expect(await within(rest).findByText('Every night finished')).toBeInTheDocument()
+		const totals = await region('Workspace totals')
+		expect(await within(totals).findByText('All finished')).toBeInTheDocument()
 	})
 
-	it('Certificates says all valid and when the next one renews (#862)', async () => {
+	it('an old backup says how long ago it was, never only a clock time', async () => {
+		const at = new Date(Date.now() - 5 * 86_400_000).toISOString()
+		api({
+			[`GET ${W}/backups/coverage`]: {
+				body: { services: [{ serviceId: 's1', service: 'booking-api', kind: 'app', state: 'covered' }] },
+			},
+			[`GET ${W}/backups/runs?limit=300`]: {
+				body: { runs: [{ id: 'r1', serviceId: 's1', status: 'succeeded', queuedAt: at, finishedAt: at }] },
+			},
+		})
+		renderAt('/w1')
+		const totals = await region('Workspace totals')
+		expect(await within(totals).findByText('Nothing backed up in the last 24 hours')).toBeInTheDocument()
+		expect(within(totals).getByText('5d ago')).toBeInTheDocument()
+	})
+
+	it('totals still being read say so, never 0', async () => {
+		const wait = () => new Promise<never>(() => {})
+		const fetched = globalThis.fetch
+		api()
+		const answered = globalThis.fetch
+		globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+			/\/(projects|servers|deployments\?limit=200|backups\/runs\?limit=300)$/.test(String(input))
+				? wait()
+				: answered(input, init)) as typeof fetch
+		try {
+			renderAt('/w1')
+			const totals = await region('Workspace totals')
+			expect(within(totals).getAllByText('Looking…')).toHaveLength(4)
+			expect(within(totals).getAllByText('—')).toHaveLength(4)
+			expect(within(totals).queryByText('0')).not.toBeInTheDocument()
+		} finally {
+			globalThis.fetch = fetched
+		}
+	})
+
+	it('certificates say all valid and when the next one renews (#862)', async () => {
 		const next = new Date(Date.now() + 41 * 86_400_000 - 3_600_000).toISOString()
-		api({
-			[`GET ${W}/overview?range=1h&compare=day`]: {
-				body: overview({ certificates: { count: 3, notValid: 0, nextRenewAt: next } }),
-			},
-		})
+		api({ [OV]: { body: overview({ certificates: { count: 3, notValid: 0, nextRenewAt: next } }) } })
 		renderAt('/w1')
-		const rest = await screen.findByLabelText('And the rest')
-		expect(await within(rest).findByText('All valid')).toBeInTheDocument()
-		expect(within(rest).getByText('Next renews in 41 days, by itself')).toBeInTheDocument()
+		expect(
+			await screen.findByText(/Certificates: all valid, the next renews in 41 days, by itself/),
+		).toBeInTheDocument()
 	})
 
-	it('Certificates names how many are not valid and points to Addresses', async () => {
-		api({
-			[`GET ${W}/overview?range=1h&compare=day`]: {
-				body: overview({ certificates: { count: 3, notValid: 1, nextRenewAt: null } }),
-			},
-		})
+	it('certificates name how many are not valid and point to Addresses', async () => {
+		api({ [OV]: { body: overview({ certificates: { count: 3, notValid: 1, nextRenewAt: null } }) } })
 		renderAt('/w1')
-		const rest = await screen.findByLabelText('And the rest')
-		expect(await within(rest).findByText('1 of 3 not valid')).toBeInTheDocument()
-		expect(within(rest).getByRole('link', { name: 'Addresses' })).toHaveAttribute('href', '/w1/addresses')
+		const line = await screen.findByText(/Certificates: 1 of 3 not valid/)
+		expect(within(line).getByRole('link', { name: 'Addresses' })).toHaveAttribute('href', '/w1/addresses')
 	})
 
-	it('with no certificate known, leaves Certificates out', async () => {
+	it('with no certificate known, leaves them out', async () => {
 		api()
 		renderAt('/w1')
-		const rest = await screen.findByLabelText('And the rest')
-		await within(rest).findByText(/No backups are set up yet/)
-		expect(within(rest).queryByText('Certificates')).not.toBeInTheDocument()
-	})
-})
-
-describe('the control server (#1742)', () => {
-	it('shows a workspace owner who is not an instance admin the control server, not a link to it (#1742)', async () => {
-		api({
-			'GET /api/v1/me': { body: { ...ME, user: { ...ME.user, instanceAdmin: false } } },
-			'GET /api/v1/control': { body: { name: 'control-01', running: '0.8.0', newerReady: true } },
-		})
-		renderAt('/w1')
-		const name = await screen.findByText('control-01', { selector: 'b' })
-		expect(name.closest('a')).toBeNull()
-		expect(screen.getByText('Runs Stackstead')).toBeInTheDocument()
+		await region('Workspace totals')
+		expect(screen.queryByText(/Certificates:/)).not.toBeInTheDocument()
 	})
 })

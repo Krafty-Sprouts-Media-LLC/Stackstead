@@ -63,6 +63,11 @@ export function agoShort(iso: string, now = Date.now()): string {
 	return `${Math.round(s / 86400)} d ago`
 }
 
+/** How long ago, as v10's panels say it (redesign/v10 rel8): "just now", "41m ago", "7h ago", "2d ago". */
+export function agoTiny(iso: string, now = Date.now()): string {
+	return agoShort(iso, now).replace(' min ago', 'm ago').replace(' h ago', 'h ago').replace(' d ago', 'd ago')
+}
+
 /** "just now", "5 min ago", "3 h ago", "2 days ago". */
 export function ago(iso: string | null | undefined, now = Date.now()): string {
 	if (!iso) return 'never'

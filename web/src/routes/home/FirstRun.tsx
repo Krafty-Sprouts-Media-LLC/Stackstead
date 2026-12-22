@@ -1,19 +1,35 @@
-// Home for a workspace with no app yet (#414, #1801): the first-run guide, built
-// to redesign/v7's #/home-empty (views/home-empty7.js, .h7e-* in app.css). Three
-// step cards that tick themselves from real data: a server has joined, an app
-// was added, its first deploy is live. The first step still to do is the one
-// with a button; the rest say what they wait for.
+// The first run (#414, #1801), v10 (redesign/v10 core/views/home-empty7.js, welcome.css .hello11
+// and .todo11, opened with ?now=1 at #/home-empty): a welcome with how far along the person is,
+// then three steps in one list that tick themselves from real data: a server has joined, an app
+// was added, its first deploy is live. The first step still to do stands out, with its button
+// for those who may take it; the others say what they wait for.
 import type { ReactNode } from 'react'
 import type { Role } from '@/api/types'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
+import { StateBadge } from '@/components/panel'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { atLeast } from '@/workspace'
 
 type StepState = 'done' | 'now' | 'wait'
 
-/** The guide, for workspace ws. */
+/** The product mark's three layers, large (redesign/v10 signin.js layers11). Decoration only. */
+function Layers({ className }: { className?: string }) {
+	return (
+		<svg viewBox="0 0 320 300" aria-hidden className={cn('text-logo-1', className)}>
+			<g fill="none" stroke="currentColor" opacity="0.22">
+				<path d="M160 14 306 92l-146 78L14 92z" />
+				<path d="M14 208l146 78 146-78" />
+			</g>
+			<path fill="var(--logo-3)" d="M46 176l114 61 114-61v26l-114 61-114-61z" opacity="0.75" />
+			<path fill="var(--logo-2)" d="M46 134l114 61 114-61v26l-114 61-114-61z" opacity="0.88" />
+			<path fill="var(--layers-top)" d="m46 104 114-61 114 61-114 61z" />
+		</svg>
+	)
+}
+
+/** The first run, for workspace ws. */
 export function FirstRun({
 	ws,
 	role,
@@ -71,88 +87,122 @@ export function FirstRun({
 	const at = read ? steps.findIndex((s) => !s.done) : -1
 	const stateOf = (i: number): StepState =>
 		!read ? 'wait' : steps[i].done ? 'done' : i === at ? 'now' : 'wait'
+	const done = read ? steps.filter((s) => s.done).length : 0
 
 	return (
-		<div className="@container mt-1.5 grid gap-8.5" data-v7="h7e">
-			<header className="grid gap-1" data-v7="h7-head">
-				<h1 className="text-say font-semibold tracking-say" data-v7="h7-say">
-					Welcome to Stackstead.{' '}
-					<span data-v7="h7-say-sub" className="font-medium text-ink-2">
-						Three steps to your first app.
-					</span>
-				</h1>
-				<p data-v7="h7e-lead" className="mt-1.5 text-ink-2">
-					Each step ticks itself when it is done.
-				</p>
-			</header>
-			<section aria-label="Getting started">
-				<ol data-v7="h7e-steps" className="m-0 grid list-none grid-cols-1 gap-3.5 p-0 @steps:grid-cols-3">
+		<div className="@container/page">
+			<div data-v7="first" className="mx-auto my-1 max-w-305 leading-normal tracking-body wrap-anywhere">
+				<section
+					aria-label="Welcome"
+					data-v7="hello"
+					className="flex items-center justify-between gap-7.5 overflow-hidden rounded-card border border-line-strong wash-hello max-page:rounded-13 px-hello shadow-panel"
+				>
+					<div className="min-w-0 flex-1 py-9.5 @max-first-s/page:py-6.5">
+						<h1 data-v7="hello-h" className="text-page font-hello tracking-title8">
+							Welcome to Stackstead.
+						</h1>
+						<p data-v7="hello-p" className="mt-1.5 leading-start text-ink-2">
+							Three steps to your first app. Each step ticks itself when it is done.
+						</p>
+						<div data-v7="prog" className="mt-5.5 flex items-center gap-3.5">
+							<div
+								role="progressbar"
+								aria-label="Steps done"
+								aria-valuemin={0}
+								aria-valuemax={steps.length}
+								aria-valuenow={done}
+								className="h-1.75 w-full max-w-62.5 overflow-hidden rounded-9 bg-fill-2"
+							>
+								<span
+									className="block h-full rounded-9 bg-brand transition-all motion-reduce:transition-none"
+									style={{ width: `${(done / steps.length) * 100}%` }}
+								/>
+							</div>
+							<small className="text-note whitespace-nowrap text-ink-3">
+								{read
+									? `${done} of ${steps.length} done`
+									: servers === 'error'
+										? 'The servers could not be read.'
+										: 'Looking at the servers…'}
+							</small>
+						</div>
+					</div>
+					<Layers className="-my-3 w-50 shrink-0 @max-first-s/page:hidden" />
+				</section>
+				<ol
+					aria-label="Getting started"
+					data-v7="todo"
+					className="m-0 mt-5 list-none overflow-hidden rounded-card border border-line-strong bg-surface p-0 max-page:rounded-13 shadow-panel"
+				>
 					{steps.map((s, i) => {
 						const state = stateOf(i)
-						let foot: ReactNode
-						if (!read && i === 0)
-							foot = (
-								<span data-v7="h7e-note" className="text-note text-ink-3">
-									{servers === 'error' ? 'The servers could not be read.' : 'Looking at the servers…'}
-								</span>
-							)
-						else if (state === 'done')
-							foot = (
-								<span data-v7="h7e-ok" className="text-note font-medium text-ok-ink">
+						let end: ReactNode
+						if (state === 'done')
+							end = (
+								<StateBadge tone="ok" className="font-badge-s @max-first-s/page:ml-12.5">
 									Done
-								</span>
+								</StateBadge>
 							)
 						else if (state === 'now' && s.action)
-							foot = (
-								<Go data-v7="h7e-btn" href={s.action.href} className={buttonVariants({ size: 'sm' })}>
-									{s.action.plus && <Glyph name="plus" size="sm" aria-hidden="true" />}
+							end = (
+								<Go
+									data-v7="step-btn"
+									href={s.action.href}
+									className={cn(buttonVariants(), 'shrink-0 @max-first-s/page:ml-12.5')}
+								>
+									{s.action.plus && <Glyph name="plus" />}
 									{s.action.label}
 								</Go>
 							)
 						else
-							foot = (
-								<span data-v7="h7e-note" className="text-note text-ink-3">
-									{s.note}
-								</span>
+							end = (
+								<small
+									data-v7="step-note"
+									className="block max-w-47.5 text-right text-note text-ink-3 @max-first-s/page:ml-12.5 @max-first-s/page:max-w-none @max-first-s/page:text-left"
+								>
+									{!read && i === 0
+										? servers === 'error'
+											? 'The servers could not be read.'
+											: 'Looking at the servers…'
+										: s.note}
+								</small>
 							)
 						return (
 							<li
 								key={s.title}
 								data-state={state}
-								data-v7="h7e-step"
-								className="flex min-w-0 flex-col rounded-card bg-surface px-5 pt-5 pb-4.5 shadow-line transition-card hover:shadow-edge"
+								data-v7="step"
+								aria-current={state === 'now' ? 'step' : undefined}
+								className={cn(
+									'flex items-center gap-5 px-pad10 py-6 max-page:px-4 not-first:border-t not-first:border-line @max-first-s/page:flex-wrap @max-first-s/page:items-start @max-first-s/page:gap-x-3.5 @max-first-s/page:gap-y-3 @max-first-s/page:py-4.75',
+									state === 'now' && 'bg-brand-soft',
+								)}
 							>
 								<span
-									data-v7="h7e-n"
+									data-v7="step-n"
 									className={cn(
-										'grid size-7 place-items-center rounded-half font-semibold text-note tabular-nums',
-										state === 'done' && 'bg-ok-soft text-ok-ink shadow-step-done',
-										state === 'now' && 'bg-brand-soft text-brand shadow-step-now',
-										state === 'wait' && 'text-ink-3 shadow-step-wait',
+										'grid size-9 shrink-0 place-items-center rounded-half border font-semibold text-sline tabular-nums',
+										state === 'done' && 'border-transparent bg-ok-soft text-ok-ink',
+										state === 'now' && 'border-brand bg-brand text-brand-ink',
+										state === 'wait' && 'border-line-strong text-ink-3',
 									)}
 								>
-									{state === 'done' ? <Glyph name="check" size="sm" aria-hidden="true" /> : i + 1}
+									{state === 'done' ? <Glyph name="check" size="sm" label="Done" /> : i + 1}
 								</span>
-								<h2
-									data-v7="h7e-t"
-									className={cn(
-										'mt-3.5 font-semibold text-sec tracking-h2',
-										state === 'done' && 'text-ink-3 line-through decoration-line-strong',
-									)}
-								>
-									{s.title}
-								</h2>
-								<p data-v7="h7e-c" className="mt-1 text-ink-2">
-									{s.text}
-								</p>
-								<div data-v7="h7e-a" className="mt-auto flex min-h-11.5 items-center pt-4">
-									{foot}
+								<div className="min-w-0 flex-1 @max-first-s/page:basis-step">
+									<h2 data-v7="step-t" className="text-h2 leading-snug font-panel tracking-step">
+										{s.title}
+									</h2>
+									<p data-v7="step-c" className="mt-0.75 leading-start text-ink-2">
+										{s.text}
+									</p>
 								</div>
+								{end}
 							</li>
 						)
 					})}
 				</ol>
-			</section>
+			</div>
 		</div>
 	)
 }

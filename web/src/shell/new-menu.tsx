@@ -77,7 +77,7 @@ export function newItems(ctx: {
  * The New button and its menu. In the v10 workspace menu (variant rail) it is a full row, "New",
  * above the links (redesign/v10 global82 .add82); folded, its plus alone.
  */
-export function NewMenu({ variant, folded = false }: { variant?: 'rail'; folded?: boolean } = {}) {
+export function NewMenu({ variant, folded = false }: { variant?: 'rail' | 'page'; folded?: boolean } = {}) {
 	const ws = useWorkspace()
 	const id = ws?.id ?? ''
 	const navigate = useNavigate()
@@ -124,6 +124,22 @@ export function NewMenu({ variant, folded = false }: { variant?: 'rail'; folded?
 					>
 						<Glyph name="plus" className="size-4.5 shrink-0 text-rail-add" />
 						{!folded && <span>New</span>}
+					</DropdownMenuTrigger>
+				) : variant === 'page' ? (
+					// The Overview's own New (redesign/v10 new8 .create8): a primary button with its words.
+					<DropdownMenuTrigger
+						render={
+							<button
+								type="button"
+								data-v7="create"
+								title="New: an app, a server, a database"
+								className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-8 bg-brand px-3 text-ui font-nav-on whitespace-nowrap text-brand-ink shadow-primary transition-colors hover:bg-brand-2"
+							/>
+						}
+					>
+						<Glyph name="plus" />
+						New
+						<Glyph name="down" size="sm" />
 					</DropdownMenuTrigger>
 				) : (
 					<DropdownMenuTrigger
