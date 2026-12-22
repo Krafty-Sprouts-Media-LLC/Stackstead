@@ -48,6 +48,18 @@ export const APP_SECTIONS = [
 export type ProjectSection = (typeof APP_SECTIONS)[number] | 'services'
 type Tab = Exclude<ProjectSection, 'services'>
 
+/** The tabs that are a tool of their own (redesign/v10 .toolhead82): the page's name is the heading (#2046 step 4b). */
+const TOOLS: Partial<Record<Tab, string>> = {
+	deployments: 'Deployments',
+	environments: 'Environments',
+	metrics: 'Metrics',
+	logs: 'Logs',
+	terminal: 'Terminal',
+	files: 'Files',
+	variables: 'Variables',
+	domains: 'Addresses',
+}
+
 /** One app at one of its sections; env is the environment name from the address. */
 /** The tabs rebuilt to V7, which use the page's full width (the rest keep v6's until theirs). */
 const V7_TABS = new Set<string>([
@@ -191,12 +203,12 @@ function AppSectionView({
 
 	return (
 		// The app's header spans V7's page width; a tab keeps v6's width until its V7 page is built.
-		<div className={cn('pb-3', section === 'environments' && '@container/page tracking-body')}>
+		<div className={cn('pb-3', TOOLS[section] && '@container/page tracking-body')}>
 			<AppTop
 				p={p}
 				env={env}
 				tab={section}
-				tool={section === 'environments' ? 'Environments' : undefined}
+				tool={TOOLS[section]}
 				deployOpen={deployingApp}
 				onDeployOpen={setDeployingApp}
 			/>
@@ -204,17 +216,17 @@ function AppSectionView({
 			{/* Settings' own top margin adds to this one, as the drawing's .tab-body padding does. */}
 			<div
 				className={cn(
-					section === 'settings' ? 'pt-7' : section === 'environments' ? 'max-page:mt-4.5' : 'mt-7',
+					section === 'settings' ? 'pt-7' : TOOLS[section] ? 'max-page:mt-4.5' : 'mt-7',
 					!V7_TABS.has(section) && 'max-w-270',
 				)}
 			>
 				{section === 'deployments' && (
-					<div className="grid grid-cols-1 gap-10">
+					<div className="grid grid-cols-1 gap-5">
 						<AppDeployments
 							p={p}
 							env={current}
 							canDeploy={atLeast(w.role, 'developer')}
-							onDeploy={() => setDeployingApp(true)}
+							settingsHref={`${base0}/settings?sec=deploys${p.environments.length > 1 && current ? `&env=${encodeURIComponent(current.name)}` : ''}`}
 						/>
 						<ScheduledRuns parts={servicesOf(current, false).filter((x) => x.kind === 'app')} />
 					</div>

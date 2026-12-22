@@ -409,6 +409,10 @@
 	/* A panel's own width below which the chart keeps every other time (redesign/v10 responsive.css 570px). */
 	--container-perf-s: 570px;
 	/* A panel's own widths at which its rows and figures tighten (redesign/v10 responsive.css). */
+	/* V10's tool pages (redesign/v10 interiors.css): the heading drops its app link below 650px, and the
+	   Release history folds to two lines below 740px. */
+	--container-tool: 650px;
+	--container-history: 740px;
 	--container-row-m: 680px;
 	--container-row-xs: 445px;
 	--color-compare: var(--compare);
@@ -856,6 +860,13 @@
 @utility grid-cols-previews {
 	/* v10's previews table (.e7b-p.e7b-row). */
 	grid-template-columns: minmax(200px, 1.6fr) 130px 120px minmax(120px, 1fr) minmax(170px, 1.4fr) 140px 190px;
+}
+@utility grid-cols-history {
+	/* v10's Release history (redesign/v10 interiors.css .history82>a). */
+	grid-template-columns: 34px minmax(0, 1fr) 12% 115px 12% 16px;
+}
+@utility grid-cols-history-s {
+	grid-template-columns: 32px minmax(0, 1fr) auto;
 }
 @utility grid-cols-dl {
 	grid-template-columns: minmax(0, 1fr) auto;

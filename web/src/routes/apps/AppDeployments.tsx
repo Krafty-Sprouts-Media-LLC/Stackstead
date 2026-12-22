@@ -1,27 +1,25 @@
-// An app's Deployments tab, plainer (redesign/v7/views/deploys7.js; #1794, the
-// design the owner approved on 2026-12-11). Live now says in words what each
-// part runs and when a push deploys by itself, with Roll back and Deploy now
-// beside it; a deploy that is going is a strip (progress, the step in words,
-// Watch it, Cancel); earlier deploys are grouped by day with All / Code /
-// Settings, each row a title, what started it, its parts, the time and how it
-// ended, and opens its own page. One footnote explains Replaced.
+// An app's Deployments (redesign/v10 interiors.js tabDeploys7, .livebuild82 and .history82; #2046
+// step 4b, on what #1794 says in words). The strip on top is what is live: its version, branch and
+// server, then what each part runs and when a push deploys by itself. A deploy that is going is a
+// strip with its step in words, Watch it and Cancel. Release history lists every deploy, with
+// counts to narrow it; each row opens its own page. Deploy itself is in the page's heading.
 
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { Environment, Project } from '@/api/apps'
 import { serviceQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
-import { Glyph } from '@/components/glyph'
+import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
+import { Jump, Panel, StateBadge, SymbolTile } from '@/components/panel'
 import { Seg } from '@/components/seg'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { clock, localUtcClocks, whenIn, zoneName } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { updateWords } from '@/lib/version'
+import { localUtcClocks, whenIn, zoneName } from '@/lib/format'
+import { shortTag, updateWords } from '@/lib/version'
 import { BuiltOnGitHub } from '@/routes/apps/build-where'
 import {
 	type AppTrigger,
@@ -36,7 +34,6 @@ import {
 } from '@/routes/apps/deploy-entries'
 import {
 	arrivalRows,
-	dayName,
 	goingSteps,
 	kindOf,
 	liveMeta,
@@ -81,13 +78,33 @@ function Mono({ text, words }: { text: string; words: string[] }) {
 	)
 }
 
-/** A deploy's state as a word in a pill, in the tag colours. */
-const PILL: Record<string, string> = {
-	ok: 'bg-ok-soft text-ok-ink',
-	bad: 'bg-err-soft text-err-ink',
-	warn: 'bg-warn-soft text-warn-ink',
-	run: 'bg-brand-soft text-brand',
-	off: 'bg-fill text-ink-2',
+/** A deploy's state as its badge's colour. */
+const BADGE = { ok: 'ok', bad: 'err', warn: 'warn', run: 'run', off: 'off' } as const
+
+/** What Release history can be narrowed to: how a deploy stands, or what it changed. */
+const FILTERS = {
+	all: ['All', () => true],
+	going: ['Deploying', isGoing],
+	live: ['Live', (e) => e.live],
+	failed: ['Failed', (e) => e.state === 'failed' || e.state === 'partial'],
+	code: ['Code', (e) => kindOf(e) === 'code'],
+	settings: ['Settings', (e) => kindOf(e) === 'settings'],
+} satisfies Record<string, [string, (e: Entry) => boolean]>
+type Filter = keyof typeof FILTERS
+
+/** One fact of the strip on top: a symbol, its name, and what it is. */
+function Fact({ glyph, name, children }: { glyph: GlyphName; name: string; children: ReactNode }) {
+	return (
+		<div className="flex min-w-0 items-center gap-3">
+			<Glyph name={glyph} className="shrink-0 text-brand" />
+			<div className="min-w-0">
+				<dt className="mb-1 text-fine text-ink-3">{name}</dt>
+				<dd data-v7="live-fact" className="m-0 text-sline font-name wrap-anywhere">
+					{children}
+				</dd>
+			</div>
+		</div>
+	)
 }
 
 /** The strip of a deploy that is going: the step in words, Watch it and Cancel. */
@@ -126,7 +143,7 @@ function Going({
 		<section
 			aria-label="Deploying now"
 			data-v7="d7-going"
-			className="grid gap-3 rounded-card bg-brand-soft px-6 py-4.5"
+			className="grid gap-3 rounded-card border border-brand/25 bg-brand-soft px-5.5 py-4.5"
 		>
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div>
@@ -166,7 +183,7 @@ function Going({
 	)
 }
 
-/** One earlier deploy: its title, what started it, its parts, when and how long, and how it ended. */
+/** One deploy: its state's symbol, its title, what started it and its parts, its commit, how it ended, and when. */
 function Row({
 	e,
 	title,
@@ -180,54 +197,64 @@ function Row({
 }) {
 	const w = useCurrentWorkspace()
 	const word = entryWord(e)
+	const tone = BADGE[word.tone]
 	const t = took(e.startedAt, e.finishedAt)
 	return (
 		<li
-			data-v7="d7-row"
-			className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-5 py-4 first:border-t-0"
+			data-v7="history-row"
+			className="relative grid grid-cols-history items-center gap-3 border-t border-line px-5.5 py-3.75 text-more transition-bg last:rounded-b-card hover:bg-fill @max-dash-m/page:px-4 @max-history:grid-cols-history-s @max-history:gap-x-2.5 @max-history:gap-y-1.5"
 		>
-			<div data-v7="d7-rt" className="grid min-w-0 flex-deploy-words gap-1">
+			<SymbolTile
+				name={e.state === 'failed' || e.state === 'partial' ? 'badc' : isGoing(e) ? 'spin' : 'rocket'}
+				tone={tone === 'off' || tone === 'run' ? 'brand' : tone}
+				small
+			/>
+			<div className="min-w-0">
+				{/* The title opens the deploy, and its whole row does too. */}
 				<Go
 					href={`/${w.id}/deployments/${failedDeploymentId(e)}`}
-					data-v7="d7-title"
-					className="text-h2 font-medium wrap-anywhere text-ink hover:underline hover:underline-offset-3"
+					data-v7="history-title"
+					className="text-sline font-name wrap-anywhere text-ink after:absolute after:inset-0"
 				>
 					{title}
 				</Go>
-				<p data-v7="d7-sub" className="text-more text-ink-2">
+				<p data-v7="history-sub" className="mt-0.75 text-fine wrap-anywhere text-ink-3">
 					{why}
+					{e.parts.length > 0 && ` · ${e.parts.map(names).join(', ')}`}
 					{e.builtOn === 'github' && (
 						<>
 							{' · '}
-							<BuiltOnGitHub builtOn={e.builtOn} ciRun={e.ciRun} />
+							<span className="relative z-1">
+								<BuiltOnGitHub builtOn={e.builtOn} ciRun={e.ciRun} />
+							</span>
 						</>
 					)}
 				</p>
 			</div>
-			<div data-v7="d7-chips" className="flex flex-deploy-chips flex-wrap gap-1.5">
-				{e.parts.map((p) => (
-					<span
-						key={p.serviceId}
-						data-v7="d7-chip"
-						className="inline-flex h-5.5 items-center rounded-pill bg-fill px-2.25 text-note text-ink-2"
-					>
-						{names(p)}
-					</span>
-				))}
-			</div>
-			<span data-v7="d7-at" className="w-30 shrink-0 text-more text-ink-2 tabular-nums">
-				{clock(e.createdAt)}
-				{t && ` · ${t}`}
-			</span>
-			<span
-				data-v7={e.live ? 'd7-state-live' : 'd7-state'}
-				className={cn(
-					'inline-flex h-5 items-center gap-1 rounded-pill px-1.75 text-tag font-medium whitespace-nowrap',
-					PILL[e.live ? 'ok' : word.tone],
-				)}
+			{e.commit ? (
+				<code
+					data-v7="history-code"
+					className="justify-self-start rounded-6 bg-fill px-1.75 py-1 font-mono text-fine text-ink-2 @max-history:col-start-2"
+				>
+					{e.commit.slice(0, 7)}
+				</code>
+			) : (
+				<span className="@max-history:hidden" />
+			)}
+			<StateBadge
+				tone={tone}
+				className="justify-self-start @max-history:col-start-3 @max-history:row-start-1 @max-history:justify-self-end"
 			>
 				{word.text}
+			</StateBadge>
+			<span
+				data-v7="history-at"
+				className="text-right text-ink-2 tabular-nums @max-history:col-start-3 @max-history:text-fine"
+			>
+				{whenIn(e.createdAt)}
+				{t && <small className="mt-0.75 block text-fine text-ink-3">{t}</small>}
 			</span>
+			<Glyph name="right" size="sm" className="text-ink-3 @max-history:hidden" />
 		</li>
 	)
 }
@@ -265,22 +292,17 @@ function Requests({
 	const w = useCurrentWorkspace()
 	const [open, setOpen] = useState(false)
 	return (
-		<section aria-label="Deploy requests" data-v7="d7-req">
-			<div data-v7="d7-req-h" className="mb-3 flex flex-wrap items-center justify-between gap-3">
-				<h2 className="text-h2 font-semibold tracking-h2">Deploy requests</h2>
-				<Button
-					variant="ghost"
-					size="sm"
-					aria-expanded={open}
-					data-v7="d7-req-btn"
-					onClick={() => setOpen(!open)}
-				>
+		<Panel
+			title="Deploy requests"
+			action={
+				<Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
 					{open ? 'Hide deploy requests' : 'Show deploy requests'}
 				</Button>
-			</div>
+			}
+		>
 			{open && (
 				<>
-					<ul data-v7="d7-req-list" className="overflow-hidden rounded-card bg-surface shadow-line">
+					<ul className="border-t border-line">
 						{triggers.length === 0 && (
 							<li className="py-9 text-center text-ink-3">Nothing has asked for a deploy yet.</li>
 						)}
@@ -289,8 +311,7 @@ function Requests({
 							return (
 								<li
 									key={t.id}
-									data-v7="d7-req-row"
-									className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line px-5 py-3.5 first:border-t-0"
+									className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line px-5.5 py-3.5 first:border-t-0 @max-dash-m/page:px-4"
 								>
 									<span className="w-24 shrink-0 text-more font-medium text-ink">
 										{t.startedBy || FROM[t.source] || t.source}
@@ -320,13 +341,13 @@ function Requests({
 							)
 						})}
 					</ul>
-					<p className="mt-2.5 text-note text-ink-3">
+					<p className="border-t border-line px-5.5 py-3.5 text-fine text-ink-3 @max-dash-m/page:px-4">
 						Every request to deploy, from you, CI or the registry, and what happened. Checks that found
 						nothing new are not listed. The last 500 are kept.
 					</p>
 				</>
 			)}
-		</section>
+		</Panel>
 	)
 }
 
@@ -363,7 +384,7 @@ function RollBack({
 			tabIndex={-1}
 			aria-label="Roll back"
 			data-v7="d7-roll"
-			className="grid gap-3 rounded-card bg-surface px-6 py-4.5 shadow-line outline-none"
+			className="grid gap-3 rounded-card border border-line bg-surface px-5.5 py-4.5 shadow-panel outline-none"
 		>
 			<p className="text-h2 font-semibold">Roll {appName} back to which deploy?</p>
 			<div className="grid gap-1.5">
@@ -421,18 +442,19 @@ export function AppDeployments({
 	p,
 	env,
 	canDeploy,
-	onDeploy,
+	settingsHref,
 }: {
 	p: Project
 	env?: Environment
 	canDeploy: boolean
-	onDeploy: () => void
+	/** The app's settings on how it deploys. */
+	settingsHref: string
 }) {
 	const w = useCurrentWorkspace()
 	const me = useMe()
 	const qc = useQueryClient()
 	const refresh = useRefreshService()
-	const [filter, setFilter] = useState<'all' | 'code' | 'settings'>('all')
+	const [filter, setFilter] = useState<Filter>('all')
 	const [rolling, setRolling] = useState(false)
 	const [pick, setPick] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
@@ -457,7 +479,8 @@ export function AppDeployments({
 	const live = everything.find((e) => e.live)
 	const going = everything.filter(isGoing)
 	const earlier = everything.filter((e) => !isGoing(e))
-	const shown = earlier.filter((e) => filter === 'all' || kindOf(e) === filter)
+	const shown = everything.filter(FILTERS[filter][1])
+	const firstApp = (env?.services ?? []).find((x) => x.kind === 'app') ?? env?.services[0]
 	const titles = new Map(everything.map((e) => [e.id, titleOf(e, nameOf, env?.services.length)]))
 	const back = earlier.filter(canRollBack)
 	const rollTarget = back.find((e) => e.id === pick)
@@ -526,93 +549,99 @@ export function AppDeployments({
 
 	const startedCtx = { me: myId, branch, waitedForChecks }
 	return (
-		<div data-v7="d7" className="mt-6.5 grid min-h-0 gap-7">
-			<section
-				aria-label="Live now"
-				data-v7="d7-live"
-				className="overflow-hidden rounded-card bg-surface shadow-line"
-			>
-				<div data-v7="d7-lh" className="flex flex-wrap justify-between gap-4 bg-side px-6 py-5">
-					<div className="min-w-0">
-						<p data-v7="d7-lk" className="text-note font-medium text-ok-ink">
-							● Live now
-						</p>
-						{live ? (
-							<>
-								<h2
-									data-v7="d7-lt"
-									className="mt-1 text-head leading-snug font-semibold tracking-h2 wrap-anywhere"
-								>
-									{titles.get(live.id)}
-								</h2>
-								<p data-v7="d7-lm" className="mt-1 text-ui text-ink-2">
-									<Mono
-										text={liveMeta(live, myId, branch, took(live.startedAt, live.finishedAt))}
-										words={[live.commit.slice(0, 7)]}
-									/>
-								</p>
-							</>
+		<div data-v7="deploys" className="grid min-h-0 grid-cols-1 gap-5">
+			<Panel label="Live now" v7="livebuild">
+				<div className="flex flex-wrap items-center justify-between gap-4 px-5.5 py-4.75 @max-dash-m/page:px-4">
+					<dl className="m-0 contents">
+						<Fact glyph="rocket" name="Live version">
+							{all.isPending
+								? 'Looking…'
+								: all.isError
+									? 'Not known'
+									: live
+										? live.commit.slice(0, 7) || shortTag(live.tag) || 'Live'
+										: 'No live version'}
+						</Fact>
+						{gitIds.size > 0 ? (
+							<Fact glyph="branch" name="Branch">
+								{branch || 'Not set'}
+							</Fact>
 						) : (
-							<h2 data-v7="d7-lt" className="mt-1 text-head font-semibold text-ink-3">
-								Nothing yet
-							</h2>
+							firstApp && (
+								<Fact glyph="box" name="Image">
+									{firstApp.image}
+								</Fact>
+							)
 						)}
-					</div>
-					{canDeploy ? (
-						<div data-v7="d7-la" className="flex items-center gap-2.5">
+						{env?.serverName && (
+							<Fact glyph="server" name="Server">
+								<Go href={`/${w.id}/servers/${env.serverName}`} className="hover:text-brand">
+									{env.serverName}
+								</Go>
+							</Fact>
+						)}
+					</dl>
+					{canDeploy && (
+						<div className="flex flex-wrap items-center gap-4">
 							<Button
 								variant="outline"
 								disabled={back.length === 0}
 								onClick={() => setRolling(true)}
-								data-tip={back.length === 0 ? 'There is no earlier deploy to go back to' : undefined}
+								data-tip={
+									all.isSuccess && back.length === 0 ? 'There is no earlier deploy to go back to' : undefined
+								}
 							>
 								Roll back…
 							</Button>
-							<Button
-								disabled={going.length > 0}
-								onClick={onDeploy}
-								data-v7="btn-primary"
-								data-tip={going.length > 0 ? 'A deploy is running; another waits until it ends' : undefined}
-							>
-								<Glyph name="rocket" />
-								Deploy now
-							</Button>
+							<Jump href={settingsHref}>Deployment settings</Jump>
 						</div>
-					) : (
-						<p className="max-w-60 text-right text-note text-ink-3">
+					)}
+				</div>
+				<div className="grid gap-4 border-t border-line px-5.5 py-4.5 @max-dash-m/page:px-4">
+					{live && (
+						<div>
+							<h2 className="text-sline font-name wrap-anywhere">{titles.get(live.id)}</h2>
+							<p className="mt-0.75 text-more text-ink-2">
+								<Mono
+									text={liveMeta(live, myId, branch, took(live.startedAt, live.finishedAt))}
+									words={[live.commit.slice(0, 7)]}
+								/>
+							</p>
+						</div>
+					)}
+					<dl className="m-0 grid grid-cols-runs gap-x-6 gap-y-3.5">
+						{rows.map((r) => (
+							<div key={r.label}>
+								<dt className="text-fine text-ink-3">{r.label}</dt>
+								<dd className="m-0 mt-1 text-more wrap-anywhere">
+									{r.kind === 'code' ? (
+										<>
+											your code{r.code && ', '}
+											{r.code && <span className="font-mono text-mono">{r.code}</span>}
+										</>
+									) : (
+										<>
+											{r.text}
+											{r.image && <span className="text-ink-3"> (image {r.image})</span>}
+										</>
+									)}
+								</dd>
+							</div>
+						))}
+						{arrivals.map((a) => (
+							<div key={a.label}>
+								<dt className="text-fine text-ink-3">{a.label}</dt>
+								<dd className="m-0 mt-1 text-more wrap-anywhere">{a.text}</dd>
+							</div>
+						))}
+					</dl>
+					{!canDeploy && (
+						<p className="text-fine text-ink-3">
 							Deploying and rolling back are for developers and above. Ask an admin if you need to.
 						</p>
 					)}
 				</div>
-				<dl data-v7="d7-runs" className="m-0 grid grid-cols-runs gap-x-6 gap-y-3.5 px-6 py-4.5">
-					{rows.map((r) => (
-						<div key={r.label}>
-							<dt data-v7="d7-runs-dt" className="text-note text-ink-3">
-								{r.label}
-							</dt>
-							<dd data-v7="d7-runs-dd" className="m-0 mt-1 text-sline">
-								{r.kind === 'code' ? (
-									<>
-										your code{r.code && ', '}
-										{r.code && <span className="font-mono text-mono">{r.code}</span>}
-									</>
-								) : (
-									<>
-										{r.text}
-										{r.image && <span className="text-ink-3"> (image {r.image})</span>}
-									</>
-								)}
-							</dd>
-						</div>
-					))}
-					{arrivals.map((a) => (
-						<div key={a.label}>
-							<dt className="text-note text-ink-3">{a.label}</dt>
-							<dd className="m-0 mt-1 text-sline">{a.text}</dd>
-						</div>
-					))}
-				</dl>
-			</section>
+			</Panel>
 
 			<FormError>{error}</FormError>
 			{all.isError && <p className="text-ink-2">The deployments could not be read. {all.error.message}</p>}
@@ -659,49 +688,53 @@ export function AppDeployments({
 				/>
 			))}
 
-			<section aria-label="Earlier deploys">
-				<div data-v7="d7-hh" className="mb-3 flex flex-wrap items-center justify-between gap-3">
-					<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">Earlier deploys</h2>
-					<Seg
-						label="Which deploys"
-						value={filter}
-						onChange={setFilter}
-						options={[
-							['all', 'All'],
-							['code', 'Code'],
-							['settings', 'Settings'],
-						]}
-					/>
-				</div>
-				<ul
-					aria-label="Deploys"
-					data-v7="d7-list"
-					className="m-0 list-none overflow-hidden rounded-card bg-surface p-0 shadow-line"
+			<div>
+				<Panel
+					title="Release history"
+					v7="history"
+					action={
+						<Seg
+							label="Which deploys"
+							value={filter}
+							onChange={setFilter}
+							options={(Object.keys(FILTERS) as Filter[]).map((k) => [
+								k,
+								// No count until the deploys are read: a 0 would say there are none.
+								all.data ? `${FILTERS[k][0]} · ${everything.filter(FILTERS[k][1]).length}` : FILTERS[k][0],
+							])}
+						/>
+					}
 				>
-					{shown.length === 0 && all.isSuccess && (
-						<li data-v7="d7-empty" className="py-9 text-center text-ink-3">
-							No deploys of this kind yet.
-						</li>
-					)}
-					{shown.map((e, i) => (
-						<Fragment key={e.id}>
-							{(i === 0 || dayName(shown[i - 1].createdAt) !== dayName(e.createdAt)) && (
-								<li
-									data-v7="d7-day"
-									className="block border-t border-line bg-side px-5 py-2.5 text-note font-medium text-ink-2 first:border-t-0"
-								>
-									<h3 className="font-medium">{dayName(e.createdAt)}</h3>
-								</li>
-							)}
-							<Row e={e} title={titles.get(e.id) ?? ''} why={startedWords(e, startedCtx)} names={nameOf} />
-						</Fragment>
-					))}
-				</ul>
-				<p data-v7="d7-foot" className="mt-2.5 text-note text-ink-3">
+					<ul aria-label="Deploys" className="m-0 list-none p-0">
+						{all.isPending && (
+							<li className="border-t border-line px-5.5 py-7 text-center text-more text-ink-3">
+								Reading the deploys…
+							</li>
+						)}
+						{shown.length === 0 && all.isSuccess && (
+							<li className="border-t border-line px-5.5 py-7 text-center text-more text-ink-3">
+								{everything.length === 0
+									? 'Nothing has been deployed yet.'
+									: 'No deployments match this filter.'}
+							</li>
+						)}
+						{shown.map((e) => (
+							<Row
+								key={e.id}
+								e={e}
+								title={titles.get(e.id) ?? ''}
+								// Its commit has a column of its own here.
+								why={startedWords({ ...e, commit: '' }, startedCtx)}
+								names={nameOf}
+							/>
+						))}
+					</ul>
+				</Panel>
+				<p className="mt-2.5 text-fine text-ink-3">
 					Replaced means a newer deploy took its place; you can roll back to it. Times are in your time (
 					{zoneName()}). Checks of GitHub that found nothing new are not listed.
 				</p>
-			</section>
+			</div>
 
 			<Requests
 				triggers={trig.data?.triggers ?? []}
