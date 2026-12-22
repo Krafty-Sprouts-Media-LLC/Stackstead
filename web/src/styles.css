@@ -828,6 +828,10 @@
 @utility hue-ground {
 	background: color-mix(in srgb, var(--hue) 11%, var(--surface));
 }
+/* The Map's first lane, Visitors, narrower than the parts' (redesign/v10 .map81:has(.visitor81)). */
+@utility grid-cols-visitors {
+	grid-template-columns: minmax(95px, 0.6fr);
+}
 @utility grid-cols-orbit {
 	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
 }

@@ -9,9 +9,9 @@ import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { Jump, Panel } from '@/components/panel'
 import { cn } from '@/lib/utils'
-import { Orbit, type OrbitPart } from '@/routes/apps/orbit'
+import { ArchMap, type ArchPart } from '@/routes/apps/arch-map'
+import { Orbit } from '@/routes/apps/orbit'
 import { type ArchView, openingView, orbitShape } from '@/routes/apps/orbit-shape'
-import { PartsMap } from '@/routes/apps/parts-map'
 
 /** The person's own view for an app, kept in this browser. Reading or writing can fail; the page still works. */
 function keptView(app: string): ArchView | null {
@@ -51,7 +51,7 @@ export function Architecture({
 }: {
 	appId: string
 	appName: string
-	parts: OrbitPart[]
+	parts: ArchPart[]
 	selected: string | null
 	onSelect: (id: string) => void
 	spark: (id: string) => (number | null)[] | undefined
@@ -165,16 +165,7 @@ export function Architecture({
 						rpm={rpm}
 					/>
 				) : (
-					<div className="flex-1 border-y border-line">
-						<PartsMap
-							parts={parts}
-							selected={selected}
-							onSelect={onSelect}
-							appName={appName}
-							appId={appId}
-							shown={shown === 'list' ? 'list' : 'map'}
-						/>
-					</div>
+					<ArchMap parts={parts} selected={selected} onSelect={onSelect} list={shown === 'list'} rpm={rpm} />
 				)}
 				<footer className="flex flex-wrap items-center gap-2.25 px-5.5 py-3.5 text-note text-ink-2 @max-dash-m/page:px-4">
 					{source && (
