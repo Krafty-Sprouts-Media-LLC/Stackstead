@@ -7,6 +7,17 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.4.2] - 2026-12-22
+
+Apps with a ClickHouse Stackstead runs, such as Countlytics, now deploy. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **An app linked to a new ClickHouse signs in on its first deploy** (#2086). 2.4.0 gave each part its own ClickHouse user in its variables, but neither the deploy nor the check that runs every minute ever made that user, so the app stopped with "Authentication failed" and the deploy was undone. The user is now made before the part starts, as for MariaDB. If your deploy failed this way, update and deploy the app again.
+- **The address goes to `web`** (#2085). When several parts of a new app had a port, Add an app gave the address, or your own domain, to the first by name (`jobs` before `web`). It now goes to the part named `web`, and **It opens** lets you pick another.
+- **An app with a ClickHouse is not moved to another server** (#2086). A move does not copy ClickHouse yet, so its data would have stayed behind. The move is now refused and says why, as for MariaDB and MySQL.
+- **Parts can share a ClickHouse database from its Settings** (#2086), as the page already offered.
+
 ## [2.4.1] - 2026-12-22
 
 One address can now be shared by two parts of an app, each with its own path. Update with the **Update** button; helpers update themselves.

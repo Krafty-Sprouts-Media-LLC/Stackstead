@@ -32,7 +32,17 @@ const clickHouseMinMemory = 1 << 30
 // OwnDatabaseEach says whether each app linked to a part of engine gets its
 // own user and its own database named for it from the start, as MariaDB and
 // MySQL (#96) and ClickHouse (#715) do; PostgreSQL apps share the part's.
-func OwnDatabaseEach(engine string) bool { return MySQLLike(engine) || engine == ClickHouse }
+func OwnDatabaseEach(engine string) bool { return slices.Contains(ownDatabaseEngines, engine) }
+
+// ownDatabaseEngines are the engines OwnDatabaseEach is true for, and
+// userEngines every engine whose linked apps get a user of their own. Queries
+// take their engines from here, so an engine is never left out of one: 2.4.0's
+// deploys made no ClickHouse users, as each query named its engines itself
+// (#2086).
+var (
+	ownDatabaseEngines = []string{MariaDB, MySQL, ClickHouse}
+	userEngines        = append([]string{Postgres}, ownDatabaseEngines...)
+)
 
 // clickHouseLogs are ClickHouse's own log tables, kept 7 days (decision 0015
 // section 2): left as they come, they fill a small disk.

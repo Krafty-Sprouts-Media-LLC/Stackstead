@@ -87,8 +87,8 @@ func registerShareAction(reg *actions.Registry) {
 			if err != nil {
 				return actions.Result{}, err
 			}
-			if !MySQLLike(set.Engine) {
-				return actions.Result{}, actions.Invalid("Only a MariaDB or MySQL part's links name their database.")
+			if !OwnDatabaseEach(set.Engine) {
+				return actions.Result{}, actions.Invalid("Only a MariaDB, MySQL or ClickHouse part's links name their database.")
 			}
 			if in.ServiceID == in.From {
 				return actions.Result{}, actions.Invalid("Choose another part's database.")

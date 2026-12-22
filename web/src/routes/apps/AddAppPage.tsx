@@ -653,6 +653,8 @@ function Choose({
 	// Its address: Stackstead's own, the person's, or none (kept private).
 	const [address, setAddress] = useState<'stackstead' | 'own' | 'none'>('stackstead')
 	const ownDomain = address === 'own'
+	// The part it goes to, once the person picks one of several (#2085).
+	const [addressPart, setAddressPart] = useState('')
 	const [showAll, setShowAll] = useState(false)
 	// Variables every part sets the same are shared unless the person keeps them apart (#1088).
 	const [unshared, setUnshared] = useState<Set<string>>(new Set())
@@ -700,7 +702,11 @@ function Choose({
 	const sent = address === 'none' ? parts.map((p) => ({ ...p, public: false })) : parts
 	// A part left out, or made a database, is not on the web, whatever it was found as (#1014).
 	const onWeb = (p: Part) => p.public && p.kind !== 'left-out' && p.kind !== 'database'
-	const web = sent.find(onWeb)
+	// The address goes to the part the person picks, else the one named web, as
+	// the server decides an app's address, else the first (#2085).
+	const webParts = sent.filter(onWeb)
+	const web =
+		webParts.find((p) => p.name === addressPart) ?? webParts.find((p) => p.name === 'web') ?? webParts[0]
 	// Offered while the app parts are the ones that set it, as read: the
 	// server shares it only then (#1088 review).
 	const appParts = parts.filter((p) => p.kind === 'build' || p.kind === 'image').map((p) => p.name)
@@ -1317,6 +1323,18 @@ function Choose({
 							onChange={(v) => setAddress(v as 'stackstead' | 'own' | 'none')}
 						/>
 					</div>
+					{web && webParts.length > 1 && (
+						<div className="mt-3 flex flex-wrap items-center gap-2.5">
+							<span className="text-ink-2">It opens</span>
+							<Seg
+								small
+								label="The part its address opens"
+								value={web.name}
+								options={webParts.map((p) => [p.name, p.name] as [string, string])}
+								onChange={setAddressPart}
+							/>
+						</div>
+					)}
 					{ownDomain ? (
 						<div className="mt-3 max-w-115">
 							<Input
