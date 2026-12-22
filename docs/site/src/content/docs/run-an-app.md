@@ -25,7 +25,7 @@ An app is what you add and look after in the dashboard: its parts (the web side,
 2. Under **Where its code is**, choose **GitHub**, **An image**, **A Compose file**, or **From Dokploy**. For GitHub, pick the repository. For an image or a Compose file, enter the source and choose **Read it**. From Dokploy opens the Moves page in Stackstead.
 3. Read what Stackstead proposes, change what you want different, and choose **Deploy**. [Add an app](/add-an-app/) goes through every step.
 
-The app's page opens as **Overview**, with tabs **Deployments**, **Metrics**, **Logs**, **Terminal**, **Files**, **Variables**, **Addresses** and **Settings**.
+The app's page opens as **Overview**, with **Deployments**, **Metrics**, **Logs**, **Terminal**, **Files**, **Variables**, **Addresses** and **Settings** in the app's own menu beside it (as tabs on a phone or a narrow window).
 
 ### Add a part from an image
 

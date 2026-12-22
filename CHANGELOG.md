@@ -9,11 +9,22 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Changes
 
+- **A new Overview** (#2046, step 3 of the v10 redesign). Home is now Overview: your totals (apps, servers, deployments in the last 24 hours, the last backup), Performance with requests, response time, error rate and uptime over 1 hour, 24 hours or 7 days against the period before, what needs attention, your apps as a list, cards or a map by server, recent activity and each server's CPU, memory, disk and room. Everything Home showed is still there: each problem keeps its fix and **Ask why**, and when more than five need you, **Show all** lists the rest.
+- **A new first run** for a workspace with nothing in it yet: a welcome with how far along you are, and three steps that tick themselves as your first server joins, your first app is added and it deploys.
+
+## [2.6.0] - 2026-12-22
+
+The new menu and top bar. Update with the **Update** button; helpers update themselves.
+
+### Changes
+
 - **A new menu and top bar** (#2046, step 2 of the v10 redesign). The menu is dark and lists Overview (Home before), Apps, Deployments, Servers, Addresses, Backups, Alerts and Activity, with your pinned apps, the control server and Settings below. The workspace switcher, **Search anything** (Ctrl K) and **Ask AI** (Ctrl J) are in the top bar. Nothing was removed.
 - **An app, a server and the control server have their own menu** beside the page, with a switcher that keeps you on the same section. It takes the place of the tabs on a wide screen; on a phone both are there.
 - **Pinned apps**: choose which apps stay in the menu with the pin button. The choice is kept in your browser.
-- **A new Overview** (#2046, step 3 of the v10 redesign). Home is now Overview: your totals (apps, servers, deployments in the last 24 hours, the last backup), Performance with requests, response time, error rate and uptime over 1 hour, 24 hours or 7 days against the period before, what needs attention, your apps as a list, cards or a map by server, recent activity and each server's CPU, memory, disk and room. Everything Home showed is still there: each problem keeps its fix and **Ask why**, and when more than five need you, **Show all** lists the rest.
-- **A new first run** for a workspace with nothing in it yet: a welcome with how far along you are, and three steps that tick themselves as your first server joins, your first app is added and it deploys.
+
+### Fixes
+
+- **A crashing database can be given more memory from its alert** (#1992, by Ashish Dhillon). **Apply and restart** used an app's action, which a database refuses, so nothing changed. It now uses the database's own, which restarts it once and keeps its data. Only owners and admins may do this; everyone else sees **Open it**.
 
 ## [2.5.0] - 2026-12-22
 
