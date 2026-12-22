@@ -60,6 +60,12 @@ export const OWNS = {
 		'web/src/routes/apps/AddAppParts.tsx',
 		'web/src/routes/apps/add-app-queries.ts',
 	],
+	// The workspace Overview's own panels; HomePage.tsx draws the first run too, so it is nobody's.
+	home: [
+		'web/src/routes/home/overview-panels.tsx',
+		'web/src/routes/home/overview-performance.tsx',
+		'web/src/routes/home/overview-layout.ts',
+	],
 	'home-empty': ['web/src/routes/home/FirstRun.tsx'],
 }
 
@@ -76,7 +82,11 @@ export function drawingOf(page) {
 }
 
 /** The file a page is compared with. v10 also draws what is planned (#2091); `?now=1` leaves that out. */
-export const drawingPage = (page) => (drawingOf(page) === 'v10' ? 'v10/index.html?now=1' : 'v7/index.html')
+// v10 takes its theme from the address, not the browser's (workspace.js: ?theme=dark), so a dark run asks for it.
+export const drawingPage = (page) =>
+	drawingOf(page) === 'v10'
+		? `v10/index.html?now=1${process.env.THEME === 'dark' ? '&theme=dark' : ''}`
+		: 'v7/index.html'
 
 /** The widths a page is compared at: its own, else its drawing's. */
 export const widthsOf = (page) => page.widths ?? WIDTHS[drawingOf(page)]

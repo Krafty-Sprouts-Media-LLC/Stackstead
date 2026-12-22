@@ -51,8 +51,16 @@
 	--logo-1: #8f83ff;
 	--logo-2: #7465fa;
 	--logo-3: #5848ed;
+	/* The large layers' top on the first run (redesign/v10 signin.js layers11). */
+	--layers-top: #a99fff;
 	/* V10's earlier period on a chart (redesign/v10 --compare). */
 	--compare: #acb2c6;
+	/* V10's Overview totals' tiles (redesign/v10 design.css .numbers81 .symbol8): Servers blue, Deployments
+	   amber, beside the brand's Apps and the ok green of Last backup. */
+	--blue: #1986d2;
+	--blue-soft: #3697de16;
+	--amber: #c57d19;
+	--amber-soft: #e89b211c;
 	/* V10's panel shadow (redesign/v10 --lift): none in dark. */
 	--lift: 0 1px 3px rgb(17 24 48 / 0.024), 0 2px 5px rgb(16 21 43 / 0.012);
 	--bg: #f6f7fb;
@@ -180,6 +188,11 @@
 	--logo-2: #7465fa;
 	--logo-3: #5848ed;
 	--compare: #656e8a;
+	--layers-top: #a99fff;
+	--blue: #1986d2;
+	--blue-soft: #3697de16;
+	--amber: #c57d19;
+	--amber-soft: #e89b211c;
 	--lift: none;
 	--bg: #10121c;
 	--surface: #191d2b;
@@ -334,7 +347,61 @@
 	--font-weight-back: 510;
 	--font-weight-person: 540;
 	--radius-4: 4px;
+	/* V10's Overview (redesign/v10 workspace.css, panels.css, design.css: title8, panel8, numbers81,
+	   metrics8, issue8, row8, timeline8, fleet8): the page heading's weight, a panel heading's, the
+	   totals' and the metrics' figures, a row's name and the quiet links at a panel's right. */
+	--font-weight-title8: 625;
+	--tracking-title8: -0.04em;
+	--font-weight-panel: 610;
+	--tracking-panel: -0.026em;
+	--text-total: 23px;
+	--text-total--line-height: 1.4;
+	--tracking-total: -0.035em;
+	--text-total-s: 20px;
+	--text-metric: clamp(20px, 3.5cqw, 27px);
+	--text-metric--line-height: 1.32;
+	--tracking-metric: -0.045em;
+	--font-weight-name: 560;
+	--font-weight-jump: 530;
+	--font-weight-badge: 510;
+	--font-weight-live: 460;
+	--leading-issue: 1.4;
+	--leading-small8: 1.45;
+	--tracking-none: 0;
+	/* V10's Overview narrows below 1020px of the page's own width: panels' sides go from 22px to 16px. */
+	--container-dash-m: 1020px;
+	--container-dash-s: 700px;
+	/* Below 830px of the page's own width a pair of panels stacks (redesign/v10 responsive.css). */
+	--container-pair: 830px;
+	/* The first run (redesign/v10 creation.css .start10, welcome.css): its width, its heading and step
+	   names, and below 600px of the page the welcome drops its picture and each step wraps. */
+	--container-first-s: 600px;
+	--font-weight-hello: 630;
+	/* The page headings of v10's rebuilt pages: 28 / 35, and 24px on a phone (redesign/v10 responsive.css). */
+	--text-page: 28px;
+	--text-page--line-height: 35px;
+	--text-page-s: 24px;
+	--tracking-step: -0.022em;
+	--leading-start: 1.55;
+	--font-weight-badge-s: 550;
+	--radius-20: 20px;
+	/* A count's chip sits on its heading's line (redesign/v10 .amount8 inside the panel's h2). */
+	--text-amount: 12px;
+	--text-amount--line-height: 22px;
+	--text-row-xs: 10.5px;
+	--text-row-xs--line-height: 1.5;
+	--container-title-s: 560px;
+	--container-perf-xs: 333px;
+	/* A panel's own width below which the chart keeps every other time (redesign/v10 responsive.css 570px). */
+	--container-perf-s: 570px;
+	/* A panel's own widths at which its rows and figures tighten (redesign/v10 responsive.css). */
+	--container-row-m: 680px;
+	--container-row-xs: 445px;
 	--color-compare: var(--compare);
+	--color-blue: var(--blue);
+	--color-blue-soft: var(--blue-soft);
+	--color-amber: var(--amber);
+	--color-amber-soft: var(--amber-soft);
 	--color-veil: var(--veil);
 	--color-disk-kept: var(--disk-kept);
 	--color-fill: var(--sunken);
@@ -682,6 +749,91 @@
 }
 
 /* V7's What happened (redesign/v7 .v7-time li): an icon, the moment, and when. */
+/* V10's Overview (redesign/v10 panels.css, responsive.css): the Apps list's columns at each of the
+   panel's widths (.row8), a total's name over its figure and line (.numbers81 div), the cards and the
+   servers as many as fit (.cards81, .fleet8), the server map's name beside its apps (.map8), and a
+   server's meter (.load8). */
+@utility grid-cols-apps {
+	grid-template-columns: minmax(112px, 1.3fr) minmax(95px, 1fr) 0.8fr 1.1fr 0.9fr 14px;
+}
+@utility grid-cols-apps-m {
+	grid-template-columns: minmax(108px, 1.2fr) 1fr minmax(89px, 1fr) 88px 12px;
+}
+@utility grid-cols-apps-s {
+	grid-template-columns: 1.25fr 1fr 86px 12px;
+}
+@utility grid-cols-apps-xs {
+	grid-template-columns: minmax(95px, 1fr) 92px 59px 11px;
+}
+/* A wide panel beside a narrow one (redesign/v10 .pair8, .pair8.reverse81; 308px below 1020px). */
+@utility grid-cols-pair {
+	grid-template-columns: minmax(0, 2.06fr) minmax(316px, 1fr);
+}
+@utility grid-cols-pair-r {
+	grid-template-columns: minmax(316px, 1fr) minmax(0, 2.06fr);
+}
+@utility grid-cols-pair-m {
+	grid-template-columns: minmax(0, 1fr) 308px;
+}
+@utility grid-cols-pair-r-m {
+	grid-template-columns: 308px minmax(0, 1fr);
+}
+/* The first run's welcome (redesign/v10 .hello11): sides that follow the page, on a white-to-brand wash. */
+@utility px-hello {
+	padding-inline: clamp(20px, 4cqi, 52px);
+}
+@utility wash-hello {
+	background: linear-gradient(105deg, var(--surface) 30%, var(--brand-soft));
+}
+/* A step's sides (redesign/v10 .start10 --pad10). */
+@utility px-pad10 {
+	padding-inline: clamp(18px, 2.1cqi, 28px);
+}
+@utility basis-step {
+	flex-basis: calc(100% - 52px);
+}
+@utility grid-cols-total {
+	grid-template-columns: auto minmax(0, 1fr);
+}
+@utility grid-cols-cards {
+	grid-template-columns: repeat(auto-fit, minmax(min(228px, 100%), 1fr));
+}
+@utility grid-cols-fleet {
+	grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+}
+@utility grid-cols-host {
+	grid-template-columns: 158px 1fr;
+}
+@utility grid-cols-hosted {
+	grid-template-columns: repeat(auto-fill, minmax(134px, 1fr));
+}
+@utility grid-cols-load {
+	grid-template-columns: 60px 1fr 34px;
+}
+/* A card's edges inside a grid of them (redesign/v10 .cards81>a, .fleet8 article): a hairline right and below. */
+@utility shadow-cell {
+	box-shadow: inset -1px -1px var(--line);
+}
+@utility shadow-cell-r {
+	box-shadow: inset -1px 0 var(--line);
+}
+/* The server map's dotted ground (redesign/v10 .map8): finer than the parts map's map-dots. */
+@utility server-dots {
+	background-image: radial-gradient(var(--line-strong) 0.85px, transparent 1px);
+	background-size: 14px 14px;
+	background-position: 0 0;
+}
+/* The timeline's thread between its symbols (redesign/v10 .timeline8 li:before). */
+@utility timeline {
+	& > li:not(:last-child)::before {
+		content: "";
+		position: absolute;
+		top: 39px;
+		bottom: -1px;
+		left: 15px;
+		border-left: 1px solid var(--line-strong);
+	}
+}
 @utility grid-cols-moment {
 	grid-template-columns: 20px minmax(0, 1fr) auto;
 }
@@ -947,6 +1099,18 @@
    shadow token would add Tailwind's empty ring and inset layers around it. */
 @utility shadow-lift {
 	box-shadow: 0 1px 2px rgb(18 21 28 / 0.06);
+}
+/* V10's panel (redesign/v10 .panel8 --lift): a faint drop in light, none in dark. */
+@utility shadow-panel {
+	box-shadow: var(--lift);
+}
+/* V10's Live mark (redesign/v10 .live8 i): the dot's soft halo. */
+@utility shadow-live {
+	box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 13%, transparent);
+}
+/* V10's activity symbol (redesign/v10 .timeline8 .symbol8): a ring of the panel's own colour over the line. */
+@utility shadow-ring-surface {
+	box-shadow: 0 0 0 4px var(--surface);
 }
 @utility shadow-on {
 	box-shadow:
