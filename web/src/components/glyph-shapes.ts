@@ -1058,6 +1058,12 @@ export const GLYPHS = {
 		['rect', { x: '16', y: '16', width: '6', height: '5', rx: '1' }],
 		['path', { d: 'M12 8v4m-7 4v-4h14v4' }],
 	],
+	// An app's Architecture (redesign/v10 orbit.js ICONS.orbit82): the Orbit view.
+	orbit: [
+		['circle', { cx: '12', cy: '12', r: '2' }],
+		['ellipse', { cx: '12', cy: '12', rx: '10', ry: '4.5', transform: 'rotate(-32,12,12)' }],
+		['path', { d: 'M6 13A8 8 0 1 1 16 19M9 20l-3-1' }],
+	],
 	rise: [['path', { d: 'M5 19 19 5M6 5h13v13' }]],
 	fall: [['path', { d: 'M5 5l14 14M6 19h13V6' }]],
 } as const satisfies Record<string, readonly (readonly [string, Record<string, string>])[]>

@@ -1,21 +1,25 @@
-// An app's Environments tab, v6 (redesign/v6 environments.js tabEnvs): every
-// copy of the app, each with its state, the branch it follows, its server, what
-// it runs and when it was deployed. "Open" shows that copy on every other tab.
-// Promoting is still done on a part's Deployments; comparing is not built yet,
-// so it is not drawn. Under the copies, the app's pull request previews
-// (previews-list.tsx); a preview is not listed as a copy.
-import { useQuery } from '@tanstack/react-query'
+// An app's Environments, v10 (redesign/v10 operations.js, interiors.js; the drawing's
+// #/app/telema/environments): the copies as a table in one panel (its name, state, the branch it
+// follows, what it runs, its address, its server and the memory its parts use now), with Look to
+// show a copy on every other page, and the pull request previews in a second panel
+// (previews-list.tsx) with their rules, Allow and Decline. A copy's address and memory come from
+// its own parts (its map); until those are read the cells say so. Promoting a whole copy is not
+// built yet, so its button says Coming soon. A preview is not listed as a copy.
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { CopyIcon, GitBranchIcon, GlobeIcon, LockIcon, ServerIcon } from 'lucide-react'
+import { CopyIcon, GitBranchIcon, GlobeIcon, LockIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { appMapQuery } from '@/api/app-map'
 import { type Environment, type Project, workspaceDeploymentsQuery } from '@/api/apps'
 import { appHue, hueStyle } from '@/components/lane'
 import { Go } from '@/components/link'
+import { Panel } from '@/components/panel'
 import { StateWord } from '@/components/state'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ago } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { isProduction } from '@/routes/apps/env-switch'
+import { memWords } from '@/routes/apps/overview-how'
 import { PreviewsSection } from '@/routes/apps/previews-list'
 import { count } from '@/routes/projects/queries'
 import { useCurrentWorkspace } from '@/workspace'
@@ -51,45 +55,74 @@ export function AppEnvironments({
 		envs.length === 1
 			? `${p.name} runs as one copy, ${envs[0].name}. Add a copy to try changes before visitors see them.`
 			: `${envs.length} copies of ${p.name}. Each has its own parts, data, variables and address.`
+	const maps = useQueries({ queries: envs.map((e) => appMapQuery(w.id, p.id, e.id)) })
 	return (
-		<div>
-			<div className="flex flex-wrap items-end justify-between gap-3">
-				<p className="max-w-155 text-ink-3">{lead}</p>
-				{admin && (
-					<Button variant="outline" onClick={onAdd} disabled={!!adding}>
-						<CopyIcon data-icon="inline-start" />
-						Add a copy
-					</Button>
-				)}
-			</div>
-			{adding && <div className="mt-5">{adding}</div>}
-			<ul className="mt-2.5 divide-y divide-line">
-				{envs.map((e) => {
-					const own = mine.filter((d) => d.environmentId === e.id)
-					const live = own.find((d) => d.status === 'succeeded')
-					const going = own.some((d) => ['queued', 'running', 'waiting'].includes(d.status))
-					const here = e.id === current?.id
-					const Icon = isProduction(e) ? GlobeIcon : GitBranchIcon
-					// A copy running the same commit as production says so.
-					const same = !isProduction(e) && !!live?.commit && live.commit === prodLive?.commit
-					const state = going
-						? { tone: 'run' as const, word: 'Deploying' }
-						: live
-							? { tone: 'ok' as const, word: 'Running' }
-							: { tone: 'off' as const, word: 'Not deployed yet' }
-					return (
-						<li key={e.id} className="flex flex-wrap items-start gap-3.5 py-3.5">
-							<span
-								className="hue-tile grid size-6.5 shrink-0 place-items-center rounded-lg"
-								style={hueStyle(appHue(p.name))}
-								aria-hidden="true"
+		<div className="grid gap-5">
+			<Panel
+				title={
+					<>
+						Copies <span className="font-normal text-ink-3 tabular-nums">{envs.length}</span>
+					</>
+				}
+				label="Copies"
+				v7="copies"
+				action={
+					admin && (
+						<Button variant="outline" size="sm" onClick={onAdd} disabled={!!adding}>
+							<CopyIcon data-icon="inline-start" />
+							Add a copy
+						</Button>
+					)
+				}
+			>
+				<p className="-mt-2 px-5.5 pb-3 text-note text-ink-3 @max-dash-m:px-4">{lead}</p>
+				{adding && <div className="px-5.5 pb-5 @max-dash-m:px-4">{adding}</div>}
+				<div data-v7="copies-table" className="mx-5.5 mb-5 rounded-14 border border-line @max-dash-m:mx-4">
+					<div
+						aria-hidden="true"
+						className="grid grid-cols-copies gap-3 border-b border-line px-4 py-2.5 text-fine font-medium text-ink-3 @max-sec:hidden"
+					>
+						<span>Copy</span>
+						<span>State</span>
+						<span>Follows</span>
+						<span>Runs</span>
+						<span>Address</span>
+						<span>Server</span>
+						<span className="sr-only">Actions</span>
+					</div>
+					{envs.map((e, i) => {
+						const own = mine.filter((d) => d.environmentId === e.id)
+						const live = own.find((d) => d.status === 'succeeded')
+						const going = own.some((d) => ['queued', 'running', 'waiting'].includes(d.status))
+						const here = e.id === current?.id
+						const Icon = isProduction(e) ? GlobeIcon : GitBranchIcon
+						// A copy running the same commit as production says so.
+						const same = !isProduction(e) && !!live?.commit && live.commit === prodLive?.commit
+						const state = going
+							? { tone: 'run' as const, word: 'Deploying' }
+							: live
+								? { tone: 'ok' as const, word: 'Running' }
+								: { tone: 'off' as const, word: 'Not deployed yet' }
+						const em = maps[i]
+						const parts = em?.data?.parts ?? []
+						const address = parts.find((x) => x.public)?.domains[0]
+						const sampled = parts.some((x) => x.sampledAt)
+						const used = parts.reduce((t, x) => t + (x.kind === 'outside' ? 0 : x.memBytes), 0)
+						return (
+							<div
+								key={e.id}
+								data-v7="copy"
+								className="grid grid-cols-copies items-center gap-3 border-b border-line px-4 py-3 text-more last:border-b-0 @max-sec:grid-cols-1 @max-sec:gap-1.5"
 							>
-								<Icon className="size-3.5" />
-							</span>
-							<div className="min-w-0 flex-1">
-								<div className="flex flex-wrap items-center gap-2">
-									<b className="font-semibold">{e.name}</b>
-									<StateWord tone={state.tone}>{state.word}</StateWord>
+								<div className="flex min-w-0 flex-wrap items-center gap-2">
+									<span
+										className="hue-tile grid size-6.5 shrink-0 place-items-center rounded-lg"
+										style={hueStyle(appHue(p.name))}
+										aria-hidden="true"
+									>
+										<Icon className="size-3.5" />
+									</span>
+									<b className="min-w-0 font-semibold wrap-anywhere">{e.name}</b>
 									{isProduction(e) && (
 										<span
 											title="Promoting into it asks once more."
@@ -110,50 +143,81 @@ export function AppEnvironments({
 										</span>
 									)}
 								</div>
-								<p className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-note text-ink-3">
-									<span className="inline-flex items-center gap-1">
-										<GitBranchIcon className="size-3.5" aria-hidden="true" />
-										{e.gitBranch ? (
-											<>
-												Follows{' '}
-												<code className="rounded-sm bg-fill px-1 font-mono text-tag">{e.gitBranch}</code>
-											</>
-										) : (
-											'Follows no branch'
-										)}
-									</span>
-									<span className="inline-flex items-center gap-1">
-										<ServerIcon className="size-3.5" aria-hidden="true" />
-										{e.serverName ? (
-											<Go href={`/${w.id}/servers/${e.serverName}`} className="hover:text-ink">
-												{e.serverName}
-											</Go>
-										) : (
-											'a server that was removed'
-										)}
-									</span>
-									<span>{count(e.services.length, 'part')}</span>
-									{live?.commit && (
-										<span>
-											Live <span className="font-mono">{live.commit.slice(0, 7)}</span>
-										</span>
+								<div>
+									<StateWord tone={state.tone}>{state.word}</StateWord>
+								</div>
+								<div className="min-w-0 text-ink-2">
+									{e.gitBranch ? (
+										<code className="rounded-sm bg-fill px-1 font-mono text-tag wrap-anywhere">
+											{e.gitBranch}
+										</code>
+									) : (
+										'No branch'
 									)}
-									<span>{live ? `Deployed ${ago(live.createdAt)}` : 'Nothing runs yet'}</span>
-								</p>
+								</div>
+								<div className="min-w-0 text-ink-2">
+									{live?.commit ? (
+										<>
+											<span className="font-mono">{live.commit.slice(0, 7)}</span>
+											<span className="text-ink-3">, {ago(live.createdAt)}</span>
+										</>
+									) : (
+										<span className="text-ink-3">Nothing runs yet</span>
+									)}
+									<span className="block text-fine text-ink-3">{count(e.services.length, 'part')}</span>
+								</div>
+								<div className="min-w-0">
+									{em?.isPending ? (
+										<span className="text-ink-3">Looking…</span>
+									) : address ? (
+										<a
+											href={`https://${address}`}
+											target="_blank"
+											rel="noreferrer"
+											className="text-brand wrap-anywhere hover:underline"
+										>
+											{address}
+										</a>
+									) : (
+										<span className="text-ink-3">{em?.isError ? 'Could not be read' : 'Kept private'}</span>
+									)}
+								</div>
+								<div className="min-w-0 text-ink-2 tabular-nums">
+									{e.serverName ? (
+										<Go href={`/${w.id}/servers/${e.serverName}`} className="hover:text-ink">
+											{e.serverName}
+										</Go>
+									) : (
+										'A server that was removed'
+									)}
+									{sampled && <span className="text-ink-3">, {memWords(used)}</span>}
+								</div>
+								<div className="flex items-center justify-end gap-1.5 @max-sec:justify-start">
+									{!isProduction(e) && (
+										<Button
+											size="sm"
+											disabled
+											title="Promoting a whole copy is coming soon. A part is promoted from its deploys."
+										>
+											Promote
+											<span className="text-tag font-normal">Coming soon</span>
+										</Button>
+									)}
+									{!here && (
+										<button
+											type="button"
+											className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}
+											onClick={() => navigate({ href: `${base}?env=${encodeURIComponent(e.name)}` })}
+										>
+											Look
+										</button>
+									)}
+								</div>
 							</div>
-							{!here && (
-								<button
-									type="button"
-									className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}
-									onClick={() => navigate({ href: `${base}?env=${encodeURIComponent(e.name)}` })}
-								>
-									Open
-								</button>
-							)}
-						</li>
-					)
-				})}
-			</ul>
+						)
+					})}
+				</div>
+			</Panel>
 			<PreviewsSection ws={w.id} p={p} admin={admin} base={base} settings={`${base}/settings?sec=copies`} />
 		</div>
 	)

@@ -70,7 +70,8 @@ export function HomePage() {
 	const w = useCurrentWorkspace()
 	const assistant = useOptionalAssistant()
 	const admin = !!useMe().data?.user.instanceAdmin
-	const [range, setRange] = useState<PerfRange>('24h')
+	// The workspace overview answers 1h, 24h and 7d: the panel offers those only (#2108).
+	const [range, setRange] = useState<Overview['range']>('24h')
 	const [metric, setMetric] = useState<Metric>('requests')
 	const [compare, setCompare] = useState(true)
 
@@ -382,7 +383,7 @@ export function HomePage() {
 		performance: () => (
 			<PerformancePanel
 				range={range}
-				onRange={setRange}
+				onRange={(r: PerfRange) => r !== '30d' && setRange(r)}
 				metric={metric}
 				onMetric={setMetric}
 				compare={compare}

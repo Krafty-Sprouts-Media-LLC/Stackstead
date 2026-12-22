@@ -313,6 +313,7 @@ export function PartsMap({
 	onSelect,
 	appName,
 	appId,
+	shown,
 }: {
 	parts: ShownPart[]
 	selected: string | null
@@ -321,10 +322,16 @@ export function PartsMap({
 	appName?: string
 	/** The app's id: its Map / List choice is kept under it. */
 	appId?: string
+	/**
+	 * Map or List as chosen by the app's Architecture panel (v10), which has its own switch: the
+	 * map then draws no switch of its own and keeps no choice.
+	 */
+	shown?: 'map' | 'list'
 }) {
 	const key = `stackstead.partsMap.${appId ?? 'app'}`
 	const tooMany = parts.length > MAP_MAX_PARTS
-	const [view, setView] = useState<'map' | 'list'>(() => readView(key) ?? (tooMany ? 'list' : 'map'))
+	const [own, setView] = useState<'map' | 'list'>(() => readView(key) ?? (tooMany ? 'list' : 'map'))
+	const view = shown ?? own
 	const choose = (v: 'map' | 'list') => {
 		setView(v)
 		writeView(key, v)
@@ -523,8 +530,8 @@ export function PartsMap({
 		: 'Nothing here is reached from the internet.'
 
 	return (
-		<div ref={wrapRef}>
-			{switcher}
+		<div ref={wrapRef} className={shown ? 'px-4.5 pt-3 pb-1' : undefined}>
+			{!shown && switcher}
 			{asList ? (
 				<ListView
 					parts={parts}

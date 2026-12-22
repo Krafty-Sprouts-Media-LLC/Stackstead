@@ -61,6 +61,13 @@
 	--blue-soft: #3697de16;
 	--amber: #c57d19;
 	--amber-soft: #e89b211c;
+	/* An app's Orbit (redesign/v10 orbit.css .o-*): each part's colour by what it does. Databases and
+	   proxies blue, caches red, search violet, files amber, workers and jobs teal; web parts the brand's. */
+	--o-blue: #377fd7;
+	--o-red: #ea555d;
+	--o-violet: #9650d8;
+	--o-amber: #da8a21;
+	--o-teal: #16847b;
 	/* V10's panel shadow (redesign/v10 --lift): none in dark. */
 	--lift: 0 1px 3px rgb(17 24 48 / 0.024), 0 2px 5px rgb(16 21 43 / 0.012);
 	--bg: #f6f7fb;
@@ -193,6 +200,11 @@
 	--blue-soft: #3697de16;
 	--amber: #c57d19;
 	--amber-soft: #e89b211c;
+	--o-blue: #68adff;
+	--o-red: #ff8092;
+	--o-violet: #bd8fff;
+	--o-amber: #ffc363;
+	--o-teal: #57cebc;
 	--lift: none;
 	--bg: #10121c;
 	--surface: #191d2b;
@@ -402,6 +414,21 @@
 	--color-blue-soft: var(--blue-soft);
 	--color-amber: var(--amber);
 	--color-amber-soft: var(--amber-soft);
+	/* A part's own colour in Orbit: set on the part (--hue), read by its border, icon and lines. */
+	--color-hue: var(--hue);
+	--color-o-blue: var(--o-blue);
+	--color-o-red: var(--o-red);
+	--color-o-violet: var(--o-violet);
+	--color-o-amber: var(--o-amber);
+	--color-o-teal: var(--o-teal);
+	/* An app's Architecture panel's own widths (redesign/v10 orbit.css @container): above 780px its
+	   parts grow; below 620px, 570px (Map leaves the switch, the classic map being a list there),
+	   480px (the parts stack) and 360px they tighten. */
+	--container-orbit-l: 781px;
+	--container-orbit-m: 620px;
+	--container-arch-s: 570px;
+	--container-orbit-s: 480px;
+	--container-orbit-xs: 360px;
 	--color-veil: var(--veil);
 	--color-disk-kept: var(--disk-kept);
 	--color-fill: var(--sunken);
@@ -746,6 +773,75 @@
 /* V7's facts strip (redesign/v7 .v7c-facts): cells side by side, wrapping below 200px each. */
 @utility grid-cols-facts {
 	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+/* An app's Orbit (redesign/v10 orbit.css): its dotted ground with a soft brand glow in the middle,
+   the middle part's orb (a white disc on a brand halo, with a dashed ring around it and a turning arc),
+   and a chosen part's ring in its own colour. */
+@utility orbit-ground {
+	background:
+		radial-gradient(ellipse 46% 86% at center, color-mix(in srgb, var(--brand) 7%, transparent), transparent),
+		radial-gradient(circle, var(--line-strong) 0.78px, transparent 1px) center / 17px 17px,
+		color-mix(in srgb, var(--bg) 70%, var(--surface));
+}
+@utility orbit-orb {
+	background: radial-gradient(circle, var(--surface) 38%, var(--brand-soft) 70%);
+	border: 1px solid color-mix(in srgb, var(--brand) 23%, var(--surface));
+	box-shadow: 0 0 0 8px color-mix(in srgb, var(--brand) 5%, transparent);
+	&::before {
+		content: "";
+		position: absolute;
+		inset: 9px;
+		border-radius: 50%;
+		background: var(--surface);
+		box-shadow:
+			0 3px 12px color-mix(in srgb, var(--brand) 7%, transparent),
+			0 0 0 1px var(--line);
+	}
+	&::after {
+		content: "";
+		position: absolute;
+		inset: -22px;
+		border-radius: 50%;
+		border: 1px dashed color-mix(in srgb, var(--brand) 27%, transparent);
+		pointer-events: none;
+	}
+}
+@utility orbit-arc {
+	border: 2px solid transparent;
+	border-top-color: var(--brand);
+	border-bottom-color: var(--brand);
+	animation: orbit-turn 12s linear infinite;
+}
+/* Orbit paused: its arc stops where it is (Pause, and from the start with reduced motion). */
+@utility orbit-still {
+	animation-play-state: paused;
+}
+@keyframes orbit-turn {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@utility shadow-hue {
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--hue) 13%, transparent);
+}
+@utility bg-hue-soft {
+	background: color-mix(in srgb, var(--hue) 11%, var(--surface));
+}
+@utility grid-cols-orbit {
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+@utility grid-cols-row-n {
+	grid-template-columns: repeat(var(--n, 1), minmax(0, 1fr));
+}
+@utility grid-cols-copies {
+	grid-template-columns: minmax(150px, 1.2fr) minmax(96px, 0.8fr) minmax(80px, 0.7fr) minmax(110px, 0.9fr) minmax(
+			120px,
+			1.2fr
+		) minmax(110px, 1fr) auto;
+}
+@utility grid-cols-dl {
+	grid-template-columns: minmax(0, 1fr) auto;
 }
 
 /* V7's What happened (redesign/v7 .v7-time li): an icon, the moment, and when. */

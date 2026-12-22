@@ -1,5 +1,5 @@
-// The app's previews on Environments, under its copies (redesign/v7 envs7.js
-// tabEnvs7b "Previews", #1306): how previews work in one sentence with
+// The app's previews on Environments, under its copies, in v10's panel and table (redesign/v10
+// operations.js; v7 envs7.js tabEnvs7b "Previews" before, #1306): how previews work in one sentence with
 // Change, then a pull request from outside that waits for an owner or admin
 // first (Allow this commit, Decline, See the changes), then each preview with
 // its state, author, commit and address. Only what the server does is drawn:
@@ -19,6 +19,7 @@ import {
 import { Confirm } from '@/components/confirm'
 import type { DotTone } from '@/components/dot'
 import { Go } from '@/components/link'
+import { Panel } from '@/components/panel'
 import { StateWord } from '@/components/state'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ago } from '@/lib/format'
@@ -89,39 +90,78 @@ export function PreviewsSection({
 		await qc.invalidateQueries({ queryKey: ['previews', ws, p.id] })
 	}
 	const short = (sha: string) => sha.slice(0, 7)
+	const head = 'grid grid-cols-copies items-center gap-3 px-4 text-more @max-sec:grid-cols-1 @max-sec:gap-1.5'
 	return (
-		<section aria-label="Previews" className="mt-7 border-t border-line pt-5">
-			<h2 className="font-semibold">
-				Previews <span className="font-normal text-ink-3 tabular-nums">{all.length}</span>
-			</h2>
-			{rules.data && (
-				<p className="mt-1.5 flex max-w-155 flex-wrap items-start gap-x-2.5 gap-y-1 text-note text-ink-3">
-					<span className="flex-1">{rulesSentence(p, rules.data)}</span>
+		<Panel
+			v7="previews"
+			label="Previews"
+			title={
+				<>
+					Previews <span className="font-normal text-ink-3 tabular-nums">{list.data ? all.length : ''}</span>
+				</>
+			}
+		>
+			{rules.data ? (
+				<div className="mx-5.5 mb-3 flex flex-wrap items-start gap-x-3 gap-y-1 rounded-12 bg-sunken px-4 py-2.5 text-note text-ink-2 @max-dash-m:mx-4">
+					<GitBranchIcon className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden="true" />
+					<span className="min-w-0 flex-1">{rulesSentence(p, rules.data)}</span>
 					<Go href={settings} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
 						Change
 					</Go>
+				</div>
+			) : (
+				<p className="mx-5.5 mb-3 text-note text-ink-3 @max-dash-m:mx-4">
+					{rules.isError ? 'The preview rules could not be read.' : 'Looking at the preview rules…'}
 				</p>
 			)}
 			{rules.data?.on || all.length > 0 ? (
-				<ul className="mt-2.5 divide-y divide-line">
+				<div data-v7="previews-table" className="mx-5.5 mb-5 rounded-14 border border-line @max-dash-m:mx-4">
+					<div
+						className={cn(
+							head,
+							'border-b border-line py-2.5 text-fine font-medium text-ink-3 @max-sec:hidden',
+						)}
+					>
+						<span>Pull request</span>
+						<span>State</span>
+						<span>By</span>
+						<span>Runs</span>
+						<span>Address</span>
+						<span>Opened</span>
+						<span className="sr-only">Actions</span>
+					</div>
 					{waiting.map((pv) => (
-						<li key={pv.id} className="flex flex-wrap items-start gap-3.5 py-3.5">
-							<TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden="true" />
-							<div className="min-w-0 flex-1">
-								<div className="flex flex-wrap items-center gap-2">
-									<b className="font-semibold">
-										#{pv.number} {pv.title}
-									</b>
-									<StateWord tone="warn">{PREVIEW_STATE[pv.state][1]}</StateWord>
-								</div>
-								<p className="mt-1 text-note text-ink-3">
-									By {pv.author}, from outside{pv.outsideReason ? ` (${pv.outsideReason})` : ''}, commit{' '}
-									<span className="font-mono">{short(pv.headSha)}</span>. Allowing it builds and runs their
-									code as a preview, behind its password, with none of the app's secrets. A newer commit asks
-									again.
-								</p>
+						<div
+							key={pv.id}
+							className={cn(head, 'border-b border-line bg-warn-soft py-3 last:border-b-0 last:rounded-b-14')}
+						>
+							<div className="flex min-w-0 items-start gap-2">
+								<TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden="true" />
+								<b className="min-w-0 font-semibold wrap-anywhere">
+									#{pv.number} {pv.title}
+								</b>
 							</div>
-							<span className="flex shrink-0 flex-wrap items-center gap-2">
+							<div>
+								<StateWord tone="warn">{PREVIEW_STATE[pv.state][1]}</StateWord>
+							</div>
+							<div className="min-w-0 text-ink-2 wrap-anywhere">{pv.author}</div>
+							<div className="text-ink-2">
+								From outside
+								<span className="block font-mono text-fine text-ink-3">{short(pv.headSha)}</span>
+							</div>
+							<div className="text-ink-3">None until allowed</div>
+							<div className="text-ink-3">{ago(pv.openedAt)}</div>
+							<div className="flex flex-wrap items-center justify-end gap-1.5 @max-sec:justify-start">
+								{admin && (
+									<>
+										<Button size="sm" onClick={() => setAnswering({ pv, allow: true })}>
+											Allow this commit
+										</Button>
+										<Button variant="ghost" size="sm" onClick={() => setAnswering({ pv, allow: false })}>
+											Decline
+										</Button>
+									</>
+								)}
 								{pv.repo && (
 									<a
 										href={`https://github.com/${pv.repo}/pull/${pv.number}/files`}
@@ -132,78 +172,80 @@ export function PreviewsSection({
 										See the changes
 									</a>
 								)}
-								{admin && (
-									<>
-										<Button variant="ghost" size="sm" onClick={() => setAnswering({ pv, allow: false })}>
-											Decline
-										</Button>
-										<Button size="sm" onClick={() => setAnswering({ pv, allow: true })}>
-											Allow this commit
-										</Button>
-									</>
-								)}
-							</span>
-						</li>
+							</div>
+							<p className="col-span-full text-note text-ink-2">
+								{pv.outsideReason ? `From outside (${pv.outsideReason}). ` : ''}Allowing it builds and runs
+								their code as a preview, behind its password, with none of the app's secrets. A newer commit
+								asks again.
+							</p>
+						</div>
 					))}
 					{rest.map((pv) => {
 						const [tone, word] = PREVIEW_STATE[pv.state]
 						return (
-							<li key={pv.id} className="flex flex-wrap items-start gap-3.5 py-3.5">
-								<GitBranchIcon className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden="true" />
-								<div className="min-w-0 flex-1">
-									<div className="flex flex-wrap items-center gap-2">
-										<b className="font-semibold">
-											#{pv.number} {pv.title}
-										</b>
-										<StateWord tone={tone}>{word}</StateWord>
-									</div>
-									<p className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-note text-ink-3">
-										<span>By {pv.author}</span>
-										<span>
-											Commit <span className="font-mono">{short(pv.headSha)}</span>
-										</span>
-										{pv.address && pv.state === 'running' && (
-											<a
-												href={`https://${pv.address}`}
-												target="_blank"
-												rel="noreferrer"
-												className="font-mono hover:text-ink"
-											>
-												{pv.address}
-											</a>
-										)}
-										<span>Opened {ago(pv.openedAt)}</span>
-									</p>
-									{(pv.reason || pv.note) && (
-										<p className="mt-1 max-w-155 text-note text-ink-2">{pv.reason || pv.note}</p>
-									)}
-									{pv.commentProblem && (
-										<p className="mt-1 max-w-155 text-note text-ink-3">
-											Comment not posted: {pv.commentProblem}
-										</p>
+							<div key={pv.id} className={cn(head, 'border-b border-line py-3 last:border-b-0')}>
+								<div className="flex min-w-0 items-start gap-2">
+									<GitBranchIcon className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden="true" />
+									<b className="min-w-0 font-semibold wrap-anywhere">
+										#{pv.number} {pv.title}
+									</b>
+								</div>
+								<div>
+									<StateWord tone={tone}>{word}</StateWord>
+								</div>
+								<div className="min-w-0 text-ink-2 wrap-anywhere">{pv.author}</div>
+								<div className="font-mono text-ink-2">{short(pv.headSha)}</div>
+								<div className="min-w-0">
+									{pv.address && pv.state === 'running' ? (
+										<a
+											href={`https://${pv.address}`}
+											target="_blank"
+											rel="noreferrer"
+											className="text-brand wrap-anywhere hover:underline"
+										>
+											{pv.address}
+										</a>
+									) : (
+										<span className="text-ink-3">None yet</span>
 									)}
 								</div>
-								{pv.environmentId && pv.state !== 'closed' && (
-									<Button
-										variant="ghost"
-										size="sm"
-										onClick={() => {
-											const e = p.environments.find((x) => x.id === pv.environmentId)
-											if (e) navigate({ href: `${base}?env=${encodeURIComponent(e.name)}` })
-										}}
-									>
-										Open
-									</Button>
+								<div className="text-ink-3">{ago(pv.openedAt)}</div>
+								<div className="flex justify-end @max-sec:justify-start">
+									{pv.environmentId && pv.state !== 'closed' && (
+										<Button
+											variant="ghost"
+											size="sm"
+											onClick={() => {
+												const e = p.environments.find((x) => x.id === pv.environmentId)
+												if (e) navigate({ href: `${base}?env=${encodeURIComponent(e.name)}` })
+											}}
+										>
+											Look
+										</Button>
+									)}
+								</div>
+								{(pv.reason || pv.note || pv.commentProblem) && (
+									<div className="col-span-full grid gap-1 text-note">
+										{(pv.reason || pv.note) && <p className="text-ink-2">{pv.reason || pv.note}</p>}
+										{pv.commentProblem && (
+											<p className="text-ink-3">Comment not posted: {pv.commentProblem}</p>
+										)}
+									</div>
 								)}
-							</li>
+							</div>
 						)
 					})}
-					{all.length === 0 && (
-						<li className="py-3.5 text-note text-ink-3">
+					{list.data && all.length === 0 && (
+						<p className="px-4 py-3.5 text-note text-ink-3">
 							No pull request is open. The next one gets a preview by itself.
-						</li>
+						</p>
 					)}
-				</ul>
+					{!list.data && (
+						<p className="px-4 py-3.5 text-note text-ink-3">
+							{list.isError ? 'The previews could not be read.' : 'Looking at the previews…'}
+						</p>
+					)}
+				</div>
 			) : null}
 			<Confirm
 				open={!!answering}
@@ -222,6 +264,6 @@ export function PreviewsSection({
 				destructive={false}
 				onConfirm={() => (answering ? answer(answering.pv, answering.allow) : Promise.resolve())}
 			/>
-		</section>
+		</Panel>
 	)
 }

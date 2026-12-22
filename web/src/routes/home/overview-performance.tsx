@@ -4,33 +4,63 @@
 // figure chosen, with the same hours before it dashed. Every figure comes from the workspace
 // overview or the uptime checks; with no traffic yet the figures say so and no line is drawn.
 // The drawing's 30 day range is left out: the overview answers 1h, 24h and 7d (#2046 step 3 issue).
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import type { Overview } from '@/api/overview'
 import type { UptimeCheck } from '@/api/uptime'
 import { meanOf } from '@/components/chart-card'
 import { Glyph } from '@/components/glyph'
-import { Panel } from '@/components/panel'
+import { Jump, Panel } from '@/components/panel'
 import { Seg } from '@/components/seg'
 import { TrendChart } from '@/components/trend-chart'
 import { clock, day } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-/** The ranges the overview answers. */
-export type PerfRange = Overview['range']
-/** The four figures, in the drawing's order. */
-export type Metric = 'requests' | 'time' | 'errors' | 'uptime'
+/** The ranges a Performance panel answers: the workspace overview 1h, 24h and 7d; one app also 30d. */
+export type PerfRange = Overview['range'] | '30d'
+/** The four figures, in the drawing's order; an app's panel adds its memory. */
+export type Metric = 'requests' | 'time' | 'errors' | 'uptime' | 'memory'
 
-const RANGES: [PerfRange, string][] = [
+/** The workspace overview's ranges. */
+export const OVERVIEW_RANGES: [PerfRange, string][] = [
 	['1h', '1h'],
 	['24h', '24h'],
 	['7d', '7d'],
 ]
 
-/** What the dashed line is, for each range: the overview compares a day (a week for 7d) earlier. */
+/** What the dashed line is, for each range: a day earlier (a week for 7d); 30 days have none. */
 const BEFORE: Record<PerfRange, string> = {
 	'1h': 'Same hour yesterday',
 	'24h': 'Previous 24h',
 	'7d': 'Previous 7d',
+	'30d': 'Previous 30d',
+}
+
+/**
+ * The traffic a Performance panel draws: the workspace overview's, or one app's web part's
+ * (routes/apps/app-performance.tsx), point for point over the range.
+ */
+export interface PerfData {
+	stepSeconds: number
+	times: string[]
+	traffic: { requests: (number | null)[]; r5xx: (number | null)[]; p50Ms: (number | null)[] }
+	before?: { requests: (number | null)[]; r5xx: (number | null)[]; p50Ms: (number | null)[] }
+	/** The newest complete minute, when the source has it. */
+	lastMinute?: { requests: number }
+}
+
+/** A figure a page adds after the four (an app's memory), with its line. */
+export interface ExtraFigure {
+	id: Metric
+	name: string
+	value: string
+	moved?: number
+	note?: ReactNode
+	now: (number | null)[]
+	before?: (number | null)[]
+	fmt: (v: number) => string
+	legend: string
+	/** The axis's top, when the line has a ceiling (a memory limit). */
+	max?: number
 }
 
 const compact = (n: number) =>
@@ -125,6 +155,11 @@ export function PerformancePanel({
 	failed,
 	checks,
 	onAsk,
+	ranges = OVERVIEW_RANGES,
+	extra = [],
+	about = 'my apps',
+	all,
+	noTraffic,
 }: {
 	range: PerfRange
 	onRange: (r: PerfRange) => void
@@ -132,16 +167,26 @@ export function PerformancePanel({
 	onMetric: (m: Metric) => void
 	compare: boolean
 	onCompare: (on: boolean) => void
-	overview: Overview | undefined
+	overview: PerfData | undefined
 	/** The overview could not be read. */
 	failed: boolean
 	checks: UptimeCheck[] | undefined
 	/** Asks the assistant about the range; absent where the assistant is off. */
 	onAsk?: (question: string) => void
+	/** The ranges offered. */
+	ranges?: [PerfRange, string][]
+	/** Figures after the four, with their lines. */
+	extra?: ExtraFigure[]
+	/** What the assistant is asked about: "my apps", or one app's name. */
+	about?: string
+	/** All metrics: the page with every chart, when there is one. */
+	all?: string
+	/** In place of the traffic figures when nothing reaches the app from the internet. */
+	noTraffic?: string
 }) {
 	const ov = overview
 	const hasTraffic = !!ov && ov.traffic.requests.some((v) => v != null)
-	const none = failed ? 'Could not be read' : ov ? 'No traffic yet' : 'Looking…'
+	const none = failed ? 'Could not be read' : noTraffic ? noTraffic : ov ? 'No traffic yet' : 'Looking…'
 	const perMinute = ov ? ov.stepSeconds / 60 : 1
 	const per = (v: (number | null)[] | undefined) => v?.map((x) => (x == null ? null : x / perMinute))
 	const failedLine = (t: Overview['traffic'] | undefined) =>
@@ -208,10 +253,18 @@ export function PerformancePanel({
 		},
 	]
 
+	figures.push(
+		...extra.map((x) => ({ id: x.id, name: x.name, value: x.value, moved: x.moved, note: x.note })),
+	)
+	// An app nothing reaches from the internet has no traffic to count: its other figures stay.
+	const shownFigures = noTraffic
+		? figures.filter((f) => !['requests', 'time', 'errors'].includes(f.id))
+		: figures
+
 	// The chosen figure's line, and the same hours before it.
 	const series: Record<
 		Metric,
-		{ now: (number | null)[]; before?: (number | null)[]; fmt: (v: number) => string }
+		{ now: (number | null)[]; before?: (number | null)[]; fmt: (v: number) => string; max?: number }
 	> = {
 		requests: { now: per(ov?.traffic.requests) ?? [], before: per(ov?.before?.requests), fmt: whole },
 		time: { now: ov?.traffic.p50Ms ?? [], before: ov?.before?.p50Ms, fmt: (v) => `${Math.round(v)} ms` },
@@ -221,10 +274,13 @@ export function PerformancePanel({
 			fmt: share,
 		},
 		uptime: { now: days.map((d) => d.up), fmt: share },
+		memory: { now: [], fmt: whole },
 	}
+	for (const x of extra) series[x.id] = { now: x.now, before: x.before, fmt: x.fmt, max: x.max }
+	const own = extra.find((x) => x.id === metric)
 	const s = series[metric]
 	const isUp = metric === 'uptime'
-	const drawn = isUp ? days.length > 1 : hasTraffic
+	const drawn = own ? own.now.some((v) => v != null) : isUp ? days.length > 1 : hasTraffic
 	const times = isUp
 		? days.map((d) => day(new Date(d.day).toISOString()))
 		: (ov?.times ?? []).map((t) => (range === '7d' ? `${day(t)} ${clock(t)}` : clock(t)))
@@ -232,20 +288,28 @@ export function PerformancePanel({
 		i === 6 ? (isUp ? 'Today' : 'Now') : (times[Math.round(((times.length - 1) * i) / 6)] ?? ''),
 	)
 	const name = figures.find((f) => f.id === metric)?.name ?? ''
-	const legend = isUp ? 'Uptime per day, last 30 days' : metric === 'requests' ? 'Requests per minute' : name
+	const legend = own
+		? own.legend
+		: isUp
+			? 'Uptime per day, last 30 days'
+			: metric === 'requests'
+				? 'Requests per minute'
+				: name
+	const hasBefore = !isUp && range !== '30d' && (own ? !!own.before : true)
 
 	return (
 		<Panel
 			title="Performance"
 			v7="perf"
 			className="flex flex-col"
-			action={<Seg label="Time range" value={range} options={RANGES} onChange={onRange} small />}
+			action={<Seg label="Time range" value={range} options={ranges} onChange={onRange} small />}
 		>
 			<div
 				data-v7="metrics"
-				className="mx-5.5 grid grid-cols-4 border-b border-line @max-dash-m/page:mx-4 @max-row-xs:grid-cols-2 @max-row-xs:gap-y-1"
+				style={{ '--n': shownFigures.length } as CSSProperties}
+				className="mx-5.5 grid grid-cols-row-n border-b border-line @max-dash-m/page:mx-4 @max-row-xs:grid-cols-2 @max-row-xs:gap-y-1"
 			>
-				{figures.map((f) => (
+				{shownFigures.map((f) => (
 					<Figure
 						key={f.id}
 						name={f.name}
@@ -263,9 +327,9 @@ export function PerformancePanel({
 				<TrendChart
 					name={`${legend}, ${isUp ? 'last 30 days' : range}`}
 					values={s.now}
-					before={compare && !isUp ? s.before : undefined}
+					before={compare && hasBefore ? s.before : undefined}
 					min={isUp ? Math.min(98, Math.floor(Math.min(...days.map((d) => d.up)))) : 0}
-					max={isUp ? 100 : undefined}
+					max={isUp ? 100 : s.max}
 					fmt={s.fmt}
 					timeOf={(i) => times[i] ?? ''}
 					times={labels}
@@ -275,7 +339,7 @@ export function PerformancePanel({
 					data-v7="perf-none"
 					className="mx-5.5 my-7 grid min-h-35 flex-1 place-items-center rounded-12 bg-sunken text-note text-ink-3"
 				>
-					{isUp ? 'No address is checked yet' : none}
+					{own ? `No ${own.name.toLowerCase()} figures yet` : isUp ? 'No address is checked yet' : none}
 				</p>
 			)}
 			<footer
@@ -286,13 +350,13 @@ export function PerformancePanel({
 					<i aria-hidden className="mr-1.75 inline-block w-4.25 border-t-2 border-brand" />
 					{legend}
 					{isUp && <span className="text-ink-3">&nbsp;· {upNote}</span>}
-					{!isUp && hasTraffic && ov && (
+					{!isUp && !own && hasTraffic && ov?.lastMinute && (
 						<span className="text-ink-3">
 							&nbsp;· {ov.lastMinute.requests.toLocaleString('en-US')} in the last minute
 						</span>
 					)}
 				</span>
-				{!isUp && (
+				{hasBefore && (
 					<button
 						type="button"
 						aria-pressed={compare}
@@ -303,11 +367,23 @@ export function PerformancePanel({
 						{BEFORE[range]}
 					</button>
 				)}
+				{all && (
+					<Jump href={all} className="ml-auto">
+						All metrics
+					</Jump>
+				)}
 				{onAsk && (
 					<button
 						type="button"
-						onClick={() => onAsk(`How are my apps performing over the last ${range}?`)}
-						className="ml-auto inline-flex items-center gap-1.25 text-note font-jump text-brand hover:text-brand-2 hover:underline"
+						onClick={() =>
+							onAsk(
+								`How ${about === 'my apps' ? 'are my apps' : `is ${about}`} performing over the last ${range}?`,
+							)
+						}
+						className={cn(
+							'inline-flex items-center gap-1.25 text-note font-jump text-brand hover:text-brand-2 hover:underline',
+							!all && 'ml-auto',
+						)}
 					>
 						<Glyph name="sparkle" size="sm" />
 						<span className="@max-row-xs:sr-only">Ask AI</span>
