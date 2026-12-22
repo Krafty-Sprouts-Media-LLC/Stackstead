@@ -35,6 +35,7 @@ import {
 	alertStrip,
 	backupGroups,
 	groupStrips,
+	healthLine,
 	partBackups,
 	partsOnServer,
 	partTrouble,
@@ -168,9 +169,8 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const pubHour = pub ? hourOf.get(pub.id) : undefined
 	const lastReq = newest(pubHour?.requests?.sum)
 	const rpm = lastReq != null && pubHour ? lastReq / ((pubHour.stepSeconds || 60) / 60) : undefined
-	// What is running is the part's own status, as Metrics says it: an open alert or a failed deploy
-	// colours its part but does not stop it.
-	const up = onServer.filter((x) => x.kind !== 'outside' && x.status === 'running').length
+	// What runs is the part's own status, as Metrics says it: an open alert or a failed deploy
+	// colours its part but does not stop it (healthLine reads the parts before their trouble).
 	const own = parts.filter((x) => x.kind !== 'outside').length
 	const git = source.data?.source?.active === 'git' ? source.data.source.git : undefined
 	const code = git?.fullName
@@ -251,7 +251,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 				)}
 
 				{map.isPending && (
-					<Panel title="Architecture">
+					<Panel title="Architecture" label="Architecture, being read">
 						<p className="border-t border-line px-5.5 py-12 text-center text-ink-3">Looking at its parts…</p>
 					</Panel>
 				)}
@@ -291,11 +291,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								manage={dev ? `${base}/settings?sec=parts` : undefined}
 								age={
 									<>
-										{own > 0 && (
-											<span className="tabular-nums">
-												{up} of {own} running
-											</span>
-										)}
+										{own > 0 && <span className="tabular-nums">{healthLine(onServer)}</span>}
 										<FigureAge readAt={sampleReadAt(m, map.dataUpdatedAt)} className="text-ink-3" />
 									</>
 								}

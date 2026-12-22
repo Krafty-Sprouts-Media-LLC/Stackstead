@@ -825,7 +825,7 @@
 @utility shadow-hue {
 	box-shadow: 0 0 0 3px color-mix(in srgb, var(--hue) 13%, transparent);
 }
-@utility bg-hue-soft {
+@utility hue-ground {
 	background: color-mix(in srgb, var(--hue) 11%, var(--surface));
 }
 @utility grid-cols-orbit {

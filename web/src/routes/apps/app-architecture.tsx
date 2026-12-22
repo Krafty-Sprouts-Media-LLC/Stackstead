@@ -75,7 +75,11 @@ export function Architecture({
 	useLayoutEffect(() => {
 		const el = box.current
 		if (!el || typeof ResizeObserver === 'undefined') return
-		const look = () => setNarrow(el.getBoundingClientRect().width <= 570)
+		// Not measured yet (0) is not narrow.
+		const look = () => {
+			const w = el.getBoundingClientRect().width
+			setNarrow(w > 0 && w <= 570)
+		}
 		look()
 		const ro = new ResizeObserver(look)
 		ro.observe(el)

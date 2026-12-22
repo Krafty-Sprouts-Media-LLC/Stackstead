@@ -286,7 +286,7 @@ export function Orbit({
 				)}
 			>
 				<span className="flex w-full min-w-0 items-center gap-2 leading-5 @max-orbit-m:gap-1.25">
-					<span className="grid size-6 shrink-0 place-items-center rounded-7 bg-hue-soft text-hue @max-orbit-m:size-4.75">
+					<span className="grid size-6 shrink-0 place-items-center rounded-7 hue-ground text-hue @max-orbit-m:size-4.75">
 						<PartIcon role={p.role} className="size-4 text-hue @max-orbit-m:size-3.5" />
 					</span>
 					<b className="min-w-0 truncate text-ui font-semibold tracking-tight @orbit-l:text-sline @max-orbit-m:text-fine">

@@ -132,7 +132,7 @@ export function PartInspector({
 				<span className="flex min-w-0 items-center gap-2.25">
 					<span
 						style={{ '--hue': hueOf(part) } as CSSProperties}
-						className="grid size-6 shrink-0 place-items-center rounded-7 bg-hue-soft"
+						className="grid size-6 shrink-0 place-items-center rounded-7 hue-ground"
 					>
 						<PartIcon role={part.role} className="size-4 text-hue" />
 					</span>

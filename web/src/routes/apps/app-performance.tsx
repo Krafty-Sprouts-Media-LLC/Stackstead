@@ -88,7 +88,7 @@ export function AppPerformance({
 				{
 					id: 'memory',
 					name: 'Memory',
-					value: memNow == null ? (read ? '—' : 'Looking…') : memWords(memNow),
+					value: memNow == null ? '—' : memWords(memNow),
 					moved: change(memNow, memBefore ? meanOf(memBefore) : undefined),
 					note: memLimit > 0 && memNow != null && (
 						<small className="ml-1.5 text-tag text-ink-3 @max-perf-s:ml-0 @max-perf-s:block">

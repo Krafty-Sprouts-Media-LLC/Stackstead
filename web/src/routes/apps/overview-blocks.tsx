@@ -455,9 +455,10 @@ export function QuickLinks({
 		way.left && way.next ? `Next: ${way.next}` : way.keep ? `Kept on purpose: ${way.keep}` : undefined
 	return (
 		<div data-v7="quick" className="flex flex-wrap items-center gap-x-6 gap-y-3 px-1.5">
-			<Jump href={`${base}/way${q}`}>
-				<span title={wayNote}>{wayWords}</span>
-			</Jump>
+			<span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+				<Jump href={`${base}/way${q}`}>{wayWords}</Jump>
+				{wayNote && <span className="max-w-80 truncate text-note text-ink-3">{wayNote}</span>}
+			</span>
 			{developer && vars.data && (
 				<Jump href={`${base}/variables${q}`}>
 					{`${vars.data.length} ${vars.data.length === 1 ? 'variable' : 'variables'}`}

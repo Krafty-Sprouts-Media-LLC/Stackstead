@@ -708,7 +708,8 @@ describe('an app in the sidebar', () => {
 		api('owner')
 		renderAt('/w1/apps/p1/environments')
 		// The Environments page stays reachable at its address, though it has no tab.
-		expect(await screen.findByRole('heading', { level: 1, name: /Customer Portal/ })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: 'Environments' })).toBeInTheDocument()
+		expect(screen.getAllByRole('link', { name: /Customer Portal/ }).length).toBeGreaterThan(0)
 		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).queryByRole('link', { name: 'Services' })).not.toBeInTheDocument()
 		expect(within(tabs).queryByRole('link', { name: 'Backups' })).not.toBeInTheDocument()

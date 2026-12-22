@@ -83,7 +83,10 @@ describe('names in addresses', () => {
 	it('an app is reached by its short name, and its tabs carry it', async () => {
 		api()
 		renderAt('/harbour-pine/apps/test-sprouts/environments')
-		expect(await screen.findByRole('heading', { level: 1, name: /Test Sprouts/ })).toBeInTheDocument()
+		// Environments is a tool of the app (v10): its own heading, the app's name beside it.
+		expect(await screen.findByRole('heading', { level: 1, name: 'Environments' })).toBeInTheDocument()
+		const back = within(screen.getByRole('main')).getByRole('link', { name: /Test Sprouts/ })
+		expect(back).toHaveAttribute('href', '/harbour-pine/apps/test-sprouts')
 		const tabs = screen.getByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).getByRole('link', { name: 'Deployments' })).toHaveAttribute(
 			'href',

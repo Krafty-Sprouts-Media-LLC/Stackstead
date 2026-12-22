@@ -188,12 +188,13 @@ export function AppTop({
 						<span
 							className={cn(
 								'inline-flex items-center gap-1.5 text-more font-medium tracking-normal whitespace-nowrap',
-								STATE_INK[st.tone],
+								map.data ? STATE_INK[st.tone] : 'text-ink-3',
 							)}
 						>
-							<Dot tone={st.tone} />
-							{st.word}
-							{st.note && <span className="font-medium text-warn-ink">· {st.note}</span>}
+							{/* Until its parts are read, it says so: never "Nothing in it yet" before it is known. */}
+							<Dot tone={map.data ? st.tone : 'off'} />
+							{map.data ? st.word : map.isError ? 'Not known' : 'Looking…'}
+							{map.data && st.note && <span className="font-medium text-warn-ink">· {st.note}</span>}
 						</span>
 					}
 					meta={

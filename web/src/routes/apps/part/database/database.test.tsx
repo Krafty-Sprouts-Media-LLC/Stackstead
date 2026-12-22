@@ -151,9 +151,12 @@ const SETTINGS = '/w1/apps/p1/settings'
 
 /** Opens app-db's panel on the app's Overview, then How to connect. */
 async function openConnect() {
+	localStorage.setItem('stackstead.architecture.p1', 'map')
 	renderAt('/w1/apps/p1')
 	const map = await screen.findByRole('group', { name: /parts and what reaches what/ }, { timeout: 5000 })
 	await userEvent.click(within(map).getByRole('button', { name: /^app-db/ }))
+	// v10: the part chosen shows beside the map; Details opens all of it under them.
+	await userEvent.click(screen.getByRole('button', { name: 'Details' }))
 	const panel = screen.getByRole('region', { name: 'app-db' })
 	await userEvent.click(within(panel).getByRole('button', { name: 'How to connect' }))
 	return panel
@@ -170,9 +173,12 @@ describe('no Databases pages', () => {
 
 	it("a database part's panel links to the app's tabs with the part chosen", async () => {
 		api('owner', PG)
+		localStorage.setItem('stackstead.architecture.p1', 'map')
 		renderAt('/w1/apps/p1')
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ }, { timeout: 5000 })
 		await userEvent.click(within(map).getByRole('button', { name: /^app-db/ }))
+		// v10: the part chosen shows beside the map; Details opens all of it under them.
+		await userEvent.click(screen.getByRole('button', { name: 'Details' }))
 		const panel = screen.getByRole('region', { name: 'app-db' })
 		expect(within(panel).getByRole('link', { name: 'Settings' })).toHaveAttribute(
 			'href',
