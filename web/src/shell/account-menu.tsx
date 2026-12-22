@@ -59,6 +59,8 @@ export function AccountMenu({
 							folded && rail && 'w-10',
 						)}
 						aria-label={`Your account: ${email}`}
+						data-tip={rail && folded ? 'Your account' : undefined}
+						data-tip-side="right"
 						data-v7={rail ? 'person' : undefined}
 					/>
 				}

@@ -2395,9 +2395,6 @@ body:not([data-view=home]) .h2{font-size:15px}
 .global82{width:var(--wide82);height:100%;display:flex;flex-direction:column;background:var(--rail);padding:0 11px;color:var(--rail-text);overflow:hidden}
 .compact82{position:absolute;left:0;top:0;width:var(--strip82);z-index:2}
 .compact82:is(.wide82,:has(:focus-visible)){width:var(--wide82);box-shadow:10px 0 32px #08092421}
-@media (hover:hover) and (min-width:1001px){
- .compact82:hover{width:var(--wide82);box-shadow:10px 0 32px #08092421;transition:width .16s .28s,box-shadow .16s .28s}
-}
 .global82 .brand8,.global82 .rail8,.global82 .person8{width:calc(var(--wide82) - 22px)}
 .global82 .brand8{padding:0 5px;min-height:var(--bar82);gap:14px;color:white;font-size:20px}
 .global82 .rail8{scrollbar-width:none;overscroll-behavior:contain;overflow-x:hidden}
@@ -12723,7 +12720,7 @@ function global82(compact) {
   const link = ([path,icon,label]) => {
     const live = path==='deployments' && running().length
     const alert = path==='alerts' && count
-    return `<a href="#/${path}" aria-label="${label}${alert?', '+count+' open':''}" ${area()===(path||'home')?'aria-current="page"':''}>
+    return `<a href="#/${path}" aria-label="${label}${alert?', '+count+' open':''}" ${compact?`title="${label}"`:''} ${area()===(path||'home')?'aria-current="page"':''}>
       ${ic(icon)}<span>${label}</span>${alert?`<em>${count}</em>`:live?'<i class="dot8 busy8"></i>':''}</a>`
   }
   const pins = W.pins.map(appOf).filter(Boolean)
@@ -12735,7 +12732,7 @@ function global82(compact) {
       ${navigation8.slice(0,5).map(link).join('')}
       <hr>${navigation8.slice(5).map(link).join('')}
       <h3><span>Pinned apps</span><button data-act="pins8" aria-label="Manage pinned apps" data-tip="Manage pinned apps">${ic('pin','sm')}</button></h3>
-      ${pins.map(a=>`<a class="pin8" aria-label="${esc(a.name)}" href="#/app/${a.id}" ${R.name==='app'&&R.id===a.id?'aria-current="location"':''}>${mark8(a)}<span>${esc(a.name)}</span><i class="dot8 ${appState(a).tone}"></i></a>`).join('')}
+      ${pins.map(a=>`<a class="pin8" aria-label="${esc(a.name)}" ${compact?`title="${esc(a.name)}"`:''} href="#/app/${a.id}" ${R.name==='app'&&R.id===a.id?'aria-current="location"':''}>${mark8(a)}<span>${esc(a.name)}</span><i class="dot8 ${appState(a).tone}"></i></a>`).join('')}
     </nav>
     <div class="rail8 foot8">
       <a class="health8" aria-label="Control server" href="#/server/${controlServer.id}"><i class="dot8 ${controlServer.status}"></i><span>Control server</span>${ic('right','sm')}</a>

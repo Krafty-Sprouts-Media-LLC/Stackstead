@@ -2,9 +2,9 @@
 // menu lists only what is built, counts what is open and running, pins apps and folds; the top bar
 // says where you are; an app's and a server's own column lists the sections its page lists, kept to
 // what the person's role may open.
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
@@ -437,6 +437,28 @@ describe('the workspace menu, v10 (redesign/v10 navigation.js global82)', () => 
 		localStorage.removeItem('stackstead.menu.folded')
 	})
 
+	it("stays folded while the pointer is on it or on the page's own menu, and names its icons (#2122)", async () => {
+		vi.stubGlobal('matchMedia', (q: string) => ({
+			matches: q.includes('hover'),
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		}))
+		api('owner')
+		renderAt('/w1/apps/p1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		const side = screen.getByRole('complementary', { name: 'Sidebar' })
+		const apps = within(nav).getByRole('link', { name: 'Apps' })
+		expect(apps).toHaveAttribute('data-tip', 'Apps')
+		for (const el of [apps, side]) {
+			fireEvent.pointerMove(el, { movementX: 4, movementY: 4 })
+			await new Promise((r) => setTimeout(r, 350))
+			expect(nav).not.toHaveAttribute('data-wide')
+		}
+		await userEvent.click(screen.getByRole('button', { name: 'Menu' }))
+		expect(nav).toHaveAttribute('data-wide', 'true')
+		vi.unstubAllGlobals()
+	})
+
 	it('Escape closes the strip the keyboard opened, and gives the keyboard to the Menu button', async () => {
 		api('owner')
 		renderAt('/w1/apps/p1')
@@ -708,7 +730,8 @@ describe('an app in the sidebar', () => {
 		api('owner')
 		renderAt('/w1/apps/p1/environments')
 		// The Environments page stays reachable at its address, though it has no tab.
-		expect(await screen.findByRole('heading', { level: 1, name: /Customer Portal/ })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: 'Environments' })).toBeInTheDocument()
+		expect(screen.getAllByRole('link', { name: /Customer Portal/ }).length).toBeGreaterThan(0)
 		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
 		expect(within(tabs).queryByRole('link', { name: 'Services' })).not.toBeInTheDocument()
 		expect(within(tabs).queryByRole('link', { name: 'Backups' })).not.toBeInTheDocument()

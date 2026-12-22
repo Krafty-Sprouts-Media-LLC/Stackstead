@@ -51,6 +51,8 @@ type Tab = Exclude<ProjectSection, 'services'>
 /** One app at one of its sections; env is the environment name from the address. */
 /** The tabs rebuilt to V7, which use the page's full width (the rest keep v6's until theirs). */
 const V7_TABS = new Set<string>([
+	// Environments is v10's since #2046 step 4a, at the page's full width too.
+	'environments',
 	'deployments',
 	'logs',
 	'metrics',
@@ -189,11 +191,23 @@ function AppSectionView({
 
 	return (
 		// The app's header spans V7's page width; a tab keeps v6's width until its V7 page is built.
-		<div className="pb-3">
-			<AppTop p={p} env={env} tab={section} deployOpen={deployingApp} onDeployOpen={setDeployingApp} />
+		<div className={cn('pb-3', section === 'environments' && '@container/page tracking-body')}>
+			<AppTop
+				p={p}
+				env={env}
+				tab={section}
+				tool={section === 'environments' ? 'Environments' : undefined}
+				deployOpen={deployingApp}
+				onDeployOpen={setDeployingApp}
+			/>
 
 			{/* Settings' own top margin adds to this one, as the drawing's .tab-body padding does. */}
-			<div className={cn(section === 'settings' ? 'pt-7' : 'mt-7', !V7_TABS.has(section) && 'max-w-270')}>
+			<div
+				className={cn(
+					section === 'settings' ? 'pt-7' : section === 'environments' ? 'max-page:mt-4.5' : 'mt-7',
+					!V7_TABS.has(section) && 'max-w-270',
+				)}
+			>
 				{section === 'deployments' && (
 					<div className="grid grid-cols-1 gap-10">
 						<AppDeployments
@@ -206,7 +220,7 @@ function AppSectionView({
 					</div>
 				)}
 				{section === 'environments' && (
-					<div className="grid grid-cols-1 gap-10">
+					<div className="grid grid-cols-1 gap-5">
 						<AppEnvironments
 							p={p}
 							current={current}
@@ -219,7 +233,11 @@ function AppSectionView({
 								) : null
 							}
 						/>
-						{current && <EnvironmentBranch ws={w.id} env={current} admin={isAdmin} />}
+						{current && (
+							<div className="rounded-card border border-line bg-surface px-5.5 py-4 shadow-panel max-page:px-4">
+								<EnvironmentBranch ws={w.id} env={current} admin={isAdmin} />
+							</div>
+						)}
 					</div>
 				)}
 				{section === 'metrics' && (

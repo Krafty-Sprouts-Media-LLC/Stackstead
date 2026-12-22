@@ -140,7 +140,7 @@ These are set by a person (developers and up), in [Add an app](/add-an-app/) or 
 
 ## What you should see
 
-After the first deploy, the app's part shows **Running**, its health check passes, its log shows on **Logs** with levels, and the **Stackstead way** card on its Overview has nothing left to do. Anything Stackstead noticed but the app still does itself is listed there as a to-do, or as an exception you chose to keep.
+After the first deploy, the app's part shows **Running**, its health check passes, its log shows on **Logs** with levels, and its Overview says **Setup complete** under Architecture. Anything Stackstead noticed but the app still does itself is listed on its **Stackstead way** page as a to-do, or as an exception you chose to keep.
 
 ## If it doesn't work
 

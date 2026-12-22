@@ -162,7 +162,7 @@ Room is checked first: the size of the database's files plus 20%. **Go back** st
 
 ## Numbers and slow queries
 
-The app's **Overview** shows the database's own numbers, read from PostgreSQL or Redis themselves: connections against the most allowed, queries a second, size with this week's growth, how much is answered from memory. Redis shows its keys, its memory against its limit, and how often a key is found.
+Choose the database in the app's **Architecture** on Overview, then **Details**, for the database's own numbers, read from PostgreSQL or Redis themselves: connections against the most allowed, queries a second, size with this week's growth, how much is answered from memory. Redis shows its keys, its memory against its limit, and how often a key is found.
 
 For PostgreSQL, **Turn on** in the panel starts tracking slow queries. It restarts the database once; the data is kept. Then the three statements that take the most time in the last 24 hours show, with the share of time each takes. A database that was created before this needs **Turn on** once. A new one has it from the start.
 
@@ -194,7 +194,7 @@ A tunnel lets your own database tool (psql, TablePlus, DBeaver) or a coding agen
 
 **Who can connect:** owners and admins always. Developers only when an admin turns on **Allow developers to connect** on the app's **Settings** tab, with the database chosen, under **Connect from your computer**. Viewers never. A tunnel gives full access to the data.
 
-1. **Install the stackstead command.** Click the database on the app's **Overview**, then **How to connect**. On macOS and Linux, run the command it shows, with your control server's address:
+1. **Install the stackstead command.** Choose the database in the app's **Architecture** on Overview, then **Details** and **How to connect**. On macOS and Linux, run the command it shows, with your control server's address:
 
    ```sh
    curl -fsSL https://panel.example.com/install-cli.sh | sh

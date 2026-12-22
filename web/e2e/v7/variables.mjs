@@ -169,6 +169,8 @@ export const variables7 = {
 			render()
 		}),
 	deliberate: {
+		'v7v @top':
+			"the app's heading is v10's since #2046 step 4a (one pixel taller); this tab's own page follows v10 in step 4b",
 		'v7-edit @text': REMOVE_IN_CHANGE,
 		'v7-edit min-height':
 			'the drawing puts the edit box straight in the row grid (min-height auto); the live box sits in a cell of the same size, so the computed value reads 0px',

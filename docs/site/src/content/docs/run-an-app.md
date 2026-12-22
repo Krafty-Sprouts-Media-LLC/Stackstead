@@ -27,6 +27,8 @@ An app is what you add and look after in the dashboard: its parts (the web side,
 
 The app's page opens as **Overview**, with **Deployments**, **Metrics**, **Logs**, **Terminal**, **Files**, **Variables**, **Addresses** and **Settings** in the app's own menu beside it (as tabs on a phone or a narrow window).
 
+Overview puts first what needs you, as a warning with its fix, under the app's name and state. Below it, **Architecture** draws the app's parts and the links between them (a part links to another when its variables name it), as **Orbit**, **Map** or **List** (an app with more than ten parts opens on List). Orbit's moving dots show links, not requests: **Pause animation** stops them, and they start stopped when your device asks for reduced motion. Choosing a part shows it beside the drawing with its CPU, memory and last hour; **Details** opens everything about it, such as **How to connect**, **Look inside** for a database, its backups and what changed. Under them are the setup and backup links, **Copies and previews**, **Performance** and **What happened**.
+
 ### Add a part from an image
 
 An app can have more parts than the ones Add an app made: a worker, a small service, an image from a registry.
@@ -230,6 +232,8 @@ Each deployment keeps a snapshot of its image and settings, so any of them can b
 ## Copies of an app
 
 An app can have more than one copy of itself, such as production and staging, each with its own addresses, variables and private network on one server. The copy switch under the app's name lists them: each says which branch it follows and which commit is live. Choose one and every tab shows that copy.
+
+**Every copy and preview**, under **Copies and previews** on Overview, opens the app's **Environments**: a table of every copy, with its state, branch, live commit, address and server, and the app's previews from pull requests with their rules.
 
 Owners and admins add one with **Add a copy** at the foot of that list (**Add a copy, like staging** while the app has only production).
 

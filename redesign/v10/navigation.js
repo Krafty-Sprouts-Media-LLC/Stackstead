@@ -9,7 +9,7 @@ function global82(compact) {
   const link = ([path,icon,label]) => {
     const live = path==='deployments' && running().length
     const alert = path==='alerts' && count
-    return `<a href="#/${path}" aria-label="${label}${alert?', '+count+' open':''}" ${area()===(path||'home')?'aria-current="page"':''}>
+    return `<a href="#/${path}" aria-label="${label}${alert?', '+count+' open':''}" ${compact?`title="${label}"`:''} ${area()===(path||'home')?'aria-current="page"':''}>
       ${ic(icon)}<span>${label}</span>${alert?`<em>${count}</em>`:live?'<i class="dot8 busy8"></i>':''}</a>`
   }
   const pins = W.pins.map(appOf).filter(Boolean)
@@ -21,7 +21,7 @@ function global82(compact) {
       ${navigation8.slice(0,5).map(link).join('')}
       <hr>${navigation8.slice(5).map(link).join('')}
       <h3><span>Pinned apps</span><button data-act="pins8" aria-label="Manage pinned apps" data-tip="Manage pinned apps">${ic('pin','sm')}</button></h3>
-      ${pins.map(a=>`<a class="pin8" aria-label="${esc(a.name)}" href="#/app/${a.id}" ${R.name==='app'&&R.id===a.id?'aria-current="location"':''}>${mark8(a)}<span>${esc(a.name)}</span><i class="dot8 ${appState(a).tone}"></i></a>`).join('')}
+      ${pins.map(a=>`<a class="pin8" aria-label="${esc(a.name)}" ${compact?`title="${esc(a.name)}"`:''} href="#/app/${a.id}" ${R.name==='app'&&R.id===a.id?'aria-current="location"':''}>${mark8(a)}<span>${esc(a.name)}</span><i class="dot8 ${appState(a).tone}"></i></a>`).join('')}
     </nav>
     <div class="rail8 foot8">
       <a class="health8" aria-label="Control server" href="#/server/${controlServer.id}"><i class="dot8 ${controlServer.status}"></i><span>Control server</span>${ic('right','sm')}</a>

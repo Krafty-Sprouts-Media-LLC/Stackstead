@@ -6,6 +6,7 @@
 import { addApp7 } from './add-app.mjs'
 import { addresses7 } from './addresses.mjs'
 import { deployments } from './deployments.mjs'
+import { environments } from './environments.mjs'
 import { files7, filesNone7 } from './files.mjs'
 import { frame } from './frame.mjs'
 import { home } from './home.mjs'
@@ -42,4 +43,5 @@ export const PAGES = [
 	restore7,
 	addApp7,
 	homeEmpty7,
+	environments,
 ]

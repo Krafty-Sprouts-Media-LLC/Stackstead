@@ -27,7 +27,7 @@ Browser-local preferences may be different between HTML files. In production, id
 
 Implement in `web/src/shell/shell.tsx`, `nav.ts`, `thing-nav.tsx`, `side-lists.tsx` and `web/src/router.tsx`. Compare against `navigation.js`, `navigation.css` and `workspace.js`.
 
-- Workspace pages use a full navigation column by default. App, server and deployment pages use a workspace icon rail and a resource sidebar. The workspace menu expands over the content on hover or focus. It should leave the content width unchanged.
+- Workspace pages use a full navigation column by default. App, server and deployment pages use a workspace icon rail and a resource sidebar. The workspace menu expands over the content from its button or on keyboard focus, never on hover: the rail lies beside the resource sidebar and covered it (#2122). Hovering a rail icon shows its name. It should leave the content width unchanged.
 - Desktop starting widths are 232 px for the full menu, 62 px for the rail and 222 px for the contextual sidebar. The top bar starts at 64 px. Use the shorter height variants from `navigation.css` on short screens.
 - At 1000 px and below, the sidebar overlays the page. Keep hidden navigation out of the tab order. Return focus to the menu trigger on Escape. Close the overlay on navigation.
 - Keep the selected app, environment, page, group and part consistent across the title, breadcrumb, sidebar and content. The browser Back action should reverse page and group navigation. If a destination lacks the current part, fall back to a valid resource section.

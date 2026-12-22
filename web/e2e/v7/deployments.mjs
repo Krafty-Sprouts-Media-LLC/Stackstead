@@ -118,6 +118,10 @@ export const deployments = {
 	// The drawing's clock is its own: 9:25 PM in its sample, as the live page's is.
 	prepareDraw: (p) => p.evaluate(() => {}),
 	elements: top,
+	deliberate: {
+		'd7 @top':
+			"the app's heading is v10's since #2046 step 4a (one pixel taller); this tab's own page follows v10 in step 4b",
+	},
 	states: [
 		{
 			name: 'settings',

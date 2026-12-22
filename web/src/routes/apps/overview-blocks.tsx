@@ -10,19 +10,18 @@ import type { Alert } from '@/api/alerts'
 import { type Environment, serviceQuery, type WorkspaceDeployment } from '@/api/apps'
 import { coverageQuery } from '@/api/backups'
 import { FactCell } from '@/components/facts-strip'
-import { Glyph } from '@/components/glyph'
+import { Glyph, type GlyphName } from '@/components/glyph'
 import { InfoHint } from '@/components/hint'
 import { Go } from '@/components/link'
-import { MORE } from '@/components/section'
+import { Jump, Panel, SymbolTile } from '@/components/panel'
 import { Button } from '@/components/ui/button'
-import { ago, when } from '@/lib/format'
+import { agoTiny, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion, updateWords, versionLabel } from '@/lib/version'
 import { differsFromProduction, isProduction } from '@/routes/apps/env-switch'
 import { memWords } from '@/routes/apps/overview-how'
 import { alertStrip } from '@/routes/apps/trouble'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
-import { StepIcon } from '@/routes/deployments/StepIcon'
 import { serversQuery } from '@/routes/servers/queries'
 import { serviceVarsQuery } from '@/routes/services/queries'
 
@@ -88,7 +87,8 @@ export function CopiesLines({
 interface Moment {
 	key: string
 	at: string
-	icon: ReactNode
+	icon: GlyphName
+	tone: 'ok' | 'warn' | 'err' | 'brand'
 	title: string
 	meta: ReactNode
 	href: string
@@ -102,19 +102,20 @@ const WORD = {
 	cancelled: 'Cancelled',
 } as const
 
-/** A deploy's state as the steps' icon draws it. */
-const STEP = {
-	queued: 'waiting',
-	running: 'running',
-	waiting: 'waiting',
-	succeeded: 'succeeded',
-	failed: 'failed',
-	cancelled: 'cancelled',
-} as const
+/** A deploy's symbol on the timeline: a rocket, red when it failed, the brand's while it runs. */
+const SYMBOL: Record<WorkspaceDeployment['status'], [GlyphName, Moment['tone']]> = {
+	queued: ['clock', 'brand'],
+	running: ['spin', 'brand'],
+	waiting: ['clock', 'brand'],
+	succeeded: ['rocket', 'ok'],
+	failed: ['badc', 'err'],
+	cancelled: ['ban', 'warn'],
+}
 
 /**
- * What happened to the copy shown, newest first (V7): its last five deploys, its
- * open problems and its last backup, seven at most.
+ * What happened to the copy shown, newest first (V7's line of time in v10's timeline panel,
+ * redesign/v10 performance.js activity8): its last five deploys, its open problems and its last
+ * backup, seven at most.
  */
 export function WhatHappened({
 	ws,
@@ -123,6 +124,7 @@ export function WhatHappened({
 	env,
 	deploys,
 	alerts,
+	read = true,
 }: {
 	ws: string
 	app: string
@@ -132,6 +134,8 @@ export function WhatHappened({
 	deploys: WorkspaceDeployment[]
 	/** The open alerts on this copy's parts. */
 	alerts: Alert[]
+	/** The deploys have been read: until then the panel says it is looking, never "nothing". */
+	read?: boolean
 }) {
 	const cov = useQuery(coverageQuery(ws))
 	const mine = deploys.filter((d) => d.projectId === projectId && d.environmentId === env.id).slice(0, 5)
@@ -147,7 +151,8 @@ export function WhatHappened({
 		...mine.map((d) => ({
 			key: d.id,
 			at: d.createdAt,
-			icon: <StepIcon state={STEP[d.status]} />,
+			icon: SYMBOL[d.status][0],
+			tone: SYMBOL[d.status][1],
 			title: updateWords(d) ?? (d.commitMessage || deployVersion(d)),
 			meta: (
 				<>
@@ -157,8 +162,8 @@ export function WhatHappened({
 							: 'Replaced'
 						: d.status === 'failed' && d.failedStep
 							? `Failed at ${d.failedStep}`
-							: WORD[d.status]}{' '}
-					{!updateWords(d) && <span className="font-mono">{deployVersion(d)}</span>}
+							: WORD[d.status]}
+					{!updateWords(d) && <span className="font-mono"> · {deployVersion(d)}</span>}
 				</>
 			),
 			href: `/${ws}/deployments/${d.id}`,
@@ -166,12 +171,8 @@ export function WhatHappened({
 		...alerts.map((a) => ({
 			key: a.id,
 			at: a.openedAt,
-			icon:
-				alertStrip(a).tone === 'warn' ? (
-					<Glyph name="warn" className="size-4 text-warn-ink" aria-hidden="true" />
-				) : (
-					<Glyph name="alert" className="size-4 text-err-ink" aria-hidden="true" />
-				),
+			icon: (alertStrip(a).tone === 'warn' ? 'warn' : 'alert') as GlyphName,
+			tone: (alertStrip(a).tone === 'warn' ? 'warn' : 'err') as Moment['tone'],
 			title: a.title,
 			meta: 'Still open',
 			href: a.link,
@@ -181,7 +182,8 @@ export function WhatHappened({
 					{
 						key: 'backup',
 						at: lastBackup,
-						icon: <Glyph name="okc" className="size-4 text-ok-ink" aria-hidden="true" />,
+						icon: 'database' as GlyphName,
+						tone: 'ok' as const,
 						title: 'Backed up',
 						meta: kept.map((c) => c.name).join(', '),
 						href: `/${ws}/backups?app=${projectId}`,
@@ -192,37 +194,33 @@ export function WhatHappened({
 		.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
 		.slice(0, 7)
 	return (
-		<section aria-label="What happened" className="min-w-0">
-			<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-				<h2 className="text-h2 font-semibold tracking-h2">What happened</h2>
-				<Go href={`/${ws}/apps/${app}/deployments`} className={MORE}>
-					Every deploy
-					<Glyph name="arrow" className="size-3.5" aria-hidden="true" />
-				</Go>
-			</div>
-			{moments.length === 0 ? (
-				<p className="text-ink-3">Nothing yet. Its first deploy will show here.</p>
-			) : (
-				<ol className="relative m-0 list-none p-0 before:absolute before:top-3 before:bottom-3 before:left-2.25 before:w-px before:bg-line">
-					{moments.map((m) => (
-						<li key={m.key} className="relative grid grid-cols-moment items-start gap-3 py-2.25">
-							<span className="relative grid size-5 place-items-center rounded-full bg-surface">
-								{m.icon}
+		<Panel
+			title="What happened"
+			v7="timeline"
+			action={<Jump href={`/${ws}/apps/${app}/deployments`}>Every deploy</Jump>}
+		>
+			<ol className="timeline m-0 list-none px-5.5 pb-3.5 @max-dash-m/page:px-4 @max-row-xs:pb-2">
+				{moments.map((m) => (
+					<li key={m.key} data-v7="moment" className="relative">
+						<Go href={m.href} className="group flex items-start gap-2.75 pt-2.5 pb-3.5">
+							<SymbolTile name={m.icon} tone={m.tone} round />
+							<span className="grid min-w-0 flex-1">
+								<b className="truncate text-more leading-issue font-name group-hover:text-brand">{m.title}</b>
+								<small className="mt-0.75 text-fine leading-small8 wrap-anywhere text-ink-3">{m.meta}</small>
 							</span>
-							<Go href={m.href} className="group grid min-w-0">
-								<b className="truncate font-medium group-hover:underline group-hover:underline-offset-3">
-									{m.title}
-								</b>
-								<span className="text-note text-ink-3">{m.meta}</span>
-							</Go>
-							<time dateTime={m.at} className="pt-px text-note whitespace-nowrap text-ink-3">
-								{ago(m.at)}
+							<time dateTime={m.at} className="text-tag whitespace-nowrap text-ink-3">
+								{agoTiny(m.at)}
 							</time>
-						</li>
-					))}
-				</ol>
-			)}
-		</section>
+						</Go>
+					</li>
+				))}
+				{moments.length === 0 && (
+					<li className="py-6.25 text-center text-ink-3">
+						{read ? 'Nothing yet. Its first deploy will show here.' : 'Looking…'}
+					</li>
+				)}
+			</ol>
+		</Panel>
 	)
 }
 
@@ -403,5 +401,103 @@ export function WayFact({
 							: undefined
 			}
 		/>
+	)
+}
+
+/** A quick link's look on the Overview (redesign/v10 .quick81): a brand link with its icon. */
+const QUICK =
+	'inline-flex items-center gap-1.5 text-note font-jump text-brand hover:text-brand-2 hover:underline'
+
+/**
+ * The row under an app's Architecture (redesign/v10 overview.js quick81): the Stackstead way's
+ * To do left, its variables, an address to add, its backup settings, when it was last backed up,
+ * and Back up now. Each reads its own data and says nothing until it has.
+ */
+export function QuickLinks({
+	ws,
+	base,
+	q,
+	projectId,
+	env,
+	appName,
+	way,
+	mainId,
+	address,
+	developer,
+}: {
+	ws: string
+	/** The app's own address, /<ws>/apps/<app>. */
+	base: string
+	/** The environment kept in links, as "?env=staging", or empty. */
+	q: string
+	projectId: string
+	env: string
+	appName: string
+	/** The setup list; undefined until it is read. */
+	way?: { of: number; left: number; exceptions: number; next?: string; keep?: string }
+	mainId?: string
+	/** The address of its part on the internet, if it has one. */
+	address?: { has: boolean; part: string }
+	developer: boolean
+}) {
+	const cov = useQuery(coverageQuery(ws))
+	const mine = (cov.data ?? []).filter((c) => c.projectId === projectId && c.env === env)
+	const last = mine
+		.map((c) => c.lastOk)
+		.filter((t): t is string => !!t)
+		.sort()
+		.at(-1)
+	const vars = useQuery({ ...serviceVarsQuery(ws, mainId ?? ''), enabled: !!mainId && developer })
+	const empty = (vars.data ?? []).filter((v) => !v.secret && v.value === '').length
+	// Never "Setup complete" before the list is read.
+	const wayWords = way
+		? `${way.left ? `${way.left} setup ${way.left === 1 ? 'task' : 'tasks'} left` : 'Setup complete'}${
+				way.exceptions ? `, ${way.exceptions} ${way.exceptions === 1 ? 'exception' : 'exceptions'}` : ''
+			}`
+		: 'The Stackstead way'
+	const wayNote =
+		way?.left && way.next ? `Next: ${way.next}` : way?.keep ? `Kept on purpose: ${way.keep}` : undefined
+	const envQ = q ? `${q.slice(1)}&` : ''
+	return (
+		<div data-v7="quick" className="flex flex-wrap items-center gap-x-6 gap-y-3 px-1.5">
+			<span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+				<Jump href={`${base}/way${q}`}>{wayWords}</Jump>
+				{wayNote && <span className="max-w-80 truncate text-note text-ink-3">{wayNote}</span>}
+			</span>
+			{developer && vars.data && (
+				<Jump href={`${base}/variables${q}`}>
+					{`${vars.data.length} ${vars.data.length === 1 ? 'variable' : 'variables'}`}
+					{empty > 0 && <span className="text-warn-ink">, {empty} empty</span>}
+				</Jump>
+			)}
+			{developer && address && (
+				<Jump href={`${base}/domains?${envQ}part=${encodeURIComponent(address.part)}`}>
+					{address.has ? 'Add a domain' : 'Add an address'}
+				</Jump>
+			)}
+			{developer && <Jump href={`${base}/settings?${envQ}sec=backups`}>Backup settings</Jump>}
+			<span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-note text-ink-3">
+				{cov.data &&
+					(mine.length === 0
+						? `${appName} keeps no data on the server`
+						: last
+							? `Last good copy ${when(last)}`
+							: 'No backup yet')}
+				{mine.length > 0 && (
+					<BackUpNow
+						ws={ws}
+						parts={mine}
+						name={appName}
+						seeHref={`/${ws}/backups?app=${projectId}`}
+						button={(b) => (
+							<button type="button" className={QUICK} disabled={b.disabled} onClick={b.onClick}>
+								<Glyph name="database" size="sm" />
+								{b.label}
+							</button>
+						)}
+					/>
+				)}
+			</span>
+		</div>
 	)
 }

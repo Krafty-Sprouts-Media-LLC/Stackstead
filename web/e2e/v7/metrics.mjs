@@ -231,6 +231,8 @@ export const metrics7 = {
 	now: NOW,
 	routes,
 	deliberate: {
+		'm7 @top':
+			"the app's heading is v10's since #2046 step 4a (one pixel taller); this tab's own page follows v10 in step 4b",
 		'm7-n-bad @text': NOTE,
 		'm7-card-bad @text': `${NOTE}; ${LIVE_AXIS}`,
 		'm7-part @text': TECH,

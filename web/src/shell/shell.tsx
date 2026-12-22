@@ -436,23 +436,16 @@ function Frame({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false)
 	const [folded, setFolded] = useState(savedFold)
 	const [held, setHeld] = useState(false)
-	// The strip also opens while the pointer rests on it, or the keyboard is in it (redesign/v10 .compact82).
-	const [hover, setHover] = useState(false)
+	// The strip also opens while the keyboard is in it. Never for a pointer: it lies beside the page's
+	// own menu, and opening over that hid what the person was pointing at (#2122).
 	const [focusIn, setFocusIn] = useState(false)
-	const hoverTimer = useRef<number | undefined>(undefined)
-	// A new page starts with the strip closed and no pointer counted on it.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: on every change of page.
-	useEffect(() => {
-		window.clearTimeout(hoverTimer.current)
-		hoverTimer.current = undefined
-	}, [path])
 	const side = useRef<HTMLElement>(null)
 	const me = useMe()
 	// The control server's page is for instance admins (#1742): nobody else gets its column.
 	const at = ws ? localAt(path) : undefined
 	const local = at?.kind === 'control' && !me.data?.user.instanceAdmin ? undefined : at
 	const compact = narrow ? !!local : !!local || folded
-	const wide = compact && !narrow && (held || hover || focusIn)
+	const wide = compact && !narrow && (held || focusIn)
 	const menuOpen = narrow ? open : local ? wide : !folded
 	const close = useCallback((focusButton: boolean) => {
 		setOpen(false)
@@ -508,7 +501,6 @@ function Frame({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		setOpen(false)
 		setHeld(false)
-		setHover(false)
 	}, [path])
 	// Ctrl K (Cmd K on a Mac) opens Search anything on every page.
 	useEffect(() => {
@@ -521,7 +513,6 @@ function Frame({ children }: { children: ReactNode }) {
 		window.addEventListener('keydown', onKey)
 		return () => window.removeEventListener('keydown', onKey)
 	}, [ws])
-	const canHover = () => !narrow && !!window.matchMedia?.('(hover: hover)').matches
 	return (
 		<div className="flex h-svh overflow-hidden bg-bg">
 			{open && (
@@ -538,18 +529,6 @@ function Frame({ children }: { children: ReactNode }) {
 				ref={side}
 				aria-label="Sidebar"
 				data-open={open}
-				// Only a pointer that moves onto the strip opens it: a browser also tells of a pointer
-				// that stood still while the page moved under it, and that is no one resting on it.
-				onPointerMove={(e) => {
-					if (!compact || hover || hoverTimer.current || !canHover()) return
-					if (e.movementX === 0 && e.movementY === 0) return
-					hoverTimer.current = window.setTimeout(() => setHover(true), 280)
-				}}
-				onPointerLeave={() => {
-					window.clearTimeout(hoverTimer.current)
-					hoverTimer.current = undefined
-					setHover(false)
-				}}
 				onFocus={(e) => {
 					let keyboard = true
 					try {

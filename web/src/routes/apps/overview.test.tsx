@@ -1,7 +1,7 @@
-// Tests for an app's Overview, V7 version c (redesign/v7 views/apps.js tabOverview,
-// approved 2026-11-30): problem strips first; one line when a copy differs from
-// production; How it is doing as four chart cards against yesterday; the parts map
-// beside What happened; What it is made of as one strip ending in the Stackstead way.
+// Tests for an app's Overview, v10 (redesign/v10 overview.js tabOverview, #2046 step 4a; V7's
+// version c before): warnings first; the Architecture beside the part chosen; the quick links with
+// the Stackstead way; one line when a copy differs from production, in Copies and previews;
+// Performance against yesterday beside What happened.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -202,6 +202,9 @@ function api(extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
 		[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },
 		[`GET ${W}/services/v1/metrics?range=1h&compare=day`]: { body: webMetrics },
 		[`GET ${W}/services/v2/metrics?range=1h&compare=day`]: { body: dbMetrics },
+		// Performance opens on 24 hours (v10).
+		[`GET ${W}/services/v1/metrics?range=24h&compare=day`]: { body: { ...webMetrics, range: '24h' } },
+		[`GET ${W}/services/v2/metrics?range=24h&compare=day`]: { body: { ...dbMetrics, range: '24h' } },
 		[`GET ${W}/backups/coverage`]: {
 			body: {
 				services: [
@@ -227,15 +230,15 @@ function api(extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
 	})
 }
 
-describe("an app's Overview, V7", () => {
+describe("an app's Overview, v10", () => {
 	it('puts what needs you first, as flat strips with the fix inside', async () => {
 		api({ [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert] } } })
 		renderAt('/w1/apps/p1')
 		const strip = await screen.findByRole('article', { name: 'web stopped answering' })
 		expect(strip).toHaveAttribute('data-tone', 'err')
 		expect(within(strip).getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '/w1/alerts/a1')
-		// The strip comes before How it is doing.
-		const how = screen.getByRole('region', { name: 'How it is doing' })
+		// The warning comes before Performance.
+		const how = screen.getByRole('region', { name: 'Performance' })
 		expect(strip.compareDocumentPosition(how) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 	})
 
@@ -263,11 +266,11 @@ describe("an app's Overview, V7", () => {
 		expect(strip).toHaveAttribute('data-tone', 'err')
 		expect(screen.queryByRole('article', { name: 'other-01 stopped reporting' })).not.toBeInTheDocument()
 		expect(screen.queryByText('Booking is healthy.')).not.toBeInTheDocument()
-		const parts = screen.getByRole('region', { name: 'Its parts' })
+		const parts = screen.getByRole('region', { name: 'Architecture' })
 		expect(within(parts).getAllByRole('button', { name: 'web, Not known' }).length).toBeGreaterThan(0)
 		expect(within(parts).getAllByText('Its server is not reporting').length).toBeGreaterThan(0)
 		// The header and the count say so too, never a green Running (review).
-		expect(parts).toHaveTextContent('0 of 2 running')
+		expect(parts).toHaveTextContent('0 of 2 parts run')
 		expect(screen.getAllByText('Not known: its server is not reporting').length).toBeGreaterThan(0)
 	})
 
@@ -329,15 +332,18 @@ describe("an app's Overview, V7", () => {
 	it('counts a part that has an open alert as running, as Metrics does', async () => {
 		api({ [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert] } } })
 		renderAt('/w1/apps/p1')
-		const parts = await screen.findByRole('region', { name: 'Its parts' })
-		expect(parts).toHaveTextContent('2 of 2 running')
+		const parts = await screen.findByRole('region', { name: 'Architecture' })
+		expect(parts).toHaveTextContent('Every part runs')
 	})
 
-	it('says it is healthy in one quiet line when nothing needs you', async () => {
-		api()
+	it('says it runs in its heading, with the version live, when nothing needs you', async () => {
+		api({ [`GET ${W}/projects/p1/map?env=e1`]: { body: map } })
 		renderAt('/w1/apps/p1')
-		expect(await screen.findByText('Booking is healthy.')).toBeInTheDocument()
-		expect(screen.getByText(/Every part runs, live on/)).toHaveTextContent('aaaaaaa')
+		const head = await screen.findByRole('heading', { level: 1, name: /Booking/ })
+		await waitFor(() => expect(head).toHaveTextContent('Running'))
+		expect(screen.getByRole('link', { name: /Live aaaaaaa/ })).toBeInTheDocument()
+		expect(document.querySelector('[data-tone]')).toBeNull()
+		expect(screen.getByRole('region', { name: 'Architecture' })).toHaveTextContent('Every part runs')
 	})
 
 	it('says in one line when a copy runs another version than production', async () => {
@@ -352,36 +358,38 @@ describe("an app's Overview, V7", () => {
 		expect(within(line).getByRole('button', { name: /Promote/ })).toBeDisabled()
 	})
 
-	it('shows how it is doing as four cards against yesterday, with the range', async () => {
+	it('shows Performance over 24 hours against yesterday, memory last, with the range', async () => {
 		const calls = api()
 		renderAt('/w1/apps/p1')
-		const how = await screen.findByRole('region', { name: 'How it is doing' })
-		const requests = await within(how).findByRole('figure', { name: 'Requests a minute' })
-		expect(within(requests).getByText('120')).toBeInTheDocument()
-		expect(within(requests).getByText('Up 100% on yesterday')).toBeInTheDocument()
-		const failed = within(how).getByRole('figure', { name: 'Failed' })
-		expect(within(failed).getByText('1.0')).toBeInTheDocument()
-		expect(within(failed).getByText('Down from 2.0% yesterday')).toBeInTheDocument()
-		const half = within(how).getByRole('figure', { name: 'Half answer within' })
-		expect(within(half).getByText('4 ms quicker than yesterday')).toBeInTheDocument()
-		const mem = within(how).getByRole('figure', { name: 'Memory' })
-		expect(within(mem).getByText('500 MB')).toBeInTheDocument()
-		expect(within(mem).getByText('of 1 GB')).toBeInTheDocument()
-		expect(within(mem).getByText('Same as yesterday')).toBeInTheDocument()
-		expect(within(how).getByRole('link', { name: /Every chart/ })).toHaveAttribute(
+		const perf = await screen.findByRole('region', { name: 'Performance' })
+		// 600 requests in each of 12 steps; 1 in 100 failed; half answered within 40 ms.
+		const requests = await within(perf).findByRole('button', { name: /^Requests/ })
+		await waitFor(() => expect(requests).toHaveTextContent('7.2K'))
+		expect(requests).toHaveTextContent('100%')
+		expect(within(perf).getByRole('button', { name: /^Response time/ })).toHaveTextContent('40 ms')
+		expect(within(perf).getByRole('button', { name: /^Error rate/ })).toHaveTextContent('1%')
+		const mem = within(perf).getByRole('button', { name: /^Memory/ })
+		await waitFor(() => expect(mem).toHaveTextContent('500 MB'))
+		expect(mem).toHaveTextContent('of 1 GB')
+		expect(within(perf).getByRole('link', { name: /All metrics/ })).toHaveAttribute(
 			'href',
 			'/w1/apps/p1/metrics',
 		)
-		await userEvent.click(within(how).getByRole('radio', { name: '7 days' }))
+		await userEvent.click(within(perf).getByRole('radio', { name: '7d' }))
 		await waitFor(() =>
 			expect(calls.some((c) => c.path.endsWith('/services/v1/metrics?range=7d&compare=week'))).toBe(true),
 		)
+		// 30 days has nothing before it.
+		await userEvent.click(within(perf).getByRole('radio', { name: '30d' }))
+		await waitFor(() =>
+			expect(calls.some((c) => c.path.endsWith('/services/v1/metrics?range=30d'))).toBe(true),
+		)
 	})
 
-	it('puts the parts map beside one timeline of deploys, problems and backups', async () => {
+	it('puts one timeline of deploys, problems and backups beside Performance', async () => {
 		api({ [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert] } } })
 		renderAt('/w1/apps/p1')
-		expect(await screen.findByRole('group', { name: /parts and what reaches what/ })).toBeInTheDocument()
+		expect(await screen.findByRole('region', { name: 'Architecture' })).toBeInTheDocument()
 		const time = screen.getByRole('region', { name: 'What happened' })
 		// Newest first: the alert (11:00), the deploy (10:00), the backup (03:00). Staging's deploy is not production's.
 		await waitFor(() =>
@@ -397,18 +405,142 @@ describe("an app's Overview, V7", () => {
 		)
 	})
 
-	it('says what it is made of in one strip, the Stackstead way its last cell', async () => {
-		api()
+	it('keeps what it is made of: the address, its code, its variables, backups and the Stackstead way', async () => {
+		api({
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+			[`GET ${W}/services/v1`]: {
+				body: { id: 'v1', name: 'web', image: 'ghcr.io/acme/web', tag: '1.4', source: { active: 'image' } },
+			},
+			[`GET ${W}/services/v1/variables`]: {
+				body: {
+					variables: [
+						{ key: 'A', value: '', secret: false },
+						{ key: 'B', value: 'x', secret: false },
+					],
+				},
+			},
+		})
 		renderAt('/w1/apps/p1')
-		const made = await screen.findByLabelText('What Booking is made of')
-		const terms = within(made)
-			.getAllByRole('term')
-			.map((t) => t.textContent)
-		expect(terms[0]).toBe('Address')
-		expect(terms.at(-1)).toMatch(/^The Stackstead way/)
-		expect(within(made).getByText('book.example.com')).toBeInTheDocument()
-		const way = await within(made).findByRole('link', { name: '2 To do left' })
+		// The address is in the heading; Add a domain beside the quick links.
+		expect(await screen.findByRole('link', { name: 'book.example.com' })).toHaveAttribute(
+			'href',
+			'https://book.example.com',
+		)
+		const way = await screen.findByRole('link', { name: /2 setup tasks left/ })
 		expect(way).toHaveAttribute('href', '/w1/apps/p1/way?env=production')
-		expect(within(made).getByText('Next: Move uploads to R2')).toBeInTheDocument()
+		expect(screen.getByText('Next: Move uploads to R2')).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: /Add a domain/ })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/domains?env=production&part=web',
+		)
+		expect(screen.getByRole('link', { name: /Backup settings/ })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/settings?env=production&sec=backups',
+		)
+		expect(await screen.findByText(/^Last good copy/)).toBeInTheDocument()
+		// Where the code comes from is at the foot of the Architecture.
+		const arch = screen.getByRole('region', { name: 'Architecture' })
+		expect(await within(arch).findByRole('link', { name: /ghcr.io\/acme\/web/ })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/settings?env=production&sec=code',
+		)
+	})
+})
+
+describe("an app's Overview tells the truth while it reads", () => {
+	it('counts visitors by the last whole minute, not the one still running', async () => {
+		const hour = { ...webMetrics, stepSeconds: 60, requests: { sum: [...Array(11).fill(240), 3] } }
+		api({
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+			[`GET ${W}/services/v1/metrics?range=1h`]: { body: hour },
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByText('240 req/min')).toBeInTheDocument()
+	})
+
+	it('never says Setup complete before the setup list is read', async () => {
+		api({
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+			[`GET ${W}/projects/p1/notes`]: { status: 500, body: { message: 'no' } },
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByRole('link', { name: 'The Stackstead way' })).toBeInTheDocument()
+		expect(screen.queryByText(/Setup complete/)).not.toBeInTheDocument()
+	})
+
+	it('Environments says what a copy does now, not that it once deployed', async () => {
+		const stopped = { ...map, parts: map.parts.map((x) => ({ ...x, status: 'stopped' })) }
+		api({
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: stopped },
+			[`GET ${W}/projects/p1/map?env=e2`]: { body: map },
+		})
+		renderAt('/w1/apps/p1/environments')
+		const copies = await screen.findByRole('region', { name: 'Copies' })
+		expect(await within(copies).findByText('Stopped')).toBeInTheDocument()
+		expect(await within(copies).findByText('Running')).toBeInTheDocument()
+	})
+})
+
+describe("an app's Architecture, v10", () => {
+	it('opens on Orbit: Visitors, the part they reach in the middle, the part chosen beside it', async () => {
+		api({ [`GET ${W}/projects/p1/map?env=e1`]: { body: map } })
+		renderAt('/w1/apps/p1')
+		const arch = await screen.findByRole('region', { name: 'Architecture' })
+		expect(within(arch).getByRole('button', { name: 'Orbit' })).toHaveAttribute('aria-pressed', 'true')
+		expect(within(arch).getByText('Visitors')).toBeInTheDocument()
+		// Its dots are decoration: nothing in Orbit calls them requests.
+		expect(within(arch).queryByText(/request/i)).not.toBeInTheDocument()
+		const web = within(arch).getByRole('button', { name: 'web, Running' })
+		expect(web).toHaveAttribute('aria-pressed', 'true')
+		const part = screen.getByRole('region', { name: 'web, the part chosen' })
+		expect(part).toHaveTextContent('300 MB of 512 MB')
+		await userEvent.click(within(arch).getByRole('button', { name: 'db, Running' }))
+		expect(screen.getByRole('region', { name: 'db, the part chosen' })).toBeInTheDocument()
+		// Details opens the whole part under the pair, with every link and action.
+		await userEvent.click(screen.getByRole('button', { name: 'Details' }))
+		expect(screen.getByRole('region', { name: 'db' })).toBeInTheDocument()
+	})
+
+	it('keeps the view chosen, per app', async () => {
+		api({ [`GET ${W}/projects/p1/map?env=e1`]: { body: map } })
+		renderAt('/w1/apps/p1')
+		const arch = await screen.findByRole('region', { name: 'Architecture' })
+		await userEvent.click(within(arch).getByRole('button', { name: 'List' }))
+		expect(localStorage.getItem('stackstead.architecture.p1')).toBe('list')
+		expect(within(arch).getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true')
+	})
+
+	it('opens on List above ten parts, and offers no Orbit', async () => {
+		const many: AppMap = {
+			...map,
+			parts: Array.from({ length: 11 }, (_, i) => ({ ...map.parts[0], id: `x${i}`, name: `part-${i}` })),
+		}
+		api({
+			[`GET ${W}/projects/p1/map`]: { body: many },
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: many },
+		})
+		renderAt('/w1/apps/p1')
+		const arch = await screen.findByRole('region', { name: 'Architecture' })
+		expect(within(arch).getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true')
+		expect(within(arch).queryByRole('button', { name: 'Orbit' })).not.toBeInTheDocument()
+	})
+
+	it('starts paused when reduced motion is asked for, and plays on Play', async () => {
+		const before = window.matchMedia
+		window.matchMedia = ((q: string) => ({
+			matches: q.includes('reduce'),
+			media: q,
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		})) as unknown as typeof window.matchMedia
+		try {
+			api({ [`GET ${W}/projects/p1/map?env=e1`]: { body: map } })
+			renderAt('/w1/apps/p1')
+			const arch = await screen.findByRole('region', { name: 'Architecture' })
+			await userEvent.click(within(arch).getByRole('button', { name: 'Play animation' }))
+			expect(within(arch).getByRole('button', { name: 'Pause animation' })).toBeInTheDocument()
+		} finally {
+			window.matchMedia = before
+		}
 	})
 })

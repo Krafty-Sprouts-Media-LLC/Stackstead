@@ -128,7 +128,10 @@ export function PartPanel({
 		!db && !part.outside && part.status !== 'new' && (part.healthKind ?? 'stays-up') === 'stays-up'
 	const memPct = part.limitBytes ? (part.memBytes / part.limitBytes) * 100 : null
 	return (
-		<section aria-label={part.name} className="mt-3.5 rounded-2xl px-5 py-4.5 ring-1 ring-line">
+		<section
+			aria-label={part.name}
+			className="min-w-0 rounded-card border border-line bg-surface px-5.5 py-4.5 shadow-panel max-page:rounded-13 max-page:px-4"
+		>
 			<div className="flex flex-wrap items-center gap-2.5">
 				<b className="text-base font-semibold">{part.name}</b>
 				<span className="inline-flex items-center gap-1.5 text-ui font-medium">

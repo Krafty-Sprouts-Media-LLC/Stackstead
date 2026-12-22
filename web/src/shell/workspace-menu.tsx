@@ -2,8 +2,8 @@
 // themes. Stackstead's mark; New; Overview, Apps, Deployments, Servers and Addresses; a line;
 // Backups, Alerts and Activity; the pinned apps; at the foot the control server and Settings, and
 // you. On an app's or a server's page it folds to a strip of icons beside that page's own column,
-// and opens over the page while the pointer rests on it, the keyboard is in it, or its button in
-// the top bar says so; the page never moves. Tokens only: src/test/drift.test.ts holds this file.
+// and opens over the page while the keyboard is in it, or when its button in the top bar says so;
+// the page never moves. A pointer on an icon only names it (#2122). Tokens only: src/test/drift.test.ts holds this file.
 import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useRouterState } from '@tanstack/react-router'
 import { alertCountQuery } from '@/api/alerts'
@@ -99,7 +99,8 @@ function AreaLink({
 			data-v7={here ? 'nav-on' : 'nav-a'}
 			aria-current={here ? 'page' : undefined}
 			aria-label={compact ? said : undefined}
-			title={compact ? area.label : undefined}
+			data-tip={compact ? said : undefined}
+			data-tip-side="right"
 		>
 			<Glyph name={area.icon} className={RAIL_ICON} />
 			{!compact && <span className="min-w-0 truncate">{area.label}</span>}
@@ -201,7 +202,8 @@ export function WorkspaceMenu({
 							to="/$ws/settings"
 							params={{ ws }}
 							aria-label={folded ? 'Settings' : undefined}
-							title={folded ? 'Settings' : undefined}
+							data-tip={folded ? 'Settings' : undefined}
+							data-tip-side="right"
 							aria-current={path.startsWith(`/${ws}/settings`) ? 'page' : undefined}
 							className={cn(RAIL_ROW, folded && 'w-10 overflow-hidden')}
 						>
