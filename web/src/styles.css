@@ -111,6 +111,15 @@
 	--idle-ink: #52596e;
 	--idle-soft: #f4f5f9;
 	--part: #f8f9fc;
+	/* V10's log stream (redesign/v10 tools.css .stream81, .log81): one dark ground in both themes. */
+	--console: #151925;
+	--console-ink: #e0e5f0;
+	--console-mute: #a7afc8;
+	--console-part: #b1bbff;
+	--console-warn: #ffce72;
+	--console-err: #ffacb7;
+	--console-err-soft: rgb(240 68 94 / 0.11);
+	--console-hover: rgb(255 255 255 / 0.07);
 	--term: #0f1218;
 	--term-ink: #d2d7e2;
 	/* The terminal is dark in both themes: its failed, done and quiet lines (v6 .term .e, .g, .t). */
@@ -412,6 +421,9 @@
 	/* V10's tool pages (redesign/v10 interiors.css): the heading drops its app link below 650px, and the
 	   Release history folds to two lines below 740px. */
 	--container-tool: 650px;
+	/* A deploy's steps go three to a row, then one to a line (redesign/v10 tools.css .pipeline81). */
+	--container-stage: 760px;
+	--container-stage-s: 540px;
 	--container-history: 740px;
 	--container-row-m: 680px;
 	--container-row-xs: 445px;
@@ -440,6 +452,14 @@
 	--color-fill: var(--sunken);
 	--color-fill-2: var(--fill-2);
 	--color-part: var(--part);
+	--color-console: var(--console);
+	--color-console-ink: var(--console-ink);
+	--color-console-mute: var(--console-mute);
+	--color-console-part: var(--console-part);
+	--color-console-warn: var(--console-warn);
+	--color-console-err: var(--console-err);
+	--color-console-err-soft: var(--console-err-soft);
+	--color-console-hover: var(--console-hover);
 	--color-term: var(--term);
 	--color-term-ink: var(--term-ink);
 	--color-term-err: var(--term-err);
@@ -860,6 +880,43 @@
 @utility grid-cols-previews {
 	/* v10's previews table (.e7b-p.e7b-row). */
 	grid-template-columns: minmax(200px, 1.6fr) 130px 120px minmax(120px, 1fr) minmax(170px, 1.4fr) 140px 190px;
+}
+/* V10's log stream: as tall as half the screen, within reason (.stream81), and its line's columns. */
+@utility max-h-console {
+	max-height: clamp(320px, 50vh, 640px);
+}
+@utility grid-cols-console {
+	grid-template-columns: 72px minmax(0, 1fr);
+}
+/* The line from a deploy's step to the next (redesign/v10 .step81:before). */
+@utility stage-thread {
+	&::before {
+		content: "";
+		position: absolute;
+		z-index: -1;
+		top: 25px;
+		left: calc(50% + 20px);
+		width: calc(100% - 32px);
+		height: 2px;
+		background: var(--thread, var(--line-strong));
+	}
+}
+@utility stage-thread-off {
+	&::before {
+		display: none;
+	}
+}
+@utility stage-thread-down {
+	&::before {
+		display: block;
+		top: 39px;
+		left: 22px;
+		width: 2px;
+		height: 14px;
+	}
+}
+@utility grid-cols-stage {
+	grid-template-columns: 32px minmax(0, 1fr) auto;
 }
 @utility grid-cols-history {
 	/* v10's Release history (redesign/v10 interiors.css .history82>a). */

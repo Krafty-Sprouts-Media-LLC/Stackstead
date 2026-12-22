@@ -12,13 +12,8 @@ afterEach(() => {
 	vi.useRealTimers()
 })
 
-/** The technical log is hidden until it is asked for (#1794). */
-async function openLog() {
-	// A failed deploy opens its log by itself.
-	const show = await screen.findByRole('button', { name: /^(Show|Hide) the log$/ })
-	if (show.textContent === 'Show the log') await userEvent.click(show)
-	return screen.findByRole('region', { name: 'Step log' })
-}
+/** The deploy's log, under its steps. */
+const openLog = () => screen.findByRole('region', { name: 'Deployment log' })
 
 const W = '/api/v1/workspaces/w1'
 const SHA = `4f1c2a9${'0'.repeat(33)}`
@@ -136,21 +131,6 @@ describe('the pipeline screen', () => {
 		expect(within(log).queryByText(/reminder_sent_at/)).not.toBeInTheDocument()
 	})
 
-	// A cut-off step name can be read by hovering it (#1107).
-	it('a step name that may be cut short has its full name as a title', async () => {
-		api(
-			'developer',
-			() => deployment(),
-			() => FAILED_STEPS,
-		)
-		renderAt('/w1/deployments/d1')
-		await openLog()
-		for (const b of screen.getAllByRole('button', { name: /^(GitHub checks|Release step)/ })) {
-			const label = b.querySelector('span.truncate') as HTMLElement
-			expect(label.getAttribute('title')).toBe(label.textContent)
-		}
-	})
-
 	it('what a part waited for is said in words, apart from how long it ran (#811)', async () => {
 		api(
 			'developer',
@@ -166,7 +146,7 @@ describe('the pipeline screen', () => {
 		expect(second).not.toHaveTextContent('waited')
 	})
 
-	it('Show every step shows the whole deployment log (#811)', async () => {
+	it('All steps shows the whole deployment log (#811)', async () => {
 		api(
 			'developer',
 			() => deployment({ log: 'whole log line one\nwhole log line two' }),
@@ -174,10 +154,10 @@ describe('the pipeline screen', () => {
 		)
 		renderAt('/w1/deployments/d1')
 		const log = await openLog()
-		await userEvent.click(await within(log).findByRole('button', { name: 'Show every step' }))
+		await userEvent.click(await within(log).findByRole('button', { name: 'All steps' }))
 		expect(within(log).getByRole('heading', { name: 'Every step' })).toBeInTheDocument()
 		expect(within(log).getByText('whole log line two')).toBeInTheDocument()
-		await userEvent.type(within(log).getByRole('textbox', { name: 'Find in this log' }), 'two')
+		await userEvent.type(within(log).getByRole('searchbox', { name: 'Find in log' }), 'two')
 		expect(within(log).getByText('1 found')).toBeInTheDocument()
 	})
 
@@ -191,7 +171,7 @@ describe('the pipeline screen', () => {
 			},
 		)
 		renderAt('/w1/deployments/d1')
-		await userEvent.click((await screen.findAllByRole('button', { name: 'Retry from the release step' }))[0])
+		await userEvent.click(await screen.findByRole('button', { name: 'Retry from the release step' }))
 		await waitFor(() =>
 			expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/deployments/d1/retry`)).toBe(true),
 		)
@@ -273,16 +253,15 @@ describe('the pipeline screen', () => {
 })
 
 describe('deployments in the redesign', () => {
-	it('a deployment page shows its commit message as its title', async () => {
+	it('a deployment page shows the app, its commit message and one page heading', async () => {
 		api(
 			'owner',
 			() => deployment({ commitMessage: 'Add SMS booking reminders' }),
 			() => FAILED_STEPS,
 		)
 		renderAt('/w1/deployments/d1')
-		expect(
-			await screen.findByRole('heading', { level: 1, name: /^Add SMS booking reminders/ }),
-		).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: 'Deployment' })).toBeInTheDocument()
+		expect(await screen.findByText('Add SMS booking reminders')).toBeInTheDocument()
 	})
 
 	it('a deployment built on GitHub says so and links to its run (#1800)', async () => {
@@ -305,7 +284,7 @@ describe('deployments in the redesign', () => {
 			() => FAILED_STEPS,
 		)
 		renderAt('/w1/deployments/d1')
-		await screen.findByRole('region', { name: 'Step log' })
+		await screen.findByRole('region', { name: 'Deployment log' })
 		expect(screen.queryByText(/Built on GitHub/)).not.toBeInTheDocument()
 	})
 
@@ -322,7 +301,7 @@ describe('deployments in the redesign', () => {
 			() => FAILED_STEPS,
 		)
 		renderAt('/w1/deployments/d1')
-		expect(await screen.findByRole('heading', { level: 1, name: /^8 · 56a1737/ })).toBeInTheDocument()
+		expect(await screen.findByText(/^8 · 56a1737/)).toBeInTheDocument()
 		expect(screen.queryByText(/56a1737794e36c3e/)).toBeNull()
 	})
 })
@@ -389,14 +368,12 @@ describe('one deployment, in plain words (#1794)', () => {
 	it('says what happened and what changed, with the facts', async () => {
 		api('developer', settingsDeployment, () => DONE_STEPS)
 		renderAt('/w1/deployments/d1')
-		expect(
-			await screen.findByRole('heading', { level: 1, name: /^New memory and CPU for booking-api/ }),
-		).toBeInTheDocument()
-		expect(screen.getByText('Done · running now')).toBeInTheDocument()
+		expect(await screen.findByText('New memory and CPU for booking-api')).toBeInTheDocument()
+		expect(screen.getByText('Live')).toBeInTheDocument()
 		expect(
 			screen.getByText(/^You gave booking-api more memory and CPU \(memory 384 MB → 512 MB, CPU 0.5 → 1\)\./),
 		).toBeInTheDocument()
-		const facts = screen.getByText('Started').closest('dl') as HTMLElement
+		const facts = screen.getByText('booking-api runs').closest('dl') as HTMLElement
 		expect(within(facts).getByText('memory 384 MB → 512 MB, CPU 0.5 → 1')).toBeInTheDocument()
 		expect(within(facts).getByText('booking-api runs')).toBeInTheDocument()
 		expect(within(facts).getByText('PostgreSQL 18, from the image', { exact: false })).toBeInTheDocument()
@@ -404,27 +381,36 @@ describe('one deployment, in plain words (#1794)', () => {
 		expect(within(facts).getByText('production, on edge-01')).toBeInTheDocument()
 	})
 
-	it('tells the steps as sentences with their times', async () => {
+	it('says the chosen step as a sentence with its time, above its lines', async () => {
 		api('developer', settingsDeployment, () => DONE_STEPS)
 		renderAt('/w1/deployments/d1')
-		const happened = await screen.findByRole('region', { name: 'What happened' })
-		expect(within(happened).getByText('Got the image')).toBeInTheDocument()
-		expect(within(happened).getByText('postgres:18-trixie was made ready on the server.')).toBeInTheDocument()
-		expect(within(happened).getByText('Started a new copy with the new size')).toBeInTheDocument()
-		expect(within(happened).getByText('Stopped the old copies')).toBeInTheDocument()
-		expect(within(happened).getAllByText(/^\d{2}:\d{2}:\d{2}$/)).toHaveLength(4)
+		const log = await openLog()
+		expect(await within(log).findByText(/^Stopped the old copies\./)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: /^Download the image/ }))
+		expect(
+			within(log).getByText('Got the image. postgres:18-trixie was made ready on the server.'),
+		).toBeInTheDocument()
+		expect(within(log).getByText(/^\d{2}:\d{2}:\d{2}$/)).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: /^Start and check/ }))
+		expect(within(log).getByText(/^Started a new copy with the new size\./)).toBeInTheDocument()
 	})
 
-	it('hides the technical log until Show the log, and downloads it', async () => {
-		api('developer', settingsDeployment, () => DONE_STEPS)
+	it('a deploy a newer one took over says Replaced, not Live', async () => {
+		api('developer', older(), () => DONE_STEPS)
 		renderAt('/w1/deployments/d1')
-		const show = await screen.findByRole('button', { name: 'Show the log' })
-		expect(screen.queryByRole('region', { name: 'Step log' })).toBeNull()
-		expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument()
-		await userEvent.click(show)
-		expect(await screen.findByRole('region', { name: 'Step log' })).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Hide the log' }))
-		expect(screen.queryByRole('region', { name: 'Step log' })).toBeNull()
+		expect(await screen.findByText('Replaced')).toBeInTheDocument()
+		expect(screen.queryByText('Live')).toBeNull()
+	})
+
+	it('a step not reached says so once the deploy ended, and cannot be pressed', async () => {
+		api(
+			'developer',
+			() => deployment(),
+			() => [...FAILED_STEPS, step('start', 'waiting', 0, null, null)],
+		)
+		renderAt('/w1/deployments/d1')
+		expect(await screen.findByRole('button', { name: /^Release step Failed · 10 s/ })).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: /^Start and check Not reached/ })).toBeDisabled()
 	})
 
 	const webPart = (over: object = {}) => ({
@@ -470,7 +456,7 @@ describe('one deployment, in plain words (#1794)', () => {
 			[`POST ${W}/environments/e1/deploy`]: { body: { deployId: 'n1' } },
 		})
 		renderAt('/w1/deployments/d1')
-		expect(await screen.findByRole('link', { name: /deployments$/ })).toHaveAttribute(
+		expect(await screen.findByRole('link', { name: 'History' })).toHaveAttribute(
 			'href',
 			'/w1/apps/p1/deployments?env=production',
 		)
@@ -509,32 +495,15 @@ describe('one deployment, in plain words (#1794)', () => {
 	it('never offers to restart a database: no app part, no action', async () => {
 		api('developer', liveDeployment({ parts: [dbPart] }), () => DONE_STEPS)
 		renderAt('/w1/deployments/d1')
-		await screen.findByRole('button', { name: 'Show the log' })
+		await openLog()
 		expect(screen.queryByRole('button', { name: /Deploy now/ })).toBeNull()
 	})
 
 	it('offers a viewer no Deploy now…', async () => {
 		api('viewer', liveDeployment(), () => DONE_STEPS)
 		renderAt('/w1/deployments/d1')
-		await screen.findByRole('button', { name: 'Show the log' })
+		await openLog()
 		expect(screen.queryByRole('button', { name: 'Deploy now…' })).toBeNull()
-	})
-
-	it('retries a failed deploy when it is deployed again', async () => {
-		const calls = api(
-			'developer',
-			() => deployment(),
-			() => FAILED_STEPS,
-			{
-				[`POST ${W}/deployments/d1/retry`]: { body: { deploymentId: 'd2' } },
-			},
-		)
-		renderAt('/w1/deployments/d1')
-		await userEvent.click(await screen.findByRole('button', { name: 'Try this deploy again' }))
-		await waitFor(() =>
-			expect(calls.some((c) => c.method === 'POST' && c.path === `${W}/deployments/d1/retry`)).toBe(true),
-		)
-		expect(screen.queryByRole('button', { name: 'Deploy this again' })).toBeNull()
 	})
 
 	const older =
@@ -565,31 +534,15 @@ describe('one deployment, in plain words (#1794)', () => {
 	it('an older Git deploy that cannot be rolled back has no button to deploy it again', async () => {
 		api('developer', older({ source: 'git' }), () => DONE_STEPS)
 		renderAt('/w1/deployments/d1')
-		await screen.findByRole('button', { name: 'Show the log' })
+		await openLog()
 		expect(screen.queryByRole('link', { name: 'Roll back to this…' })).toBeNull()
 		expect(screen.queryByRole('button', { name: /this (deploy )?again/ })).toBeNull()
 	})
 
-	it('names the environment and server, and keeps the state tag out of the title', async () => {
+	it('names the environment and server', async () => {
 		api('developer', settingsDeployment, () => DONE_STEPS)
 		renderAt('/w1/deployments/d1')
-		const h1 = await screen.findByRole('heading', { level: 1 })
-		expect(h1.textContent).not.toMatch(/Done/)
-		expect(screen.getByText('Done · running now')).toBeInTheDocument()
-		expect(screen.getByText('production, on edge-01')).toBeInTheDocument()
-	})
-
-	it('opens the log on a failed deploy, and Show the log says what it controls', async () => {
-		api(
-			'developer',
-			() => deployment(),
-			() => FAILED_STEPS,
-		)
-		renderAt('/w1/deployments/d1')
-		const hide = await screen.findByRole('button', { name: 'Hide the log' })
-		expect(hide).toHaveAttribute('aria-controls', 'deployment-log')
-		expect(document.getElementById('deployment-log')).not.toBeNull()
-		expect(await screen.findByRole('region', { name: 'Step log' })).toBeInTheDocument()
+		expect(await screen.findByText('production, on edge-01')).toBeInTheDocument()
 	})
 
 	it('uses the whole deploy’s parts when none is this deployment’s, and its title', async () => {
@@ -606,9 +559,7 @@ describe('one deployment, in plain words (#1794)', () => {
 		)
 		renderAt('/w1/deployments/d1')
 		expect(await screen.findByText(/booking-api more memory and CPU/)).toBeInTheDocument()
-		expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
-			'New memory and CPU for booking-api',
-		)
+		expect(await screen.findByText('New memory and CPU for booking-api')).toBeInTheDocument()
 	})
 
 	it('downloads the log as a file with the time-zone note', async () => {
@@ -628,6 +579,7 @@ describe('one deployment, in plain words (#1794)', () => {
 		})
 		renderAt('/w1/deployments/d1')
 		await userEvent.click(await screen.findByRole('button', { name: 'Download' }))
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'The whole log' }))
 		expect(name).toBe('deployment-d1.log')
 		expect(blob?.type).toBe('text/plain')
 		const text = await new Promise<string>((ok) => {
@@ -661,28 +613,30 @@ describe('one deployment, in plain words (#1794)', () => {
 		parts: [webPart({ deploymentId: 'd9' })],
 	}
 
-	it('offers Try this deploy again to the newest failed deploy only', async () => {
+	it('offers Retry from the release step to the newest failed deploy only', async () => {
 		api('developer', failedDeployment(failedEntry()), () => FAILED_STEPS, {
 			[`GET ${W}/environments/e1/deploys`]: { body: [failedEntry()] },
 		})
 		renderAt('/w1/deployments/d1')
-		expect(await screen.findByRole('button', { name: 'Try this deploy again' })).toBeInTheDocument()
+		expect(await screen.findByRole('button', { name: 'Retry from the release step' })).toBeInTheDocument()
 	})
 
-	it('hides Try this deploy again once a newer deploy has gone live: seen first, then gone', async () => {
+	it('hides Retry from the release step once a newer deploy has gone live: seen first, then gone', async () => {
 		vi.useFakeTimers({ shouldAdvanceTime: true })
 		let list: object[] = [failedEntry()]
 		api('developer', failedDeployment(failedEntry()), () => FAILED_STEPS, {
 			[`GET ${W}/environments/e1/deploys`]: () => ({ body: list }),
 		})
 		renderAt('/w1/deployments/d1')
-		expect(await screen.findByRole('button', { name: 'Try this deploy again' })).toBeInTheDocument()
+		expect(await screen.findByRole('button', { name: 'Retry from the release step' })).toBeInTheDocument()
 		list = [newer, failedEntry()]
 		// The list is read again every 30 seconds.
 		await act(async () => {
 			vi.advanceTimersByTime(31_000)
 		})
-		await waitFor(() => expect(screen.queryByRole('button', { name: 'Try this deploy again' })).toBeNull())
+		await waitFor(() =>
+			expect(screen.queryByRole('button', { name: 'Retry from the release step' })).toBeNull(),
+		)
 		vi.useRealTimers()
 	})
 
@@ -695,7 +649,7 @@ describe('one deployment, in plain words (#1794)', () => {
 			[`GET ${W}/environments/e1/deploys`]: { body: [sibling, failedEntry()] },
 		})
 		renderAt('/w1/deployments/d1')
-		expect(await screen.findByRole('button', { name: 'Try this deploy again' })).toBeInTheDocument()
+		expect(await screen.findByRole('button', { name: 'Retry from the release step' })).toBeInTheDocument()
 	})
 
 	it('in a mixed batch, only the overlapping part’s state counts, not the entry’s', async () => {
@@ -712,7 +666,7 @@ describe('one deployment, in plain words (#1794)', () => {
 			[`GET ${W}/environments/e1/deploys`]: { body: [mixed, failedEntry()] },
 		})
 		renderAt('/w1/deployments/d1')
-		expect(await screen.findByRole('button', { name: 'Try this deploy again' })).toBeInTheDocument()
+		expect(await screen.findByRole('button', { name: 'Retry from the release step' })).toBeInTheDocument()
 	})
 
 	it('leaves the server to decide when the list of deploys could not be read', async () => {
@@ -720,17 +674,17 @@ describe('one deployment, in plain words (#1794)', () => {
 			[`GET ${W}/environments/e1/deploys`]: { status: 500, body: { error: 'down' } },
 		})
 		renderAt('/w1/deployments/d1')
-		expect(await screen.findByRole('button', { name: 'Try this deploy again' })).toBeInTheDocument()
+		expect(await screen.findByRole('button', { name: 'Retry from the release step' })).toBeInTheDocument()
 	})
 
-	it('hides Try this deploy again for a pull request preview', async () => {
+	it('hides Retry from the release step for a pull request preview', async () => {
 		api('developer', failedDeployment(undefined, { trigger: 'preview' }), () => FAILED_STEPS)
 		renderAt('/w1/deployments/d1')
-		await screen.findByRole('button', { name: 'Hide the log' })
-		expect(screen.queryByRole('button', { name: 'Try this deploy again' })).toBeNull()
+		await openLog()
+		expect(screen.queryByRole('button', { name: 'Retry from the release step' })).toBeNull()
 	})
 
-	it('hides Try this deploy again for a failed Turn on of pgvector', async () => {
+	it('hides Retry from the release step for a failed Turn on of pgvector', async () => {
 		api(
 			'developer',
 			failedDeployment(failedEntry({ label: 'Turned on pgvector' }), { label: 'Turned on pgvector' }),
@@ -740,8 +694,8 @@ describe('one deployment, in plain words (#1794)', () => {
 			},
 		)
 		renderAt('/w1/deployments/d1')
-		await screen.findByRole('button', { name: 'Hide the log' })
-		expect(screen.queryByRole('button', { name: 'Try this deploy again' })).toBeNull()
+		await openLog()
+		expect(screen.queryByRole('button', { name: 'Retry from the release step' })).toBeNull()
 	})
 
 	it('offers Roll back to this… for a partial deploy in which this deployment went live', async () => {

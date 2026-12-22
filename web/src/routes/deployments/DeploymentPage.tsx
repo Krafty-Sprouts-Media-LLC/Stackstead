@@ -1,7 +1,7 @@
-// The pipeline screen (design 11, demo/pipeline-v2.html): one deployment,
-// from the push to live. A header with the commit, what started it and the
-// actions its state allows; a banner; the timeline beside the chosen step's
-// log (stacked on a phone). The browser tab's title follows the state.
+// One deployment (redesign/v10 operations.js VIEWS.deploy; #2046 step 4b): the app, how the deploy
+// stands and what it brought, with the one action its state allows; what went wrong or what it waits
+// for; its steps in a row; the log of the step chosen; then its details in plain words (#1794). The
+// browser tab's title follows the state.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -14,14 +14,13 @@ import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
 import type { DotTone } from '@/components/dot'
 import { Empty } from '@/components/empty'
-import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { Tag } from '@/components/tag'
+import { Jump, Panel, StateBadge } from '@/components/panel'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { LOCAL_TIMES_NOTE, localLogLines, when, zoneName } from '@/lib/format'
-import { cn } from '@/lib/utils'
+import { when } from '@/lib/format'
 import { deployVersion, updateWords } from '@/lib/version'
+import { AppTile } from '@/routes/apps/app-header'
 import { BuiltOnGitHub } from '@/routes/apps/build-where'
 import { appDeploysQuery, canRollBack, isGoing, type PartResult } from '@/routes/apps/deploy-entries'
 import { byWords, joinNames, runsRows, titleOf } from '@/routes/apps/deploy-words'
@@ -36,6 +35,7 @@ import {
 	type Step,
 	secs,
 	stepsQuery,
+	stepWord,
 } from '@/routes/deployments/model'
 import { changesText, happenedOf, saidOf } from '@/routes/deployments/plain'
 import { StepLog } from '@/routes/deployments/StepLog'
@@ -61,7 +61,10 @@ const TRIGGER: Record<string, string> = {
 	promote: 'a promote',
 }
 
-/** The pipeline screen of deployment id. */
+/** The page's name (redesign/v10 title8). */
+const H1 = 'text-page font-title8 tracking-title8 max-page:text-page-s'
+
+/** The page of deployment id. */
 export function DeploymentPage({ id }: { id: string }) {
 	const w = useCurrentWorkspace()
 	const dep = useQuery(pipelineQuery(w.id, id))
@@ -76,19 +79,18 @@ export function DeploymentPage({ id }: { id: string }) {
 
 	if (dep.isPending)
 		return (
-			<div className="mx-auto max-w-270 space-y-3 py-3" role="status" aria-label="Loading the deployment">
-				<Skeleton className="h-8 w-72" />
-				<Skeleton className="h-64 w-full" />
+			<div className="@container/page grid gap-5 pb-3" role="status" aria-label="Loading the deployment">
+				<Skeleton className="h-8.75 w-52" />
+				<Skeleton className="h-64 w-full rounded-card" />
+				<Skeleton className="h-64 w-full rounded-card" />
 			</div>
 		)
 	if (dep.isError || !dep.data) {
 		const gone = dep.error instanceof ApiError && dep.error.status === 404
 		return (
-			<div className="mx-auto max-w-270 py-3">
-				<header>
-					<h1 className="text-title font-semibold tracking-tight">Deployment</h1>
-				</header>
-				<div className="mt-7">
+			<div className="@container/page pb-3">
+				<h1 className={H1}>Deployment</h1>
+				<div className="mt-6">
 					{gone ? (
 						<Empty title="Deployment not found" text="It may belong to a project you cannot see." />
 					) : (
@@ -98,10 +100,10 @@ export function DeploymentPage({ id }: { id: string }) {
 			</div>
 		)
 	}
-	return <View d={dep.data} steps={steps.data ?? []} now={now} />
+	return <View d={dep.data} steps={steps.data ?? []} read={!steps.isPending} now={now} />
 }
 
-function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
+function View({ d, steps, read, now }: { d: Pipeline; steps: Step[]; read: boolean; now: number }) {
 	const appKey = useAppKey()
 	const w = useCurrentWorkspace()
 	const me = useMe()
@@ -113,8 +115,6 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const list = useMemo(() => rows(d, steps), [d, steps])
 	const [picked, setPicked] = useState<string>()
 	const [whole, setWhole] = useState(false)
-	// A failed deploy opens its log: that is what the person came for.
-	const [showLog, setShowLog] = useState(d.status === 'failed')
 	const first = chosen(list)
 	const selected = list.find((r) => r.key === picked) ?? first
 	const name = d.groupName || d.services.map((s) => s.name).join(', ') || 'Deployment'
@@ -122,17 +122,9 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const appName = project?.name
 	const checksWaiting =
 		d.status === 'running' && steps.some((s) => s.key === 'checks' && s.state === 'running')
-	const failedAt =
-		list.find((r) => r.key === d.failedStep) ?? list.find((r) => r.state === 'failed' && !r.parent)
 	const [tone, word, title] = checksWaiting
 		? (['warn', 'Waiting for checks', '◷ Waiting for checks'] as const)
-		: d.status === 'failed'
-			? ([
-					'err',
-					`Failed at ${(failedAt?.parent ? list.find((r) => r.key === failedAt.parent) : failedAt)?.label ?? 'a step'}`,
-					'✕ Failed',
-				] as const)
-			: (STATE[d.status] ?? STATE.queued)
+		: (STATE[d.status] ?? STATE.queued)
 
 	useEffect(() => {
 		const before = document.title
@@ -172,25 +164,27 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const changes = mine ? changesText(mine, nameOf) : ''
 	const runs = mine
 		? runsRows(
-				mine.parts.map((p) => ({
-					id: p.serviceId,
-					name: nameOf(p),
-					kind: p.kind,
-					image: p.version?.image ?? '',
-					tag: p.version?.tag ?? '',
-					git: !!p.version?.commit,
-				})),
+				// A part whose version was not recorded has nothing to say here.
+				mine.parts
+					.filter((p) => p.version?.image || p.version?.commit)
+					.map((p) => ({
+						id: p.serviceId,
+						name: nameOf(p),
+						kind: p.kind,
+						image: p.version?.image ?? '',
+						tag: p.version?.tag ?? '',
+						git: !!p.version?.commit,
+					})),
 				[mine],
 			)
 		: []
 	const happened = happenedOf(list, mine ?? undefined, d)
-	const state = mine
-		? d.status === 'succeeded'
-			? mine.live || mine.versionLive
-				? 'Done · running now'
-				: 'Done · replaced'
-			: word
-		: word
+	// Live only while what it brought still runs: a newer deploy replaces it.
+	const replaced = d.status === 'succeeded' && !!mine && !mine.live && !mine.versionLive
+	const state = replaced ? 'Replaced' : word
+	const badge = replaced ? 'off' : tone
+	// The step chosen, as a sentence; a part's is its step's.
+	const saidStep = happened.find((h) => h.id === (parent?.key ?? selected?.key))
 	const by = mine
 		? byWords(mine, me.data?.user.id, undefined)
 		: d.startedBy || (TRIGGER[d.trigger] ?? d.trigger)
@@ -232,7 +226,13 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 	const action =
 		d.status === 'failed' || d.status === 'cancelled'
 			? retryable
-				? ({ kind: 'retry', label: 'Try this deploy again' } as const)
+				? ({
+						kind: 'retry',
+						label:
+							d.status === 'failed'
+								? `Retry from the ${stepWord(d.failedStep)} step`
+								: 'Retry from the first step',
+					} as const)
 				: null
 			: d.entry && canRollBack(d.entry)
 				? ({ kind: 'roll', label: 'Roll back to this…' } as const)
@@ -240,270 +240,99 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 					? ({ kind: 'again', label: 'Deploy now…' } as const)
 					: null
 	const again = useMutation({
-		mutationFn: async () => {
-			if (action?.kind === 'retry')
-				return api(`${wsPath(w.id)}/deployments/${d.id}/retry`, { method: 'POST', body: {} })
-			return api(`${wsPath(w.id)}/environments/${d.environmentId}/deploy`, {
+		mutationFn: () =>
+			api(`${wsPath(w.id)}/environments/${d.environmentId}/deploy`, {
 				method: 'POST',
 				body: { serviceIds: appIds },
-			})
-		},
+			}),
 		onSuccess: async () => {
 			toast('Deploying again. It is added to the list.')
-			await Promise.all([
-				qc.invalidateQueries({ queryKey: ['app-deploys'] }),
-				qc.invalidateQueries({ queryKey: ['pipeline', w.id, d.id] }),
-			])
+			await qc.invalidateQueries({ queryKey: ['app-deploys'] })
 			setAsking(false)
 			navigate({ href: `${appPage}${envQuery}` })
 		},
 	})
-	const download = () => {
-		const lines = localLogLines(d.log.split('\n'), d.createdAt)
-		const url = URL.createObjectURL(
-			new Blob([`${LOCAL_TIMES_NOTE()}\n${lines.join('\n')}\n`], { type: 'text/plain' }),
-		)
-		const a = document.createElement('a')
-		a.href = url
-		a.download = `deployment-${d.id.slice(0, 8)}.log`
-		a.click()
-		URL.revokeObjectURL(url)
+	// A retry goes on in this same deployment: the page stays, and follows it.
+	const retry = () => {
+		setPicked(undefined)
+		act.mutate({ path: 'retry' }, { onSuccess: () => qc.invalidateQueries({ queryKey: ['app-deploys'] }) })
 	}
 
 	return (
-		<div className="mx-auto grid max-w-270 gap-7 py-3">
-			<header className="grid gap-2">
-				<Go
-					href={`${appPage}${envQuery}`}
-					className="text-ui text-brand hover:underline hover:underline-offset-3"
-				>
-					← {appName ?? name} deployments
-				</Go>
-				<div className="flex flex-wrap items-center justify-between gap-4">
-					<div className="flex min-w-0 flex-wrap items-center gap-3">
-						{known ? (
-							<h1 className="min-w-0 text-title font-semibold tracking-tight break-words" title={heading}>
-								{heading}
-							</h1>
-						) : (
-							<Skeleton className="h-8 w-72" />
-						)}
-						<Tag className={TAG[tone]}>{state}</Tag>
-					</div>
-					{can &&
-						(live ? (
-							<Button
-								variant="outline"
-								disabled={act.isPending}
-								onClick={() => act.mutate({ path: 'cancel' })}
-							>
-								Cancel
-							</Button>
-						) : d.status === 'cancelled' ? (
-							<Button
-								variant="outline"
-								disabled={act.isPending}
-								onClick={() => act.mutate({ path: 'retry' })}
-							>
-								Retry from the first step
-							</Button>
-						) : null)}
-				</div>
-				{said && (
-					<p data-v7="d7p-said" className="max-w-180 text-sec text-ink-2">
-						{said}
-					</p>
-				)}
-				<FormError>{act.error?.message}</FormError>
+		<div data-v7="deploy" className="@container/page grid grid-cols-1 gap-5 pb-3 tracking-body">
+			<header className="mb-1 flex flex-wrap items-center justify-between gap-3.5">
+				<h1 className={H1}>Deployment</h1>
+				<Jump href={`${appPage}${envQuery}`}>History</Jump>
 			</header>
-			<Banner d={d} steps={steps} list={list} />
-			<dl
-				data-v7="d7p-facts"
-				className="m-0 grid grid-cols-facts gap-x-6 gap-y-4 rounded-card bg-side px-6 py-4.5 shadow-line"
-			>
-				<Fact k="Started">
-					{when(d.createdAt)}, by {by}
-				</Fact>
-				<Fact k={live ? 'Running for' : 'Took'}>{elapsed}</Fact>
-				<Fact k="On">{d.serverName ? `${d.environmentName}, on ${d.serverName}` : d.environmentName}</Fact>
-				{d.builtOn === 'github' && (
-					<Fact k="Built">
-						<BuiltOnGitHub builtOn={d.builtOn} ciRun={d.ciRun} />
-					</Fact>
-				)}
-				{mine ? (
-					runs.map((r) => (
-						<Fact key={r.label} k={r.label}>
-							{r.kind === 'code' ? (
-								<>
-									your code
-									{r.code && ', '}
-									{r.code && repo ? (
-										<a
-											className="font-mono text-mono underline decoration-line-strong underline-offset-3 hover:text-ink"
-											href={`https://github.com/${repo}/commit/${d.commit}`}
-											target="_blank"
-											rel="noreferrer"
-										>
-											{r.code}
-										</a>
-									) : (
-										r.code && <span className="font-mono text-mono">{r.code}</span>
-									)}
-								</>
-							) : r.image ? (
-								<>
-									{r.text}, from the image <span className="font-mono text-mono">{r.image}</span>
-								</>
-							) : (
-								<>
-									the image <span className="font-mono text-mono">{r.text}</span>
-								</>
-							)}
-						</Fact>
-					))
-				) : (
-					<Fact k="Version">
-						{updateWords(d) ??
-							(d.commit && repo ? (
-								<a
-									className="font-mono text-mono underline decoration-line-strong underline-offset-3 hover:text-ink"
-									href={`https://github.com/${repo}/commit/${d.commit}`}
-									target="_blank"
-									rel="noreferrer"
-								>
-									{d.commit.slice(0, 7)}
-								</a>
-							) : (
-								<span className="font-mono text-mono">{deployVersion(d)}</span>
-							))}
-					</Fact>
-				)}
-				{changes && <Fact k="What changed">{changes}</Fact>}
-			</dl>
 
-			{happened.length > 0 && (
-				<section aria-label="What happened">
-					<h2 className="text-sec font-semibold tracking-h2">What happened</h2>
-					<ol className="m-0 mt-3.5 grid list-none p-0">
-						{happened.map((h) => (
-							<li key={h.id} className="flex gap-3.5 border-t border-line py-3">
-								<span
-									aria-hidden="true"
-									className={cn(
-										'grid size-6 shrink-0 place-items-center rounded-half',
-										h.state === 'ok' && 'bg-ok-soft text-ok-ink',
-										h.state === 'bad' && 'bg-err-soft text-err-ink',
-										h.state === 'run' && 'bg-brand-soft text-brand',
-										h.state === 'wait' && 'bg-surface text-ink-3 shadow-line',
-									)}
-								>
-									<Glyph
-										name={{ ok: 'check', bad: 'x', run: 'spin', wait: 'minus' }[h.state] as GlyphName}
-										size="sm"
-									/>
-								</span>
-								<div className="min-w-0 flex-1">
-									<p className="text-sec font-medium">{h.name}</p>
-									<p className="mt-0.75 text-ui text-ink-2">{h.said}</p>
-								</div>
-								<span className="shrink-0 text-more text-ink-3 tabular-nums">{h.at}</span>
-							</li>
-						))}
-					</ol>
-				</section>
-			)}
-
-			<section aria-label="The technical log" className="grid gap-3">
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<div>
-						<h2 className="text-sec font-semibold tracking-h2">The technical log</h2>
-						<p className="mt-1 text-ui text-ink-3">
-							Every line Stackstead wrote, for when something goes wrong. Times are in your time ({zoneName()}
-							).
-						</p>
-					</div>
-					<div className="flex flex-wrap gap-2.5">
-						<Button
-							variant="outline"
-							aria-expanded={showLog}
-							aria-controls="deployment-log"
-							onClick={() => setShowLog((v) => !v)}
-						>
-							{showLog ? 'Hide the log' : 'Show the log'}
-						</Button>
-						<Button variant="outline" onClick={download}>
-							<Glyph name="download" />
-							Download
-						</Button>
-					</div>
-				</div>
-				<div id="deployment-log" hidden={!showLog}>
-					{showLog &&
-						(list.length === 0 ? (
-							<p className="rounded-xl bg-sunken px-4 py-3.5 text-ui text-ink-2">
-								{d.status === 'queued'
-									? 'Waiting for its turn: another deploy of these services is running.'
-									: 'No steps recorded for this deploy.'}
+			<Panel label="This deployment" v7="release">
+				<header className="flex flex-wrap items-center gap-x-3.5 gap-y-3 px-5.5 py-5 @max-dash-m/page:px-4">
+					<AppTile name={appName ?? name} head />
+					<div className="min-w-0 flex-1 basis-52">
+						<h2 className="flex flex-wrap items-center gap-2 text-h2 font-panel tracking-panel">
+							<Go href={`${appPage.replace(/\/deployments$/, '')}${envQuery}`} className="hover:text-brand">
+								{appName ?? name}
+							</Go>
+							<StateBadge tone={badge}>{state}</StateBadge>
+						</h2>
+						{known ? (
+							<p data-v7="deploy-title" className="mt-1.25 text-more wrap-anywhere text-ink-2">
+								{heading}
 							</p>
 						) : (
-							<div className="mt-2 grid items-start gap-8 lg:flex">
-								<div className="lg:w-80 lg:shrink-0">
-									<Steps
-										list={list}
-										now={end}
-										selected={whole ? undefined : selected?.key}
-										onSelect={(k) => {
-											setPicked(k)
-											setWhole(false)
-										}}
-									/>
-								</div>
-								<div className="min-w-0 lg:flex-1">
-									<StepLog
-										ws={w.id}
-										d={d}
-										row={selected}
-										title={logTitle}
-										whole={whole}
-										onWhole={setWhole}
-										automatic={picked === undefined}
-									/>
-								</div>
-							</div>
-						))}
-				</div>
-			</section>
-
-			<section className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-				{can &&
-					!live &&
-					(action?.kind === 'roll' ? (
-						<Go
-							href={`${appPage}${envQuery}&roll=${d.entry?.id}`}
-							className={buttonVariants({ variant: 'outline' })}
-						>
-							{action.label}
-						</Go>
-					) : action?.kind === 'again' ? (
-						<Button variant="outline" aria-expanded={asking} onClick={() => setAsking((v) => !v)}>
-							{action.label}
-						</Button>
-					) : action ? (
-						<Button variant="outline" disabled={again.isPending} onClick={() => again.mutate()}>
-							{action.label}
-						</Button>
-					) : null)}
-				<AskButton
-					label="Ask the assistant about it"
-					question="What happened in this deploy, and is anything wrong?"
-					subject={{ label: heading, context: { kind: 'explain', deploymentId: d.id } }}
-				/>
-				<FormError>{again.error?.message}</FormError>
+							<Skeleton className="mt-1.25 h-5 w-60 max-w-full" />
+						)}
+						<p className="mt-1 text-fine wrap-anywhere text-ink-3 tabular-nums">
+							{d.source === 'git' && d.commit ? `${d.commit.slice(0, 7)} · ` : ''}
+							{when(d.createdAt)} · {elapsed}
+						</p>
+					</div>
+					<div className="flex flex-wrap items-center gap-2">
+						<AskButton
+							label="Ask about it"
+							question={
+								d.status === 'failed'
+									? `Why did this deploy fail at the ${stepWord(d.failedStep)} step, and how do I fix it?`
+									: 'What happened in this deploy, and is anything wrong?'
+							}
+							subject={{
+								label: heading,
+								context: { kind: d.status === 'failed' ? 'debug' : 'explain', deploymentId: d.id },
+							}}
+						/>
+						{can &&
+							(live ? (
+								<Button
+									variant="outline"
+									disabled={act.isPending}
+									onClick={() => act.mutate({ path: 'cancel' })}
+								>
+									Cancel
+								</Button>
+							) : action?.kind === 'roll' ? (
+								<Go href={`${appPage}${envQuery}&roll=${d.entry?.id}`} className={buttonVariants()}>
+									{action.label}
+								</Go>
+							) : action?.kind === 'again' ? (
+								<Button aria-expanded={asking} onClick={() => setAsking((v) => !v)}>
+									{action.label}
+								</Button>
+							) : action ? (
+								<Button disabled={act.isPending} onClick={retry}>
+									{action.label}
+								</Button>
+							) : null)}
+					</div>
+				</header>
+				{(act.error || again.error) && (
+					<div className="px-5.5 pb-4 @max-dash-m/page:px-4">
+						<FormError>{act.error?.message ?? again.error?.message}</FormError>
+					</div>
+				)}
 				{can && action?.kind === 'again' && asking && (
 					<section
 						aria-label="Deploy now"
-						className="grid basis-full gap-2.5 rounded-12 bg-fill px-4 py-3.5 text-ui"
+						className="mx-5.5 mb-4 grid gap-2.5 rounded-12 bg-fill px-4 py-3.5 text-more @max-dash-m/page:mx-4"
 					>
 						<p>
 							Deploys{' '}
@@ -520,7 +349,108 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 						</div>
 					</section>
 				)}
-			</section>
+				<Banner d={d} steps={steps} list={list} first={!!mine && mine.parts.every((p) => !p.before)} />
+				{list.length > 0 ? (
+					<Steps
+						list={list}
+						now={end}
+						live={live}
+						selected={whole ? undefined : selected?.key}
+						onSelect={(k) => {
+							setPicked(k)
+							setWhole(false)
+						}}
+					/>
+				) : (
+					<p className="border-t border-line px-5.5 py-4.5 text-more text-ink-2 @max-dash-m/page:px-4">
+						{!read
+							? 'Reading the steps…'
+							: d.status === 'queued'
+								? 'Waiting for its turn: another deploy of these services is running.'
+								: 'No steps recorded for this deploy.'}
+					</p>
+				)}
+			</Panel>
+
+			<StepLog
+				ws={w.id}
+				d={d}
+				row={selected}
+				title={logTitle}
+				whole={whole || list.length === 0}
+				onWhole={list.length > 0 ? setWhole : undefined}
+				automatic={picked === undefined}
+				said={saidStep}
+			/>
+
+			<Panel title="Details" v7="details">
+				<div className="grid gap-4.5 border-t border-line px-5.5 py-4.5 @max-dash-m/page:px-4">
+					{said && <p className="max-w-180 text-sline text-ink-2">{said}</p>}
+					<dl className="m-0 grid grid-cols-facts gap-x-6 gap-y-4">
+						<Fact k="Started">
+							{when(d.createdAt)}, by {by}
+						</Fact>
+						<Fact k={live ? 'Running for' : 'Took'}>{elapsed}</Fact>
+						<Fact k="On">
+							{d.serverName ? `${d.environmentName}, on ${d.serverName}` : d.environmentName}
+						</Fact>
+						{d.builtOn === 'github' && (
+							<Fact k="Built">
+								<BuiltOnGitHub builtOn={d.builtOn} ciRun={d.ciRun} />
+							</Fact>
+						)}
+						{mine ? (
+							runs.map((r) => (
+								<Fact key={r.label} k={r.label}>
+									{r.kind === 'code' ? (
+										<>
+											your code
+											{r.code && ', '}
+											{r.code && repo ? (
+												<a
+													className="font-mono text-mono underline decoration-line-strong underline-offset-3 hover:text-ink"
+													href={`https://github.com/${repo}/commit/${d.commit}`}
+													target="_blank"
+													rel="noreferrer"
+												>
+													{r.code}
+												</a>
+											) : (
+												r.code && <span className="font-mono text-mono">{r.code}</span>
+											)}
+										</>
+									) : r.image ? (
+										<>
+											{r.text}, from the image <span className="font-mono text-mono">{r.image}</span>
+										</>
+									) : (
+										<>
+											the image <span className="font-mono text-mono">{r.text}</span>
+										</>
+									)}
+								</Fact>
+							))
+						) : (
+							<Fact k="Version">
+								{updateWords(d) ??
+									(d.commit && repo ? (
+										<a
+											className="font-mono text-mono underline decoration-line-strong underline-offset-3 hover:text-ink"
+											href={`https://github.com/${repo}/commit/${d.commit}`}
+											target="_blank"
+											rel="noreferrer"
+										>
+											{d.commit.slice(0, 7)}
+										</a>
+									) : (
+										<span className="font-mono text-mono">{deployVersion(d)}</span>
+									))}
+							</Fact>
+						)}
+						{changes && <Fact k="What changed">{changes}</Fact>}
+					</dl>
+				</div>
+			</Panel>
 		</div>
 	)
 }
@@ -529,17 +459,8 @@ function View({ d, steps, now }: { d: Pipeline; steps: Step[]; now: number }) {
 function Fact({ k, children }: { k: string; children: ReactNode }) {
 	return (
 		<div>
-			<dt className="text-note text-ink-3">{k}</dt>
-			<dd className="m-0 mt-1 text-sline">{children}</dd>
+			<dt className="text-fine text-ink-3">{k}</dt>
+			<dd className="m-0 mt-1 text-more wrap-anywhere">{children}</dd>
 		</div>
 	)
-}
-
-/** The state word's colours, as v6's tags (redesign/v6 .tag.ok, .brand, .warn, .bad). */
-const TAG: Record<DotTone, string> = {
-	ok: 'bg-ok-soft text-ok-ink',
-	run: 'bg-brand-soft text-brand',
-	warn: 'bg-warn-soft text-warn-ink',
-	err: 'bg-err-soft text-err-ink',
-	off: '',
 }

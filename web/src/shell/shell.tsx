@@ -201,7 +201,11 @@ function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
 	return (
 		<>
 			{trail.map((c) => (
-				<span key={c.href ?? c.label} className="flex min-w-0 items-center gap-3">
+				<span
+					key={c.href ?? c.label}
+					// The page's own name gives way first, never the list it is in.
+					className={cn('flex items-center gap-3', c.href ? 'shrink-0' : 'min-w-0')}
+				>
 					<span aria-hidden className="text-ink-3">
 						/
 					</span>
