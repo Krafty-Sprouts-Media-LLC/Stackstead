@@ -590,6 +590,13 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				}
 				return actions.Result{}, err
 			}
+			// Another part already has the host (#2062): its certificate is this
+			// address's too. The proxy reports a certificate when it changes, so
+			// this one would say it is being issued until then (#2093).
+			if _, err := tx.Exec(ctx, `update domains set cert = (select o.cert from domains o where o.workspace_id = $1 and lower(o.host) = lower($2)
+				and o.id <> $3 and o.cert is not null order by o.created_at limit 1) where id = $3`, c.WorkspaceID, host, id); err != nil {
+				return actions.Result{}, err
+			}
 			// With a connected Cloudflare zone, the record is made or fixed now,
 			// so a problem is said at once, and the certificate comes through DNS.
 			note := " Its HTTPS certificate is requested when it points to the server."

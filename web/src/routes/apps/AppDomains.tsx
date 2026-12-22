@@ -16,15 +16,45 @@ import { Confirm7 } from '@/components/confirm7'
 import { copy } from '@/components/copy'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { InfoHint } from '@/components/hint'
+import { SecretInput } from '@/components/secret-input'
 import { Seg } from '@/components/seg'
 import { say } from '@/components/toast7'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { uploadWords } from '@/routes/apps/part/settings/Domains'
 import { type Address, type AddressRole, addressListQuery, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const MB = 1024 * 1024
+
+/** "100 MB" (the standard, for 0), "250 MB", "2 GB". */
+export function uploadWords(bytes: number): string {
+	if (!bytes) return '100 MB'
+	return bytes >= 1024 * MB && bytes % (1024 * MB) === 0
+		? `${bytes / (1024 * MB)} GB`
+		: `${Math.round(bytes / MB)} MB`
+}
+
+/** The part of its host an address answers on, "/ingest", or "" for all of it (#2093). */
+export const pathOf = (a: Address) => (a.kind === 'own' ? (a.pathPrefix ?? '') : '')
+
+/** An address as people write it: its host and, when it is only a path of it, that path. */
+export const fullName = (a: Address) => a.host + pathOf(a)
+
+/** What was typed as an address: the host, and the path after it ("shop.example.com/api" gives "/api"). */
+export function typedAddress(typed: string): { host: string; path: string } {
+	const [, host = '', path = ''] =
+		typed
+			.trim()
+			.replace(/^https?:\/\//i, '')
+			.match(/^([^/?#]*)([^?#]*)/) ?? []
+	return { host: host.toLowerCase(), path: cleanPath(path) }
+}
+
+/** A path as the server keeps it: one slash in front, none behind; "" for none. */
+export function cleanPath(path: string): string {
+	const p = path.trim().replace(/^\/+|\/+$/g, '')
+	return p ? `/${p}` : ''
+}
 /** The limits drawn: 10 MB, 40 MB, 100 MB (the standard, sent as 0) and 1 GB. */
 const LIMITS = [10 * MB, 40 * MB, 0, 1024 * MB]
 
@@ -185,6 +215,14 @@ export function AppDomains({
 	// Which public part a new domain is for (#1983): web when there is one, as most
 	// apps serve their site from it, else the first; chosen when there are several.
 	const [partPick, setPartPick] = useState<string | null>(null)
+	// More options (#2093): only a path of the host, www, http, a password, Cloudflare's proxy.
+	const [more, setMore] = useState(false)
+	const [only, setOnly] = useState('')
+	const [www, setWww] = useState(false)
+	const [https, setHttps] = useState(true)
+	const [proxied, setProxied] = useState(false)
+	const [user, setUser] = useState('')
+	const [pass, setPass] = useState('')
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
 	const [checking, setChecking] = useState<string | null>(null)
@@ -217,6 +255,9 @@ export function AppDomains({
 	const targetMain = lines.find((l) => l.part.id === target?.id && roleOf(l.a) === 'main')
 	// Checked unless the main address is already a domain of yours, as drawn.
 	const makeMain = mainPick ?? targetMain?.a.kind !== 'own'
+	const typed = typedAddress(host)
+	// A path typed after the host counts as Only this path.
+	const path = typed.path || cleanPath(only)
 	const waiting = checking ? lines.find((l) => l.a.host === checking) : undefined
 	const several = web.length > 1
 
@@ -298,20 +339,32 @@ export function AppDomains({
 	}
 
 	const add = async () => {
-		const name = host
-			.trim()
-			.toLowerCase()
-			.replace(/^https?:\/\//, '')
-			.replace(/\/.*$/, '')
+		const name = typed.host
 		if (!target || !name) return
 		setBusy(true)
 		setError('')
 		try {
 			const r = await api<{ host: string }>(`${wsPath(w.id)}/services/${target.id}/domains`, {
 				method: 'POST',
-				body: { host: name, forceHttps: true, role: makeMain ? 'main' : 'redirect' },
+				body: {
+					host: name,
+					forceHttps: https,
+					// Only part of a site: it serves its part, and is never the main address.
+					role: path ? 'serves' : makeMain ? 'main' : 'redirect',
+					...(path ? { pathPrefix: path } : {}),
+					...(www ? { wwwRedirect: true } : {}),
+					...(proxied ? { proxied: true } : {}),
+					...(user.trim() ? { basicAuth: { username: user.trim(), password: pass } } : {}),
+				},
 			})
 			setHost('')
+			setOnly('')
+			setWww(false)
+			setHttps(true)
+			setProxied(false)
+			setUser('')
+			setPass('')
+			setMore(false)
 			setChecking(r.host ?? name)
 			await refresh()
 		} catch (e) {
@@ -385,19 +438,85 @@ export function AppDomains({
 								))}
 							</select>
 						)}
-						<label data-v7="dm7-chk" className="inline-flex items-center gap-2 text-more text-ink-2">
-							<input
-								type="checkbox"
-								checked={makeMain}
-								onChange={(e) => setMakeMain(e.target.checked)}
-								className="mt-0.75 mr-0.75 mb-0.75 ml-1 size-3.75 accent-brand"
-							/>
-							Make it the main address
-						</label>
+						{path ? (
+							<span className="text-more text-ink-2">
+								Only <b className="font-medium break-all">{(typed.host || 'the address') + path}</b> reaches{' '}
+								{target?.name}
+							</span>
+						) : (
+							<label data-v7="dm7-chk" className="inline-flex items-center gap-2 text-more text-ink-2">
+								<input
+									type="checkbox"
+									checked={makeMain}
+									onChange={(e) => setMakeMain(e.target.checked)}
+									className="mt-0.75 mr-0.75 mb-0.75 ml-1 size-3.75 accent-brand"
+								/>
+								Make it the main address
+							</label>
+						)}
+						<Button
+							type="button"
+							size="sm"
+							variant="ghost"
+							aria-expanded={more}
+							onClick={() => setMore((m) => !m)}
+						>
+							{more ? 'Fewer options' : 'More options'}
+						</Button>
 						<Button type="submit" size="sm" disabled={busy}>
 							<Glyph name="plus" size="sm" />
 							{busy ? 'Adding…' : 'Add'}
 						</Button>
+						{more && (
+							<div className="grid w-full gap-3 rounded-12 bg-bg p-3.5 text-more shadow-edge">
+								<label className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+									<span className="w-32">Only this path</span>
+									<input
+										placeholder="/api"
+										autoComplete="off"
+										spellCheck={false}
+										value={typed.path || only}
+										readOnly={!!typed.path}
+										onChange={(e) => setOnly(e.target.value)}
+										className={`${FIELD} w-48 font-mono`}
+									/>
+									<span className="text-note text-ink-3">
+										Another part of {app} can have the rest of the address.
+									</span>
+								</label>
+								<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+									<span className="w-32">Password</span>
+									<input
+										aria-label="User name visitors give"
+										placeholder="User name"
+										autoComplete="off"
+										value={user}
+										onChange={(e) => setUser(e.target.value)}
+										className={`${FIELD} w-40`}
+									/>
+									<SecretInput
+										aria-label="Password visitors give"
+										placeholder="At least 12 characters"
+										className="h-9 w-56 text-more"
+										value={pass}
+										onChange={(e) => setPass(e.target.value)}
+									/>
+									<InfoHint text="Visitors give both before they see the site. It also protects the app’s Stackstead address. Leave empty for a public site." />
+								</div>
+								<div className="flex flex-wrap gap-x-5 gap-y-2">
+									<Tick on={https} set={setHttps}>
+										Send http to https
+									</Tick>
+									<Tick on={www} set={setWww}>
+										Send www here too
+									</Tick>
+									<Tick on={proxied} set={setProxied}>
+										Through Cloudflare’s proxy
+										<InfoHint text="Used when Stackstead makes the DNS record in Cloudflare." />
+									</Tick>
+								</div>
+							</div>
+						)}
 						{error && (
 							<div className="w-full">
 								<FormError>{error}</FormError>
@@ -457,7 +576,7 @@ export function AppDomains({
 						<div
 							key={key}
 							data-v7="dm7-row"
-							data-host={a.host}
+							data-host={fullName(a)}
 							className={cn(
 								'grid min-h-15 grid-cols-dm7 items-center gap-4.5 px-4.5 py-2.5 @max-dm7:grid-cols-dm7-fold @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
 								i > 0 && 'border-t border-line',
@@ -471,7 +590,7 @@ export function AppDomains({
 									className={cn('mt-0.75 shrink-0', pointsHere(a) ? 'text-ok' : 'text-warn')}
 								/>
 								<span className="min-w-0">
-									<b className="block font-semibold break-all">{a.host}</b>
+									<b className="block font-semibold break-all">{fullName(a)}</b>
 									<span className="block text-fine text-ink-3">
 										{/* Which part it reaches, when the app has several public ones (#1983). */}
 										{several && (
@@ -500,7 +619,9 @@ export function AppDomains({
 								data-v7="dm7-do"
 								className="flex flex-wrap items-center gap-2 text-ui text-ink-2 @max-dm7:col-start-1"
 							>
-								{role === 'main' ? (
+								{pathOf(a) ? (
+									`Only this path, to ${l.part.name}`
+								) : role === 'main' ? (
 									<>
 										<span className="inline-flex h-5 items-center rounded-6 bg-brand-soft px-1.75 text-tag font-medium text-brand">
 											Main
@@ -557,10 +678,10 @@ export function AppDomains({
 								data-v7="dm7-acts"
 								className="flex items-center justify-end gap-1 @max-dm7:col-start-2 @max-dm7:row-start-1"
 							>
-								{role === 'main' ? (
+								{role === 'main' || (pathOf(a) && !admin) ? (
 									<>
 										<a
-											href={`https://${a.host}`}
+											href={`https://${fullName(a)}`}
 											target="_blank"
 											rel="noreferrer"
 											aria-label="Open"
@@ -574,7 +695,7 @@ export function AppDomains({
 											aria-label="Copy"
 											data-tip="Copy the address"
 											className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
-											onClick={() => copy(`https://${a.host}`)}
+											onClick={() => copy(`https://${fullName(a)}`)}
 										>
 											<Glyph name="copy" size="sm" />
 										</button>
@@ -585,9 +706,11 @@ export function AppDomains({
 									</Button>
 								) : admin && a.kind !== 'kept' ? (
 									<>
-										<Button size="sm" variant="ghost" onClick={() => void setRole(l, 'main')}>
-											Make main
-										</Button>
+										{!pathOf(a) && (
+											<Button size="sm" variant="ghost" onClick={() => void setRole(l, 'main')}>
+												Make main
+											</Button>
+										)}
 										<span className="relative">
 											<button
 												type="button"
@@ -607,14 +730,20 @@ export function AppDomains({
 													data-v7="menu"
 													className="absolute top-8.5 right-0 z-40 w-max min-w-55 rounded-12 bg-bg p-1.5 shadow-float"
 												>
-													<MenuItem
-														icon="arrow"
-														onClick={() => void setRole(l, role === 'redirect' ? 'serves' : 'redirect')}
-													>
-														{role === 'redirect'
-															? 'Serve the app here too'
-															: 'Send visitors to the main address'}
-													</MenuItem>
+													{pathOf(a) ? (
+														<MenuItem icon="copy" onClick={() => copy(`https://${fullName(a)}`)}>
+															Copy the address
+														</MenuItem>
+													) : (
+														<MenuItem
+															icon="arrow"
+															onClick={() => void setRole(l, role === 'redirect' ? 'serves' : 'redirect')}
+														>
+															{role === 'redirect'
+																? 'Serve the app here too'
+																: 'Send visitors to the main address'}
+														</MenuItem>
+													)}
 													{canSwitch && own && (
 														<MenuItem
 															icon={own.noPassword ? 'lock' : 'globe'}
@@ -810,11 +939,13 @@ export function AppDomains({
 			<Confirm7
 				open={!!removing}
 				onOpenChange={(o) => !o && setRemoving(null)}
-				title={`Remove ${removing?.a.host ?? 'the domain'}?`}
+				title={`Remove ${removing ? fullName(removing.a) : 'the domain'}?`}
 				desc={
 					removing?.a.kind === 'kept'
 						? `Visitors to it get nothing from ${app} any more. Links to it stop working; the part keeps its own address.`
-						: `Visitors to it get nothing from ${app} any more. Its DNS record is left as it is; remove it where the domain’s DNS is kept.`
+						: removing && lines.some((l) => l.a.host === removing.a.host && l.a !== removing.a)
+							? `Visitors to it get nothing from ${removing.part.name} any more. The rest of ${removing.a.host} is not touched.`
+							: `Visitors to it get nothing from ${app} any more. Its DNS record is left as it is; remove it where the domain’s DNS is kept.`
 				}
 				action="Remove"
 				onConfirm={async () => {
@@ -829,11 +960,30 @@ export function AppDomains({
 					}
 					if (removing?.a.kind !== 'own') return
 					await api(`${wsPath(w.id)}/domains/${removing.a.id}`, { method: 'DELETE' })
-					say(`${removing.a.host} removed`, 'Its certificate is no longer renewed.')
+					const shared = lines.some((l) => l.a.host === removing.a.host && l.a !== removing.a)
+					say(`${fullName(removing.a)} removed`, shared ? undefined : 'Its certificate is no longer renewed.')
 					await refresh()
 				}}
 			/>
 		</div>
+	)
+}
+
+/** A field of More options, as the add row's own. */
+const FIELD = 'h-9 rounded-9 bg-bg px-2.75 shadow-edge transition-edge outline-none focus:shadow-focus'
+
+/** One yes or no of More options. */
+function Tick({ on, set, children }: { on: boolean; set: (on: boolean) => void; children: ReactNode }) {
+	return (
+		<label className="inline-flex items-center gap-2">
+			<input
+				type="checkbox"
+				checked={on}
+				onChange={(e) => set(e.target.checked)}
+				className="size-3.75 accent-brand"
+			/>
+			{children}
+		</label>
 	)
 }
 
