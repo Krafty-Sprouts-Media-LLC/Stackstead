@@ -1,0 +1,71 @@
+// Exercise the alternate Bingegy view inside the existing two-sidebar dashboard.
+const {chromium}=require('./browser-test.cjs')
+const assert=require('node:assert/strict')
+const url=file=>require('node:url').pathToFileURL(__dirname+'/'+file).href
+async function test(){
+ const browser=await chromium.launch({channel:'chrome'})
+ try{
+ const p=await browser.newPage({offline:true,viewport:{width:1440,height:870}})
+ p.setDefaultTimeout(2800)
+ const errors=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ p.on('request',r=>{if(/^https?:/.test(r.url()))errors.push(r.url())})
+ const click=sel=>p.locator(sel).first().click()
+ const mode=v=>click('[data-act=graph81][data-a='+v+']')
+ await p.goto(url('stackstead-v8.2.html')+'#/app/bingegy')
+ assert.equal(await p.locator('[data-act=graph81][data-a=orbit]').count(),1,'Architecture should offer Orbit')
+ const height=()=>p.locator('.architecture81').evaluate(e=>e.offsetHeight)
+ await p.locator('.orbit82').waitFor()
+ await mode('map')
+ const before=await height()
+ await mode('orbit')
+ await p.locator('.orbit82 .route82').first().waitFor()
+ assert.ok(await height()<=before+2,'Orbit fits the original desktop card')
+ await click('.orbit82 [data-key=pg]')
+ await p.locator('.part81 h2').getByText('PostgreSQL 18').waitFor()
+ assert.equal(await p.getAttribute('.part82[data-a=pg]','aria-pressed'),'true')
+ await click('.part82[data-a=redis]')
+ await p.locator('.orbit82 [data-key=redis][aria-pressed=true]').waitFor()
+ await click('[data-act=orbitMotion82]')
+ await mode('list')
+ await p.locator('.map81.aslist81').waitFor()
+ await mode('map')
+ await p.locator('.map81:not(.aslist81)').waitFor()
+ await mode('orbit')
+ await p.waitForFunction(()=>document.querySelector('.orbit82 svg.routes82')?.animationsPaused())
+ await click('[data-act=orbitMotion82]')
+ await p.waitForFunction(()=>!document.querySelector('.orbit82 svg.routes82')?.animationsPaused())
+ await click('[data-act=theme]')
+ for(const width of [1920,1440,1280,1150,1024,980,810,700,600,540,475,430,390,360,320]){
+   await p.setViewportSize({width,height:820})
+   await p.waitForTimeout(120)
+   const faults=await p.evaluate(()=>{
+     const arena=document.querySelector('.orbit82').getBoundingClientRect()
+     const errors=[]
+     const boxes=[...document.querySelectorAll('.orbit82 [data-key]')].map(e=>e.getBoundingClientRect())
+     if(boxes.length!==6||document.querySelectorAll('.route82').length!==5)errors.push('missing part or route')
+     boxes.forEach((a,i)=>{
+       if(a.x<arena.x||a.y<arena.y||a.right>arena.right||a.bottom>arena.bottom)errors.push('out of bounds')
+       if(boxes.slice(i+1).some(b=>a.x<b.right&&a.right>b.x&&a.y<b.bottom&&a.bottom>b.y))errors.push('overlap')
+     })
+     for(const e of document.querySelectorAll('#scroll,.architecture81,.part81,.orbit82,.orbit82 button,.orbit-tools82'))if(e.clientWidth&&e.scrollWidth>e.clientWidth+2)errors.push(e.className)
+     return errors
+   })
+   assert.deepEqual(faults,[],width+' '+faults)
+ }
+ assert.equal(await p.locator('[data-act=graph81]:visible').count(),2)
+ await mode('list')
+ await p.locator('.map81.aslist81').waitFor()
+ await mode('orbit')
+ await p.emulateMedia({reducedMotion:'reduce'})
+ await p.goto(url('bingegy-orbit.html'))
+ await p.waitForFunction(()=>document.querySelector('.orbit82 svg.routes82')?.animationsPaused())
+ await click('.orbit82 [data-key=files]')
+ await p.locator('.part81 h2').getByText('Files').waitFor()
+ await p.goto(url('bingegy-orbit.html')+'#/app/telema')
+ await p.locator('.orbit82 [data-key=worker]').waitFor()
+ assert.deepEqual(errors,[])
+ console.log('Passed sidebars, selection, animation, map/list switching and 15 panel sizing checks.')
+ }finally{await browser.close()}
+}
+test().catch(e=>{console.error(e);process.exitCode=1})
