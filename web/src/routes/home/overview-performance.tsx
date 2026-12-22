@@ -102,6 +102,7 @@ function Figure({
 	on,
 	onPick,
 	beforeWords,
+	top = false,
 }: {
 	name: string
 	value: string
@@ -111,6 +112,8 @@ function Figure({
 	on: boolean
 	onPick: () => void
 	beforeWords: string
+	/** Its words start at the top, for a row where one figure takes two lines. */
+	top?: boolean
 }) {
 	const better = moved != null && (goodWhenUp ? moved > 0 : moved < 0)
 	return (
@@ -119,26 +122,32 @@ function Figure({
 			aria-pressed={on}
 			onClick={onPick}
 			data-v7={on ? 'metric-on' : 'metric'}
-			className="group relative pt-1.5 pb-3.5 text-left tabular-nums after:absolute after:-bottom-px after:left-0 after:h-0.5 after:w-0 after:rounded-8 after:bg-brand aria-pressed:after:right-3/20 aria-pressed:after:w-auto @max-perf-s:pb-2.5"
-		>
-			<span className="mb-0.75 block text-note text-ink-2 group-hover:font-medium group-hover:text-brand group-aria-pressed:font-medium group-aria-pressed:text-brand @max-perf-s:text-tag">
-				{name}
-			</span>
-			<strong className="text-metric font-panel tracking-metric whitespace-nowrap">{value}</strong>
-			{moved != null && Math.abs(moved) >= 0.05 && (
-				<small
-					title={`Compared with: ${beforeWords.toLowerCase()}`}
-					className={cn(
-						'ml-1.5 inline-flex items-center gap-0.5 text-tag font-medium @max-perf-s:mt-0.5 @max-perf-s:ml-0 @max-perf-s:flex',
-						better ? 'text-ok-ink' : 'text-err-ink',
-					)}
-				>
-					<Glyph name={moved > 0 ? 'rise' : 'fall'} className="size-3" aria-hidden />
-					<span className="sr-only">{moved > 0 ? 'Up' : 'Down'}</span>
-					{Math.abs(moved) >= 10 ? Math.round(Math.abs(moved)) : Math.abs(moved).toFixed(1)}%
-				</small>
+			className={cn(
+				'group relative pt-1.5 pb-3.5 text-left tabular-nums after:absolute after:-bottom-px after:left-0 after:h-0.5 after:w-0 after:rounded-8 after:bg-brand aria-pressed:after:right-3/20 aria-pressed:after:w-auto @max-perf-s:pb-2.5',
+				top && 'flex items-start',
 			)}
-			{note}
+		>
+			{/* A button centres what it holds: at the top, every figure starts on one line. */}
+			<span className="block min-w-0">
+				<span className="mb-0.75 block text-note text-ink-2 group-hover:font-medium group-hover:text-brand group-aria-pressed:font-medium group-aria-pressed:text-brand @max-perf-s:text-tag">
+					{name}
+				</span>
+				<strong className="text-metric font-panel tracking-metric whitespace-nowrap">{value}</strong>
+				{moved != null && Math.abs(moved) >= 0.05 && (
+					<small
+						title={`Compared with: ${beforeWords.toLowerCase()}`}
+						className={cn(
+							'ml-1.5 inline-flex items-center gap-0.5 text-tag font-medium @max-perf-s:mt-0.5 @max-perf-s:ml-0 @max-perf-s:flex',
+							better ? 'text-ok-ink' : 'text-err-ink',
+						)}
+					>
+						<Glyph name={moved > 0 ? 'rise' : 'fall'} className="size-3" aria-hidden />
+						<span className="sr-only">{moved > 0 ? 'Up' : 'Down'}</span>
+						{Math.abs(moved) >= 10 ? Math.round(Math.abs(moved)) : Math.abs(moved).toFixed(1)}%
+					</small>
+				)}
+				{note}
+			</span>
 		</button>
 	)
 }
@@ -311,6 +320,7 @@ export function PerformancePanel({
 			>
 				{shownFigures.map((f) => (
 					<Figure
+						top={extra.length > 0}
 						key={f.id}
 						name={f.name}
 						value={f.value}

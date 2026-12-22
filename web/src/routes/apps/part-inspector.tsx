@@ -31,12 +31,20 @@ export function canLookInside(p: MapPart, developer: boolean, owner: boolean): '
 }
 
 /** The last hour of one measure, broken where nothing was measured. */
-function Hour({ values, label }: { values: (number | null)[] | undefined; label: string }) {
+function Hour({
+	values,
+	label,
+	failed,
+}: {
+	values: (number | null)[] | undefined
+	label: string
+	failed: boolean
+}) {
 	const known = (values ?? []).filter((v): v is number => v != null)
 	if (!values || known.length < 2)
 		return (
 			<p className="mt-2.25 grid h-11.5 place-items-center text-fine text-ink-3">
-				No figures in the last hour
+				{failed ? 'Could not be read' : 'No figures in the last hour'}
 			</p>
 		)
 	const low = Math.min(...known)
@@ -190,6 +198,7 @@ export function PartInspector({
 						<p className="mt-2.25 grid h-11.5 place-items-center text-fine text-ink-3">Looking…</p>
 					) : (
 						<Hour
+							failed={hour.isError && !hour.data}
 							values={measure === 'cpu' ? hour.data?.cpu.avg : hour.data?.mem.avg}
 							label={`${part.name}: ${measure === 'cpu' ? 'CPU' : 'memory'} over the last hour`}
 						/>
@@ -284,5 +293,5 @@ function Looking() {
 
 /** A figure with no sample in the last five minutes. */
 function NotRead() {
-	return <span className="font-normal text-ink-3">No figures yet</span>
+	return <span className="font-normal text-ink-3">No recent figures</span>
 }

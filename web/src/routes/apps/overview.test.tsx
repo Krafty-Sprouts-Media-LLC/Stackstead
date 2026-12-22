@@ -431,19 +431,53 @@ describe("an app's Overview, v10", () => {
 		expect(screen.getByText('Next: Move uploads to R2')).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: /Add a domain/ })).toHaveAttribute(
 			'href',
-			'/w1/apps/p1/domains?part=web',
+			'/w1/apps/p1/domains?env=production&part=web',
 		)
 		expect(screen.getByRole('link', { name: /Backup settings/ })).toHaveAttribute(
 			'href',
-			'/w1/apps/p1/settings?sec=backups',
+			'/w1/apps/p1/settings?env=production&sec=backups',
 		)
 		expect(await screen.findByText(/^Last good copy/)).toBeInTheDocument()
 		// Where the code comes from is at the foot of the Architecture.
 		const arch = screen.getByRole('region', { name: 'Architecture' })
 		expect(await within(arch).findByRole('link', { name: /ghcr.io\/acme\/web/ })).toHaveAttribute(
 			'href',
-			'/w1/apps/p1/settings?sec=code',
+			'/w1/apps/p1/settings?env=production&sec=code',
 		)
+	})
+})
+
+describe("an app's Overview tells the truth while it reads", () => {
+	it('counts visitors by the last whole minute, not the one still running', async () => {
+		const hour = { ...webMetrics, stepSeconds: 60, requests: { sum: [...Array(11).fill(240), 3] } }
+		api({
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+			[`GET ${W}/services/v1/metrics?range=1h`]: { body: hour },
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByText('240 req/min')).toBeInTheDocument()
+	})
+
+	it('never says Setup complete before the setup list is read', async () => {
+		api({
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
+			[`GET ${W}/projects/p1/notes`]: { status: 500, body: { message: 'no' } },
+		})
+		renderAt('/w1/apps/p1')
+		expect(await screen.findByRole('link', { name: 'The Stackstead way' })).toBeInTheDocument()
+		expect(screen.queryByText(/Setup complete/)).not.toBeInTheDocument()
+	})
+
+	it('Environments says what a copy does now, not that it once deployed', async () => {
+		const stopped = { ...map, parts: map.parts.map((x) => ({ ...x, status: 'stopped' })) }
+		api({
+			[`GET ${W}/projects/p1/map?env=e1`]: { body: stopped },
+			[`GET ${W}/projects/p1/map?env=e2`]: { body: map },
+		})
+		renderAt('/w1/apps/p1/environments')
+		const copies = await screen.findByRole('region', { name: 'Copies' })
+		expect(await within(copies).findByText('Stopped')).toBeInTheDocument()
+		expect(await within(copies).findByText('Running')).toBeInTheDocument()
 	})
 })
 

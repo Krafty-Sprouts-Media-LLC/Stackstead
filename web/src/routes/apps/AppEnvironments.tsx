@@ -9,6 +9,7 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { CopyIcon, GitBranchIcon, GlobeIcon, LockIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { alertsQuery } from '@/api/alerts'
 import { appMapQuery } from '@/api/app-map'
 import { type Environment, type Project, workspaceDeploymentsQuery } from '@/api/apps'
 import { appHue, hueStyle } from '@/components/lane'
@@ -17,9 +18,12 @@ import { StateWord } from '@/components/state'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ago } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { deployVersion } from '@/lib/version'
+import { appState } from '@/routes/apps/AppsPage'
 import { isProduction } from '@/routes/apps/env-switch'
 import { memWords } from '@/routes/apps/overview-how'
 import { PreviewsSection } from '@/routes/apps/previews-list'
+import { partBackups, partsOnServer, partTrouble, unreachableServers } from '@/routes/apps/trouble'
 import { count } from '@/routes/projects/queries'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -44,6 +48,7 @@ export function AppEnvironments({
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
+	const alerts = useQuery(alertsQuery(w.id))
 	const envs = p.environments.filter((e) => e.pullRequest == null)
 	const mine = (deps.data ?? []).filter((d) => d.projectId === p.id)
 	const prod = envs.find((e) => isProduction(e))
@@ -63,10 +68,12 @@ export function AppEnvironments({
 				className="@container min-w-0 rounded-card border border-line bg-surface p-5.5 shadow-panel max-page:rounded-13 max-page:p-4"
 			>
 				<div className="mb-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
-					<h2 className="text-h2 font-panel tracking-panel">
+					<h2 className="text-h2 font-panel tracking-panel @max-strip:mr-auto">
 						Copies <span className="font-normal text-ink-3 tabular-nums">{envs.length}</span>
 					</h2>
-					<p className="min-w-0 flex-1 text-note text-ink-3">{lead}</p>
+					<p className="min-w-0 flex-1 text-note text-ink-3 @max-strip:order-last @max-strip:flex-none @max-strip:basis-full">
+						{lead}
+					</p>
 					{admin && (
 						<Button variant="outline" size="sm" onClick={onAdd} disabled={!!adding}>
 							<CopyIcon data-icon="inline-start" />
@@ -97,13 +104,19 @@ export function AppEnvironments({
 						const Icon = isProduction(e) ? GlobeIcon : GitBranchIcon
 						// A copy running the same commit as production says so.
 						const same = !isProduction(e) && !!live?.commit && live.commit === prodLive?.commit
+						const em = maps[i]
+						// What its parts do now, as its own page says it: a past deploy does not mean it still runs.
+						const parts = partsOnServer(em?.data?.parts ?? [], alerts.data ?? [], e.serverId)
 						const state = going
 							? { tone: 'run' as const, word: 'Deploying' }
-							: live
-								? { tone: 'ok' as const, word: 'Running' }
-								: { tone: 'off' as const, word: 'Not deployed yet' }
-						const em = maps[i]
-						const parts = em?.data?.parts ?? []
+							: em?.data
+								? appState(
+										parts,
+										partTrouble(alerts.data ?? [], deps.data ?? []),
+										unreachableServers(alerts.data ?? []).has(e.serverId) && parts.some((x) => x.public),
+										partBackups(alerts.data ?? []),
+									)
+								: { tone: 'off' as const, word: em?.isError ? 'Not known' : 'Looking…' }
 						const address = parts.find((x) => x.public)?.domains[0]
 						const sampled = parts.some((x) => x.sampledAt)
 						const used = parts.reduce((t, x) => t + (x.kind === 'outside' ? 0 : x.memBytes), 0)
@@ -155,13 +168,23 @@ export function AppEnvironments({
 									)}
 								</div>
 								<div className="@max-strip:col-start-1 min-w-0 text-ink-2">
-									{live?.commit ? (
+									{live ? (
 										<>
-											<span className="font-mono">{live.commit.slice(0, 7)}</span>
+											<span className="font-mono wrap-anywhere">
+												{live.commit ? live.commit.slice(0, 7) : deployVersion(live)}
+											</span>
 											<span className="text-ink-3">, {ago(live.createdAt)}</span>
 										</>
 									) : (
-										<span className="text-ink-3">Nothing runs yet</span>
+										<span className="text-ink-3">
+											{deps.isPending
+												? 'Looking…'
+												: deps.isError
+													? 'Could not be read'
+													: parts.some((x) => x.kind !== 'outside' && x.status !== 'new')
+														? 'Not in the latest deploys'
+														: 'Nothing runs yet'}
+										</span>
 									)}
 									<span className="block text-fine text-ink-3">{count(e.services.length, 'part')}</span>
 								</div>

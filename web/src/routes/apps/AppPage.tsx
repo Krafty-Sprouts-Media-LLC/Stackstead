@@ -62,9 +62,12 @@ function sampleReadAt(m: AppMap | undefined, dataUpdatedAt: number): number {
 
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong bg-surface')
 
-/** The newest value of a series, or undefined when nothing was measured. */
-const newest = (v: (number | null)[] | undefined) =>
-	[...(v ?? [])].reverse().find((x): x is number => x != null)
+/** The newest whole step of a series: its last step is still being counted, so it reads low. */
+const newestWhole = (v: (number | null)[] | undefined) =>
+	(v ?? [])
+		.slice(0, -1)
+		.reverse()
+		.find((x): x is number => x != null)
 
 /** One app's page; env is the environment's name from the address. */
 export function AppPage({ id, env }: { id: string; env?: string }) {
@@ -136,6 +139,8 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 		parts.find((x) => x.public && x.kind !== 'database') ?? parts.find((x) => x.kind !== 'database')
 	const address = parts.find((x) => x.public)?.domains[0]
 	const q = shown && envs.length > 1 ? `?env=${encodeURIComponent(shown.name)}` : ''
+	// The same, before another query: a link from staging opens staging's page.
+	const envQ = q ? `${q.slice(1)}&` : ''
 	const dev = atLeast(w.role, 'developer')
 	const admin = atLeast(w.role, 'admin')
 	const owner = w.role === 'owner'
@@ -167,7 +172,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const hourOf = new Map(ownParts.map((x, i) => [x.id, hours[i]?.data]))
 	const pub = parts.find((x) => x.public && x.kind !== 'outside')
 	const pubHour = pub ? hourOf.get(pub.id) : undefined
-	const lastReq = newest(pubHour?.requests?.sum)
+	const lastReq = newestWhole(pubHour?.requests?.sum)
 	const rpm = lastReq != null && pubHour ? lastReq / ((pubHour.stepSeconds || 60) / 60) : undefined
 	// What runs is the part's own status, as Metrics says it: an open alert or a failed deploy
 	// colours its part but does not stop it (healthLine reads the parts before their trouble).
@@ -176,13 +181,13 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const code = git?.fullName
 		? {
 				label: `${git.fullName.split('/').pop()} / ${shown?.gitBranch || 'no branch'}`,
-				href: `${base}/settings?sec=code`,
+				href: dev ? `${base}/settings?${envQ}sec=code` : undefined,
 				git: true,
 			}
 		: source.data
 			? {
 					label: `${source.data.image}${source.data.tag ? `:${versionLabel(source.data.tag)}` : ''}`,
-					href: `${base}/settings?sec=code`,
+					href: dev ? `${base}/settings?${envQ}sec=code` : undefined,
 					git: false,
 				}
 			: undefined
@@ -288,7 +293,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								spark={(x) => hourOf.get(x)?.cpu.avg}
 								rpm={rpm}
 								source={code}
-								manage={dev ? `${base}/settings?sec=parts` : undefined}
+								manage={dev ? `${base}/settings?${envQ}sec=parts` : undefined}
 								age={
 									<>
 										{own > 0 && <span className="tabular-nums">{healthLine(onServer)}</span>}
@@ -356,13 +361,15 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							projectId={p.id}
 							env={shown.name}
 							appName={p.name}
-							way={{
-								of: todos.length,
-								left: todoLeft,
-								exceptions: exceptions.length,
-								next: todos.find((n) => !n.doneAt)?.text,
-								keep: exceptions[0]?.text,
-							}}
+							way={
+								notes.data && {
+									of: todos.length,
+									left: todoLeft,
+									exceptions: exceptions.length,
+									next: todos.find((n) => !n.doneAt)?.text,
+									keep: exceptions[0]?.text,
+								}
+							}
 							mainId={main?.id}
 							address={main ? { has: !!address, part: main.name } : undefined}
 							developer={dev}

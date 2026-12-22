@@ -204,7 +204,7 @@ function AppSectionView({
 			{/* Settings' own top margin adds to this one, as the drawing's .tab-body padding does. */}
 			<div
 				className={cn(
-					section === 'settings' ? 'pt-7' : section === 'environments' ? '' : 'mt-7',
+					section === 'settings' ? 'pt-7' : section === 'environments' ? 'max-page:mt-4.5' : 'mt-7',
 					!V7_TABS.has(section) && 'max-w-270',
 				)}
 			>
@@ -234,7 +234,7 @@ function AppSectionView({
 							}
 						/>
 						{current && (
-							<div className="rounded-card border border-line bg-surface px-5.5 pt-1 pb-4 shadow-panel max-page:px-4">
+							<div className="rounded-card border border-line bg-surface px-5.5 py-4 shadow-panel max-page:px-4">
 								<EnvironmentBranch ws={w.id} env={current} admin={isAdmin} />
 							</div>
 						)}

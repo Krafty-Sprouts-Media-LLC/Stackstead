@@ -103,7 +103,11 @@ export function AppPerformance({
 				},
 			]
 		: []
-	const chosen: Metric = !web && ['requests', 'time', 'errors'].includes(metric) ? 'memory' : metric
+	const chosen: Metric = !own.length
+		? 'uptime'
+		: !web && ['requests', 'time', 'errors'].includes(metric)
+			? 'memory'
+			: metric
 
 	return (
 		<PerformancePanel
@@ -113,7 +117,8 @@ export function AppPerformance({
 			onMetric={setMetric}
 			compare={compare}
 			onCompare={setCompare}
-			overview={web ? trafficOf(byId.get(web.id)) : undefined}
+			// With no part on the internet its traffic is not shown, but the memory line still needs its times.
+			overview={trafficOf(byId.get((web ?? own[0])?.id ?? ''))}
 			failed={failed}
 			checks={mine}
 			ranges={RANGES}

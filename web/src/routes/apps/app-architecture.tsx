@@ -35,7 +35,19 @@ const stillByDefault = () =>
 	typeof window.matchMedia === 'function' &&
 	window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-/** The Architecture panel. `source` is where the code comes from, with its settings' address. */
+const SOURCE = 'inline-flex min-w-0 items-center gap-1.75'
+
+/** The repository and branch, or the image, with its icon. */
+function SourceLabel({ label, git }: { label: string; git: boolean }) {
+	return (
+		<>
+			<Glyph name={git ? 'branch' : 'box'} size="sm" className="text-ink-3" />
+			<span className={cn('truncate', !git && 'font-mono')}>{label}</span>
+		</>
+	)
+}
+
+/** The Architecture panel. `source` is where the code comes from, with its settings' address for those who may open them. */
 export function Architecture({
 	appId,
 	appName,
@@ -56,7 +68,7 @@ export function Architecture({
 	onSelect: (id: string) => void
 	spark: (id: string) => (number | null)[] | undefined
 	rpm?: number
-	source?: { label: string; href: string; git: boolean }
+	source?: { label: string; href?: string; git: boolean }
 	/** Manage parts: the app's parts in its settings, for those who may change them. */
 	manage?: string
 	/** What shows in place of the parts when there are none. */
@@ -168,12 +180,16 @@ export function Architecture({
 					<ArchMap parts={parts} selected={selected} onSelect={onSelect} list={shown === 'list'} rpm={rpm} />
 				)}
 				<footer className="flex flex-wrap items-center gap-2.25 px-5.5 py-3.5 text-note text-ink-2 @max-dash-m/page:px-4">
-					{source && (
-						<Go href={source.href} className="inline-flex min-w-0 items-center gap-1.75 hover:text-brand">
-							<Glyph name={source.git ? 'branch' : 'box'} size="sm" className="text-ink-3" />
-							<span className={cn('truncate', !source.git && 'font-mono')}>{source.label}</span>
-						</Go>
-					)}
+					{source &&
+						(source.href ? (
+							<Go href={source.href} className={cn(SOURCE, 'hover:text-brand')}>
+								<SourceLabel {...source} />
+							</Go>
+						) : (
+							<span className={SOURCE}>
+								<SourceLabel {...source} />
+							</span>
+						))}
 					{age && <span className="flex flex-wrap items-center gap-x-2.25 text-ink-3">{age}</span>}
 					{manage && (
 						<Jump href={manage} className="ml-auto">

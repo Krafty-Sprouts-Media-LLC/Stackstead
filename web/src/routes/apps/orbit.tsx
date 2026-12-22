@@ -324,6 +324,7 @@ export function Orbit({
 	const left = sides.length === 1 ? [] : sides.filter((_, i) => i % 2 === 0)
 	const right = sides.length === 1 ? sides : sides.filter((_, i) => i % 2 === 1)
 	const rows = Math.max(left.length, right.length, 1)
+	const alone = sides.length === 1
 
 	return (
 		<div
@@ -412,13 +413,14 @@ export function Orbit({
 				<div
 					className={cn(
 						'grid grid-cols-orbit items-center gap-x-6 gap-y-9 px-6 pt-2 pb-9 @max-orbit-m:gap-x-3 @max-orbit-s:grid-cols-2 @max-orbit-s:gap-y-5 @max-orbit-s:px-3 @max-orbit-s:pb-5',
-						rows > 1 ? 'grid-rows-2' : 'grid-rows-1',
+						rows > 1 ? 'grid-rows-2 @max-orbit-s:grid-rows-none' : 'grid-rows-1 @max-orbit-s:grid-rows-none',
 					)}
 				>
 					<div
 						className={cn(
 							'col-start-2 row-start-1 grid place-items-center pb-11 @max-orbit-s:col-span-2 @max-orbit-s:col-start-1 @max-orbit-s:pb-2',
-							rows > 1 && 'row-span-2',
+							// On a phone, two parts above the middle and the rest below it, so no line runs behind a part.
+							rows > 1 && 'row-span-2 @max-orbit-s:row-span-1 @max-orbit-s:row-start-2',
 						)}
 					>
 						{core(false)}
@@ -427,8 +429,11 @@ export function Orbit({
 						endpoint(
 							p,
 							cn(
-								'col-start-1 justify-self-start @max-orbit-s:col-start-auto @max-orbit-s:row-start-auto',
-								i === 0 ? 'row-start-1' : 'row-start-2',
+								'col-start-1 justify-self-start @max-orbit-s:col-start-1',
+								i === 0
+									? cn('row-start-1', rows === 1 && '@max-orbit-s:row-start-2')
+									: 'row-start-2 @max-orbit-s:row-start-3',
+								alone && '@max-orbit-s:col-span-2 @max-orbit-s:col-start-1 @max-orbit-s:justify-self-center',
 							),
 						),
 					)}
@@ -436,8 +441,11 @@ export function Orbit({
 						endpoint(
 							p,
 							cn(
-								'col-start-3 justify-self-end @max-orbit-s:col-start-auto @max-orbit-s:row-start-auto',
-								i === 0 ? 'row-start-1' : 'row-start-2',
+								'col-start-3 justify-self-end @max-orbit-s:col-start-2',
+								i === 0
+									? cn('row-start-1', rows === 1 && '@max-orbit-s:row-start-2')
+									: 'row-start-2 @max-orbit-s:row-start-3',
+								alone && '@max-orbit-s:col-span-2 @max-orbit-s:col-start-1 @max-orbit-s:justify-self-center',
 							),
 						),
 					)}

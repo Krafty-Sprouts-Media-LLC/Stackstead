@@ -433,7 +433,8 @@ export function QuickLinks({
 	projectId: string
 	env: string
 	appName: string
-	way: { of: number; left: number; exceptions: number; next?: string; keep?: string }
+	/** The setup list; undefined until it is read. */
+	way?: { of: number; left: number; exceptions: number; next?: string; keep?: string }
 	mainId?: string
 	/** The address of its part on the internet, if it has one. */
 	address?: { has: boolean; part: string }
@@ -448,11 +449,15 @@ export function QuickLinks({
 		.at(-1)
 	const vars = useQuery({ ...serviceVarsQuery(ws, mainId ?? ''), enabled: !!mainId && developer })
 	const empty = (vars.data ?? []).filter((v) => !v.secret && v.value === '').length
-	const wayWords = `${
-		way.left ? `${way.left} setup ${way.left === 1 ? 'task' : 'tasks'} left` : 'Setup complete'
-	}${way.exceptions ? `, ${way.exceptions} ${way.exceptions === 1 ? 'exception' : 'exceptions'}` : ''}`
+	// Never "Setup complete" before the list is read.
+	const wayWords = way
+		? `${way.left ? `${way.left} setup ${way.left === 1 ? 'task' : 'tasks'} left` : 'Setup complete'}${
+				way.exceptions ? `, ${way.exceptions} ${way.exceptions === 1 ? 'exception' : 'exceptions'}` : ''
+			}`
+		: 'The Stackstead way'
 	const wayNote =
-		way.left && way.next ? `Next: ${way.next}` : way.keep ? `Kept on purpose: ${way.keep}` : undefined
+		way?.left && way.next ? `Next: ${way.next}` : way?.keep ? `Kept on purpose: ${way.keep}` : undefined
+	const envQ = q ? `${q.slice(1)}&` : ''
 	return (
 		<div data-v7="quick" className="flex flex-wrap items-center gap-x-6 gap-y-3 px-1.5">
 			<span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
@@ -466,11 +471,11 @@ export function QuickLinks({
 				</Jump>
 			)}
 			{developer && address && (
-				<Jump href={`${base}/domains?part=${encodeURIComponent(address.part)}`}>
+				<Jump href={`${base}/domains?${envQ}part=${encodeURIComponent(address.part)}`}>
 					{address.has ? 'Add a domain' : 'Add an address'}
 				</Jump>
 			)}
-			<Jump href={`${base}/settings?sec=backups`}>Backup settings</Jump>
+			{developer && <Jump href={`${base}/settings?${envQ}sec=backups`}>Backup settings</Jump>}
 			<span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-note text-ink-3">
 				{cov.data &&
 					(mine.length === 0
