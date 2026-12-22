@@ -14,6 +14,9 @@
 /* The link to the page you are on (aria-current="page"), and the icon inside it. */
 @custom-variant current (&[aria-current="page"]);
 @custom-variant group-current (:where(.group[aria-current="page"]) &);
+/* V10's frame on short screens (redesign/v10 navigation.css @media max-height 850px and 740px). */
+@custom-variant short (@media (max-height: 850px));
+@custom-variant shorter (@media (max-height: 740px));
 
 /* v6's tokens (redesign/v6/app.css, chosen 2026-11-22), then shadcn's names mapped onto them.
    The *-ink colours are text on the *-soft backgrounds: in light they are a shade darker
@@ -25,6 +28,29 @@
 	--rail-text: #c3c8d9;
 	--rail-label: #929ab3;
 	--rail-line: #2c3041;
+	/* The rest of the menu's own colours (redesign/v10 workspace.css, navigation.css), the same in both
+	   themes because the menu is dark in both: the page it leads to, an icon, a row under the pointer,
+	   the New button's edge and icon, a count of open alerts, a live deploy, the control server's health
+	   and your initials. */
+	--rail-on: #6354e7;
+	--rail-bright: #ffffff;
+	--rail-icon: #a6aec7;
+	--rail-hover: #ffffff0c;
+	--rail-hover-2: #ffffff1c;
+	--rail-edge: #ffffff20;
+	--rail-add: #bcb4ff;
+	--rail-count: #ff9ba6;
+	--rail-count-bg: #fb718524;
+	--rail-live: #9184ff;
+	--rail-ok: #20bd89;
+	--rail-health: #b4bcd3;
+	--rail-avatar: #dcd6ff;
+	--rail-avatar-ink: #433988;
+	--rail-count-on: #be3340;
+	/* Stackstead's mark in the menu (redesign/v10 workspace.js brand8): three layers, lightest on top. */
+	--logo-1: #8f83ff;
+	--logo-2: #7465fa;
+	--logo-3: #5848ed;
 	/* V10's earlier period on a chart (redesign/v10 --compare). */
 	--compare: #acb2c6;
 	/* V10's panel shadow (redesign/v10 --lift): none in dark. */
@@ -134,6 +160,25 @@
 	--rail-text: #c3c8d9;
 	--rail-label: #929ab3;
 	--rail-line: #2c3041;
+	/* The menu is dark in both themes: its own colours stay. */
+	--rail-on: #6354e7;
+	--rail-bright: #ffffff;
+	--rail-icon: #a6aec7;
+	--rail-hover: #ffffff0c;
+	--rail-hover-2: #ffffff1c;
+	--rail-edge: #ffffff20;
+	--rail-add: #bcb4ff;
+	--rail-count: #ff9ba6;
+	--rail-count-bg: #fb718524;
+	--rail-live: #9184ff;
+	--rail-ok: #20bd89;
+	--rail-health: #b4bcd3;
+	--rail-avatar: #dcd6ff;
+	--rail-avatar-ink: #433988;
+	--rail-count-on: #be3340;
+	--logo-1: #8f83ff;
+	--logo-2: #7465fa;
+	--logo-3: #5848ed;
 	--compare: #656e8a;
 	--lift: none;
 	--bg: #10121c;
@@ -249,6 +294,46 @@
 	--color-rail-text: var(--rail-text);
 	--color-rail-label: var(--rail-label);
 	--color-rail-line: var(--rail-line);
+	--color-rail-on: var(--rail-on);
+	--color-rail-bright: var(--rail-bright);
+	--color-rail-icon: var(--rail-icon);
+	--color-rail-hover: var(--rail-hover);
+	--color-rail-hover-2: var(--rail-hover-2);
+	--color-rail-edge: var(--rail-edge);
+	--color-rail-add: var(--rail-add);
+	--color-rail-count: var(--rail-count);
+	--color-rail-count-bg: var(--rail-count-bg);
+	--color-rail-live: var(--rail-live);
+	--color-rail-ok: var(--rail-ok);
+	--color-rail-health: var(--rail-health);
+	--color-rail-avatar: var(--rail-avatar);
+	--color-rail-avatar-ink: var(--rail-avatar-ink);
+	--color-rail-count-on: var(--rail-count-on);
+	--color-logo-1: var(--logo-1);
+	--color-logo-2: var(--logo-2);
+	--color-logo-3: var(--logo-3);
+	/* V10's frame (redesign/v10 navigation.css, workspace.css): Stackstead's name in the menu, the
+	   menu's group headings, its rows' weights, the column's app name and the top bar's key hint. */
+	--text-wordmark: 20px;
+	--text-wordmark--line-height: 30px;
+	--tracking-wordmark: -0.046em;
+	--text-cap-s: 10.5px;
+	--text-cap-s--line-height: 15.75px;
+	--tracking-rail-cap: 0.105em;
+	--tracking-side-cap: 0.09em;
+	--font-weight-nav: 470;
+	--font-weight-nav-on: 550;
+	--font-weight-item: 480;
+	--font-weight-item-on: 610;
+	--font-weight-switch: 620;
+	--text-switch: 15px;
+	--tracking-switch: -0.025em;
+	--text-kbd-s: 10px;
+	/* v10's body tracking (redesign/v10 core/app.css body: -.009em), on the frame's text. */
+	--tracking-body: -0.009em;
+	--font-weight-back: 510;
+	--font-weight-person: 540;
+	--radius-4: 4px;
 	--color-compare: var(--compare);
 	--color-veil: var(--veil);
 	--color-disk-kept: var(--disk-kept);
@@ -1198,4 +1283,45 @@
 /* A variable still empty (.input.need): an amber outline. */
 @utility shadow-need {
 	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent);
+}
+
+/* V10's workspace menu (redesign/v10 workspace.css .rail8 a[aria-current=page], navigation.css .compact82):
+   the page you are on has a fine light edge on top; the folded strip, opened over the page, casts a shadow on it. */
+@utility shadow-rail-on {
+	box-shadow: inset 0 1px #ffffff24;
+}
+@utility shadow-rail-wide {
+	box-shadow: 10px 0 32px #08092421;
+}
+
+/* V10's phone menu (redesign/v10 navigation.css @media 1000px): never wider than the screen less 24px. */
+@utility max-w-phone-menu {
+	max-width: calc(100vw - 24px);
+}
+/* The folded menu opening over the page (redesign/v10 navigation.css .compact82:hover: width and shadow, .16s). */
+@utility transition-menu {
+	transition-property: width, box-shadow;
+	transition-duration: 0.16s;
+}
+/* V10's gutter beside the top bar's ends (redesign/v10 workspace.css --gutter: clamp(22px, 2.5vw, 44px);
+   20px between 1001 and 1170px, 17px and 12px on narrower screens: navigation.css, design.css). */
+@utility px-gutter {
+	padding-inline: clamp(22px, 2.5vw, 44px);
+	@media (min-width: 1001px) and (max-width: 1170px) {
+		padding-inline: 20px;
+	}
+	@media (max-width: 1000px) {
+		padding-inline: 17px;
+	}
+	@media (max-width: 760px) {
+		padding-inline: 12px;
+	}
+}
+/* No shadow at all, as the drawing writes it (Tailwind's shadow-none keeps empty layers). */
+@utility shadow-off {
+	box-shadow: none;
+}
+/* A line as high as its font says (redesign/v10 .search8 kbd: line-height normal). */
+@utility leading-font {
+	line-height: normal;
 }

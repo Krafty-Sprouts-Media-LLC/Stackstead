@@ -131,7 +131,8 @@ async function withDatabase(page) {
 	})
 }
 
-const CLOSER = 'four lanes sit closer than drawn so the map fits at 1536 (owner, 2026-12-04, #1361)'
+const CLOSER =
+	'four lanes sit closer than drawn so the map fits at 1536 (owner, 2026-12-04, #1361), beside v10’s frame too (#2046 step 2)'
 export const mapProxy7 = {
 	name: 'map-proxy',
 	draw: '#/app/searchtura',
@@ -140,7 +141,7 @@ export const mapProxy7 = {
 	prepareLive: async (page) => {
 		if (!(await page.locator('[data-v7="pmap"]').count()))
 			throw new Error('a four-lane map shows the list, not the map')
-		await visitorsLine(page, 0.085)
+		await visitorsLine(page, 0.087)
 	},
 	deliberate: {
 		'zone Internet @left': CLOSER,

@@ -86,7 +86,7 @@ function api(
 }
 
 async function openDock() {
-	fireEvent.click(await screen.findByRole('button', { name: /^Assistant$/ }))
+	fireEvent.click(await screen.findByRole('button', { name: /^Ask AI$/ }))
 	return screen.findByRole('complementary', { name: 'Assistant' })
 }
 

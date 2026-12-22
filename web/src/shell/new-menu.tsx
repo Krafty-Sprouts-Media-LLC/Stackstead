@@ -17,6 +17,7 @@ import {
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Icon } from '@/lib/icons'
+import { cn } from '@/lib/utils'
 import { NewDatabaseDialog } from '@/routes/apps/part/database/NewDatabaseDialog'
 import { serversQuery } from '@/routes/servers/queries'
 import { useWorkspace } from '@/workspace'
@@ -72,8 +73,11 @@ export function newItems(ctx: {
 	]
 }
 
-/** The New button and its menu. */
-export function NewMenu() {
+/**
+ * The New button and its menu. In the v10 workspace menu (variant rail) it is a full row, "New",
+ * above the links (redesign/v10 global82 .add82); folded, its plus alone.
+ */
+export function NewMenu({ variant, folded = false }: { variant?: 'rail'; folded?: boolean } = {}) {
 	const ws = useWorkspace()
 	const id = ws?.id ?? ''
 	const navigate = useNavigate()
@@ -103,19 +107,39 @@ export function NewMenu() {
 	return (
 		<>
 			<DropdownMenu>
-				<DropdownMenuTrigger
-					render={
-						<button
-							type="button"
-							aria-label="New"
-							title="New: an app, a server, a database"
-							className="grid size-8.5 shrink-0 place-items-center rounded-lg bg-brand text-brand-ink shadow-primary transition-colors hover:bg-brand-2"
-						/>
-					}
-				>
-					<Glyph name="plus" className="size-4.5" />
-				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-80" aria-label="New">
+				{variant === 'rail' ? (
+					<DropdownMenuTrigger
+						render={
+							<button
+								type="button"
+								aria-label="New"
+								title="New: an app, a server, a database"
+								data-v7="add"
+								className={cn(
+									'relative mt-1.5 mb-3.5 flex min-h-9.5 shrink-0 items-center gap-4.25 whitespace-nowrap rounded-9 border border-rail-edge bg-rail-hover px-2.5 text-ui font-nav text-rail-bright transition-colors hover:bg-rail-hover-2 short:min-h-8.5 short:mb-2.5',
+									folded ? 'w-10 overflow-hidden' : 'w-full',
+								)}
+							/>
+						}
+					>
+						<Glyph name="plus" className="size-4.5 shrink-0 text-rail-add" />
+						{!folded && <span>New</span>}
+					</DropdownMenuTrigger>
+				) : (
+					<DropdownMenuTrigger
+						render={
+							<button
+								type="button"
+								aria-label="New"
+								title="New: an app, a server, a database"
+								className="grid size-8.5 shrink-0 place-items-center rounded-lg bg-brand text-brand-ink shadow-primary transition-colors hover:bg-brand-2"
+							/>
+						}
+					>
+						<Glyph name="plus" className="size-4.5" />
+					</DropdownMenuTrigger>
+				)}
+				<DropdownMenuContent align={variant === 'rail' ? 'start' : 'end'} className="w-80" aria-label="New">
 					{items.map((it) => (
 						<DropdownMenuItem
 							key={it.id}

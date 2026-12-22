@@ -268,7 +268,8 @@ describe('the map’s lanes sit where the drawing puts them (#1090)', () => {
 		// Visitors' 60 px half at 9% needs 667 px; the usual app's map is wider at 1536.
 		expect(mapMinWidth(2, true)).toBe(667)
 		expect(mapMinWidth(1, false)).toBe(MAP_MIN_WIDTH)
-		// Four lanes sit closer than drawn, so a proxy app's map fits at 1536 (owner, #1361).
-		expect(mapMinWidth(3, true)).toBe(710)
+		// Four lanes sit closer than drawn, so a proxy app's map fits at 1536 (owner, #1361), beside
+		// v10's frame too (#2046 step 2).
+		expect(mapMinWidth(3, true)).toBe(691)
 	})
 })

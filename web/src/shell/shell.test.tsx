@@ -1,7 +1,8 @@
-// Tests for v6's frame (redesign/v6, chrome()): the platform menu lists only what is built, the
-// running count shows when something deploys, and a thing's sections take
-// the sidebar, kept to what the person's role may open.
-import { screen, within } from '@testing-library/react'
+// Tests for the frame, v10 (redesign/v10 navigation.js, workspace.js; #2046 step 2): the workspace
+// menu lists only what is built, counts what is open and running, pins apps and folds; the top bar
+// says where you are; an app's and a server's own column lists the sections its page lists, kept to
+// what the person's role may open.
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Role } from '@/api/types'
@@ -106,14 +107,49 @@ const seven = () =>
 		],
 	}))
 
-describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
-	it('has Find and New in one row, then Home, Deployments and Alerts, the apps, the servers and the workspace', async () => {
+/** A deploy of Customer Portal is running. */
+const deploying = (): Record<string, Reply> => ({
+	[`GET ${W}/deployments?status=running`]: {
+		body: {
+			deployments: [
+				{
+					id: 'd9',
+					serviceNames: ['booking-api'],
+					status: 'running',
+					projectId: 'p1',
+					projectName: 'Customer Portal',
+				},
+			],
+		},
+	},
+})
+
+/** Sets the screen's width for the frame's own check (matchMedia max-width 1000px). */
+function phone(on: boolean) {
+	window.matchMedia = (query: string) =>
+		({
+			matches: on && query.includes('max-width: 1000px'),
+			media: query,
+			onchange: null,
+			addListener: () => {},
+			removeListener: () => {},
+			addEventListener: () => {},
+			removeEventListener: () => {},
+			dispatchEvent: () => false,
+		}) as MediaQueryList
+}
+
+describe('the workspace menu, v10 (redesign/v10 navigation.js global82)', () => {
+	const matchMedia = window.matchMedia
+	afterEach(() => {
+		window.matchMedia = matchMedia
+	})
+
+	it('lists New, the workspace pages in two groups, the pinned apps, then the control server, Settings and you', async () => {
 		api('owner')
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		const find = screen.getByRole('button', { name: /Find anything/ })
-		const add = screen.getByRole('button', { name: /^New/ })
-		expect(find.parentElement).toBe(add.parentElement)
+		expect(within(nav).getByRole('button', { name: /^New/ })).toBeInTheDocument()
 		expect(await within(nav).findByRole('link', { name: /Customer Portal/ })).toHaveAttribute(
 			'href',
 			'/w1/apps/p1',
@@ -122,26 +158,42 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		const hrefs = within(nav)
 			.getAllByRole('link')
 			.map((a) => a.getAttribute('href'))
-		const order = [
+		expect(hrefs).toEqual([
 			'/w1',
-			'/w1/deployments',
-			'/w1/alerts',
+			'/w1',
 			'/w1/apps',
-			'/w1/apps/p1',
+			'/w1/deployments',
 			'/w1/servers',
-			'/w1/control',
-			'/w1/backups',
 			'/w1/addresses',
+			'/w1/backups',
+			'/w1/alerts',
 			'/w1/activity',
+			'/w1/apps/p1',
+			'/w1/control',
 			'/w1/settings',
-		]
-		expect(hrefs).toEqual(order)
-		for (const gone of ['Infrastructure', 'Watching', 'Help'])
-			expect(within(nav).queryByText(gone)).not.toBeInTheDocument()
-		expect(within(nav).getByText('Workspace')).toBeInTheDocument()
-		// The assistant keeps its top-bar button and Ctrl J; it has no row of its own.
-		expect(within(nav).queryByRole('button', { name: /^Assistant/ })).not.toBeInTheDocument()
+		])
+		expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
+		expect(within(nav).getByText('Pinned apps')).toBeInTheDocument()
+		expect(within(nav).getByRole('button', { name: /Your account: ada@example.com/ })).toBeInTheDocument()
+		// The assistant is the top bar's Ask AI and Ctrl J; it has no row of its own.
+		expect(within(nav).queryByRole('button', { name: /Ask AI|Assistant/ })).not.toBeInTheDocument()
 		expect(screen.getByTitle('Ask the assistant (Ctrl J)')).toBeInTheDocument()
+	})
+
+	it('counts open alerts beside Alerts, and the deploys running beside Deployments', async () => {
+		api('owner', { [`GET ${W}/alerts/count`]: { body: { open: 2, outage: 0 } }, ...deploying() })
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		expect(await within(nav).findByRole('link', { name: /^Alerts\s*2$/ })).toHaveAttribute(
+			'href',
+			'/w1/alerts',
+		)
+		expect(await within(nav).findByRole('link', { name: /^Deployments\s*1$/ })).toBeInTheDocument()
+		// What deploys stays in the top bar too, with its link.
+		expect(await screen.findByRole('link', { name: 'Customer Portal deploying' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/deployments',
+		)
 	})
 
 	it('keeps the Alerts count amber while only backup alerts are open, red once an outage is (#1637)', async () => {
@@ -149,8 +201,8 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
 		const count = await within(within(nav).getByRole('link', { name: /^Alerts/ })).findByText('2')
-		expect(count).toHaveClass('bg-warn-ink')
-		expect(count).not.toHaveClass('bg-err-ink')
+		expect(count).toHaveClass('text-warn')
+		expect(count).not.toHaveClass('text-rail-count')
 	})
 
 	it('turns the Alerts count red while an outage is open', async () => {
@@ -158,17 +210,10 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
 		const count = await within(within(nav).getByRole('link', { name: /^Alerts/ })).findByText('2')
-		expect(count).toHaveClass('bg-err-ink')
+		expect(count).toHaveClass('text-rail-count')
 	})
 
-	it('Apps is the word, projects the address', async () => {
-		api('owner')
-		renderAt('/w1')
-		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		expect(await within(nav).findByRole('link', { name: /^Apps\s*1$/ })).toHaveAttribute('href', '/w1/apps')
-	})
-
-	it('lists the apps that need you first, five of them, then All N apps', async () => {
+	it('pins the apps that need you first, five of them, until you choose; the choice stays in this browser', async () => {
 		api('owner', {
 			[`GET ${W}/projects`]: { body: { projects: seven() } },
 			[`GET ${W}/alerts?state=open`]: {
@@ -202,70 +247,34 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
 		const first = await within(nav).findByRole('link', { name: /^Delta/ })
 		expect(first).toHaveTextContent('1')
-		const apps = () =>
+		const pinned = () =>
 			within(nav)
 				.getAllByRole('link')
 				.filter((a) => a.getAttribute('href')?.match(/^\/w1\/apps\/p\d$/))
 				.map((a) => a.textContent?.match(/Alpha|Bravo|Charlie|Delta|Echo|Foxtrot|Golf/)?.[0])
-		expect(apps()).toEqual(['Delta', 'Alpha', 'Bravo', 'Charlie', 'Echo'])
-		await userEvent.click(within(nav).getByRole('button', { name: 'All 7 apps' }))
-		expect(apps()).toHaveLength(7)
-		expect(within(nav).getByRole('button', { name: 'Fewer' })).toBeInTheDocument()
+		expect(pinned()).toEqual(['Delta', 'Alpha', 'Bravo', 'Charlie', 'Echo'])
+		await userEvent.click(within(nav).getByRole('button', { name: 'Choose the pinned apps' }))
+		const dialog = await screen.findByRole('dialog', { name: 'Pinned apps' })
+		await userEvent.click(within(dialog).getByRole('button', { name: /Golf/ }))
+		await userEvent.click(within(dialog).getByRole('button', { name: /Alpha/ }))
+		await userEvent.keyboard('{Escape}')
+		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+		expect(pinned()).toEqual(['Delta', 'Bravo', 'Charlie', 'Echo', 'Golf'])
+		expect(JSON.parse(localStorage.getItem('stackstead.pins.w1') ?? '[]')).toEqual([
+			'p4',
+			'p2',
+			'p3',
+			'p5',
+			'p7',
+		])
 	})
 
-	it('spins beside an app while it deploys', async () => {
-		api('owner', {
-			[`GET ${W}/deployments?status=running`]: {
-				body: {
-					deployments: [
-						{
-							id: 'd9',
-							serviceNames: ['booking-api'],
-							status: 'running',
-							projectId: 'p1',
-							projectName: 'Customer Portal',
-						},
-					],
-				},
-			},
-		})
+	it('spins beside a pinned app while it deploys', async () => {
+		api('owner', deploying())
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
 		const app = await within(nav).findByRole('link', { name: /Customer Portal/ })
 		expect(await within(app).findByLabelText('Deploying')).toBeInTheDocument()
-	})
-
-	it('lists the control server first among the servers, with the servers after it', async () => {
-		api('owner', {
-			[`GET ${W}/servers`]: {
-				body: {
-					servers: [
-						{
-							id: 'sv1',
-							name: 'edge-01',
-							status: 'online',
-							memTotalBytes: 100,
-							latest: { memUsedBytes: 90 },
-						},
-						{ id: 'sv2', name: 'edge-02', status: 'offline', memTotalBytes: 100, latest: null },
-					],
-				},
-			},
-		})
-		renderAt('/w1')
-		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		await within(nav).findByRole('link', { name: /edge-01/ })
-		const servers = within(nav)
-			.getAllByRole('link')
-			.filter((a) => /\/(control|servers\/.+)$/.test(a.getAttribute('href') ?? ''))
-		expect(servers.map((a) => a.getAttribute('href'))).toEqual([
-			'/w1/control',
-			'/w1/servers/edge-01',
-			'/w1/servers/edge-02',
-		])
-		// Memory nearly full shows its share; a server that is gone shows a red dot and says so.
-		expect(servers[1]).toHaveTextContent('90%')
-		expect(servers[2]).toHaveAccessibleName(/edge-02.*Offline/)
 	})
 
 	it('shows Update on the control server when one is ready', async () => {
@@ -319,19 +328,17 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		expect(within(row).queryByText('Update')).not.toBeInTheDocument()
 	})
 
-	it('everyone sees the control server by its name', async () => {
+	it('names the control server, and leads an instance admin to its page', async () => {
 		api('developer')
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		expect(await within(nav).findByRole('link', { name: /control-01/ })).toHaveAttribute(
-			'href',
-			'/w1/control',
-		)
+		const row = await within(nav).findByRole('link', { name: /Control server.*control-01/ })
+		expect(row).toHaveAttribute('href', '/w1/control')
 	})
 
 	// The control server's page is for instance admins (#1742): a workspace owner who is not one
-	// sees it by its name, as everyone does, but not as a link to a page that would say it is not
-	// there, and with no Update they could not do.
+	// sees it by its name, but not as a link to a page that would say it is not there, and with no
+	// Update they could not do.
 	it('shows a workspace owner who is not an instance admin the control server, not a link to it', async () => {
 		api('owner', {
 			'GET /api/v1/me': {
@@ -344,7 +351,7 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		})
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		const name = await within(nav).findByText('control-01')
+		const name = await within(nav).findByText(/control-01/)
 		expect(name.closest('a')).toBeNull()
 		expect(within(nav).queryByText('Update')).toBeNull()
 	})
@@ -386,21 +393,79 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		expect(await within(nav).findByRole('img', { name: 'Updating' })).toBeInTheDocument()
 	})
 
-	it('has you and a Settings gear at its foot', async () => {
-		api('owner')
+	it('a viewer, who can make nothing, sees no New button', async () => {
+		api('viewer')
 		renderAt('/w1')
-		const side = await screen.findByRole('complementary', { name: 'Sidebar' })
-		expect(within(side).getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/w1/settings')
+		await screen.findByRole('navigation', { name: 'Stackstead' })
+		expect(screen.queryByRole('button', { name: /^New/ })).not.toBeInTheDocument()
 	})
 
-	it('the menu button opens the sidebar on a narrow screen, and the veil closes it', async () => {
+	it("an app's, a server's or a deployment's page lights the workspace page it belongs to", async () => {
+		api('owner')
+		renderAt('/w1/servers')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		expect(within(nav).getByRole('link', { name: /^Servers/ })).toHaveAttribute('aria-current', 'page')
+		expect(within(nav).getByRole('link', { name: /^Overview/ })).not.toHaveAttribute('aria-current')
+	})
+
+	it('folds to a strip of icons on a wide screen when its button says so, and opens again', async () => {
+		api('owner')
+		renderAt('/w1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		const button = screen.getByRole('button', { name: 'Menu' })
+		expect(button).toHaveAttribute('aria-expanded', 'true')
+		await userEvent.click(button)
+		expect(button).toHaveAttribute('aria-expanded', 'false')
+		expect(nav).toHaveAttribute('data-compact', 'true')
+		// Folded, each icon is still named.
+		expect(within(nav).getByRole('link', { name: 'Apps' })).toHaveAttribute('href', '/w1/apps')
+		expect(within(nav).queryByText('Pinned apps')).not.toBeInTheDocument()
+		expect(localStorage.getItem('stackstead.menu.folded')).toBe('1')
+		await userEvent.click(button)
+		expect(nav).not.toHaveAttribute('data-compact')
+		expect(localStorage.getItem('stackstead.menu.folded')).toBeNull()
+	})
+
+	it('stays folded on the next visit', async () => {
+		localStorage.setItem('stackstead.menu.folded', '1')
+		api('owner')
+		renderAt('/w1')
+		expect(await screen.findByRole('navigation', { name: 'Stackstead' })).toHaveAttribute(
+			'data-compact',
+			'true',
+		)
+		localStorage.removeItem('stackstead.menu.folded')
+	})
+
+	it('Escape closes the strip the keyboard opened, and gives the keyboard to the Menu button', async () => {
+		api('owner')
+		renderAt('/w1/apps/p1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		await userEvent.tab()
+		await waitFor(() => expect(nav).toHaveAttribute('data-wide', 'true'))
+		await userEvent.keyboard('{Escape}')
+		expect(nav).not.toHaveAttribute('data-wide')
+		expect(screen.getByRole('button', { name: 'Menu' })).toHaveFocus()
+	})
+
+	it('slides in over a veil on a phone: the keyboard goes into it, Escape closes it and gives the keyboard back', async () => {
+		phone(true)
 		api('owner')
 		renderAt('/w1')
 		await screen.findByRole('navigation', { name: 'Stackstead' })
 		const side = screen.getByRole('complementary', { name: 'Sidebar' })
+		const button = screen.getByRole('button', { name: 'Menu' })
 		expect(side).toHaveAttribute('data-open', 'false')
-		await userEvent.click(screen.getByRole('button', { name: 'Open the menu' }))
+		expect(side).toHaveClass('max-side:invisible')
+		expect(button).toHaveAttribute('aria-expanded', 'false')
+		await userEvent.click(button)
 		expect(side).toHaveAttribute('data-open', 'true')
+		expect(button).toHaveAttribute('aria-expanded', 'true')
+		await waitFor(() => expect(side).toContainElement(document.activeElement as HTMLElement))
+		await userEvent.keyboard('{Escape}')
+		expect(side).toHaveAttribute('data-open', 'false')
+		expect(button).toHaveFocus()
+		await userEvent.click(button)
 		await userEvent.click(screen.getByRole('button', { name: 'Close the menu' }))
 		expect(side).toHaveAttribute('data-open', 'false')
 	})
@@ -431,24 +496,47 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		await new Promise((r) => setTimeout(r, 50))
 		expect(screen.queryByText(/change waiting/)).not.toBeInTheDocument()
 	})
+})
 
-	it('the top bar says where you are, and the bell is a link to Alerts', async () => {
+describe('the top bar, v10 (redesign/v10 workspace.js top8)', () => {
+	it('says where you are, two levels deep: the control server is one of the servers', async () => {
 		api('owner')
 		renderAt('/w1/control')
 		await screen.findByRole('navigation', { name: 'Stackstead' })
 		const crumbs = screen.getByRole('navigation', { name: 'You are here' })
-		expect(within(crumbs).getByText('Control server')).toBeInTheDocument()
+		expect(within(crumbs).getByRole('link', { name: 'Servers' })).toHaveAttribute('href', '/w1/servers')
+		expect(await within(crumbs).findByText('control-01')).toBeInTheDocument()
 		expect(screen.queryByText('Nothing lives at this address')).not.toBeInTheDocument()
-		expect(screen.getByTitle('Alerts').closest('a')).toHaveAttribute('href', '/w1/alerts')
+		expect(
+			within(document.querySelector('header[data-v7="top"]') as HTMLElement)
+				.getByTitle('Alerts')
+				.closest('a'),
+		).toHaveAttribute('href', '/w1/alerts')
 	})
 
-	it('an address that leads nowhere says "Not found" in the top bar, as drawn', async () => {
+	it('an address that leads nowhere says "Not found" to the screen reader, the page says the rest', async () => {
 		api('owner')
 		renderAt('/w1/nowhere')
 		await screen.findByText('Nothing lives at this address')
 		const crumbs = screen.getByRole('navigation', { name: 'You are here' })
-		expect(within(crumbs).getByText('Not found')).toBeInTheDocument()
+		expect(within(crumbs).getByText('Not found')).toHaveClass('sr-only')
 		expect(within(crumbs).queryByText('Page not found')).not.toBeInTheDocument()
+	})
+
+	it('Search anything opens Find anything', async () => {
+		api('owner')
+		renderAt('/w1')
+		await userEvent.click(await screen.findByRole('button', { name: /^Search anything/ }))
+		expect(await screen.findByRole('dialog', { name: 'Find anything' })).toBeInTheDocument()
+	})
+
+	it('the workspace button switches workspace and opens its Settings and People and access', async () => {
+		api('owner')
+		renderAt('/w1')
+		await userEvent.click(await screen.findByRole('button', { name: /Switch workspace/ }))
+		expect(await screen.findByRole('menuitem', { name: /Harbour & Pine/ })).toBeInTheDocument()
+		expect(screen.getByRole('menuitem', { name: 'Workspace settings' })).toBeInTheDocument()
+		expect(screen.getByRole('menuitem', { name: 'People and access' })).toBeInTheDocument()
 	})
 
 	it('the theme button switches light and dark', async () => {
@@ -460,68 +548,88 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		await userEvent.click(screen.getByRole('button', { name: /colours$/ }))
 		expect(dark()).toBe(!before)
 	})
+})
 
-	it('a viewer, who can make nothing, sees no New button', async () => {
-		api('viewer')
-		renderAt('/w1')
-		await screen.findByRole('navigation', { name: 'Stackstead' })
-		expect(screen.queryByRole('button', { name: /^New/ })).not.toBeInTheDocument()
-	})
-
-	it('Escape closes the menu, and the button says whether it is open', async () => {
-		api('owner')
-		renderAt('/w1')
-		await screen.findByRole('navigation', { name: 'Stackstead' })
-		const side = screen.getByRole('complementary', { name: 'Sidebar' })
-		const button = screen.getByRole('button', { name: 'Open the menu' })
-		expect(button).toHaveAttribute('aria-expanded', 'false')
-		expect(side).toHaveClass('max-side:invisible')
-		await userEvent.click(button)
-		expect(button).toHaveAttribute('aria-expanded', 'true')
-		await userEvent.keyboard('{Escape}')
-		expect(side).toHaveAttribute('data-open', 'false')
-	})
-
-	it('no page opens a second menu: the platform menu stays whole, and the page has its own tabs', async () => {
+describe("an app's and a server's own column, v10 (redesign/v10 navigation.js resource82)", () => {
+	it("folds the workspace menu to its strip, and lists the app's sections as its tabs do, the setup ones under Configuration", async () => {
 		api('owner')
 		renderAt('/w1/apps/p1/metrics')
-		const tabs = await screen.findByRole('navigation', { name: 'App sections' })
-		expect(within(tabs).getByRole('link', { name: 'Metrics' })).toHaveAttribute('aria-current', 'page')
-		const nav = screen.getByRole('navigation', { name: 'Stackstead' })
-		expect(within(nav).getByText('Home')).not.toHaveClass('sr-only')
-		expect(screen.queryByRole('navigation', { name: 'Customer Portal' })).not.toBeInTheDocument()
+		const column = await screen.findByRole('navigation', { name: 'Customer Portal menu' })
+		await waitFor(() =>
+			expect(within(column).getByRole('link', { name: 'Metrics' })).toHaveAttribute('aria-current', 'page'),
+		)
+		expect(
+			within(column)
+				.getAllByRole('link')
+				.map((a) => a.textContent),
+		).toEqual([
+			'Overview',
+			'Deployments',
+			'Metrics',
+			'Logs',
+			'Terminal',
+			'Files',
+			'Variables',
+			'Addresses',
+			'Settings',
+		])
+		expect(within(column).getByText('Configuration')).toBeInTheDocument()
+		// The page's own tabs step aside where the column stands, and stay on a narrow screen.
+		expect(screen.getByRole('navigation', { name: 'App sections' })).toHaveClass('side:hidden')
+		expect(screen.getByRole('navigation', { name: 'Stackstead' })).toHaveAttribute('data-compact', 'true')
+		expect(screen.getByRole('link', { name: 'All apps' })).toHaveAttribute('href', '/w1/apps')
+		expect(screen.getByRole('link', { name: /Runs on edge-01/ })).toHaveAttribute(
+			'href',
+			'/w1/servers/edge-01',
+		)
 	})
 
-	it('the signed-in person is at the foot of the sidebar', async () => {
-		api('owner')
-		renderAt('/w1')
-		const side = await screen.findByRole('complementary', { name: 'Sidebar' })
-		expect(within(side).getByRole('button', { name: /Your account: ada@example.com/ })).toBeInTheDocument()
+	it('keeps to what the role may open: a viewer sees no Logs, Terminal, Variables, Addresses or Settings', async () => {
+		api('viewer')
+		renderAt('/w1/apps/p1')
+		const column = await screen.findByRole('navigation', { name: 'Customer Portal menu' })
+		await within(column).findByRole('link', { name: 'Overview' })
+		for (const label of ['Logs', 'Terminal', 'Variables', 'Addresses', 'Settings'])
+			expect(within(column).queryByRole('link', { name: label })).not.toBeInTheDocument()
 	})
 
-	it('shows the deploying count when something runs', async () => {
+	it('switches to another app at the same section', async () => {
+		api('owner', { [`GET ${W}/projects`]: { body: { projects: seven() } } })
+		renderAt('/w1/apps/p1/metrics')
+		await userEvent.click(await screen.findByRole('button', { name: 'Switch app, currently Alpha' }))
+		const dialog = await screen.findByRole('dialog', { name: 'Switch app' })
+		await userEvent.type(within(dialog).getByRole('searchbox', { name: 'Find app' }), 'golf')
+		expect(within(dialog).getByRole('link', { name: /Golf/ })).toHaveAttribute('href', '/w1/apps/p7/metrics')
+		expect(within(dialog).queryByRole('link', { name: /Bravo/ })).not.toBeInTheDocument()
+	})
+
+	it("lists a server's sections and the apps it hosts", async () => {
 		api('owner', {
-			[`GET ${W}/deployments?status=running`]: {
+			[`GET ${W}/servers`]: { body: { servers: [{ id: 'sv1', name: 'edge-01', status: 'online' }] } },
+			[`GET ${W}/servers/sv1`]: { body: { id: 'sv1', name: 'edge-01', status: 'online' } },
+		})
+		renderAt('/w1/servers/edge-01')
+		const column = await screen.findByRole('navigation', { name: 'edge-01 menu' })
+		expect(await within(column).findByRole('link', { name: /Customer Portal/ })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1',
+		)
+		expect(within(column).getByText(/Hosted apps/)).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'All servers' })).toHaveAttribute('href', '/w1/servers')
+	})
+
+	it("gives nobody but an instance admin the control server's column", async () => {
+		api('owner', {
+			'GET /api/v1/me': {
 				body: {
-					deployments: [
-						{
-							id: 'd9',
-							serviceNames: ['booking-api'],
-							status: 'running',
-							projectId: 'p1',
-							projectName: 'Customer Portal',
-						},
-					],
+					user: { ...ME.user, instanceAdmin: false },
+					workspaces: [{ id: 'w1', name: 'Harbour & Pine', role: 'owner' }],
 				},
 			},
 		})
-		renderAt('/w1')
-		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		expect(await within(nav).findByRole('link', { name: /Deployments\s*1/ })).toBeInTheDocument()
-		expect(await screen.findByRole('link', { name: 'Customer Portal deploying' })).toHaveAttribute(
-			'href',
-			'/w1/apps/p1/deployments',
-		)
+		renderAt('/w1/control')
+		await screen.findByRole('navigation', { name: 'Stackstead' })
+		expect(screen.queryByRole('navigation', { name: 'Control server menu' })).not.toBeInTheDocument()
 	})
 })
 
@@ -592,16 +700,6 @@ describe("a thing's sections", () => {
 		renderAt('/w1/apps/p1/settings?part=s1&sec=danger')
 		const label = await screen.findByText(`Delete ${long}`)
 		expect(label).toHaveClass('min-w-0')
-	})
-})
-
-describe('the browser walk', () => {
-	it('Home is lit only on Home', async () => {
-		api('owner')
-		renderAt('/w1/servers')
-		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		expect(within(nav).getByRole('link', { name: /^Servers/ })).toHaveAttribute('aria-current', 'page')
-		expect(within(nav).getByRole('link', { name: /^Home/ })).not.toHaveAttribute('aria-current')
 	})
 })
 

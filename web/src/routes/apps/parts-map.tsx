@@ -214,10 +214,11 @@ type Line = { id: string; d: string; bad: boolean; label: string }
  * Where each lane's middle sits, as a share of the map's width: the drawing's X for its
  * number of lanes of parts (redesign/v7 partsMap), Visitors first when anything is public.
  * Four lanes (an app with its own proxy) sit closer than drawn, so the map fits at 1536
- * (owner, 2026-12-04, #1361).
+ * (owner, 2026-12-04, #1361); since v10's frame (#2046 step 2) gives an app's own column 36 px
+ * more than V7's sidebar had, they sit as close as the boxes allow (needs 691 px, was 710).
  */
 export function laneCenters(partLanes: number, visitors: boolean): number[] {
-	const X = ({ 1: [10, 55], 2: [9, 40, 77], 3: [8.5, 30.5, 56.5, 82.5] } as Record<number, number[]>)[
+	const X = ({ 1: [10, 55], 2: [9, 40, 77], 3: [8.7, 31.3, 58, 84.7] } as Record<number, number[]>)[
 		partLanes
 	] ?? [9, 40, 77]
 	return visitors ? X : X.slice(1)

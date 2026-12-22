@@ -67,8 +67,9 @@ describe('names in addresses', () => {
 	it('a workspace is reached by its short name, and the API is asked with it', async () => {
 		const calls = api()
 		renderAt('/harbour-pine/servers')
-		const line = await screen.findByRole('link', { name: /edge-01/ })
-		expect(line).toHaveAttribute('href', '/harbour-pine/servers/edge-01')
+		// The page's line, and the frame's column's link to the server the app runs on (v10).
+		for (const line of await screen.findAllByRole('link', { name: /edge-01/ }))
+			expect(line).toHaveAttribute('href', '/harbour-pine/servers/edge-01')
 		expect(calls.some((c) => c.path === `${W}/servers`)).toBe(true)
 		expect(calls.some((c) => c.path.includes(UUID))).toBe(false)
 	})
