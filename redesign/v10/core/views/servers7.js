@@ -62,7 +62,7 @@ function srv7Cards(s) {
 		<div class="sec-h"><h2 class="h2">How it is doing</h2>${segHTML('homeRange', [['live', 'Live'], ['24h', '24 hours'], ['7d', '7 days']], r, 'sm')}</div>
 		<div class="v7c-charts">
 			${card({ k: 'CPU', v: `<span data-b="scpu:${s.id}">${BIND.scpu(s.id)}</span><small>of ${s.vcpu} CPUs</small>`, d: 'Steady', chart: ch('s7c-' + s.id, () => history('scpu' + s.id, s.cpu, 3, r === 'live' ? 'live' : r), { color: 'var(--ink-2)', fill: 'var(--fill)', fmt: (v) => Math.round(v) + '%' }) })}
-			${card({ k: 'Memory in use', v: `<span data-b="smem:${s.id}">${BIND.smem(s.id)}</span><small>of ${fmtMb(s.ramMb)}</small>`, d: `${fmtMb(freeMb(s))} free to set aside`, chart: ch('s7m-' + s.id, () => history('smem' + s.id, usedMb(s), usedMb(s) * 0.03, r === 'live' ? 'live' : r), { color: 'var(--ink-2)', fill: 'var(--fill)', max: s.ramMb * 1.05, limit: s.ramMb, fmt: fmtMb }) })}
+			${card({ k: 'Memory in use', v: `<span data-b="smem:${s.id}">${BIND.smem(s.id)}</span><small>of ${fmtMb(s.ramMb)}</small>`, d: s.role === 'control' ? `${fmtMb(s.ramMb - usedMb(s))} free` : `${fmtMb(freeMb(s))} room for new apps`, chart: ch('s7m-' + s.id, () => history('smem' + s.id, usedMb(s), usedMb(s) * 0.03, r === 'live' ? 'live' : r), { color: 'var(--ink-2)', fill: 'var(--fill)', max: s.ramMb * 1.05, limit: s.ramMb, fmt: fmtMb }) })}
 			${card({ k: 'Disk', v: `${diskPct(s)}<small>% of ${s.diskGb} GB</small>`, d: `Full in ${fullIn}`, warn: diskPct(s) >= 80, bad: diskPct(s) >= 80, chart: ch('s7d-' + s.id, () => history('sdisk' + s.id, s.diskUsed, 0.4, r === 'live' ? '24h' : r), { color: diskPct(s) >= 80 ? 'var(--warn)' : 'var(--ink-2)', fill: 'var(--fill)', max: s.diskGb, limit: s.diskGb * 0.9, fmt: (v) => fmtGb(v) }) })}
 			${card({ k: 'Network', v: `<span data-b="snet:${s.id}">${BIND.snet(s.id)}</span>`, d: 'In and out', chart: ch('s7n-' + s.id, () => history('snet' + s.id, s.net, 0.6, r === 'live' ? 'live' : r), { fmt: (v) => v.toFixed(1) + ' MB/s' }) })}
 		</div>
@@ -81,20 +81,21 @@ function srv7Overview(s) {
 		<div class="v7-grid v7c-grid">
 			<section>
 				<div class="sec-h"><h2 class="h2">What runs here <span class="sub num">${apps.length}</span></h2><button class="btn ghost sm" data-act="addTo" data-a="${s.id}">${ic('plus', 'sm')}Add an app here</button></div>
-				<div class="tb7" style="--cols:minmax(160px,1.3fr) 90px minmax(160px,1.4fr) 70px 84px">
-					<div class="tb7-h" aria-hidden="true"><span>App</span><span>Parts</span><span>Memory, used of set aside</span><span>Share</span><span></span></div>
+				<div class="tb7" style="--cols:minmax(160px,1.3fr) 70px minmax(160px,1.5fr) 56px 56px 84px">
+					<div class="tb7-h" aria-hidden="true"><span>App</span><span>Parts</span><span>Memory used / limit</span><span>CPU</span><span>Share</span><span></span></div>
 					${apps.map((a) => {
 						const pct = Math.round((appLimit(a) / s.ramMb) * 100)
 						return `<div class="tb7-r">
 							<a class="tb7-n" href="#/app/${a.id}">${monoTile(a, 'xs')}<span><b>${esc(a.name)}</b>${needsYou(a) ? `<span class="count bad num" style="margin-left:6px">${needsYou(a)}</span>` : ''}</span></a>
 							<span>${plural(a.parts.filter((p) => !p.external).length, 'part')}</span>
-							<span class="tb7-bar"><span class="num">${fmtMb(appMem(a))} of ${fmtMb(appLimit(a))}</span>${meter((appMem(a) / appLimit(a)) * 100)}</span>
+							<span class="tb7-bar"><span class="num">${fmtMb(appMem(a))} / ${fmtMb(appLimit(a))}</span>${meter(Math.min(100, (appMem(a) / appLimit(a)) * 100))}</span>
+							<span class="num">${Math.round(a.parts.reduce((t, p) => t + (p.external ? 0 : p.cpu), 0))}%</span>
 							<span class="num">${pct}%</span>
-							<span class="tb7-a"><a class="btn ghost icon sm" href="#/app/${a.id}/logs" aria-label="Logs" data-tip="Its logs">${ic('logs', 'sm')}</a><div class="rel"><button class="btn ghost icon sm" data-act="menu" data-a="mv-${a.id}" aria-label="More">${ic('more')}</button>${S.ui.menu === 'mv-' + a.id ? `<div class="menu" style="right:0;top:34px"><p class="tiny muted" style="padding:4px 10px">Move to</p>${hosts().filter((h) => h.id !== s.id).map((h) => { const fits = freeMb(h) >= appLimit(a); return `<button class="${fits ? '' : 'dim'}" data-act="moveApp" data-a="${a.id}|${h.id}">${ic('arrow')}<span>${h.name}<small>${fits ? fmtMb(freeMb(h)) + ' free, fits' : 'Needs ' + fmtMb(appLimit(a)) + ', has ' + fmtMb(freeMb(h))}</small></span></button>` }).join('')}</div>` : ''}</div></span>
+							<span class="tb7-a"><a class="btn ghost icon sm" href="#/app/${a.id}/logs" aria-label="Logs" data-tip="Its logs">${ic('logs', 'sm')}</a><div class="rel"><button class="btn ghost icon sm" data-act="menu" data-a="mv-${a.id}" aria-label="More">${ic('more')}</button>${S.ui.menu === 'mv-' + a.id ? `<div class="menu" style="right:0;top:34px"><p class="tiny muted" style="padding:4px 10px">Move to</p>${hosts().filter((h) => h.id !== s.id).map((h) => { const fits = freeMb(h) >= appMem(a); return `<button class="${fits ? '' : 'dim'}" data-act="moveApp" data-a="${a.id}|${h.id}">${ic('arrow')}<span>${h.name}<small>${fits ? fmtMb(freeMb(h)) + ' of room, fits' : 'Tight: uses ' + fmtMb(appMem(a)) + ', has ' + fmtMb(freeMb(h))}</small></span></button>` }).join('')}</div>` : ''}</div></span>
 						</div>`
 					}).join('') || `<p class="empty" style="padding:18px">Nothing runs here yet.</p>`}
 				</div>
-				<p class="small muted" style="margin-top:10px">${fmtMb(reservedMb(s) - s.sysMb)} set aside for apps, ${fmtMb(s.sysMb)} for the system, ${fmtMb(freeMb(s))} free. Every part has a limit, so one app cannot starve the rest.</p>
+				<p class="small muted" style="margin-top:10px">${fmtMb(marginMb(s))} kept free for the system and builds.</p>
 			</section>
 			<aside class="v7-side">
 				<section>
@@ -106,10 +107,10 @@ function srv7Overview(s) {
 			</aside>
 		</div>
 		<section class="v7c-made"><h2 class="h2">What it is</h2><dl class="v7c-facts">
-			${fact('Provider', `${esc(s.provider)} ${esc(s.plan)}`, `${esc(s.region)}, joined ${when(s.since)}`)}
+			${LATER ? fact('Provider', `${esc(s.provider)} ${esc(s.plan)}`, `${esc(s.region)}, joined ${when(s.since)}`) : ''}
 			${fact('Machine', `${s.vcpu} vCPU, ${fmtMb(s.ramMb)}`, `${s.diskGb} GB disk, ${esc(s.arch)}`)}
 			${fact('System', esc(s.os), 'Security updates at 03:00 your time')}
-			${fact('Security', 'Firewall on, SSH keys only', `<a class="link" href="#/server/${s.id}/settings/security">Change</a>`)}
+			${fact('Security', LATER ? 'Firewall on, SSH keys only' : 'Firewall on, 80 and 443 open', `<a class="link" href="#/server/${s.id}/settings/security">Change</a>`)}
 			${fact('Builds', sVal('server', s, SETTINGS.server[3].lines[0]) ? 'Run here, ' + fmtMb(s.buildMb) + ' each' : 'Run on apps-01', `<a class="link" href="#/server/${s.id}/settings/builds">Change</a>`)}
 			${fact('Backups', 'The server itself needs none', 'Its apps’ data goes to R2 nightly')}
 		</dl></section>
@@ -130,13 +131,13 @@ function ctl7Overview(s) {
 		${srv7Cards(s)}
 		<section>
 			<div class="sec-h"><h2 class="h2">Servers it looks after <span class="sub num">${hosts().length}</span></h2><a class="btn ghost sm" href="#/new/server">${ic('plus', 'sm')}Add a server</a></div>
-			<div class="tb7" style="--cols:minmax(160px,1.2fr) minmax(150px,1fr) 130px 110px 90px 40px">
-				<div class="tb7-h" aria-hidden="true"><span>Server</span><span>State</span><span>Helper</span><span>Answers in</span><span>Apps</span><span></span></div>
+			<div class="tb7" style="--cols:minmax(160px,1.2fr) minmax(150px,1fr) 130px ${LATER ? '110px ' : ''}90px 40px">
+				<div class="tb7-h" aria-hidden="true"><span>Server</span><span>State</span><span>Helper</span>${LATER ? '<span>Answers in</span>' : ''}<span>Apps</span><span></span></div>
 				${hosts().map((h) => `<div class="tb7-r">
-					<a class="tb7-n" href="#/server/${h.id}"><span class="s7ic">${ic('server', 'sm')}</span><span><b>${esc(h.name)}</b><small>${esc(h.provider)} ${esc(h.plan)}, ${esc(h.region)}</small></span></a>
+					<a class="tb7-n" href="#/server/${h.id}"><span class="s7ic">${ic('server', 'sm')}</span><span><b>${esc(h.name)}</b><small>${esc(madeOf(h))}</small></span></a>
 					<span>${srvUnreachable(h) ? stateHTML({ tone: 'bad', word: 'Visitors cannot reach it' }) : stateHTML({ tone: h.status, word: h.status === 'warn' ? 'Disk ' + diskPct(h) + '% full' : 'Healthy' })}</span>
 					<span class="num">${esc(s.version)}</span>
-					<span class="num">${h.latency} ms</span>
+					${LATER ? `<span class="num">${h.latency} ms</span>` : ''}
 					<span class="num">${appsOn(h.id).length}</span>
 					<a class="tb7-a" href="#/server/${h.id}" aria-label="Open">${ic('right', 'sm muted')}</a>
 				</div>`).join('')}
@@ -147,7 +148,7 @@ function ctl7Overview(s) {
 			${fact('Address', '<span class="mono">control.kraftysprouts.app</span>', 'HTTPS, renewed by itself')}
 			${fact('Its own database', 'PostgreSQL 18, 1.4 GB', 'Apps, settings, history')}
 			${fact('Its own backup', 'Last night, 03:30', 'To R2, kept 30 days · <a class="link" href="#/backups">Backups</a>')}
-			${fact('Machine', `${esc(s.provider)} ${esc(s.plan)}`, `${s.vcpu} vCPU, ${fmtMb(s.ramMb)}, ${esc(s.region)}`)}
+			${fact('Machine', `${s.vcpu} vCPU, ${fmtMb(s.ramMb)}`, LATER ? esc(madeOf(s)) : `${s.diskGb} GB disk, ${esc(s.arch)}`)}
 			${fact('Runs only Stackstead', 'No apps', 'A busy app can never slow the dashboard')}
 		</dl></section>
 	</div>`
@@ -176,23 +177,25 @@ VIEWS.server = (r) => {
 	if (location.search.includes('srv=6')) return server6(r)
 	const s = srvOf(r.id)
 	if (!s) return VIEWS.notfound()
-	const tab = SRV_TABS.some((t) => t[0] === r.tab) ? r.tab : 'overview'
 	const isCtl = s.role === 'control'
+	// Its helper's own log, as the dashboard has; the control server has its own Activity too (ctlact7.js, #1331).
+	const tabs = [SRV_TABS[0], ['logs', 'Logs'], SRV_TABS[1], ...(isCtl ? [['activity', 'Activity']] : []), SRV_TABS[2]]
+	const tab = tabs.some((t) => t[0] === r.tab) ? r.tab : 'overview'
 	const noReach = srvUnreachable(s)
 	const parts = [
-		['Helper', 'ok', isCtl ? 'Stackstead ' + s.version : 'Connected, ' + s.latency + ' ms'],
+		['Helper', 'ok', isCtl ? 'Stackstead ' + s.version : LATER ? 'Connected, ' + s.latency + ' ms' : 'Connected, ' + control().version],
 		['Docker', 'ok', '28.1'],
 		['Proxy', noReach ? 'bad' : 'ok', noReach ? 'Not reachable on 80 and 443' : 'Answers from outside'],
-		['Firewall', 'ok', 'ufw: 22, 80, 443'],
-		['Updates', 'ok', 'Installed last night'],
+		['Firewall', 'ok', LATER ? 'ufw: 22, 80, 443' : 'ufw, 80 and 443 open'],
+		...(LATER ? [['Updates', 'ok', 'Installed last night']] : []),
 	]
 	const state = noReach ? { tone: 'bad', word: 'Running, but visitors cannot reach it' } : S.updating && isCtl ? { tone: 'live', word: 'Updating' } : { tone: s.status, word: s.status === 'warn' ? 'Running, disk ' + diskPct(s) + '% full' : 'Healthy' }
-	const body = tab === 'terminal' ? srv7Terminal(s) : tab === 'settings' ? settingsPane7(isCtl ? 'control' : 'server', s, 'server/' + s.id + '/settings', r.sub) : isCtl ? ctl7Overview(s) : srv7Overview(s)
+	const body = tab === 'terminal' ? srv7Terminal(s) : tab === 'logs' ? ownLog10(s) : tab === 'activity' ? ctl7Activity() : tab === 'settings' ? settingsPane7(isCtl ? 'control' : 'server', s, 'server/' + s.id + '/settings', r.sub) : isCtl ? ctl7Overview(s) : srv7Overview(s)
 	return `
 	<header class="app-head">
 		<div class="app-id">${isCtl ? `<span class="logo" style="width:46px;height:46px;border-radius:13px">${LOGO}</span>` : `<span class="mono-tile lg" style="--h:220">${ic('server')}</span>`}<div style="min-width:0">
 			<h1 class="h1">${esc(s.name)} ${stateHTML(state)}</h1>
-			<p class="app-meta"><span>${isCtl ? 'Control server, runs Stackstead ' + esc(s.version) : plural(appsOn(s.id).length, 'app')}</span><span>${esc(s.provider)} ${esc(s.plan)}, ${esc(s.region)}</span><button class="mono" data-act="copy" data-what="Address" data-a="${s.ip}">${s.ip} ${ic('copy', 'sm')}</button></p>
+			<p class="app-meta"><span>${isCtl ? 'Control server, runs Stackstead ' + esc(s.version) : plural(appsOn(s.id).length, 'app')}</span>${LATER ? `<span>${esc(madeOf(s))}</span>` : ''}<button class="mono" data-act="copy" data-what="Address" data-a="${s.ip}">${s.ip} ${ic('copy', 'sm')}</button></p>
 			<p class="sv7-parts">${parts.map(([n, t, w]) => `<span>${dotFor(t)}<b>${n}</b><span class="muted">${w}</span></span>`).join('')}</p>
 		</div></div>
 		<div class="row-flex" style="gap:8px">
@@ -200,7 +203,7 @@ VIEWS.server = (r) => {
 			${isCtl && s.version !== s.latest && !S.updating ? `<button class="btn primary" data-act="updateNow">${ic('refresh')}Update to ${esc(s.latest)}</button>` : ''}
 		</div>
 	</header>
-	<nav class="tabs">${SRV_TABS.map(([k, l]) => `<a href="#/server/${s.id}${k === 'overview' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</nav>
+	<nav class="tabs">${tabs.map(([k, l]) => `<a href="#/server/${s.id}${k === 'overview' ? '' : '/' + k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('')}</nav>
 	<div class="tab-body">${body}</div>`
 }
 
@@ -210,7 +213,7 @@ VIEWS.servers = () => {
 	if (location.search.includes('srv=6')) return servers6()
 	const c = control()
 	const all = [c, ...hosts()]
-	const setAside = sum(hosts(), (h) => reservedMb(h)), ram = sum(hosts(), (h) => h.ramMb)
+	const inUse = sum(hosts(), (h) => usedMb(h)), ram = sum(hosts(), (h) => h.ramMb)
 	return `<header class="row-flex" style="justify-content:space-between;align-items:flex-end;gap:12px">
 			<div><h1 class="h1">Servers</h1><p class="lead">The control server runs Stackstead; your apps run on the others.</p></div>
 			<a class="btn primary" href="#/new/server">${ic('plus')}Add a server</a>
@@ -218,16 +221,16 @@ VIEWS.servers = () => {
 		<dl class="d7-sum sv7-sum">
 			<div><dt>Servers</dt><dd class="num">${all.length}</dd></div>
 			<div><dt>Apps</dt><dd class="num">${S.apps.length}</dd></div>
-			<div><dt>Memory set aside</dt><dd class="num">${fmtMb(setAside)} <small class="muted">of ${fmtMb(ram)}</small></dd></div>
+			<div><dt>Memory in use</dt><dd class="num">${fmtMb(inUse)} <small class="muted">of ${fmtMb(ram)}</small></dd></div>
 			<div><dt>Needs you</dt><dd class="num ${all.some((s) => s.status === 'warn' || srvUnreachable(s)) ? 'warn-t' : ''}">${all.filter((s) => s.status === 'warn' || srvUnreachable(s)).length}</dd></div>
 		</dl>
 		<div class="tb7" style="--cols:minmax(200px,1.4fr) minmax(170px,1.2fr) 70px minmax(110px,1fr) minmax(110px,1fr) minmax(110px,1fr) 40px;margin-top:22px">
-			<div class="tb7-h" aria-hidden="true"><span>Server</span><span>State</span><span>Apps</span><span>CPU</span><span>Memory set aside</span><span>Disk</span><span></span></div>
+			<div class="tb7-h" aria-hidden="true"><span>Server</span><span>State</span><span>Apps</span><span>CPU</span><span>Memory</span><span>Disk</span><span></span></div>
 			${all.map((s) => {
 				const isC = s === c
 				const st = srvUnreachable(s) ? { tone: 'bad', word: 'Visitors cannot reach it' } : isC && S.updating ? { tone: 'live', word: 'Updating' } : { tone: s.status, word: s.status === 'warn' ? 'Disk ' + diskPct(s) + '% full' : 'Healthy' }
 				return `<div class="tb7-r">
-					<a class="tb7-n" href="#/server/${s.id}">${isC ? `<span class="logo" style="width:22px;height:22px;border-radius:6px">${LOGO}</span>` : `<span class="s7ic">${ic('server', 'sm')}</span>`}<span><b>${esc(s.name)}</b><small>${isC ? 'Control, Stackstead ' + esc(s.version) : esc(s.provider) + ' ' + esc(s.plan) + ', ' + esc(s.region)}</small></span></a>
+					<a class="tb7-n" href="#/server/${s.id}">${isC ? `<span class="logo" style="width:22px;height:22px;border-radius:6px">${LOGO}</span>` : `<span class="s7ic">${ic('server', 'sm')}</span>`}<span><b>${esc(s.name)}</b><small>${isC ? 'Control, Stackstead ' + esc(s.version) : esc(madeOf(s))}</small></span></a>
 					<span>${stateHTML(st)}${isC && s.version !== s.latest && !S.updating ? ' <span class="tag brand">Update</span>' : ''}</span>
 					<span class="num">${isC ? '<span class="muted">None</span>' : appsOn(s.id).length}</span>
 					<span class="tb7-bar"><span class="num" data-b="scpu:${s.id}">${BIND.scpu(s.id)}</span>${meter(s.cpu)}</span>

@@ -1,4 +1,4 @@
-// Exercise V8.2 with real text measurements and mock actions in offline Chrome.
+// Exercise V10 with real text measurements and mock actions in offline Chrome.
 const assert=require('node:assert/strict')
 const {chromium}=require('./browser-test.cjs')
 const url=require('node:url').pathToFileURL(__dirname+'/'+(process.argv[2]||'index.html')).href
@@ -64,7 +64,7 @@ async function run(){
   await go('settings')
   await click('.settings81 [href="#/settings/people"]')
   await p.locator('#ws7-invite').waitFor()
-  assert.ok((await p.locator('#ws7-invite').boundingBox()).height<=48,'Invitation field should stay one line high')
+  assert.ok(await p.evaluate(()=>document.querySelector('#ws7-invite').getBoundingClientRect().height)<=48,'Invitation field should stay one line high')
   await go('app/telema')
   // A simulated deployment can finish before the asynchronous toggle event.
   assert.deepEqual(await p.evaluate(()=>[true,false].map(()=>{

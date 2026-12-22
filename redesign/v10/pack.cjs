@@ -3,7 +3,7 @@ const {readFileSync,writeFileSync}=require('node:fs')
 const {resolve}=require('node:path')
 const read=(name,format='utf8')=>{
   const file=resolve(__dirname,name)
-  if(!file.startsWith(__dirname+require('node:path').sep)) throw Error('Source outside V8.2 '+name)
+  if(!file.startsWith(__dirname+require('node:path').sep)) throw Error('Source outside V10 '+name)
   return readFileSync(file,format)
 }
 function buildPreview(file,output,route=''){
@@ -23,6 +23,6 @@ if(/<script src=|<link rel="stylesheet"/i.test(bundle)) throw Error('Unbundled a
 writeFileSync(resolve(__dirname,output),bundle)
 }
 buildPreview('flow.html','bingegy-map.html')
-buildPreview('index.html','stackstead-v8.2.html','app/telema/settings')
+buildPreview('index.html','stackstead-v10.html','app/telema/settings')
 buildPreview('index.html','design-system.html','design')
 buildPreview('index.html','bingegy-orbit.html','app/bingegy?view=orbit')

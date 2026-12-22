@@ -1,7 +1,7 @@
-<!-- How to open the V8.2 interactive prototype and repeat its offline checks. -->
-# Stackstead V8.2
+<!-- How to open the V10 interactive prototype and repeat its offline checks. -->
+# Stackstead V10
 
-Double-click `stackstead-v8.2.html` to open Telema on General under App settings. The file includes the sample workspace, fonts, styles and scripts. It works offline and can be moved on its own. All operations are simulated.
+Double-click `stackstead-v10.html` to open Telema on General under App settings. The file includes the sample workspace, fonts, styles and scripts. It works offline and can be moved on its own. All operations are simulated.
 
 ## Design System
 
@@ -11,7 +11,7 @@ Open Design System in the workspace sidebar, or double-click `design-system.html
 
 Double-click `bingegy-map.html` for the separate traffic study. Choose a destination such as Redis, then Trace request to follow a round trip. Try Traffic spike or Slow database, change speed, pause motion or switch themes. The map uses synthetic traffic. It starts paused when the browser requests reduced motion.
 
-Orbit is the default Architecture view for all 11 sample apps. To see it in the dashboard, open `bingegy-orbit.html`. It opens the full V8.2 dashboard on Bingegy with Orbit selected. Use Orbit, Map and List to compare views inside Architecture. On small screens the classic map becomes a list, so the selector offers Orbit and List. Choose any part to inspect the same CPU and memory samples as the rest of the dashboard. Pause stops the visual motion while metrics continue to update. Open Telema to see connections for both Web and Worker. Keyboard users can press Tab to reach a part and Enter to inspect it. Orbit respects reduced motion.
+Orbit is the default Architecture view for all 11 sample apps. To see it in the dashboard, open `bingegy-orbit.html`. It opens the full V10 dashboard on Bingegy with Orbit selected. Use Orbit, Map and List to compare views inside Architecture. On small screens the classic map becomes a list, so the selector offers Orbit and List. Choose any part to inspect the same CPU and memory samples as the rest of the dashboard. Pause stops the visual motion while metrics continue to update. Open Telema to see connections for both Web and Worker. Keyboard users can press Tab to reach a part and Enter to inspect it. Orbit respects reduced motion.
 
 Edit `flow.html`, `flow.css` and `flow.js` to change the separate study. Rebuilding generates all four portable files.
 
@@ -44,16 +44,16 @@ Open General under App settings and choose Change icon. Preview a logo at severa
 Run these commands from the repository root. The build and isolated rebuild check only need Node.js. The browser checks also use Chrome and Playwright Core from the web dependencies.
 
 ```powershell
-node redesign/v8.2/pack.cjs
-node redesign/v8.2/independent.cjs
-node redesign/v8.2/orbit.cjs
-node redesign/v8.2/studio.cjs
-node redesign/v8.2/identity.cjs stackstead-v8.2.html
-node redesign/v8.2/navigation.cjs stackstead-v8.2.html
-node redesign/v8.2/interiors.cjs stackstead-v8.2.html
-node redesign/v8.2/smoke.cjs stackstead-v8.2.html
-node redesign/v8.2/verify.cjs stackstead-v8.2.html
-node redesign/v8.2/access.cjs stackstead-v8.2.html
-node redesign/v8.2/review.cjs stackstead-v8.2.html
+node redesign/v10/pack.cjs
+node redesign/v10/independent.cjs
+node redesign/v10/orbit.cjs
+node redesign/v10/studio.cjs
+node redesign/v10/identity.cjs stackstead-v10.html
+node redesign/v10/navigation.cjs stackstead-v10.html
+node redesign/v10/interiors.cjs stackstead-v10.html
+node redesign/v10/smoke.cjs stackstead-v10.html
+node redesign/v10/verify.cjs stackstead-v10.html
+node redesign/v10/access.cjs stackstead-v10.html
+node redesign/v10/review.cjs stackstead-v10.html
 ```
 

@@ -93,14 +93,14 @@ FLOAT.app = (id) => {
 	const st = appState(a)
 	return `<div class="row-flex" style="gap:8px;flex-wrap:nowrap">${monoTile(a, 'sm')}<b style="flex:1">${esc(a.name)}</b>${stateHTML(st)}</div>
 		<div style="margin-top:8px">${a.parts.map((p) => `<div class="prt">${ic(partIcon(p), 'sm')}<span>${esc(p.name)}</span><span class="muted num">${p.external ? 'off the server' : fmtMb(p.mem) + ' of ' + fmtMb(partMem(p))}</span></div>`).join('')}</div>
-		<p class="tiny muted" style="margin-top:6px">Click to open. ${fmtMb(appLimit(a))} set aside on ${esc(a.server)}.</p>`
+		<p class="tiny muted" style="margin-top:6px">Click to open. ${fmtMb(appLimit(a))} limits on ${esc(a.server)}.</p>`
 }
 
 function laneHTML(s) {
 	const w = (mb) => (mb / s.ramMb) * 100
 	const apps = appsOn(s.id).slice().sort((x, y) => appLimit(y) - appLimit(x))
 	const deploying = new Set(running().map((d) => d.app))
-	return `<div class="lane" role="list" aria-label="What is set aside on ${s.name}">
+	return `<div class="lane" role="list" aria-label="The apps on ${s.name}, by their memory limits">
 		<span class="sys" style="width:${w(s.sysMb)}%" data-tip="System and Stackstead's helper, ${fmtMb(s.sysMb)}"></span>
 		${apps.map((a) => {
 			const parts = a.parts.filter((p) => !p.external)
@@ -167,7 +167,7 @@ VIEWS.home = () => {
 	</div>
 
 	<section class="sec">
-		<div class="sec-h"><h2 class="h2">Where everything runs ${hint('Each server, with one block per app sized by the memory set aside for it. The stripes inside a block are its parts; databases are darker. Point at a block for its parts; click to open the app.')}</h2><a class="btn sm" href="#/new/server">${ic('plus')}Server</a></div>
+		<div class="sec-h"><h2 class="h2">Where everything runs ${hint('Each server, with one block per app sized by its parts’ memory limits. The stripes inside a block are its parts; databases are darker. Point at a block for its parts; click to open the app.')}</h2><a class="btn sm" href="#/new/server">${ic('plus')}Server</a></div>
 		<div class="fleet">
 			<div class="host">
 				<a class="host-name" href="#/server/control-01"><span class="mono-tile sm" style="--h:222;background:var(--ink);color:var(--bg)">${LOGO.replace('<svg', '<svg width="15" height="15"')}</span><span><b>control-01</b><span>Runs Stackstead</span></span></a>
@@ -175,7 +175,7 @@ VIEWS.home = () => {
 				<div class="host-nums"><div data-b="hcpu:control-01">${BIND.hcpu('control-01')}</div></div>
 			</div>
 			${hosts().map((s) => `<div class="host">
-				<a class="host-name" href="#/server/${s.id}">${dotFor(s.status)}<span><b>${s.name}</b><span>${s.region}, ${s.vcpu} vCPU, ${fmtMb(s.ramMb)}</span></span></a>
+				<a class="host-name" href="#/server/${s.id}">${dotFor(s.status)}<span><b>${s.name}</b><span>${placeOf(s, ', ')}${s.vcpu} vCPU, ${fmtMb(s.ramMb)}</span></span></a>
 				<div>${laneHTML(s)}
 					<p class="lane-names">${appsOn(s.id).map((a) => `<a href="#/app/${a.id}" data-float="app|${a.id}">${a.parts.some((p) => p.status === 'failing') ? dotFor('bad') : running().some((d) => d.app === a.id) ? dotFor('live') : ''}${esc(a.name)} <span class="pc">${a.parts.length}</span></a>`).join('') || `<button class="link" data-act="addTo" data-a="${s.id}">Empty. Add its first app</button>`}
 					<span class="muted">${fmtMb(freeMb(s))} free</span></p></div>

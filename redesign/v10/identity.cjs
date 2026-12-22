@@ -1,7 +1,7 @@
-// Offline identity and control regressions for the portable V8.2 demo.
+// Offline identity and control regressions for the portable V10 demo.
 const {chromium}=require('./browser-test.cjs')
 const assert=require('node:assert/strict')
-const url=require('node:url').pathToFileURL(__dirname+'/'+(process.argv[2]||'index.html')).href
+const url=require('node:url').pathToFileURL(__dirname+'/'+(process.argv[2]||'index.html')).href+'?later=1' // icons are drawn for later (#2091)
 async function run(){
  const b=await chromium.launch({channel:'chrome'})
  try{
@@ -62,6 +62,8 @@ async function run(){
  await mode('library');await click('[data-icon=laravel]');await save()
  await p.locator('#add-proposal [data-source=library]').waitFor()
  await p.fill('[data-in=addVal]','demo-only')
+ // On this server: On GitHub only makes the app and offers the workflow.
+ await click('.where-pick label:nth-child(2)')
  await click('[data-act=addDeploy]')
  await p.waitForFunction(()=>S.add.phase==='live',null,{timeout:24000})
  await p.locator('.toast [data-identity="app:happy"][data-source=library]').waitFor()

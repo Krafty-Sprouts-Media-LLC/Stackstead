@@ -1,4 +1,4 @@
-// V8.2 workspace. Layout preferences live only in this browser.
+// V10 workspace. Layout preferences live only in this browser.
 const read81=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('ss82-'+key))??fallback}catch{return fallback}}
 const save81=(key,value)=>{try{localStorage.setItem('ss82-'+key,JSON.stringify(value))}catch{}}
 const widgetNames={summary:'Workspace totals',performance:'Performance',attention:'Needs attention',apps:'Apps',activity:'Recent activity',servers:'Servers'}

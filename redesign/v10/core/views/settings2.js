@@ -61,6 +61,7 @@ SETTINGS.app2 = [
 		const out = [{ k: 'source', label: 'Comes from', type: 'info', value: image ? a.image + ':' + a.tag : a.repo, tip: 'One build for every part that runs code: the parts differ only in how they start (each part’s How it runs).' }]
 		if (!image) out.push(
 			{ k: 'branch', label: 'Branch', type: 'action', cta: 'Open Environments', hint: 'Production: ' + (a.branch || 'main'), run: (a) => go('app/' + a.id + '/environments'), tip: 'Branches and previews live on Environments, one per environment.' },
+			{ k: 'where', label: 'Where it builds', type: 'pick', apply: 'now', def: 'github', opts: () => [['github', 'On GitHub'], ['server', 'On this server']], tip: 'On GitHub, the images are built there and this server only runs them. On this server, it builds them itself on every push.' },
 			{ k: 'auto', label: 'Deploy on every push', type: 'switch', def: true, apply: 'now', tip: 'Off means it changes only when you press Deploy.' },
 			{ k: 'checks', label: "Wait for GitHub's checks", type: 'switch', def: true, apply: 'now', tip: 'If the repository runs tests on GitHub, deploy only once they pass.' },
 			{ k: 'buildOn', label: 'Builds run on', type: 'pick', apply: 'now', def: 'here', opts: (a) => [['here', 'Its own server'], ...hosts().filter((h) => h.id !== a.server && h.vcpu > 1).map((h) => [h.id, h.name])], tip: 'Building elsewhere keeps this server calm. Servers with one CPU are not offered.' },
@@ -81,6 +82,7 @@ SETTINGS.app2 = [
 		{ k: 'kept', label: 'Versions kept to roll back to', type: 'pick', def: 5, apply: 'now', opts: () => [[3, '3'], [5, '5'], [10, '10']] },
 		{ k: 'replace', label: 'A newer push replaces an older one', type: 'switch', def: true, apply: 'now' },
 		{ k: 'hold', label: 'Hold deploys', type: 'pick', def: 'no', apply: 'now', opts: () => [['no', 'Not held'], ['1h', 'For 1 hour'], ['9', 'Until 09:00'], ['me', 'Until I say']], tip: 'Pushes wait instead of deploying. Times are yours (' + tzOffset() + ').' },
+		{ k: 'group', label: 'Deploy group', type: 'action', cta: 'Change', hint: 'In telema', run: () => ACT.gpOpen(), tip: 'Parts built from one image deploy together, with one release step (migrations) and, if you like, watching the registry for new tags.' },
 	] },
 	// Backups (owner, 2026-11-29): plans are the workspace's, made on Backups;
 	// each app follows one, with the parts it includes. Here: which, and a link.

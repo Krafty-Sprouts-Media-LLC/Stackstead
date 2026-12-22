@@ -1,0 +1,36 @@
+// What the drawing must not say, and what it must not have lost (#2090, #2091).
+const assert=require('node:assert/strict')
+const {chromium}=require('./browser-test.cjs')
+const url=require('node:url').pathToFileURL(__dirname+'/'+(process.argv[2]||'index.html')).href
+async function run(){
+ const b=await chromium.launch({channel:'chrome'})
+ try{
+  const p=await b.newPage({offline:true,viewport:{width:1440,height:900}})
+  const errors=[];p.on('pageerror',e=>errors.push(e.message))
+  const go=async(r,q='')=>{await p.goto(url+q+'#/'+r);await p.waitForTimeout(60);return p.innerText('body')}
+  await go('')
+  // The memory rule (#2050): room is measured, and a limit is only a ceiling.
+  const sums=await p.evaluate(()=>hosts().map(s=>[freeMb(s),Math.max(0,s.ramMb-usedMb(s)-marginMb(s))]))
+  for(const [shown,measured] of sums)assert.equal(shown,measured)
+  assert.equal(await p.evaluate(()=>typeof reservedMb),'undefined')
+  const routes=await p.evaluate(()=>['','apps','servers','new/app','new/server','activity','backups','settings',...S.servers.flatMap(s=>['server/'+s.id,'server/'+s.id+'/settings']),...S.apps.flatMap(a=>['app/'+a.id,'app/'+a.id+'/settings','app/'+a.id+'/environments'])])
+  for(const r of routes){
+   const text=await go(r)
+   assert.doesNotMatch(text,/set aside|sets aside|after current limits/i,r)
+   // Not in Stackstead yet: hidden unless ?later=1.
+   assert.doesNotMatch(text,/Hetzner|Helsinki|Falkenstein|Nuremberg|Design System|Change icon|Change logo|Installed last night/,r)
+  }
+  assert.match(await go('server/apps-01','?later=1'),/Hetzner/)
+  // A server whose room is short is said, not refused.
+  await go('new/app');await p.locator('[data-act=pickRepo]').first().click();await p.locator('[data-act=addServer]').first().waitFor()
+  assert.equal(await p.locator('[data-act=addServer][aria-disabled=true]').count(),0)
+  // Screens the dashboard has.
+  for(const [route,has] of [['server/apps-01/logs',/Helper log/],['server/control-01/logs',/Control server log/],['server/control-01/activity',/updated Stackstead/],['home-empty',/Add your first app/]])assert.match(await go(route),has,route)
+  await go('new/app')
+  for(const name of ['An image','A Compose file']){await p.getByRole('button',{name}).click();await p.getByRole('button',{name:'Read it'}).waitFor()}
+  await go('app/telema/settings');await p.reload();await p.evaluate(()=>ACT.gpOpen());await p.getByText('How new versions arrive').first().waitFor()
+  assert.deepEqual(errors,[])
+  console.log('Checked '+routes.length+' pages: measured memory, nothing Stackstead lacks, no screen lost.')
+ }finally{await b.close()}
+}
+run().catch(e=>{console.error(e);process.exitCode=1})

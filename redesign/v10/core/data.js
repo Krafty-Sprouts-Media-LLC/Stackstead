@@ -49,7 +49,7 @@ window.makeData = function () {
 		servers: [
 			{ id: 'control-01', name: 'control-01', role: 'control', provider: 'Hetzner', plan: 'CAX11', region: 'Helsinki', arch: 'Arm',
 				vcpu: 2, ramMb: 4096, diskGb: 40, sysMb: 1180, diskUsed: 12.4, cpu: 9, net: 0.4, os: 'Ubuntu 24.04', ip: '203.0.113.10',
-				version: '0.6.0-rc.3', latest: '0.6.0-rc.4', since: ago(19 * DAY), status: 'ok' },
+				version: '2.4.1', latest: '2.4.2', since: ago(19 * DAY), status: 'ok' },
 			{ id: 'apps-01', name: 'apps-01', role: 'server', provider: 'Hetzner', plan: 'CCX33', region: 'Helsinki', arch: 'x86',
 				vcpu: 8, ramMb: 16384, diskGb: 160, sysMb: 900, diskUsed: 129.6, cpu: 23, net: 6.1, os: 'Ubuntu 24.04', ip: '203.0.113.24',
 				since: ago(17 * DAY), status: 'warn', oldImagesGb: 9.4, buildMb: 1024, latency: 4 },
@@ -169,7 +169,7 @@ window.makeData = function () {
 				repo: 'Krafty-Sprouts-Media-LLC/Countlytics', branch: 'main', server: 'apps-02', address: 'countlytics.com', rps: 11.4,
 				parts: [
 					part('web', 'Web', 'web', { tech: 'Next.js 16', port: 3000, public: true, memLimit: 768, mem: 540, cpu: 8, reaches: ['ch', 'pg'] }),
-					part('ch', 'ClickHouse', 'db', { tech: 'A plain part, its folder backed up', port: 8123, memLimit: 2048, mem: 1460, cpu: 12, diskGb: 22.6 }),
+					part('ch', 'ClickHouse', 'db', { tech: 'Run by Stackstead', managed: true, port: 8123, memLimit: 2048, mem: 1460, cpu: 12, diskGb: 22.6 }),
 					part('pg', 'PostgreSQL 18', 'db', { tech: 'Run by Stackstead', managed: true, port: 5432, memLimit: 1024, mem: 880, cpu: 4, diskGb: 3.8 }),
 				],
 				todo: [{ t: 'Listens on PORT, on all addresses', done: true }, { t: 'Answers GET /healthz quickly', done: true }],
@@ -272,7 +272,7 @@ window.makeData = function () {
 			{ who: 'GitHub', what: 'started a deploy of', thing: 'biobele', at: ago(52 * 1000), note: 'push to main, f3a90c1' },
 			{ who: 'Stackstead', what: 'restarted', thing: "Telema's worker", at: ago(18 * MIN), note: 'out of memory, the 3rd time' },
 			{ who: 'GitHub', what: 'started a deploy of', thing: 'Beleteye', at: ago(27 * MIN), note: 'it stopped at Build' },
-			{ who: 'Kingsley Felix', what: 'added the server', thing: 'test-01', at: ago(38 * MIN), note: '1 vCPU, 1 GB, Helsinki' },
+			{ who: 'Kingsley Felix', what: 'added the server', thing: 'test-01', at: ago(38 * MIN), note: '1 vCPU, 1 GB' },
 			{ who: 'Kingsley Felix', what: 'deployed', thing: 'Telema', at: ago(2.2 * HOUR), note: 'a41c9e2, took 2 min 41 s' },
 			{ who: 'Stackstead', what: 'backed up', thing: '14 databases and 5 folders', at: LAST_NIGHT + 14 * MIN, note: 'to Cloudflare R2, 6.2 GB' },
 			{ who: 'Stackstead', what: 'raised an alert on', thing: 'apps-01', at: LAST_NIGHT + 5 * HOUR, note: 'disk 81% full' },

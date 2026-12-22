@@ -1,4 +1,4 @@
-// Exercise the two navigation levels in the offline V8.2 drawing.
+// Exercise the two navigation levels in the offline V10 drawing.
 const assert = require('node:assert/strict')
 const { chromium } = require('./browser-test.cjs')
 const url = require('node:url').pathToFileURL(__dirname + '/' + (process.argv[2] || 'index.html')).href

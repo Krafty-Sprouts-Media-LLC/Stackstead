@@ -59,7 +59,7 @@ function appRow8(a){
 }
 function map8(list){
   return `<div class="map8">${hosts().filter(s=>!appsOn(s.id).length||list.some(a=>a.server===s.id)).map(s=>`<section>
-    <a class="host8" href="#/server/${s.id}">${serverMark82(s)} <b>${esc(s.name)}</b><small>${esc(s.region)} · ${fmtMb(freeMb(s))} free</small></a>
+    <a class="host8" href="#/server/${s.id}">${serverMark82(s)} <b>${esc(s.name)}</b><small>${placeOf(s)}${fmtMb(freeMb(s))} room</small></a>
     <div>${list.filter(a=>a.server===s.id).map(a=>`<a href="#/app/${a.id}">${mark8(a)}${esc(a.name)}<i class="dot8 ${appState(a).tone}"></i><small>${plural(a.parts.length,'part')}</small></a>`).join('')||`<button data-act="addTo" data-a="${s.id}">${ic('plus','sm')} Add an app</button>`}</div>
   </section>`).join('')}</div>`
 }
@@ -87,7 +87,7 @@ function servers8(){
   return `<section class="panel8 fleet8"><header><h2>Servers ${amount8(S.servers.length)}</h2>${R.name==='home'?jump8('servers'):''}</header>
   <div>${S.servers.map(s=>`<article>
     <a href="#/server/${s.id}">${serverMark82(s)} ${esc(s.name)} <i class="dot8 ${srvUnreachable(s)?'bad':s.status}"></i>${ic('right','sm')}</a>
-    <small>${esc(s.region)} · ${s.role==='control'?'Control server':plural(appsOn(s.id).length,'app')} · ${fmtMb(s.ramMb)}</small>
+    <small>${placeOf(s)}${s.role==='control'?'Control server':plural(appsOn(s.id).length,'app')} · ${fmtMb(s.ramMb)}</small>
     ${live('load8',s.id)}
     ${R.name==='servers'?`<p>${s.role==='control'?jump8('server/'+s.id,'Stackstead '+s.version):appsOn(s.id).map(a=>`<a href="#/app/${a.id}" data-tip="${esc(a.name)}" aria-label="${esc(a.name)}">${mark8(a)}</a>`).join('')||`<button class="jump8" data-act="addTo" data-a="${s.id}">Add first app ${ic('plus','sm')}</button>`}</p>`:''}
   </article>`).join('')}</div></section>`

@@ -1,4 +1,4 @@
-// V8.2 settings share the simulation's field definitions, defaults and change actions.
+// V10 settings share the simulation's field definitions, defaults and change actions.
 // The URL owns both the selected part and group, including when navigating with Back.
 const drafts82 = new Map()
 const labels82 = {parts:'Manage parts',previews:'Copies & previews',deploys:'Deployment',notify:'Notifications'}
@@ -179,7 +179,7 @@ function preferences82(){
   const m=model82()
   const {target,targets,active,filtered,item,workspace,app}=m
   const part=target.thing.part
-  const count=sum(targets,s2Changed)+targets.filter(t=>settingsResource82(m,t)?.config).length
+  const count=sum(targets,s2Changed)+(LATER?targets.filter(t=>settingsResource82(m,t)?.config).length:0)
   const body=(filtered?targets:[target]).map(t=>(filtered?SETTINGS[t.scope]:[active]).map(s=>groupCard82(m,t,s)).join('')).join('')
   const title=filtered?'Search results':part?esc(part.name)+' settings':app?'App settings':workspace?'Workspace settings':item.role==='control'?'Control server settings':'Server settings'
   const general=app&&!filtered&&active.id==='general'

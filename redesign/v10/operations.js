@@ -16,7 +16,7 @@ for(const k of ['copies','memory'])INPUT[k+'81']=value=>{
 function planner81(s){
   const plan=plan81(s)
   return `<section class="panel8 projection81"><header><h2>Capacity planner</h2>${ic('cpu','brand-t')}</header>
-    <p>${fmtMb(freeMb(s))} available after current limits.</p>
+    <p>${fmtMb(freeMb(s))} room for new apps.</p>
     <div><label>Copies<input id="copies81" class="input" type="number" min="1" max="1000" data-in="copies81" value="${plan.copies}"></label>
     <label>Memory per copy<select data-ch="memory81" class="input">${[128,256,512,1024,2048,4096,8192].map(m=>`<option value="${m}" ${m===plan.memory?'selected':''}>${fmtMb(m)}</option>`).join('')}</select></label></div>
     <output id="estimate81" aria-live="polite">${estimate81(s)}</output>
@@ -25,12 +25,11 @@ function planner81(s){
 const colors81=['#7765ed','#21a77e','#468be7','#ea8869','#d5609a','#17aabd','#bf9030','#9760ce']
 BIND.appCpu81=id=>Math.round(sum(appOf(id).parts,p=>p.cpu*(p.kind==='web'?p.running:1)))+'%'
 function allocation81(s){
-  const apps=appsOn(s.id).slice().sort((a,b)=>appLimit(b)-appLimit(a))
-  const slices=[...apps.map((a,i)=>[a.name,appLimit(a),colors81[i%colors81.length],a]),['System',s.sysMb,'var(--ink-3)'],['Free',Math.max(0,freeMb(s)),'var(--fill-2)']]
-  return `<section class="panel8 allocation81"><header><h2>Memory allocation</h2><span>${fmtMb(reservedMb(s))} of ${fmtMb(s.ramMb)}</span></header>
+  const apps=appsOn(s.id).slice().sort((a,b)=>appMem(b)-appMem(a))
+  const slices=[...apps.map((a,i)=>[a.name,appMem(a),colors81[i%colors81.length],a]),['System',s.sysMb,'var(--ink-3)'],['Kept free',Math.min(marginMb(s),Math.max(0,s.ramMb-usedMb(s))),'var(--line-2)'],['Room',freeMb(s),'var(--fill-2)']]
+  return `<section class="panel8 allocation81"><header><h2>Memory allocation</h2><span>${fmtMb(usedMb(s))} of ${fmtMb(s.ramMb)}</span></header>
     <div class="bar81">${slices.map(([name,mb,c,a])=>`<span style="flex:${mb};background:${c}" data-tip="${esc(name)} · ${fmtMb(mb)}"></span>`).join('')}</div>
-    <div class="legend81">${slices.map(([name,mb,c,a])=>`<${a?'a href="#/app/'+a.id+'"':'span'}><i style="background:${c}"></i>${esc(name)} <b>${fmtMb(mb)}</b></${a?'a':'span'}>`).join('')}</div>
-    <footer>${ic('info','sm')}Includes each app’s memory limit across all copies.</footer></section>`
+    <div class="legend81">${slices.map(([name,mb,c,a])=>`<${a?'a href="#/app/'+a.id+'"':'span'}><i style="background:${c}"></i>${esc(name)} <b>${fmtMb(mb)}</b></${a?'a':'span'}>`).join('')}</div></section>`
 }
 const originalServer81=srv7Overview
 srv7Overview=function(s){
@@ -110,7 +109,7 @@ BIND.output81=id=>{
 }
 ACT.export81=()=>{
   const d=dep81()
-  const content=d?visible81(d).map(l=>l.text):filtered81(appOf(R.id)).map(l=>[clock(l.t),l.part,l.lvl,l.text].join(' '))
+  const content=d?visible81(d).map(l=>l.text):R.name==='server'?ownLines10(srvOf(R.id)).map(l=>l.at+' '+l.level+' '+l.text):filtered81(appOf(R.id)).map(l=>[clock(l.t),l.part,l.lvl,l.text].join(' '))
   const a=document.createElement('a')
   a.href=URL.createObjectURL(new Blob([content.join('\n')],{type:'text/plain'}))
   a.download=R.id+'.log';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
@@ -137,4 +136,27 @@ VIEWS.deploy=()=>{
      <div class="stream81" data-b="output81:${d.id}">${BIND.output81(d.id)}</div>
     </section></div>`
 }
+INPUT.depFind=v=>{S.ui.depFind=v;render()}
 window.addEventListener('hashchange',()=>{S.ui.depFind='';W.expanded81=false})
+// Stackstead's own log on a server: the helper's, or the control server's (web/src/routes/servers/OwnLogs.tsx).
+const own10={find:'',level:'all'}
+function ownLines10(s){
+  const helper=s.role!=='control',at=n=>clock(Date.now()-n*MIN)
+  return [[2,'info',helper?'Every service is in its desired state':'Checked 3 servers, all connected'],
+    [9,'info',helper?'Removed 2 images nothing uses':'Sent the nightly backup of the control server'],
+    [31,'warn',helper?'Disk is 81% full':'apps-01 answered late, tried again'],
+    [47,'error',helper?'Could not download ghcr.io/example/app:1.4: not found':'Email to alerts@example.com was refused'],
+    [63,'info',helper?'Connected to the control server':'Started Stackstead '+control().version]
+  ].map(([n,level,text])=>({at:at(n),level,text}))
+}
+INPUT.ownFind10=v=>{own10.find=v;render()}
+ACT.ownLevel10=v=>{own10.level=v;render()}
+function ownLog10(s){
+  const q=own10.find.toLowerCase()
+  const lines=ownLines10(s).filter(l=>(own10.level==='all'||l.level===own10.level)&&l.text.toLowerCase().includes(q))
+  return `<section class="panel8 console81"><header><h2>${s.role==='control'?'Control server log':'Helper log'}</h2><div class="actions81">
+     <div class="switch8" role="group" aria-label="Level">${[['all','All'],['warn','Warnings'],['error','Errors']].map(([v,t])=>`<button data-act="ownLevel10" data-a="${v}" aria-pressed="${own10.level===v}">${t}</button>`).join('')}</div>
+     <input id="ownFind10" class="input" placeholder="Find in log" aria-label="Find in log" data-in="ownFind10" value="${esc(own10.find)}">
+     <button class="tool8" data-act="export81" aria-label="Download log">${ic('download')}</button></div></header>
+     <div class="stream81">${lines.map(l=>`<div class="${l.level==='error'?'error81':''}"><span>${l.at}</span><code>${esc(l.text)}</code></div>`).join('')||'<p>No matching lines.</p>'}</div></section>`
+}

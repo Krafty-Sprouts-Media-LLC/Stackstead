@@ -1,4 +1,4 @@
-// Shared selection semantics, keyboard help and schedule controls for V8.2.
+// Shared selection semantics, keyboard help and schedule controls for V10.
 const renderPartPicker82=partPick
 partPick=function(...args){
   const html=renderPartPicker82(...args)

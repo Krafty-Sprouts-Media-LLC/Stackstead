@@ -9,10 +9,14 @@
 // Opens at #/app/<app>/logs. The second version stays at logs-2, the first at logs-1.
 
 function tabLogs7(a) {
-	const u = l2ui(), all = l2Lines(a)
+	// Stackstead's stop lines go by the time chosen, as live: Live reads the last 15 minutes
+	// (to 21:25 here), so the two stops of the 8:42 PM deploy are not in it (#1785). The
+	// sample's own lines stay, as the test serves them whatever the time.
+	const u = l2ui(), all = l2Lines(a).filter((l) => !(l.mark && u.time === 'live' && l.t < '21:10'))
 	const parts = partsOf2(a)
 	const name = (id) => parts.find((p) => p.id === id)?.name || id
-	const byQ = (ls) => ls.filter((l) => !u.q || l.m.toLowerCase().includes(u.q.toLowerCase()))
+	// A stop line stays whatever the text found: a stop explains the lines around it (#1785).
+	const byQ = (ls) => ls.filter((l) => l.mark || !u.q || l.m.toLowerCase().includes(u.q.toLowerCase()))
 	const inPart = byQ(all.filter((l) => u.part === 'all' || l.p === u.part))
 	let shown = inPart.filter((l) => u.level === 'all' || l.lv === u.level)
 	let ctxNote = ''
@@ -38,13 +42,15 @@ function tabLogs7(a) {
 			<span class="t num">${esc(l.t)}</span>
 			<span class="p"><i style="background:${L2_HUE[l.p] || '#999'}"></i>${esc(name(l.p))}</span>
 			<span class="m">${l.lv ? `<b class="lv">${l.lv === 'error' ? 'Error' : 'Warn'}</b>` : ''}${esc(l.m)}</span>
-			<span class="a"><button data-act="l2Ctx" data-a="${i}" title="The lines just before and after, from the same part">Around</button><button data-act="l2Link" data-a="${i}" title="Copy a link to this line">Link</button></span>
+			<span class="a">${l.mark ? '' : `<button data-act="l2Ctx" data-a="${i}" title="The lines just before and after, from the same part">Around</button><button data-act="l2Link" data-a="${i}" title="Copy a link to this line">Link</button>`}</span>
 		</div>`)
 	}
 
 	const count = (ls, lv) => ls.filter((l) => l.lv === lv).length
 	const facet = (on, act, label, n, err, dot) => `<button class="l7-f ${on ? 'on' : ''}" data-act="l2Set" data-a="${act}">${dot ? `<i style="background:${dot}"></i>` : ''}<span class="nm">${label}</span>${err ? `<span class="e">${err}</span>` : ''}<span class="n num">${n}</span></button>`
-	const pl = (id) => byQ(all.filter((l) => l.p === id))
+	// The part counts: a stop line shows whatever the text found, but is no match unless it holds the text (#1786).
+	const hits = (ls) => byQ(ls).filter((l) => !l.mark || !u.q || l.m.toLowerCase().includes(u.q.toLowerCase()))
+	const pl = (id) => hits(all.filter((l) => l.p === id))
 	return `<div class="l7">
 		<aside class="l7-rail" aria-label="Filters">
 			<select class="input" aria-label="When" onchange="ACT.l2Set('time=' + this.value)">
@@ -52,7 +58,7 @@ function tabLogs7(a) {
 			</select>
 			<div class="l7-fs">
 				<p class="l7-cap">Parts</p>
-				${facet(u.part === 'all', 'part=all', 'Every part', byQ(all).length, count(byQ(all), 'error'))}
+				${facet(u.part === 'all', 'part=all', 'Every part', hits(all).length, count(hits(all), 'error'))}
 				${parts.map((p) => facet(u.part === p.id, 'part=' + p.id, esc(p.name), pl(p.id).length, count(pl(p.id), 'error'), L2_HUE[p.id] || '#999')).join('')}
 			</div>
 			<div class="l7-fs">

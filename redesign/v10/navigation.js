@@ -1,4 +1,4 @@
-// V8.2 keeps the workspace in reach while the second column follows the current resource.
+// V10 keeps the workspace in reach while the second column follows the current resource.
 const phone82 = matchMedia('(max-width:1000px)')
 const nav82 = { folded:false, expanded:false, scope:'' }
 const selectedPart82 = a => partOf(a,S.ui.selPart[a.id]) || a.parts.find(p=>p.status==='failing') || a.parts[0]
@@ -25,7 +25,7 @@ function global82(compact) {
     </nav>
     <div class="rail8 foot8">
       <a class="health8" aria-label="Control server" href="#/server/${controlServer.id}"><i class="dot8 ${controlServer.status}"></i><span>Control server</span>${ic('right','sm')}</a>
-      ${link(['design','design82','Design System'])}
+      ${LATER?link(['design','design82','Design System']):''}
       ${link(workspaceLinks82.at(-1))}
     </div>
     <a class="person8" href="#/settings/people" aria-label="${esc(S.me.name)}, people and access"><strong>${esc(S.me.initials)}</strong><span>${esc(S.me.name)}<small>${esc(S.me.role)}</small></span>${ic('right','sm')}</a>
@@ -45,7 +45,7 @@ function partList82(a) {
     }).join('')}`
 }
 
-const tabIcons82 = {overview:'dashboard',deployments:'rocket',metrics:'chart',logs:'logs',terminal:'terminal',files:'files',variables:'braces',domains:'globe',settings:'gear'}
+const tabIcons82 = {overview:'dashboard',deployments:'rocket',metrics:'chart',logs:'logs',terminal:'terminal',files:'files',variables:'braces',domains:'globe',settings:'gear',activity:'pulse'}
 function resource82(item,isApp) {
   const section = isApp?'apps':'servers'
   const tabs = Array.from(document.querySelectorAll('#page > .tabs a'))
@@ -134,7 +134,7 @@ ACT.switch82=()=>{
   const name=app?'app':'server'
   show8('Switch '+name,`<div class="find82">${ic('search')}<input type="search" aria-label="Find ${name}" placeholder="Find ${name}"></div>
     <nav class="picker8 chooser82">${list.map(item=>`<a href="#/${R.name}/${item.id}${suffix}" ${item.id===R.id?'aria-current="page"':''}>
-      ${app?mark8(item):serverMark82(item)}<span>${esc(item.name)}<small>${esc(app?item.address||item.server:item.region)}</small></span>
+      ${app?mark8(item):serverMark82(item)}<span>${esc(item.name)}<small>${esc(app?item.address||item.server:madeOf(item))}</small></span>
       ${item.id===R.id?ic('check'):'<i class="dot8 '+(app?appState(item).tone:item.status)+'"></i>'}</a>`).join('')}
       <p hidden>No match. Try a shorter name.</p>
     </nav>`)

@@ -17,6 +17,7 @@ const sources82={auto:'Automatic',favicon:'Website favicon',upload:'Uploaded log
 const savedMarks82=new Map()
 const storageKey82=key=>'stackstead-v82-identity:'+key
 function readMark82(key){
+  if(!LATER)return null // chosen icons are for later (#2091)
   if(!savedMarks82.has(key)){
     let data=null
     try{data=JSON.parse(localStorage.getItem(storageKey82(key)))}catch{}
@@ -43,7 +44,7 @@ function resolveMark82(r,c=r.config){
   const custom=mode==='library'&&Object.hasOwn(glyphs82,c.icon)
   if(custom||['server','db'].includes(r.kind))return {mode:custom?'library':'auto',icon:custom?c.icon:r.icon}
   const site=siteArt82.get(r.host)
-  if(site&&r.kind==='app')return {mode:mode==='favicon'?'favicon':'auto',site}
+  if(LATER&&site&&r.kind==='app')return {mode:mode==='favicon'?'favicon':'auto',site}
   return {mode:mode==='favicon'?'favicon':'auto',text:r.letters,color:r.kind==='workspace'?'#6355d8':`hsl(${Number(r.hue)||220} 56% 44%)`}
 }
 function drawMark82(r,c=r.config){
@@ -63,6 +64,7 @@ function description82(r,c=r.config){
   return v.mode==='auto'?'Automatic · Initials':sources82[v.mode]
 }
 function identityRow82(r){
+  if(!LATER)return '' // choosing an icon is for later (#2091)
   return `<div class="identityrow82">${drawMark82(r)}<div><strong>${r.title}</strong><small>${esc(description82(r))}</small></div>
     <button class="btn sm" data-act="editMark82" data-a="${esc(r.key)}" aria-haspopup="dialog">${ic('pencil82','sm')}Change${r.kind==='workspace'?' logo':' icon'}</button></div>`
 }
@@ -212,7 +214,7 @@ VIEWS.new=r=>{
     const mark=appOf(S.add.repo)?mark8(appOf(S.add.repo)):drawMark82(newResource82())
     return html.replace(/<h1[^>]*>/,tag=>tag+mark)
   }
-  if(S.add.phase!=='ready')return html
+  if(S.add.phase!=='ready'||!LATER)return html
   return html.replace('<div id="add-proposal">',()=>`<div id="add-proposal"><div class="panel8 newidentity82">${identityRow82(newResource82())}</div>`)
 }
 addFinish=function(){

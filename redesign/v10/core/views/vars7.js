@@ -168,6 +168,8 @@ function tabVars7b(a) {
 		const secrets = list.filter((x) => x.secret && x.from !== 'stackstead' && x.from !== 'needs' && (view === 'all' ? x.applies === 'all' : v2Gets(x, view)))
 		const set = list.filter((x) => x.from === 'stackstead' && (view === 'all' || v2Gets(x, view)))
 		const empty = list.filter((x) => x.from === 'needs')
+		// On Every part, what goes to some parts only is in no file here (#1982).
+		const partOnly = view === 'all' ? [...new Set(list.filter((x) => x.from !== 'stackstead' && x.from !== 'needs' && x.applies !== 'all').map((x) => x.k))].filter((k) => !inFile.some((f) => f.k === k)) : []
 		const txt = inFile.map((x) => `${x.k}=${x.v}`).join('\n')
 		const names = (xs) => xs.map((x) => `<span class="mono">${esc(x.k)}</span>`).join(', ')
 		return `<div class="v7v">${bar}
@@ -186,6 +188,7 @@ function tabVars7b(a) {
 						<ul>
 							${secrets.length ? `<li>${secrets.length} secrets: ${names(secrets)}. Change them in the list.</li>` : ''}
 							${empty.length ? `<li>${empty.length} with no value yet: ${names(empty)}. Add a line for each to set it.</li>` : ''}
+							${partOnly.length ? `<li>${partOnly.length} go to only some parts: ${partOnly.map((k) => `<span class="mono">${esc(k)}</span>`).join(', ')}. Choose a part above to see them in its file.</li>` : ''}
 							${set.length ? `<li>${set.length} set by Stackstead: ${names(set)}. They follow by themselves.</li>` : ''}
 						</ul>
 					</div>

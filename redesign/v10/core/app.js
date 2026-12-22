@@ -64,6 +64,15 @@ const srvOf = (id) => S.servers.find((s) => s.id === id)
 const partOf = (a, pid) => a && a.parts.find((p) => p.id === pid)
 const hosts = () => S.servers.filter((s) => s.role === 'server')
 const control = () => S.servers[0]
+/**
+ * What the drawing shows that Stackstead does not have yet (#2091) stays hidden,
+ * so nobody builds it by copying the page. Open index.html?later=1 to see it.
+ */
+const LATER = new URLSearchParams(location.search).has('later')
+/** A server's provider, plan and place (later); without them, its size. */
+const madeOf = (s) => (LATER ? s.provider + ' ' + s.plan + ', ' + s.region : s.vcpu + ' vCPU, ' + fmtMb(s.ramMb))
+/** The place alone (later) as the start of a line, or nothing. */
+const placeOf = (s, sep = ' · ') => (LATER ? esc(s.region) + sep : '')
 const appsOn = (sid) => S.apps.filter((a) => a.server === sid)
 const depsOf = (id) => S.deployments.filter((d) => d.app === id)
 const running = () => S.deployments.filter((d) => d.status === 'running')
@@ -75,9 +84,10 @@ const partMem = (p) => (p.external ? 0 : p.memLimit * (p.kind === 'web' ? p.copi
 const appLimit = (a) => sum(a.parts, partMem)
 const appMem = (a) => sum(a.parts, (p) => p.mem * (p.kind === 'web' ? p.running : 1))
 
-function reservedMb(s) { return s.sysMb + sum(appsOn(s.id), appLimit) }
 function usedMb(s) { return s.sysMb + sum(appsOn(s.id), appMem) }
-function freeMb(s) { return s.ramMb - reservedMb(s) }
+// Room for new apps (#2050): the server's memory less what it really uses and what stays free for the system and builds.
+const marginMb = (s) => Math.max(1024, Math.round(s.ramMb / 10))
+function freeMb(s) { return Math.max(0, s.ramMb - usedMb(s) - marginMb(s)) }
 function memPct(s) { return Math.round((usedMb(s) / s.ramMb) * 100) }
 function diskUsed(s) { return s.diskUsed }
 function diskPct(s) { return Math.round((s.diskUsed / s.diskGb) * 100) }
@@ -177,13 +187,14 @@ function area() {
 	if (n === 'app' || (n === 'new' && R.id === 'app')) return 'apps'
 	if (n === 'server' || (n === 'new' && R.id === 'server')) return 'servers'
 	if (n === 'deploy') return 'deployments'
+	if (n === 'home-empty') return 'home'
 	if (n === 'restore') return 'backups'
 	if (n === 'moves' || n === 'move') return 'apps'
 	if (n === 'github') return 'settings'
 	return n
 }
 function crumbs() {
-	const names = { home: 'Home', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', addresses: 'Addresses', activity: 'Activity', settings: 'Settings' }
+	const names = { home: 'Home', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', addresses: 'Addresses', activity: 'Activity', settings: 'Settings', 'home-empty': 'Home' }
 	if (R.name === 'app') { const a = appOf(R.id); return [['Apps', 'apps'], [a ? a.name : 'Not found']] }
 	if (R.name === 'server') return [['Servers', 'servers'], [R.id]]
 	if (R.name === 'deploy') { const d = S.deployments.find((x) => x.id === R.id); return [['Deployments', 'deployments'], [d ? d.commit : 'Not found']] }
@@ -200,6 +211,7 @@ function render(opts = {}) {
 	const page = $('#page')
 	const active = document.activeElement
 	const keep = active && active.id && page.contains(active) ? { id: active.id, s: active.selectionStart, e: active.selectionEnd, v: active.value } : null
+	if (typeof emptyWorkspace === 'function') emptyWorkspace()
 	const v = VIEWS[R.name] || VIEWS.notfound
 	let html
 	try { html = v(R) } catch (err) { console.error(err); html = `<div class="empty"><p>This screen could not be drawn.</p><p class="small">${esc(err.message)}</p><p style="margin-top:12px"><a class="link" href="#/">Back to Home</a></p></div>` }
@@ -375,7 +387,7 @@ function paletteItems() {
 	const add = (g, icon, t, s, run) => { if (!q || (t + ' ' + s).toLowerCase().includes(q)) out.push({ g, icon, t, s, run }) }
 	for (const a of S.apps) add('Apps', 'apps', a.name, a.parts.map((p) => p.name).join(', '), () => go('app/' + a.id))
 	if (q) for (const a of S.apps) for (const p of a.parts) add('Parts', partIcon(p), a.name + ', ' + p.name, p.tech, () => { S.ui.selPart[a.id] = p.id; go('app/' + a.id) })
-	for (const s of S.servers) add('Servers', 'server', s.name, s.role === 'control' ? 'Control server' : s.region + ', ' + s.vcpu + ' vCPU, ' + fmtMb(s.ramMb), () => go('server/' + s.id))
+	for (const s of S.servers) add('Servers', 'server', s.name, s.role === 'control' ? 'Control server' : (LATER ? s.region + ', ' : '') + s.vcpu + ' vCPU, ' + fmtMb(s.ramMb), () => go('server/' + s.id))
 	const pages = [['Home', '', 'home'], ['Apps', 'apps', 'apps'], ['Deployments', 'deployments', 'rocket'], ['Servers', 'servers', 'server'], ['Backups', 'backups', 'shield'], ['Alerts', 'alerts', 'bell'], ['Addresses', 'addresses', 'globe'], ['Activity', 'activity', 'list'], ['Settings', 'settings', 'gear']]
 	for (const [t, to, icon] of pages) add('Go to', icon, t, '', () => go(to))
 	add('Do', 'plus', 'Add an app', 'From a GitHub repository', () => go('new/app'))
@@ -434,7 +446,7 @@ function tick() {
 	advanceDeploys()
 	if (S.updating) {
 		S.updating = Math.min(100, S.updating + rnd(3, 7))
-		if (S.updating >= 100) { S.updating = 0; control().version = control().latest; toast('Stackstead is up to date', 'control-01 now runs ' + control().version + '. Nothing stopped.'); log(S.me.name, 'updated Stackstead to', control().version, 'from 0.6.0-rc.3'); render() }
+		if (S.updating >= 100) { S.updating = 0; control().version = control().latest; toast('Stackstead is up to date', 'control-01 now runs ' + control().version + '. Nothing stopped.'); log(S.me.name, 'updated Stackstead to', control().version, 'from 2.4.1'); render() }
 	}
 	if (tickN % 2) return
 	// every second: the numbers

@@ -1,9 +1,9 @@
-<!-- Production handoff for the interactive Stackstead V8.2 drawing. -->
-# Stackstead V8.2 implementation reference
+<!-- Production handoff for the interactive Stackstead V10 drawing. -->
+# Stackstead V10 implementation reference
 
 ## Scope
 
-V8.2 is an offline interaction reference. The sample workspace, incoming traffic, resource history, assistant, deployments and restore operations are simulated. The running React dashboard and the Go services have not changed. Treat the prototype as a description of appearance and behaviour. The existing platform rules, permissions, API contracts and production tests still apply.
+V10 is an offline interaction reference. The sample workspace, incoming traffic, resource history, assistant, deployments and restore operations are simulated. The running React dashboard and the Go services have not changed. Treat the prototype as a description of appearance and behaviour. The existing platform rules, permissions, API contracts and production tests still apply.
 
 Start with section 1. The tables below identify where to implement each decision. Paths beginning with `web/` are relative to the repository root. Other paths are relative to this folder.
 
@@ -12,12 +12,12 @@ Start with section 1. The tables below identify where to implement each decision
 | Entry point | What opens | Source |
 | --- | --- | --- |
 | `index.html` | Editable workspace overview | Local files in this directory and `core/` |
-| `stackstead-v8.2.html` | Telema app identity | Generated from `index.html` |
+| `stackstead-v10.html` | Telema app identity | Generated from `index.html` |
 | `bingegy-orbit.html` | Bingegy with Orbit and its inspector | Same dashboard with a different starting route |
 | `design-system.html` | Interactive component states, typography, colours and icons | Same dashboard at `#/design` |
 | `bingegy-map.html` | Separate traffic experiment | `flow.html`, `flow.js` and `flow.css` |
 
-Each generated file travels independently. Run `node pack.cjs` in this folder after a source change. The source and packer use only local assets. The 41 base resources in `core/` originated in the earlier prototype. They are now owned here, with local fixes. Some historical function and class names remain. There is no dependency on another drawing directory. Load order matters because the simulator registers actions and views before the V8.2 views replace or extend them.
+Each generated file travels independently. Run `node pack.cjs` in this folder after a source change. The source and packer use only local assets. The 41 base resources in `core/` originated in the earlier prototype. They are now owned here, with local fixes. Some historical function and class names remain. There is no dependency on another drawing directory. Load order matters because the simulator registers actions and views before the V10 views replace or extend them.
 
 Browser-local preferences may be different between HTML files. In production, identify resources with stable workspace and resource IDs. Names, URLs and environment labels can change.
 

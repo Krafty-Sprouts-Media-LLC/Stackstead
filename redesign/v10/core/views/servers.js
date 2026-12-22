@@ -13,7 +13,7 @@ VIEWS.servers = () => `
 		${S.servers.map((s) => `<a class="line" href="#/server/${s.id}">
 			${s.role === 'control' ? `<span class="logo" style="width:34px;height:34px">${LOGO}</span>` : `<span class="mono-tile" style="--h:220">${ic('server', 'sm')}</span>`}
 			<span style="flex:1;min-width:0"><span class="row-flex" style="gap:10px"><b>${s.name}</b>${srvUnreachable(s) ? stateHTML({ tone: 'bad', word: 'Running, but visitors cannot reach it' }) : stateHTML({ tone: s.status, word: s.status === 'warn' ? 'Disk ' + diskPct(s) + '% full' : 'Healthy' })}</span>
-				<span class="small muted">${s.role === 'control' ? 'Control server, Stackstead ' + esc(s.version) : plural(appsOn(s.id).length, 'app')}, ${s.provider} ${s.plan}, ${s.region}, ${s.vcpu} vCPU, ${fmtMb(s.ramMb)}</span></span>
+				<span class="small muted">${s.role === 'control' ? 'Control server, Stackstead ' + esc(s.version) : plural(appsOn(s.id).length, 'app')}, ${LATER ? madeOf(s) + ', ' : ''}${s.vcpu} vCPU, ${fmtMb(s.ramMb)}</span></span>
 			<span class="hide-s" style="width:120px"><span class="small muted">CPU <b data-b="scpu:${s.id}" style="color:var(--ink)">${BIND.scpu(s.id)}</b></span></span>
 			<span class="hide-s" style="width:150px"><span class="small muted">Memory</span>${meter(memPct(s))}</span>
 			<span class="hide-s" style="width:150px"><span class="small muted">Disk</span>${meter(diskPct(s))}</span>
@@ -39,18 +39,18 @@ VIEWS.server = (r) => {
 	const isCtl = s.role === 'control'
 		const noReach = srvUnreachable(s)
 	const parts = [
-		['Helper', 'ok', isCtl ? 'Stackstead ' + s.version : 'Connected, ' + s.latency + ' ms'],
+		['Helper', 'ok', isCtl ? 'Stackstead ' + s.version : LATER ? 'Connected, ' + s.latency + ' ms' : 'Connected, ' + control().version],
 		['Docker', 'ok', '28.1'],
 		['Proxy', noReach ? 'bad' : 'ok', noReach ? 'Visitors cannot reach ports 80 and 443' : 'Answers from outside'],
-		['Firewall', 'ok', 'ufw: 22, 80 and 443 open'],
-		['Updates', 'ok', 'Installed last night'],
+		['Firewall', 'ok', LATER ? 'ufw: 22, 80, 443' : 'ufw, 80 and 443 open'],
+		...(LATER ? [['Updates', 'ok', 'Installed last night']] : []),
 	]
 	const body = tab === 'terminal' ? srvTerminal(s) : tab === 'settings' ? settingsPane(isCtl ? 'control' : 'server', s, 'server/' + s.id + '/settings', r.sub) : isCtl ? ctlOverview(s) : srvOverview(s)
 	return `
 	<header class="app-head">
 		<div class="app-id">${isCtl ? `<span class="logo" style="width:46px;height:46px;border-radius:13px">${LOGO}</span>` : `<span class="mono-tile lg" style="--h:220">${ic('server')}</span>`}<div>
 			<h1 class="h1">${s.name} ${srvUnreachable(s) ? stateHTML({ tone: 'bad', word: 'Running, but visitors cannot reach it' }) : stateHTML({ tone: s.status, word: s.status === 'warn' ? 'Running, disk ' + diskPct(s) + '% full' : 'Healthy' })}</h1>
-			<p class="app-meta"><span>${isCtl ? 'Control server' : plural(appsOn(s.id).length, 'app')}</span><span>${s.provider} ${s.plan}, ${s.region}</span><span>${s.vcpu} vCPU, ${fmtMb(s.ramMb)}, ${s.diskGb} GB, ${s.arch}</span><button class="mono" data-act="copy" data-what="Address" data-a="${s.ip}">${s.ip} ${ic('copy', 'sm')}</button></p>
+			<p class="app-meta"><span>${isCtl ? 'Control server' : plural(appsOn(s.id).length, 'app')}</span>${LATER ? `<span>${madeOf(s)}</span>` : ''}<span>${s.vcpu} vCPU, ${fmtMb(s.ramMb)}, ${s.diskGb} GB, ${s.arch}</span><button class="mono" data-act="copy" data-what="Address" data-a="${s.ip}">${s.ip} ${ic('copy', 'sm')}</button></p>
 		</div></div>
 		<div class="row-flex" style="gap:8px">
 			<button class="btn ghost ai" data-act="ask" data-a="${isCtl ? 'Is the control server healthy?' : 'What fills the disk on ' + s.name + '?'}">${ic('sparkle')}<span class="lbl-s">Ask</span></button>
@@ -71,7 +71,7 @@ function srvFigs(s) {
 	const fullIn = s.id === 'apps-01' ? (S.fixed['p-disk'] ? 'about 9 weeks' : 'about 21 days') : 'months'
 	return `<div class="figs">
 		<div class="fig"><p class="lbl">CPU <span class="muted">of ${s.vcpu}</span></p><p class="v num" data-b="scpu:${s.id}">${BIND.scpu(s.id)}</p></div>
-		<div class="fig"><p class="lbl">Memory in use ${hint('What its parts use right now. Set aside for them: ' + fmtMb(reservedMb(s)) + ', so ' + fmtMb(freeMb(s)) + ' is free for new apps.')}</p><p class="v num" data-b="smem:${s.id}">${BIND.smem(s.id)}</p><p class="n">of ${fmtMb(s.ramMb)}; ${fmtMb(freeMb(s))} free to set aside</p></div>
+		<div class="fig"><p class="lbl">Memory in use ${hint('What its parts use right now; ' + fmtMb(freeMb(s)) + ' is room for new apps.')}</p><p class="v num" data-b="smem:${s.id}">${BIND.smem(s.id)}</p><p class="n">of ${fmtMb(s.ramMb)}; ${fmtMb(freeMb(s))} room for new apps</p></div>
 		<div class="fig"><p class="lbl">Disk</p><p class="v num">${diskPct(s)}<small>%</small></p><p class="n ${diskPct(s) >= 80 ? 'warn-t' : ''}">${fmtGb(s.diskUsed)} of ${s.diskGb} GB, full in ${fullIn}</p></div>
 		<div class="fig"><p class="lbl">Network</p><p class="v num" data-b="snet:${s.id}">${BIND.snet(s.id)}</p></div>
 	</div>`
@@ -86,7 +86,7 @@ function srvOverview(s) {
 		<div style="margin-top:18px"><div class="row-flex" style="justify-content:flex-end;margin-bottom:6px">${segHTML('srvChart', [['cpu', 'CPU'], ['mem', 'Memory'], ['net', 'Network']], k, 'sm')}</div>
 			${chart('srv-' + s.id + k, get, { h: 74, axis: rangeAxis('live'), fmt: (v) => (k === 'net' ? v.toFixed(1) + ' MB/s' : Math.round(v) + '%'), at: rangeAt('live') })}</div>
 
-		<section class="sec"><div class="sec-h"><h2 class="h2">What runs here <span class="sub num">${apps.length}</span> ${hint('Each app with what its parts use now, against the memory set aside for it. Open one to see its parts or move it; a server it does not fit on is not offered.')}</h2></div>
+		<section class="sec"><div class="sec-h"><h2 class="h2">What runs here <span class="sub num">${apps.length}</span> ${hint('Each app with what its parts use now, against its memory limit. Open one to see its parts or move it; a server it does not fit on is not offered.')}</h2></div>
 			<div class="lines">${apps.map((a) => {
 				const open = S.ui.openHostApp === a.id
 				return `<div><button class="line hit" style="width:calc(100% + 24px);text-align:left" data-act="hostApp" data-a="${a.id}" aria-expanded="${open}">${monoTile(a, 'sm')}
@@ -100,7 +100,7 @@ function srvOverview(s) {
 						${hosts().filter((h) => h.id !== s.id).map((h) => freeMb(h) >= appLimit(a) ? `<button class="btn sm ghost" data-act="moveApp" data-a="${a.id}|${h.id}">${ic('arrow')}Move to ${h.name}</button>` : `<span class="small muted" style="margin-left:6px">Not ${h.name}: needs ${fmtMb(appLimit(a))}, has ${fmtMb(freeMb(h))}</span>`).join('')}</div></div>` : ''}
 				</div>`
 			}).join('') || `<p class="empty">Nothing runs here yet. <button class="link" data-act="addTo" data-a="${s.id}">Add its first app</button></p>`}</div>
-			<p class="small muted" style="margin-top:8px">${fmtMb(reservedMb(s) - s.sysMb)} set aside for apps, ${fmtMb(s.sysMb)} for the system, ${fmtMb(freeMb(s))} free. Every part has a limit, so one app cannot starve the rest.</p>
+			<p class="small muted" style="margin-top:8px">${fmtMb(usedMb(s) - s.sysMb)} used by apps, ${fmtMb(s.sysMb)} by the system, ${fmtMb(freeMb(s))} room for new apps. Every part has a limit, so one app cannot starve the rest.</p>
 		</section>
 
 		<section class="sec"><div class="sec-h"><h2 class="h2">What fills the disk</h2>${s.oldImagesGb ? `<button class="btn sm" data-act="cleanDisk" data-a="${s.id}">${ic('broom')}Clear ${s.oldImagesGb} GB</button>` : ''}</div>
@@ -110,9 +110,9 @@ function srvOverview(s) {
 		</section>
 	</div>
 	<aside class="side-col">
-		<div class="blk"><p class="lbl">Provider</p><p class="val">${s.provider} ${s.plan}, ${s.region}</p><p class="note">Joined ${when(s.since)}</p></div>
+		<div class="blk"><p class="lbl">${LATER ? 'Provider' : 'Joined'}</p><p class="val">${LATER ? madeOf(s) : when(s.since)}</p></div>
 		<div class="blk"><p class="lbl">System</p><p class="val">${s.os}, ${s.arch}</p><p class="note">Security updates install by themselves at 03:00 your time</p></div>
-		<div class="blk"><p class="lbl">Security</p><p class="val">Firewall on, SSH keys only</p><a class="link small" href="#/server/${s.id}/settings/security">Change</a></div>
+		<div class="blk"><p class="lbl">Security</p><p class="val">Firewall on, 80 and 443 open</p><a class="link small" href="#/server/${s.id}/settings/security">Change</a></div>
 		<div class="blk"><p class="lbl">Builds</p><p class="val">${sVal('server', s, SETTINGS.server[3].lines[0]) ? 'Run here, ' + fmtMb(s.buildMb) + ' each' : 'Run on apps-01'}</p><p class="note">${s.vcpu === 1 ? 'One CPU: building here would starve its apps' : 'At most ' + Math.min(2, s.vcpu) + ' at a time'}</p><a class="link small" href="#/server/${s.id}/settings/builds">Change</a></div>
 		<div class="blk"><p class="lbl">Backups</p><p class="val">The server itself needs none</p><p class="note">Its apps’ databases and folders are backed up to R2 every night</p></div>
 	</aside></div>`
@@ -130,11 +130,11 @@ function ctlOverview(s) {
 			</div>
 		</section>
 		<section class="sec"><h2 class="h2">Servers it talks to</h2>
-			<div class="lines">${hosts().map((h) => `<a class="line" href="#/server/${h.id}">${dotFor(h.status)}<b style="flex:1">${h.name}</b><span class="small muted">${h.latency} ms, helper ${esc(s.version)}</span>${ic('right', 'muted')}</a>`).join('')}</div>
+			<div class="lines">${hosts().map((h) => `<a class="line" href="#/server/${h.id}">${dotFor(h.status)}<b style="flex:1">${h.name}</b><span class="small muted">${LATER ? h.latency + ' ms, ' : ''}helper ${esc(s.version)}</span>${ic('right', 'muted')}</a>`).join('')}</div>
 		</section>
 	</div>
 	<aside class="side-col">
-		<div class="blk"><p class="lbl">Provider</p><p class="val">${s.provider} ${s.plan}, ${s.region}</p></div>
+		${LATER ? `<div class="blk"><p class="lbl">Provider</p><p class="val">${madeOf(s)}</p></div>` : ''}
 		<div class="blk"><p class="lbl">Runs only Stackstead</p><p class="note">No apps run here, so a busy app can never slow the dashboard.</p></div>
 	</aside></div>`
 }
@@ -168,7 +168,7 @@ function resetJoin() { S.join = { phase: 'name', name: 'apps-03', role: 'apps', 
 resetJoin()
 const JOIN_STEPS = [
 	['It called in', 'From 203.0.113.91, 3 seconds after the command ran'],
-	['What it is', 'Ubuntu 24.04, 2 vCPU, 4 GB, 80 GB, x86. Hetzner CPX21 in Nuremberg'],
+	['What it is', 'Ubuntu 24.04, 2 vCPU, 4 GB, 80 GB, x86'],
 	['System brought up to date', '38 packages, 12 of them security fixes'],
 	['Docker and the proxy', 'Docker 28.1 and Stackstead’s proxy installed'],
 	['Checked from outside', 'Answers on 80 and 443; SSH only with keys'],
@@ -190,7 +190,7 @@ function joinStep() {
 		S.join.phase = 'ready'
 		const id = S.join.name
 		if (!srvOf(id)) S.servers.push({ id, name: id, role: 'server', provider: 'Hetzner', plan: 'CPX21', region: 'Nuremberg', arch: 'x86', vcpu: 2, ramMb: 4096, diskGb: 80, sysMb: 520, diskUsed: 6.2, cpu: 3, net: 0.2, os: 'Ubuntu 24.04', ip: '203.0.113.91', since: Date.now(), status: 'ok', oldImagesGb: 0, buildMb: 1024, latency: 18 })
-		log(S.me.name, 'added the server', id, 'Hetzner CPX21, Nuremberg')
+		log(S.me.name, 'added the server', id, '2 vCPU, 4 GB')
 		toast(id + ' is ready', '2 vCPU, 4 GB. Nothing runs on it yet.')
 	}
 	render()
@@ -220,7 +220,7 @@ VIEWS.joinServer = () => {
 		</section>
 		<section class="sec"><h2 class="h2">Run this on it, as root</h2>
 			<div class="cmd"><span id="joincmd">${esc(joinCmd())}</span><button class="btn xs" data-act="joinCopy">${ic('copy')}Copy</button></div>
-			<p class="small muted" style="margin-top:8px">The code in it works once, for an hour (${live('joinleft')} left). It installs Docker, Stackstead’s helper and the proxy, and brings the system up to date. <button class="ulink" data-act="openSite" data-a="hetzner.com">Or have Stackstead create one at Hetzner</button></p>
+			<p class="small muted" style="margin-top:8px">The code in it works once, for an hour (${live('joinleft')} left). It installs Docker, Stackstead’s helper and the proxy, and brings the system up to date.${LATER ? ' <button class="ulink" data-act="openSite" data-a="hetzner.com">Or have Stackstead create one at Hetzner</button>' : ''}</p>
 			${J.phase === 'wait' ? `<p class="wait"><span class="radar"></span>Waiting for ${esc(J.name)} to call in… <span class="mono muted">${live('joinwait')}</span></p>` : J.phase === 'name' ? `<p class="small muted" style="margin-top:14px">${ic('info', 'sm')} Copy the command; this page moves on by itself when the server calls in.</p>` : ''}
 		</section>
 		${steps}${ready}

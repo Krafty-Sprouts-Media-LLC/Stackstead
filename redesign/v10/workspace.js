@@ -1,4 +1,4 @@
-// Shared navigation, workspace shortcuts and alert inspection for the V8.2 drawing.
+// Shared navigation, workspace shortcuts and alert inspection for the V10 drawing.
 const W = {range:'24h', metric:0, compare:true, layout:'list', scope:'all', pins:['telema','teme','bingegy'], sort:'default'}
 const inspect = document.getElementById('inspect8')
 const brand8 = `<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
@@ -34,11 +34,11 @@ const navigation8 = [
 function top8(){
   const label=S.ui.theme==='dark'?'Use light theme':'Use dark theme'
   const cr=R.name==='design'?[['Design System']]:crumbs()
-  document.title=`${R.name==='home'?'Overview':last(cr)[0]} · Stackstead 8.2`
+  document.title=`${R.name==='home'?'Overview':last(cr)[0]} · Stackstead`
   return `<button class="tool8" data-act="nav" aria-label="Toggle navigation">${ic('sidebar')}</button>
     <span class="rule8"></span><div class="rel">
     <button class="org8" data-act="menu" data-a="org8" aria-expanded="${S.ui.menu==='org8'}">${drawMark82(identityFor82('workspace',S.workspace))}<span>${esc(S.workspace.name)}</span>${ic('expand','sm')}</button>
-    ${S.ui.menu==='org8'?`<div class="menu orgmenu8"><a href="#/settings">${ic('gear')}Workspace settings</a><a href="#/design">${ic('design82')}Design System</a><a href="#/settings/people">${ic('users')}People and access</a></div>`:''}</div>
+    ${S.ui.menu==='org8'?`<div class="menu orgmenu8"><a href="#/settings">${ic('gear')}Workspace settings</a>${LATER?`<a href="#/design">${ic('design82')}Design System</a>`:''}<a href="#/settings/people">${ic('users')}People and access</a></div>`:''}</div>
     ${cr.length>1?`<nav class="trail8">${cr.map(([name,path])=>`<span>/</span>${path?`<a href="#/${path}">${esc(name)}</a>`:`<b>${esc(name)}</b>`}`).join('')}</nav>`:''}
     <span class="grow"></span>
     <button class="search8" data-act="palette" aria-label="Search workspace">${ic('search','sm')}<span>Search anything...</span><kbd>Ctrl K</kbd></button>

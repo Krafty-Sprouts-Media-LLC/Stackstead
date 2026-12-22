@@ -1,4 +1,4 @@
-// V8.2 tool pages use the selected app's real simulation records and a single navigation hierarchy.
+// V10 tool pages use the selected app's real simulation records and a single navigation hierarchy.
 VIEWS.settings=preferences82
 const appView82=VIEWS.app,serverView82=VIEWS.server
 VIEWS.server=r=>{

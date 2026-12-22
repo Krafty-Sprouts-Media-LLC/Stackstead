@@ -13,12 +13,12 @@ try{
    const text=fs.readFileSync(path.join(tmp,file),'utf8')
    for(const [,asset] of text.matchAll(/(?:href|src)="([^"]+)"/g)){
      if(asset.startsWith('data:')||asset.startsWith('#'))continue
-     assert.ok(path.resolve(tmp,asset).startsWith(tmp+path.sep),'Asset outside V8.2 '+asset)
+     assert.ok(path.resolve(tmp,asset).startsWith(tmp+path.sep),'Asset outside V10 '+asset)
      assert.ok(fs.existsSync(path.join(tmp,asset)),asset)
    }
  }
  execFileSync(process.execPath,['pack.cjs'],{cwd:tmp})
- for(const file of ['stackstead-v8.2.html','design-system.html','bingegy-map.html','bingegy-orbit.html']){
+ for(const file of ['stackstead-v10.html','design-system.html','bingegy-map.html','bingegy-orbit.html']){
    const data=fs.readFileSync(path.join(tmp,file),'utf8')
    assert.ok(data===fs.readFileSync(path.join(__dirname,file),'utf8'),'Rebuild '+file)
    assert.doesNotMatch(data,/<script src=|<link rel="stylesheet"|\.\.\/v7\//)

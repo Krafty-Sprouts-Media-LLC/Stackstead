@@ -19,10 +19,10 @@ async function run(){
      ...S.apps.map(app),...S.servers.map(server),
      ...S.deployments.slice(0,3).map(d=>'deploy/'+d.id),
      ...['telema','teme','bingegy'].flatMap(name=>APP_TABS.slice(1).map(([t])=>'app/'+name+'/'+t)),
-     ...['apps-01',control().id].flatMap(id=>['terminal',...SETTINGS[srvOf(id).role].map(s=>'settings/'+s.id)].map(t=>'server/'+id+'/'+t)),
+     ...['apps-01',control().id].flatMap(id=>['terminal','logs',...SETTINGS[srvOf(id).role].map(s=>'settings/'+s.id)].map(t=>'server/'+id+'/'+t)),
      ...SETTINGS.workspace.map(s=>'settings/'+s.id),
      ...['telema','bingegy'].flatMap(name=>s2Targets(appOf(name)).flatMap(t=>SETTINGS[t.scope].map(s=>'app/'+name+'/settings/'+(t.thing.part?t.thing.part.id+':':'')+s.id))),
-     'app/telema/settings/files','restore/telema'
+     'app/telema/settings/files','restore/telema','home-empty','server/'+control().id+'/activity'
     ])]
  })
  const issues=new Map()
