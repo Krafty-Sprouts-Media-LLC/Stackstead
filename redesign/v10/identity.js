@@ -42,6 +42,8 @@ function resolveMark82(r,c=r.config){
   if(mode==='initials'&&typeof c.letters==='string')return {mode,text:c.letters.slice(0,2),color:colours82[c.color]||colours82[0]}
   const custom=mode==='library'&&Object.hasOwn(glyphs82,c.icon)
   if(custom||['server','db'].includes(r.kind))return {mode:custom?'library':'auto',icon:custom?c.icon:r.icon}
+  const preset=['app','new'].includes(r.kind)&&Object.hasOwn(appMarks10,r.key.split(':')[1])?appMarks10[r.key.split(':')[1]]:null
+  if(mode==='auto'&&preset)return {mode,site:preset,repoIcon:true}
   const site=siteArt82.get(r.host)
   if(site&&r.kind==='app')return {mode:mode==='favicon'?'favicon':'auto',site}
   return {mode:mode==='favicon'?'favicon':'auto',text:r.letters,color:r.kind==='workspace'?'#6355d8':`hsl(${Number(r.hue)||220} 56% 44%)`}
@@ -58,6 +60,7 @@ const partMark82=(p,a,size='')=>['db','cache'].includes(p.kind)?drawMark82(ident
 function description82(r,c=r.config){
   const v=resolveMark82(r,c)
   if(v.mode==='library'||v.icon)return glyphs82[v.icon][0]
+  if(v.repoIcon)return 'Automatic · Repository icon'
   if(v.site)return (v.mode==='auto'?'Automatic · ':'')+'Favicon from '+r.host
   if(v.mode==='favicon')return 'No favicon found · Showing initials'
   return v.mode==='auto'?'Automatic · Initials':sources82[v.mode]
@@ -204,17 +207,7 @@ dialog82.addEventListener('click',e=>{
   }
 })
 // The new app's icon becomes permanent only after a successful simulated deployment.
-const createView82=VIEWS.new,completeApp82=addFinish
-VIEWS.new=r=>{
-  const html=createView82(r)
-  if(r.id!=='app')return html
-  if(['deploying','live'].includes(S.add.phase)){
-    const mark=appOf(S.add.repo)?mark8(appOf(S.add.repo)):drawMark82(newResource82())
-    return html.replace(/<h1[^>]*>/,tag=>tag+mark)
-  }
-  if(S.add.phase!=='ready')return html
-  return html.replace('<div id="add-proposal">',()=>`<div id="add-proposal"><div class="panel8 newidentity82">${identityRow82(newResource82())}</div>`)
-}
+const completeApp82=addFinish
 addFinish=function(){
   const id=S.add.repo
   const draft=S.add.iconDraft82?.[id]

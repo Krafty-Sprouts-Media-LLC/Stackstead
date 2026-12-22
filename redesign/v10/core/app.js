@@ -183,7 +183,7 @@ function area() {
 	return n
 }
 function crumbs() {
-	const names = { home: 'Home', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', addresses: 'Addresses', activity: 'Activity', settings: 'Settings' }
+	const names = { home: 'Home', templates: 'Templates', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', addresses: 'Addresses', activity: 'Activity', settings: 'Settings' }
 	if (R.name === 'app') { const a = appOf(R.id); return [['Apps', 'apps'], [a ? a.name : 'Not found']] }
 	if (R.name === 'server') return [['Servers', 'servers'], [R.id]]
 	if (R.name === 'deploy') { const d = S.deployments.find((x) => x.id === R.id); return [['Deployments', 'deployments'], [d ? d.commit : 'Not found']] }
@@ -376,9 +376,9 @@ function paletteItems() {
 	for (const a of S.apps) add('Apps', 'apps', a.name, a.parts.map((p) => p.name).join(', '), () => go('app/' + a.id))
 	if (q) for (const a of S.apps) for (const p of a.parts) add('Parts', partIcon(p), a.name + ', ' + p.name, p.tech, () => { S.ui.selPart[a.id] = p.id; go('app/' + a.id) })
 	for (const s of S.servers) add('Servers', 'server', s.name, s.role === 'control' ? 'Control server' : s.region + ', ' + s.vcpu + ' vCPU, ' + fmtMb(s.ramMb), () => go('server/' + s.id))
-	const pages = [['Home', '', 'home'], ['Apps', 'apps', 'apps'], ['Deployments', 'deployments', 'rocket'], ['Servers', 'servers', 'server'], ['Backups', 'backups', 'shield'], ['Alerts', 'alerts', 'bell'], ['Addresses', 'addresses', 'globe'], ['Activity', 'activity', 'list'], ['Settings', 'settings', 'gear']]
+	const pages = [['Home', '', 'home'], ['Apps', 'apps', 'apps'], ['Templates','templates','templates10'], ['Deployments', 'deployments', 'rocket'], ['Servers', 'servers', 'server'], ['Backups', 'backups', 'shield'], ['Alerts', 'alerts', 'bell'], ['Addresses', 'addresses', 'globe'], ['Activity', 'activity', 'list'], ['Settings', 'settings', 'gear']]
 	for (const [t, to, icon] of pages) add('Go to', icon, t, '', () => go(to))
-	add('Do', 'plus', 'Add an app', 'From a GitHub repository', () => go('new/app'))
+	add('Do', 'plus', 'Add an app', 'GitHub, Docker image, Compose or template', () => go('new/app'))
 	add('Do', 'server', 'Add a server', 'One command', () => go('new/server'))
 	for (const a of S.apps) if (q) add('Do', 'rocket', 'Deploy ' + a.name, 'From ' + a.branch, () => { startDeploy(a.id, { by: 'you' }); go('app/' + a.id + '/deployments') })
 	add('Do', S.ui.theme === 'dark' ? 'sun' : 'moon', S.ui.theme === 'dark' ? 'Use light colours' : 'Use dark colours', '', () => ACT.theme())

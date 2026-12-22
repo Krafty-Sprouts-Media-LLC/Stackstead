@@ -154,6 +154,7 @@ function context82(m){
   if(part)return `<aside class="context82 panel8"><header><h2>${partMark82(part,item)}${esc(part.name)}</h2></header>
     <div class="partstats82">${part.external?badge8('mute','External'):badge8(partState(part).tone,partState(part).word)}<p>${esc(part.tech)}</p>
     ${part.external?'':`<p>${fmtMb(part.mem)} of ${fmtMb(part.memLimit)} memory</p>`}</div>
+    ${canBrowse10(part)?link('Look inside','Browse tables',root+'/database/'+part.id,'database'):''}
     ${part.external?link('Connection','Variables',root+'/variables','braces'):`<a href="#/${root}/logs" data-act="partLogs81" data-a="${part.id}">${ic('logs')}View logs ${ic('right','sm')}</a>`}
     ${link('App',item.name,base,'gear')}</aside>`
   const d=liveDep(item.id)
@@ -172,7 +173,7 @@ function inventoryPrefs82(m,manage=false){
     return `<a href="${m.url(t)}">${partMark82(p,m.item)}<b>${esc(p.name)}</b><span>${p.external?esc(p.tech.split(',')[0]):fmtMb(p.memLimit)+' limit'}</span>
       ${badge8(st.tone,p.status==='failing'?'Restarting':st.word)}${ic('right','sm')}</a>`
   }).join('')
-  if(manage)return `<div class="paths82">${rows}<div class="s7-add"><button class="btn sm" data-act="s2AddPart">${ic('plus','sm')}Add a part</button></div></div>`
+  if(manage)return managedParts10(m,rows)
   return `<section class="panel8 paths82"><header><h2>${ic('layers')}App parts ${amount8(m.targets.length-1)}</h2>${jump8(m.base+'/parts','Manage parts')}</header>${rows}</section>`
 }
 function preferences82(){

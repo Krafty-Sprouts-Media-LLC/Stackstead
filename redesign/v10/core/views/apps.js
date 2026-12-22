@@ -44,7 +44,7 @@ VIEWS.apps = () => {
 }
 
 // ================================================================ one app
-const APP_TABS = [['overview', 'Overview'], ['deployments', 'Deployments'], ['environments', 'Environments'], ['metrics', 'Metrics'], ['logs', 'Logs'], ['terminal', 'Terminal'], ['files', 'Files'], ['variables', 'Variables'], ['domains', 'Addresses'], ['settings', 'Settings'], ['way', 'Stackstead way']]
+const APP_TABS = [['overview', 'Overview'], ['deployments', 'Deployments'], ['environments', 'Environments'], ['metrics', 'Metrics'], ['logs', 'Logs'], ['terminal', 'Terminal'], ['files', 'Files'], ['database', 'Database'], ['variables', 'Variables'], ['domains', 'Addresses'], ['settings', 'Settings'], ['way', 'Stackstead way']]
 
 VIEWS.app = (r) => {
 	const a = appOf(r.id)
@@ -54,7 +54,7 @@ VIEWS.app = (r) => {
 	const st = envSt(a, appState(a)), ld = envLd(a, liveDep(a.id)), web = a.parts.find((p) => p.public)
 	const todo = a.todo.filter((t) => !t.done).length
 	const probs = S.problems.filter((p) => p.app === a.id && curEnv(a) === 'production' && (!S.fixed[p.id] || tab === 'overview' || tab === 'overview-2'))
-	const body = { overview: tabOverview, 'overview-7a': tabOverview7a, 'overview-7b': tabOverview7b, 'overview-2': tabOverview2, 'changes-2': tabChanges2, deployments: tabDeploys7, 'deployments-1': tabDeploys, 'deployments-2': tabDeploys2, environments: tabEnvs7b, 'environments-7a': tabEnvs7, 'environments-1': tabEnvs, metrics: tabMetrics7, 'metrics-1': tabMetrics, logs: tabLogs7, 'logs-1': tabLogs, 'logs-2': tabLogs2, terminal: tabTerminal7, 'terminal-1': tabTerminal, files: tabFiles7, 'files-1': tabFiles, variables: tabVars7b, 'variables-7a': tabVars7, 'variables-1': tabVars, 'variables-2': tabVars2, domains: tabDomains7b, 'domains-7a': tabDomains7, 'domains-1': tabDomains, settings: tabSettings7, 'settings-1': tabSettings, 'settings-2': tabSettings2, way: tabWay, 'overview-3': tabOverview3, 'way-2': tabWay2 }[tab](a, r)
+	const body = { overview: tabOverview, 'overview-7a': tabOverview7a, 'overview-7b': tabOverview7b, 'overview-2': tabOverview2, 'changes-2': tabChanges2, deployments: tabDeploys7, 'deployments-1': tabDeploys, 'deployments-2': tabDeploys2, environments: tabEnvs7b, 'environments-7a': tabEnvs7, 'environments-1': tabEnvs, metrics: tabMetrics7, 'metrics-1': tabMetrics, logs: tabLogs7, 'logs-1': tabLogs, 'logs-2': tabLogs2, terminal: tabTerminal7, 'terminal-1': tabTerminal, files: tabFiles7, database: databaseView10, 'files-1': tabFiles, variables: tabVars7b, 'variables-7a': tabVars7, 'variables-1': tabVars, 'variables-2': tabVars2, domains: tabDomains7b, 'domains-7a': tabDomains7, 'domains-1': tabDomains, settings: tabSettings7, 'settings-1': tabSettings, 'settings-2': tabSettings2, way: tabWay, 'overview-3': tabOverview3, 'way-2': tabWay2 }[tab](a, r)
 	return `
 	<header class="app-head">
 		<div class="app-id">${monoTile(a, 'lg')}<div style="min-width:0">
@@ -85,7 +85,7 @@ VIEWS.app = (r) => {
 	</header>
 	${envBanner(a)}
 	${(tab === 'overview-2') && probs.length ? `<div style="margin-top:18px">${probs.map(problemHTML).join('')}</div>` : ''}
-	<nav class="tabs" aria-label="${esc(a.name)}">${APP_TABS.filter(([k]) => k !== "environments" && k !== "way" && !(k === "way" && typeof WAY2_TABS !== 'undefined' && WAY2_TABS.includes(tab))).map(([k, l]) => `<a href="#/app/${a.id}${k === 'overview' ? "" : '/' + k}" class="${tab === k || tab === k + '-2' || (k === 'overview' && (tab === 'changes-2' || WAY2_TABS.includes(tab))) ? 'on' : ''}">${l}${tab === 'changes-2' && typeof C2_MARKS !== 'undefined' && C2_MARKS[k] ? '<i class="c2mark" aria-label="has changes waiting"></i>' : ''}${k === 'deployments' && running().some((d) => d.app === a.id) ? dotFor('live') : ''}${k === 'way' && todo ? `<span class="cnt num">${todo}</span>` : ''}${k === 'way' && a.exceptions.length ? ic('flag', 'sm warn-t') : ''}</a>`).join('')}</nav>
+	<nav class="tabs" aria-label="${esc(a.name)}">${APP_TABS.filter(([k]) => (k!=="database" || a.parts.some(canBrowse10)) && k !== "environments" && k !== "way" && !(k === "way" && typeof WAY2_TABS !== 'undefined' && WAY2_TABS.includes(tab))).map(([k, l]) => `<a href="#/app/${a.id}${k === 'overview' ? "" : '/' + k}" class="${tab === k || tab === k + '-2' || (k === 'overview' && (tab === 'changes-2' || WAY2_TABS.includes(tab))) ? 'on' : ''}">${l}${tab === 'changes-2' && typeof C2_MARKS !== 'undefined' && C2_MARKS[k] ? '<i class="c2mark" aria-label="has changes waiting"></i>' : ''}${k === 'deployments' && running().some((d) => d.app === a.id) ? dotFor('live') : ''}${k === 'way' && todo ? `<span class="cnt num">${todo}</span>` : ''}${k === 'way' && a.exceptions.length ? ic('flag', 'sm warn-t') : ''}</a>`).join('')}</nav>
 	<div class="tab-body">${body}</div>`
 }
 ACT.openSite = (u) => toast('This would open https://' + u, 'Links to live sites are switched off in the demo.', 'brand')

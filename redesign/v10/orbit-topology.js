@@ -14,11 +14,12 @@ function orbitParts82(a){
   const compute=a.parts.filter(p=>p===web||p.public||['web','proxy','worker','job'].includes(p.kind))
   const services=a.parts.filter(p=>!compute.includes(p))
   if(compute.length===3&&compute[0]===web)compute.unshift(compute.splice(1,1)[0])
+  if(!simple&&(compute.length>3||services.length>4))return null
   return {web,branch,edges,simple,compute,services}
 }
 function orbitMode82(a,shape){
   const preferred=modes81[a.id]||new URLSearchParams(location.hash.split('?')[1]||'').get('view')
-  if(preferred==='list')return 'list'
+  if(!shape||preferred==='list')return 'list'
   return shape&&preferred!=='map'?'orbit':'map'
 }
 function orbitMap82(a,p,shape){

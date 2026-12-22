@@ -1,7 +1,21 @@
-<!-- How to open the V8.2 interactive prototype and repeat its offline checks. -->
-# Stackstead V8.2
+<!-- How to open the V10 interactive prototype and repeat its offline checks. -->
+# Stackstead V10
 
-Double-click `stackstead-v8.2.html` to open Telema on General under App settings. The file includes the sample workspace, fonts, styles and scripts. It works offline and can be moved on its own. All operations are simulated.
+Double-click `stackstead-v10.html` to open Telema on General under App settings. The file includes the sample workspace, fonts, styles and scripts. It works offline and can be moved on its own. All operations are simulated.
+
+## Database
+
+Open `database.html` or choose Database inside Telema. In the Architecture map, select PostgreSQL and choose Look inside. Choose a table to browse its rows, select a row to inspect the fields and copy its JSON, or open Structure to review types. Try the SQL example for grouped counts. Teme has separate content and analytics databases in the picker. These are read-only examples with generated rows. Use sample queries only.
+
+## Add an app and Templates
+
+Open `add-app.html` or choose Apps and then Add an app. Choose a repository, try the Docker image or Compose example, or open the existing Dokploy migration. The account selector and search field filter the sample repositories. An existing app opens its overview. Change the app icon, memory and server, try a private address or a custom domain, and review the summary. Use sample values only.
+
+Open `templates.html` or use Templates in the workspace sidebar. Search by product or service, filter by category, sort by name or memory, and select a star to save a favourite in the current browser. A template opens a breakdown of its services. Use template takes you to the same configuration and deployment preview as the other sources.
+
+The templates are 18 illustrative service plans. Image names, ports, allocations and backup choices demonstrate the interface. No manifests are pulled or run. The Compose reader handles a small indented YAML example with one to four image-based services. It does not interpret the full Compose specification. No files, credentials or configuration are sent anywhere. Deployments last for the current page session.
+
+For the settings, database, migration and file workflows, see [V10-REVIEW.md](V10-REVIEW.md). It includes a walkthrough, the repository comparison and the limits of the simulation.
 
 ## Design System
 
@@ -11,9 +25,9 @@ Open Design System in the workspace sidebar, or double-click `design-system.html
 
 Double-click `bingegy-map.html` for the separate traffic study. Choose a destination such as Redis, then Trace request to follow a round trip. Try Traffic spike or Slow database, change speed, pause motion or switch themes. The map uses synthetic traffic. It starts paused when the browser requests reduced motion.
 
-Orbit is the default Architecture view for all 11 sample apps. To see it in the dashboard, open `bingegy-orbit.html`. It opens the full V8.2 dashboard on Bingegy with Orbit selected. Use Orbit, Map and List to compare views inside Architecture. On small screens the classic map becomes a list, so the selector offers Orbit and List. Choose any part to inspect the same CPU and memory samples as the rest of the dashboard. Pause stops the visual motion while metrics continue to update. Open Telema to see connections for both Web and Worker. Keyboard users can press Tab to reach a part and Enter to inspect it. Orbit respects reduced motion.
+Orbit is the default Architecture view for all 11 sample apps. To see it in the dashboard, open `bingegy-orbit.html`. It opens the full V10 dashboard on Bingegy with Orbit selected. Use Orbit, Map and List to compare views inside Architecture. On small screens the classic map becomes a list, so the selector offers Orbit and List. Choose any part to inspect the same CPU and memory samples as the rest of the dashboard. Pause stops the visual motion while metrics continue to update. Open Telema to see connections for both Web and Worker. Keyboard users can press Tab to reach a part and Enter to inspect it. Orbit respects reduced motion.
 
-Edit `flow.html`, `flow.css` and `flow.js` to change the separate study. Rebuilding generates all four portable files.
+Edit `flow.html`, `flow.css` and `flow.js` to change the separate study. Rebuilding generates all six portable files.
 
 ## App icons and logos
 
@@ -21,7 +35,7 @@ Open General under App settings and choose Change icon. Preview a logo at severa
 
 - Automatic uses bundled artwork for known demo websites and an initial elsewhere. Favicon looks up the current primary domain in this offline sample. No external request is made. Upload a favicon to try artwork from another site.
 - Upload accepts PNG, WebP, SVG and ICO files up to 2 MB. The preview stores a 160 pixel PNG in this browser when storage is available. Choose Auto and save to remove a custom icon.
-- Library has 20 choices. Initials lets you combine one or two letters with eight background colours.
+- Library includes technology and template icons. Initials lets you combine one or two letters with eight background colours.
 - Workspace settings, server settings and database settings offer a similar editor. Open the first group for that resource. The icons are for the dashboard only. No deployed website is changed.
 
 ## What to try
@@ -44,16 +58,19 @@ Open General under App settings and choose Change icon. Preview a logo at severa
 Run these commands from the repository root. The build and isolated rebuild check only need Node.js. The browser checks also use Chrome and Playwright Core from the web dependencies.
 
 ```powershell
-node redesign/v8.2/pack.cjs
-node redesign/v8.2/independent.cjs
-node redesign/v8.2/orbit.cjs
-node redesign/v8.2/studio.cjs
-node redesign/v8.2/identity.cjs stackstead-v8.2.html
-node redesign/v8.2/navigation.cjs stackstead-v8.2.html
-node redesign/v8.2/interiors.cjs stackstead-v8.2.html
-node redesign/v8.2/smoke.cjs stackstead-v8.2.html
-node redesign/v8.2/verify.cjs stackstead-v8.2.html
-node redesign/v8.2/access.cjs stackstead-v8.2.html
-node redesign/v8.2/review.cjs stackstead-v8.2.html
+node redesign/v10/pack.cjs
+node redesign/v10/independent.cjs
+node redesign/v10/creation.cjs stackstead-v10.html
+node redesign/v10/workflows.cjs stackstead-v10.html
+node redesign/v10/database.cjs database.html
+node redesign/v10/orbit.cjs
+node redesign/v10/studio.cjs
+node redesign/v10/identity.cjs stackstead-v10.html
+node redesign/v10/navigation.cjs stackstead-v10.html
+node redesign/v10/interiors.cjs stackstead-v10.html
+node redesign/v10/smoke.cjs stackstead-v10.html
+node redesign/v10/verify.cjs stackstead-v10.html
+node redesign/v10/access.cjs stackstead-v10.html
+node redesign/v10/review.cjs stackstead-v10.html
 ```
 

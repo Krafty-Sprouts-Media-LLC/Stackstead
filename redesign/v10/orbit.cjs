@@ -12,7 +12,7 @@ async function test(){
  p.on('request',r=>{if(/^https?:/.test(r.url()))errors.push(r.url())})
  const click=sel=>p.locator(sel).first().click()
  const mode=v=>click('[data-act=graph81][data-a='+v+']')
- await p.goto(url('stackstead-v8.2.html')+'#/app/bingegy')
+ await p.goto(url('stackstead-v10.html')+'#/app/bingegy')
  assert.equal(await p.locator('[data-act=graph81][data-a=orbit]').count(),1,'Architecture should offer Orbit')
  const height=()=>p.locator('.architecture81').evaluate(e=>e.offsetHeight)
  await p.locator('.orbit82').waitFor()

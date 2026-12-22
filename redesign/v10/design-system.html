@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Stackstead V8.2. Offline drawing generated with pack.cjs. All actions use sample data. -->
+<!-- Stackstead V10. Offline drawing generated with pack.cjs. All actions use sample data. -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -3153,6 +3153,428 @@ body .badge8{font-size:11.5px;font-weight:550}
 
 
 </style>
+  <style>
+/* V10 source selection and catalog share the workspace palette and control geometry. */
+.start10{max-width:1220px;margin:4px auto;color:var(--ink);font-size:14px;line-height:1.5;overflow-wrap:anywhere;--pad10:clamp(18px,2.1cqi,28px)}
+.start10 h1{font-size:29px;letter-spacing:-.045em;font-weight:650;line-height:1.22;margin:0;outline:none}
+.start10 h2{font-size:18px;letter-spacing:-.027em;font-weight:620;line-height:1.4;margin:0}
+.start10 p{color:var(--ink-2);margin:6px 0 0;line-height:1.55}
+.start10 small{display:block;font-size:12.5px;color:var(--ink-3);font-weight:400;margin-top:3px}
+.start10 strong,.start10 b{font-weight:590}
+.start10 button:not(.btn,.sw,.link){font-family:inherit}
+.flex10,.head10,.steps10,.steps10 li,.steps10 span,.filters10,.connected10,.access10,.import10,.access10 a,.tabs10,.tabs10 button,.bar10,.bar10 nav,.bar10 button,.foot10,.catalogHero10,.total10{display:flex;align-items:center;gap:12px}
+.head10,.bar10,.catalogHero10,.total10{justify-content:space-between}
+.head10{margin-bottom:26px}
+.steps10{padding:0;margin:0;list-style:none;gap:0}
+.steps10 li{font-size:13px;font-weight:510;color:var(--ink-3);gap:8px}
+.steps10 li+li:before{content:"";width:clamp(16px,2.8cqi,46px);height:1px;background:var(--line-2);margin:0 5px 0 13px}
+.steps10 span{justify-content:center;border-radius:50%;border:1px solid var(--line-2);background:var(--bg);height:26px;width:26px;font-size:12px}
+.steps10 li[aria-current],.steps10 .past10{color:var(--brand)}
+.steps10 li[aria-current] span{color:var(--brand-ink);background:var(--brand);border-color:var(--brand)}
+.steps10 .past10 span{color:var(--brand);background:var(--brand-soft);border-color:transparent}
+.split10{display:grid;grid-template-columns:minmax(0,1.92fr) minmax(315px,1fr);gap:22px;align-items:start}
+.surface10{border:1px solid var(--line-2);border-radius:var(--radius8);background:var(--bg);box-shadow:var(--lift);min-width:0}
+.source10,.suggest10,.tile10{overflow:hidden}
+.tabs10{padding:0 var(--pad10);gap:clamp(16px,2.2cqi,36px);border-bottom:1px solid var(--line)}
+.tabs10 button{height:61px;gap:8px;font-size:14px;font-weight:520;color:var(--ink-2);position:relative;white-space:nowrap}
+.tabs10 button:hover,.tabs10 button[aria-pressed=true]{color:var(--brand)}
+.tabs10 button[aria-pressed=true]:after{content:"";position:absolute;inset:auto 0 -1px;height:3px;border-radius:3px;background:currentColor}
+.tabs10 [data-a=image] svg{color:#2688ed;width:21px;height:21px}
+.tabs10 [data-a=compose] svg{color:var(--brand)}
+.tabs10 [data-a=gh] svg{color:var(--ink)}
+.tabs10 [data-a=dokploy] svg:first-child{color:var(--ok-t)}
+.sourceBody10{padding:var(--pad10)}
+.connected10{margin-left:auto;color:var(--ok-t);font-size:12.5px;gap:7px}
+.connected10:before,.lang10{content:"";width:8px;height:8px;border-radius:100%;background:var(--ok);display:inline-block;flex-shrink:0}
+.filters10{margin:19px 0 7px;gap:10px}
+.start10 .search10,.start10 .select10{position:relative;display:flex;align-items:center;gap:9px;border:1px solid var(--line-2);border-radius:9px;font-size:13.5px;font-weight:450;margin:0;background:var(--bg);height:40px;color:var(--ink-2);min-width:0}
+.search10{padding:0 12px;flex:1}
+.start10 .search10 input{font:inherit;background:none;color:var(--ink);width:100%;min-width:0;border:none;box-shadow:none;outline:none;padding:0;margin:0;height:auto}
+.search10 input::placeholder{color:var(--ink-3)}
+.search10 button{display:grid;place-items:center}
+.start10 .select10 select{appearance:none;background:none;color:var(--ink);padding:0 32px 0 12px;margin:0;border:none;outline:none;box-shadow:none;font:inherit;height:100%;width:100%;text-overflow:ellipsis;cursor:pointer}
+.select10 option{background:var(--bg);color:var(--ink)}
+.start10 .select10 svg{position:absolute;right:10px;pointer-events:none}
+.filters10 .select10{width:34%;max-width:190px}
+.start10 :is(.search10,.select10):focus-within{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.repo10{width:100%;display:grid;grid-template-columns:40px minmax(0,1fr) minmax(100px,24%) 94px;align-items:center;text-align:left;gap:14px;min-height:83px;border-bottom:1px solid var(--line);padding:12px 0}
+.repo10 strong{font-size:15px;letter-spacing:-.02em}
+.repo10 .mark8,.repoMark10,.stamp10{display:grid;place-items:center;width:40px;height:40px;flex:none;border-radius:11px;background:var(--stamp);box-shadow:inset 0 0 0 1px #1313360b}
+.repo10 .mark8{background:var(--mark)}
+.repoMark10 svg,.stamp10 svg{width:75%;height:75%}
+.repoMeta10{font-size:12.5px;color:var(--ink-2)}
+.lang10{margin-right:7px;background:#efcc38}
+.lang10.TypeScript{background:#3781dc}
+.lang10.PHP{background:#8066bc}
+.import10{justify-content:center;gap:9px;border-radius:8px;font-weight:550;font-size:13px;color:var(--ink);border:1px solid var(--line-2);height:34px;box-shadow:var(--lift);transition:.15s}
+.repo10:hover .import10,.repo10:focus-visible .import10{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.repo10:hover strong,.suggestRow10:hover,.existing10 summary:hover{color:var(--brand)}
+.start10 summary{cursor:pointer;color:var(--ink-2);font-weight:510;font-size:13px}
+.existing10 summary{display:flex;align-items:center;gap:8px;margin-top:18px}
+.existing10[open] summary svg{transform:rotate(90deg)}
+.existing10 b{background:var(--fill);padding:1px 7px;border-radius:5px}
+.access10{background:var(--canvas);border-top:1px solid var(--line);padding:17px var(--pad10);font-size:13px;gap:7px;color:var(--ink-2);flex-wrap:wrap}
+.access10 a{color:var(--brand);font-weight:540;gap:4px}
+.suggest10 .sourceBody10{padding-top:18px}
+.suggest10 p{font-size:13.5px;margin-bottom:9px}
+.suggestRow10{padding:12px 0;text-align:left;width:100%;border-bottom:1px solid var(--line)}
+.suggestRow10 .stamp10{height:36px;width:36px;border-radius:10px}
+.suggestRow10 small{margin:0}
+.suggestRow10>svg{margin-left:auto;color:var(--ink-3)}
+.suggestRow10:last-of-type{border-bottom:none}
+.suggest10 .btn{background:var(--brand-soft);border:none;box-shadow:none;color:var(--brand);width:100%;margin-top:9px;font-size:13.5px;height:39px}
+.suggest10 .btn:hover{color:var(--brand-ink);background:var(--brand)}
+.art10{height:148px;position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(circle,color-mix(in srgb,var(--brand) 17%,transparent) .85px,transparent 1px) 50% 0/14px 14px,linear-gradient(150deg,var(--brand-soft),color-mix(in srgb,var(--bg),var(--brand-soft) 65%))}
+.art10>svg{position:absolute;left:50%;height:100%;width:360px;transform:translateX(-50%)}
+.art10 .stamp10{position:absolute;left:calc(50% - 124px);top:26px;transform:rotate(-12deg);border:3px solid var(--bg);box-shadow:0 6px 12px #38307820,0 1px 3px #38307830}
+.art10 .stamp10:nth-child(3){left:calc(50% + 68px);transform:rotate(10deg);top:18px;width:35px;height:35px}
+.art10 .stamp10:nth-child(4){left:calc(50% + 88px);top:89px;transform:rotate(11deg)}
+.art10 .stamp10:nth-child(5){left:calc(50% - 110px);top:93px;transform:rotate(-5deg);width:32px;height:32px}
+@media(prefers-reduced-motion:no-preference){.pulse10{animation:flow10 18s linear infinite}@keyframes flow10{to{stroke-dashoffset:-160}}}
+.catalogHero10{background:linear-gradient(105deg,var(--bg) 22%,var(--brand-soft));border:1px solid var(--line);border-radius:var(--radius8);overflow:hidden;padding:22px 30px;gap:0}
+.catalogHero10>div:first-child{flex:1;z-index:1}
+.catalogHero10 .art10{width:40%;height:182px;margin:-22px -30px -22px 0;mask-image:linear-gradient(90deg,transparent,#000 18%)}
+.catalogHero10 .art10>svg{width:430px}
+.catalogHero10 .art10 .stamp10:nth-child(4){top:113px}
+.catalogHero10 .search10{max-width:435px;margin-top:17px}
+.bar10{margin:22px 0 19px;flex-wrap:wrap}
+.bar10 nav{gap:3px;flex-wrap:wrap}
+.bar10 button{gap:6px;font-size:13px;color:var(--ink-2);border-radius:8px;padding:8px 11px;font-weight:500}
+.bar10 button:hover{color:var(--brand);background:var(--bg)}
+.bar10 button[aria-pressed=true]{color:var(--brand);background:var(--brand-soft)}
+.bar10 .select10{height:35px;width:144px;font-size:13px}
+.tiles10{display:grid;gap:16px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.tile10{position:relative;transition:border-color .15s,box-shadow .15s}
+.tile10:hover{border-color:color-mix(in srgb,var(--brand) 55%,var(--line));box-shadow:0 4px 14px #32335b0d}
+.mainTile10{display:flex;flex-direction:column;text-align:left;width:100%;height:100%;padding:20px}
+.mainTile10 .flex10{padding-right:24px}
+.mainTile10 strong{font-size:16px;letter-spacing:-.02em}
+.mainTile10 small{margin-top:0}
+.desc10{margin:13px 0 19px;font-size:13.5px;color:var(--ink-2);flex:1}
+.foot10{width:100%;border-top:1px solid var(--line);padding-top:13px;font-size:12.5px;color:var(--ink-3);gap:7px}
+.foot10 span{margin-left:auto;display:flex}
+.mainTile10:hover .foot10 span{color:var(--brand)}
+.foot10 i{margin:0 4px;border-left:1px solid var(--line-2);height:12px}
+.save10{position:absolute;top:18px;right:14px;width:32px;height:32px;display:grid;place-items:center;color:var(--ink-3);border-radius:8px}
+.save10:hover{background:var(--fill)}
+[data-act=star10][aria-pressed=true] svg{color:var(--brand);fill:var(--brand)}
+.empty10{grid-column:1/-1;text-align:center;padding:50px 8px}
+.empty10 h2{margin:10px 0}
+.empty10 button{margin-top:15px}
+.detail10{background:var(--bg);color:var(--ink);width:min(465px,94vw);max-height:90dvh;overflow:auto;border:1px solid var(--line);padding:24px;border-radius:18px;box-shadow:0 15px 90px #10112738;margin:auto}
+.detail10::backdrop{background:#10112765}
+.detail10 header{margin-bottom:18px}
+.detail10 header .btn,.stack10 div>span:last-child,.detail10 footer .primary{margin-left:auto}
+.detail10 .stack10{margin:18px 0}
+.stack10>.flex10,.service10,.flag10,.host10{padding:14px 0;border-bottom:1px solid var(--line)}
+.stack10 .mark8,.service10 .mark8,.host10 .mark8{width:26px;height:26px}
+.stack10>.flex10>svg,.service10>svg{width:26px;color:var(--brand)}
+.detail10 footer,.deploy10 footer{margin-top:22px;flex-wrap:wrap}
+.start10 .note10,.from10{font-size:13px;margin:14px 0 0}
+.start10 .from10{margin:0 0 14px}
+
+/* Configuration and progress retain the same two-column reading order. */
+.setup10{grid-template-columns:minmax(0,1.85fr) minmax(310px,1fr)}
+.sections10{display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.block10,#add-sum,.deploy10,.scan10{padding:var(--pad10)}
+.blockTitle10{margin-bottom:12px;gap:10px}
+.blockTitle10>svg{color:var(--brand);flex:none}
+.blockTitle10 h2{font-size:16px}
+.blockTitle10 .link{margin-left:auto;flex:none}
+.block10 .identityrow82{border:none;padding:13px 0 0;gap:12px}
+.block10 details{margin-top:15px;border-top:1px solid var(--line);padding-top:13px}
+.block10 summary{color:var(--brand)}
+.block10 details>div:not(.checks10){display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:13px;padding:10px 0}
+.block10 .service10:last-child,.flag10:last-child,.host10:last-child{border:0;padding-bottom:0}
+.service10>div,.flag10>div,.block10 .identityrow82>div,.host10>span{min-width:0}
+.service10 .select10{flex:none;margin-left:auto;width:112px;height:34px}
+.service10 .kind10{display:inline-block;font-size:11.5px;vertical-align:2px;background:var(--fill);color:var(--ink-2);padding:1px 5px;border-radius:4px}
+.exception10{border-radius:10px;padding:15px;background:var(--canvas);margin-top:14px}
+.block10 .sw,.host10>span:last-child{margin-left:auto;flex:none}
+.host10{width:100%;text-align:left}
+.host10>span:last-child{text-align:right;font-size:13px}
+.radio10{border:1px solid var(--line-2);height:17px;width:17px;flex:none;border-radius:50%}
+.host10[aria-pressed=true] .radio10{border:5px solid var(--brand)}
+.host10[aria-pressed=true] strong,.host10:hover strong{color:var(--brand)}
+.start10 :is(.block10,.other10) label:not(.select10){display:block;font-size:13px;font-weight:540;margin-top:16px}
+.start10 .input,.start10 textarea{display:block;margin-top:8px;width:100%}
+.start10 textarea{resize:vertical;background:var(--canvas);color:var(--ink);font:13px/1.65 'Geist Mono',monospace;height:222px;border-radius:9px;border:1px solid var(--line-2);padding:14px}
+.start10 .other10 .file10{display:inline-flex;gap:6px;align-items:center;position:relative;color:var(--brand);cursor:pointer;margin-right:16px}
+.file10 input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+.file10:focus-within{outline:2px solid var(--brand)}
+.other10 .link{margin-top:16px}
+.other10 footer{display:flex;gap:14px;align-items:center;justify-content:space-between;margin-top:24px;padding-top:20px;border-top:1px solid var(--line);color:var(--ink-3);font-size:13px;flex-wrap:wrap}
+.other10 footer svg{vertical-align:middle}
+.invalid10{margin-top:14px;color:var(--bad-t)}
+#add-sum{position:sticky;top:20px}
+.summarySource10{margin-top:16px;padding:14px;background:var(--canvas);border-radius:10px}
+.summarySource10 .mark8{height:36px;width:36px}
+#add-sum dl{margin:12px 0}
+#add-sum dl>div,#add-sum dt{display:flex;align-items:center;gap:8px}
+#add-sum dl>div{justify-content:space-between;gap:15px;padding:10px 0}
+#add-sum dt{color:var(--ink-2);font-size:13px;flex-shrink:0}
+#add-sum dd{font-weight:530;font-size:13px;text-align:right;margin:0}
+.meter10{height:6px;border-radius:6px;background:var(--fill-2);display:flex;overflow:hidden;margin-bottom:8px}
+.meter10 i{background:var(--compare)}
+.meter10 i+i{background:var(--brand)}
+#add-sum .btn{width:100%;margin:20px 0 6px;height:auto;min-height:42px;white-space:normal}
+.fix10{color:var(--brand);background:var(--brand-soft);border:none}
+#add-sum .preview10{text-align:center;font-size:12px}
+.scan10,.deploy10{max-width:780px;margin:auto}
+.checks10>div{color:var(--ink-3);padding:10px 0}
+.checks10 .done10,.checks10 .now10{color:var(--ink)}
+.done10 svg{color:var(--ok-t)}
+.now10 svg{color:var(--brand)}
+.scan10 progress,.deploy10 progress{width:100%;height:6px;display:block;accent-color:var(--brand);margin:12px 0}
+.deploy10 pre{white-space:pre-wrap;font:13px/1.85 'Geist Mono',monospace;padding:16px;border-radius:10px;background:var(--rail);color:var(--rail-text);margin:16px 0}
+.deploy10 small{margin-left:auto}
+.source10 .select10 select,.bar10 .select10 select,.block10 .select10 select{border:none!important;box-shadow:none!important;min-height:0!important;height:100%!important;background:transparent!important}
+@container(max-width:940px){
+ .tabs10{gap:15px;padding:0 15px;justify-content:space-between}
+ .tabs10 button{font-size:13px;gap:5px}
+ .split10{grid-template-columns:minmax(0,1.75fr) minmax(280px,1fr);gap:14px}
+ .repo10{grid-template-columns:36px minmax(0,1fr) 86px 76px;gap:9px}
+ .head10{flex-wrap:wrap}
+ .tiles10{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .catalogHero10 .art10{width:325px}
+ .steps10 li+li:before{width:12px}
+}
+@container(max-width:800px){
+ .split10{grid-template-columns:minmax(0,1fr)}
+ #add-sum{position:static}
+ .head10{display:grid;gap:18px;margin-bottom:20px}
+ .head10 h1,.catalogHero10 h1{font-size:25px}
+ .tabs10{justify-content:flex-start;gap:22px}
+ .catalogHero10{padding:20px}
+ .catalogHero10 .art10{display:none}
+ .bar10 nav{gap:0}
+ .bar10 button{padding:6px 9px}
+ .setup10 .block10 .seg{display:flex;flex-wrap:wrap;width:fit-content}
+}
+@container(max-width:560px){
+ .start10{--pad10:16px}
+ .tiles10{grid-template-columns:minmax(0,1fr)}
+ .steps10{flex-wrap:wrap}
+ .steps10 li{font-size:12px;gap:5px}
+ .steps10 li+li:before{width:9px;margin:0 2px 0 6px}
+ .steps10 span{height:20px;width:20px}
+ .tabs10{display:grid;grid-template-columns:1fr 1fr;gap:0 15px;padding:6px 15px}
+ .tabs10 button{height:39px;justify-content:start}
+ .repo10{grid-template-columns:34px minmax(0,1fr) auto;gap:10px;min-height:74px}
+ .repo10 .repoMark10,.repo10 .mark8{height:34px;width:34px}
+ .repoMeta10{display:none}
+ .import10{font-size:12px;padding:0 9px;gap:3px}
+ .filters10{flex-direction:column;align-items:stretch;margin-top:12px}
+ .filters10 .select10{width:100%;max-width:none}
+ .filters10 .search10{flex:none}
+ .repo10 small{font-size:11.5px}
+ .connected10{font-size:11px;gap:4px}
+ .sourceBody10 h2{font-size:16px}
+ .blockTitle10,.service10,.host10,.block10 .identityrow82{flex-wrap:wrap}
+ .blockTitle10 h2,.service10>div{flex:1}
+ .blockTitle10 .link{font-size:12px}
+ .service10 .select10{width:96px}
+ .host10 .mark8{display:none}
+ .host10 small{font-size:11px}
+ .start10 .block10 details>div:not(.checks10){grid-template-columns:1fr}
+ .start10 .block10 .identityrow82 .btn{margin-left:auto}
+ .bar10{margin:15px 0;gap:9px}
+ .bar10 button{font-size:12px}
+ .other10 footer .btn{width:100%}
+ .access10{font-size:12px}
+}
+@container(max-width:355px){
+ .steps10 li{font-size:11.5px}
+ .steps10 li+li:before{width:5px;margin:0 0 0 5px}
+ .import10 svg,.connected10,.service10>svg{display:none}
+ .start10 .block10 .identityrow82{display:flex}
+}
+@media(max-width:475px){.detail10{padding:16px}.detail10 .flex10{gap:8px}.detail10 footer .btn{font-size:12px;padding-inline:9px}}
+
+</style>
+  <style>
+/* V10 action sheets and compact, readable status rows. */
+#work10{width:min(535px,100%);max-width:100%;height:100dvh;max-height:100dvh;inset:0 0 0 auto;margin:0;padding:0;overflow:hidden;border:0;border-left:1px solid var(--line);background:var(--bg);color:var(--ink);box-shadow:-16px 0 75px #0a10361a;font:14px/1.52 Geist,sans-serif;--edge:clamp(18px,3vw,28px);overflow-wrap:anywhere}
+#work10[open]{display:flex;flex-direction:column}
+#work10::backdrop{background:#11152a5c;backdrop-filter:blur(2px)}
+@media(prefers-reduced-motion:no-preference){#work10[open]{animation:enterWork10 .2s ease-out}@keyframes enterWork10{from{transform:translateX(50px);opacity:.4}}}
+#work10>header,.workFoot10,.choices10 button,.toggleFlow10,.partHead10,.partHead10>div,.snippet10>div,.facts10>div,.mvRow10,.mvTop10,.mvBar10,.mvUnit10,.mvUnit10>div{display:flex;align-items:center;gap:13px}
+#work10>header{padding:23px var(--edge);border-bottom:1px solid var(--line)}
+#work10>header .tool8,.choices10 button>svg,.toggleFlow10 .sw{margin-left:auto;flex:none}
+#work10 h2{font-size:21px;line-height:1.27;letter-spacing:-.035em;font-weight:630;margin:3px 0 0;outline:none}
+.workIcon10{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:12px;color:var(--brand);background:var(--brand-soft)}
+.workBody10{flex:1;overflow:auto;overscroll-behavior:contain;padding:var(--edge);display:flex;flex-direction:column;gap:18px}
+.workBody10>*{flex:none;min-width:0}
+.workBody10 p{margin:0;color:var(--ink-2)}
+.workBody10 h3{font-size:15px;font-weight:610;letter-spacing:-.02em;margin:8px 0 -8px}
+.workBody10 .seg{align-self:flex-start;max-width:100%;flex-wrap:wrap}
+.workFoot10{justify-content:space-between;padding:17px var(--edge);border-top:1px solid var(--line);background:var(--bg);flex-wrap:wrap;gap:8px}
+#work10 .btn{height:auto;min-height:36px;white-space:normal}
+#work10 small,.partHead10 small,.mvRow10 small,.mvUnit10 small,.mvBar10 small{display:block;color:var(--ink-3);font-size:12.5px;margin-top:3px;font-weight:410}
+#work10 b,.parts10 b{font-weight:580}
+.choices10 button{width:100%;text-align:left;padding:17px 10px;border-bottom:1px solid var(--line);font-size:14px}
+.choices10 button:hover{background:var(--canvas);border-radius:10px;color:var(--brand)}
+.choices10 button>svg{color:var(--ink-3)}
+.choices10 button:nth-child(2) .workIcon10{color:#227fbf;background:color-mix(in srgb,#227fbf 12%,var(--bg))}
+.choices10 button:nth-child(3) .workIcon10{color:var(--ok-t);background:var(--ok-soft)}
+.choices10 button:nth-child(4) .workIcon10{color:var(--ink);background:var(--fill)}
+.pairFlow10{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.inputFlow10{display:grid;gap:7px;font-size:13px;font-weight:550;min-width:0}
+.inputFlow10 .input{min-width:0;width:100%;font-weight:420;max-width:100%;text-overflow:ellipsis}
+.inputFlow10 textarea.input{height:180px;line-height:1.6;resize:vertical}
+.toggleFlow10{padding:12px 0;border-block:1px solid var(--line)}
+.hintFlow10,.problem10{display:flex;align-items:flex-start;color:var(--ink-2);gap:11px;background:var(--canvas);padding:15px;border-radius:10px;font-size:13px}
+.hintFlow10 svg{color:var(--brand);flex:none;margin-top:1px}
+.problem10{color:var(--bad-t);background:var(--bad-soft)}
+.problem10[hidden]{display:none}
+.partHead10{padding:18px 20px;justify-content:space-between;background:var(--canvas);flex-wrap:wrap}
+.partHead10 .mark8{width:32px;height:32px}
+.snippet10>div,.facts10>div{justify-content:space-between;font-size:13px}
+.snippet10 pre{white-space:pre-wrap;overflow-wrap:anywhere;border-radius:10px;padding:15px;color:#e7e8ff;background:#191d31;font:12px/1.72 'Geist Mono',monospace;margin:8px 0 0}
+.facts10,.trial10{margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.facts10>div,.trial10>div{padding:13px 15px}
+.facts10>div+div,.trial10>div+div{border-top:1px solid var(--line)}
+.facts10 dd{margin:0;font-weight:540;text-align:right}
+.facts10 dt,.trial10 span{color:var(--ink-2)}
+.trial10>div{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:9px;font-size:13px}
+.trial10>div:first-child{background:var(--canvas)}
+@media(max-width:430px){.pairFlow10{grid-template-columns:minmax(0,1fr)}.workFoot10 .btn{font-size:12.5px;padding-inline:9px}.workIcon10{width:34px;height:34px}#work10 h2{font-size:18px}}
+
+/* Migration list, dossier and side-by-side verification. */
+.moveGrid10{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(275px,1fr);gap:20px;align-items:start}
+.mvInfo10{padding:var(--pad10)}
+.mvInfo10>.trial10,.mvInfo10>.facts10,.mvInfo10 .inputFlow10,.block10 .inputFlow10,.block10 .toggleFlow10,.mvInfo10>.hintFlow10{margin-top:16px}
+.mvInfo10>summary{color:var(--ink);font-size:15px;font-weight:590}
+.mvTop10,.mvBar10{flex-wrap:wrap}
+.mvTop10{justify-content:space-between}
+.moveList10 .mvTop10,.moveList10 .mvRow10{padding:20px var(--pad10)}
+.moveList10 .mvRow10{border-top:1px solid var(--line)}
+.moveList10 .mvRow10:hover{background:var(--canvas);color:var(--brand)}
+.mvRow10>span:nth-child(2){flex:1;min-width:0}
+.mvRow10>svg{flex:none;color:var(--brand)}
+.mvUnit10{padding:16px 0;align-items:flex-start;border-bottom:1px solid var(--line);font-size:13px}
+.mvUnit10:last-child{border:none;padding-bottom:0}
+.mvUnit10>svg{flex:none;color:var(--brand)}
+.mvUnit10.done10>svg{color:var(--ok-t)}
+.mvUnit10.now10{color:var(--brand)}
+.mvProgress10{display:flex;gap:5px;margin:17px 0 8px}
+.mvProgress10 i{height:5px;flex:1;background:var(--fill-2);border-radius:4px}
+.mvProgress10 .switched{background:var(--ok)}
+.mvProgress10 .skipped{background:var(--warn)}
+.mvService10{padding:20px 0;border-bottom:1px solid var(--line)}
+.mvService10:last-child{border:none;padding-bottom:0}
+.mvService10>small{margin-top:12px}
+.dnsFlow10{background:var(--canvas);font-size:12.5px;display:flex;align-items:center;gap:10px;border-radius:8px;margin:14px 0;padding:12px;flex-wrap:wrap}
+.dnsFlow10 span{color:var(--brand);font-weight:650}
+.mvBar10{margin-top:16px;justify-content:flex-end;gap:8px}
+.mvBar10:empty{display:none}
+.backMoves10{display:inline-flex;gap:6px;align-items:center;margin:0 0 16px;color:var(--ink-2);font-size:13px}
+.f7 .f7-q.inputFlow10{display:flex}
+.f7 .f7-q #file-q{padding-left:36px!important}
+.f7 .f7-row:has(.menu){z-index:5;position:relative}
+.f7 .f7-table:has(.menu){overflow:visible}
+.f7 .f7-row .menu{right:0;min-width:158px;max-width:200px}
+.f7 .f7-row:nth-last-child(-n+2) .menu{top:-34px!important;right:38px!important}
+.f7 .f7-name span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.f7 .f7-edit{min-height:200px}
+@container(max-width:820px){.moveGrid10{grid-template-columns:minmax(0,1fr)}.mvRow10{flex-wrap:wrap}.mvRow10>span:nth-child(2){min-width:110px}}
+@container(max-width:460px){.mvRow10{gap:9px}.mvRow10>.workIcon10{display:none}.mvTop10{gap:5px}.partHead10{padding:15px}.partHead10 .btn{font-size:13px}.mvInfo10 .trial10>div{padding:12px 8px;font-size:12px}}
+
+</style>
+  <style>
+/* A table browser inside the app workspace. Only the result grid scrolls horizontally. */
+.db10{container-type:inline-size;font-size:13px;color:var(--ink);min-width:0}
+.dbHeader10,.dbHeader10>div,.dbSide10 h2,.dbSide10 button,.dbTop10,.dbTop10 button,.dbRead10,.dbBar10,.dbFoot10,.dbFoot10>div,.dbGrid10 button,.dbQuery10>div,.dbDetails10>div{display:flex;align-items:center;gap:9px}
+.dbHeader10,.dbTop10,.dbFoot10,.dbDetails10>div{justify-content:space-between}
+.dbHeader10,.dbHeader10>div,.dbTop10,.dbFoot10{flex-wrap:wrap}
+.dbHeader10{margin:0 0 16px;color:var(--ink-2);gap:14px}
+.dbHeader10>div{gap:12px;min-width:0}
+.dbHeader10 strong{font-size:15px;color:var(--ink);font-weight:600}
+.dbSchema10{font:12px var(--mono,monospace);overflow-wrap:anywhere}
+.dbRead10{font-weight:550;color:var(--ok-t);gap:5px}
+.dbSurface10{display:grid;grid-template-columns:clamp(195px,19%,248px) minmax(0,1fr);border:1px solid var(--line);background:var(--bg);box-shadow:var(--shadow8);border-radius:var(--radius8);overflow:hidden}
+.dbSide10{padding:20px 12px;border-right:1px solid var(--line);background:color-mix(in srgb,var(--canvas) 45%,var(--bg))}
+.dbSide10 h2{font-size:15px;margin:0 6px 15px;font-weight:600}
+.dbSide10 .dbSearch10{margin-bottom:14px}
+.dbSearch10{display:block;position:relative;min-width:0;color:var(--ink-2)}
+.dbSearch10>.i{position:absolute;top:50%;left:11px;transform:translateY(-50%);pointer-events:none}
+.db10 .dbSearch10 input.input{padding-left:33px!important;width:100%;min-width:0}
+.db10 :is(input,select).input{height:35px;min-height:35px;font-size:13px;min-width:0}
+.db10 select.input{width:auto;max-width:100%;padding-right:32px!important}
+.dbSide10 button{border-radius:8px;width:100%;min-height:38px;margin:3px 0;padding:0 10px;font-weight:500;text-align:left;color:var(--ink-2)}
+.dbSide10 button small{margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums}
+.dbSide10 button:hover,.dbGrid10 tbody tr:hover{background:var(--canvas)}
+.dbSide10 button[aria-pressed=true]{background:var(--brand-soft);color:var(--brand);font-weight:600}
+.dbBody10{min-width:0}
+.dbTop10{padding:19px 21px 15px;gap:12px}
+.dbTop10 h2{font-size:20px;font-weight:610;letter-spacing:-.5px;line-height:1.3;margin-bottom:3px}
+.dbTop10 small,.dbFoot10,.dbQuery10 small,.dbEmpty10 p,.dbDetails10 small{font-size:12.5px;color:var(--ink-2)}
+.dbTop10 .switch8 button{gap:6px;justify-content:center}
+.dbBar10{padding:0 21px 18px}
+.dbBar10 .dbSearch10{width:min(300px,60%)}
+.dbScroll10{overflow:auto;max-height:max(400px,59vh);scrollbar-width:thin;outline-offset:-2px}
+.dbGrid10{border-spacing:0;border-collapse:separate;width:100%;text-align:left;font-size:13px;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dbGrid10 :is(td,th){padding:0 16px;height:44px;border-bottom:1px solid var(--line);vertical-align:middle}
+.dbGrid10 th{height:38px;border-top:1px solid var(--line);font-weight:540;font-size:12.5px;color:var(--ink-2);background:var(--canvas);position:sticky;top:0;z-index:1}
+.dbGrid10 th button{gap:6px;min-height:35px}
+.dbGrid10 th button .i{width:13px;height:13px;opacity:.68}
+.dbGrid10 th button:hover,.dbGrid10 th[aria-sort=ascending],.dbGrid10 th[aria-sort=descending],.dbGrid10 td button{color:var(--brand)}
+#dbResults10 .dbGrid10 tbody tr{cursor:pointer}
+#dbResults10 .dbGrid10 tbody tr:hover{background:color-mix(in srgb,var(--brand-soft) 55%,var(--bg))}
+.dbGrid10 td button{gap:5px;min-height:38px}
+.dbGrid10 code,.dbDetails10 code{font-size:12px}
+.dbGrid10 td:first-child,.dbGrid10 th:first-child{border-right:1px solid var(--line)}
+.dbNull10{font-family:monospace;font-size:12px;color:var(--ink-2)}
+.dbFoot10{padding:12px 18px}
+.dbFoot10>div{gap:6px}
+.dbFoot10 select.input{height:32px;min-height:32px;font-size:12px}
+.dbFoot10 button:disabled{opacity:.45}
+.dbTop10 .switch8{max-width:100%}
+.dbEmpty10{padding:60px 20px;text-align:center}
+.dbEmpty10 h2{margin:12px 0 4px;font-size:18px}
+.dbEmpty10 p{margin-bottom:16px}
+.dbQuery10{padding:4px 20px 18px}
+.dbQuery10 label{font-weight:550}
+.dbQuery10 textarea.input{display:block;margin:8px 0 10px;min-height:90px;width:100%;font-size:13px;line-height:1.65;resize:vertical;background:var(--canvas)}
+.dbQuery10>div{justify-content:space-between;flex-wrap:wrap;margin-bottom:9px}
+.dbQuery10 [role=alert]{color:var(--bad-t);margin-top:10px}
+.dbDetails10>div{border-bottom:1px solid var(--line);padding:13px 0}
+.dbDetails10 small{display:block}
+.dbDetails10 dd{text-align:right}
+#dbMobile10{display:none}
+@container(max-width:920px){
+ .dbSurface10{grid-template-columns:minmax(0,1fr)}
+ .dbSide10{display:none}
+ #dbMobile10{display:block;width:calc(100% - 32px);margin:16px 16px 0}
+ .dbTop10{padding:15px 16px}
+ .dbBar10,.dbQuery10{padding-inline:16px}
+}
+@container(max-width:560px){
+ .dbHeader10>div{width:100%;gap:8px}
+ .dbHeader10 .btn{margin-left:auto;font-size:12px}
+ .dbHeader10 #dbSource10{max-width:calc(100% - 44px)}
+ .dbHeader10>div:nth-child(2){font-size:12px}
+ .dbTop10 .switch8{display:flex;width:100%}
+ .dbTop10 .switch8 button{flex:1;min-width:0;padding:0 7px;font-size:12px}
+ .dbBar10 .dbSearch10{width:auto;flex:1}
+ .dbBar10 select.input{max-width:43%}
+ .dbGrid10 :is(td,th){padding-inline:12px}
+ .dbFoot10{padding:12px;gap:8px}
+}
+@container(max-width:365px){
+ .dbTop10 .switch8 .i,.dbSchema10{display:none}
+ .dbHeader10 .btn{margin-left:0}
+ .dbBar10{flex-wrap:wrap}
+ .dbBar10 .dbSearch10,.dbBar10 select.input{min-width:100%}
+ .dbFoot10>div{width:100%}
+ .dbFoot10 select.input{margin-right:auto}
+ .dbHeader10>div:nth-child(2){justify-content:space-between}
+ .dbHeader10 .btn{width:100%;justify-content:center}
+}
+
+@media(max-width:700px){.toolhead82:has(~ .toolbody82 .db10) .toolacts82{display:none}}
+
+</style>
 <style>/*
 Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font) Geist-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
 
@@ -4051,7 +4473,7 @@ function area() {
 	return n
 }
 function crumbs() {
-	const names = { home: 'Home', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', addresses: 'Addresses', activity: 'Activity', settings: 'Settings' }
+	const names = { home: 'Home', templates: 'Templates', apps: 'Apps', deployments: 'Deployments', servers: 'Servers', backups: 'Backups', alerts: 'Alerts', addresses: 'Addresses', activity: 'Activity', settings: 'Settings' }
 	if (R.name === 'app') { const a = appOf(R.id); return [['Apps', 'apps'], [a ? a.name : 'Not found']] }
 	if (R.name === 'server') return [['Servers', 'servers'], [R.id]]
 	if (R.name === 'deploy') { const d = S.deployments.find((x) => x.id === R.id); return [['Deployments', 'deployments'], [d ? d.commit : 'Not found']] }
@@ -4244,9 +4666,9 @@ function paletteItems() {
 	for (const a of S.apps) add('Apps', 'apps', a.name, a.parts.map((p) => p.name).join(', '), () => go('app/' + a.id))
 	if (q) for (const a of S.apps) for (const p of a.parts) add('Parts', partIcon(p), a.name + ', ' + p.name, p.tech, () => { S.ui.selPart[a.id] = p.id; go('app/' + a.id) })
 	for (const s of S.servers) add('Servers', 'server', s.name, s.role === 'control' ? 'Control server' : s.region + ', ' + s.vcpu + ' vCPU, ' + fmtMb(s.ramMb), () => go('server/' + s.id))
-	const pages = [['Home', '', 'home'], ['Apps', 'apps', 'apps'], ['Deployments', 'deployments', 'rocket'], ['Servers', 'servers', 'server'], ['Backups', 'backups', 'shield'], ['Alerts', 'alerts', 'bell'], ['Addresses', 'addresses', 'globe'], ['Activity', 'activity', 'list'], ['Settings', 'settings', 'gear']]
+	const pages = [['Home', '', 'home'], ['Apps', 'apps', 'apps'], ['Templates','templates','templates10'], ['Deployments', 'deployments', 'rocket'], ['Servers', 'servers', 'server'], ['Backups', 'backups', 'shield'], ['Alerts', 'alerts', 'bell'], ['Addresses', 'addresses', 'globe'], ['Activity', 'activity', 'list'], ['Settings', 'settings', 'gear']]
 	for (const [t, to, icon] of pages) add('Go to', icon, t, '', () => go(to))
-	add('Do', 'plus', 'Add an app', 'From a GitHub repository', () => go('new/app'))
+	add('Do', 'plus', 'Add an app', 'GitHub, Docker image, Compose or template', () => go('new/app'))
 	add('Do', 'server', 'Add a server', 'One command', () => go('new/server'))
 	for (const a of S.apps) if (q) add('Do', 'rocket', 'Deploy ' + a.name, 'From ' + a.branch, () => { startDeploy(a.id, { by: 'you' }); go('app/' + a.id + '/deployments') })
 	add('Do', S.ui.theme === 'dark' ? 'sun' : 'moon', S.ui.theme === 'dark' ? 'Use light colours' : 'Use dark colours', '', () => ACT.theme())
@@ -5414,7 +5836,7 @@ VIEWS.apps = () => {
 }
 
 // ================================================================ one app
-const APP_TABS = [['overview', 'Overview'], ['deployments', 'Deployments'], ['environments', 'Environments'], ['metrics', 'Metrics'], ['logs', 'Logs'], ['terminal', 'Terminal'], ['files', 'Files'], ['variables', 'Variables'], ['domains', 'Addresses'], ['settings', 'Settings'], ['way', 'Stackstead way']]
+const APP_TABS = [['overview', 'Overview'], ['deployments', 'Deployments'], ['environments', 'Environments'], ['metrics', 'Metrics'], ['logs', 'Logs'], ['terminal', 'Terminal'], ['files', 'Files'], ['database', 'Database'], ['variables', 'Variables'], ['domains', 'Addresses'], ['settings', 'Settings'], ['way', 'Stackstead way']]
 
 VIEWS.app = (r) => {
 	const a = appOf(r.id)
@@ -5424,7 +5846,7 @@ VIEWS.app = (r) => {
 	const st = envSt(a, appState(a)), ld = envLd(a, liveDep(a.id)), web = a.parts.find((p) => p.public)
 	const todo = a.todo.filter((t) => !t.done).length
 	const probs = S.problems.filter((p) => p.app === a.id && curEnv(a) === 'production' && (!S.fixed[p.id] || tab === 'overview' || tab === 'overview-2'))
-	const body = { overview: tabOverview, 'overview-7a': tabOverview7a, 'overview-7b': tabOverview7b, 'overview-2': tabOverview2, 'changes-2': tabChanges2, deployments: tabDeploys7, 'deployments-1': tabDeploys, 'deployments-2': tabDeploys2, environments: tabEnvs7b, 'environments-7a': tabEnvs7, 'environments-1': tabEnvs, metrics: tabMetrics7, 'metrics-1': tabMetrics, logs: tabLogs7, 'logs-1': tabLogs, 'logs-2': tabLogs2, terminal: tabTerminal7, 'terminal-1': tabTerminal, files: tabFiles7, 'files-1': tabFiles, variables: tabVars7b, 'variables-7a': tabVars7, 'variables-1': tabVars, 'variables-2': tabVars2, domains: tabDomains7b, 'domains-7a': tabDomains7, 'domains-1': tabDomains, settings: tabSettings7, 'settings-1': tabSettings, 'settings-2': tabSettings2, way: tabWay, 'overview-3': tabOverview3, 'way-2': tabWay2 }[tab](a, r)
+	const body = { overview: tabOverview, 'overview-7a': tabOverview7a, 'overview-7b': tabOverview7b, 'overview-2': tabOverview2, 'changes-2': tabChanges2, deployments: tabDeploys7, 'deployments-1': tabDeploys, 'deployments-2': tabDeploys2, environments: tabEnvs7b, 'environments-7a': tabEnvs7, 'environments-1': tabEnvs, metrics: tabMetrics7, 'metrics-1': tabMetrics, logs: tabLogs7, 'logs-1': tabLogs, 'logs-2': tabLogs2, terminal: tabTerminal7, 'terminal-1': tabTerminal, files: tabFiles7, database: databaseView10, 'files-1': tabFiles, variables: tabVars7b, 'variables-7a': tabVars7, 'variables-1': tabVars, 'variables-2': tabVars2, domains: tabDomains7b, 'domains-7a': tabDomains7, 'domains-1': tabDomains, settings: tabSettings7, 'settings-1': tabSettings, 'settings-2': tabSettings2, way: tabWay, 'overview-3': tabOverview3, 'way-2': tabWay2 }[tab](a, r)
 	return `
 	<header class="app-head">
 		<div class="app-id">${monoTile(a, 'lg')}<div style="min-width:0">
@@ -5455,7 +5877,7 @@ VIEWS.app = (r) => {
 	</header>
 	${envBanner(a)}
 	${(tab === 'overview-2') && probs.length ? `<div style="margin-top:18px">${probs.map(problemHTML).join('')}</div>` : ''}
-	<nav class="tabs" aria-label="${esc(a.name)}">${APP_TABS.filter(([k]) => k !== "environments" && k !== "way" && !(k === "way" && typeof WAY2_TABS !== 'undefined' && WAY2_TABS.includes(tab))).map(([k, l]) => `<a href="#/app/${a.id}${k === 'overview' ? "" : '/' + k}" class="${tab === k || tab === k + '-2' || (k === 'overview' && (tab === 'changes-2' || WAY2_TABS.includes(tab))) ? 'on' : ''}">${l}${tab === 'changes-2' && typeof C2_MARKS !== 'undefined' && C2_MARKS[k] ? '<i class="c2mark" aria-label="has changes waiting"></i>' : ''}${k === 'deployments' && running().some((d) => d.app === a.id) ? dotFor('live') : ''}${k === 'way' && todo ? `<span class="cnt num">${todo}</span>` : ''}${k === 'way' && a.exceptions.length ? ic('flag', 'sm warn-t') : ''}</a>`).join('')}</nav>
+	<nav class="tabs" aria-label="${esc(a.name)}">${APP_TABS.filter(([k]) => (k!=="database" || a.parts.some(canBrowse10)) && k !== "environments" && k !== "way" && !(k === "way" && typeof WAY2_TABS !== 'undefined' && WAY2_TABS.includes(tab))).map(([k, l]) => `<a href="#/app/${a.id}${k === 'overview' ? "" : '/' + k}" class="${tab === k || tab === k + '-2' || (k === 'overview' && (tab === 'changes-2' || WAY2_TABS.includes(tab))) ? 'on' : ''}">${l}${tab === 'changes-2' && typeof C2_MARKS !== 'undefined' && C2_MARKS[k] ? '<i class="c2mark" aria-label="has changes waiting"></i>' : ''}${k === 'deployments' && running().some((d) => d.app === a.id) ? dotFor('live') : ''}${k === 'way' && todo ? `<span class="cnt num">${todo}</span>` : ''}${k === 'way' && a.exceptions.length ? ic('flag', 'sm warn-t') : ''}</a>`).join('')}</nav>
 	<div class="tab-body">${body}</div>`
 }
 ACT.openSite = (u) => toast('This would open https://' + u, 'Links to live sites are switched off in the demo.', 'brand')
@@ -6589,25 +7011,22 @@ ACT.pvDel = (v) => {
 
 </script>
 	<script>
-// Add an app: one page, not a wizard. Pick a repository; Stackstead reads it and
-// fills in the rest the Stackstead way: the parts, what was left out and why
-// (and where each of its jobs goes now), the server it fits, its address, the
-// variables. One Deploy, which streams on the same page, then "Open it".
-
+// App creation draft state, capacity and repository readings for the offline preview.
+VIEWS.new=r=>r.id==='server'?VIEWS.joinServer():createApp10()
 function resetAdd() {
-	S.add = { q: '', repo: null, shown: 0, reading: false, server: null, from: null, keep: {}, managed: {}, mem: {}, vals: {}, addr: 'stackstead', own: '', auto: true, gate: true, backup: null, showAll: false, phase: 'pick', dep: null }
+	S.add = { source:'gh', owner:'', image:'', port:'', compose:'', q: '', repo: null, shown: 0, server: null, from: null, keep: {}, mem: {}, vals: {}, addr: 'stackstead', own: '', auto: true, gate: true, backup: null, phase: 'pick', dep: null }
 }
 resetAdd()
 INPUT.addQ = (v) => { S.add.q = v; render() }
 INPUT.addVal = (v, el) => { S.add.vals[el.dataset.k] = v; drawSummary() }
 INPUT.addOwn = (v) => { S.add.own = v; drawSummary() }
 
-function chosenRead() { return S.add.repo ? READS[S.add.repo] : null }
+function chosenRead() { return S.add.custom || (S.add.repo ? READS[S.add.repo] : null) }
 function addParts() {
 	const rd = chosenRead()
 	if (!rd) return []
 	const out = rd.parts.map((p) => ({ ...p, mem: S.add.mem[p.id] || p.mem }))
-	for (const lo of rd.leftOut) if (S.add.keep[lo.id]) out.push({ id: lo.id, name: lo.name, kind: 'proxy', line: 'Kept anyway: an exception', mem: lo.mem, kept: true })
+	for (const lo of rd.leftOut) if (S.add.keep[lo.id]) out.push({ id: lo.id, name: lo.name, kind: 'proxy', line: 'Kept anyway: an exception', mem: S.add.mem[lo.id] || lo.mem, kept: true })
 	return out
 }
 const addTotal = () => sum(addParts(), (p) => p.mem)
@@ -6620,10 +7039,12 @@ function bestServer() {
 ACT.pickRepo = (id) => {
 	const r = S.repos.find((x) => x.id === id)
 	if (r.added) { go('app/' + r.added); return }
-	S.add.repo = id; S.add.shown = 0; S.add.phase = 'reading'; S.add.keep = {}; S.add.mem = {}; S.add.vals = {}; S.add.showAll = false
+	const pending=pendingMove10(id)
+	if(pending)return go('move/'+pending.id)
+	const draft=S.add; S.add.repo = id; S.add.shown = 0; S.add.phase = 'reading'; S.add.keep = {}; S.add.mem = {}; S.add.vals = {}; S.add.error = null
 	render()
 	const step = () => {
-		if (S.add.repo !== id || S.add.phase !== 'reading') return
+		if (draft!==S.add || S.add.repo !== id || S.add.phase !== 'reading') return
 		S.add.shown++
 		if (S.add.shown >= READS[id].found.length) {
 			S.add.phase = 'ready'
@@ -6631,218 +7052,26 @@ ACT.pickRepo = (id) => {
 			S.add.server = S.add.from && freeMb(srvOf(S.add.from)) >= addTotal() ? S.add.from : fit ? fit.id : null
 			S.add.backup = READS[id].data
 			render()
-			setTimeout(() => $('#add-proposal')?.scrollIntoView({ behavior: keyboardMotion82(), block: 'start' }), 60)
+			startReview10()
 			return
 		}
 		render()
-		setTimeout(step, 420)
+		setTimeout(step, 255)
 	}
-	setTimeout(step, 420)
+	setTimeout(step, 255)
 }
-ACT.addAnother = () => { resetAdd(); render({ top: true }) }
-ACT.addKeep = (id) => { S.add.keep[id] = !S.add.keep[id]; const best = bestServer(); if (S.add.server && freeMb(srvOf(S.add.server)) < addTotal()) S.add.server = best ? best.id : null; render() }
+ACT.addAnother = () => backToSources10()
+ACT.addKeep = (id) => { S.add.keep[id] = !S.add.keep[id]; const best = bestServer(); if (!S.add.server || freeMb(srvOf(S.add.server)) < addTotal()) S.add.server = best ? best.id : null; render() }
 ACT.addServer = (id) => { if (freeMb(srvOf(id)) < addTotal()) return; S.add.server = id; render() }
 ACT.addAddr = (v) => { S.add.addr = v; render() }
 ACT.addMem = (v) => { const [pid, mb] = v.split(':'); S.add.mem[pid] = +mb; render() }
 ACT.addFlag = (k) => { S.add[k] = !S.add[k]; render() }
-ACT.addShowAll = () => { S.add.showAll = !S.add.showAll; render() }
-ACT.addFocusNeed = () => { const el = $$('[data-in="addVal"]').find((x) => !x.value.trim()); if (el) { el.focus(); el.scrollIntoView({ block: 'center', behavior: keyboardMotion82() }) } }
 
-function nameOf() { const r = S.repos.find((x) => x.id === S.add.repo); return r ? r.name : '' }
+function nameOf() { if(S.add.custom)return S.add.custom.name; const r = S.repos.find((x) => x.id === S.add.repo); return r ? r.name : '' }
 function missing() { const rd = chosenRead(); return rd ? rd.vars.filter((v) => v.to === 'need' && !(S.add.vals[v.k] || '').trim()) : [] }
 
-function drawSummary() {
-	const el = $('#add-sum')
-	if (el) el.innerHTML = summaryHTML()
-}
-function summaryHTML() {
-	const rd = chosenRead(), name = nameOf(), parts = addParts(), srv = S.add.server ? srvOf(S.add.server) : null
-	const miss = missing()
-	const managed = parts.filter((p) => p.managed).length
-	const todos = rd.leftOut.filter((lo) => lo.todo && !S.add.keep[lo.id]).length
-	const exc = rd.leftOut.filter((lo) => S.add.keep[lo.id]).length
-	const addr = S.add.addr === 'stackstead' ? S.add.repo + '.' + S.workspace.domain : S.add.addr === 'own' ? S.add.own || 'your domain' : 'None'
-	const rows = [
-		['Parts', parts.length + (managed ? ', ' + managed + ' run by Stackstead' : '') + (rd.leftOut.length && !exc ? ', ' + rd.leftOut.map((l) => l.name).join(', ') + ' left out' : '')],
-		['Server', srv ? srv.name : 'None fits'],
-		['Memory', fmtMb(addTotal())],
-		['Address', addr],
-		['Variables', miss.length ? miss.length + ' still need you' : 'All set'],
-	]
-	if (todos) rows.push(['To do', plural(todos, 'item') + ' for ' + name])
-	if (exc) rows.push(['Exceptions', String(exc)])
-	const ready = !miss.length && srv && !(S.add.addr === 'own' && !S.add.own.trim())
-	return `<h2 class="h2">Summary</h2>
-		<div style="margin-top:6px">${rows.map(([k, v]) => `<div class="kv" style="border-top:1px solid var(--line)"><span>${k}</span><span>${esc(v)}</span></div>`).join('')}</div>
-		${ready ? `<button class="btn primary go-btn" data-act="addDeploy">${ic('rocket')}Deploy ${esc(name)}</button><p class="small muted" style="text-align:center;margin-top:8px">Everything else is ready.</p>`
-			: `<button class="btn go-btn" data-act="addFocusNeed">${!srv ? 'No server has room' : miss.length ? esc(miss[0].k) + ' still needs a value' : 'Type your domain'}</button><p class="small muted" style="text-align:center;margin-top:8px">${!srv ? 'Add a server, or leave out a part.' : 'Everything else is ready.'}</p>`}`
-}
-
-function memSeg(p, srv) {
-	const free = srv ? freeMb(srv) + p.mem - 0 : 99999
-	const room = srv ? freeMb(srv) - (addTotal() - p.mem) : 99999
-	const opts = [128, 256, 384, 512, 768, 1024].filter((m) => m <= room || m === p.mem)
-	return segHTML('addMem', opts.map((m) => [p.id + ':' + m, fmtMb(m)]), p.id + ':' + p.mem, 'sm')
-}
-
-VIEWS.new = (r) => (r.id === 'server' ? VIEWS.joinServer() : addAppView())
-function addAppView() {
-	const A = S.add, rd = chosenRead(), name = nameOf()
-	if (A.phase === 'deploying' || A.phase === 'live') return addDeployView()
-	const q = A.q.trim().toLowerCase()
-	const repos = S.repos.filter((r) => !q || (r.name + ' ' + r.full).toLowerCase().includes(q)).sort((x, y) => !!x.added - !!y.added || y.pushed - x.pushed)
-	const fromSrv = A.from ? srvOf(A.from) : null
-
-	const pick = `<section>
-		<h2 class="h2">Where its code is</h2>
-		<div style="margin-top:10px">${segHTML('codeFrom', [['gh', ic('github', 'sm') + 'GitHub'], ['image', 'An image'], ['compose', 'A Compose file'], ['dokploy', 'From Dokploy']], 'gh', 'sm')}</div>
-		${A.repo ? `<div class="line" style="margin-top:12px;border-radius:12px;background:var(--fill);padding:10px 14px">${ic('github')}<span style="flex:1;min-width:0"><b>${esc(name)}</b> <span class="mono small muted">${esc(S.repos.find((x) => x.id === A.repo).full)}, main</span></span><button class="ulink small" data-act="addAnother">Choose another</button></div>`
-			: `<label class="searchbox" style="margin-top:14px;display:block;max-width:420px">${ic('search', 'sm')}<input id="addq" class="input" placeholder="Type to find a repository (try hap)" value="${esc(A.q)}" data-in="addQ" autocomplete="off"></label>
-			<div class="lines repo-list">${repos.map((r) => `<a class="line repo" href="#/new/app" data-act="pickRepo" data-a="${r.id}">${ic('github', 'muted')}<span style="flex:1;min-width:0"><b>${esc(r.name)}</b> <span class="mono small muted">${esc(r.full)}</span><span class="small muted" style="display:block">${r.added ? 'Already here' : esc(r.what)}</span></span>${r.added ? `<span class="tag ok">Added</span>` : `<span class="small muted hide-s">pushed ${agoText(r.pushed)}</span>`}${ic('right', 'muted')}</a>`).join('') || '<p class="empty">No repository called that. <button class="link" data-act="openSite" data-a="github.com/apps/stackstead">Share more on GitHub</button></p>'}</div>`}
-	</section>`
-
-	if (!rd) return `<header><h1 class="h1">Add an app</h1><p class="lead">Say where its code is. Stackstead reads it and fills in the rest; you change only what you want different.</p>${fromSrv ? `<p class="small" style="margin-top:8px">${ic('server', 'sm brand-t')} For <b>${esc(fromSrv.name)}</b>: ${fromSrv.vcpu} vCPU, ${fmtMb(fromSrv.ramMb)}, ${fmtMb(freeMb(fromSrv))} free.</p>` : ''}</header><div style="margin-top:28px;max-width:760px">${pick}</div>`
-
-	const found = `<section class="sec" style="margin-top:30px"><h2 class="h2">${A.phase === 'reading' ? ic('spin', 'spin brand-t') + 'Reading ' + esc(name) : 'Read just now'}</h2>
-		<div class="found">${rd.found.slice(0, A.phase === 'reading' ? A.shown : 99).map(([t]) => `<div>${ic('check')}<span>${t}</span></div>`).join('')}</div></section>`
-	if (A.phase === 'reading') return `<header><h1 class="h1">Add an app</h1><p class="lead">Reading the repository.</p></header><div style="margin-top:28px;max-width:760px">${pick}${found}</div>`
-
-	const srv = A.server ? srvOf(A.server) : null
-	const parts = addParts()
-	const counts = {}
-	for (const v of rd.vars) counts[v.to] = (counts[v.to] || 0) + 1
-	const toWord = { need: 'need you', set: 'set by Stackstead', default: 'keep their defaults', empty: 'left empty', out: 'left out' }
-	const goesIcon = { proxy: ['shield', 'ok-t', "Stackstead's proxy"], address: ['globe', 'ok-t', 'Its address'], todo: ['list', 'brand-t', 'Its To do'], none: ['check', 'muted', 'Not needed'], stackstead: ['shield', 'ok-t', 'Stackstead'] }
-	const fitTxt = (h) => { const need = addTotal(), free = freeMb(h); return free >= need ? `<span class="ok-t">Fits.</span> ${fmtMb(free - need)} left after` : `<span class="warn-t">Does not fit: ${esc(name)} needs about ${fmtMb(need)}.</span>` }
-
-	return `<header><h1 class="h1">Add ${esc(name)}</h1><p class="lead">What Stackstead found, and what it would do the Stackstead way. Everything is chosen; change a line only if it is wrong.</p></header>
-	<div class="a-grid" style="margin-top:28px">
-		<div style="min-width:0">
-			${pick}${found}
-			<div id="add-proposal">
-			<section class="sec"><h2 class="h2">What it is <span class="sub num">${parts.length} ${parts.length === 1 ? 'part' : 'parts'}</span></h2>
-				${parts.map((p) => `<div class="a-part"><span class="pi">${ic(partIcon({ kind: p.kind }))}</span>
-					<div style="flex:1;min-width:0"><p><b>${esc(p.name)}</b> ${p.public ? '<span class="tag">Public</span>' : p.managed ? '<span class="tag ok">Run by Stackstead</span>' : p.kept ? '<span class="tag warn">Exception</span>' : '<span class="tag">Private</span>'}</p><p class="small muted" style="margin-top:2px">${p.line}</p>
-						<div class="row-flex small" style="margin-top:8px;gap:8px"><span class="muted">Memory</span>${memSeg(p, srv)}${p.mem === (rd.parts.find((x) => x.id === p.id) || {}).mem ? '<span class="tag brand" style="height:18px">suggested</span>' : ''}</div></div></div>`).join('')}
-			</section>
-
-			${rd.leftOut.length ? `<section class="sec"><h2 class="h2">Left out, the Stackstead way ${hint('A part whose only job Stackstead already does, once, for every app, is left out. Each thing it did is shown with where it goes now. Keeping it is allowed; it is then an exception, marked on the app and counted on Home.')}</h2>
-				${rd.leftOut.map((lo) => `<div class="a-part" style="border-top:0;padding-bottom:4px"><span class="pi" style="background:var(--warn-soft);color:var(--warn)">${ic('ban')}</span>
-					<div style="flex:1;min-width:0"><div class="row-flex" style="justify-content:space-between"><p><b>${esc(lo.name)}</b> <span class="muted">${S.add.keep[lo.id] ? 'kept anyway, as an exception' : 'left out'}</span></p><span class="row-flex small" style="gap:8px">Keep it anyway ${sw(S.add.keep[lo.id], 'addKeep', lo.id, 'Keep ' + lo.name + ' anyway')}</span></div>
-						<p class="small muted">${esc(lo.why)}</p>
-						${S.add.keep[lo.id] ? '' : `<div class="out-box">${lo.lines.map(([cfg, job, to, where]) => { const g = goesIcon[to]; return `<div class="out-row"><span><code>${esc(cfg)}</code><span class="small muted" style="display:block;margin-top:2px">${esc(job)}</span></span>${ic('arrow', 'muted')}<span class="row-flex" style="gap:7px;flex-wrap:nowrap">${ic(g[0], 'sm ' + g[1])}<span>${esc(where)}</span></span></div>` }).join('')}</div>`}
-					</div></div>`).join('')}
-			</section>` : ''}
-
-			<section class="sec"><h2 class="h2">Where it runs</h2>
-				${fromSrv && freeMb(fromSrv) < addTotal() ? `<p class="small warn-t" style="margin-top:6px">${esc(fromSrv.name)} was chosen from Home, but ${esc(name)} needs about ${fmtMb(addTotal())} and it has ${fmtMb(freeMb(fromSrv))}. ${srv ? esc(srv.name) + ' is chosen instead.' : ''}</p>` : ''}
-				<div class="srv-pick">${hosts().map((h) => { const fits = freeMb(h) >= addTotal(); return `<button class="srv ${S.add.server === h.id ? 'on' : ''} ${fits ? '' : 'no'}" data-act="addServer" data-a="${h.id}" ${fits ? '' : 'aria-disabled="true"'}><b>${h.name}</b><span class="small muted" style="display:block">${h.vcpu} vCPU, ${fmtMb(h.ramMb)}, ${fmtMb(freeMb(h))} free</span><span class="small" style="display:block;margin-top:4px">${fitTxt(h)}</span></button>` }).join('')}</div>
-				${srv && srv.vcpu === 1 ? `<p class="small muted" style="margin-top:8px">${esc(srv.name)} has one CPU, so ${esc(name)} is built on apps-01 and only runs here. No CPU limit is offered.</p>` : ''}
-			</section>
-
-			<section class="sec"><h2 class="h2">Its address</h2>
-				<div style="margin-top:10px">${segHTML('addAddr', [['stackstead', 'A Stackstead address'], ['own', 'My own domain'], ['none', 'None, keep it private']], S.add.addr, 'sm')}</div>
-				${S.add.addr === 'stackstead' ? `<p class="row-flex" style="margin-top:12px;gap:8px">${ic('lock', 'ok-t')}<span class="mono">https://${esc(S.add.repo)}.${esc(S.workspace.domain)}</span><span class="muted small">ready the moment it is live, with HTTPS</span></p>`
-					: S.add.addr === 'own' ? `<div style="margin-top:12px;max-width:460px"><input id="addown" class="input" placeholder="app.example.com" value="${esc(S.add.own)}" data-in="addOwn"><p class="small muted" style="margin-top:6px">After Deploy you get the one DNS record to add; the certificate follows by itself.</p></div>`
-					: `<p class="small muted" style="margin-top:12px">No address: it is reached only by its own parts.</p>`}
-				${rd.leftOut.some((lo) => lo.lines.some((l) => l[2] === 'address')) && !Object.values(S.add.keep).some(Boolean) ? `<p class="small" style="margin-top:8px">${ic('check', 'sm ok-t')} Uploads up to 40 MB on this address, as nginx allowed.</p>` : ''}
-			</section>
-
-			<section class="sec"><h2 class="h2">What it needs <span class="sub">${rd.vars.length} variables in .env.example</span></h2>
-				<p class="small" style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 16px">${Object.entries(counts).map(([k, n]) => `<span><b class="${k === 'need' ? 'warn-t' : ''}">${n}</b> ${toWord[k]}</span>`).join('')}</p>
-				<div class="vgroup">${rd.vars.filter((v) => v.to === 'need').map((v) => `<div class="vrow"><div><span class="mono" style="font-weight:500">${esc(v.k)}</span><span class="tiny muted" style="display:block">${esc(v.note)}</span></div><input class="input mono ${(S.add.vals[v.k] || '').trim() ? '' : 'need'}" id="v-${v.k}" data-in="addVal" data-k="${v.k}" value="${esc(S.add.vals[v.k] || '')}" placeholder="Paste it here" autocomplete="off"></div>`).join('')}</div>
-				${S.add.showAll ? `<div class="vgroup">${rd.vars.filter((v) => v.to !== 'need').map((v) => `<div class="vrow"><span class="mono small">${esc(v.k)}</span><span class="small"><span class="tag ${v.to === 'set' ? 'ok' : v.to === 'out' ? 'warn' : ''}">${toWord[v.to]}</span> <span class="muted">${esc(v.note)}</span></span></div>`).join('')}</div>` : ''}
-				<p style="margin-top:10px"><button class="ulink small" data-act="addShowAll">${S.add.showAll ? 'Show only what needs you' : 'Show all ' + rd.vars.length}</button></p>
-			</section>
-
-			<section class="sec"><h2 class="h2">Decided for you</h2>
-				<div style="margin-top:4px">
-					<div class="sline" style="border-top:0"><div class="sl"><span>Deploys again on every push to <code>main</code></span><span class="sh">Off means it changes only when you press Deploy.</span></div>${sw(S.add.auto, 'addFlag', 'auto')}</div>
-					<div class="sline"><div class="sl"><span>Goes live only once it answers</span><span class="sh">The version before keeps serving until the new one does.</span></div>${sw(S.add.gate, 'addFlag', 'gate')}</div>
-					<div class="sline"><div class="sl"><span>${rd.data ? 'Backed up every night at ' + S.backups.at : 'No backup'}</span><span class="sh">${rd.data ? 'Its databases and folders, kept 14 nights in R2.' : esc(name) + ' keeps no data on the server.'}</span></div>${sw(S.add.backup, 'addFlag', 'backup')}</div>
-				</div>
-			</section>
-			</div>
-		</div>
-		<aside class="a-sum" id="add-sum">${summaryHTML()}</aside>
-	</div>`
-}
-ACT.codeFrom = (v) => { if (v === 'dokploy') return go('moves'); if (v !== 'gh') toast('Drawn later', 'An image and a Compose file use the same page after the first step.', 'brand') }
-
-// ---------------------------------------------------------------- deploying, on the same page
-ACT.addDeploy = () => {
-	const rd = chosenRead(), name = nameOf(), srv = srvOf(S.add.server)
-	const steps = [
-		['Build the image' + (rd.parts[0].line.includes('app/Dockerfile') ? ' from app/Dockerfile' : ''), ['#1 load build definition from ' + (rd.parts[0].line.includes('app/') ? 'app/Dockerfile' : 'Dockerfile'), '#4 FROM node:22-alpine', '#7 RUN npm ci --omit=dev', 'added 68 packages in 4s', '#9 exporting to image done']],
-	]
-	for (const p of rd.parts.filter((p) => p.managed)) steps.push(['Create ' + p.name, [p.name + ' started on ' + srv.name, 'Its URL is set on ' + name]])
-	steps.push(['Start ' + name, ['Started ' + S.add.repo + '-' + rd.parts[0].id + '-1 on ' + srv.name, 'Listening on port ' + (S.add.repo === 'imagepressor' ? 8080 : 3000)]])
-	steps.push(['Wait until it answers', ['GET /healthz 200 in 8 ms', 'Healthy 3 times in a row']])
-	if (S.add.addr !== 'none') steps.push(['Give it its address and HTTPS', ['Certificate issued for ' + (S.add.addr === 'own' ? S.add.own : S.add.repo + '.' + S.workspace.domain), 'Visitors can reach it']])
-	S.add.phase = 'deploying'
-	S.add.dep = { steps, step: 0, shown: 0, log: [], at: Date.now(), stepAt: [Date.now()] }
-	render({ top: true })
-	const run = () => {
-		const D = S.add.dep
-		if (!D || S.add.phase !== 'deploying') return
-		const cur = D.steps[D.step]
-		if (D.shown < cur[1].length) { D.log.push(cur[1][D.shown]); D.shown++ }
-		else if (D.step < D.steps.length - 1) { D.step++; D.shown = 0; D.stepAt[D.step] = Date.now() }
-		else { addFinish(); return }
-		render()
-		setTimeout(run, 650)
-	}
-	setTimeout(run, 400)
-}
-ACT.addCancel = () => { S.add.phase = 'ready'; S.add.dep = null; toast('Stopped', 'Nothing was created.'); render() }
-function addFinish() {
-	const rd = chosenRead(), name = nameOf(), id = S.add.repo
-	const keptOut = rd.leftOut.filter((lo) => S.add.keep[lo.id])
-	const app = {
-		id, name, what: S.repos.find((r) => r.id === id).what, fw: 'Express', mono: name.slice(0, name.length > 5 ? 1 : 2), hue: 300 + (id.length * 13) % 60,
-		repo: S.repos.find((r) => r.id === id).full, branch: 'main', server: S.add.server, address: S.add.addr === 'own' ? S.add.own : id + '.' + S.workspace.domain, rps: 0.4,
-		parts: addParts().map((p) => part(p.id, p.name, p.kind, { tech: p.managed ? 'Run by Stackstead' : p.kept ? 'Kept as an exception' : p.line.replace(/<[^>]+>/g, '').split(',')[0], memLimit: p.mem, mem: Math.round(p.mem * 0.4), cpu: 1, public: !!p.public && S.add.addr !== 'none', managed: !!p.managed, port: p.public ? 3000 : null, reaches: [] })),
-		todo: [{ t: 'Listens on PORT, on all addresses', done: true }, { t: 'Answers GET /healthz quickly', done: true }].concat(rd.leftOut.filter((lo) => lo.todo && !S.add.keep[lo.id]).map((lo) => ({ t: lo.todo, done: false }))),
-		exceptions: keptOut.map((lo) => ({ id: lo.id, t: 'Runs its own ' + lo.name, standard: lo.why })),
-	}
-	const web = app.parts.find((p) => p.kind === 'web')
-	if (web) web.reaches = app.parts.filter((p) => ['db', 'cache', 'search'].includes(p.kind)).map((p) => p.id)
-	const proxy = app.parts.find((p) => p.kind === 'proxy')
-	if (proxy && web) { proxy.public = true; proxy.reaches = [web.id]; web.public = false }
-	S.apps.push(app)
-	S.repos.find((r) => r.id === id).added = id
-	S.deployments.unshift({ id: 'd-' + Math.floor(4000 + Math.random() * 500), app: id, status: 'live', commit: 'e4b1a07', msg: 'First deploy', at: S.add.dep.at, took: (Date.now() - S.add.dep.at) / 1000, by: 'you', step: 99, log: [] })
-	log(S.me.name, 'added', name, 'on ' + S.add.server + ', the Stackstead way')
-	S.add.phase = 'live'
-	toast(name + ' is live', 'https://' + app.address)
-	render()
-}
-function addDeployView() {
-	const D = S.add.dep, name = nameOf(), id = S.add.repo
-	const isLive = S.add.phase === 'live'
-	const a = appOf(id)
-	const rows = D.steps.map(([t], i) => {
-		const done = isLive || i < D.step
-		const at = !isLive && i === D.step
-		const time = D.stepAt[i + 1] ? dur((D.stepAt[i + 1] - D.stepAt[i]) / 1000) : at ? dur((Date.now() - D.stepAt[i]) / 1000) : ''
-		return `<div class="dstep ${done ? 'done' : at ? 'at' : ''}">${done ? ic('okc', 'ok-t') : at ? ic('spin', 'spin brand-t') : ic('minus', 'muted')}<span>${esc(t)}</span><time>${time}</time></div>`
-	}).join('')
-	return `<header><h1 class="h1 row-flex" style="gap:12px">${isLive ? ic('okc', 'lg ok-t') + esc(name) + ' is live' : 'Deploying ' + esc(name)}</h1>
-		<p class="lead">${isLive ? `In ${dur((Date.now() - D.at) / 1000)}, on ${esc(S.add.server)}.` : 'On ' + esc(S.add.server) + '. You can leave this page; it carries on.'}</p></header>
-	<div style="max-width:720px;margin-top:26px">
-		<div class="dsteps" style="margin-left:0">${rows}</div>
-		<div class="term" style="margin-top:14px;max-height:220px">${D.log.slice(-8).map((l) => `<div class="ln"><span>${esc(l)}</span></div>`).join('')}</div>
-		${isLive ? `<div class="sec" style="margin-top:30px">
-			<div class="row-flex" style="gap:10px">
-				<a class="btn primary" href="#/app/${id}">${ic('arrow')}Open ${esc(name)}</a>
-				${a && a.parts.some((p) => p.public) ? `<button class="btn" data-act="openSite" data-a="${esc(a.address)}">${ic('external')}${esc(a.address)}</button>` : ''}
-				<button class="btn ghost" data-act="addAnother">Add another app</button>
-			</div>
-			${a && a.todo.some((t) => !t.done) ? `<div class="sugg" style="margin-top:22px">${ic('list')}<div class="w"><b>${esc(name)}’s To do: ${a.todo.filter((t) => !t.done).length}</b><span>${esc(a.todo.find((t) => !t.done).t)}</span></div><a class="btn sm" href="#/app/${id}/way-2">Open</a></div>` : ''}
-			${a && a.exceptions.length ? `<div class="sugg" style="margin-top:12px;background:var(--warn-soft)">${ic('flag', 'warn-t')}<div class="w"><b>${plural(a.exceptions.length, 'exception')} kept</b><span>${esc(a.exceptions[0].t)}. Marked on ${esc(name)} and counted on Home.</span></div></div>` : ''}
-		</div>` : `<button class="btn" style="margin-top:16px" data-act="addCancel">Cancel</button>`}
-	</div>`
-}
+// The identity editor wraps completion so that draft icons follow the new app.
+function addFinish(){completeDeployment10()}
 
 </script>
 	<script>
@@ -7104,7 +7333,7 @@ S.bk = {}
 ACT.bkNow = (id) => {
 	if (S.bk[id]) return
 	S.bk[id] = 1
-	const step = () => { S.bk[id] = Math.min(100, S.bk[id] + rnd(9, 20)); if (S.bk[id] >= 100) { delete S.bk[id]; toast(appOf(id).name + ' backed up', 'Now, to R2. Kept 14 nights like the nightly ones.'); render(); return } render(); setTimeout(step, 450) }
+	const step = () => { S.bk[id] = Math.min(100, S.bk[id] + rnd(9, 20)); if (S.bk[id] >= 100) { delete S.bk[id]; appOf(id).lastBackup10=Date.now(); toast(appOf(id).name + ' backed up', 'Now, to R2. Kept 14 nights like the nightly ones.'); render(); return } render(); setTimeout(step, 450) }
 	render(); setTimeout(step, 450)
 }
 ACT.bkRestore = (id) => {
@@ -7576,15 +7805,6 @@ ACT.fileVol = (id) => { S.ui.files = { vol: id, path: '' }; render() }
 ACT.fileBack = () => { S.ui.files = {}; render() }
 ACT.fileGo = (p) => { S.ui.files.path = p; S.ui.files.open = null; render() }
 ACT.fileOpen = (n) => { S.ui.files.open = S.ui.files.open === n ? null : n; render() }
-ACT.fileUpload = () => toast('Uploading 3 files to ' + (S.ui.files.path || S.ui.files.vol), 'Big files carry on if the connection drops. You can leave this page.')
-ACT.fileFolder = () => toast('New folder', 'Type its name in the row that appears.', 'brand')
-ACT.fileDownload = (n) => toast('Downloading ' + n, n.includes('.') ? 'As it is.' : 'The folder as ' + n + '.tar.gz.')
-ACT.fileRename = (n) => toast('Rename ' + n, 'Type the new name in its row.', 'brand')
-ACT.fileDelete = (n) => confirmBox({ title: 'Delete ' + n + '?', body: `It is gone from <b>${esc(S.ui.files.vol)}</b> for every part that shares it. It stays in last night's backup (02:00) for 14 days: restore it from Backups if you need it.`, cta: 'Delete', run: () => toast(n + ' deleted', 'Still in last night’s backup until 12 December.') })
-ACT.fileSave = (n) => { toast(n + ' saved', 'The part reads it at once; nothing restarts.'); S.ui.files.open = null; render() }
-ACT.sftpOn = (id) => { S.ui.sftp = S.ui.sftp || {}; S.ui.sftp[id] = true; toast('SFTP on for ' + id, 'Until 5 December. Every login and change is in Activity.'); render() }
-ACT.sftpOff = (id) => { S.ui.sftp[id] = false; toast('SFTP off for ' + id, 'Anyone connected was disconnected.'); render() }
-
 function tabFiles(a) {
 	const vols = filesOf(a)
 	const f = S.ui.files || {}
@@ -7799,18 +8019,7 @@ VIEWS.restore = (r) => {
 
 </script>
 	<script>
-// Moving in from Dokploy (#811, 2026-11-28; the moving-in study, #229; the
-// approved Phase 6 design and v3/import-dokploy-2.html). Two pages:
-// #/moves: your moves, and connecting to a Dokploy (reading only).
-// #/move/<id>: one move, its five steps on one page: Connect, The report,
-// Copied and checked, Switching (one service at a time, with its DNS records,
-// and Switch back for 7 days), Let Dokploy go. Done steps fold to one line;
-// the step you are on is open. Dokploy keeps running untouched throughout.
-// Reached from Add an app, Comes from: From Dokploy.
-
-const MOVE_STEPS = ['Connect', 'The report', 'Copied and checked', 'Switching', 'Let Dokploy go']
-
-/** The moves of the drawing: Happy is moving now, biobele moved last week. */
+// Local migration fixtures for the V10 move list and report.
 function movesData() {
 	if (S.moves) return S.moves
 	S.moves = [
@@ -7824,12 +8033,12 @@ function movesData() {
 				['change', 'happy-db', 'MariaDB 11 in a Compose stack becomes a part Stackstead runs, with the same names and password'],
 				['you', 'nginx in front', 'Set a 40 MB upload limit; Stackstead’s proxy does it now, per address'],
 				['behind', 'old-uploads', 'A volume nothing has used since August, 1.1 GB: left behind'],
-				['behind', 'happy-cron', 'A container that runs php artisan schedule:run: Stackstead runs scheduled jobs itself'],
+				['behind', 'happy-cron', 'Stackstead handles the php artisan schedule:run job'],
 			],
 			copied: [['happy-db', '412 MB', '18 tables, 96,204 rows'], ['happy-uploads', '2.4 GB', '8,812 files']],
 			services: [
 				{ name: 'happy-web', domain: 'happy.ng', temp: 'happy-web.apps-02.kraftysprouts.app', state: 'switched', at: Date.now() - 40 * MIN },
-				{ name: 'happy-api', domain: 'api.happy.ng', temp: 'happy-api.apps-02.kraftysprouts.app', state: 'ready' },
+				{ name: 'happy-api', data:true, domain: 'api.happy.ng', temp: 'happy-api.apps-02.kraftysprouts.app', state: 'ready' },
 			],
 		},
 		{ id: 'biobele', name: 'biobele', project: 'biobele', from: 'dokploy.kraftysprouts.com', to: 'apps-02', step: 5, at: Date.now() - 8 * DAY, by: S.me.name },
@@ -7837,103 +8046,6 @@ function movesData() {
 	return S.moves
 }
 
-ACT.moveConnect = () => { toast('Reading the Dokploy', 'Only reading: nothing on it changes.', 'brand'); go('move/happy') }
-ACT.moveReport = () => toast('Report downloaded', 'happy-move-report.pdf: every item, its grade and why.')
-ACT.moveSwitch = (v) => {
-	const [id, name] = v.split('|')
-	const s = movesData().find((m) => m.id === id).services.find((x) => x.name === name)
-	confirmBox({
-		title: 'Switch ' + s.domain + ' to Stackstead?',
-		body: 'Its DNS record is shortened to 60 seconds first, then pointed at apps-02 and checked. Visitors move within a minute or two. ' + name + ' on Dokploy keeps running: <b>Switch back</b> undoes this for 7 days.',
-		cta: 'Switch',
-		run: () => { s.state = 'switched'; s.at = Date.now(); toast(s.domain + ' points here now', 'Checked from outside: it answers from apps-02.'); render() },
-	})
-}
-ACT.moveBack = (v) => {
-	const [id, name] = v.split('|')
-	const s = movesData().find((m) => m.id === id).services.find((x) => x.name === name)
-	confirmBox({ title: 'Switch ' + s.domain + ' back to Dokploy?', body: 'Its DNS record points at Dokploy again. Anything written on Stackstead since the switch stays on Stackstead; it is not copied back.', cta: 'Switch back', run: () => { s.state = 'ready'; render() } })
-}
-ACT.moveLetGo = (id) => {
-	const m = movesData().find((x) => x.id === id)
-	confirmBox({
-		title: 'Let Dokploy go?',
-		body: 'Removed: the SSH line Stackstead used, the move’s keys, and the Dokploy API key. <b>Dokploy itself is not touched</b>: stop or delete ' + esc(m.project) + ' there when you are sure. The report stays in Activity.',
-		cta: 'Let it go',
-		run: () => { m.step = 5; render() },
-	})
-}
-ACT.moveSkip = (v) => toast('Left behind', v.split('|')[1] + ' stays on Dokploy only.')
-
-const GRADE = { moves: ['ok', 'Moves as it is'], change: ['brand', 'Moves, with a change'], you: ['warn', 'Needs you'], behind: ['mute', 'Left behind'] }
-
-VIEWS.moves = () => {
-	const ms = movesData()
-	return `<header><h1 class="h1">Moving in from Dokploy</h1><p class="lead">Your apps come over with their data, run on temporary addresses first, and switch one at a time. Dokploy keeps running until you let it go.</p></header>
-	<section class="sec" style="margin-top:26px"><h2 class="h2">Your moves</h2>
-		<div class="lines" style="margin-top:6px">${ms.map((m) => {
-			const done = m.step >= 5
-			const sw = (m.services || []).filter((s) => s.state === 'switched').length
-			return `<a class="line" href="#/move/${m.id}">${monoTile({ hue: m.id === 'happy' ? 32 : 150, mono: m.name.slice(0, 2) }, 'sm')}<div style="flex:1;min-width:0"><b style="font-weight:500">${esc(m.name)}</b> <span class="small muted">from ${esc(m.from)}, to ${esc(m.to)}</span><p class="small muted">${done ? 'Moved ' + when(m.at) + '. Dokploy let go.' : MOVE_STEPS[m.step] + ': ' + sw + ' of ' + m.services.length + ' switched'}</p></div>${stateHTML(done ? { tone: 'ok', word: 'Done' } : { tone: 'live', word: 'Moving' })}${ic('right', 'muted')}</a>`
-		}).join('')}</div>
-	</section>
-	<section class="sec"><h2 class="h2">Start a move ${hint('Stackstead only reads your Dokploy: it lists your projects and copies their data. It never changes or stops anything there.')}</h2>
-		<div style="display:grid;gap:12px;margin-top:12px;max-width:520px">
-			<label><p class="lbl">Dokploy’s address</p><input class="input" placeholder="https://dokploy.example.com" style="margin-top:6px"></label>
-			<label><p class="lbl">API key ${hint('Make one in Dokploy under Settings, Profile, API. It is used only to read, and removed when you let Dokploy go.')}</p><input class="input mono" placeholder="Paste the key" style="margin-top:6px"></label>
-			<div><button class="btn primary" data-act="moveConnect">Connect, reading only</button></div>
-		</div>
-		<p class="small muted" style="margin-top:12px">Coolify and CapRover come later. A Compose file is added from <a class="link" href="#/new/app">Add an app</a>.</p>
-	</section>`
-}
-
-VIEWS.move = (r) => {
-	const m = movesData().find((x) => x.id === r.id)
-	if (!m) return VIEWS.notfound()
-	if (!m.report) m.report = [], m.copied = [], m.services = []
-	const allSwitched = m.services.length && m.services.every((s) => s.state === 'switched')
-	const step = m.step
-	const fold = (i, text) => `<div class="line" style="min-height:46px">${ic('okc', 'ok-t')}<div style="flex:1;min-width:0"><b style="font-weight:500">${MOVE_STEPS[i]}</b><p class="small muted">${text}</p></div></div>`
-	const counts = Object.fromEntries(Object.keys(GRADE).map((g) => [g, m.report.filter((x) => x[0] === g).length]))
-	const done = [
-		fold(0, `${esc(m.from)}, reading only. ${esc(m.to)} copies over SSH from the Dokploy server, whose identity you confirmed (${esc(m.fingerprint || '')}); nothing was installed on it.`),
-		fold(1, `${m.report.length} things: ${counts.moves} move as they are, ${counts.change} with a change, ${counts.you} needs you, ${counts.behind} left behind. <button class="link" data-act="moveReport">Download the report</button>`),
-		fold(2, m.copied.map((c) => `${esc(c[0])} ${c[1]}`).join(', ') + ': the same on both sides. Running on temporary addresses.'),
-	].slice(0, Math.min(step, 3))
-	const report = step === 1 ? '' : ''
-	const switching = step === 3 ? `<section class="sec" style="margin-top:22px"><h2 class="h2">Switching, one service at a time ${hint('Each address moves on its own. Its record is shortened first, so a mistake is short; then pointed here and checked from outside.')}</h2>
-		<div class="lines" style="margin-top:6px">${m.services.map((s) => `<div class="line" style="flex-wrap:wrap">${s.state === 'switched' ? ic('okc', 'ok-t') : ic('globe', 'muted')}
-			<div style="flex:1;min-width:220px"><b class="mono" style="font-weight:500">${esc(s.domain)}</b> <span class="small muted">${esc(s.name)}</span>
-				<p class="small muted">${s.state === 'switched' ? 'Points here since ' + clock(s.at) + ', checked from outside. Dokploy’s copy still runs. Switch back until ' + when(s.at + 7 * DAY) + '.' : 'Runs here at <a class="link" data-act="openSite" data-a="' + esc(s.temp) + '">' + esc(s.temp) + '</a>. Look at it, then switch.'}</p>
-				${s.state === 'switched' ? '' : `<p class="small" style="margin-top:6px">At your DNS host: <span class="mono">${esc(s.domain)}  A  203.0.113.42</span>, TTL 60. <span class="muted">Stackstead changes it itself when Cloudflare holds the domain.</span></p>`}
-			</div>
-			${s.state === 'switched' ? `<button class="btn ghost sm" data-act="moveBack" data-a="${m.id}|${esc(s.name)}">${ic('undo')}Switch back</button>` : `<button class="btn ghost sm" data-act="moveSkip" data-a="${m.id}|${esc(s.name)}">Leave behind</button><button class="btn primary sm" data-act="moveSwitch" data-a="${m.id}|${esc(s.name)}">Switch</button>`}
-		</div>`).join('')}</div>
-	</section>
-	<section class="sec"><h2 class="h2" style="color:var(--ink-3)">Let Dokploy go</h2>
-		<p class="${allSwitched ? '' : 'muted'}" style="margin-top:8px">${allSwitched ? 'Every service is switched. Remove the move’s keys and the API key; Dokploy itself is left as it is.' : 'Once every service is switched or left behind.'}</p>
-		${allSwitched ? `<button class="btn" style="margin-top:10px" data-act="moveLetGo" data-a="${m.id}">Let Dokploy go</button>` : ''}
-	</section>` : ''
-	const letGone = step >= 5 ? `<div class="sugg" style="margin-top:18px;background:var(--ok-soft)">${ic('okc', 'ok-t')}<div class="w"><b>${esc(m.name)} moved in</b><span>Removed: the SSH line, the move’s keys and the Dokploy API key. Dokploy was left as it is. The report stays in Activity.</span></div></div>` : ''
-	const reportList = step >= 1 ? `<section class="sec"><div class="sec-h"><h2 class="h2">The report <span class="sub num">${m.report.length}</span></h2><button class="more-link" data-act="moveReport">Download ${ic('download', 'sm')}</button></div>
-		<div class="lines">${m.report.map(([g, what, why]) => `<div class="line" style="align-items:flex-start;min-height:44px"><span class="tag ${GRADE[g][0] === 'mute' ? '' : GRADE[g][0] === 'brand' ? 'brand' : GRADE[g][0]}" style="flex:none;margin-top:1px;width:132px;justify-content:center">${GRADE[g][1]}</span><div style="flex:1;min-width:0"><b style="font-weight:500">${esc(what)}</b><p class="small muted">${esc(why)}</p></div></div>`).join('')}</div>
-	</section>` : ''
-	const head = `<header><h1 class="h1" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">${esc(m.name)} from Dokploy ${stateHTML(step >= 5 ? { tone: 'ok', word: 'Done' } : { tone: 'live', word: MOVE_STEPS[step] })}</h1>
-		<p class="lead">From ${esc(m.from)}, project ${esc(m.project)}, to ${esc(m.to)}. ${step >= 5 ? 'Moved; Dokploy was let go, left as it is.' : 'Dokploy keeps running until you let it go.'}</p></header>
-	<div style="margin-top:18px;max-width:620px">
-		<div class="steps">${MOVE_STEPS.map((_, i) => `<i class="${i < step ? 'done' : i === step ? 'at' : ''}" style="--p:45%"></i>`).join('')}</div>
-		<div class="row-flex small muted" style="justify-content:space-between;margin-top:6px">${MOVE_STEPS.map((n, i) => `<span class="${i === step ? '' : 'hide-s'}" style="${i === step ? 'color:var(--ink);font-weight:500' : ''}">${n}</span>`).join('')}</div>
-	</div>`
-	const side = `<aside class="side-col">
-		<div class="blk"><p class="lbl">From</p><p class="val">${esc(m.from)}</p><p class="note">Project ${esc(m.project)}, read with an API key</p></div>
-		<div class="blk"><p class="lbl">To</p><p class="val">${esc(m.to)}</p><p class="note">As a new app, ${esc(m.name)}</p></div>
-		<div class="blk"><p class="lbl">Started</p><p class="val">${esc(m.by)}, ${when(m.at)}</p><p class="note">Every step is in Activity</p></div>
-		<div class="blk"><button class="btn ghost sm ai" data-act="ask" data-a="What is left in moving ${esc(m.name)}?">${ic('sparkle')}Ask about this move</button></div>
-	</aside>`
-	return `${head}${letGone}<div class="cols" style="margin-top:6px"><div style="min-width:0">
-		${step < 5 ? `<div class="lines" style="margin-top:22px">${done.join('')}</div>` : ''}${switching}${reportList}${report}
-	</div>${side}</div>`
-}
 
 </script>
 	<script>
@@ -8617,10 +8729,10 @@ function s2Thing(a, p) {
 	return (S.s2[id] ??= { id, app: a, part: p, name: p.name, set: {} })
 }
 /** The backup plan an app follows (the workspace's plans, made on Backups). */
-const s2Plan = (a) => (a.id === 'countlytics' ? { name: 'Every 6 hours', what: 'keep 4 a day for 7 days' } : { name: 'Nightly', what: '03:00, keep 7 daily and 4 weekly' })
+const s2Plan = (a) => a.nightly10===false ? {name:'Off',what:'No automatic backups'} : a.nightly10 ? {name:'Nightly',what:sVal('workspace',S.workspace,backupLine82)} : (a.id === 'countlytics' ? { name: 'Every 6 hours', what: 'keep 4 a day for 7 days' } : { name: 'Nightly', what: '03:00, keep 7 daily and 4 weekly' })
 /** The parts whose data is backed up; PostgreSQL also keeps every change. */
 const s2Kept = (a) => a.parts.filter((p) => !p.external && (p.managed || p.diskGb))
-const s2Pitr = (p) => p.kind === 'db' && p.managed && /PostgreSQL/.test(p.name)
+const s2Pitr = (p) => p.kind === 'db' && p.managed && (p.engine10 ? p.engine10==='postgres' : /PostgreSQL/i.test(p.name+' '+p.tech))
 /** Which kind of settings a part has. */
 function s2Scope(p) {
 	if (p.external) return 'pext'
@@ -8654,14 +8766,14 @@ SETTINGS.app2 = [
 			{ k: 'branch', label: 'Branch', type: 'action', cta: 'Open Environments', hint: 'Production: ' + (a.branch || 'main'), run: (a) => go('app/' + a.id + '/environments'), tip: 'Branches and previews live on Environments, one per environment.' },
 			{ k: 'auto', label: 'Deploy on every push', type: 'switch', def: true, apply: 'now', tip: 'Off means it changes only when you press Deploy.' },
 			{ k: 'checks', label: "Wait for GitHub's checks", type: 'switch', def: true, apply: 'now', tip: 'If the repository runs tests on GitHub, deploy only once they pass.' },
-			{ k: 'buildOn', label: 'Builds run on', type: 'pick', apply: 'now', def: 'here', opts: (a) => [['here', 'Its own server'], ...hosts().filter((h) => h.id !== a.server && h.vcpu > 1).map((h) => [h.id, h.name])], tip: 'Building elsewhere keeps this server calm. Servers with one CPU are not offered.' },
+			{ k: 'buildOn', label: 'Builds run on', type: 'pick', apply: 'now', def: 'here', opts: (a) => [['github','GitHub'],['here', 'Its own server'], ...hosts().filter((h) => h.id !== a.server && h.vcpu > 1).map((h) => [h.id, h.name])], tip: 'Building elsewhere keeps this server calm. Servers with one CPU are not offered.' },
 			{ k: 'cache', label: 'Build cache', type: 'action', cta: 'Clear', run: (a) => toast('Build cache cleared', 'The next build of ' + a.name + ' starts clean.'), tip: 'Clear it when a build behaves strangely.' },
 		)
 		else out.push(
 			{ k: 'newer', label: 'When a new version is out', type: 'pick', def: 'tell', apply: 'now', opts: (a) => [['tell', 'Tell me, I deploy'], ['same', 'Deploy new ' + (a.tag || '1') + '.x by itself'], ['never', 'Do not look']], tip: 'A new major version always waits for you.' },
 			{ k: 'login', label: 'Registry login', type: 'info', value: 'None: a public image', hint: 'From the workspace', tip: 'Logins are kept once, in the workspace’s settings, and picked here.' },
 		)
-		out.push({ k: 'ci', label: 'Deploy from CI', type: 'action', cta: 'Show the step', run: (a) => toast('In the full build', 'The same token and step as the first version.', 'brand'), tip: 'For a repository that builds its own image in GitHub Actions.' })
+		out.push({ k: 'ci', label: 'Deploy from CI', type: 'action', cta: 'Show the step', run: a=>openCi10(a), tip: 'For a repository that builds its own image in GitHub Actions.' })
 		return out
 	} },
 	{ id: 'deploys', name: 'Deploy behaviour', icon: 'rocket', lines: [
@@ -8736,8 +8848,13 @@ SETTINGS.pcode = [
 
 SETTINGS.pdb = [
 	{ id: 'engine', name: 'Engine & version', icon: 'database', lines: (t) => [
-		{ k: 'version', label: 'Version', type: 'info', value: t.part.name, hint: t.part.tech, tip: 'A new major version is tried on a copy first; the old data is kept 7 days.' },
-		{ k: 'upgrade', label: 'Newer major version', type: 'action', cta: 'Try on a copy', run: () => toast('In the full build', 'A copy is upgraded and compared first.', 'brand') },
+		{ k: 'version', label: 'Version', type: 'info', value: t.part.version10||t.part.name, hint: t.part.tech, tip: 'A new major version is tried on a copy first; the old data is kept 7 days.' },
+		...(t.part.cache10 ? [
+			{ k: 'dataLimit', label: 'Data memory limit', type: 'info', value: t.part.cache10.maxMb ? t.part.cache10.maxMb + ' MB' : 'No limit' },
+			{ k: 'policy', label: 'Eviction policy', type: 'info', value: t.part.cache10.policy },
+			{ k: 'persistence', label: 'Persistence', type: 'info', value: {none:'None',aof:'Every write',rdb:'Periodic snapshots'}[t.part.cache10.persistence] },
+		] : []),
+		{ k: 'upgrade', label: 'Upgrade preview', type: 'action', cta: 'Try on a copy', run: t=>openTrial10(t) },
 	] },
 	{ id: 'size', name: 'Memory & CPU', icon: 'cpu', lines: (t) => {
 		const p = t.part, a = t.app, srv = srvOf(a.server)
@@ -8752,7 +8869,7 @@ SETTINGS.pdb = [
 		return [
 			{ k: 'by', label: 'Reached by', type: 'info', value: by.length ? by.map((x) => x.name).join(', ') : 'Nothing yet', tip: 'Each linked app has its own user; its address arrives as a variable.' },
 			...(t.part.kind === 'db' ? [{ k: 'pw', label: t.app.id + '_web', type: 'action', cta: 'Change password', hint: 'Signed in', run: () => toast('Changing the password', 'Set in the database and ' + t.app.name + ' together.', 'brand'), tip: 'The old one comes back if the app cannot sign in.' }] : []),
-			{ k: 'tunnel', label: 'Reach it from your computer', type: 'action', cta: 'Open a tunnel', run: () => toast('In the full build', 'A private tunnel for a database tool, closed after an hour.', 'brand') },
+			{ k: 'tunnel', label: 'Reach it from your computer', type: 'action', cta: tunnel10(t)?'View tunnel':'Open a tunnel', run: t=>openTunnel10(t) },
 		]
 	} },
 	{ id: 'backups', name: 'Backups', icon: 'shield', lines: (t) => [
@@ -8861,7 +8978,7 @@ function s2PartsList(a) {
 			<div class="sv"><span class="valtxt muted">${p.external ? 'Off the server' : fmtMb(p.memLimit)}</span>${ic('arrow', 'sm')}</div></a>`).join('')}</div>
 		<div class="row-flex" style="margin-top:12px"><button class="btn sm" data-act="s2AddPart">${ic('plus')}Add a part</button></div>`
 }
-ACT.s2AddPart = () => toast('In the full build', 'A database, a worker or a plain image; it appears in the picker.', 'brand')
+ACT.s2AddPart = () => newPart10(appOf(R.id))
 
 </script>
 	<script>
@@ -10276,7 +10393,7 @@ function tabFiles7(a) {
 	const f = (S.ui.files = S.ui.files || {})
 	const v = vols.find((x) => x.id === f.vol) || vols[0]
 	if (v && f.vol !== v.id) { f.vol = v.id; f.path = f.path || '' }
-	const on = v && S.ui.sftp && S.ui.sftp[v.id]
+	const on=v && S.ui.sftp?.[v.id]>Date.now()
 	const rail = `<aside class="l7-rail" aria-label="Where files are kept">
 		<div class="l7-fs">
 			<p class="l7-cap">On ${esc(a.server)}</p>
@@ -10284,7 +10401,7 @@ function tabFiles7(a) {
 		</div>
 		${ext.length ? `<div class="l7-fs"><p class="l7-cap">Off the server</p>${ext.map((p) => `<div class="f7-ext">${ic(partIcon(p), 'sm')}<span><b>${esc(p.name)}</b><span>${esc(p.tech)}. Browse it in its own dashboard; ${esc(a.name)} reaches it with its <a class="link" href="#/app/${a.id}/variables">S3_ variables</a>.</span></span></div>`).join('')}</div>` : ''}
 		${v ? `<div class="f7-sftp">
-			<p class="h">SFTP for <span class="mono">${esc(v.id)}</span> ${on ? '<span class="tag ok">On until 5 Dec</span>' : '<span class="tag">Off</span>'}</p>
+			<p class="h">SFTP for <span class="mono">${esc(v.id)}</span> ${on ? '<span class="tag ok">Until '+esc(when(S.ui.sftp[v.id]))+'</span>' : '<span class="tag">Off</span>'}</p>
 			${on ? `<dl><div><dt>Host</dt><dd class="mono">apps-01.kraftysprouts.app</dd></div><div><dt>Port</dt><dd class="mono">2222</dd></div><div><dt>User</dt><dd class="mono">${esc(a.id)}-${esc(v.id)}</dd></div><div><dt>Sign in</dt><dd>Your SSH key</dd></div></dl>
 				<button class="btn sm" data-act="sftpOff" data-a="${v.id}">Turn off</button>`
 			: `<p class="small muted">For FileZilla or a script. Only this folder, your SSH key, off by itself after 7 days.</p><button class="btn sm" data-act="sftpOn" data-a="${v.id}">Turn on for 7 days</button>`}
@@ -10295,14 +10412,14 @@ function tabFiles7(a) {
 	if (!v) return `<div class="l7 f7">${rail}<section class="f7-empty">${ic('files')}<div><p class="t">${esc(a.name)} keeps no files on ${esc(a.server)}</p><p class="c">${ext.length ? `Its uploads go to ${esc(ext.map((p) => p.name).join(' and '))}, outside the server. Its data is in its databases, which Backups keep.` : 'Its data is in its databases, which Backups keep.'}</p></div></section></div>`
 
 	const segs = f.path ? f.path.split('/') : []
-	const rows = (v.tree[f.path] || []).slice().sort((x, y) => (x[1] === y[1] ? x[0].localeCompare(y[0]) : x[1] === 'dir' ? -1 : 1))
+	const rows = folderRows10(v,f.path).slice().sort((x, y) => (x[1] === y[1] ? x[0].localeCompare(y[0]) : x[1] === 'dir' ? -1 : 1))
 	const q = (S.ui.fileQ || '').toLowerCase()
 	const shown = q ? rows.filter((r) => r[0].toLowerCase().includes(q)) : rows
 	const open = f.open && rows.find((r) => r[0] === f.open)
-	const text = open && /\.(txt)$|^\./.test(open[0])
+	const text = open && isText10(open)
 	const side = open ? `<aside class="f7-open">
 		<div class="f7-oh">${ic('braces', 'sm')}<b class="mono">${esc(open[0])}</b><span class="small muted">${gbWords(open[2])} · changed ${daysAgo(open[3])}</span><span class="spacer"></span><button class="btn ghost icon sm" data-act="f7Close" aria-label="Close">${ic('x', 'sm')}</button></div>
-		${text ? `<textarea class="f7-edit mono" spellcheck="false">${open[0] === 'robots.txt' ? 'User-agent: *\nDisallow: /admin\nSitemap: https://temecms.com/sitemap.xml' : '*\n!.gitignore'}</textarea>
+		${text ? `<textarea id="fileText10" aria-label="Edit file" class="f7-edit mono" data-in="textDraft10" spellcheck="false">${esc(fileText10(open))}</textarea>
 			<div class="row-flex" style="gap:6px"><button class="btn sm primary" data-act="fileSave" data-a="${esc(open[0])}">Save</button><button class="btn sm ghost" data-act="fileDownload" data-a="${esc(open[0])}">${ic('download', 'sm')}Download</button><span class="small muted">The part reads it at once.</span></div>`
 		: `<p class="small muted">Not text, so it is not shown here.</p><div><button class="btn sm" data-act="fileDownload" data-a="${esc(open[0])}">${ic('download', 'sm')}Download</button></div>`}
 	</aside>` : ''
@@ -10316,7 +10433,7 @@ function tabFiles7(a) {
 				</nav>
 				<span class="small muted mono f7-path">${esc(v.path)}${f.path ? '/' + esc(f.path) : ''}</span>
 				<span class="spacer"></span>
-				<label class="searchbox f7-q">${ic('search', 'sm')}<input id="file-q" class="input" data-in="fileQ" placeholder="Find in this folder" value="${esc(S.ui.fileQ || '')}"></label>
+				<label class="searchbox f7-q">${ic('search', 'sm')}<input id="file-q" aria-label="Find in this folder" class="input" data-in="fileQ" placeholder="Find in this folder" value="${esc(S.ui.fileQ || '')}"></label>
 				<button class="btn sm" data-act="fileFolder">${ic('plus', 'sm')}New folder</button>
 				<button class="btn sm primary" data-act="fileUpload">${ic('upload', 'sm')}Upload</button>
 			</div>
@@ -10327,12 +10444,12 @@ function tabFiles7(a) {
 						<button class="f7-name" data-act="${kind === 'dir' ? 'fileGo' : 'fileOpen'}" data-a="${kind === 'dir' ? esc((f.path ? f.path + '/' : '') + n) : esc(n)}">${ic(kind === 'dir' ? 'files' : 'braces', 'sm')}<span class="${kind === 'dir' ? '' : 'mono'}">${esc(n)}</span></button>
 						<span class="num">${gbWords(g)}</span>
 						<span>${daysAgo(d)}</span>
-						<span class="f7-acts"><button class="btn ghost icon sm" data-tip="Download${kind === 'dir' ? ' as .tar.gz' : ''}" aria-label="Download ${esc(n)}" data-act="fileDownload" data-a="${esc(n)}">${ic('download', 'sm')}</button><div class="rel"><button class="btn ghost icon sm" data-act="menu" data-a="f7-${esc(n)}" aria-label="More">${ic('more')}</button>${S.ui.menu === 'f7-' + n ? `<div class="menu" style="right:0;top:34px"><button data-act="fileRename" data-a="${esc(n)}">${ic('logs')}Rename</button><div class="sep"></div><button class="bad-t" data-act="fileDelete" data-a="${esc(n)}">${ic('trash')}Delete</button></div>` : ''}</div></span>
+						<span class="f7-acts"><button class="btn ghost icon sm" data-tip="Download${kind === 'dir' ? ' folder listing' : ''}" aria-label="Download ${esc(n)}" data-act="fileDownload" data-a="${esc(n)}">${ic('download', 'sm')}</button><div class="rel"><button class="btn ghost icon sm" data-act="menu" data-a="f7-${esc(n)}" aria-label="More actions for ${esc(n)}">${ic('more')}</button>${S.ui.menu === 'f7-' + n ? `<div class="menu" style="right:0;top:34px"><button data-act="fileRename" data-a="${esc(n)}">${ic('logs')}Rename</button><div class="sep"></div><button class="bad-t" data-act="fileDelete" data-a="${esc(n)}">${ic('trash')}Delete</button></div>` : ''}</div></span>
 					</div>`).join('') || `<p class="empty" style="padding:28px 18px">${q ? 'Nothing here matches.' : 'This folder is empty. Drop files here, or Upload.'}</p>`}
 				</div>
 				${side}
 			</div>
-			<p class="small muted" style="margin-top:10px">Drop files anywhere on the list to upload them here. ${esc(v.id)} is used by ${v.parts.map(esc).join(' and ')}${v.parts.length > 1 ? ': a change is seen by each at once' : ''}.</p>
+			<p class="small muted" style="margin-top:10px">Drop sample files here. Changes stay in this tab until you reload. ${esc(v.id)} is used by ${v.parts.map(esc).join(' and ')}${v.parts.length > 1 ? ': a change is seen by each at once' : ''}.</p>
 		</section>
 	</div>`
 }
@@ -11294,7 +11411,7 @@ const C2_MARKS = new Proxy({ variables: true, settings: true }, { get: (t, k) =>
 
 </script>
   <script>
-// Shared navigation, workspace shortcuts and alert inspection for the V8.2 drawing.
+// Shared navigation, workspace shortcuts and alert inspection for the V10 drawing.
 const W = {range:'24h', metric:0, compare:true, layout:'list', scope:'all', pins:['telema','teme','bingegy'], sort:'default'}
 const inspect = document.getElementById('inspect8')
 const brand8 = `<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
@@ -11324,13 +11441,13 @@ function mark8(a) {
   return drawMark82(identityFor82('app',a))
 }
 const navigation8 = [
-  ['','dashboard','Overview'],['apps','box','Apps'],['deployments','rocket','Deployments'],['servers','server','Servers'],
+  ['','dashboard','Overview'],['apps','box','Apps'],['templates','templates10','Templates'],['deployments','rocket','Deployments'],['servers','server','Servers'],
   ['addresses','globe','Addresses'],['backups','database','Backups'],['alerts','bell','Alerts'],['activity','pulse','Activity']
 ]
 function top8(){
   const label=S.ui.theme==='dark'?'Use light theme':'Use dark theme'
   const cr=R.name==='design'?[['Design System']]:crumbs()
-  document.title=`${R.name==='home'?'Overview':last(cr)[0]} · Stackstead 8.2`
+  document.title=`${R.name==='home'?'Overview':last(cr)[0]} · Stackstead 10`
   return `<button class="tool8" data-act="nav" aria-label="Toggle navigation">${ic('sidebar')}</button>
     <span class="rule8"></span><div class="rel">
     <button class="org8" data-act="menu" data-a="org8" aria-expanded="${S.ui.menu==='org8'}">${drawMark82(identityFor82('workspace',S.workspace))}<span>${esc(S.workspace.name)}</span>${ic('expand','sm')}</button>
@@ -11885,7 +12002,7 @@ function inspector81(a,p){
     <dl>${(p.external?[['Provider',esc(p.tech)]]:[['CPU',live('pcpu',id)],['Memory',live('pmem',id)],['Restarts today',p.restarts],['Copies',p.running+' of '+p.copies]]).map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${orbitMode82(a,orbitParts82(a))==='orbit'?orbitHistory82(a,p):''}
     ${links.length?`<div class="related81">${links.map(x=>`<button class="link" data-act="pick81" data-a="${x.id}">${partMark82(x,a,'sm')} ${esc(x.name)}</button>`).join('')}</div>`:''}
-    <footer>${p.external?jump8('app/'+a.id+'/variables','Variables'):`<a class="btn sm" href="#/app/${a.id}/logs" data-act="partLogs81" data-a="${p.id}">${ic('logs','sm')}Logs</a><a class="btn sm" href="#/app/${a.id}/terminal" data-act="termPartGo" data-a="${p.id}">${ic('terminal','sm')}Terminal</a>`}
+    <footer>${canBrowse10(p)?`<a class="btn primary sm" href="#/app/${a.id}/database/${p.id}">${ic("database","sm")}Look inside</a>`:""}${p.external?jump8('app/'+a.id+'/variables','Variables'):`<a class="btn sm" href="#/app/${a.id}/logs" data-act="partLogs81" data-a="${p.id}">${ic('logs','sm')}Logs</a><a class="btn sm" href="#/app/${a.id}/terminal" data-act="termPartGo" data-a="${p.id}">${ic('terminal','sm')}Terminal</a>`}
     <button class="btn sm" data-act="details81">Details</button></footer></aside>`
 }
 ACT.details81=()=>{W.expanded81=!W.expanded81;render();$('.pdetail')?.scrollIntoView({block:'nearest'})}
@@ -12228,12 +12345,14 @@ const protected81=p=>p.managed||p.diskGb
 function backup81(a){
   const parts=a.parts.filter(protected81)
   const progress=S.bk[a.id]
+  const first=a.nightly10!==undefined&&!a.lastBackup10
   return `<article class="backup81"><a href="#/app/${a.id}">${mark8(a)}<span><b>${esc(a.name)}</b><small>${parts.map(p=>esc(p.name)).join(', ')}</small></span></a>
     <span>${progress?`<progress value="${progress}" max="100"></progress> ${Math.round(progress)}%`:
-      `${ic('check','sm ok-t')} ${clock(S.backups.lastAt+(a.name.length%9)*MIN)}<small>${fmtMb(sum(parts,p=>p.diskGb||0)*180)} saved</small>`}</span>
+      first?(a.nightly10?'Scheduled':'Off')+'<small>No backups yet</small>':
+      `${ic('check','sm ok-t')} ${clock(a.lastBackup10||S.backups.lastAt+(a.name.length%9)*MIN)}<small>${fmtMb(sum(parts,p=>p.diskGb||0)*180)} saved</small>`}</span>
     <div class="actions81"><button class="btn sm" data-act="bkNow" data-a="${a.id}" ${progress?'disabled':''}>Back up now</button>
-    <button class="btn sm" data-act="bkRestore" data-a="${a.id}">Restore</button>
-    ${parts.some(p=>p.kind==='db'&&p.managed)?`<button class="tool8" data-act="bkDownload" data-a="${a.id}" aria-label="Download ${esc(a.name)} database backup">${ic('download','sm')}</button>`:''}</div></article>`
+    <button class="btn sm" data-act="bkRestore" data-a="${a.id}" ${first?'disabled':''}>Restore</button>
+    ${!first&&parts.some(p=>p.kind==='db'&&p.managed)?`<button class="tool8" data-act="bkDownload" data-a="${a.id}" aria-label="Download ${esc(a.name)} database backup">${ic('download','sm')}</button>`:''}</div></article>`
 }
 VIEWS.backups=()=>{
   const apps=S.apps.filter(a=>a.parts.some(protected81)), other=S.apps.filter(a=>!apps.includes(a))
@@ -12283,8 +12402,8 @@ function global82(compact) {
     <a class="brand8" href="#/" aria-label="Stackstead overview">${brand8}<span>Stackstead</span></a>
     <nav class="rail8" aria-label="Workspace">
       <button class="add82" data-act="create82" aria-label="Create or import">${ic('plus')}<span>New</span></button>
-      ${navigation8.slice(0,4).map(link).join('')}
-      <hr>${navigation8.slice(4).map(link).join('')}
+      ${navigation8.slice(0,5).map(link).join('')}
+      <hr>${navigation8.slice(5).map(link).join('')}
       <h3><span>Pinned apps</span><button data-act="pins8" aria-label="Manage pinned apps" data-tip="Manage pinned apps">${ic('pin','sm')}</button></h3>
       ${pins.map(a=>`<a class="pin8" aria-label="${esc(a.name)}" href="#/app/${a.id}" ${R.name==='app'&&R.id===a.id?'aria-current="location"':''}>${mark8(a)}<span>${esc(a.name)}</span><i class="dot8 ${appState(a).tone}"></i></a>`).join('')}
     </nav>
@@ -12310,7 +12429,7 @@ function partList82(a) {
     }).join('')}`
 }
 
-const tabIcons82 = {overview:'dashboard',deployments:'rocket',metrics:'chart',logs:'logs',terminal:'terminal',files:'files',variables:'braces',domains:'globe',settings:'gear'}
+const tabIcons82 = {overview:'dashboard',deployments:'rocket',metrics:'chart',logs:'logs',terminal:'terminal',files:'files',database:'database',variables:'braces',domains:'globe',settings:'gear'}
 function resource82(item,isApp) {
   const section = isApp?'apps':'servers'
   const tabs = Array.from(document.querySelectorAll('#page > .tabs a'))
@@ -12606,6 +12725,7 @@ function context82(m){
   if(part)return `<aside class="context82 panel8"><header><h2>${partMark82(part,item)}${esc(part.name)}</h2></header>
     <div class="partstats82">${part.external?badge8('mute','External'):badge8(partState(part).tone,partState(part).word)}<p>${esc(part.tech)}</p>
     ${part.external?'':`<p>${fmtMb(part.mem)} of ${fmtMb(part.memLimit)} memory</p>`}</div>
+    ${canBrowse10(part)?link('Look inside','Browse tables',root+'/database/'+part.id,'database'):''}
     ${part.external?link('Connection','Variables',root+'/variables','braces'):`<a href="#/${root}/logs" data-act="partLogs81" data-a="${part.id}">${ic('logs')}View logs ${ic('right','sm')}</a>`}
     ${link('App',item.name,base,'gear')}</aside>`
   const d=liveDep(item.id)
@@ -12624,7 +12744,7 @@ function inventoryPrefs82(m,manage=false){
     return `<a href="${m.url(t)}">${partMark82(p,m.item)}<b>${esc(p.name)}</b><span>${p.external?esc(p.tech.split(',')[0]):fmtMb(p.memLimit)+' limit'}</span>
       ${badge8(st.tone,p.status==='failing'?'Restarting':st.word)}${ic('right','sm')}</a>`
   }).join('')
-  if(manage)return `<div class="paths82">${rows}<div class="s7-add"><button class="btn sm" data-act="s2AddPart">${ic('plus','sm')}Add a part</button></div></div>`
+  if(manage)return managedParts10(m,rows)
   return `<section class="panel8 paths82"><header><h2>${ic('layers')}App parts ${amount8(m.targets.length-1)}</h2>${jump8(m.base+'/parts','Manage parts')}</header>${rows}</section>`
 }
 function preferences82(){
@@ -12897,6 +13017,8 @@ function resolveMark82(r,c=r.config){
   if(mode==='initials'&&typeof c.letters==='string')return {mode,text:c.letters.slice(0,2),color:colours82[c.color]||colours82[0]}
   const custom=mode==='library'&&Object.hasOwn(glyphs82,c.icon)
   if(custom||['server','db'].includes(r.kind))return {mode:custom?'library':'auto',icon:custom?c.icon:r.icon}
+  const preset=['app','new'].includes(r.kind)&&Object.hasOwn(appMarks10,r.key.split(':')[1])?appMarks10[r.key.split(':')[1]]:null
+  if(mode==='auto'&&preset)return {mode,site:preset,repoIcon:true}
   const site=siteArt82.get(r.host)
   if(site&&r.kind==='app')return {mode:mode==='favicon'?'favicon':'auto',site}
   return {mode:mode==='favicon'?'favicon':'auto',text:r.letters,color:r.kind==='workspace'?'#6355d8':`hsl(${Number(r.hue)||220} 56% 44%)`}
@@ -12913,6 +13035,7 @@ const partMark82=(p,a,size='')=>['db','cache'].includes(p.kind)?drawMark82(ident
 function description82(r,c=r.config){
   const v=resolveMark82(r,c)
   if(v.mode==='library'||v.icon)return glyphs82[v.icon][0]
+  if(v.repoIcon)return 'Automatic · Repository icon'
   if(v.site)return (v.mode==='auto'?'Automatic · ':'')+'Favicon from '+r.host
   if(v.mode==='favicon')return 'No favicon found · Showing initials'
   return v.mode==='auto'?'Automatic · Initials':sources82[v.mode]
@@ -13059,17 +13182,7 @@ dialog82.addEventListener('click',e=>{
   }
 })
 // The new app's icon becomes permanent only after a successful simulated deployment.
-const createView82=VIEWS.new,completeApp82=addFinish
-VIEWS.new=r=>{
-  const html=createView82(r)
-  if(r.id!=='app')return html
-  if(['deploying','live'].includes(S.add.phase)){
-    const mark=appOf(S.add.repo)?mark8(appOf(S.add.repo)):drawMark82(newResource82())
-    return html.replace(/<h1[^>]*>/,tag=>tag+mark)
-  }
-  if(S.add.phase!=='ready')return html
-  return html.replace('<div id="add-proposal">',()=>`<div id="add-proposal"><div class="panel8 newidentity82">${identityRow82(newResource82())}</div>`)
-}
+const completeApp82=addFinish
 addFinish=function(){
   const id=S.add.repo
   const draft=S.add.iconDraft82?.[id]
@@ -13245,7 +13358,7 @@ VIEWS.design=()=>{
  <div class="ds-line">${dsGroup('state',[['Success'],['Loading'],['Empty'],['Error']])}
  <button class="btn" id="ds-toast">${ic('bell','sm')}Show notification</button><button class="btn" id="ds-confirm">Try confirmation</button></div>
  <div class="ds-response" role="status"></div></div>`)
- return `<div id="ds82"><div class="ds-bar"><div><h1>Design System</h1><span>V8.2</span></div><button class="btn" data-act="theme" aria-label="Switch colour theme"></button></div>
+ return `<div id="ds82"><div class="ds-bar"><div><h1>Design System</h1><span>V10</span></div><button class="btn" data-act="theme" aria-label="Switch colour theme"></button></div>
  ${dsButtons()}${dsForms()}${dsMenus()}${feedback}${dsRecords()}${foundationsDS()}</div>`
 }
 
@@ -13412,11 +13525,12 @@ function orbitParts82(a){
   const compute=a.parts.filter(p=>p===web||p.public||['web','proxy','worker','job'].includes(p.kind))
   const services=a.parts.filter(p=>!compute.includes(p))
   if(compute.length===3&&compute[0]===web)compute.unshift(compute.splice(1,1)[0])
+  if(!simple&&(compute.length>3||services.length>4))return null
   return {web,branch,edges,simple,compute,services}
 }
 function orbitMode82(a,shape){
   const preferred=modes81[a.id]||new URLSearchParams(location.hash.split('?')[1]||'').get('view')
-  if(preferred==='list')return 'list'
+  if(!shape||preferred==='list')return 'list'
   return shape&&preferred!=='map'?'orbit':'map'
 }
 function orbitMap82(a,p,shape){
@@ -13675,6 +13789,1298 @@ document.addEventListener('keydown',e=>{
  items[e.key==='Home'?0:e.key==='End'?items.length-1:(next+items.length)%items.length].focus()
 },true)
 
+
+</script>
+  <script>
+// Template catalog for the local drawing. Resource allocations are editable sample values.
+ICONS.templates10='<rect x="3" y="3" width="8" height="10" rx="1.5"/><rect x="14" y="3" width="7" height="6" rx="1.5"/><rect x="3" y="16" width="8" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/>'
+ICONS.compose10='<path d="M5 3h10l4 4v14H5zM14 3v5h5m-9 4-2 2 2 2m4-4 2 2-2 2"/>'
+ICONS.docker10=glyphs82.docker[2].replace('white','currentColor')
+ICONS.dok10='<path d="M3 6l8-4 9 5-8 5-9-5zm0 4 9 5 9-5v4l-9 5-9-5z" fill="currentColor" stroke="none"/>'
+const catalog10=[
+ ['wordpress','WordPress','Publishing','Publish a website or blog with a media library and visual editor.',512,80,'MariaDB','wordpress','#1978a2',glyphs82.wordpress[2]],
+ ['n8n','n8n','Automation','Connect apps and automate tasks with a visual workflow editor.',512,5678,'PostgreSQL','n8nio/n8n','#ea4268','<path d="M5 13h3m4 0h3l3-5m-3 5 3 4"/><circle cx="3" cy="13" r="2"/><circle cx="10" cy="13" r="2"/><circle cx="20" cy="7" r="2"/><circle cx="20" cy="18" r="2"/>'],
+ ['umami','Umami','Analytics','Track visits, referrals and events across your websites.',384,3000,'PostgreSQL','ghcr.io/umami-software/umami','#171822','<circle cx="12" cy="12" r="9"/><path fill="white" d="M3 12a9 9 0 0 0 18 0z"/>'],
+ ['ghost','Ghost','Publishing','Run a newsletter and publish articles for paying members.',512,2368,'MySQL','ghost','#273746','<path stroke-width="3.5" stroke-linecap="butt" d="M2 5h13m2 0h5M2 12h20M2 19h5m2 0h13"/>'],
+ ['uptime-kuma','Uptime Kuma','Monitoring','Monitor endpoints and share a public status page.',256,3001,'','louislam/uptime-kuma','#068160','<path d="M2 12h5l3-7 4 14 3-7h5"/><circle cx="12" cy="12" r="10" opacity=".5"/>'],
+ ['plausible','Plausible','Analytics','Measure site traffic, goals and campaign performance.',512,8000,'PostgreSQL,ClickHouse','ghcr.io/plausible/community-edition','#5850cc','<path stroke-width="3" d="M5 21V10a7 7 0 1 1 7 7h-1m-3-5 4-4"/>'],
+ ['gitea','Gitea','Development','Host Git repositories, track issues and review changes.',384,3000,'PostgreSQL','gitea/gitea','#528735','<path d="M5 6h16l-3 13H8L5 6Q0 5 2 10l5 4m5-7 3 7-4 2-2-5 4-2"/>'],
+ ['grafana','Grafana','Monitoring','Explore metrics and build dashboards for your services.',512,3000,'','grafana/grafana','#de680c','<path d="M14 14c2-4-5-5-5 0 0 6 10 6 10-1C19 3 4 3 4 13c0 5 5 9 10 8M3 10 1 7l6-1 1-4 6 3 5-1 1 6 2 2-3 4"/>'],
+ ['directus','Directus','Publishing','Manage structured content and deliver it through an API.',512,8055,'PostgreSQL,Redis','directus/directus','#6644df','<path d="M3 4l10 1 8 6-8 7-10 2 6-8zm7 3 6 5-6 5"/>'],
+ ['metabase','Metabase','Analytics','Query a database and share reports with your team.',1024,3000,'PostgreSQL','metabase/metabase','#3383c7',Array.from({length:15},(_,i)=>`<circle cx="${4+i%5*4}" cy="${6+Math.floor(i/5)*6}" r="1.45" fill="white" stroke="none" opacity="${[1,3,7].includes(i) ? 0.35 : 1}"/>`).join('')],
+ ['miniflux','Miniflux','Productivity','Collect RSS feeds in a distraction-free reader.',128,8080,'PostgreSQL','miniflux/miniflux','#26293d','<path d="M3 19V5l9 9 9-9v14" stroke-width="3"/>'],
+ ['outline','Outline','Productivity','Create a searchable knowledge base for your team.',512,3000,'PostgreSQL,Redis','outlinewiki/outline','#2157ba','<path d="M12 2a10 10 0 1 1-10 10h10zM2 7l5-5m-5 5h5V2"/>'],
+ ['vaultwarden','Vaultwarden','Productivity','Organize passwords in a self-hosted vault.',256,80,'','vaultwarden/server','#245386','<path d="M12 2 3 6v5q1 8 9 11 8-3 9-11V6zM12 3v17"/>'],
+ ['dozzle','Dozzle','Monitoring','Follow service logs and filter messages in real time.',128,8080,'','amir20/dozzle','#136175','<path d="m4 5 7 7-7 7m9 0h8" stroke-width="3"/>'],
+ ['activepieces','Activepieces','Automation','Build reusable workflows with triggers and actions.',768,80,'PostgreSQL,Redis','activepieces/activepieces','#6d4be9','<path d="m2 17 7-13 10 16H8l9-14 5 9" stroke-width="3"/>'],
+ ['code-server','Code Server','Development','Edit code in a browser-based development workspace.',768,8080,'','codercom/code-server','#147dbe','<path d="m2 7 14 12 5-2V5l-5-2L2 17m14-14v16" stroke-width="2.8"/>'],
+ ['nocodb','NocoDB','Productivity','Work with structured data in shared spreadsheets.',512,8080,'PostgreSQL','nocodb/nocodb','#1c62cf','<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18m-12 0v10m6-10v10M3 15h18"/>'],
+ ['changedetection','ChangeDetection','Automation','Watch pages and get notified when their content changes.',256,5000,'','dgtlmoon/changedetection.io','#087e76','<path d="M2 12q10-15 20 0-10 15-20 0z"/><circle cx="12" cy="12" r="4"/>']
+].map(([id,name,category,what,mb,port,extras,image,color,art])=>{
+ const parts=[{id:'web',name,kind:'web',line:esc(image)+' · Port '+port,mem:mb,port,public:true}]
+ for(const db of extras.split(',').filter(Boolean))parts.push({id:db.toLowerCase(),name:db,kind:db==='Redis'?'cache':'db',line:db==='Redis'?'Shared cache':'Persistent storage',mem:db==='Redis'?128:db==='ClickHouse'?1024:512,managed:true})
+ return {id,name,category,what,parts,image,color,art,mem:parts.reduce((s,p)=>s+p.mem,0)}
+})
+const templateBy10=id=>catalog10.find(t=>t.id===id)
+const stamp10=t=>`<span aria-hidden="true" class="stamp10" style="--stamp:${t.color}"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round">${t.art}</svg></span>`
+const catalogState10={q:'',category:'All',sort:'Popular',saved:new Set()}
+try{catalogState10.saved=new Set(JSON.parse(localStorage.getItem('ss10-favorites')||'[]'))}catch{}
+function art10(){
+ // The floating layers use the workspace mark's actual geometry and colours.
+ return `<div class="art10" aria-hidden="true"><svg viewBox="0 0 360 148" fill="none">
+ <defs><linearGradient id="lid10" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b5afff"/><stop offset=".57" stop-color="#7968f7"/><stop offset="1" stop-color="#5f48de"/></linearGradient>
+ <linearGradient id="edge10"><stop stop-color="#8b7aff"/><stop offset=".5" stop-color="#7664f0"/><stop offset=".501" stop-color="#503ad0"/><stop offset="1" stop-color="#6a5aed"/></linearGradient></defs>
+ <g stroke="#9384ee" stroke-width="1.35" stroke-dasharray="4 4" class="pulse10">
+ <path d="M15 64h40l45-25 82 44 73-42h54l48 25M-10 119l46-25h53l58-32M350 129l-54-31h-37l-63-34"/></g>
+ <path fill="#7966f1" opacity=".12" d="M116 101l64-34 64 34-64 34z"/>
+ ${[38,19,0].map((n,i)=>`<g transform="translate(180 ${50+n})"><path fill="url(#edge10)" d="M-53 0v8q0 3 5 6L-5 37q5 3 10 0l43-23q5-3 5-6V0Z"/><path fill="${i===2?'url(#lid10)':'#b9b3ff'}" stroke="#d4d0ff" d="M-48-5-6-28q6-3 12 0L48-5q10 5 0 10L6 28q-6 3-12 0L-48 5q-10-5 0-10Z"/><circle cx="34" cy="16" r="1.7" fill="#c7ffed"/></g>`).join('')}
+ <path d="m169 44-13 6 13 6m22-12 13 6-13 6m-5-17-12 22" stroke="white" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+ </svg>${['wordpress','ghost','n8n','umami'].map(id=>stamp10(templateBy10(id))).join('')}</div>`
+}
+function query10(id,handler,value,hint){
+ return `<label class="search10">${ic('search')}<input id="${id}" autocomplete="off" aria-label="${hint}" placeholder="${hint}" data-in="${handler}" value="${esc(value)}">${value?`<button aria-label="Clear search" data-act="clear10" data-a="${id}">${ic('x','sm')}</button>`:''}</label>`
+}
+ACT.clear10=id=>{if(id==='addq')S.add.q='';else catalogState10.q='';render();document.getElementById(id)?.focus()}
+function select10(label,handler,options,current){
+ return `<label class="select10"><select aria-label="${esc(label)}" data-ch="${handler}">${options.map(([v,t])=>`<option value="${esc(v)}" ${v===current?'selected':''}>${esc(t)}</option>`).join('')}</select>${ic('down','sm')}</label>`
+}
+function tile10(t){
+ const saved=catalogState10.saved.has(t.id)
+ return `<article class="tile10 surface10"><button class="save10" data-act="star10" data-a="${t.id}" aria-pressed="${saved}" aria-label="Save ${t.name}" data-tip="${saved?'Remove from saved':'Save template'}">${ic('star')}</button>
+ <button class="mainTile10" data-act="template10" data-a="${t.id}">
+ <span class="flex10">${stamp10(t)}<span><strong>${t.name}</strong><small>${t.category}</small></span></span>
+ <span class="desc10">${t.what}</span><span class="foot10">${ic('layers','sm')}${plural(t.parts.length,'part')}<i></i>${ic('cpu','sm')}${fmtMb(t.mem)}<span>${ic('arrow')}</span></span></button></article>`
+}
+VIEWS.templates=()=>{
+ const {q,category,sort,saved}=catalogState10
+ const categories=['All',...new Set(catalog10.map(t=>t.category)),'Saved']
+ const visible=catalog10.filter(t=>(category==='All'||category===t.category||category==='Saved'&&saved.has(t.id))&&[t.name,t.what,t.category,...t.parts.map(p=>p.name)].join(' ').toLowerCase().includes(q.trim().toLowerCase()))
+ if(sort==='Name')visible.sort((a,b)=>a.name.localeCompare(b.name))
+ if(sort==='Memory')visible.sort((a,b)=>a.mem-b.mem)
+ return `<div class="start10 library10">
+ <header class="catalogHero10"><div><h1>Templates</h1><p>Start with a ready-made app and choose where it runs.</p>
+ <div class="flex10">${query10('findTemplate10','filter10',q,'Search templates or services')}</div></div>${art10()}</header>
+ <div class="bar10"><nav aria-label="Filter by category">${categories.map(c=>`<button data-act="cat10" data-a="${c}" aria-pressed="${category===c}">${c==='Saved'?ic('star','sm'):''}${c}${c==='All'?' '+catalog10.length:c==='Saved'?' '+saved.size:''}</button>`).join('')}</nav>
+ ${select10('Sort templates','sort10',[['Popular','Featured first'],['Name','Name A to Z'],['Memory','Least memory']],sort)}</div>
+ <div class="tiles10">${visible.map(tile10).join('')||`<div class="empty10">${ic('templates10','lg')}<h2>${category==='Saved'&&!saved.size?'No saved templates yet':'No matching templates'}</h2><p>${category==='Saved'&&!saved.size?'Use the star to keep templates here.':'Try another name or category.'}</p><button class="btn" data-act="all10">Show all templates</button></div>`}</div></div>`
+}
+ACT.all10=()=>{Object.assign(catalogState10,{category:'All',q:''});render()}
+INPUT.filter10=q=>{catalogState10.q=q;render()}
+INPUT.sort10=sort=>{catalogState10.sort=sort;render()}
+ACT.cat10=c=>{catalogState10.category=c;render();$('.bar10 [aria-pressed=true]')?.focus({preventScroll:true})}
+ACT.star10=id=>{
+ const {saved}=catalogState10
+ if(saved.has(id))saved.delete(id);else saved.add(id)
+ try{localStorage.setItem('ss10-favorites',JSON.stringify([...saved]))}catch{}
+ render()
+ if(detail10.open){ACT.template10(id);$('button[data-act=star10]',detail10).focus();return}
+ $('button[data-act=star10][data-a="'+id+'"]')?.focus({preventScroll:true})
+}
+const detail10=document.createElement('dialog')
+detail10.className='detail10'
+detail10.setAttribute('aria-labelledby','tplName10')
+document.body.append(detail10)
+ACT.template10=id=>{
+ const t=templateBy10(id)
+ detail10.innerHTML=`<div class="start10"><header class="flex10">${stamp10(t)}<div><h2 id="tplName10">${t.name}</h2><small>${t.category}</small></div><button class="btn quiet sm" data-act="close10" aria-label="Close template" autofocus>${ic('x')}</button></header>
+ <p>${t.what}</p>
+ <div class="stack10">${t.parts.map(p=>`<div class="flex10">${partMark82(p,t)}<div><b>${p.name}</b><small>${p.line}</small></div><span>${fmtMb(p.mem)}</span></div>`).join('')}</div>
+ <div class="flex10 total10">Suggested memory<b>${fmtMb(t.mem)}</b></div>
+ <p class="note10">Review the server, address and nightly backups before deploying. This preview uses sample settings.</p>
+ <footer class="flex10"><button class="btn" data-act="star10" data-a="${id}" aria-pressed="${catalogState10.saved.has(id)}">${ic('star','sm')}${catalogState10.saved.has(id)?'Saved':'Save'}</button><button class="btn primary" data-act="use10" data-a="${id}">Use template ${ic('arrow','sm')}</button></footer></div>`
+ if(!detail10.open)detail10.showModal()
+}
+ACT.close10=()=>detail10.close()
+ACT.use10=id=>{
+ detail10.close()
+ if(R.name==='new')return fromTemplate10(id)
+ window.addEventListener('hashchange',()=>{if(R.name==='new'&&R.id==='app')fromTemplate10(id)},{once:true})
+ go('new/app')
+}
+window.addEventListener('hashchange',()=>detail10.close())
+
+</script>
+  <script>
+// Source picker and local image and Compose previews. Nothing here runs a supplied file.
+const sources10=[['gh','github','GitHub'],['image','docker10','Docker image'],['compose','compose10','Compose'],['dokploy','dok10','Dokploy']]
+const appMarks10={
+ happy:['#ffda69','<circle fill="#502a15" cx="9" cy="10" r="1"/><circle fill="#502a15" cx="15" cy="10" r="1"/><path d="M6 13q6 9 12 0" stroke="#502a15" fill="none" stroke-width="1.9" stroke-linecap="round"/>'],
+ plantnimals:['#178663','<path d="M4 5q8 0 7 9-7 0-7-9m8 9q0-11 9-11 0 10-8 12v6h-2v-7z"/>'],
+ sise:['#ed7056','<path d="m4 9 6-6h11l-4 5H9l11 6-6 7H3l4-5h8z"/>'],
+ imagepressor:['#407bdd','<path d="m2 18 6-9 4 5 3-4 7 9H2z"/><circle cx="15" cy="6" r="2.7"/>']
+}
+const sourceTitle10=()=>S.add.custom?.what||S.repos.find(r=>r.id===S.add.repo)?.full||''
+function heading10(title,desc,n){
+ return `<header class="head10"><div><h1 tabindex="-1">${esc(title)}</h1><p>${desc}</p></div>
+ <ol class="steps10" aria-label="App creation progress">${['Source','Configure','Deploy'].map((t,i)=>`<li ${i===n?'aria-current="step"':''} class="${i<n?'past10':''}"><span>${i<n?ic('check','sm'):i+1}</span>${t}</li>`).join('')}</ol></header>`
+}
+function repoList10(){
+ const {owner,q}=S.add
+ const owners=[...new Set(S.repos.map(x=>x.full.split('/')[0]))]
+ const filtered=S.repos.filter(r=>(!owner||r.full.startsWith(owner+'/'))&&(r.full+' '+r.lang).toLowerCase().includes(q.trim().toLowerCase())).sort((a,b)=>b.pushed-a.pushed)
+ const ready=filtered.filter(r=>!r.added),added=filtered.filter(r=>r.added)
+ function row(r){
+  const [bg,path]=appMarks10[r.id]||[]
+  const icon=r.added?mark8(appOf(r.added)):`<span class="repoMark10" style="background:${bg}"><svg viewBox="0 0 24 24" fill="white" aria-hidden="true">${path}</svg></span>`
+  return `<button class="repo10" data-act="pickRepo" data-a="${esc(r.id)}">${icon}
+  <span class="repoName10"><strong>${esc(r.name)}</strong><small>${esc(r.full.split('/')[0])}</small></span>
+  <span class="repoMeta10"><span><i class="lang10 ${r.lang}"></i>${esc(r.lang)}</span><small>${esc(agoText(r.pushed))}</small></span>
+  <span class="import10">${r.added?'Open':pendingMove10(r.id)?'Resume':'Import'} ${ic('arrow','sm')}</span></button>`
+ }
+ return `<div class="sourceBody10">
+ <div class="flex10"><h2>Choose a repository</h2><span class="connected10">Connected</span></div>
+ <div class="filters10">${query10('addq','addQ',q,'Search repositories')}${select10('GitHub account','owner10',[['','All accounts'],...owners.map(v=>[v,v])],owner)}</div>
+ ${ready.map(row).join('')}
+ ${added.length?`<details class="existing10" ${q.trim()||!ready.length?'open':''}><summary>${ic('right','sm')}Already deployed <b>${added.length}</b></summary>${added.map(row).join('')}</details>`:''}
+ ${filtered.length?'':`<div class="empty10">${ic('search','lg')}<h2>No matching repositories</h2><p>Try another name or account.</p><button class="btn" data-act="resetRepos10">Clear filters</button></div>`}
+ </div><footer class="access10">${ic('github')} Missing a repository? <a href="#/settings/git">Manage GitHub access ${ic('arrow','sm')}</a></footer>`
+}
+INPUT.owner10=v=>{S.add.owner=v;render()}
+ACT.resetRepos10=()=>{S.add.q='';S.add.owner='';render()}
+function suggested10(){
+ return `<aside class="surface10 suggest10">${art10()}
+ <div class="sourceBody10"><h2>Start with a template</h2><p>Launch a preconfigured app with its database and storage.</p>
+ ${catalog10.slice(0,4).map(t=>`<button class="suggestRow10 flex10" data-act="template10" data-a="${t.id}">${stamp10(t)}<span><strong>${t.name}</strong><small>${t.category}</small></span>${ic('right','sm')}</button>`).join('')}
+ <a href="#/templates" class="btn">Browse all ${catalog10.length} templates ${ic('arrow','sm')}</a></div></aside>`
+}
+const sample10='services:\n  web:\n    image: ghost:5\n    ports:\n      - "2368:2368"\n  database:\n    image: mysql:8'
+function otherSource10(){
+ const a=S.add,image=a.source==='image'
+ return `<div class="sourceBody10 other10">
+ <h2>${image?'Use a Docker image':'Import a Compose file'}</h2>
+ <p>${image?'Choose a prebuilt image and the port your app listens on.':'Paste a services block or open a local YAML file. This preview reads service names, images and ports.'}</p>
+ ${image?`<label>Image reference<input class="input mono" id="image10" data-in="sourceInput10" data-k="image" placeholder="nginx:alpine" value="${esc(a.image)}"></label>
+ <label>Listening port<input class="input" id="port10" type="number" min="1" max="65535" data-in="sourceInput10" data-k="port" placeholder="80" value="${esc(a.port)}"></label>`:
+ `<label>Compose YAML<textarea spellcheck="false" id="compose10" data-in="sourceInput10" data-k="compose" placeholder="services:">${esc(a.compose)}</textarea></label>
+ <label class="file10">${ic('upload','sm')} Open YAML<input type="file" accept=".yaml,.yml" data-ch="upload10"></label>`}
+ <button class="link" data-act="example10">Load example</button>
+ <div class="invalid10" role="alert" ${a.error?'':'hidden'}>${esc(a.error)}</div>
+ <footer><span>${ic('lock','sm')} Local preview only. Use sample values.</span>
+ <button class="btn primary" data-act="reviewSource10">Review ${image?'image':'services'} ${ic('arrow','sm')}</button></footer></div>`
+}
+function picker10(){
+ const a=S.add
+ return `${heading10('Add an app','Import your code, use a Docker image or start from a template.',0)}
+ ${a.from?`<p class="from10">${ic('server')}Adding to ${esc(srvOf(a.from).name)} · ${fmtMb(freeMb(srvOf(a.from)))} available</p>`:''}
+ <div class="split10"><section class="surface10 source10"><nav class="tabs10" aria-label="App source">${sources10.map(([id,icon,t])=>`<button data-act="codeFrom" data-a="${id}" aria-pressed="${a.source===id}">${ic(icon)}${t}${id==='dokploy'?ic('rise8','sm'):''}</button>`).join('')}</nav>${a.source==='gh'?repoList10():otherSource10()}</section>${suggested10()}</div>`
+}
+ACT.codeFrom=v=>{
+ if(v==='dokploy')return go('moves')
+ S.add.source=v;S.add.error='';render()
+ $('.tabs10 [aria-pressed=true]')?.focus({preventScroll:true})
+}
+INPUT.sourceInput10=(v,el)=>{S.add[el.dataset.k]=v;S.add.error='';$('.invalid10').hidden=true}
+INPUT.upload10=async(_,el)=>{
+ const a=S.add,file=el.files[0]
+ if(!file)return
+ if(file.size>256*1024)return sourceError10('Choose a sample YAML file smaller than 256 KB.')
+ try{a.compose=await file.text();if(S.add===a){a.error='';render()}}catch{sourceError10('The file could not be read. Paste its contents here instead.')}
+}
+ACT.example10=()=>{
+ const a=S.add
+ if(a.source==='image'){a.image='nginx:alpine';a.port='80'}else a.compose=sample10
+ a.error='';render()
+}
+function sourceError10(t){S.add.error=t;render()}
+function freeId10(base){
+ const id=base.toLowerCase().replace(/[^a-z0-9-]+/g,'-').slice(0,43).replace(/^-+|-+$/g,'')||'app'
+ let next=id,n=2
+ while(appOf(next)||pendingMove10(next)||S.repos.some(r=>r.id===next)||Object.hasOwn(Object.prototype,next))next=id+'-'+n++
+ return next
+}
+function startReview10(){
+ $('#scroll').scrollTop=0
+ $('.head10 h1')?.focus({preventScroll:true})
+}
+function configure10(custom){
+ const a=S.add
+ a.repo=freeId10(custom.id);a.custom={found:[],vars:[],leftOut:[],...custom}
+ a.phase='ready';a.auto=false;a.backup=custom.data
+ if(a.source==='template')a.iconDraft82={[a.repo]:{mode:'library',icon:custom.id==='wordpress'?'wordpress':'tpl-'+custom.id}}
+ if(!custom.parts.some(p=>p.public))a.addr='none'
+ const requested=a.from&&srvOf(a.from)
+ a.server=requested&&freeMb(requested)>=addTotal()?a.from:bestServer()?.id||null
+ render({top:true});startReview10()
+}
+function fromTemplate10(id){
+ const t=templateBy10(id)
+ S.add.source='template'
+ configure10({...t,what:t.name+' template',data:true})
+}
+for(const t of catalog10)if(t.id!=='wordpress')glyphs82['tpl-'+t.id]=[t.name,t.color,t.art]
+function composeParts10(text){
+ const services=[]
+ let start=false,indent=0
+ for(let line of text.split(/\r?\n/)){
+  line=line.replace(/\s+#.*$/,'').trimEnd()
+  if(!line||line.trimStart().startsWith('#'))continue
+  if(!line.startsWith(' ')){start=line==='services:';continue}
+  if(!start)continue
+  const service=line.match(/^( +)([a-zA-Z0-9_-]+):$/)
+  if(service&&(!indent||service[1].length===indent)){
+    indent=service[1].length
+    services.push({name:service[2],id:'part-'+services.length})
+    continue
+  }
+  const cur=services.at(-1)
+  if(!cur)continue
+  const image=line.match(/^\s+image:\s*["']?([a-zA-Z0-9.\/:@_-]+)["']?$/)
+  if(image)cur.image=image[1]
+  const port=line.match(/^\s*-\s*["']?(?:\d+:)?(\d+)["']?$/)
+  if(port)cur.port=Number(port[1])
+ }
+ if(!services.length||services.length>4||services.some(s=>!s.image||s.port>65535)||new Set(services.map(s=>s.name)).size!==services.length)return null
+ const web=services.find(s=>s.port)||services.find(s=>!/(redis|postgres|mysql|mariadb|mongo)/i.test(s.image))
+ return services.map(s=>({...s,kind:s===web?'web':/redis/i.test(s.image)?'cache':/postgres|mysql|mariadb|mongo/i.test(s.image)?'db':'worker',line:esc(s.image)+(s.port?' · Port '+s.port:''),public:s===web,mem:256}))
+}
+ACT.reviewSource10=()=>{
+ const a=S.add
+ if(a.source==='image'){
+  const image=a.image.trim(),port=Number(a.port||80)
+  if(!/^[a-z0-9][a-z0-9._-]*(?::\d+)?(?:\/[a-z0-9][a-z0-9._-]*)*(?::[\w.-]+)?$/.test(image)||image.length>180)return sourceError10('Enter an image name and optional tag, such as nginx:alpine.')
+  if(!Number.isInteger(port)||port<1||port>65535)return sourceError10('Choose a listening port from 1 to 65535.')
+  const id=image.split('/').at(-1).split(':')[0]
+  configure10({id,name:id,image,what:image,data:false,parts:[{id:'web',name:'Web',line:esc(image)+' · Port '+port,public:true,kind:'web',mem:256,port}]})
+ }else{
+  const parts=composeParts10(a.compose)
+  if(!parts)return sourceError10('Use one to four named services with an image for each. Load the example to see the supported format.')
+  configure10({id:'compose-app',name:'Compose app',what:'Compose · '+plural(parts.length,'service'),parts,data:true})
+ }
+}
+function backToSources10(){
+ const a=S.add
+ resetAdd()
+ if(a.phase!=='live')for(const key of ['from','image','port','compose','owner','source','q'])S.add[key]=a[key]
+ if(S.add.source==='template'){S.add.source='gh';return go('templates')}
+ render({top:true});startReview10()
+}
+
+</script>
+  <script>
+// App review, live validation and simulated deployment for the V10 workspace.
+
+function checklist10(lines,n){
+ return `<div class="checks10">${lines.map(([text],i)=>`<div class="flex10 ${i<n?'done10':i===n?'now10':''}">${i<n?ic('okc'):i===n?ic('spin','spin'):ic('clock')}<span>${text}</span></div>`).join('')}</div>`
+}
+function scan10(){
+ const a=S.add,rd=chosenRead()
+ return heading10('Checking '+nameOf(),esc(sourceTitle10()),0)+`<div class="surface10 scan10" role="status"><progress value="${a.shown}" max="${rd.found.length}"></progress>${checklist10(rd.found,a.shown)}<button class="btn" data-act="addAnother">Cancel</button></div>`
+}
+function block10(icon,title,body,extra=''){
+ return `<section class="surface10 block10"><div class="flex10 blockTitle10">${ic(icon)}<h2>${title}</h2>${extra}</div>${body}</section>`
+}
+function memory10(p,srv){
+ const room=srv?freeMb(srv)-addTotal()+p.mem:Infinity
+ const sizes=[...new Set([128,256,384,512,768,1024,p.mem])].sort((a,b)=>a-b).filter(m=>m<=room||m===p.mem)
+ return select10('Memory for '+p.name,'memory10',sizes.map(m=>[p.id+':'+m,fmtMb(m)]),p.id+':'+p.mem)
+}
+INPUT.memory10=v=>{
+ ACT.addMem(v)
+ if(!S.add.server){S.add.server=bestServer()?.id||null;render()}
+}
+function serverRows10(){
+ return `<div id="servers10" tabindex="-1">${bestServer()?'':'<p class="note10">No server has enough room. Reduce memory or <a class="link" href="#/new/server">connect a server</a>.</p>'}${hosts().map(h=>{
+  const left=freeMb(h)-addTotal(),on=S.add.server===h.id
+  return `<button data-act="addServer" class="host10 flex10" data-a="${h.id}" aria-pressed="${on}" ${left<0?'disabled':''}>
+    <span class="radio10"></span>${serverMark82(h)}<span><strong>${esc(h.name)}</strong><small>${h.vcpu} vCPU · ${fmtMb(h.ramMb)} RAM</small></span>
+    <span>${left>=0?fmtMb(left)+' left':fmtMb(-left)+' short'}<small>after deployment</small></span></button>`
+ }).join('')}</div>`
+}
+function partRows10(rd,srv){
+ return addParts().map(p=>`<div class="flex10 service10">${partMark82(p,{id:S.add.repo})}<div><strong>${esc(p.name)}</strong> <small class="kind10">${p.kept?'Exception':p.managed?'Managed':p.id===targetPart10()?.id&&S.add.addr!=='none'?'Public':'Private'}</small><small>${p.line}</small></div>${memory10(p,srv)}</div>`).join('')+
+ rd.leftOut.map(lo=>`<div class="exception10"><div class="flex10"><div><b>Keep ${esc(lo.name)}</b><small>${esc(lo.why)}</small></div>${sw(S.add.keep[lo.id],'addKeep',lo.id,'Keep '+lo.name)}</div>
+ ${S.add.keep[lo.id]?'':`<details><summary>How Stackstead replaces ${esc(lo.name)}</summary>${lo.lines.map(([cfg,job,,where])=>`<div><span>${esc(job)}<small>${esc(cfg)}</small></span><span>${esc(where)}</span></div>`).join('')}</details>`}</div>`).join('')
+}
+function variableRows10(rd){
+ const status={set:'Automatic',default:'Default',empty:'Empty',out:'Omitted'}
+ return `<div class="variables10">${rd.vars.filter(v=>v.to==='need').map(v=>`<label>${esc(v.k)}<small>${esc(v.note)}</small>
+ <input id="v-${v.k}" class="input mono" type="password" aria-label="${v.k}" data-in="addVal" data-k="${v.k}" autocomplete="new-password" value="${esc(S.add.vals[v.k]||'')}" placeholder="Enter a sample value"></label>`).join('')}
+ ${optional10(rd)}<details><summary>Other variables (${rd.vars.filter(v=>!['need','empty'].includes(v.to)).length})</summary>${rd.vars.filter(v=>!['need','empty'].includes(v.to)).map(v=>`<div><code>${esc(v.k)}</code><span>${status[v.to]}<small>${esc(v.note)}</small></span></div>`).join('')}</details></div>`
+}
+function settings10(rd){
+ const a=S.add
+ const flags=[
+ ...(a.source==='gh'?[['auto','Deploy on push','Track new commits on main.']]:[]),
+ ['gate','Wait for a healthy response','Check the app before directing traffic to it.'],
+ ...(rd.data?[['backup','Nightly backups','Save data at '+sVal('workspace',S.workspace,backupLine82)+' and keep it for '+(S.workspace.set?.keep??S.backups.keep)+' nights.']]:[])]
+ return flags.map(([key,label,description])=>`<div class="flex10 flag10"><div><b>${label}</b><small>${description}</small></div>${sw(a[key],'addFlag',key,label)}</div>`).join('')
+}
+function address10(){
+ const a=S.add
+ return a.addr==='own'?a.own.trim():a.addr==='none'?'Private':a.repo+'.'+S.workspace.domain
+}
+function invalidDomain10(){
+ return S.add.addr==='own'&&(!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(address10())||address10().length>253||S.apps.some(a=>a.address?.toLowerCase()===address10().toLowerCase()))
+}
+function blocker10(){
+ if(S.add.addr!=='none'&&targetPart10()&&(!Number.isInteger(+appPort10())||+appPort10()<1||+appPort10()>65535))return ['#exposedPort10','Enter a port from 1 to 65535']
+ if(!S.add.server||freeMb(srvOf(S.add.server))<addTotal())return ['#servers10','Review server capacity']
+ if(!nameOf().trim())return ['#name10','Enter an app name']
+ if(missing().length)return ['#v-'+missing()[0].k,'Set '+missing()[0].k]
+ if(invalidDomain10())return ['#addown','Enter an available domain']
+}
+ACT.addFocusNeed=()=>{
+ const el=$(blocker10()[0])
+ el.focus({preventScroll:true})
+ el.scrollIntoView({block:'center',behavior:keyboardMotion82()})
+}
+INPUT.name10=v=>{S.add.custom.name=v;drawSummary()}
+function drawSummary(){
+ const el=$('#add-sum')
+ if(el)el.innerHTML=summaryHTML()
+ $('#addown')?.setAttribute('aria-invalid',String(invalidDomain10()))
+}
+function summaryHTML(){
+ const a=S.add,s=srvOf(a.server),hold=blocker10()
+ return `<h2>Deployment summary</h2>
+ <div class="summarySource10 flex10">${drawMark82(newResource82())}<div><strong>${esc(nameOf()||'Untitled')}</strong><small>${esc(sourceTitle10())}</small></div></div>
+ <dl>${[['server','Server',s?.name||'Select server'],['layers','Parts',addParts().length],['cpu','Memory',fmtMb(addTotal())],['globe','Address',address10()||'Enter domain'],['shield','Backups',a.backup?'Nightly':'Off']].map(([i,k,v])=>`<div><dt>${ic(i,'sm')}${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+ ${s?`<div class="meter10"><i style="width:${100*(1-freeMb(s)/s.ramMb)}%"></i><i style="width:${100*addTotal()/s.ramMb}%"></i></div><small>${fmtMb(freeMb(s)-addTotal())} free after deployment</small>`:''}
+ ${hold?`<button class="btn fix10" data-act="addFocusNeed">${esc(hold[1])} ${ic('arrow','sm')}</button>`:a.data10==='dokploy'?primary10('pair10','Match databases','','arrow'):`<button class="btn primary" data-act="addDeploy">${ic('rocket')} Deploy ${esc(nameOf())}</button>`}
+ <small class="preview10">Simulated deployment · No server changes</small>`
+}
+function review10(){
+ const a=S.add,rd=chosenRead(),s=srvOf(a.server)
+ return `${heading10('Configure app','Review the detected settings before deployment.',1)}
+ <div class="split10 setup10" id="add-proposal"><div class="sections10">
+ ${block10(a.source==='gh'?'github':a.source==='template'?'templates10':'layers',esc(sourceTitle10()),`
+ ${a.custom?`<label>App name<input class="input" id="name10" maxlength="60" value="${esc(nameOf())}" data-in="name10"></label>`:''}
+ ${identityRow82(newResource82())}
+ ${rd.found.length?`<details><summary>Repository checks · main</summary>${checklist10(rd.found,rd.found.length)}</details>`:''}`,`<button class="link" data-act="addAnother">Change source</button>`)}
+ ${rd.vars.length?block10('braces','Environment variables',variableRows10(rd)):''}
+ ${block10('layers','Services and memory',partRows10(rd,s))}
+ ${block10('server','Server',serverRows10())}
+ ${block10('globe','Address',`${rd.parts.some(p=>p.public)?segHTML('addAddr',[['stackstead','Stackstead'],['own','Custom domain'],['none','Private']],a.addr,'sm'):''}
+ ${a.addr==='own'?`<label>Domain<input id="addown" class="input" data-in="addOwn" placeholder="app.example.com" value="${esc(a.own)}"><small>After deployment, add the DNS record to enable HTTPS.</small></label>`:`<p class="note10">${a.addr==='none'?'Only linked services can reach this app.':'https://'+esc(address10())}</p>`}${addressTarget10()}`)}
+ ${extraSettings10(rd)}
+ ${block10('sliders','Deployment settings',settings10(rd))}
+ </div><aside id="add-sum" class="surface10" aria-live="polite">${summaryHTML()}</aside></div>`
+}
+
+ACT.addDeploy=()=>{
+ const a=S.add
+ if(a.phase!=='ready'||blocker10())return
+ const steps=[
+  a.source==='gh'?['Build from main on '+(buildServer10(a)==='github'?'GitHub':buildServer10(a)==='here'?a.server:buildServer10(a)),'Built '+sourceTitle10()+' at e4b1a07']:['Prepare images','Prepared '+sourceTitle10()],
+  ...addParts().filter(p=>p.managed).map(p=>['Prepare '+p.name,p.name+' is ready']),
+  ...(a.release10?.trim()?[['Preview release command','Release step simulated']]:[]),
+  ['Start services','Started '+plural(addParts().length,'part')+' on '+a.server],
+  ...(a.gate?[['Check health','All services passed their checks']]:[]),
+  ...(a.addr==='none'?[]:[['Configure address',address10()+(a.addr==='own'?' is waiting for DNS':' is ready with HTTPS')]]),
+  ...(a.backup?[['Schedule backups','Next backup at '+sVal('workspace',S.workspace,backupLine82)]]:[])
+ ]
+ a.phase='deploying'
+ const job=a.dep={steps,done:0,at:Date.now(),log:[]}
+ render({top:true})
+ function next(){
+  if(a.dep!==job||a.phase!=='deploying'||S.add!==a)return
+  job.log.push(steps[job.done++][1])
+  if(job.done===steps.length){addFinish();return}
+  render()
+  setTimeout(next,820)
+ }
+ setTimeout(next,820)
+}
+ACT.addCancel=()=>{
+ S.add.phase='ready';S.add.dep=null
+ render({top:true})
+ toast('Deployment cancelled','Nothing was created. Your configuration is still here.')
+}
+function completeDeployment10(){
+ const a=S.add,rd=chosenRead(),name=nameOf().trim(),id=a.repo
+ const image=rd.image||rd.parts.find(p=>p.public)?.image||rd.parts[0].image
+ const repo=S.repos.find(r=>r.id===id)
+ const extra=rd.leftOut.filter(lo=>a.keep[lo.id])
+ const app={
+  id,name,set:{zero:a.gate,auto:a.auto,release:a.release10||'',checks:a.checks10!==false,buildOn:buildServer10(a),newer:a.watch10?'same':'tell'},nightly10:!!a.backup,what:repo?.what||rd.what,fw:repo?(repo.id==='plantnimals'?'Next.js':'Express'):'Image',mono:name.slice(0,2),hue:262,
+  repo:repo?.full||'',branch:repo?'main':'',server:a.server,address:a.addr==='none'?'':address10(),rps:a.addr==='none'?0:.4,
+  ...(image?{source:'image',image:image.replace(/:[^/:]+$/,''),tag:image.match(/:([^/:]+)$/)?.[1]||'latest'}:{}),
+  parts:addParts().map(p=>part(p.id,p.name,p.kind,{tech:p.image||p.line.replace(/<[^>]+>/g,'').split(',')[0],diskGb:rd.data&&(p.managed||p.kind==='search'||p.kind==='db'||p.public&&!rd.parts.some(x=>x.managed||x.kind==='db')) ? 0.25 : 0,memLimit:p.mem,mem:Math.round(p.mem*.4),port:p.id===targetPart10()?.id?+appPort10():p.port||null,public:p.id===targetPart10()?.id&&a.addr!=='none',managed:!!p.managed,cpu:1})),
+  todo:[{t:'Start all services',done:true},...(a.gate?[{t:'Pass health checks',done:true}]:[]),
+   ...(a.addr==='own'?[{t:'Point '+address10()+' to '+srvOf(a.server).ip+' in DNS',done:false}]:[]),
+   ...rd.leftOut.filter(lo=>lo.todo&&!a.keep[lo.id]).map(lo=>({t:lo.todo,done:false}))],
+  exceptions:extra.map(lo=>({id:lo.id,t:'Runs its own '+lo.name,standard:lo.why}))
+ }
+ const web=app.parts.find(p=>p.kind==='web'),proxy=app.parts.find(p=>p.kind==='proxy')
+ if(web)web.reaches=app.parts.filter(p=>['db','cache','search'].includes(p.kind)).map(p=>p.id)
+ if(proxy&&web){proxy.public=a.addr!=='none';proxy.reaches=[web.id];web.public=false}
+ S.apps.push(app)
+ S.logs[id]=[]
+ if(repo)repo.added=id
+ S.deployments.unshift({id:'d-'+Date.now(),app:id,status:'live',commit:repo?'e4b1a07':app.tag,msg:'First deploy',at:a.dep.at,took:(Date.now()-a.dep.at)/1000,by:'you',step:99,log:[]})
+ log(S.me.name,'added',name,'on '+a.server)
+ a.phase='live';a.vals={};a.compose=''
+ toast(name+' is live',a.addr==='none'?'Private app on '+a.server:address10())
+ render()
+}
+function deployView10(){
+ const a=S.add,d=a.dep,live=a.phase==='live',app=appOf(a.repo)
+ return heading10(live?nameOf()+' is live':'Deploying '+nameOf(),'Simulated deployment on '+esc(a.server),live?3:2)+
+ `<div class="surface10 deploy10"><div class="flex10">${drawMark82(newResource82())}<h2>${esc(nameOf())}</h2><small>${d.done} / ${d.steps.length} complete</small></div>
+ <progress max="${d.steps.length}" value="${d.done}"></progress>${checklist10(d.steps.map(([t])=>[esc(t)]),d.done)}
+ <pre>${esc(d.log.join('\n')||'Preparing deployment…')}</pre>
+ ${live?`${app.todo.filter(t=>!t.done).map(t=>`<p class="note10">${esc(t.t)}</p>`).join('')}<footer class="flex10"><button class="btn" data-act="addAnother">Add another app</button><a href="#/app/${app.id}" class="btn primary">Open ${esc(app.name)} ${ic('arrow','sm')}</a></footer>`:`<button class="btn" data-act="addCancel">Cancel deployment</button>`}</div>`
+}
+const createApp10=()=>`<div class="start10">${({pick:picker10,reading:scan10,ready:review10,deploying:deployView10,live:deployView10})[S.add.phase]()}</div>`
+
+</script>
+  <script>
+// Shared, keyboard-accessible sheets for actions on the local workspace drawing.
+const work10=document.createElement('dialog')
+work10.id='work10'
+work10.setAttribute('aria-labelledby','workTitle10')
+document.body.append(work10)
+let task10=null,focusWork10=null
+function button10(act,text,key='',style='',icon=''){
+ return `<button class="btn ${style}" data-act="${act}" data-a="${esc(key)}">${icon?ic(icon,'sm'):''}${esc(text)}</button>`
+}
+const primary10=(a,t,k='',i='')=>button10(a,t,k,'primary',i)
+const close10=(t='Cancel')=>button10('closeWork10',t)
+const context10=a=>esc(a.name)+' · '+esc(curEnv(a))
+const noteFlow10=(icon,txt)=>`<div class="hintFlow10">${ic(icon)}<span>${txt}</span></div>`
+const facts10=rows=>`<dl class="facts10">${rows.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`
+const entry10=(id,label,value='',ph='',type='text')=>`<label class="inputFlow10">${esc(label)}<input class="input" id="${id}" type="${type}" value="${esc(value)}" placeholder="${esc(ph)}" autocomplete="off"></label>`
+function pickFlow10(id,label,choices,v,handler=''){
+ return `<label class="inputFlow10">${esc(label)}<select class="input" id="${id}" ${handler?'data-ch="'+handler+'"':''}>${choices.map(opt=>{
+   const [key,txt]=Array.isArray(opt)?opt:[opt,opt]
+   return `<option value="${esc(key)}" ${String(v)===String(key)?'selected':''}>${esc(txt)}</option>`
+ }).join('')}</select></label>`
+}
+function openWork10(icon,name,scope,body,buttons){
+ const first=!work10.open
+ if(first)focusWork10=document.activeElement
+ const old=work10.querySelector('.workBody10')
+ const pos=old?.scrollTop||0
+ work10.innerHTML=`<header><div class="workIcon10">${ic(icon,'lg')}</div><div><small>${scope}</small><h2 tabindex="-1" id="workTitle10">${esc(name)}</h2></div>
+ <button class="tool8" data-act="closeWork10" aria-label="Close panel">${ic('x')}</button></header>
+ <div class="workBody10">${body}<div class="problem10" tabindex="-1" role="alert" hidden></div></div>
+ <footer class="workFoot10">${buttons}</footer>`
+ if(first)work10.showModal()
+ work10.querySelector('#workTitle10').focus({preventScroll:true})
+ work10.querySelector('.workBody10').scrollTop=pos
+}
+function problem10(msg){
+ const el=work10.querySelector('[role=alert]')
+ el.hidden=false;el.textContent=msg;el.focus()
+}
+ACT.closeWork10=()=>work10.close()
+work10.addEventListener('close',()=>{
+ if(work10.open)return
+ task10=null
+ work10.replaceChildren()
+ if(focusWork10?.isConnected)focusWork10.focus({preventScroll:true})
+ else if(focusWork10?.dataset?.act){
+  const b=Array.from(document.querySelectorAll('main button[data-act]')).find(b=>b.dataset.act===focusWork10.dataset.act&&b.dataset.a===focusWork10.dataset.a)
+  b?.focus({preventScroll:true})
+ }
+ focusWork10=null
+})
+window.addEventListener('hashchange',()=>work10.close())
+function fileOut10(name,data,type='text/plain;charset=utf-8'){
+ const link=document.createElement('a')
+ link.download=name;link.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type}))
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+}
+function snippet10(title,txt){
+ return `<div class="snippet10"><div><b>${esc(title)}</b>${button10('copyWork10','Copy','','sm','copy')}</div><pre tabindex="0">${esc(txt)}</pre></div>`
+}
+ACT.copyWork10=async(_,btn)=>{
+ const pre=btn.closest('.snippet10').querySelector('pre')
+ try{await navigator.clipboard.writeText(pre.textContent);btn.textContent='Copied'}catch{
+  const r=document.createRange();r.selectNodeContents(pre)
+  const sel=getSelection();sel.removeAllRanges();sel.addRange(r)
+  btn.textContent='Press Ctrl+C'
+ }
+}
+function managedParts10(m,rows){
+ const srv=srvOf(envServer(m.item))
+ return `<div class="paths82"><div class="partHead10"><div>${serverMark82(srv)}<span><b>${esc(srv.name)}</b><small>${fmtMb(freeMb(srv))} available · ${esc(curEnv(m.item))}</small></span></div>
+ ${primary10('s2AddPart','Add a part','','plus')}</div>${rows}</div>`
+}
+const engines10={
+ postgres:['PostgreSQL',['18','17','16'],5432],mariadb:['MariaDB',['12.3','11.8'],3306],mysql:['MySQL',['8.4'],3306],
+ redis:['Redis',['8'],6379],valkey:['Valkey',['9'],6379],clickhouse:['ClickHouse',['26.8','26.3'],9000]
+}
+const types10=[
+ ['database','database','Managed database','PostgreSQL, MySQL, MariaDB, Redis, Valkey or ClickHouse'],
+ ['image','docker10','Docker image','Run a published image on a private port.'],
+ ['worker','cog','Background worker','Process jobs with the app’s existing build.'],
+ ['github','github','GitHub repository','Use a connected repository and branch.'],
+ ['compose','compose10','Compose file','Import up to four image services from YAML.']
+]
+function newPart10(a){
+ task10={a,env:curEnv(a),kind:'database',engine:'postgres',mem:512,vector:false}
+ openWork10('layers','Add a part',context10(a),`<p>Choose what to add to ${esc(a.name)}.</p><div class="choices10">${types10.map(([id,icon,label,desc])=>`<button data-act="kind10" data-a="${id}"><span class="workIcon10">${ic(icon)}</span><span><b>${label}</b><small>${desc}</small></span>${ic('right','sm')}</button>`).join('')}</div>`,close10())
+}
+function usedNames10(a){
+ return new Set(['traffic','constructor','prototype',...partsOf2(a).concat(a.parts).flatMap(p=>[p.id,p.name.toLowerCase()])])
+}
+// A new app can have a web service. An existing app usually already has one.
+function partSample10(a){
+ const names=usedNames10(a)
+ return sample10.replace(/^  (web|database):$/gm,(_,role)=>{
+  const base=role==='web'?'blog':'blog-db'
+  let key=base,n=2
+  while(names.has(key))key=base+'-'+n++
+  return '  '+key+':'
+ })
+}
+ACT.kind10=k=>{
+ const {a,env}=task10
+ task10={a,env,kind:k,engine:'postgres',mem:k==='database'?512:256,vector:false}
+ partForm10()
+}
+function rememberPart10(){
+ for(const el of work10.querySelectorAll('input[id],select[id],textarea[id]'))task10[el.id]=el.value
+}
+INPUT.engine10=v=>{
+ rememberPart10()
+ const t=task10;t.engine=v;t.version10=engines10[v][1][0];t.vector=false
+ t.reserve10=v==='clickhouse'?1024:['redis','valkey'].includes(v)?128:512
+ partForm10();$('#engine10').focus()
+}
+ACT.pgvector10=(_,b)=>{task10.vector=!task10.vector;b.setAttribute('aria-checked',String(task10.vector));b.classList.toggle('on',task10.vector)}
+ACT.partBack10=()=>newPart10(task10.a)
+ACT.partEdit10=()=>partForm10()
+function partForm10(){
+ const t=task10,k=t.kind,a=t.a,db=k==='database',compose=k==='compose'
+ const [id,icon,title]=types10.find(x=>x[0]===k)
+ const engine=engines10[t.engine],cache=['redis','valkey'].includes(t.engine)
+ const srv=srvOf(envServer(a))
+ let form=''
+ if(db){
+  form=`<div class="pairFlow10">${pickFlow10('engine10','Engine',Object.entries(engines10).map(([v,[name]])=>[v,name]),t.engine,'engine10')}${pickFlow10('version10','Version',engine[1],t.version10)}</div>`
+  if(t.engine==='postgres')form+=`<div class="toggleFlow10"><span><b>Enable pgvector</b><small>Store embeddings and run similarity searches.</small></span>${sw(t.vector,'pgvector10','','Enable pgvector')}</div>`
+  if(cache)form+=pickFlow10('persistence10','Persistence',[['rdb','Periodic snapshots'],['aof','Every write'],['none','None · Clear on restart']],t.persistence10)+pickFlow10('policy10','When memory is full',['noeviction','allkeys-lru','allkeys-lfu','allkeys-random','volatile-lru','volatile-lfu','volatile-random','volatile-ttl'],t.policy10)+entry10('maxMb10','Data memory limit in MB (optional)',t.maxMb10,'No limit','number')+'<small>The eviction policy applies when the data reaches this limit. Leave room in the service allocation for overhead.</small>'
+ }else if(k==='worker')form=entry10('command10','Start command',t.command10,'npm run worker')
+ else if(k==='github')form=pickFlow10('git10','Repository',S.repos.map(x=>x.full),t.git10)+entry10('branch10','Branch',t.branch10??'main')
+ else if(compose)form=`<label class="inputFlow10">Compose YAML<textarea id="partYaml10" spellcheck="false" class="input mono">${esc(t.partYaml10??partSample10(a))}</textarea></label><small>This local preview reads service names, image references and ports. Use sample values only.</small>`
+ else form=entry10('partImage10','Image',t.partImage10,'nginx or ghcr.io/team/app')+entry10('tag10','Tag',t.tag10??'latest')
+ if(k==='image'||k==='github')form+=entry10('listen10','Port (optional)',t.listen10,'8080','number')
+ const source=a.parts.filter(p=>!p.external&&isCompute(p))
+ const links=[['','No link'],...source.map(p=>[p.id,p.name])]
+ const sizes=[128,256,512,768,1024,2048,4096].filter(v=>!db||t.engine!=='clickhouse'||v>=1024).map(x=>[x,fmtMb(x)])
+ openWork10(icon,title,context10(a),`
+ ${compose?'':entry10('partName10','Name',t.partName10,db?'app-db':'service-name')}
+ ${form}
+ <div class="pairFlow10">${pickFlow10('reserve10',compose?'Memory per service':cache?'Service allocation':'Memory limit',sizes,t.reserve10||t.mem)}
+ ${pickFlow10('parent10',db?'Linked app part':'Connected to',links,t.parent10??(db?source[0]?.id:''))}</div>
+ ${noteFlow10('server',`<b>${esc(srv.name)}</b> has ${fmtMb(freeMb(srv))} available. New services are private by default.`)}`,
+ button10('partBack10','Back')+primary10('partReview10','Review','','arrow'))
+}
+ACT.partReview10=()=>{
+ rememberPart10()
+ const t=task10,a=t.a,k=t.kind,db=k==='database',name=t.partName10?.trim(),mem=Number(t.reserve10)
+ const [engine,,port]=engines10[t.engine]
+ if(k!=='compose'&&!/^[a-z][a-z0-9-]{0,48}[a-z0-9]$|^[a-z]$/.test(name))return problem10('Choose a name starting with a letter. Use lowercase letters, numbers and internal hyphens.')
+ if(k==='image'&&(!/^[a-z0-9][a-z0-9./:_-]*$/.test(t.partImage10)||!/^[\w.-]+$/.test(t.tag10)))return problem10('Enter an image name and tag.')
+ if(t.listen10&&(!Number.isInteger(+t.listen10)||+t.listen10<1||+t.listen10>65535))return problem10('Choose a port from 1 to 65535.')
+ if(k==='worker'&&!t.command10.trim())return problem10('Enter the command that starts the worker.')
+ if(k==='github'&&!t.branch10.trim())return problem10('Enter the branch to build.')
+ const cache=db&&['redis','valkey'].includes(t.engine)
+ if(cache&&t.maxMb10&&(!Number.isInteger(+t.maxMb10)||+t.maxMb10<1||+t.maxMb10>mem))return problem10('Choose a whole number of MB within the service allocation, or leave the data limit empty.')
+ const tech=db?engine+' '+t.version10+(t.vector?' · pgvector':cache?' · '+t.persistence10+' · '+t.policy10:''):
+ k==='worker'?t.command10:k==='github'?t.git10+' · '+t.branch10:t.partImage10+':'+t.tag10
+ const rows=k==='compose'?composeParts10(t.partYaml10):[{name,kind:db?(cache?'cache':'db'):k==='worker'?'worker':'web',port:db?port:Number(t.listen10)||null}]
+ if(!rows)return problem10('Use one to four services and give each an image.')
+ const names=usedNames10(a)
+ t.rows=[]
+ for(const row of rows){
+  const key=row.name.toLowerCase().replace(/_/g,'-')
+  if(!/^[a-z][a-z0-9-]{0,49}$/.test(key)||names.has(key))return problem10('Choose a unique service name. '+row.name+' is invalid or already in use.')
+  names.add(key)
+  t.rows.push(part(key,row.name,row.kind,{tech:row.image||tech,managed:db,...(cache?{cache10:{maxMb:Number(t.maxMb10),policy:t.policy10,persistence:t.persistence10}}:{}),version10:db?t.version10:null,engine10:db?t.engine:null,port:row.port,memLimit:mem,mem:Math.round(mem*.23),diskGb:db&&!cache ? 0.05 : 0,public:false,reaches:[]}))
+ }
+ const srv=srvOf(envServer(a)),left=freeMb(srv)-mem*rows.length
+ if(left<0)return problem10(srv.name+' needs '+fmtMb(-left)+' more memory. Reduce the allocation or free space on this server.')
+ openWork10('layers','Review new parts',context10(a),`<p>${esc(srv.name)} will run ${plural(rows.length,'new service')}.</p>
+ ${facts10([...t.rows.map(p=>[p.name,p.tech+(p.port?' · Port '+p.port:'')]),...(cache?[['Data memory limit',t.maxMb10?t.maxMb10+' MB':'No limit']]:[]),['Link',partOf(a,t.parent10)?.name||'None'],['Memory',fmtMb(mem*rows.length)],['Remaining',fmtMb(left)]])}
+ ${noteFlow10('info','This preview updates the app, its settings and Architecture for this session. No live deployment runs.')}`,
+ button10('partEdit10','Back')+primary10('partSave10',rows.length===1?'Add part':'Add parts','','plus'))
+}
+ACT.partSave10=()=>{
+ const {a,rows,parent10,env}=task10
+ if(curEnv(a)!==env||freeMb(srvOf(envServer(a)))<sum(rows,p=>p.memLimit))return problem10('The environment or available memory changed. Review the parts again.')
+ const target=partOf(a,parent10)
+ const web=rows.find(p=>p.kind==='web')
+ for(const p of rows){
+  a.parts.push(p)
+  if(target)(target.reaches??=[]).push(p.id)
+  else if(web&&web!==p)web.reaches.push(p.id)
+ }
+ log(S.me.name,'added',rows.map(p=>p.name).join(', '),'to '+a.name)
+ work10.close();render()
+ toast('Added to '+a.name,rows.map(p=>p.name).join(', ')+' · '+env)
+}
+
+// Only a demonstrator string is displayed. No key or connection is created.
+function openCi10(a){
+ task10={a,view:'actions'}
+ showCi10()
+}
+function showCi10(){
+ const t=task10,a=t.a,hook=t.view==='hook'
+ const step=[
+ '- name: Deploy to Stackstead',
+ '  env:',
+ '    STACKSTEAD_URL: https://panel.example.com',
+ '    STACKSTEAD_TOKEN: ${{ secrets.STACKSTEAD_TOKEN }}',
+ '    TAG: ${{ github.sha }}',
+ '  run: |',
+ '    curl --fail-with-body --silent --show-error \\',
+ '      -X POST "$STACKSTEAD_URL/api/v1/deploy" \\',
+ '      -H "Authorization: Bearer $STACKSTEAD_TOKEN" \\',
+ '      -H "Content-Type: application/json" \\',
+ '      -d "{\\"tag\\": \\"$TAG\\"}"'
+ ].join('\n')
+ openWork10('branch','Deploy from CI',context10(a),`
+ ${segHTML('ciView10',[['actions','GitHub Actions'],['hook','Webhook']],t.view)}
+ ${hook?`<h3>GitHub or GitLab</h3><p>Use the address for this service or its deploy group. Replace the example host and group ID with the ones from your dashboard.</p>
+ ${snippet10('Example webhook','https://panel.example.com/hooks/deploy/'+a.id)}
+ ${noteFlow10('lock','Create a separate signing secret in API tokens. Keep the deploy token out of the webhook address.')}
+ <h3>Choose a trigger</h3><p>Configure the provider to send a published release, pushed tag or published image. The event supplies the version to deploy.</p>`:
+ `<h3>1. Set the repository secret</h3><p>Use a deploy token scoped to ${esc(a.name)} or its deploy group. In GitHub Actions, save it as <code>STACKSTEAD_TOKEN</code>.</p>
+ ${t.sample?snippet10('Example only · Expires in 365 days','DEMO_ONLY_NO_ACCESS_'+a.id):button10('ciSample10','Preview token','','sm','key')}
+ <h3>2. Add the step after the image push</h3><p>Replace the sample dashboard address and push the image with the commit SHA as its tag. The step waits for deployment to finish.</p>
+ ${snippet10('GitHub Actions · YAML',step)}`}`,close10('Done'))
+}
+ACT.ciView10=k=>{task10.view=k;showCi10()}
+ACT.ciSample10=()=>{task10.sample=true;showCi10()}
+function engineFor10(p){
+ return p.engine10||Object.keys(engines10).find(k=>(p.name+' '+p.tech).toLowerCase().includes(k))||(p.kind==='cache'?'redis':'postgres')
+}
+function openTrial10(t){
+ const p=t.part,engine=engines10[engineFor10(p)]
+ const from=p.version10?.split(' · ')[0]||p.name.match(/\d+(?:\.\d+)?/)?.[0]||engine[1][0]
+ const next=engine[1].filter(v=>parseFloat(v)>parseFloat(from)).at(-1)
+ task10={...t,from,to:next||from+' · test patch',engine:engine[0],patch:!next}
+ trialPage10('ready')
+}
+function trialPage10(stage){
+ const t=task10,p=t.part,check=stage==='check',final=stage==='confirm',ready=stage==='ready'
+ const changed=t.mismatch
+ const total=p.kind==='cache'?'Keys':'Rows'
+ const n=Math.max(1500,Math.round((p.diskGb||.4)*18400))
+ const pair=(k,x,y)=>`<div><span>${k}</span><b>${esc(x)}</b><b>${esc(y)}</b></div>`
+ openWork10('database',ready?'Try an upgrade on a copy':final?'Use the tested copy?':'Compare the test copy',context10(t.app)+' · '+esc(p.name),`
+ <div class="trial10">${pair(t.engine,'Current','Test copy')}${pair('Version',t.from,t.to)}${ready||check?'':pair(total,n.toLocaleString(),(n-(changed?3:0)).toLocaleString())+pair('Connection','Passed','Passed')}</div>
+ ${t.patch?'<small>No newer major version is configured in this drawing. This trial uses a simulated patch.</small>':''}
+ ${ready?`<p>Make a temporary copy, update it and compare the data before deciding. The current database continues serving the app.</p>
+ ${pickFlow10('scenario10','Sample result',[['ok','Matching data'],['bad','Data mismatch']],'ok')}`:
+ check?checklist10([['Prepare a recovery copy'],['Apply the update'],['Compare data and connectivity']],t.done):
+ final?noteFlow10('warn','The demo will point the app at the tested version. The current version will remain available to restore during this session.'):
+ changed?noteFlow10('warn','The counts differ. Your current database is unchanged. Discard this copy or run a new trial.'):
+ noteFlow10('okc','The sample counts match and the connection passed. The current version is still running.')}
+ ${ready&&p.previous10?button10('restoreTrial10','Restore previous version','','sm','undo'):''}`,
+ ready?close10()+primary10('startTrial10','Test on a copy','','copy'):
+ check?close10('Cancel test'):final?button10('reviewTrial10','Back')+primary10('commitTrial10','Use tested copy'):
+ close10('Discard copy')+(changed?primary10('retryTrial10','New trial'):primary10('useTrial10','Review switch')))
+}
+ACT.startTrial10=()=>{
+ const t=task10
+ t.mismatch=$('#scenario10').value==='bad';t.done=0
+ function tick(){
+  if(task10!==t||!work10.open)return
+  if(t.done===3){trialPage10('results');return}
+  trialPage10('check');t.done++;setTimeout(tick,380)
+ }
+ tick()
+}
+ACT.reviewTrial10=()=>trialPage10('results')
+ACT.retryTrial10=()=>trialPage10('ready')
+ACT.useTrial10=()=>{if(!task10.mismatch)trialPage10('confirm')}
+function applyTrial10(restore){
+ const t=task10,p=t.part
+ if(restore){Object.assign(p,p.previous10);delete p.previous10}
+ else{
+  if(t.mismatch||t.done!==3)return
+  p.previous10={name:p.name,tech:p.tech,version10:p.version10||t.from}
+  p.version10=t.to
+  if(p.name===t.engine+' '+t.from&&!t.patch)p.name=t.engine+' '+t.to
+  p.tech=t.engine+' '+t.to+(p.cache10?' · '+p.cache10.persistence+' · '+p.cache10.policy:p.tech.includes('pgvector')?' · pgvector':'')
+ }
+ s2Thing(t.app,p).name=p.name
+ log(S.me.name,restore?'restored':'updated',p.name,'in '+t.app.name)
+ work10.close();render();toast('Preview updated',p.tech)
+}
+ACT.commitTrial10=()=>applyTrial10(false)
+ACT.restoreTrial10=()=>applyTrial10(true)
+const tunnels10=new Map()
+const tunnelKey10=t=>[t.app.id,curEnv(t.app),t.part.id].join('|')
+function tunnel10(t){return tunnels10.get(tunnelKey10(t))}
+function openTunnel10(t){task10={...t,linkKey:tunnelKey10(t)};tunnelPage10()}
+function tunnelPage10(){
+ const t=task10,active=tunnel10(t),p=t.part
+ const name=curEnv(t.app)+'/'+p.id
+ const clockTime=v=>new Date(v).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
+ openWork10('link',active?'Tunnel preview active':'Connect from your computer',context10(t.app)+' · '+esc(p.name),`
+ ${noteFlow10('lock','Stackstead uses the CLI on your computer. This preview never opens a port or sends data.')}
+ ${active?facts10([['Host','127.0.0.1'],['Local port',active.port],['Service',p.name],['Opened by',S.me.name],['Idle expiry',clockTime(active.last+30*MIN)],['Maximum duration','8 hours']]):
+ `<h3>1. Sign in with the Stackstead CLI</h3><p>Use your personal access token on your own computer. Owners and admins have access. Developers need permission for this database.</p>
+ <h3>2. Start the connection</h3>${snippet10('Terminal','stackstead db connect '+name)}
+ <p>Use the local address printed by the CLI in your database client. Keep the command running while connected.</p>`}
+ <small>${tunnels10.size} of 4 sample tunnels open. A tunnel closes when the command stops, after 30 idle minutes or after 8 hours.</small>`,
+ close10(active?'Leave open':'Cancel')+(active?button10('endTunnel10','Close tunnel','','primary','x'):primary10('startTunnel10','Preview connection','','play')))
+}
+ACT.startTunnel10=()=>{
+ const t=task10
+ if(tunnels10.size>=4)return problem10('Four tunnels are open. Close one before starting another.')
+ let port=15432
+ while([...tunnels10.values()].some(x=>x.port===port))port++
+ tunnels10.set(t.linkKey,{port,last:Date.now(),start:Date.now(),name:t.part.name})
+ log(S.me.name,'previewed a tunnel to',t.part.name,t.app.name)
+ render();tunnelPage10()
+}
+ACT.endTunnel10=()=>{
+ const t=task10;tunnels10.delete(t.linkKey)
+ log(S.me.name,'closed a tunnel to',t.part.name,t.app.name)
+ render();tunnelPage10()
+}
+setInterval(()=>{
+ for(const [key,x] of tunnels10)if(Date.now()-x.last>=30*MIN||Date.now()-x.start>=8*HOUR){
+  tunnels10.delete(key);render()
+  if(task10?.linkKey===key)tunnelPage10()
+  toast('Tunnel closed',x.name+' reached its time limit. Preview a new connection when needed.')
+ }
+},15000)
+
+</script>
+  <script>
+// Local migration planner. Keep every source decision in the move and its report.
+const move10=id=>movesData().find(m=>m.id===id)
+const pendingMove10=repo=>movesData().find(m=>m.draft?.repo===repo&&m.step!==5)
+const services10=m=>m.services||[]
+const moved10=m=>services10(m).filter(s=>s.state==='switched').length
+const left10=m=>services10(m).filter(s=>s.state==='skipped').length
+const resolved10=m=>services10(m).length>0&&moved10(m)+left10(m)===services10(m).length
+const moveTitle10=m=>m.step===5?'Finished':m.step===1?'Review source':m.step===2?'Check copies':resolved10(m)?'Ready to finish':'Switch services'
+const targets10=()=>hosts().map(h=>[h.id,h.name+' · '+fmtMb(freeMb(h))+' free'])
+VIEWS.moves=()=>{
+ const ms=movesData()
+ return `<div class="start10">
+ <header class="head10"><div><h1>Dokploy migrations</h1><p>Review a project, check its data and move one service at a time.</p></div>
+ ${primary10('moveConnect','Start a move','','plus')}</header>
+ <div class="moveGrid10"><div class="surface10 moveList10"><div class="mvTop10"><h2>Projects</h2>${amount8(ms.length)}</div>
+ ${ms.map(m=>`<a class="mvRow10" href="#/move/${m.id}"><span class="workIcon10">${ic('dok10')}</span><span><b>${esc(m.name)}</b><small>${esc(m.from)} · ${esc(m.to)}</small></span>
+ ${badge8(m.step===5?'ok':'live',moveTitle10(m))}${ic('right','sm')}</a>`).join('')}</div>
+ <aside class="surface10 mvInfo10"><h2>How a move works</h2>
+ ${[['search','Review','Inspect services and match databases.'],['copy','Verify','Compare row and file counts before switching.'],['route','Switch','Review the DNS records and keep the source available.']].map(([i,n,d])=>`<div class="mvUnit10">${ic(i)}<span><b>${n}</b><small>${d}</small></span></div>`).join('')}
+ ${noteFlow10('lock','Offline preview. No Dokploy access or real API key is required.')}</aside></div></div>`
+}
+ACT.moveConnect=()=>{
+ task10={move:true}
+ openWork10('dok10','Start a move','Dokploy · Read-only preview',
+ pickFlow10('project10','Sample project',[['newsroom','Newsroom'],['store','Storefront']],'newsroom')+
+ entry10('sourceHost10','Dokploy address','https://dokploy.example.com')+
+ entry10('destination10','Name here','','Use project name')+
+ pickFlow10('hostMove10','Destination server',targets10(),hosts()[0].id)+
+ noteFlow10('shield','Use an example address. This drawing reads sample data and never requests credentials.'),
+ close10()+primary10('moveStart10','Review project','','arrow'))
+}
+ACT.moveStart10=()=>{
+ let from
+ try{const u=new URL($('#sourceHost10').value);if(u.protocol!=='https:'||u.username||u.password)throw Error();from=u.host}catch{return problem10('Enter an HTTPS address without credentials.')}
+ const project=$('#project10').value,name=$('#destination10').value.trim()||$('#project10').selectedOptions[0].textContent
+ if(!/^[\p{L}\d][\p{L}\d _.-]{0,49}$/u.test(name))return problem10('Choose a short name with letters, numbers or spaces.')
+ const to=$('#hostMove10').value
+ work10.close()
+ createMove10({name,project,from,to})
+}
+function createMove10({name,project,from,to,draft}){
+ const id='preview-'+Date.now()
+ const parts=draft?.custom?.parts||READS[draft?.repo]?.parts
+ const dbs=parts?.filter(p=>p.kind==='db')||[{name:'PostgreSQL',id:'db'}]
+ const services=(draft?[targetPart10(draft)].filter(Boolean):[{id:'web',name:'Website'},{id:'api',name:'API'}]).map((p,i)=>({
+  name:p.name,domain:draft?(draft.addr==='none'?'Private':draft.addr==='own'?draft.own:draft.repo+'.'+S.workspace.domain):(i?'api.':'')+project+'.example.org',
+  temp:p.id+'.'+to+'.example.org',data:i===0,state:'ready'
+ }))
+ if(!services.length)services.push({name:'Private service',domain:'Private',data:true,state:'ready'})
+ const m={id,name,project,from,to,draft,step:1,at:Date.now(),by:S.me.name,services,
+  report:services.map(s=>['moves',s.name,s.data?'Switch together with the verified data.':'Check the preview address before switching.']),
+  pairs:dbs.map((d,i)=>({target:d.name,source:'db-'+(i+1)})),copied:[]}
+ movesData().push(m);log(S.me.name,'started a move for',name,'from '+from)
+ go('move/'+id)
+}
+function moveStage10(m){
+ if(m.step===1)return `<h2>Match the databases</h2><p>Choose which source fills each destination. Only the preview copy changes.</p>
+ ${m.pairs.map(({target,source},i)=>pickFlow10('pair10-'+i,target,[...m.pairs.map((_,j)=>['db-'+(j+1),m.project+'-db-'+(j+1)]),['empty','Start empty']],source)).join('')}
+ <div class="mvBar10">${primary10('moveCheck10','Copy and compare',m.id,'copy')}</div>`
+ if(m.step===2)return `<h2>Verify the copy</h2><p>Each sample count must match before its service can switch.</p>
+ <div class="trial10"><div><span>Data</span><b>Dokploy</b><b>Stackstead</b></div>${m.copied.map(([name,,count])=>`<div><b>${esc(name)}</b><span>${esc(count)}</span><span>${esc(count)}</span></div>`).join('')}</div>
+ <div class="mvBar10">${button10('moveEdit10','Edit matches',m.id)}${primary10('moveReady10','Review switches',m.id,'arrow')}</div>`
+ const done=m.step===5
+ const services=services10(m)
+ return `<div class="mvTop10"><h2>${done?'Final decisions':'Switch services'}</h2>${badge8(done?'ok':'live',moveTitle10(m))}</div>
+ ${services.length?`<p>${moved10(m)} switched · ${left10(m)} left on Dokploy · ${services.filter(x=>x.state==='ready').length} undecided</p>
+ <div class="mvProgress10">${services.map(s=>`<i class="${s.state}"></i>`).join('')}</div>`:'<p>The source connection has been removed.</p>'}
+ ${services.map(s=>{
+  const key=m.id+'|'+s.name,sw=s.state==='switched',left=s.state==='skipped'
+  const actions=left?button10('moveRestore10','Include again',key,'sm','undo'):sw?s.data?'':Date.now()-s.at<7*DAY?button10('moveBack','Switch back',key,'sm','undo'):'':button10('moveSkip','Leave behind',key,'sm')+button10('moveSwitch','Switch',key,'primary sm','route')
+  return `<div class="mvService10"><div class="mvRow10">${ic(left?'pause':sw?'okc':'globe')}<span><b>${esc(s.name)}</b><small>${esc(s.domain)}</small></span>${badge8(left?'mute':sw?'ok':'live',left?'On Dokploy':sw?'Switched':'Ready')}</div>
+  ${sw&&s.domain!=='Private'?`<div class="dnsFlow10"><span>A</span><code>${esc(s.domain)}</code>${ic('arrow','sm')}<code>${esc(srvOf(m.to)?.ip||m.to)}</code></div>`:''}
+  ${!done?`<small>${left?'Stays on the source with its data.':s.data?'Includes data. A completed switch cannot be reversed here.':sw?'Switch back is available for seven days or until you finish.':'Preview · '+esc(s.temp)}</small><div class="mvBar10">${actions}</div>`:''}</div>`
+ }).join('')}
+ ${!done&&resolved10(m)?`<div class="mvBar10">${primary10('moveLetGo','Finish migration',m.id,'check')}</div>`:''}
+ ${done&&m.created?`<a class="btn primary" href="#/app/${m.created}">Open app ${ic('arrow')}</a>`:''}`
+}
+VIEWS.move=r=>{
+ const m=move10(r.id)
+ if(!m)return VIEWS.notfound()
+ return `<div class="start10"><a class="backMoves10" href="#/moves">${ic('left','sm')} All migrations</a>
+ <div class="head10"><div><h1>${esc(m.name)}</h1><p>${esc(m.from)} to ${esc(m.to)} · Offline preview</p></div>${button10('moveReport','Download report',m.id,'','download')}</div>
+ <div class="moveGrid10"><div class="sections10"><section class="surface10 mvInfo10">${moveStage10(m)}</section>
+ ${m.report?.length?`<details class="surface10 mvInfo10" ${m.step===1?'open':''}><summary>Source report · ${m.report.length} items</summary>${m.report.map(([type,title,desc])=>`<div class="mvUnit10">${ic(type==='moves'?'okc':type==='behind'?'minus':'info')}<span><b>${esc(title)}</b><small>${esc(desc)}</small></span></div>`).join('')}</details>`:''}
+ </div><aside class="surface10 mvInfo10"><h2>Migration progress</h2>
+ ${['Connected','Review source','Compare copies','Switch services','Finish'].map((label,i)=>`<div class="mvUnit10 ${i<m.step?'done10':i===m.step?'now10':''}">${ic(i<m.step?'okc':i===m.step?'arrow':'minus')}<b>${label}</b></div>`).join('')}
+ ${m.copied?.length?facts10(m.copied.map(([n,size,count])=>[n,size+' · '+count])):''}
+ <p class="note10">Started by ${esc(m.by)} · ${esc(when(m.at))}</p></aside></div></div>`
+}
+ACT.moveCheck10=id=>{
+ const m=move10(id),choices=m.pairs.map((_,i)=>$('#pair10-'+i).value)
+ const active=choices.filter(v=>v!=='empty')
+ if(active.length!==new Set(active).size)return toast('Source selected twice','Choose a different source for each database. No data was copied.','warn')
+ m.copied=m.pairs.map((x,i)=>{x.source=choices[i];return [x.target,x.source==='empty'?'Empty':x.source,x.source==='empty'?'0 rows':(96204+i*139).toLocaleString()+' rows']})
+ m.step=2;log(S.me.name,'compared data for',m.name);render()
+}
+ACT.moveEdit10=id=>{move10(id).step=1;render()}
+ACT.moveReady10=id=>{move10(id).step=3;render()}
+function moveAction10(key,state,title,body,cta){
+ const [id,name]=key.split('|'),m=move10(id),s=m.services.find(x=>x.name===name)
+ if(m.step!==3||s.data&&s.state==='switched')return
+ confirmBox({title:title+' '+s.name+'?',body,cta,run:()=>{
+   s.state=state;s.at=Date.now()
+   log(S.me.name,cta,s.name,'in '+m.name)
+   if(m.draft&&s.data&&state==='switched'&&!m.created){
+    const original=S.add
+    S.add=m.draft
+    S.add.dep={at:Date.now()}
+    try{addFinish();m.created=S.add.repo;delete m.draft}finally{S.add=original}
+   }
+   render()
+ }})
+}
+ACT.moveSkip=k=>moveAction10(k,'skipped','Leave behind','This service and its data stay on Dokploy. You can include it again before finishing.','Leave behind')
+ACT.moveRestore10=k=>{const [id,n]=k.split('|'),m=move10(id),s=m.services.find(x=>x.name===n);if(m.step===3&&s.state==='skipped'){s.state='ready';log(S.me.name,'included',s.name,'in '+m.name);render()}}
+ACT.moveSwitch=k=>{
+ const [id,n]=k.split('|'),s=move10(id).services.find(x=>x.name===n)
+ moveAction10(k,'switched','Switch',s.data?'The sample source stops, final changes are copied and counts checked. The app starts here after they match. This data switch cannot be reversed.':'Traffic will point to the new address. The original site stays available for seven days or until you finish.','Switch')
+}
+ACT.moveBack=k=>moveAction10(k,'ready','Return to Dokploy for','The address will point to the original service again. Writes made here stay here.','Switch back')
+ACT.moveLetGo=id=>{
+ const m=move10(id)
+ if(!resolved10(m))return
+ confirmBox({title:'Finish '+m.name+'?',body:`${moved10(m)} switched and ${left10(m)} remain on Dokploy. This closes the preview connection and ends switch-back access. The report stays available.`,
+ cta:'Finish',run:()=>{m.step=5;delete m.draft;log(S.me.name,'finished the migration of',m.name);render()}})
+}
+ACT.moveReport=id=>{
+ const m=move10(id)
+ fileOut10('migration-'+m.id+'.txt',[m.name+' · Stackstead migration preview',m.from+' to '+m.to,moveTitle10(m),...(m.report||[]).map(r=>r.join(' · ')),...(m.copied||[]).map(r=>r.join(' · ')),...services10(m).map(s=>[s.name,s.domain,s.state].join(' · '))].join('\n'))
+}
+
+</script>
+  <script>
+// An in-memory volume for the Files drawing. Never write to the user's source files.
+const GB10=1024**3
+const folderRows10=(v,path)=>Object.hasOwn(v.tree,path)?v.tree[path]:(Object.defineProperty(v.tree,path,{value:[],enumerable:true,configurable:true,writable:true}),v.tree[path])
+const isText10=r=>typeof r[4]==='string'||r[4]==null&&(/\.(txt|csv|md|json)$/i.test(r[0])||r[0]==='.gitignore')
+const fileText10=r=>r[5]??r[4]??(r[0]==='robots.txt'?'User-agent: *\nDisallow: /admin\nSitemap: https://temecms.com/sitemap.xml':'*\n!.gitignore')
+function volume10(){
+ const a=appOf(R.id),f=S.ui.files,v=filesOf(a).find(v=>v.id===f.vol)
+ const path=f.path||'',rows=folderRows10(v,path)
+ return {a,f,v,rows,path,full:n=>path?path+'/'+n:n}
+}
+const validEntry10=n=>n&&n.length<=100&&/^[\p{L}\d _.-]+$/u.test(n)&&!/^[. ]|[. ]$|^(?:credentials|id_rsa|authorized_keys|secrets?)(?:\.|$)|\.(?:env|pem|key|pfx)$/i.test(n)
+function finishFile10(state,verb,name){
+ const {f,v}=state
+ f.open=null;S.ui.fileQ='';S.ui.menu=null
+ log(S.me.name,verb,name,'in '+v.id)
+ if(work10.open)work10.close()
+ render()
+}
+function fileDialog10(was){
+ const state=volume10()
+ task10={...state,was}
+ S.ui.menu=null;render()
+ openWork10('files',was?'Rename '+was:'New folder',esc(state.full('')||state.v.id),
+ entry10('folder10',was?'New name':'Folder name',was||'')+noteFlow10('info','Changes only affect this sample volume.'),
+ close10()+primary10('nameFile10',was?'Rename':'Create folder'))
+ $('#folder10').select()
+}
+ACT.fileFolder=()=>fileDialog10(null)
+ACT.fileRename=fileDialog10
+ENTER.newFolder10=()=>ACT.nameFile10()
+work10.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='folder10'){e.preventDefault();ACT.nameFile10()}})
+function treeChange10({v,full},old,newName){
+ const prefix=full(old)
+ for(const path of Object.keys(v.tree))if(path===prefix||path.startsWith(prefix+'/')){
+  if(newName)v.tree[full(newName)+path.slice(prefix.length)]=v.tree[path]
+  delete v.tree[path]
+ }
+}
+ACT.nameFile10=()=>{
+ const t=task10,n=$('#folder10').value.trim()
+ if(!validEntry10(n))return problem10('Use a short public name without a leading dot, sensitive file extension or path separators.')
+ if(t.rows.some(r=>r[0]!==t.was&&r[0].toLowerCase()===n.toLowerCase()))return problem10('This name is already in use. Choose another name.')
+ if(t.was){
+  const row=t.rows.find(r=>r[0]===t.was)
+  if(row[1]==='dir'&&t.was!==n)treeChange10(t,t.was,n)
+  if(isText10(row)&&row[4]==null)row[4]=fileText10(row)
+  row[0]=n;row[3]=0
+ }else{t.rows.push([n,'dir',0,0]);folderRows10(t.v,t.full(n))}
+ finishFile10(t,t.was?'renamed':'created',n)
+}
+ACT.fileDelete=n=>{
+ const state=volume10(),row=state.rows.find(r=>r[0]===n)
+ S.ui.menu=null;render()
+ confirmBox({title:'Delete '+n+'?',tone:'bad',body:'This removes the '+(row[1]==='dir'?'folder and its contents':'file')+' from the preview volume. The original files on your computer stay unchanged.',cta:'Delete',run:()=>{
+  if(row[1]==='dir')treeChange10(state,n,null)
+  state.rows.splice(state.rows.indexOf(row),1)
+  state.v.gb=Math.max(0,state.v.gb-row[2])
+  finishFile10(state,'deleted',n)
+ }})
+}
+INPUT.textDraft10=value=>{
+ const {f,rows}=volume10(),r=rows.find(r=>r[0]===f.open)
+ if(r)r[5]=value
+}
+ACT.fileSave=n=>{
+ const t=volume10(),row=t.rows.find(r=>r[0]===n)
+ row[4]=$('#fileText10').value;delete row[5]
+ const size=new Blob([row[4]]).size/GB10
+ t.v.gb+=size-row[2];row[2]=size;row[3]=0
+ finishFile10(t,'saved',n)
+}
+ACT.fileDownload=n=>{
+ const {v,rows,full}=volume10(),row=rows.find(r=>r[0]===n)
+ if(row[1]==='dir'){
+  const path=full(n),lines=Object.keys(v.tree).filter(k=>k===path||k.startsWith(path+'/')).flatMap(k=>v.tree[k].map(r=>k+'/'+r[0]+' · '+gbWords(r[2])))
+  return fileOut10(n+'-listing.txt',[path+' · Preview folder listing',...lines].join('\n'))
+ }
+ if(isText10(row))return fileOut10(n,row[4]??fileText10(row))
+ if(row[4] instanceof Blob)return fileOut10(n,row[4])
+ openWork10('download',n,'Sample file',facts10([['Size',gbWords(row[2])],['Folder',v.id]])+noteFlow10('info','Only metadata is available for this sample. Upload a local file to test a full download.'),close10('Close')+primary10('saveMetadata10','Save file details'))
+ task10={n,row}
+}
+ACT.saveMetadata10=()=>{fileOut10(task10.n+'-details.txt',task10.n+' · '+gbWords(task10.row[2]));work10.close()}
+ACT.fileUpload=()=>uploadSheet10([])
+function uploadSheet10(files){
+ const state=volume10()
+ task10={...state,files}
+ openWork10('upload','Upload files',esc(state.v.id+' / '+state.path),
+ `<label class="inputFlow10">Choose sample files<input id="uploads10" type="file" multiple data-ch="uploads10"></label><div id="batch10"></div>`+
+ noteFlow10('lock','Choose text, CSV, Markdown, JSON, PNG, JPEG, WebP or PDF files up to 5 MB total. No file leaves this tab. Use sample data only.'),
+ close10()+primary10('uploadFiles10','Add to preview','','upload'))
+ listBatch10(files)
+}
+function listBatch10(files){
+ task10.files=files
+ $('#batch10').innerHTML=files.length?facts10(files.map(f=>[f.name,gbWords(f.size/GB10)])):''
+}
+INPUT.uploads10=(_,el)=>listBatch10([...el.files])
+ACT.uploadFiles10=async(_,btn)=>{
+ const t=task10,files=t.files,used=new Set(t.rows.map(r=>r[0].toLowerCase()))
+ if(!files.length||sum(files,f=>f.size)>5242880)return problem10('Choose at least one file and keep the total under 5 MB.')
+ for(const f of files){
+  if(!validEntry10(f.name)||!/\.(txt|csv|md|json|png|jpe?g|webp|pdf)$/i.test(f.name))return problem10('Choose a supported sample file without sensitive information.')
+  const key=f.name.toLowerCase()
+  if(used.has(key))return problem10('A file named '+f.name+' already exists. Nothing was overwritten.')
+  used.add(key)
+ }
+ btn.disabled=true
+ try{
+  const pending=await Promise.all(files.map(async f=>[f.name,'file',f.size/GB10,0,isText10([f.name])?await f.text():f]))
+  if(task10!==t||!work10.open)return
+  t.rows.push(...pending);t.v.gb+=sum(pending,r=>r[2])
+  finishFile10(t,'uploaded',plural(files.length,'file'))
+ }catch{if(task10===t){btn.disabled=false;problem10('Could not read the files. Nothing was uploaded. Choose them again.')}}
+}
+for(const action of ['dragover','drop'])document.addEventListener(action,e=>{
+ if(!e.target.closest('.f7-main')||!e.dataTransfer.types.includes('Files'))return
+ e.preventDefault()
+ if(action==='drop')uploadSheet10([...e.dataTransfer.files])
+})
+ACT.sftpOn=id=>{S.ui.sftp??={};S.ui.sftp[id]=Date.now()+7*DAY;log(S.me.name,'enabled SFTP for',id);render()}
+ACT.sftpOff=id=>{delete S.ui.sftp[id];log(S.me.name,'disabled SFTP for',id);render()}
+
+</script>
+  <script>
+// Add-app settings shared with the build, service and migration views.
+function buildServer10(a){
+ if(a.build10!=='server')return 'github'
+ if(srvOf(a.server)?.vcpu>1)return 'here'
+ return hosts().find(h=>h.vcpu>1)?.id||'here'
+}
+INPUT.build10=v=>{S.add.build10=v;render();$('#build10')?.focus({preventScroll:true})}
+INPUT.release10=v=>{S.add.release10=v;drawSummary()}
+INPUT.optional10=(v,el)=>{S.add.vals[el.dataset.k]=v}
+INPUT.routeTarget10=v=>{S.add.routeTarget10=v;delete S.add.exposedPort10;render()}
+INPUT.exposedPort10=v=>{S.add.exposedPort10=v;drawSummary()}
+function targetPart10(a=S.add){
+ const parts=(a.custom||READS[a.repo]).parts
+ return parts.find(p=>p.id===a.routeTarget10)||parts.find(p=>p.public)
+}
+function appPort10(){
+ const p=targetPart10()
+ return S.add.exposedPort10??p?.port??(S.add.repo==='imagepressor'?8080:3000)
+}
+function addressTarget10(){
+ const a=S.add,candidates=chosenRead().parts.filter(p=>['web','worker'].includes(p.kind))
+ if(a.addr==='none'||!targetPart10())return ''
+ return `<div class="pairFlow10">
+ ${candidates.length>1?pickFlow10('routeTarget10','Service to open',candidates.map(p=>[p.id,p.name]),targetPart10().id,'routeTarget10'):''}
+ <label class="inputFlow10">Listening port<input id="exposedPort10" class="input" type="number" min="1" max="65535" data-in="exposedPort10" value="${esc(appPort10())}"></label></div>`
+}
+function optional10(rd){
+ return rd.vars.filter(v=>v.to==='empty').map(v=>`<label>${esc(v.k)} · Optional<small>${esc(v.note)}</small><input id="extra-${v.k}" class="input" type="password" autocomplete="new-password" data-k="${v.k}" data-in="optional10" placeholder="Leave empty or enter a sample value" value="${esc(S.add.vals[v.k]||'')}"></label>`).join('')
+}
+function extraSettings10(rd){
+ const a=S.add
+ let out=''
+ if(a.source==='gh'){
+  const via=buildServer10(a)
+  out+=block10('hammer','Build and release',
+    pickFlow10('build10','Where to build',[['github','On GitHub'],['server','On a server']],a.build10||'github','build10')+
+    `<p class="note10">${via==='github'?'GitHub builds the image. Your server only runs it.':via==='here'?'Build on the selected server before each deployment.':'This server has one CPU. The build runs on '+esc(via)+'.'}</p>
+    <label class="inputFlow10">Release command · Optional<input id="release10" data-in="release10" value="${esc(a.release10)}" class="input mono" placeholder="npm run migrate"><small>Runs once before the new version receives traffic. The preview never executes commands.</small></label>
+    <div class="toggleFlow10"><span><b>Wait for GitHub checks</b><small>Only deploy once the repository checks pass.</small></span>${sw(a.checks10!==false,'checkBuild10','','Wait for GitHub checks')}</div>`)
+ }
+ if(a.source==='image'){
+  const tag=rd.image.split('/').at(-1).split(':')[1]||''
+  const match=tag.match(/^v?(\d+)(?:\.\d+){0,2}$/)
+  out+=block10('refresh','Image updates',match?`<div class="toggleFlow10"><span><b>Follow version ${match[1]}.x</b><small>Preview new releases in the same major version.</small></span>${sw(a.watch10,'addFlag','watch10','Follow image updates')}</div>`:`<p>Deploy manually. Use a numeric version tag to follow new releases.</p>`)
+ }
+ if(rd.parts.some(p=>p.kind==='db')){
+  out+=block10('database','Starting data',segHTML('data10',[['empty','Start empty'],['dokploy','Bring from Dokploy']],a.data10||'empty','sm')+`<p class="note10">${a.data10==='dokploy'?'Pair databases and compare the copies before starting the app.':'Create the database on the selected server.'}</p>`)
+ }
+ return out
+}
+ACT.checkBuild10=()=>{S.add.checks10=S.add.checks10===false;render()}
+ACT.data10=v=>{S.add.data10=v;render();$('[data-act=data10][aria-pressed=true]')?.focus({preventScroll:true})}
+ACT.pair10=()=>{
+ if(blocker10())return ACT.addFocusNeed()
+ const a=S.add
+ const draft={...a,vals:{},compose:'',dep:null}
+ createMove10({name:nameOf(),project:a.repo,from:'dokploy.example.com',to:a.server,draft})
+}
+
+</script>
+  <script>
+// Read-only database workspace. Only generated fixtures can reach the grid or query evaluator.
+ICONS.gridDb10='<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14.5h18M9 9v11"/>'
+ICONS.sortDb10='<path d="m6 9 6-6 6 6m0 6-6 6-6-6"/>'
+ICONS.colsDb10='<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16"/>'
+function canBrowse10(p){
+ return p?.kind==='db'&&!p.external&&(p.engine10==='postgres'||(!p.engine10&&/postgres/i.test(p.name+' '+p.tech)))
+}
+function dbFixtures10(a,p,env){
+ const tables=[]
+ const date=i=>new Date(Date.UTC(2026,11,22-i,9,17)).toISOString().slice(0,10)
+ const members=['Ada Okafor','Elijah Moss','Mina Cole','Tari James','Lara King','David Gray']
+ const articles=['A guide to coastal birds','What makes a city walkable?','The quiet hours of a rainforest','Inside the night garden','A beginner’s guide to maps','How stars get their names']
+ const teams=['Search refresh','Content desk','Mobile launch','Help centre','Design system','Onboarding']
+ const stage=['in_progress','done','open','done','open']
+ function table(name,fields,n,make){
+  const cols=['id',...fields.split(' ')]
+  const rows=Array.from({length:env==='production'?n:Math.ceil(n/3)},(_,i)=>[1001+i,...make(i)])
+  const bytes=Math.ceil(JSON.stringify(rows).length/1024)
+  tables.push({name,cols,rows,size:(Math.max(1,Math.ceil(bytes/8))*8+8)+' KB'})
+ }
+ if(p.engine10||!p.managed)return []
+ if(a.id==='teme'&&p.id==='pg2'||a.id==='countlytics'){
+  table('page_views','path referrer device viewed_on',48,i=>['/articles/'+(i%6+1),['Direct','Search','Social'][i%3],i%2?'Mobile':'Desktop',date(i%12)])
+  table('daily_totals','day views',12,i=>[date(i),4])
+  return tables
+ }
+ if(a.id==='telema'){
+  const verbs=['Review','Publish','Check','Update','Schedule','Prepare']
+  const items=['landing page copy','keyword report','editorial calendar','weekly digest','project brief','release notes']
+  table('tasks','title status assignee project_id due_date',36,i=>[verbs[i%6]+' '+items[Math.floor(i/6)],stage[i%5],i%7===6?null:members[(i*5)%6],1001+i%6,date(i-5)])
+  table('keywords','phrase project_id position checked_on',18,i=>[['search intent','editorial tools','topic clusters','article ideas','writing tips','site audit'][i%6],1001+i%6,(i*7)%31+1,date(i)])
+  table('projects','name owner created_on',6,i=>[teams[i],members[i],date(70+i*2)])
+  table('labels','name colour',5,i=>[['Editorial','Research','Design','Urgent','Review'][i],['violet','indigo','green','red','amber'][i]])
+ }else if(a.id==='bingegy'){
+  table('watch_history','title episode member watched_on',32,i=>[['The Crossing','North Point','Harbour Road','The Last Train'][i%4],i%8+1,members[i%6],date(i)])
+  table('watchlists','name owner created_on',4,i=>[['Weekend','Documentaries','Family','Rewatch'][i],members[i],date(i+29)])
+ }else{
+  table('posts','title status author published_on',18,i=>[articles[i%6]+(i>5?' · Part '+(1+Math.floor(i/6)):''),i%4?'published':'draft',members[i%6],i%4?date(i):null])
+  table('categories','name created_on',4,i=>[['Nature','Science','Travel','Guides'][i],date(60+i)])
+ }
+ table('members','name role joined_on',6,i=>[members[i],i===0?'Owner':i<3?'Editor':'Writer',date(95+i)])
+ table('invitations','member_id invited_on accepted_on',4,i=>[1001+i,date(12+i),i%2?null:date(i+10)])
+ table('imports','name status created_on',0,()=>[])
+ return tables.sort((x,y)=>parseInt(y.size)-parseInt(x.size)||y.rows.length-x.rows.length)
+}
+let db10
+const dbType10=c=>c==='id'||c.endsWith('_id')||['position','episode','views','count'].includes(c)?'integer':/(_on|_date|^day)$/.test(c)?'date':'text'
+const dbDefaultSql10=t=>'SELECT * FROM '+t.name+' LIMIT 10;'
+function chooseTable10(t){
+ Object.assign(db10,{t,mode:'rows',page:0,q:'',by:'',sort:'',dir:1,sql:dbDefaultSql10(t),result:null,error:''})
+}
+const dbSelect10=(id,action,label,items,value)=>`<select class="input" id="${id}" aria-label="${label}" data-ch="${action}">${items.map(([k,v])=>`<option value="${esc(k)}" ${value===k?'selected':''}>${esc(v)}</option>`).join('')}</select>`
+const dbFind10=(id,ph,value)=>`<label class="dbSearch10">${ic('search','sm')}<input id="${id}" type="search" data-in="${id}" value="${esc(value)}" placeholder="${ph}" aria-label="${ph}" class="input" autocomplete="off"></label>`
+function databaseView10(a,r){
+ const options=a.parts.filter(canBrowse10)
+ const p=r.sub?options.find(x=>x.id===r.sub):options[0]
+ if(!p)return `<div class="surface10 dbEmpty10"><h2>Choose a PostgreSQL database</h2><p>${options.length?'This part has no table browser. Open another database.':'Add PostgreSQL to browse tables in this app.'}</p><a class="btn" href="#/app/${a.id}/${options.length?'database':'settings/parts'}">${options.length?'Open database':'Manage parts'}</a></div>`
+ const env=curEnv(a)
+ if(db10?.p!==p||db10.env!==env||db10.a!==a){
+  db10={p,env,a,tables:dbFixtures10(a,p,env),filter:'',limit:10}
+  if(db10.tables.length)chooseTable10(db10.tables[0])
+ }
+ const d=db10
+ const source=x=>x.name+(options.length>1?' · '+(x.tech.split(', ')[1]||x.id):'')
+ return `<div class="db10">
+ <div class="dbHeader10"><div>${partMark82(p,a)}${options.length>1?dbSelect10('dbSource10','dbSource10','Database',options.map(x=>[x.id,source(x)]),p.id):`<strong>${esc(p.name)}</strong>`}
+ <span class="dbSchema10">${esc(a.id)} / public</span></div>
+ <div><span class="dbRead10">${ic('lock','sm')}Read only</span><span>Sample data</span>${p.managed?`<a class="btn sm" href="#/app/${a.id}/settings/${p.id}:engine">${ic('gear','sm')}Database settings</a>`:''}</div></div>
+ ${!d.t?`<div class="dbEmpty10 surface10">${ic('database','lg')}<h2>No sample tables</h2><p>This preview has no rows for ${esc(p.name)}. Open Telema to explore a populated database.</p><a class="btn" href="#/app/telema/database/pg">Open Telema</a></div>`:
+ `<div class="dbSurface10">
+ <aside class="dbSide10"><h2>Tables ${amount8(d.tables.length)}</h2>${dbFind10('dbTables10','Find a table',d.filter)}
+ <div id="dbList10">${dbList10()}</div></aside>
+ ${dbSelect10('dbMobile10','dbMobile10','Table',d.tables.map(x=>[x.name,x.name+' · '+plural(x.rows.length,'row')]),d.t.name)}
+ <section class="dbBody10">${dbBody10()}</section></div>`}</div>`
+}
+function dbList10(){
+ const d=db10
+ return d.tables.filter(x=>x.name.includes(d.filter.trim().toLowerCase())).map(x=>`<button data-act="dbTable10" data-a="${x.name}" aria-pressed="${d.t===x}" title="${x.size}">${ic('gridDb10','sm')}${x.name}<small>${x.rows.length}</small></button>`).join('')||`<p>No matching tables.</p>${button10('dbAll10','Clear search','','sm')}`
+}
+function dbBody10(){
+ const {t,mode,q,by,sql,error}=db10
+ return `<div class="dbTop10"><div><h2>${esc(t.name)}</h2><small>${plural(t.rows.length,'row')} · ${t.cols.length} columns · ${t.size}</small></div>
+ <div class="switch8">${[['rows','Rows','gridDb10'],['structure','Structure','colsDb10'],['sql','SQL','terminal']].map(([k,v,i])=>`<button data-act="dbMode10" data-a="${k}" aria-pressed="${mode===k}">${ic(i,'sm')}${v}</button>`).join('')}</div></div>
+ ${mode==='structure'?dbStructure10(t):mode==='sql'?`<div class="dbQuery10">
+ <label for="dbSql10">Ask in SQL</label><textarea id="dbSql10" data-in="dbSql10" spellcheck="false" class="input mono">${esc(sql)}</textarea>
+ <div>${button10('dbExample10','Example query','','sm')}${primary10('dbRun10','Run query','','play')}</div>
+ <small>Sample rows only. Use SELECT, WHERE with =, LIMIT or COUNT(*) with GROUP BY.</small>
+ ${error?`<p role="alert">${esc(error)}</p>`:''}</div>`:
+ `<div class="dbBar10">${dbFind10('dbFind10','Search rows',q)}${dbSelect10('dbBy10','dbBy10','Search column',[['','All columns'],...t.cols.map(c=>[c,c])],by)}</div>`}
+ <div id="dbResults10">${dbResults10()}</div>`
+}
+function dbStructure10(t){
+ return `<div class="dbScroll10"><table class="dbGrid10"><thead><tr><th>Column</th><th>Type</th><th>Key</th><th>Nulls in sample</th></tr></thead><tbody>${t.cols.map((c,i)=>`<tr><td><code>${c}</code></td><td>${dbType10(c)}</td><td>${!i?'Primary key':c.endsWith('_id')?'Foreign key':'None'}</td><td>${t.rows.filter(row=>row[i]===null).length}</td></tr>`).join('')}</tbody></table></div>`
+}
+function dbValue10(c,v){
+ if(v===null)return '<em class="dbNull10">NULL</em>'
+ if(c==='status')return badge8(['done','published'].includes(v)?'ok':v==='in_progress'?'live':'mute',v)
+ if(c==='id'||c.endsWith('_id'))return `<code>${esc(v)}</code>`
+ return esc(v)
+}
+function dbResults10(){
+ const d=db10,t=d.mode==='sql'?d.result:d.t
+ if(!t||d.mode==='structure')return ''
+ const query=d.mode==='rows'?d.q.toLowerCase().trim():''
+ const list=t.rows.filter(row=>!query||row.some((v,i)=>(!d.by||t.cols[i]===d.by)&&String(v).toLowerCase().includes(query)))
+ const col=t.cols.indexOf(d.sort)
+ if(col>=0)list.sort((x,y)=>d.dir*String(x[col]).localeCompare(String(y[col]),'en',{numeric:true}))
+ const offset=d.page*d.limit
+ d.visible=list.slice(offset,offset+d.limit)
+ if(!list.length)return `<div class="dbEmpty10">${ic('gridDb10','lg')}<h2>${query?'No matching rows':t.rows.length?'No results':'No rows'}</h2>
+ <p>${query?'Clear the search or try another column.':d.mode==='sql'?'Try a different value in the query.':'This table is empty. You can still inspect its columns.'}</p>${query?button10('dbReset10','Clear search','','sm'):''}</div>`
+ return `<div class="dbScroll10" tabindex="0" role="region" aria-label="${esc(t.name)} rows">
+ <table class="dbGrid10"><thead><tr>${t.cols.map((c,i)=>`<th scope="col" aria-sort="${col!==i?'none':d.dir===1?'ascending':'descending'}"><button data-act="dbSort10" data-a="${c}">${c==='id'?ic('key','sm'):''}${esc(c)} ${col===i?(d.dir===1?'↑':'↓'):ic('sortDb10','sm')}</button></th>`).join('')}</tr></thead>
+ <tbody>${d.visible.map((row,i)=>`<tr>${row.map((v,j)=>`<td>${j?dbValue10(t.cols[j],v):`<button data-act="dbRow10" data-a="${i}" aria-label="Inspect row ${i+offset+1}">${ic('right','sm')}${dbValue10(t.cols[j],v)}</button>`}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+ <div class="dbFoot10"><span role="status">${offset+1}–${offset+d.visible.length} of ${plural(list.length,'row')}</span>
+ <div>${dbSelect10('dbLimit10','dbLimit10','Page size',[10,25,50].map(n=>[n,n+' rows']),d.limit)}
+ ${[['prev','Previous','left',!offset],['next','Next','right',offset+d.limit>=list.length]].map(([key,label,icon,off])=>`<button class="btn icon sm" aria-label="${label} page" data-act="dbPage10" data-a="${key}" ${off?'disabled':''}>${ic(icon,'sm')}</button>`).join('')}</div></div>`
+}
+function dbPaint10(reset=true){
+ if(reset)db10.page=0
+ $('#dbResults10').innerHTML=dbResults10()
+}
+INPUT.dbTables10=v=>{db10.filter=v;$('#dbList10').innerHTML=dbList10()}
+ACT.dbAll10=()=>{$('#dbTables10').value='';INPUT.dbTables10('');$('#dbTables10').focus()}
+INPUT.dbSource10=v=>go('app/'+db10.a.id+'/database/'+v)
+INPUT.dbMobile10=ACT.dbTable10=v=>{
+ chooseTable10(db10.tables.find(x=>x.name===v))
+ db10.filter='';render()
+ $('.dbSide10 [aria-pressed=true]')?.focus({preventScroll:true})
+}
+INPUT.dbFind10=v=>{db10.q=v;dbPaint10()}
+INPUT.dbBy10=v=>{db10.by=v;dbPaint10()}
+INPUT.dbLimit10=v=>{db10.limit=+v;dbPaint10();$('#dbLimit10')?.focus({preventScroll:true})}
+ACT.dbReset10=()=>{$('#dbFind10').value='';INPUT.dbFind10('');$('#dbFind10').focus()}
+ACT.dbMode10=v=>{
+ Object.assign(db10,{mode:v,sort:'',page:0})
+ $('.dbBody10').innerHTML=dbBody10()
+ $('.dbTop10 [aria-pressed=true]').focus({preventScroll:true})
+}
+ACT.dbPage10=v=>{
+ db10.page+=v==='next'?1:-1
+ dbPaint10(false)
+ const next=$('.dbFoot10 [data-a="'+v+'"]:enabled')||$('.dbFoot10 button:enabled')
+ next?.focus({preventScroll:true})
+}
+ACT.dbSort10=(c,b)=>{
+ const left=b.closest('.dbScroll10').scrollLeft
+ db10.dir=db10.sort===c?-db10.dir:1;db10.sort=c
+ dbPaint10()
+ $('.dbScroll10').scrollLeft=left
+ $('.dbGrid10 [data-a="'+c+'"]')?.focus({preventScroll:true})
+}
+ACT.dbRow10=k=>{
+ const d=db10,t=d.mode==='sql'?d.result:d.t,row=d.visible[+k]
+ if(!row)return
+ const detail=t.cols.map((c,i)=>`<div><dt><strong>${esc(c)}</strong><small>${dbType10(c)}</small></dt><dd>${dbValue10(c,row[i])}</dd></div>`).join('')
+ openWork10('gridDb10',t.name+' · '+(t.cols[0]==='id'?'#'+row[0]:'Row '+(+k+1+d.page*d.limit)),esc(d.a.name)+' / '+esc(d.env)+' · Read only',
+ `<dl class="dbDetails10">${detail}</dl>`+snippet10('Row as JSON',JSON.stringify(Object.fromEntries(t.cols.map((c,i)=>[c,row[i]])),null,2)),close10('Close'))
+}
+document.addEventListener('click',e=>{
+ const row=e.target.closest('#dbResults10 tbody tr')
+ if(row&&!e.target.closest('button')&&!getSelection().toString())row.querySelector('[data-act=dbRow10]')?.click()
+})
+// Evaluate a small grammar directly over sample arrays. Never execute a supplied statement.
+function dbAsk10(sql){
+ const m=sql.trim().match(/^select\s+(\*|(?:\w+\s*,\s*)*(?:\w+|count\(\*\)))\s+from\s+(?:public\.)?(\w+)(?:\s+where\s+(\w+)\s*=\s*('[^']*'|\d+))?(?:\s+group\s+by\s+(\w+))?(?:\s+limit\s+(\d+))?\s*;?$/i)
+ if(!m)throw Error('Only sample SELECT queries are supported. Try the example query. No data changed.')
+ const t=db10.tables.find(x=>x.name===m[2].toLowerCase())
+ if(!t)throw Error('Unknown table. Choose a table from the list.')
+ let rows=t.rows
+ const index=c=>{
+  const i=t.cols.indexOf(c.toLowerCase())
+  if(i<0)throw Error('Unknown column. Check the names under Structure.')
+  return i
+ }
+ if(m[3]){
+  const i=index(m[3]),value=m[4].replace(/^'|'$/g,'')
+  rows=rows.filter(r=>r[i]!==null&&String(r[i])===value)
+ }
+ const cols=m[1]==='*'?[...t.cols]:m[1].toLowerCase().split(/\s*,\s*/)
+ if(cols.includes('count(*)')){
+  if(cols.length===1&&!m[5])rows=[[rows.length]]
+  else{
+   if(cols.length!==2||cols[0]!==m[5]?.toLowerCase())throw Error('Group by the selected column to count each value.')
+   const counts=new Map(),i=index(cols[0])
+   for(const row of rows)counts.set(row[i],(counts.get(row[i])||0)+1)
+   rows=[...counts]
+  }
+  cols[cols.length-1]='count'
+ }else{
+  if(m[5]||new Set(cols).size!==cols.length)throw Error('Choose distinct columns, or use COUNT(*) with GROUP BY.')
+  const positions=cols.map(index)
+  rows=rows.map(row=>positions.map(i=>row[i]))
+ }
+ return {name:t.name,cols,rows:rows.slice(0,Math.min(1000,Number(m[6]??1000)))}
+}
+INPUT.dbSql10=v=>{
+ db10.sql=v;db10.result=null;db10.error=''
+ $('#dbResults10').replaceChildren()
+ $('.dbQuery10 [role=alert]')?.remove()
+}
+ACT.dbExample10=()=>{
+ const t=db10.t
+ const c=t.cols.includes('status')?'status':t.cols[1]
+ INPUT.dbSql10('SELECT '+c+', count(*) FROM '+t.name+' GROUP BY '+c+';')
+ $('#dbSql10').value=db10.sql;$('#dbSql10').focus()
+}
+ACT.dbRun10=()=>{
+ const d=db10
+ d.error='';d.result=null;d.sort='';d.page=0
+ try{d.result=dbAsk10(d.sql)}catch(e){d.error=e.message}
+ $('.dbBody10').innerHTML=dbBody10()
+ $('[data-act=dbRun10]').focus({preventScroll:true})
+}
+window.addEventListener('hashchange',()=>{if(route().tab!=='database')db10=null})
 
 </script>
   <script>startWorkspace()</script>

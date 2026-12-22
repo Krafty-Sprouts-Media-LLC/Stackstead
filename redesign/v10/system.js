@@ -76,7 +76,7 @@ VIEWS.design=()=>{
  <div class="ds-line">${dsGroup('state',[['Success'],['Loading'],['Empty'],['Error']])}
  <button class="btn" id="ds-toast">${ic('bell','sm')}Show notification</button><button class="btn" id="ds-confirm">Try confirmation</button></div>
  <div class="ds-response" role="status"></div></div>`)
- return `<div id="ds82"><div class="ds-bar"><div><h1>Design System</h1><span>V8.2</span></div><button class="btn" data-act="theme" aria-label="Switch colour theme"></button></div>
+ return `<div id="ds82"><div class="ds-bar"><div><h1>Design System</h1><span>V10</span></div><button class="btn" data-act="theme" aria-label="Switch colour theme"></button></div>
  ${dsButtons()}${dsForms()}${dsMenus()}${feedback}${dsRecords()}${foundationsDS()}</div>`
 }
 

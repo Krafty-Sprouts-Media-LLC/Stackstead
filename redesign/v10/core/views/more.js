@@ -24,7 +24,7 @@ S.bk = {}
 ACT.bkNow = (id) => {
 	if (S.bk[id]) return
 	S.bk[id] = 1
-	const step = () => { S.bk[id] = Math.min(100, S.bk[id] + rnd(9, 20)); if (S.bk[id] >= 100) { delete S.bk[id]; toast(appOf(id).name + ' backed up', 'Now, to R2. Kept 14 nights like the nightly ones.'); render(); return } render(); setTimeout(step, 450) }
+	const step = () => { S.bk[id] = Math.min(100, S.bk[id] + rnd(9, 20)); if (S.bk[id] >= 100) { delete S.bk[id]; appOf(id).lastBackup10=Date.now(); toast(appOf(id).name + ' backed up', 'Now, to R2. Kept 14 nights like the nightly ones.'); render(); return } render(); setTimeout(step, 450) }
 	render(); setTimeout(step, 450)
 }
 ACT.bkRestore = (id) => {

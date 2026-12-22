@@ -32,15 +32,6 @@ ACT.fileVol = (id) => { S.ui.files = { vol: id, path: '' }; render() }
 ACT.fileBack = () => { S.ui.files = {}; render() }
 ACT.fileGo = (p) => { S.ui.files.path = p; S.ui.files.open = null; render() }
 ACT.fileOpen = (n) => { S.ui.files.open = S.ui.files.open === n ? null : n; render() }
-ACT.fileUpload = () => toast('Uploading 3 files to ' + (S.ui.files.path || S.ui.files.vol), 'Big files carry on if the connection drops. You can leave this page.')
-ACT.fileFolder = () => toast('New folder', 'Type its name in the row that appears.', 'brand')
-ACT.fileDownload = (n) => toast('Downloading ' + n, n.includes('.') ? 'As it is.' : 'The folder as ' + n + '.tar.gz.')
-ACT.fileRename = (n) => toast('Rename ' + n, 'Type the new name in its row.', 'brand')
-ACT.fileDelete = (n) => confirmBox({ title: 'Delete ' + n + '?', body: `It is gone from <b>${esc(S.ui.files.vol)}</b> for every part that shares it. It stays in last night's backup (02:00) for 14 days: restore it from Backups if you need it.`, cta: 'Delete', run: () => toast(n + ' deleted', 'Still in last night’s backup until 12 December.') })
-ACT.fileSave = (n) => { toast(n + ' saved', 'The part reads it at once; nothing restarts.'); S.ui.files.open = null; render() }
-ACT.sftpOn = (id) => { S.ui.sftp = S.ui.sftp || {}; S.ui.sftp[id] = true; toast('SFTP on for ' + id, 'Until 5 December. Every login and change is in Activity.'); render() }
-ACT.sftpOff = (id) => { S.ui.sftp[id] = false; toast('SFTP off for ' + id, 'Anyone connected was disconnected.'); render() }
-
 function tabFiles(a) {
 	const vols = filesOf(a)
 	const f = S.ui.files || {}
