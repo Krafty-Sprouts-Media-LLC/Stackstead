@@ -13,7 +13,7 @@ const bundle=read(file)
       'url(data:font/woff2;base64,'+read(font+'.woff2','base64')+')')
     return '<style>\n'+css+'\n</style>'
   })
-  .replace(/<script src="([^"]+)"><\/script\s*>/gi,(_,file)=>
+  .replace(/<script src="([^"]+)"><\/script[^>]*>/gi,(_,file)=>
     '<script>\n'+read(file).replace(/<\/script/gi,'<\\/script')+'\n</script>')
   // Open on the example that shows both navigation levels. Explicit deep links win.
   .replace('<body>',()=>route?'<body>\n  <script>if(!location.hash) history.replaceState(null,"","#/'+route+'")</script>':'<body>')
