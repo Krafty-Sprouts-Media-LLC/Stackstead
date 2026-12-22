@@ -234,7 +234,7 @@ function Row({
 			{e.commit ? (
 				<code
 					data-v7="history-code"
-					className="justify-self-start rounded-6 bg-fill px-1.75 py-1 font-mono text-fine text-ink-2 @max-history:col-start-2"
+					className="justify-self-start rounded-6 bg-fill px-1.75 py-1 font-mono text-more leading-5 text-ink-2 @max-history:col-start-2"
 				>
 					{e.commit.slice(0, 7)}
 				</code>
@@ -551,7 +551,10 @@ export function AppDeployments({
 	return (
 		<div data-v7="deploys" className="grid min-h-0 grid-cols-1 gap-5">
 			<Panel label="Live now" v7="livebuild">
-				<div className="flex flex-wrap items-center justify-between gap-4 px-5.5 py-4.75 @max-dash-m/page:px-4">
+				<div
+					data-v7="live-now"
+					className="flex flex-wrap items-center justify-between gap-4 px-5.5 py-4.75 @max-dash-m/page:px-4"
+				>
 					<dl className="m-0 contents">
 						<Fact glyph="rocket" name="Live version">
 							{all.isPending

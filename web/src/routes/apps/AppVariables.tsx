@@ -344,10 +344,7 @@ function Group({
 		<section aria-label={title} data-v7="v7-groupbox">
 			<div
 				data-v7="v7-group"
-				className={cn(
-					'flex items-baseline gap-2 border-b border-line bg-fill px-4.5 py-2.75',
-					!first && 'border-t',
-				)}
+				className={cn('flex items-baseline gap-2 border-line bg-fill px-4.5 py-2.75', !first && 'border-t')}
 			>
 				<b className="flex-none text-ui font-semibold">{title}</b>
 				<span className="text-note text-ink-3 tabular-nums">{n}</span>
@@ -388,7 +385,7 @@ function Need({
 	return (
 		<li
 			data-v7="v7-need"
-			className="mx-5.5 grid grid-cols-vars-need items-center gap-x-3.5 gap-y-2 border-t border-line py-3.25 pl-8 first:border-t-0 @max-fold:mx-4 @max-fold:grid-cols-1 @max-fold:pl-0"
+			className="mx-5.5 grid grid-cols-vars-need items-center gap-x-3.5 gap-y-2 border-t border-line py-3.25 pl-8 @max-fold:mx-4 @max-fold:grid-cols-1 @max-fold:pl-0"
 		>
 			<div className="min-w-0">
 				<p className="block font-mono text-more font-medium wrap-anywhere">{v.name}</p>
@@ -1231,7 +1228,10 @@ export function AppVariables({
 					</label>
 				)}
 			</div>
-			<p data-v7="v7-say" className="mt-3.25 flex items-center gap-1.75 text-note text-ink-3">
+			<p
+				data-v7="v7-say"
+				className="mt-3.25 flex items-center gap-1.75 text-note font-semibold tracking-say-s text-ink-3"
+			>
 				<Glyph name="lock" size="sm" className="flex-none" />
 				Secrets stay hidden from the assistant. Changes take effect on the next deployment.
 			</p>
@@ -1241,7 +1241,7 @@ export function AppVariables({
 					<section
 						data-v7="v7-env"
 						aria-label=".env file"
-						className="mt-4.5 overflow-hidden rounded-card border border-line bg-surface shadow-panel"
+						className="mt-4.5 overflow-hidden rounded-card border border-line bg-surface shadow-panel max-page:rounded-13"
 					>
 						<header
 							data-v7="v7-env-h"
@@ -1351,7 +1351,7 @@ export function AppVariables({
 						<section
 							data-v7="v7-needs"
 							aria-label="Needs a value"
-							className="overflow-hidden rounded-card border border-warn-line bg-surface shadow-panel"
+							className="overflow-hidden rounded-card border border-warn-edge bg-surface shadow-panel max-page:rounded-13"
 						>
 							<div className="flex items-start gap-3 bg-warn-soft px-5.5 py-3.5 @max-fold:px-4">
 								<Glyph name="alert" className="mt-0.5 flex-none text-warn-ink" />
@@ -1374,7 +1374,7 @@ export function AppVariables({
 					)}
 					<div
 						data-v7="v7-table"
-						className="overflow-hidden rounded-card border border-line bg-surface shadow-panel"
+						className="overflow-hidden rounded-card border border-line bg-surface shadow-panel max-page:rounded-13"
 					>
 						<header
 							data-v7="v7-bar82"

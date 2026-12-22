@@ -196,8 +196,10 @@ export function TerminalBox({
 	// Never drawn (refused, after a reload, or ended at once): the sentence alone in the box.
 	const never = t.state.phase === 'closed' && !shown
 	const bar = 'h-6.5 rounded-7 px-2.5 text-note text-term-btn hover:bg-term-hover disabled:opacity-50'
-	const box =
-		'min-h-0 flex-1 overflow-hidden px-4.5 py-3.5 font-mono text-more leading-term text-term-ink cursor-text'
+	const box = cn(
+		'min-h-0 flex-1 overflow-hidden font-mono text-more leading-term text-term-ink cursor-text',
+		short ? 'p-5' : 'px-4.5 py-3.5',
+	)
 	return (
 		<section
 			aria-label={label}
@@ -213,7 +215,10 @@ export function TerminalBox({
 		>
 			<div
 				data-v7="t7-top"
-				className="flex flex-wrap items-center gap-3 border-b border-term-line px-3.5 py-2.25 text-note leading-bar text-term-bar"
+				className={cn(
+					'flex flex-wrap items-center gap-3 border-b border-term-line text-note leading-bar text-term-bar',
+					short ? 'px-4.5 py-3' : 'px-3.5 py-2.25',
+				)}
 			>
 				{who}
 				{t.state.phase === 'closed' ? (

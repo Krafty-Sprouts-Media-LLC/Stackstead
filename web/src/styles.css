@@ -1551,12 +1551,12 @@
 	}
 }
 
-/* V7 Addresses, version b (redesign/v7 .dm7-head, .dm7-row, .dm7-in, .dm7-wait). */
+/* v10's Addresses (redesign/v10 interiors.css .network82 .dm7-head, .dm7-row, .dm7-in, .dm7-wait). */
 @utility grid-cols-dm7 {
-	grid-template-columns: minmax(220px, 1.3fr) minmax(200px, 1.4fr) 130px 170px 150px;
+	grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) 100px minmax(142px, 0.9fr) 135px;
 }
 @utility grid-cols-dm7-in {
-	grid-template-columns: minmax(220px, 1.3fr) minmax(220px, 1.4fr) minmax(160px, 1.2fr) 200px;
+	grid-template-columns: 1.15fr 1.3fr 1fr 1fr;
 }
 @utility grid-cols-dm7-wait {
 	grid-template-columns: minmax(220px, 1.3fr) minmax(0, 3fr) auto;
@@ -1582,6 +1582,7 @@
 	/* A row's notes and the add row's name box. */
 	--leading-row: 1.4;
 	--color-warn-line: color-mix(in srgb, var(--color-warn) 22%, transparent);
+	--color-warn-edge: color-mix(in srgb, var(--color-warn) 40%, var(--color-line));
 }
 /* A variable's row and the add row: Name, Value, Goes to, the buttons. */
 @utility grid-cols-vars {

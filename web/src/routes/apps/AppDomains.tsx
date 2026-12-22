@@ -396,7 +396,7 @@ export function AppDomains({
 				<div
 					data-v7="dm7-head"
 					aria-hidden="true"
-					className="grid h-9.5 grid-cols-dm7 items-center gap-4.5 border-y border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
+					className="grid h-9.5 grid-cols-dm7 items-center gap-3 border-y border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
 				>
 					<span>Address</span>
 					<span>What it does</span>
@@ -412,7 +412,7 @@ export function AppDomains({
 							e.preventDefault()
 							void add()
 						}}
-						className="flex flex-wrap items-center gap-x-4.5 gap-y-3 border-b border-line px-4.5 py-3 @max-dm7:border-t"
+						className="flex flex-wrap items-center gap-x-4.5 gap-y-3 border-b border-line px-4.5 py-3 @max-dm7:border-t @max-stage-s:gap-2.5"
 					>
 						<input
 							aria-label="Add a domain"
@@ -580,7 +580,7 @@ export function AppDomains({
 							data-v7="dm7-row"
 							data-host={fullName(a)}
 							className={cn(
-								'grid min-h-16.75 grid-cols-dm7 items-center gap-4.5 px-4.5 py-2.5 hover:bg-fill @max-dm7:grid-cols-dm7-fold @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
+								'grid min-h-16.75 grid-cols-dm7 items-center gap-3 px-4.5 py-2.5 hover:bg-fill @max-dm7:grid-cols-dm7-fold @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
 								i > 0 && 'border-t border-line',
 								role === 'main' && 'main-row-tint',
 							)}
@@ -655,7 +655,7 @@ export function AppDomains({
 							</div>
 							<div
 								data-v7="dm7-c"
-								className="flex items-center gap-1.5 text-more text-ink-2 @max-dm7:col-start-1"
+								className="flex min-w-0 flex-wrap items-center gap-1.5 text-more wrap-anywhere text-ink-2 @max-dm7:col-start-1"
 							>
 								{a.kind !== 'own' ? (
 									<>
@@ -785,7 +785,7 @@ export function AppDomains({
 				})}
 				<div
 					data-v7="dm7-foot"
-					className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-b-card border-t border-line bg-side px-5.5 py-3.75 @max-history:px-4"
+					className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-b-card max-page:rounded-b-13 border-t border-line bg-side px-5.5 py-3.75 @max-history:px-4"
 				>
 					<span className="inline-flex items-center gap-1 text-note text-ink-3">
 						Largest upload
@@ -834,7 +834,7 @@ export function AppDomains({
 				<div
 					data-v7="dm7-head"
 					aria-hidden="true"
-					className="grid h-9.5 grid-cols-dm7-in items-center gap-4.5 border-y border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
+					className="grid h-9.5 grid-cols-dm7-in items-center gap-3 border-y border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
 				>
 					<span>Part</span>
 					<span>Private address</span>
@@ -849,7 +849,7 @@ export function AppDomains({
 							key={p.id}
 							data-v7="dm7-row"
 							className={cn(
-								'grid min-h-16.75 grid-cols-dm7-in items-center gap-4.5 px-4.5 py-2.5 hover:bg-fill @max-dm7:grid-cols-1 @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
+								'grid min-h-16.75 grid-cols-dm7-in items-center gap-3 px-4.5 py-2.5 hover:bg-fill @max-dm7:grid-cols-1 @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
 								i > 0 && 'border-t border-line',
 							)}
 						>
@@ -866,7 +866,7 @@ export function AppDomains({
 							</div>
 							<div
 								data-v7={addr ? 'dm7-priv' : 'dm7-c'}
-								className="flex items-center gap-1.5 text-more text-ink-2"
+								className="flex min-w-0 flex-wrap items-center gap-1.5 text-more wrap-anywhere text-ink-2"
 							>
 								{p.outside ? (
 									<span className="text-ink-3">
@@ -894,7 +894,10 @@ export function AppDomains({
 									<span className="text-ink-3">Listens on nothing; it only reaches others</span>
 								)}
 							</div>
-							<div data-v7="dm7-c" className="flex items-center gap-1.5 text-more text-ink-2">
+							<div
+								data-v7="dm7-c"
+								className="flex min-w-0 flex-wrap items-center gap-1.5 text-more wrap-anywhere text-ink-2"
+							>
 								{p.public ? (
 									`Visitors, through Stackstead’s proxy${by.length ? `, and ${by.join(', ')}` : ''}`
 								) : by.length ? (
@@ -905,7 +908,10 @@ export function AppDomains({
 									</span>
 								)}
 							</div>
-							<div data-v7="dm7-c" className="flex items-center gap-1.5 text-more text-ink-2">
+							<div
+								data-v7="dm7-c"
+								className="flex min-w-0 flex-wrap items-center gap-1.5 text-more wrap-anywhere text-ink-2"
+							>
 								{p.outside ? (
 									<span className="text-ink-3">Its own service</span>
 								) : p.public ? (
@@ -924,7 +930,7 @@ export function AppDomains({
 					)
 				})}
 			</div>
-			<p className="rounded-b-card border-t border-line bg-side px-5.5 py-3.75 text-note text-ink-3 @max-history:px-4">
+			<p className="rounded-b-card max-page:rounded-b-13 border-t border-line bg-side px-5.5 py-3.75 text-note text-ink-3 @max-history:px-4">
 				These names work only between {app}’s own parts. Stackstead writes them into variables for you, like
 				DATABASE_URL, and they follow if a part moves.
 			</p>
@@ -992,7 +998,7 @@ export function AppDomains({
 }
 
 /** A v10 panel, as its own container so its table folds by its own width. */
-const PANEL = '@container min-w-0 rounded-card border border-line bg-surface shadow-panel'
+const PANEL = '@container min-w-0 rounded-card border border-line bg-surface shadow-panel max-page:rounded-13'
 
 /** A field of More options, as the add row's own. */
 const FIELD = 'h-9 rounded-9 bg-surface px-2.75 shadow-edge transition-edge outline-none focus:shadow-focus'
@@ -1017,7 +1023,7 @@ function SecH({ title, n, note }: { title: string; n: number; note: string }) {
 	return (
 		<div
 			data-v7="sec-h"
-			className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5.5 py-4 @max-history:px-4"
+			className="flex flex-wrap items-center justify-between gap-3 px-5.5 py-4 @max-history:px-4"
 		>
 			<h2 className="flex items-center gap-1.75 text-h2 leading-snug font-panel tracking-panel">
 				{title} <span className="font-medium text-ink-3 tabular-nums">{n}</span>

@@ -43,8 +43,8 @@ export function PlaceButton({
 			onClick={onClick}
 			data-v7={on ? 'place-on' : 'place'}
 			className={cn(
-				'flex min-h-9 max-w-full items-center gap-2.25 rounded-8 border border-line-strong bg-surface px-3 py-1.75 text-left text-ui text-ink-2 hover:text-ink',
-				'aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:font-name aria-pressed:text-brand',
+				'flex min-h-9 max-w-full items-center gap-2.25 rounded-8 border border-line-strong bg-surface px-3 py-1.75 text-left text-more text-ink-2 transition-rail hover:text-ink',
+				'aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:font-semibold aria-pressed:text-brand',
 				'disabled:cursor-default disabled:text-ink-3',
 			)}
 		>
@@ -64,7 +64,7 @@ export function QuickCommands({ tries, onTry }: { tries: Try[]; onTry: (command:
 		<section
 			aria-label="Quick commands"
 			data-v7="commands"
-			className="flex min-w-0 flex-wrap items-center gap-1.75 rounded-card border border-line bg-surface px-5.5 py-4 shadow-panel @max-dash-m/page:px-4"
+			className="flex min-w-0 flex-wrap items-center gap-1.75 rounded-card border border-line bg-surface px-5.5 py-4 shadow-panel max-page:rounded-13 @max-dash-m/page:px-4"
 		>
 			<h2 className="mr-2 text-ui font-name text-ink-2 @max-history/page:w-full">Quick commands</h2>
 			{tries.map((t) => (
@@ -74,7 +74,7 @@ export function QuickCommands({ tries, onTry }: { tries: Try[]; onTry: (command:
 					data-v7="command"
 					data-tip="Types it at the prompt; press Enter to run it"
 					onClick={() => onTry(t.command)}
-					className="grid max-w-full min-w-0 gap-1 rounded-7 bg-fill px-2.5 py-1.75 text-left hover:bg-brand-soft"
+					className="grid max-w-full min-w-0 gap-1 rounded-7 bg-fill px-2.5 py-1.75 text-left transition-bg hover:bg-brand-soft"
 				>
 					<code className="text-note font-medium wrap-anywhere text-brand">{t.command}</code>
 					<span className="text-fine text-ink-3">{t.what}</span>

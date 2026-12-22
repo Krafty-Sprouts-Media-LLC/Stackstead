@@ -186,7 +186,7 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 		<section
 			aria-label="How its files are kept"
 			data-v7="fileinfo"
-			className="flex flex-wrap items-start gap-x-8 gap-y-4 rounded-card border border-line bg-surface px-5.5 py-4 shadow-panel @max-dash-m/page:px-4"
+			className="flex flex-wrap items-center gap-4 rounded-card border border-line bg-surface px-5.5 py-4 shadow-panel max-page:rounded-13 @max-dash-m/page:px-4"
 		>
 			{place && (
 				<div className="min-w-0 flex-1 basis-60">
@@ -276,7 +276,7 @@ function Nothing({ title, words }: { title: string; words: string }) {
 	return (
 		<section
 			data-v7="f7-empty"
-			className="flex items-start gap-3.5 rounded-card border border-line bg-surface px-5.5 py-8.5 shadow-panel @max-dash-m/page:px-4"
+			className="flex items-start gap-3.5 rounded-card border border-line bg-surface px-5.5 py-8.5 shadow-panel max-page:rounded-13 @max-dash-m/page:px-4"
 		>
 			<Glyph name="files" className="mt-0.5 text-ink-3" />
 			<div>
@@ -497,7 +497,7 @@ function FolderView({
 	return (
 		<section
 			data-v7="f7-main"
-			className="min-w-0 rounded-card border border-line bg-surface shadow-panel"
+			className="min-w-0 rounded-card border border-line bg-surface shadow-panel max-page:rounded-13"
 			aria-label={`Files in ${place.name}`}
 		>
 			<div

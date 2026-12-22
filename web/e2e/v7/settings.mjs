@@ -10,7 +10,8 @@
 // seed's own data is waived, by name. A drawn line that is not built, and a
 // built line the drawing does not have, are named in NOT_BUILT and EXTRA.
 
-import { NAMES } from './deploys-data.mjs'
+/** The drawing's names of Telema's parts, by the seed's. */
+const NAMES = { web: 'Web', worker: 'Worker', pg: 'PostgreSQL 18', redis: 'Redis 8' }
 
 /** The seed's Telema parts carry the drawing's names (web is Web, pg is PostgreSQL 18). */
 const routesWith = (mutate) => async (p) => {
