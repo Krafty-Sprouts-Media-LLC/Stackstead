@@ -224,6 +224,46 @@ describe('Alerts', () => {
 				],
 			},
 		})
+	// #1992: a database's memory goes through its own call, which restarts it; an app's calls refuse it.
+	const databaseAlert = () => {
+		const a = memoryAlert()
+		const action = { label: 'Change its memory', link: '/w1/apps/a1' }
+		return {
+			...a,
+			title: 'Crashing: redis',
+			cause: { ...a.cause, action },
+			fix: { ...a.fix, service: 'redis', database: true },
+		}
+	}
+
+	it("applies a database's memory through the database's own call, with no deploy", async () => {
+		const calls = api('admin', {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [databaseAlert()] } },
+			[`PUT ${W}/databases/s1/size`]: { body: {} },
+			...partIs(),
+		})
+		renderAt('/w1/alerts')
+		const p = await problem('Crashing: redis')
+		await userEvent.click(within(p).getByRole('button', { name: 'Apply and restart' }))
+		const box = await screen.findByRole('alertdialog')
+		await userEvent.click(within(box).getByRole('button', { name: 'Apply and restart' }))
+		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+		const sent = calls.filter((c) => c.method !== 'GET')
+		expect(sent.map((c) => `${c.method} ${c.path}`)).toEqual([`PUT ${W}/databases/s1/size`])
+		expect(sent[0].body).toEqual({ memoryBytes: 1024 * 1024 * 1024 })
+	})
+
+	it("offers a developer Open it, not a database's memory, which is an admin's to change", async () => {
+		api('developer', {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [databaseAlert()] } },
+			...partIs(),
+		})
+		renderAt('/w1/alerts')
+		const p = await problem('Crashing: redis')
+		expect(within(p).getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '/w1/apps/a1')
+		expect(within(p).queryByRole('button', { name: 'Apply and restart' })).not.toBeInTheDocument()
+	})
+
 	const waitingChange = {
 		id: 'c1',
 		kind: 'setting',

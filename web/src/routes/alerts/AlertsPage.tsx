@@ -265,7 +265,8 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 				) : (
 					a.cause?.action && (
 						<Go href={a.cause.action.link} className={buttonVariants({ size: 'sm' })}>
-							{a.cause.action.label}
+							{/* A database's memory is an admin's to change: anyone else is only taken to it (#1992). */}
+							{a.fix?.database ? 'Open it' : a.cause.action.label}
 						</Go>
 					)
 				)}
