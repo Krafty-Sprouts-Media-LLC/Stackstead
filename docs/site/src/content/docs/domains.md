@@ -21,7 +21,7 @@ The bare name (`booking-api`, with no copy after it) belongs to the copy marked 
 ## Steps
 
 1. Open the app, then its **Addresses** tab. Under **From the internet** is the table of the web part's addresses, with the row **Add a domain** on top.
-2. Enter the domain in **Add a domain: app.example.com**, for example `shop.example.com`.
+2. Enter the domain in **Add a domain: app.example.com**, for example `shop.example.com`. When the app has several parts on the web, choose which part it is **For**. To give a part only a path, type it too, such as `shop.example.com/api` (see [Other options](#other-options)).
 3. Tick **Make it the main address** if visitors should be sent to it from the other addresses. Choose **Add**.
 4. The tab shows the record to add where the domain's DNS is kept, with **Copy**, and says *Checking every few seconds. It usually takes a minute or two; it can take an hour.* A bare domain (`example.com`, `example.co.uk`) takes an **A record** with the server's IP, for example `203.0.113.7`, or an **AAAA record** on an IPv6 server; a name under a domain takes a **CNAME** to the app's Stackstead address. Until the server has connected, its address is not known, and the tab says so. With the domain in a Cloudflare zone Stackstead manages, it says *Stackstead makes this record in Cloudflare.* If the domain points somewhere else, checking stops and the tab says where it points, with the record to change.
 5. When the record is found, the tab says *Found it. Issuing the certificate…*, and the address gets HTTPS.
@@ -109,7 +109,7 @@ With Cloudflare connected, Stackstead creates or fixes the DNS record when you a
 
 You see *Cloudflare is connected. It covers 2 domains.* and the list of domains, each with **Can edit**. The token is stored encrypted on the control server and never shown again.
 
-Records Stackstead makes carry the comment `managed by Stackstead`. It never touches records it did not make: if `shop.example.com` already has one, adding the domain says *shop.example.com already has a DNS record Stackstead did not make, so it was left alone: point it to 203.0.113.7 yourself.* To have the record proxied, tick **Proxied through Cloudflare (when Stackstead makes the DNS record)** when you add the domain.
+Records Stackstead makes carry the comment `managed by Stackstead`. It never touches records it did not make: if `shop.example.com` already has one, adding the domain says *shop.example.com already has a DNS record Stackstead did not make, so it was left alone: point it to 203.0.113.7 yourself.* To have the record proxied, tick **Through Cloudflare’s proxy** (under **More options**) when you add the domain.
 
 If you change a record Stackstead made, it leaves it alone and says so on the address. If you delete one at Cloudflare, Stackstead does not make it again: the address says *You removed this record at Cloudflare, so Stackstead stopped managing it.*, and Activity says so too. An admin can choose **Add it back** on the address to have Stackstead make it again and keep it from then on; a domain's record comes back proxied or not, as it was. Stackstead still makes an app address's record under your app domain that Cloudflare refused, on its next check.
 
