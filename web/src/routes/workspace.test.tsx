@@ -154,7 +154,13 @@ describe('shell', () => {
 		renderAt('/w1')
 		await userEvent.click(await screen.findByRole('button', { name: /Switch workspace/ }))
 		const items = await screen.findAllByRole('menuitem')
-		expect(items.map((i) => i.textContent)).toEqual(['HPHarbour & Pine', 'OBOkafor Bakeries'])
+		// The workspaces this person is in, then the workspace's own Settings and People and access (v10).
+		expect(items.map((i) => i.textContent)).toEqual([
+			'HPHarbour & Pine',
+			'OBOkafor Bakeries',
+			'Workspace settings',
+			'People and access',
+		])
 	})
 
 	it("an instance admin reaches the control server's page; it is not one of the workspace's sections", async () => {

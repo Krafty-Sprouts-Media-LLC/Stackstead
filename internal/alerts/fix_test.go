@@ -77,6 +77,19 @@ func TestFixMemoryFollowsTheCause(t *testing.T) {
 	if got := sizes(f.Sizes); len(got) != 4 || got[1] != 768 || suggested(f.Sizes) != 1024 {
 		t.Fatalf("sizes %v suggested %d", got, suggested(f.Sizes))
 	}
+	// A database's memory is changed another way, so the fix says it is one (#1992).
+	if f.Database {
+		t.Fatalf("an app's fix says it is a database: %+v", f)
+	}
+	if _, err := w.pool.Exec(ctx, `update services set kind = 'database' where id = $1`, w.svc); err != nil {
+		t.Fatal(err)
+	}
+	if f := alerts.FixFor(ctx, w.pool, st, w.ws, alerts.KindCrashing, w.svc, "out of memory"); f == nil || !f.Database {
+		t.Fatalf("a database's fix does not say so: %+v", f)
+	}
+	if _, err := w.pool.Exec(ctx, `update services set kind = 'app' where id = $1`, w.svc); err != nil {
+		t.Fatal(err)
+	}
 	if f := alerts.FixFor(ctx, w.pool, st, w.ws, alerts.KindStopped, w.svc, "memory at its limit"); f == nil || f.Kind != alerts.FixMemory {
 		t.Fatalf("memory at its limit: %+v", f)
 	}

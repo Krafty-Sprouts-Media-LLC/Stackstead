@@ -1215,7 +1215,9 @@ describe('one app', () => {
 		api('owner', [booking])
 		renderAt('/w1/apps/nope')
 		expect(await screen.findByRole('heading', { level: 1, name: 'App not found' })).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'All apps' })).toHaveAttribute('href', '/w1/apps')
+		// The page's own link, and the frame's column's way back (v10), both lead to the list.
+		for (const a of screen.getAllByRole('link', { name: 'All apps' }))
+			expect(a).toHaveAttribute('href', '/w1/apps')
 	})
 
 	it('the Overview has no Visitors block that says Coming soon (#1052)', async () => {

@@ -60,6 +60,8 @@ export interface AlertFix {
 	sizes?: { mb: number; current?: boolean; suggested?: boolean }[]
 	/** Build memory: what the fix sets (MB). */
 	toMb?: number
+	/** True when the part is a managed database (resized via PUT /databases/{id}/size). */
+	database?: boolean
 }
 
 /** An alert's cause (redesign/v3/alert-cause.html). */
@@ -229,12 +231,24 @@ const why = (e: unknown) => (e instanceof Error ? e.message : 'Something went wr
  * their role checks and Activity records are the ones that run: a part's memory
  * is staged, or a server's build memory set, and then (deploy) the part is
  * deployed, which also takes live everything else waiting on it. mb is the size
- * picked (memory only). A failure says what did and did not happen (FixError).
+ * picked (memory only). A database's memory is one call, which restarts it
+ * by itself. A failure says what did and did not happen (FixError).
  */
 export async function applyFix(ws: string, fix: AlertFix, mb: number, deploy = true): Promise<void> {
 	const root = `/api/v1/workspaces/${ws}`
 	const memory = fix.kind === 'memory'
 	const size = mb * MB
+	if (memory && fix.database) {
+		try {
+			await api(`${root}/databases/${fix.serviceId}/size`, {
+				method: 'PUT',
+				body: { memoryBytes: size },
+			})
+		} catch (e) {
+			throw new FixError(`The memory was not changed: ${why(e)}.`, false)
+		}
+		return
+	}
 	try {
 		if (memory) {
 			await api(`${root}/services/${fix.serviceId}/settings`, {

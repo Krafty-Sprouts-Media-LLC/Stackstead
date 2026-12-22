@@ -1,7 +1,8 @@
 // Class names joined and merged (clsx + tailwind-merge, by the cn package),
 // told about v6's own font sizes (styles.css @theme: text-title, text-ui,
 // text-note, text-tag, and text-title-s, text-say, text-head, text-h2, text-more, and V7's text-figure, text-lead,
-// text-mono, text-mini, text-tile-xs, text-tile-lg, text-smaller, text-chip, and Add an app's text-go) so they are not mistaken for colours and dropped.
+// text-mono, text-mini, text-tile-xs, text-tile-lg, text-smaller, text-chip, Add an app's text-go, and v10's frame:
+// text-wordmark, text-cap-s, text-switch, text-kbd-s) so they are not mistaken for colours and dropped.
 import { createCn } from 'cn/config'
 
 export const cn = createCn({
@@ -41,11 +42,36 @@ export const cn = createCn({
 						'h3',
 						'sline',
 						'go',
+						'wordmark',
+						'cap-s',
+						'switch',
+						'kbd-s',
 					],
 				},
 			],
-			tracking: [{ tracking: ['h2', 'say', 'lead', 'tile', 'cap', 'figure', 'log-tag', 'log-cap', 'say-s'] }],
-			'font-weight': [{ font: ['row', 'tile'] }],
+			tracking: [
+				{
+					tracking: [
+						'h2',
+						'say',
+						'lead',
+						'tile',
+						'cap',
+						'figure',
+						'log-tag',
+						'log-cap',
+						'say-s',
+						'wordmark',
+						'rail-cap',
+						'side-cap',
+						'switch',
+						'body',
+					],
+				},
+			],
+			'font-weight': [
+				{ font: ['row', 'tile', 'nav', 'nav-on', 'item', 'item-on', 'switch', 'back', 'person'] },
+			],
 			leading: [
 				{
 					leading: [

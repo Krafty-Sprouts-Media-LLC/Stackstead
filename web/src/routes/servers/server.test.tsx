@@ -612,12 +612,12 @@ describe('one server', () => {
 	})
 
 	// #1953: the sidebar read its own list, so it could keep the old state after the page showed the new.
-	it('the sidebar dot follows the page: online on the page is online in the sidebar', async () => {
+	// Since v10 the frame lists no server's state at all: the page alone says it, so nothing can disagree.
+	it('nothing in the frame keeps an old state the page no longer shows', async () => {
 		const gone = server({ status: 'offline', statusSentence: 'Not reporting.' })
 		api(server(), { [`GET ${W}/servers`]: { body: { servers: [gone] } } })
 		renderAt('/w1/servers/s1')
 		await screen.findByRole('heading', { level: 1, name: /^main-01/ })
-		await waitFor(() => expect(screen.getAllByRole('img', { name: 'Online' }).length).toBeGreaterThan(0))
 		expect(screen.queryByRole('img', { name: 'Offline' })).not.toBeInTheDocument()
 	})
 

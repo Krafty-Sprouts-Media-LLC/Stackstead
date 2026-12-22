@@ -1,100 +1,86 @@
-// The frame every V7 page sits in (redesign/v7 app.css: .side, the V7 sidebar
-// .s7*, .top, .page) and an app's header and tabs (.app-head, .tabs), compared
-// on an app's Deployments tab (merged in #1165; corrected here).
-/** An app's tile takes its hue from its name in the dashboard; the drawing's sample apps carry a hue of their own. */
-const HUE = "The hue follows the app (from its name); the drawing's sample app has its own."
+// The frame every page sits in, held to v10 since #2046 step 2 (redesign/v10 navigation.js,
+// navigation.css, workspace.js top8, with ?now=1): the workspace menu folded to its strip, the
+// app's own column and the top bar, compared on an app's Deployments tab. The page inside the
+// frame (the app's header and tabs) is still v7's until step 4, and is compared there.
 
-// When the open app sits behind "All N apps" the check opens the list (prepareLive), so the rows
-// after the first come in another place and the button reads "Fewer"; the order is left to the other elements.
-const OPENED = true
-const OPENED_WHY =
-	'the open app was behind "All N apps" on this seed, so the check opened the list: the button then reads Fewer'
-
-const SEED = "the dev seed's own apps, servers, counts and person, not the drawing's sample"
+const SEED = "the dev seed's own apps, counts and person, not the drawing's sample"
+/** How a hover fades in: the dashboard's one colour transition (0.15s), not the drawing's per-piece timings. */
+const FADE =
+	"the dashboard's shared colour fade (transition-colors, 0.15s) in place of the drawing's per-piece timings"
+const PHONE_WORDS = 'on a phone the button shows its icon alone, and keeps its words for the screen reader'
 
 export const frame = {
 	name: 'frame',
+	drawing: 'v10',
 	draw: '#/app/telema/deployments',
 	live: '/apps/telema/deployments',
-	// The sidebar lists only its first few apps (side-lists.tsx APPS_SHOWN, those needing you first),
-	// so on a seed where several apps need you the open one can sit behind "All N apps": open the
-	// full list when the open app's row is not there, then wait for it. The sidebar also marks the
-	// open app (s7i-on) only once its name and id are known, a moment after the page is up.
+	// The column lists the page's own sections once the page has handed them over. The pointer
+	// rests on the page, not on the folded menu, which would open over the page (in both).
 	prepareLive: async (page) => {
-		const on = page.locator('[data-v7="s7i-on"]')
-		// Give the row a moment to appear on its own: the open app's name may still be loading.
-		const there = await on.waitFor({ timeout: 8_000 }).then(
-			() => true,
-			() => false,
-		)
-		if (!there) {
-			await page.locator('[data-v7="s7more"]').click({ timeout: 15_000 })
-			await on.waitFor({ timeout: 15_000 })
-		}
+		await page.locator('[data-v7="item-on"]').waitFor({ state: 'attached', timeout: 15_000 })
+		await page.mouse.move(page.viewportSize().width - 20, 600)
+		await page.waitForTimeout(500)
+	},
+	prepareDraw: async (page) => {
+		await page.mouse.move(page.viewportSize().width - 20, 600)
+		await page.waitForTimeout(800)
 	},
 	elements: [
-		{ name: 'side', data: SEED, draw: '.side' },
-		{ name: 's7ws', draw: '.s7ws' },
-		{ name: 'logo', draw: '.s7ws .logo' },
-		{ name: 'ws-name', draw: '.s7ws b' },
-		{ name: 'ws-sub', draw: '.s7ws span span' },
-		{ name: 's7top', draw: '.s7top' },
-		{ name: 'find', draw: '.s7top .find' },
-		{ name: 'kbd', draw: '.s7top .kbd' },
-		{ name: 's7nav', data: SEED, draw: '.s7nav' },
-		{ name: 'nav-a', draw: '.s7nav > a:not(.on)' },
-		{
-			name: 'count-brand',
-			draw: '.s7nav .count.brand',
-			optional: 'shows only while a deploy runs; the dev seed has none running',
-			skip: ['grid-template-columns'],
-		},
-		{ name: 's7h', draw: '.s7nav .s7h' },
-		{ name: 's7i', data: SEED, draw: '.s7nav a.s7i:not(.on)' },
-		{ name: 's7i-on', data: SEED, draw: '.s7nav a.s7i.on', noOrder: OPENED },
-		{ name: 'tile-xs', data: SEED, draw: '.s7i .mono-tile.xs' },
-		{
-			name: 'count-err',
-			data: SEED,
-			draw: '.s7nav > a .count.bad',
-			optional:
-				"the dev seed's open alerts are backup problems, which show amber since #1637, so no red count shows",
-			skip: ['grid-template-columns', 'margin-left'],
-		},
-		// A count is as wide as its number: the seed's numbers are not the drawing's.
-		{ name: 'count-row', data: SEED, draw: '.s7i .count.bad', skip: ['grid-template-columns'] },
-		{
-			name: 's7m',
-			draw: '.s7i .s7m:not(.live)',
-			optional: 'every app on the dev seed needs you, so none shows its state dot',
-		},
-		{ name: 's7more', draw: '.s7more', noOrder: OPENED },
-		{ name: 's7foot', data: SEED, draw: '.s7foot' },
+		// The workspace menu, folded to its strip beside the app's column.
+		{ name: 'side', data: SEED, draw: '.global82' },
+		{ name: 'brand', draw: '.global82 .brand8' },
+		{ name: 'add', draw: '.global82 .add82' },
+		{ name: 'rail', data: SEED, draw: '.global82 nav.rail8' },
+		{ name: 'nav-a', draw: '.global82 .rail8 > a:not([aria-current]):not(.pin8)' },
+		{ name: 'nav-on', draw: '.global82 .rail8 > a[aria-current="page"]' },
+		{ name: 'pins-h', draw: '.global82 .rail8 h3' },
+		{ name: 'pin', data: SEED, draw: '.global82 .pin8:not([aria-current])' },
+		{ name: 'foot', data: SEED, draw: '.global82 .foot8' },
+		{ name: 'person', data: SEED, draw: '.global82 .person8' },
+		// The app's own column.
+		{ name: 'local', data: SEED, draw: '.local82' },
+		{ name: 'back', draw: '.local82 .back82' },
+		{ name: 'switch', data: SEED, draw: '.local82 .switch82' },
+		{ name: 'item', draw: '.local82 .item82:not([aria-current]):not(.part82)' },
+		{ name: 'item-on', data: SEED, draw: '.local82 .item82[aria-current="page"]' },
+		{ name: 'local-h', draw: '.local82 h3' },
+		{ name: 'host', data: SEED, draw: '.local82 .host82' },
+		// The top bar.
 		{ name: 'top', data: SEED, draw: '.top' },
-		{ name: 'crumbs', draw: '.crumbs' },
-		{
-			name: 'livepill',
-			draw: '.livepill',
-			optional: 'shows only while a deploy runs; the dev seed has none running',
-		},
-		{ name: 'page', data: SEED, draw: '.page' },
-		{ name: 'app-head', data: SEED, draw: '.app-head', place: true },
-		{ name: 'app-id', data: SEED, draw: '.app-id' },
-		{ name: 'tile-lg', data: SEED, draw: '.app-id .mono-tile.lg' },
-		{ name: 'h1', data: SEED, draw: '.app-id .h1' },
-		{ name: 'app-meta', data: SEED, draw: '.app-meta' },
-		{ name: 'btn-ai', draw: '.app-head .btn.ghost.ai' },
-		{ name: 'btn', draw: '.app-head .row-flex > .btn:not(.ghost)' },
-		{ name: 'btn-icon', draw: '.app-head .btn.icon' },
-		{ name: 'tabs', draw: '.tabs', place: true },
-		{ name: 'tab', draw: '.tabs a:not(.on)' },
-		{ name: 'tab-on', draw: '.tabs a.on' },
+		{ name: 'tool', draw: '.top > .tool8:first-child' },
+		{ name: 'org', data: SEED, draw: '.top .org8' },
+		{ name: 'crumbs', data: SEED, draw: '.top .trail8', optional: 'a phone has no trail, in both' },
+		{ name: 'search', draw: '.top .search8' },
+		{ name: 'kbd', draw: '.top .search8 kbd', optional: 'a phone shows no key hint, in both' },
+		{ name: 'ask', draw: '.top .ask8' },
 	],
 	deliberate: {
-		's7more @text': OPENED_WHY,
-		'tile-lg background-color': HUE,
-		'tile-lg color': HUE,
-		'tile-xs background-color': HUE,
-		'tile-xs color': HUE,
+		...Object.fromEntries(
+			[
+				'side',
+				'add',
+				'nav-a',
+				'nav-on',
+				'pin',
+				'back',
+				'switch',
+				'item',
+				'item-on',
+				'host',
+				'tool',
+				'org',
+				'search',
+				'ask',
+			]
+				.flatMap((n) => [`${n} transition-duration`, `${n} transition-property`])
+				.map((k) => [k, FADE]),
+		),
+		'brand @icons':
+			"Stackstead's mark has the same three shapes; their colours are tokens (fill-logo-1 to 3), not colours written in the markup",
+		'person min-height': 'the menu that opens from it (a button, where the drawing has a link) sets its own',
+		'kbd margin-left':
+			'the hint stands at the box’s right end in both; the space before it follows the width of the words',
+		'search @text': PHONE_WORDS,
+		'ask @text': PHONE_WORDS,
 	},
 }
