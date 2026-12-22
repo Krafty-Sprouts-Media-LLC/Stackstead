@@ -277,6 +277,10 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 		if ds.MemoryBytes == 0 || ds.MemoryBytes > 512<<20 {
 			ds.MemoryBytes = 512 << 20
 		}
+		if m.Engine == databases.ClickHouse {
+			// ClickHouse's floor (decision 0015 section 4): the copy needs 1 GB.
+			ds.MemoryBytes = databases.MinMemoryBytes(databases.ClickHouse)
+		}
 		if databases.MySQLLike(m.Engine) {
 			// Its server's options follow its memory (#96): the live part's
 			// would ask for more than the copy has.
@@ -350,11 +354,57 @@ func (d *Deps) checkTestCopy(ctx context.Context, x Restore, m member, part stri
 				}
 			}
 			return redisCompare(found, expectedKeys(expected), d.liveKeysAt(ctx, m.Live, backupAt))
+		case databases.ClickHouse:
+			users, err := databases.MySQLRestoreUsers(ctx, d.Pool, d.Box, m.Live)
+			if err != nil {
+				return found, "", false, err
+			}
+			res, rerr := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
+				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}, Users: users}})
+			if rerr != nil {
+				if isNoRoom(rerr.Error()) {
+					return found, noRoomReason(ctx, d, x.detail.Server, rerr.Error()), true, nil
+				}
+				return found, "", false, rerr
+			}
+			if res.Backup != nil && res.Backup.Saved != nil {
+				found = *res.Backup.Saved
+			}
+			if why := RowsDiffer(found.Rows, expected); why != "" {
+				return found, why, false, nil
+			}
+			return compareSaved(found, expected, "tables", found.Tables, expectedTables(expected))
 		default:
 			return found, "", false, fmt.Errorf("testing %s databases is not supported yet", m.Engine)
 		}
 	}
 	return found, "", false, fmt.Errorf("unknown part %q", part)
+}
+
+// RowsDiffer compares a restored ClickHouse copy's tables with its backup's
+// (#715, decision 0015 section 4): every table there, with the same rows. A
+// table whose rows the backup holds no count of (a Memory or Log table)
+// must be there; its rows are not compared. A backup with no counts of its
+// own compares nothing.
+func RowsDiffer(found []proto.TableRows, expected *proto.BackupSaved) string {
+	if expected == nil || expected.Rows == nil {
+		return ""
+	}
+	have := map[[2]string]proto.TableRows{}
+	for _, t := range found {
+		have[[2]string{t.Database, t.Table}] = t
+	}
+	for _, want := range expected.Rows {
+		name := want.Database + "." + want.Table
+		got, ok := have[[2]string{want.Database, want.Table}]
+		switch {
+		case !ok:
+			return "restored, but the table " + name + " is missing"
+		case want.Counted && got.Rows != want.Rows:
+			return fmt.Sprintf("restored, but %s has %d rows; its backup had %d", name, got.Rows, want.Rows)
+		}
+	}
+	return ""
 }
 
 // ObjectsDiffer compares what a MariaDB or MySQL copy holds with what its

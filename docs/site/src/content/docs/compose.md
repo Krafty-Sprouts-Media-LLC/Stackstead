@@ -21,7 +21,7 @@ To start a new app from a pasted file, choose **A Compose file** in [Add an app]
 2. Paste the file under **Compose file**, or choose **Upload a file**.
 3. Under **Files it mounts**, choose **Add files** for each small file the Compose file mounts. Name each as the Compose file names it, for example `config/nginx.conf`. Stackstead never reads files from the control server.
 4. Choose **Check the file**.
-5. Look at **Services it will make** and the **Report**. For a PostgreSQL, Redis, MariaDB or MySQL image, choose under **Becomes** whether it is a **Managed database** or stays **As an app**.
+5. Look at **Services it will make** and the **Report**. For a PostgreSQL, Redis, Valkey, MariaDB, MySQL or ClickHouse image, choose under **Becomes** whether it is a **Managed database** or stays **As an app**.
 6. Choose **Import, staged**.
 7. Review the staged changes from the bar at the foot of the app's pages, set the variables it needs, then deploy.
 
@@ -115,6 +115,10 @@ The apps that `depends_on` it, or whose own variables name it (`WORDPRESS_DB_HOS
 - If the old stack still runs, the container that held the volume is gone (`docker compose down` removes it), its image is no longer on the server, the data is newer than Stackstead offers, there is not room for the copy, or a check fails: the database and its apps stay held stopped, the database empty, and Activity says why. The old volume is not changed. Put it right (stop the old stack, or start it once so its container is there again), then import again with `POST /api/v1/workspaces/{ws}/services/{id}/import/again` as an admin; or remove the database and import the service as an app.
 
 An app whose variables name no database gets a new one of its own; link it to one of the imported ones on the database's page if it should read it.
+
+### ClickHouse
+
+A `clickhouse/clickhouse-server` image is offered as a managed database on the line that reads its data: `26.8` or `26.3` keeps its line, and any other tag gets 26.8, since a newer ClickHouse reads an older one's data. The apps that `depends_on` it, or whose `CLICKHOUSE_URL`, `CLICKHOUSE_DATABASE_URL` or `CLICKHOUSE_HOST` name it, are linked to it, and their own `CLICKHOUSE_*` values are dropped; the link fills them with each app's own user. Apps that named the same `CLICKHOUSE_DATABASE` share it. Files the image mounted into its own settings are not used, and not asked for. It starts empty: to keep the data of a ClickHouse that already runs, choose **As an app**.
 
 ## Import again
 

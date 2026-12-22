@@ -1,0 +1,30 @@
+# Countlytics' shape (#715): web and jobs share one ClickHouse database.
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8.36.3
+    environment:
+      CLICKHOUSE_DB: countlytics
+      CLICKHOUSE_USER: countlytics
+      CLICKHOUSE_PASSWORD: ch-secret-password
+    volumes:
+      - chdata:/var/lib/clickhouse
+  jobs:
+    image: ghcr.io/example/countlytics-jobs:1.0.0
+    environment:
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: countlytics
+      CLICKHOUSE_PASSWORD: ch-secret-password
+      CLICKHOUSE_DATABASE: countlytics
+      NODE_ENV: production
+    depends_on: [clickhouse]
+  web:
+    image: ghcr.io/example/countlytics-web:1.0.0
+    ports: ["3000:3000"]
+    environment:
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: countlytics
+      CLICKHOUSE_PASSWORD: ch-secret-password
+      CLICKHOUSE_DATABASE: countlytics
+    depends_on: [clickhouse]
+volumes:
+  chdata:

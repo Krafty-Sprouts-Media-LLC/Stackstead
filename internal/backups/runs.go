@@ -233,13 +233,23 @@ func SetSavedObjects(ctx context.Context, q db.Querier, id uuid.UUID, objects []
 	return err
 }
 
+// SetSavedRows records what a ClickHouse backup held, per table (#715).
+func SetSavedRows(ctx context.Context, q db.Querier, id uuid.UUID, rows []proto.TableRows) error {
+	raw, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	_, err = q.Exec(ctx, `update backup_runs set saved_rows = $2 where id = $1`, id, raw)
+	return err
+}
+
 // SavedOf returns what a run recorded it saved. known is false when the run
 // left no counts (an older backup, or settings).
 func SavedOf(ctx context.Context, q db.Querier, runID uuid.UUID) (proto.BackupSaved, bool, error) {
 	var tables, keys, files *int64
-	var objects []byte
-	err := q.QueryRow(ctx, `select saved_tables, saved_keys, saved_files, saved_objects from backup_runs where id = $1`, runID).
-		Scan(&tables, &keys, &files, &objects)
+	var objects, rows []byte
+	err := q.QueryRow(ctx, `select saved_tables, saved_keys, saved_files, saved_objects, saved_rows from backup_runs where id = $1`, runID).
+		Scan(&tables, &keys, &files, &objects, &rows)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return proto.BackupSaved{}, false, ErrNotFound
 	}
@@ -261,6 +271,11 @@ func SavedOf(ctx context.Context, q db.Querier, runID uuid.UUID) (proto.BackupSa
 	}
 	if len(objects) > 0 {
 		if err := json.Unmarshal(objects, &s.Objects); err != nil {
+			return proto.BackupSaved{}, false, err
+		}
+	}
+	if len(rows) > 0 {
+		if err := json.Unmarshal(rows, &s.Rows); err != nil {
 			return proto.BackupSaved{}, false, err
 		}
 	}

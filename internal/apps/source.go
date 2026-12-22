@@ -362,7 +362,7 @@ func readFromPlan(ctx context.Context, p *Proposal, file []byte, pasted map[stri
 	}
 	p.groups = plan.Groups
 	p.project = plan.Project
-	p.NeedFiles = plan.NeedFiles
+	p.needAll = plan.NeedFiles
 	names := make([]string, 0, len(plan.Services)+len(plan.Builds))
 	for _, s := range plan.Services {
 		names = append(names, s.Name)
@@ -373,6 +373,7 @@ func readFromPlan(ctx context.Context, p *Proposal, file []byte, pasted map[stri
 		p.Found = append(p.Found, what+" with "+strconv.Itoa(len(names))+" service"+plural(len(names))+": "+quoteAll(names))
 	}
 	fromPlan(p, files{all: map[string]bool{}}, plan, noFile)
+	p.NeedFiles = needed(p.needAll, p.Parts)
 	p.Todo = append(p.Todo, renamedTodo...)
 	for _, n := range plan.Builds {
 		// There is no repository to build it from, so it cannot be kept: no
@@ -711,4 +712,20 @@ func arches(platforms []string) string {
 		return out[0] + " only"
 	}
 	return strings.Join(out[:len(out)-1], ", ") + " and " + out[len(out)-1]
+}
+
+// needed are the files not pasted yet that a part run as a plain container
+// uses: a database Stackstead runs and a left-out service use none (#715).
+func needed(all []compose.NeedFile, parts []Part) []compose.NeedFile {
+	kind := map[string]string{}
+	for _, x := range parts {
+		kind[x.Name] = x.Kind
+	}
+	var out []compose.NeedFile
+	for _, f := range all {
+		if k := kind[f.Service]; k != KindDatabase && k != KindLeftOut {
+			out = append(out, f)
+		}
+	}
+	return out
 }

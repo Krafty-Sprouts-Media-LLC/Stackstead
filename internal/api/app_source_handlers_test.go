@@ -49,7 +49,9 @@ func TestSourceProposalCompose(t *testing.T) {
 		if parts, _ := p["parts"].([]any); len(parts) != 3 {
 			t.Fatalf("%s: parts = %v", name, p["parts"])
 		}
-		if need, _ := p["needFiles"].([]any); len(need) != 3 {
+		// Its ClickHouse is one Stackstead runs, which uses none of the
+		// files its service mounts: none is asked for (#2074).
+		if need, _ := p["needFiles"].([]any); len(need) != 0 {
 			t.Fatalf("%s: needFiles = %v", name, p["needFiles"])
 		}
 		if servers, _ := out["servers"].([]any); len(servers) != 1 {

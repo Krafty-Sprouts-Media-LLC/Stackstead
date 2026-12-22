@@ -1053,6 +1053,13 @@ func planService(p *ImportPlan, dir string, files map[string][]byte, n string, s
 		}
 	case "mariadb", "mysql":
 		db = plannedMySQL(p, n, image, tag, ps)
+	case "clickhouse/clickhouse-server", "yandex/clickhouse-server": // #715
+		// The line Stackstead runs that reads this image's data: a newer
+		// server reads an older one's, never the other way.
+		db = &PlannedDatabase{Name: n, Engine: proto.EngineClickHouse, Version: proto.ClickHouseVersion(tag)}
+		if !strings.HasPrefix(tag, db.Version) {
+			p.note(Info, "%s: %s:%s becomes ClickHouse %s if Stackstead runs it.", n, image, tag, db.Version)
+		}
 	}
 	if err := st.Check(); err != nil {
 		p.note(Warn, "%s: %s", n, err.Error())

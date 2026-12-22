@@ -40,7 +40,7 @@ func ShareNamed(ctx context.Context, q db.Querier, dbID uuid.UUID, apps map[uuid
 	by := map[string][]uuid.UUID{}
 	names := map[string]string{}
 	for app, name := range apps {
-		if name == "" || !mysqlDBName.MatchString(name) || proto.MySQLSystemDatabase(name) {
+		if name == "" || !mysqlDBName.MatchString(name) || proto.MySQLSystemDatabase(name) || proto.ClickHouseSystemDatabase(name) {
 			continue
 		}
 		k := strings.ToLower(name)

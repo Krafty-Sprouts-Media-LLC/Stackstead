@@ -484,6 +484,9 @@ func (s *Session) openMessage(t Target) proto.TermOpen {
 		case databases.MariaDB, databases.MySQL:
 			o.Client = proto.TermMySQL
 			o.Database = &proto.DBRef{ServiceID: o.ServiceID, Engine: s.Info.Engine}
+		case databases.ClickHouse:
+			o.Client = proto.TermClickHouse
+			o.Database = &proto.DBRef{ServiceID: o.ServiceID, Engine: s.Info.Engine}
 		default:
 			o.Client = proto.TermShell
 		}

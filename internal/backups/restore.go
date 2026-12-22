@@ -716,9 +716,9 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 					}
 				}
 			}
-		case databases.MySQLLike(m.Engine) && m.Points[PartDatabase] != "":
+		case databases.OwnDatabaseEach(m.Engine) && m.Points[PartDatabase] != "":
 			// The apps' users are made again in the copy, so they sign in as
-			// before once it takes the part's place (#96, #1442.5).
+			// before once it takes the part's place (#96, #1442.5, #715).
 			users, err := databases.MySQLRestoreUsers(ctx, d.Pool, d.Box, m.Live)
 			if err == nil {
 				var res proto.JobResult
@@ -726,7 +726,11 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 					Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}, Users: users}})
 				if err == nil {
 					c.OK, c.Detail = true, counts(res.Backup.Tables)
-					if why := ObjectsDiffer(objectsOf(res.Backup), savedOf(ctx, d.Pool, m.Points[PartDatabase])); why != "" {
+					why := ObjectsDiffer(objectsOf(res.Backup), savedOf(ctx, d.Pool, m.Points[PartDatabase]))
+					if m.Engine == databases.ClickHouse {
+						why = RowsDiffer(rowsOf(res.Backup), savedOf(ctx, d.Pool, m.Points[PartDatabase]))
+					}
+					if why != "" {
 						c.OK, c.Detail = false, sentence(errors.New(why))
 					}
 				}
@@ -803,6 +807,14 @@ func savedOf(ctx context.Context, q db.Querier, snapshot string) *proto.BackupSa
 		return nil
 	}
 	return &s
+}
+
+// rowsOf is what a ClickHouse restore found, per table (#715).
+func rowsOf(b *proto.BackupResult) []proto.TableRows {
+	if b == nil || b.Saved == nil {
+		return nil
+	}
+	return b.Saved.Rows
 }
 
 // objectsOf is what a MariaDB or MySQL restore found, per database.

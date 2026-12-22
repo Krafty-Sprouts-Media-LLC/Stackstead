@@ -27,6 +27,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 import { partHref } from '@/routes/apps/PartChoice'
 import {
+	CLICKHOUSE_VERSIONS,
 	type Engine,
 	MARIADB_NEW_VERSIONS,
 	MYSQL_VERSIONS,
@@ -59,6 +60,7 @@ const FIRST_VERSION: Record<Engine, string> = {
 	valkey: '9',
 	mariadb: MARIADB_NEW_VERSIONS[0],
 	mysql: MYSQL_VERSIONS[0],
+	clickhouse: CLICKHOUSE_VERSIONS[0],
 }
 
 /** A row of radio choices, each with a visible label that is also its accessible name. */
@@ -145,7 +147,7 @@ export function NewDatabaseDialog({
 			const body =
 				engine === 'postgres'
 					? { name: name.trim(), engine, version, extensions: vector ? ['pgvector'] : [] }
-					: mysqlLike(engine)
+					: mysqlLike(engine) || engine === 'clickhouse'
 						? { name: name.trim(), engine, version }
 						: {
 								name: name.trim(),
@@ -259,6 +261,11 @@ export function NewDatabaseDialog({
 										'Valkey',
 										'The open-source fork of Redis, run by the Linux Foundation: the same commands, and apps connect the same way.',
 									],
+									[
+										'clickhouse',
+										'ClickHouse',
+										'For analytics apps that store every visit or event: Countlytics, Plausible, Umami. Needs 1 GB of memory at least.',
+									],
 								]}
 							/>
 						</div>
@@ -282,6 +289,16 @@ export function NewDatabaseDialog({
 									/>
 									With pgvector
 								</label>
+							</div>
+						) : engine === 'clickhouse' ? (
+							<div className="grid gap-1.5">
+								<span className="font-medium">Version</span>
+								<Choices
+									label="ClickHouse version"
+									value={version}
+									onChange={setVersion}
+									options={CLICKHOUSE_VERSIONS.map((v) => [v, v])}
+								/>
 							</div>
 						) : mysqlLike(engine) ? (
 							<div className="grid gap-1.5">

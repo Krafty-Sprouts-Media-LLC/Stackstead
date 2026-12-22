@@ -70,6 +70,9 @@ func (r *Reconciler) restoreJob(ctx context.Context, res proto.JobResult, b *pro
 	case db != nil && proto.MySQLLike(db.Engine):
 		say("Loading the database dump…")
 		return r.restoreMySQL(ctx, res, b, pw)
+	case db != nil && db.Engine == proto.EngineClickHouse:
+		say("Loading the ClickHouse backup…")
+		return r.restoreClickHouse(ctx, res, b, pw)
 	case redisCount:
 		n, err := r.redisKeys(ctx, db.ServiceID)
 		if err != nil {
@@ -173,6 +176,9 @@ func restoreNeed(stored int64, engine string) int64 {
 		// and their indexes, and the server's own files, take about three
 		// times its size (#96, section 2).
 		return stored * 3
+	case engine == proto.EngineClickHouse:
+		// The backup's folder and the restored tables, both about its size.
+		return stored * 2
 	}
 	return stored + stored/5
 }

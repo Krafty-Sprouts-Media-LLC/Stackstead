@@ -164,3 +164,28 @@ func TestMySQLClient(t *testing.T) {
 		}
 	}
 }
+
+// #715: ClickHouse's own statements that delete data are caught; reads are not.
+func TestClickHouseStatements(t *testing.T) {
+	c := Context{Client: ClientClickHouse}
+	for line, want := range map[string]string{
+		"ALTER TABLE events DELETE WHERE d < today()":       "This deletes rows from the table events",
+		"alter table app.events drop partition 202612":      "This deletes a partition of the table app.events",
+		"ALTER TABLE events ON CLUSTER c DROP PART 'all_1'": "This deletes a partition of the table events",
+		"DETACH TABLE events":                               "This takes events away from the apps",
+		"SYSTEM DROP REPLICA 'r1'":                          "This drops ClickHouse's replica",
+		"DROP TABLE events":                                 "This deletes the table events",
+		"TRUNCATE TABLE events":                             "This empties the table events",
+		"DROP USER countly_web":                             "This removes a database user",
+	} {
+		w, bad := Check(line, c)
+		if !bad || !strings.HasPrefix(w, want) {
+			t.Errorf("%q: %v %q, want %q", line, bad, w, want)
+		}
+	}
+	for _, line := range []string{"SELECT count() FROM events", "SHOW TABLES", "INSERT INTO events VALUES (1)", "ALTER TABLE events ADD COLUMN x UInt8"} {
+		if w, bad := Check(line, c); bad {
+			t.Errorf("%q flagged: %q", line, w)
+		}
+	}
+}
