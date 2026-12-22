@@ -13,7 +13,6 @@ import { appMapQuery } from '@/api/app-map'
 import { type Environment, type Project, workspaceDeploymentsQuery } from '@/api/apps'
 import { appHue, hueStyle } from '@/components/lane'
 import { Go } from '@/components/link'
-import { Panel } from '@/components/panel'
 import { StateWord } from '@/components/state'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ago } from '@/lib/format'
@@ -58,29 +57,29 @@ export function AppEnvironments({
 	const maps = useQueries({ queries: envs.map((e) => appMapQuery(w.id, p.id, e.id)) })
 	return (
 		<div className="grid gap-5">
-			<Panel
-				title={
-					<>
+			<section
+				aria-label="Copies"
+				data-v7="copies"
+				className="@container min-w-0 rounded-card border border-line bg-surface p-5.5 shadow-panel max-page:rounded-13 max-page:p-4"
+			>
+				<div className="mb-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+					<h2 className="text-h2 font-panel tracking-panel">
 						Copies <span className="font-normal text-ink-3 tabular-nums">{envs.length}</span>
-					</>
-				}
-				label="Copies"
-				v7="copies"
-				action={
-					admin && (
+					</h2>
+					<p className="min-w-0 flex-1 text-note text-ink-3">{lead}</p>
+					{admin && (
 						<Button variant="outline" size="sm" onClick={onAdd} disabled={!!adding}>
 							<CopyIcon data-icon="inline-start" />
 							Add a copy
 						</Button>
-					)
-				}
-			>
-				<p className="-mt-2 px-5.5 pb-3 text-note text-ink-3 @max-dash-m:px-4">{lead}</p>
-				{adding && <div className="px-5.5 pb-5 @max-dash-m:px-4">{adding}</div>}
-				<div data-v7="copies-table" className="mx-5.5 mb-5 rounded-14 border border-line @max-dash-m:mx-4">
+					)}
+				</div>
+
+				{adding && <div className="pb-5">{adding}</div>}
+				<div data-v7="copies-table" className="overflow-hidden rounded-14 border border-line">
 					<div
 						aria-hidden="true"
-						className="grid grid-cols-copies gap-3 border-b border-line px-4 py-2.5 text-fine font-medium text-ink-3 @max-sec:hidden"
+						className="grid grid-cols-copies gap-3.5 border-b border-line px-4.5 py-2.5 text-fine font-medium text-ink-3 @max-strip:hidden"
 					>
 						<span>Copy</span>
 						<span>State</span>
@@ -112,9 +111,9 @@ export function AppEnvironments({
 							<div
 								key={e.id}
 								data-v7="copy"
-								className="grid grid-cols-copies items-center gap-3 border-b border-line px-4 py-3 text-more last:border-b-0 @max-sec:grid-cols-1 @max-sec:gap-1.5"
+								className="grid grid-cols-copies items-center gap-3.5 border-b border-line px-4.5 py-3 text-sm leading-5.25 last:border-b-0 @max-strip:grid-cols-dl @max-strip:gap-x-3.5 @max-strip:gap-y-1.5"
 							>
-								<div className="flex min-w-0 flex-wrap items-center gap-2">
+								<div className="@max-strip:col-start-1 flex min-w-0 flex-wrap items-center gap-2">
 									<span
 										className="hue-tile grid size-6.5 shrink-0 place-items-center rounded-lg"
 										style={hueStyle(appHue(p.name))}
@@ -143,10 +142,10 @@ export function AppEnvironments({
 										</span>
 									)}
 								</div>
-								<div>
+								<div className="@max-strip:col-start-1">
 									<StateWord tone={state.tone}>{state.word}</StateWord>
 								</div>
-								<div className="min-w-0 text-ink-2">
+								<div className="@max-strip:col-start-1 min-w-0 text-ink-2">
 									{e.gitBranch ? (
 										<code className="rounded-sm bg-fill px-1 font-mono text-tag wrap-anywhere">
 											{e.gitBranch}
@@ -155,7 +154,7 @@ export function AppEnvironments({
 										'No branch'
 									)}
 								</div>
-								<div className="min-w-0 text-ink-2">
+								<div className="@max-strip:col-start-1 min-w-0 text-ink-2">
 									{live?.commit ? (
 										<>
 											<span className="font-mono">{live.commit.slice(0, 7)}</span>
@@ -166,7 +165,7 @@ export function AppEnvironments({
 									)}
 									<span className="block text-fine text-ink-3">{count(e.services.length, 'part')}</span>
 								</div>
-								<div className="min-w-0">
+								<div className="@max-strip:col-start-1 min-w-0">
 									{em?.isPending ? (
 										<span className="text-ink-3">Looking…</span>
 									) : address ? (
@@ -182,7 +181,7 @@ export function AppEnvironments({
 										<span className="text-ink-3">{em?.isError ? 'Could not be read' : 'Kept private'}</span>
 									)}
 								</div>
-								<div className="min-w-0 text-ink-2 tabular-nums">
+								<div className="@max-strip:col-start-1 min-w-0 text-ink-2 tabular-nums">
 									{e.serverName ? (
 										<Go href={`/${w.id}/servers/${e.serverName}`} className="hover:text-ink">
 											{e.serverName}
@@ -192,7 +191,7 @@ export function AppEnvironments({
 									)}
 									{sampled && <span className="text-ink-3">, {memWords(used)}</span>}
 								</div>
-								<div className="flex items-center justify-end gap-1.5 @max-sec:justify-start">
+								<div className="flex items-center justify-end gap-1.5 @max-strip:col-start-2 @max-strip:row-start-1">
 									{!isProduction(e) && (
 										<Button
 											size="sm"
@@ -217,7 +216,7 @@ export function AppEnvironments({
 						)
 					})}
 				</div>
-			</Panel>
+			</section>
 			<PreviewsSection ws={w.id} p={p} admin={admin} base={base} settings={`${base}/settings?sec=copies`} />
 		</div>
 	)

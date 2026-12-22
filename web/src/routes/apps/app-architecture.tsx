@@ -109,7 +109,7 @@ export function Architecture({
 		<div ref={box} className="min-w-0">
 			<Panel
 				v7="architecture"
-				className="flex h-full flex-col"
+				className="flex h-full min-h-auto flex-col"
 				label="Architecture"
 				title="Architecture"
 				count={parts.length}

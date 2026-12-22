@@ -44,7 +44,7 @@ export function CopiesFold({
 			data-v7="copies"
 			open={open2}
 			onToggle={(e) => onOpen((e.target as HTMLDetailsElement).open)}
-			className="group min-w-0 rounded-card border border-line bg-surface px-5.5 py-3.5 shadow-panel @max-dash-m/page:px-4"
+			className="group min-w-0 rounded-card max-page:rounded-13 border border-line bg-surface px-5.5 py-3.5 shadow-panel @max-dash-m/page:px-4"
 		>
 			<summary className="flex cursor-pointer list-none items-center gap-2 font-semibold marker:hidden group-open:mb-4">
 				<Glyph name="right" size="sm" className="text-ink-3 transition-transform group-open:rotate-90" />

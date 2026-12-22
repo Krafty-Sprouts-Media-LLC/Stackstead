@@ -1,114 +1,75 @@
-// An app's parts map (redesign/v7/views/apps.js partsMap; .pmap, .zone, .node
-// in redesign/v7/app.css), on the app's Overview: its lanes, Visitors, a part's
-// box, and the line from Visitors to the part the internet reaches (#1090).
+// An app's Map, one of three views in its Architecture since #2046 step 4a, held to v10
+// (redesign/v10 overview.js architecture81, design.css .map81 .lane81 .node81 .visitor81, with
+// ?now=1; built in routes/apps/arch-map.tsx). Both pages are switched to Map first: the Overview
+// opens on Orbit. Its v7 spec (.pmap, #1090) is retired with it; the lanes now flow as v10's grid.
 
-const SEED = 'the seed’s own parts, numbers and states (the drawing’s Telema has other ones)'
+const SEED = "the dev seed's own parts, figures and states (the drawing's Telema has other ones)"
+/** Columns that share the panel's width: v10's lanes split it as they can. */
+const WIDTH = ['grid-template-columns']
+/** The lanes' gap is a share of the panel's width (3.5cqw, as drawn), and the panel sits in a shell a few pixels narrower. */
+const GAP =
+	"3.5% of the panel's width, as drawn; the live panel is a few pixels narrower in the app's own shell"
 
-/**
- * #1090: the line from Visitors starts at Visitors' box and ends at the part it
- * reaches, and Visitors sits where the drawing puts it, not a whole column away.
- */
-async function visitorsLine(page, at = 0.09) {
-	await page.waitForSelector('[data-v7="pmap"] path[data-wire^="visitors>"]', { state: 'attached' })
-	const got = await page.evaluate(() => {
-		const map = document.querySelector('[data-v7="pmap"]').getBoundingClientRect()
-		const v = document.querySelector('[data-part="visitors"]').getBoundingClientRect()
-		const wire = document.querySelector('[data-v7="pmap"] path[data-wire^="visitors>"]')
-		const to = document
-			.querySelector(`[data-part="${wire.dataset.wire.split('>')[1]}"]`)
-			.getBoundingClientRect()
-		const [x1, , , , , , x2] = wire
-			.getAttribute('d')
-			.match(/-?[\d.]+/g)
-			.map(Number)
-		const zones = [...document.querySelectorAll('[data-v7="zone"]')].map(
-			(z) => z.getBoundingClientRect().top - map.top,
-		)
-		return {
-			start: x1 - (v.right - map.left),
-			end: x2 - (to.left - map.left),
-			mid: (v.left + v.width / 2 - map.left) / map.width,
-			zones,
-		}
-	})
-	if (got.zones.some((y) => Math.abs(y - 12) > 1))
-		throw new Error(`the lanes' names sit ${got.zones.join(', ')}px into the map, the drawing's 12px`)
-	if (Math.abs(got.start) > 1 || Math.abs(got.end) > 1)
-		throw new Error(`the Visitors line runs ${got.start}px from Visitors and ${got.end}px from its part`)
-	if (Math.abs(got.mid - at) > 0.01)
-		throw new Error(`Visitors' middle is at ${(got.mid * 100).toFixed(1)}%, not ${at * 100}%`)
+/** Switches the Architecture to Map, in the drawing or on the live page. */
+const toMap = (draw) => async (p) => {
+	await p.click(draw ? '[data-act=graph81][data-a=map]' : '[data-v7="architecture"] button:text-is("Map")')
+	await p.waitForTimeout(600)
 }
-
-/** How the map places its boxes: the drawing places each one absolutely, the live map in its lanes. */
-const PLACED = 'placed in its lane (a grid), not absolutely: where it sits is checked by visitorsLine'
-const LANE = ['position', 'top']
 
 export const map7 = {
 	name: 'map',
+	drawing: 'v10',
 	draw: '#/app/telema',
 	live: '/apps/telema',
-	prepareLive: visitorsLine,
-	deliberate: {
-		'pmap padding-top':
-			'the lanes’ names sit in this padding, 12px from the top as drawn (checked by visitorsLine)',
-		'pmap padding-bottom': PLACED,
-		'pmap display': PLACED,
-		'pmap overflow-x': 'a line’s tooltip may reach past the map',
-		'pmap overflow-y': 'a line’s tooltip may reach past the map',
-		...Object.fromEntries(
-			['zone Internet', 'zone code', 'zone data'].flatMap((z) => [
-				[`${z} top`, PLACED],
-				[
-					`${z} @top`,
-					'the page above the map is the seed’s own (its alerts), so the map starts lower; its place in the map is checked by visitorsLine',
-				],
-			]),
-		),
-		'node box-shadow': 'the seed’s first part is failing, so its ring is red; the drawing’s is not',
+	prepareLive: async (p) => {
+		await p.waitForSelector('[data-v7="architecture"]', { timeout: 30000 })
+		await toMap(false)(p)
 	},
+	prepareDraw: toMap(true),
 	elements: [
 		{
-			name: 'pmap',
-			draw: '.pmap',
-			live: '[data-v7="pmap"]',
+			name: 'map',
 			data: SEED,
+			draw: '.map81',
+			skip: WIDTH,
 			hide: { draw: ':scope > *', live: ':scope > *' },
 		},
 		{
-			name: 'zone Internet',
-			draw: '.pmap .zone:nth-of-type(1)',
-			live: '[data-v7="lane"]:nth-of-type(1) [data-v7="zone"]',
-			place: true,
-			// Each lane's name is drawn inside its lane, so it comes after the lane before it.
-			noOrder: true,
+			name: 'lane',
+			data: SEED,
+			draw: '.map81 .lane81:nth-of-type(2)',
+			live: '[data-v7="map"] [data-v7="lane"]:nth-of-type(2)',
 		},
 		{
-			name: 'zone code',
-			draw: '.pmap .zone:nth-of-type(2)',
-			live: '[data-v7="lane"]:nth-of-type(2) [data-v7="zone"]',
-			place: true,
-			// Each lane's name is drawn inside its lane, so it comes after the lane before it.
-			noOrder: true,
+			name: 'zone',
+			draw: '.map81 .lane81:nth-of-type(2) > label',
+			live: '[data-v7="map"] [data-v7="lane"]:nth-of-type(2) [data-v7="zone"]',
 		},
 		{
-			name: 'zone data',
-			draw: '.pmap .zone:nth-of-type(3)',
-			live: '[data-v7="lane"]:nth-of-type(3) [data-v7="zone"]',
-			place: true,
-			// Each lane's name is drawn inside its lane, so it comes after the lane before it.
-			noOrder: true,
+			name: 'visitors',
+			data: 'the dev seed sends no traffic, so its req/min is not said',
+			draw: '.visitor81',
 		},
-		{ name: 'visitors', draw: '.pmap .node.ghost .nt', live: '[data-v7="visitors"]' },
-		{ name: 'node', draw: '.pmap button.node', live: '[data-v7="node"]', data: SEED, skip: LANE },
+		{
+			name: 'node',
+			data: SEED,
+			draw: '.map81 .node81',
+			// The live page's first part is the one chosen, ringed in the brand's colour; the drawing's chosen part is its second.
+			skip: ['border-top-color', 'border-bottom-color', 'box-shadow'],
+		},
 	],
+	// Map is offered from 571px of the panel's width: on a phone both show Orbit and List only.
+	widths: [1440, 1920],
+	deliberate: {
+		'map row-gap': GAP,
+		'map column-gap': GAP,
+	},
 }
 
 /**
- * An app with its own proxy and a database: four lanes. No drawn app has four, so the live map
- * is given one: Searchtura (proxy and app, as drawn) with a database added. The owner ruled the
- * four lanes sit closer than drawn so the map fits at 1536 (2026-12-04, #1361): checked here
- * by the map being shown, not the list, with Visitors at 8.5%. The drawing's Searchtura has
- * three lanes, so only Visitors and the first two lanes' names are compared.
+ * An app with its own proxy and a database: four lanes (Traffic, Routing, Compute, Data & storage).
+ * No drawn app has four, so the live map is given one: Searchtura (proxy and app, as drawn) with a
+ * database added. Checked here by the map being shown, not the list (#1361).
  */
 async function withDatabase(page) {
 	await page.route(/\/api\/v1\/workspaces\/[^/]+\/projects\/[^/]+\/map/, async (r) => {
@@ -131,41 +92,42 @@ async function withDatabase(page) {
 	})
 }
 
-const CLOSER =
-	'four lanes sit closer than drawn so the map fits at 1536 (owner, 2026-12-04, #1361), beside v10’s frame too (#2046 step 2)'
 export const mapProxy7 = {
 	name: 'map-proxy',
+	drawing: 'v10',
 	draw: '#/app/searchtura',
 	live: '/apps/searchtura',
 	routes: withDatabase,
 	prepareLive: async (page) => {
-		if (!(await page.locator('[data-v7="pmap"]').count()))
+		await page.waitForSelector('[data-v7="architecture"]', { timeout: 30000 })
+		await toMap(false)(page)
+		// Four lanes still fit as a map, not a list, beside v10's frame (#1361).
+		if (!(await page.locator('[data-v7="map"][role="group"]').count()))
 			throw new Error('a four-lane map shows the list, not the map')
-		await visitorsLine(page, 0.087)
 	},
-	deliberate: {
-		'zone Internet @left': CLOSER,
-		'zone proxy @left': CLOSER,
-		'zone Internet @top': 'the page above the map is the seed’s own, so the map starts lower',
-		'zone proxy @top': 'the page above the map is the seed’s own, so the map starts lower',
-		'zone Internet top': PLACED,
-		'zone proxy top': PLACED,
-	},
+	prepareDraw: toMap(true),
 	elements: [
 		{
-			name: 'zone Internet',
-			draw: '.pmap .zone:nth-of-type(1)',
-			live: '[data-v7="lane"]:nth-of-type(1) [data-v7="zone"]',
-			place: true,
-			noOrder: true,
+			name: 'map',
+			data: SEED,
+			draw: '.map81',
+			skip: WIDTH,
+			hide: { draw: ':scope > *', live: ':scope > *' },
 		},
 		{
-			name: 'zone proxy',
-			draw: '.pmap .zone:nth-of-type(2)',
-			live: '[data-v7="lane"]:nth-of-type(2) [data-v7="zone"]',
-			place: true,
-			noOrder: true,
+			name: 'zone',
+			draw: '.map81 .lane81:nth-of-type(2) > label',
+			live: '[data-v7="map"] [data-v7="lane"]:nth-of-type(2) [data-v7="zone"]',
 		},
-		{ name: 'visitors', draw: '.pmap .node.ghost .nt', live: '[data-v7="visitors"]' },
+		{
+			name: 'visitors',
+			data: 'the dev seed sends no traffic, so its req/min is not said',
+			draw: '.visitor81',
+		},
 	],
+	widths: [1440, 1920],
+	deliberate: {
+		'map row-gap': GAP,
+		'map column-gap': GAP,
+	},
 }

@@ -261,7 +261,7 @@ export function Orbit({
 			</strong>
 			<span
 				className={cn(
-					'mt-0.5 max-w-44 truncate text-fine text-ink-2 tabular-nums',
+					'mt-0.5 max-w-44 truncate text-fine text-ink-2 tabular-nums @max-orbit-s:max-w-36',
 					hubState.tone === 'err' && 'font-medium text-err-ink',
 				)}
 			>
@@ -280,7 +280,11 @@ export function Orbit({
 				data-v7="orbit-part"
 				style={hue(p)}
 				className={cn(
-					'relative isolate flex h-25.5 w-full max-w-60.5 min-w-0 flex-col gap-1.25 overflow-hidden rounded-14 border border-line-strong bg-surface px-3.5 pt-3 text-left shadow-xs transition-colors hover:border-hue hover:shadow-hue aria-pressed:border-hue aria-pressed:shadow-hue @orbit-l:h-27.5 @orbit-l:px-4.25 @orbit-l:pt-3.5 @max-orbit-m:h-23 @max-orbit-m:px-2.25 @max-orbit-m:pt-2.5 @max-orbit-s:h-21.5 @max-orbit-s:gap-0.75',
+					'relative isolate flex min-w-0 flex-col gap-1.25 overflow-hidden rounded-14 border border-line-strong bg-surface text-left shadow-xs transition-orbit hover:border-hue hover:shadow-hue aria-pressed:border-hue aria-pressed:shadow-hue',
+					// Around the middle part (redesign/v10 .endpoint82), and in two rows (.tier82 .endpoint82).
+					shape.radial
+						? 'h-25.5 w-full max-w-60.5 px-3.5 pt-3 @orbit-l:h-27.5 @orbit-l:px-4.25 @orbit-l:pt-3.5 @max-orbit-m:h-23 @max-orbit-m:px-2.25 @max-orbit-m:pt-2.5 @max-orbit-s:h-21.5 @max-orbit-s:gap-0.75'
+						: 'h-23.75 w-55 max-w-full px-2.75 pt-2.5 pb-0.5 @max-orbit-m:px-2 @max-orbit-m:pt-2.25 @max-orbit-s:h-26.5 @max-orbit-s:items-center @max-orbit-s:gap-0.75 @max-orbit-s:px-0.75 @max-orbit-s:pt-2 @max-orbit-s:text-center',
 					bad && 'border-err',
 					place,
 				)}
@@ -296,14 +300,16 @@ export function Orbit({
 				</span>
 				<span
 					className={cn(
-						'truncate text-fine text-ink-2 tabular-nums @max-orbit-m:text-mini',
+						'max-w-full truncate text-fine text-ink-2 tabular-nums @max-orbit-m:text-mini',
 						bad && 'font-medium text-err-ink',
 					)}
 				>
 					{orbitMeta(p)}
 				</span>
 				{p.outside ? (
-					<span className="mt-0.75 truncate text-mini text-ink-3">{p.where ?? 'Off the server'}</span>
+					<span className="mt-0.75 max-w-full truncate text-mini text-ink-3">
+						{p.where ?? 'Off the server'}
+					</span>
 				) : (
 					<span className="mt-auto w-full">
 						<Spark values={spark(p.id)} label={`${p.name}: CPU over the last hour`} />
@@ -325,8 +331,10 @@ export function Orbit({
 			data-v7="orbit"
 			data-paused={paused}
 			className={cn(
-				'relative isolate flex min-h-91.5 flex-1 flex-col border-y border-line orbit-ground @orbit-l:min-h-95.5',
-				shape.radial ? 'justify-between' : 'gap-14 @max-orbit-s:gap-13.5',
+				'relative isolate flex flex-1 flex-col justify-between border-y border-line orbit-ground',
+				shape.radial
+					? 'min-h-91.5 pt-16 @orbit-l:min-h-95.5'
+					: 'min-h-98.25 gap-14 px-4.5 pt-21.5 pb-5.75 @max-orbit-s:min-h-92.5 @max-orbit-s:gap-13.5 @max-orbit-s:px-2 @max-orbit-s:pt-19 @max-orbit-s:pb-4.5',
 			)}
 		>
 			<svg
@@ -377,26 +385,27 @@ export function Orbit({
 				))}
 			</svg>
 
-			<div className="flex justify-center px-3 pt-4 @max-orbit-s:pt-3">
-				<div
-					data-orbit-key={incoming ? 'visitors' : undefined}
-					data-v7="orbit-visitors"
-					className="inline-flex max-w-full items-center gap-1.75 rounded-20 border border-line-strong bg-surface px-3.25 py-1.75 text-fine leading-4.5 whitespace-nowrap shadow-panel"
-				>
-					{incoming ? (
-						<>
-							<Glyph name="globe" size="sm" className="text-brand" />
-							<b className="font-semibold">Visitors</b>
-							{rpm != null && (
-								<span className="border-l border-line pl-2.25 text-ink-2 tabular-nums">
-									{Math.round(rpm).toLocaleString('en-US')} req/min
-								</span>
-							)}
-						</>
-					) : (
-						<span className="text-ink-2">Private app</span>
-					)}
-				</div>
+			<div
+				data-orbit-key={incoming ? 'visitors' : undefined}
+				data-v7="orbit-visitors"
+				className={cn(
+					'absolute left-1/2 flex min-h-0 -translate-x-1/2 items-center justify-center gap-1.75 rounded-30 border border-line-strong bg-surface px-3.25 py-1.75 text-fine leading-4.5 whitespace-nowrap shadow-panel @max-orbit-s:px-1.5 @max-orbit-s:py-1.5 @max-orbit-s:text-mini @max-orbit-s:gap-1',
+					shape.radial ? 'top-5.5 @max-orbit-s:top-3' : 'top-3.75',
+				)}
+			>
+				{incoming ? (
+					<>
+						<Glyph name="globe" size="sm" className="text-brand" />
+						<b className="font-semibold">Visitors</b>
+						{rpm != null && (
+							<span className="border-l border-line pl-2.25 text-ink-2 tabular-nums">
+								{Math.round(rpm).toLocaleString('en-US')} req/min
+							</span>
+						)}
+					</>
+				) : (
+					<span className="text-ink-2">Private app</span>
+				)}
 			</div>
 
 			{shape.radial ? (
@@ -437,14 +446,14 @@ export function Orbit({
 				<>
 					<div
 						style={{ '--n': shape.compute.length } as CSSProperties}
-						className="grid grid-cols-row-n items-center justify-items-center gap-3.5 px-4.5 @max-orbit-m:gap-2 @max-orbit-m:px-3 @max-orbit-s:gap-1.25 @max-orbit-s:px-2"
+						className="grid grid-cols-row-n items-center justify-items-center gap-3.5 @max-orbit-m:gap-2 @max-orbit-s:gap-1.25"
 					>
 						{shape.compute.map((p) => (p === hub ? core(true) : endpoint(p)))}
 					</div>
 					{shape.services.length > 0 && (
 						<div
 							style={{ '--n': shape.services.length } as CSSProperties}
-							className="mt-auto grid grid-cols-row-n items-center justify-items-center gap-3.5 px-4.5 pb-5.75 @max-orbit-m:gap-2 @max-orbit-m:px-3 @max-orbit-s:gap-1.25 @max-orbit-s:px-2"
+							className="mt-auto grid grid-cols-row-n items-center justify-items-center gap-3.5 @max-orbit-m:gap-2 @max-orbit-s:gap-1.25"
 						>
 							{shape.services.map((p) => endpoint(p))}
 						</div>

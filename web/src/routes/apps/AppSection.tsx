@@ -191,7 +191,7 @@ function AppSectionView({
 
 	return (
 		// The app's header spans V7's page width; a tab keeps v6's width until its V7 page is built.
-		<div className="pb-3">
+		<div className={cn('pb-3', section === 'environments' && '@container/page tracking-body')}>
 			<AppTop
 				p={p}
 				env={env}
@@ -202,7 +202,12 @@ function AppSectionView({
 			/>
 
 			{/* Settings' own top margin adds to this one, as the drawing's .tab-body padding does. */}
-			<div className={cn(section === 'settings' ? 'pt-7' : 'mt-7', !V7_TABS.has(section) && 'max-w-270')}>
+			<div
+				className={cn(
+					section === 'settings' ? 'pt-7' : section === 'environments' ? '' : 'mt-7',
+					!V7_TABS.has(section) && 'max-w-270',
+				)}
+			>
 				{section === 'deployments' && (
 					<div className="grid grid-cols-1 gap-10">
 						<AppDeployments

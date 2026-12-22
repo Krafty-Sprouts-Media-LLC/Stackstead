@@ -72,7 +72,7 @@ function Node({
 			title={p.exception ? `Exception: ${p.exception}` : undefined}
 			onClick={() => onSelect(p.id)}
 			className={cn(
-				'relative w-full min-w-0 rounded-11 border border-line-strong bg-surface p-3 text-left shadow-panel transition-colors hover:border-brand hover:ring-3 hover:ring-brand-soft aria-pressed:border-brand aria-pressed:ring-3 aria-pressed:ring-brand-soft @max-arch-s:px-2 @max-arch-s:py-2.5',
+				'relative w-full min-w-0 rounded-11 border border-line-strong bg-surface p-3 text-left shadow-panel hover:border-brand hover:ring-3 hover:ring-brand-soft aria-pressed:border-brand aria-pressed:ring-3 aria-pressed:ring-brand-soft @max-orbit-l:px-2 @max-orbit-l:py-2.5',
 				bad && 'border-err ring-3 ring-err-soft',
 			)}
 		>
@@ -122,10 +122,7 @@ function LaneBox({ name, children, list }: { name: string; children: ReactNode; 
 		>
 			<span
 				data-v7="zone"
-				className={cn(
-					'text-fine font-medium text-ink-3',
-					list ? 'mt-1.75' : 'absolute bottom-full mb-3.25 whitespace-nowrap',
-				)}
+				className={cn('text-fine font-person text-ink-3', list ? 'mt-1.75' : 'absolute -top-7.75')}
 			>
 				{name}
 			</span>
@@ -220,7 +217,7 @@ export function ArchMap({
 
 	if (list)
 		return (
-			<div data-v7="map" className="flex-1 border-y border-line px-4.5 py-2.5 map-dots">
+			<div data-v7="map" className="flex-1 border-y border-line bg-bg px-4.5 py-2.5 map-dots">
 				{lanes.map((l) => (
 					<LaneBox key={l.key} name={l.name} list>
 						{l.parts.map((p) => (
@@ -239,7 +236,7 @@ export function ArchMap({
 			role="group"
 			aria-label="The app's parts and what reaches what"
 			className={cn(
-				'relative grid min-h-68.75 flex-1 auto-cols-fr grid-flow-col gap-x-12 border-y border-line px-5 pt-12 pb-5.5 map-dots',
+				'relative grid min-h-68.75 flex-1 auto-cols-fr grid-flow-col gap-lanes border-y border-line bg-bg px-5 pt-12 pb-5.5 map-dots',
 				visitors && 'grid-cols-visitors',
 			)}
 		>

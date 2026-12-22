@@ -188,7 +188,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 			: undefined
 
 	return (
-		<div className="@container/page pb-3">
+		<div className="@container/page pb-3 tracking-body">
 			<AppTop p={p} env={env} tab="overview" />
 
 			<div data-v7="dash" className="mt-6 grid min-w-0 grid-cols-1 gap-5 max-page:mt-4.5 max-page:gap-3.75">

@@ -225,20 +225,26 @@ export function AppHeader({
 	actions?: ReactNode
 }) {
 	return (
-		<header data-v7="app-head" className="flex flex-wrap items-start justify-between gap-4.5">
+		<header
+			data-v7="app-head"
+			className="flex flex-wrap items-center justify-between gap-4.5 max-page:items-start max-page:gap-3.25"
+		>
 			<div data-v7="app-id" className="flex min-w-0 items-center gap-3.5 max-md:items-start">
 				<AppTile name={name} head />
 				<div className="min-w-0">
 					<h1
 						data-v7="h1"
-						className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-page font-title8 tracking-title8 break-words max-page:text-page-s"
+						className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-page font-hello tracking-title8 break-words"
 					>
 						<span className="min-w-0 wrap-anywhere">{name}</span>
 						{switcher}
 						{state}
 					</h1>
 					{/* v10 .app-meta: the address, what it is, its server and what runs, on one line. */}
-					<div data-v7="app-meta" className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-more text-ink-2">
+					<div
+						data-v7="app-meta"
+						className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-ui text-ink-3 max-page:mt-1.25"
+					>
 						{meta}
 						{description && <span>{description}</span>}
 					</div>

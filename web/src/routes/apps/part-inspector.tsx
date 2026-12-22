@@ -221,7 +221,7 @@ export function PartInspector({
 
 			<footer
 				data-v7="part-foot"
-				className="mt-auto flex flex-wrap items-center gap-2.25 px-5.5 pt-5 pb-4.5 @max-dash-m/page:px-4"
+				className="mt-auto flex flex-wrap items-center gap-2.25 px-5.5 py-3.5 text-note text-ink-2 @max-dash-m/page:px-4"
 			>
 				{look && (
 					<Button size="sm" onClick={() => setInside(true)}>

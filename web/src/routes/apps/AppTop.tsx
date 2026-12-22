@@ -130,7 +130,10 @@ export function AppTop({
 	return (
 		<>
 			{tool ? (
-				<header data-v7="tool-head" className="flex flex-wrap items-center justify-between gap-4.5">
+				<header
+					data-v7="tool-head"
+					className="mb-6 flex flex-wrap items-center justify-between gap-3.5 max-page:mb-4"
+				>
 					<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
 						<h1 className="text-page font-title8 tracking-title8 max-page:text-page-s">{tool}</h1>
 						{envs.length > 1 && current && (

@@ -19,7 +19,6 @@ import {
 import { Confirm } from '@/components/confirm'
 import type { DotTone } from '@/components/dot'
 import { Go } from '@/components/link'
-import { Panel } from '@/components/panel'
 import { StateWord } from '@/components/state'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ago } from '@/lib/format'
@@ -90,19 +89,19 @@ export function PreviewsSection({
 		await qc.invalidateQueries({ queryKey: ['previews', ws, p.id] })
 	}
 	const short = (sha: string) => sha.slice(0, 7)
-	const head = 'grid grid-cols-copies items-center gap-3 px-4 text-more @max-sec:grid-cols-1 @max-sec:gap-1.5'
+	const head =
+		'grid grid-cols-previews items-center gap-3.5 px-4.5 text-sm leading-5.25 @max-strip:grid-cols-dl @max-strip:gap-x-3.5 @max-strip:gap-y-1.5'
 	return (
-		<Panel
-			v7="previews"
-			label="Previews"
-			title={
-				<>
-					Previews <span className="font-normal text-ink-3 tabular-nums">{list.data ? all.length : ''}</span>
-				</>
-			}
+		<section
+			aria-label="Previews"
+			data-v7="previews"
+			className="@container min-w-0 rounded-card border border-line bg-surface p-5.5 shadow-panel max-page:rounded-13 max-page:p-4"
 		>
+			<h2 className="mb-3.5 text-h2 font-panel tracking-panel">
+				Previews <span className="font-normal text-ink-3 tabular-nums">{list.data ? all.length : ''}</span>
+			</h2>
 			{rules.data ? (
-				<div className="mx-5.5 mb-3 flex flex-wrap items-start gap-x-3 gap-y-1 rounded-12 bg-sunken px-4 py-2.5 text-note text-ink-2 @max-dash-m:mx-4">
+				<div className="mb-3 flex flex-wrap items-start gap-x-3 gap-y-1 rounded-12 bg-sunken px-4 py-2.5 text-note text-ink-2">
 					<GitBranchIcon className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden="true" />
 					<span className="min-w-0 flex-1">{rulesSentence(p, rules.data)}</span>
 					<Go href={settings} className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }))}>
@@ -110,16 +109,16 @@ export function PreviewsSection({
 					</Go>
 				</div>
 			) : (
-				<p className="mx-5.5 mb-3 text-note text-ink-3 @max-dash-m:mx-4">
+				<p className="mb-3 text-note text-ink-3">
 					{rules.isError ? 'The preview rules could not be read.' : 'Looking at the preview rules…'}
 				</p>
 			)}
 			{rules.data?.on || all.length > 0 ? (
-				<div data-v7="previews-table" className="mx-5.5 mb-5 rounded-14 border border-line @max-dash-m:mx-4">
+				<div data-v7="previews-table" className="overflow-hidden rounded-14 border border-line">
 					<div
 						className={cn(
 							head,
-							'border-b border-line py-2.5 text-fine font-medium text-ink-3 @max-sec:hidden',
+							'border-b border-line py-2.5 text-fine font-medium text-ink-3 @max-strip:hidden',
 						)}
 					>
 						<span>Pull request</span>
@@ -135,23 +134,23 @@ export function PreviewsSection({
 							key={pv.id}
 							className={cn(head, 'border-b border-line bg-warn-soft py-3 last:border-b-0 last:rounded-b-14')}
 						>
-							<div className="flex min-w-0 items-start gap-2">
+							<div className="@max-strip:col-start-1 flex min-w-0 items-start gap-2">
 								<TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden="true" />
 								<b className="min-w-0 font-semibold wrap-anywhere">
 									#{pv.number} {pv.title}
 								</b>
 							</div>
-							<div>
+							<div className="@max-strip:col-start-1">
 								<StateWord tone="warn">{PREVIEW_STATE[pv.state][1]}</StateWord>
 							</div>
-							<div className="min-w-0 text-ink-2 wrap-anywhere">{pv.author}</div>
-							<div className="text-ink-2">
+							<div className="@max-strip:col-start-1 min-w-0 text-ink-2 wrap-anywhere">{pv.author}</div>
+							<div className="@max-strip:col-start-1 text-ink-2">
 								From outside
 								<span className="block font-mono text-fine text-ink-3">{short(pv.headSha)}</span>
 							</div>
-							<div className="text-ink-3">None until allowed</div>
-							<div className="text-ink-3">{ago(pv.openedAt)}</div>
-							<div className="flex flex-wrap items-center justify-end gap-1.5 @max-sec:justify-start">
+							<div className="@max-strip:col-start-1 text-ink-3">None until allowed</div>
+							<div className="@max-strip:col-start-1 text-ink-3">{ago(pv.openedAt)}</div>
+							<div className="flex flex-wrap items-center justify-end gap-1.5 @max-strip:col-start-2 @max-strip:row-start-1">
 								{admin && (
 									<>
 										<Button size="sm" onClick={() => setAnswering({ pv, allow: true })}>
@@ -184,18 +183,18 @@ export function PreviewsSection({
 						const [tone, word] = PREVIEW_STATE[pv.state]
 						return (
 							<div key={pv.id} className={cn(head, 'border-b border-line py-3 last:border-b-0')}>
-								<div className="flex min-w-0 items-start gap-2">
+								<div className="@max-strip:col-start-1 flex min-w-0 items-start gap-2">
 									<GitBranchIcon className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden="true" />
 									<b className="min-w-0 font-semibold wrap-anywhere">
 										#{pv.number} {pv.title}
 									</b>
 								</div>
-								<div>
+								<div className="@max-strip:col-start-1">
 									<StateWord tone={tone}>{word}</StateWord>
 								</div>
-								<div className="min-w-0 text-ink-2 wrap-anywhere">{pv.author}</div>
-								<div className="font-mono text-ink-2">{short(pv.headSha)}</div>
-								<div className="min-w-0">
+								<div className="@max-strip:col-start-1 min-w-0 text-ink-2 wrap-anywhere">{pv.author}</div>
+								<div className="@max-strip:col-start-1 font-mono text-ink-2">{short(pv.headSha)}</div>
+								<div className="@max-strip:col-start-1 min-w-0">
 									{pv.address && pv.state === 'running' ? (
 										<a
 											href={`https://${pv.address}`}
@@ -209,8 +208,8 @@ export function PreviewsSection({
 										<span className="text-ink-3">None yet</span>
 									)}
 								</div>
-								<div className="text-ink-3">{ago(pv.openedAt)}</div>
-								<div className="flex justify-end @max-sec:justify-start">
+								<div className="@max-strip:col-start-1 text-ink-3">{ago(pv.openedAt)}</div>
+								<div className="flex justify-end @max-strip:col-start-2 @max-strip:row-start-1">
 									{pv.environmentId && pv.state !== 'closed' && (
 										<Button
 											variant="ghost"
@@ -264,6 +263,6 @@ export function PreviewsSection({
 				destructive={false}
 				onConfirm={() => (answering ? answer(answering.pv, answering.allow) : Promise.resolve())}
 			/>
-		</Panel>
+		</section>
 	)
 }

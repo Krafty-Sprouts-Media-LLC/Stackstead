@@ -397,6 +397,8 @@
 	--leading-start: 1.55;
 	--font-weight-badge-s: 550;
 	--radius-20: 20px;
+	/* Orbit's Visitors (redesign/v10 orbit.css .incoming82). */
+	--radius-30: 30px;
 	/* A count's chip sits on its heading's line (redesign/v10 .amount8 inside the panel's h2). */
 	--text-amount: 12px;
 	--text-amount--line-height: 22px;
@@ -822,6 +824,11 @@
 		transform: rotate(360deg);
 	}
 }
+/* A part in Orbit lifts its ring and edge, nothing else (redesign/v10 orbit.css .endpoint82). */
+@utility transition-orbit {
+	transition-property: box-shadow, border-color;
+	transition-duration: 0.15s, 0.15s;
+}
 @utility shadow-hue {
 	box-shadow: 0 0 0 3px color-mix(in srgb, var(--hue) 13%, transparent);
 }
@@ -829,6 +836,10 @@
 	background: color-mix(in srgb, var(--hue) 11%, var(--surface));
 }
 /* The Map's first lane, Visitors, narrower than the parts' (redesign/v10 .map81:has(.visitor81)). */
+/* The Map's lanes and the space between them follow the panel (redesign/v10 .map81 gap). */
+@utility gap-lanes {
+	gap: clamp(30px, 7cqw, 76px);
+}
 @utility grid-cols-visitors {
 	grid-template-columns: minmax(95px, 0.6fr);
 }
@@ -839,10 +850,12 @@
 	grid-template-columns: repeat(var(--n, 1), minmax(0, 1fr));
 }
 @utility grid-cols-copies {
-	grid-template-columns: minmax(150px, 1.2fr) minmax(96px, 0.8fr) minmax(80px, 0.7fr) minmax(110px, 0.9fr) minmax(
-			120px,
-			1.2fr
-		) minmax(110px, 1fr) auto;
+	/* v10's copies table (redesign/v10 core/app.css .e7b-row). */
+	grid-template-columns: minmax(170px, 1.2fr) 150px 100px minmax(130px, 1fr) minmax(170px, 1.4fr) 140px 190px;
+}
+@utility grid-cols-previews {
+	/* v10's previews table (.e7b-p.e7b-row). */
+	grid-template-columns: minmax(200px, 1.6fr) 130px 120px minmax(120px, 1fr) minmax(170px, 1.4fr) 140px 190px;
 }
 @utility grid-cols-dl {
 	grid-template-columns: minmax(0, 1fr) auto;

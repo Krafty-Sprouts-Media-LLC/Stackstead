@@ -29,7 +29,7 @@ export function Warning({
 			data-tone={tone}
 			data-v7="warning"
 			className={cn(
-				'flex flex-wrap items-center gap-3.5 rounded-card px-4.75 py-3.75 text-more @max-dash-s/page:grid @max-dash-s/page:grid-cols-total @max-dash-s/page:gap-2.5 @max-dash-s/page:p-3.75',
+				'flex flex-wrap items-center gap-3.5 rounded-card max-page:rounded-13 px-4.75 py-3.75 text-more @max-dash-s/page:grid @max-dash-s/page:grid-cols-total @max-dash-s/page:gap-2.5 @max-dash-s/page:p-3.75',
 				tone === 'warn' && 'bg-warn-soft text-warn-ink',
 				tone === 'err' && 'bg-err-soft text-err-ink',
 				tone === 'idea' && 'bg-brand-soft text-brand',
