@@ -7,12 +7,10 @@ import (
 	"context"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/servers"
 )
 
@@ -78,6 +76,19 @@ func TestFixMemoryFollowsTheCause(t *testing.T) {
 	}
 	if got := sizes(f.Sizes); len(got) != 4 || got[1] != 768 || suggested(f.Sizes) != 1024 {
 		t.Fatalf("sizes %v suggested %d", got, suggested(f.Sizes))
+	}
+	// A database's memory is changed another way, so the fix says it is one (#1992).
+	if f.Database {
+		t.Fatalf("an app's fix says it is a database: %+v", f)
+	}
+	if _, err := w.pool.Exec(ctx, `update services set kind = 'database' where id = $1`, w.svc); err != nil {
+		t.Fatal(err)
+	}
+	if f := alerts.FixFor(ctx, w.pool, st, w.ws, alerts.KindCrashing, w.svc, "out of memory"); f == nil || !f.Database {
+		t.Fatalf("a database's fix does not say so: %+v", f)
+	}
+	if _, err := w.pool.Exec(ctx, `update services set kind = 'app' where id = $1`, w.svc); err != nil {
+		t.Fatal(err)
 	}
 	if f := alerts.FixFor(ctx, w.pool, st, w.ws, alerts.KindStopped, w.svc, "memory at its limit"); f == nil || f.Kind != alerts.FixMemory {
 		t.Fatalf("memory at its limit: %+v", f)
@@ -146,10 +157,10 @@ func TestFixBuildMemory(t *testing.T) {
 	}
 }
 
-// #1619: the sizes offered count what the server's parts book, not their
-// ceilings, with its margin kept: another part with a 3 GB ceiling that
-// uses about 100 MB leaves room for 2 GB.
-func TestFixMemoryCountsBookings(t *testing.T) {
+// #2050: the sizes offered reach as far as the server's room for new apps
+// allows, from what the server really uses: another part's 3 GB limit holds
+// nothing when the server used 512 MB at its most.
+func TestFixMemoryCountsWhatIsReallyUsed(t *testing.T) {
 	w := newRWorld(t)
 	ctx := context.Background()
 	st := servers.NewStore(w.pool)
@@ -160,20 +171,13 @@ func TestFixMemoryCountsBookings(t *testing.T) {
 		}
 	}
 	exec(`update servers set mem_total_bytes = $2 where id = $1`, w.server, int64(4)*gb)
-	exec(`update services set live_settings = live_settings || '{"memoryBytes": 536870912}' where id = $1`, w.svc)
-	other := uuid.New()
-	exec(`insert into services (id, workspace_id, environment_id, kind, name, image, settings, live_settings, status)
-		select $2, workspace_id, environment_id, 'app', 'render', 'x', '{"memoryBytes": 3221225472}', '{"memoryBytes": 3221225472}', 'running' from services where id = $1`, w.svc, other)
-	now := time.Now().UTC().Truncate(time.Hour)
-	for h := 1; h <= 48; h++ {
-		exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, samples) values ($1, $2, 'c1', $3, 3600, $4, $5, $5, 60)`,
-			other, w.server, now.Add(-72*time.Hour), now.Add(-time.Duration(h)*time.Hour), int64(100)<<20)
-	}
-	if err := booking.Refresh(ctx, w.pool, now); err != nil {
-		t.Fatal(err)
-	}
+	exec(`update services set live_settings = live_settings || '{"memoryBytes": 536870912}', created_at = now() - interval '1 day' where id = $1`, w.svc)
+	exec(`insert into services (id, workspace_id, environment_id, kind, name, image, settings, live_settings, status, created_at)
+		select $2, workspace_id, environment_id, 'app', 'render', 'x', '{"memoryBytes": 3221225472}', '{"memoryBytes": 3221225472}', 'running', now() - interval '1 day' from services where id = $1`, w.svc, uuid.New())
+	exec(`insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum) values (60, 'server', $1, 'mem', now() - interval '1 hour', $2, $2, $2)`,
+		w.server.String(), float64(512<<20))
 	f := alerts.FixFor(ctx, w.pool, st, w.ws, alerts.KindCrashing, w.svc, "out of memory")
 	if f == nil || !slices.Contains(sizes(f.Sizes), 2048) {
-		t.Fatalf("fix %+v: render's 3 GB ceiling counted, not the 128 MB it books", f)
+		t.Fatalf("fix %+v: render's 3 GB limit counted, not the 512 MB the server uses", f)
 	}
 }

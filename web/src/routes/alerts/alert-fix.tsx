@@ -22,11 +22,11 @@ import { atLeast } from '@/workspace'
 
 const MB = 1024 * 1024
 
-/** The fix this person may apply to this alert, or null (they see the cause's link instead). A part's memory is a developer's to change, a server's build memory an admin's. */
+/** The fix this person may apply to this alert, or null (they see the cause's link instead). An app part's memory is a developer's to change; a database's, and a server's build memory, an admin's. */
 export function fixOf(a: Alert, role: Role): Fix | null {
 	const f = a.fix
 	if (!f || a.state !== 'open') return null
-	if (f.kind === 'memory') return atLeast(role, 'developer') ? f : null
+	if (f.kind === 'memory' && !f.database) return atLeast(role, 'developer') ? f : null
 	return atLeast(role, 'admin') ? f : null
 }
 
@@ -49,6 +49,7 @@ export function AlertFix({ ws, alert, fix }: { ws: string; alert: Alert; fix: Fi
 		try {
 			// Read fresh, never from the cache: what is shown is what a deploy would take live.
 			const svc = await qc.fetchQuery({ ...serviceQuery(ws, fix.serviceId), staleTime: 0 })
+			// A database's memory applies by itself: nothing else waiting goes live with it.
 			const waiting = fix.database
 				? []
 				: (await qc.fetchQuery({ ...stagedQuery(ws, svc.environmentId), staleTime: 0 })).filter(
