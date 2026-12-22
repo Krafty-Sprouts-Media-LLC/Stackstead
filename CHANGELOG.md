@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.4.1] - 2026-12-22
+
+One address can now be shared by two parts of an app, each with its own path. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **One address on two parts of an app** (#2062). **Only this path** suggested that `/api` could go to one part and the rest of the address to another, but adding the address to the second part was refused: *already on one of your apps*. Now the same address can be on several parts of one app when their paths differ, as Dokploy and Coolify allow: for example `count.example.com` on `web` and `count.example.com` with only `/ingest` on `jobs`. The longest path wins, and they share one certificate and one DNS record. The same path twice, or the address on another app, is still refused, and the message says what to do. Over plain HTTP, an address that sends visitors to HTTPS now does so only for its own path.
+
 ## [2.4.0] - 2026-12-21
 
 Stackstead now runs ClickHouse for you, as it runs PostgreSQL and MariaDB, for analytics apps such as Countlytics, Plausible and Umami. Update with the **Update** button; helpers update themselves.

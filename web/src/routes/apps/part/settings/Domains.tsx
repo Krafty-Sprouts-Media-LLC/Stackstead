@@ -267,7 +267,8 @@ export function DomainsSection({ s }: { s: Service }) {
 									onChange={(e) => setPrefix(e.target.value)}
 								/>
 								<p className="text-note text-ink-3">
-									Leave empty to serve the whole domain. With /api, only addresses under /api reach this app.
+									Leave empty to serve the whole domain. With /api, only addresses under /api reach this part,
+									and another part of the app can have the rest of the domain.
 								</p>
 							</div>
 							<div className="space-y-1">
