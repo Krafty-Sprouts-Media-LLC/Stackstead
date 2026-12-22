@@ -60,6 +60,12 @@ export const OWNS = {
 		'web/src/routes/apps/AddAppParts.tsx',
 		'web/src/routes/apps/add-app-queries.ts',
 	],
+	// The workspace Overview's own panels; HomePage.tsx draws the first run too, so it is nobody's.
+	home: [
+		'web/src/routes/home/overview-panels.tsx',
+		'web/src/routes/home/overview-performance.tsx',
+		'web/src/routes/home/overview-layout.ts',
+	],
 	'home-empty': ['web/src/routes/home/FirstRun.tsx'],
 }
 
