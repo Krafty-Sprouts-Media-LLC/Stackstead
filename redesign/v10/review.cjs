@@ -14,7 +14,7 @@ async function run(){
    const app=a=>'app/'+a.id
    const server=s=>'server/'+s.id
    return [...new Set(['','apps','servers','deployments','addresses','activity','alerts','backups','design',
-     'templates','new/app','new/server','signin','forgot','reset/k7q','setup','invite/m3x','github','moves',
+     'templates','new/app','new/server','signin','signin/wrong','signin/nomail','signin/code','signin/stopped','signin/ended','forgot','forgot/sent','reset/k7q','reset/used','setup','invite/m3x','invite/account','invite/used','github','github/made','github/waiting','github/failed','moves',
      ...movesData().map(m=>'move/'+m.id),
      ...S.apps.map(app),...S.servers.map(server),
      ...S.deployments.slice(0,3).map(d=>'deploy/'+d.id),

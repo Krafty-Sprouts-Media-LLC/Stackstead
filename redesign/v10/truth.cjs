@@ -36,6 +36,14 @@ async function run(){
    await go(r)
    assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('input')].filter(i=>{const g=i.parentElement.querySelector(':scope>svg');if(!g||!i.getClientRects().length)return false;const a=g.getBoundingClientRect(),b=i.getBoundingClientRect();return a.left>=b.left&&a.right<=b.right&&a.left<b.left+30&&b.left+parseFloat(getComputedStyle(i).paddingLeft)<a.right+2}).map(i=>i.id||i.placeholder)),[],r)
   }
+  // Signing in, GitHub's endings, the first run and Add a server say what the dashboard says.
+  for(const [r,has] of [['signin/wrong',/don’t match/],['signin/nomail',/Ask an instance admin/],['signin/code',/Two-step/],['forgot/sent',/a link is on its way/],['reset/used',/cannot be used/],['setup',/Create the admin account/],['invite/account',/Sign in to accept/],['invite/used',/expire after 7 days/],['github/made',/GitHub is connected/],['github/waiting',/Waiting for an owner/],['github/failed',/did not finish/],['server/control-01',/Answers in/]])assert.match(await go(r),has,r)
+  assert.doesNotMatch(await go('signin'),/paused|Two more tries/)
+  assert.equal(await p.locator('.door11>nav a[href*=stopped]').count(),0)
+  await go('new/server');await p.reload();assert.equal(await p.locator('[data-act=joinRole]').count(),0)
+  await p.context().grantPermissions(['clipboard-read','clipboard-write'])
+  await p.locator('[data-act=joinCopy]').click();await p.getByText('Waiting for apps-03 to call in').waitFor()
+  await p.getByText('apps-03 called in.').waitFor({timeout:9000})
   // The handoff's colours are the drawing's, in both themes, and every place it names opens.
   const doc=require('node:fs').readFileSync(__dirname+'/HANDOFF.md','utf8')
   const rows=[...doc.matchAll(/^\| `--[^|]*\| `(#\w+)` \| `(#\w+)` \| `(--[\w-]+)` \|$/gm)]

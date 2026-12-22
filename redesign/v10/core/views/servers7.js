@@ -125,33 +125,23 @@ function ctl7Overview(s) {
 		: upd ? `<section class="sv7-upd"><div class="sv7-upd-h">${ic('refresh', 'brand-t')}<div><p class="t">Stackstead ${esc(s.latest)} is ready</p><p class="c">You run ${esc(s.version)}. It fixes deploys that waited on GitHub’s checks for ever, and the proxy keeps request ids. About a minute; your apps keep running.</p></div>
 			<span class="spacer"></span><button class="btn ghost sm ai" data-act="ask" data-a="Should I update Stackstead now?">${ic('sparkle', 'sm')}What changes?</button><button class="btn primary sm" data-act="updateNow">Update now</button></div></section>`
 		: `<p class="v7c-fine">${dotFor('ok')}<b>Stackstead is up to date.</b><span>${esc(s.version)}, checked an hour ago. <a class="link" href="#/server/${s.id}/settings/updates">How updates arrive</a></span></p>`
-	const fact = (k, v, n = '') => `<div><dt>${k}</dt><dd>${v}</dd>${n ? `<dd class="n">${n}</dd>` : ''}</div>`
-	return `<div class="v7c">
+	const facts = [
+		['rocket', 'Stackstead', esc(s.version), upd ? esc(s.latest) + ' is ready' : 'Up to date'],
+		['globe', 'Address', '<span class="mono">control.kraftysprouts.app</span>', 'HTTPS, renewed by itself'],
+		['shield', 'Its own backup', 'Last night, 03:30', 'To R2 · <a class="link" href="#/backups">Backups</a>'],
+		...(LATER ? [['database', 'Its own database', 'PostgreSQL 18, 1.4 GB', 'Apps, settings, history']] : []),
+		['cpu', 'Machine', `${s.vcpu} vCPU, ${fmtMb(s.ramMb)}`, LATER ? esc(madeOf(s)) : ''],
+		['box', 'Runs only Stackstead', 'No apps', 'A busy app can never slow the dashboard'],
+	]
+	return `<div class="v7c ctl11">
 		${strip}
 		${srv7Cards(s)}
-		<section>
-			<div class="sec-h"><h2 class="h2">Servers it looks after <span class="sub num">${hosts().length}</span></h2><a class="btn ghost sm" href="#/new/server">${ic('plus', 'sm')}Add a server</a></div>
-			<div class="tb7" style="--cols:minmax(160px,1.2fr) minmax(150px,1fr) 130px ${LATER ? '110px ' : ''}90px 40px">
-				<div class="tb7-h" aria-hidden="true"><span>Server</span><span>State</span><span>Helper</span>${LATER ? '<span>Answers in</span>' : ''}<span>Apps</span><span></span></div>
-				${hosts().map((h) => `<div class="tb7-r">
-					<a class="tb7-n" href="#/server/${h.id}"><span class="s7ic">${ic('server', 'sm')}</span><span><b>${esc(h.name)}</b><small>${esc(madeOf(h))}</small></span></a>
-					<span>${srvUnreachable(h) ? stateHTML({ tone: 'bad', word: 'Visitors cannot reach it' }) : stateHTML({ tone: h.status, word: h.status === 'warn' ? 'Disk ' + diskPct(h) + '% full' : 'Healthy' })}</span>
-					<span class="num">${esc(s.version)}</span>
-					${LATER ? `<span class="num">${h.latency} ms</span>` : ''}
-					<span class="num">${appsOn(h.id).length}</span>
-					<a class="tb7-a" href="#/server/${h.id}" aria-label="Open">${ic('right', 'sm muted')}</a>
-				</div>`).join('')}
-			</div>
-		</section>
-		<section class="v7c-made"><h2 class="h2">What it is</h2><dl class="v7c-facts">
-			${fact('Stackstead', esc(s.version), upd ? esc(s.latest) + ' is ready' : 'Up to date')}
-			${fact('Address', '<span class="mono">control.kraftysprouts.app</span>', 'HTTPS, renewed by itself')}
-			${fact('Its own database', 'PostgreSQL 18, 1.4 GB', 'Apps, settings, history')}
-			${fact('Its own backup', 'Last night, 03:30', 'To R2, kept 30 days · <a class="link" href="#/backups">Backups</a>')}
-			${fact('Machine', `${s.vcpu} vCPU, ${fmtMb(s.ramMb)}`, LATER ? esc(madeOf(s)) : `${s.diskGb} GB disk, ${esc(s.arch)}`)}
-			${fact('Runs only Stackstead', 'No apps', 'A busy app can never slow the dashboard')}
-		</dl></section>
-	</div>`
+		<div class="ctlGrid11">
+		<section class="panel8 looks11"><header><h2>Servers it looks after ${amount8(hosts().length)}</h2><a class="btn sm" href="#/new/server">${ic('plus', 'sm')}Add a server</a></header>
+			${hosts().map((h) => { const st = srvUnreachable(h) ? ['bad', 'Visitors cannot reach it'] : [h.status, h.status === 'warn' ? 'Disk ' + diskPct(h) + '% full' : 'Healthy']; return `<a href="#/server/${h.id}">${serverMark82(h)}<span><b>${esc(h.name)}</b><small>${h.vcpu} vCPU, ${fmtMb(h.ramMb)}</small></span>
+				<span>${badge8(st[0], st[1])}</span><span><small>Helper</small>${esc(s.version)}</span><span><small>Answers in</small>${h.latency} ms</span><span><small>Apps</small>${appsOn(h.id).length}</span>${ic('right', 'sm')}</a>` }).join('') || '<p class="empty8">No server has joined this workspace yet.</p>'}</section>
+		<section class="panel8 is11"><header><h2>What it is</h2></header>${facts.map(([i, k, v, n]) => `<div class="flex10">${ic(i)}<span><small>${k}</small><b>${v}</b>${n ? `<small>${n}</small>` : ''}</span></div>`).join('')}</section>
+		</div></div>`
 }
 
 function srv7Terminal(s) {
@@ -179,10 +169,11 @@ VIEWS.server = (r) => {
 	if (!s) return VIEWS.notfound()
 	const isCtl = s.role === 'control'
 	// Its helper's own log, as the dashboard has; the control server has its own Activity too (ctlact7.js, #1331).
-	const tabs = [SRV_TABS[0], ['logs', 'Logs'], SRV_TABS[1], ...(isCtl ? [['activity', 'Activity']] : []), SRV_TABS[2]]
+	const tabs = [SRV_TABS[0], ['logs', 'Logs'], ...(isCtl && !LATER ? [] : [SRV_TABS[1]]), ...(isCtl ? [['activity', 'Activity']] : []), SRV_TABS[2]]
 	const tab = tabs.some((t) => t[0] === r.tab) ? r.tab : 'overview'
 	const noReach = srvUnreachable(s)
-	const parts = [
+	// The control server reports its helper and its updates, nothing else; it has no terminal.
+	const parts = isCtl && !LATER ? [['Helper', 'ok', 'Stackstead ' + s.version], ['Updates', 'ok', 'Checked an hour ago']] : [
 		['Helper', 'ok', isCtl ? 'Stackstead ' + s.version : LATER ? 'Connected, ' + s.latency + ' ms' : 'Connected, ' + control().version],
 		['Docker', 'ok', '28.1'],
 		['Proxy', noReach ? 'bad' : 'ok', noReach ? 'Not reachable on 80 and 443' : 'Answers from outside'],
@@ -195,7 +186,7 @@ VIEWS.server = (r) => {
 	<header class="app-head">
 		<div class="app-id">${isCtl ? `<span class="logo" style="width:46px;height:46px;border-radius:13px">${LOGO}</span>` : `<span class="mono-tile lg" style="--h:220">${ic('server')}</span>`}<div style="min-width:0">
 			<h1 class="h1">${esc(s.name)} ${stateHTML(state)}</h1>
-			<p class="app-meta"><span>${isCtl ? 'Control server, runs Stackstead ' + esc(s.version) : plural(appsOn(s.id).length, 'app')}</span>${LATER ? `<span>${esc(madeOf(s))}</span>` : ''}<button class="mono" data-act="copy" data-what="Address" data-a="${s.ip}">${s.ip} ${ic('copy', 'sm')}</button></p>
+			<p class="app-meta"><span>${isCtl ? 'Control server, runs Stackstead ' + esc(s.version) : plural(appsOn(s.id).length, 'app')}</span>${LATER ? `<span>${esc(madeOf(s))}</span>` : ''}${isCtl && !LATER ? '' : `<button class="mono" data-act="copy" data-what="Address" data-a="${s.ip}">${s.ip} ${ic('copy', 'sm')}</button>`}</p>
 			<p class="sv7-parts">${parts.map(([n, t, w]) => `<span>${dotFor(t)}<b>${n}</b><span class="muted">${w}</span></span>`).join('')}</p>
 		</div></div>
 		<div class="row-flex" style="gap:8px">

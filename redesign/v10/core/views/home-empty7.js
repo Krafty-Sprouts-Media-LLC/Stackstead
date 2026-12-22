@@ -1,6 +1,6 @@
-// Home, V7, for a workspace with no app yet (#1801). The first-run guide that
+// Home, for a workspace with no app yet (#1801). The first-run guide that
 // FirstRun.tsx shows: the steps tick themselves from real data (a server has
-// joined, an app was added, its first deploy is live), drawn in v7's cards.
+// joined, an app was added, its first deploy is live), one list, the step to do now standing out.
 // The sample is the owner's case, a second workspace (Tecky Planet) with one
 // server and no app: step 1 is ticked, step 2 is the one to do, step 3 waits.
 // Opens at #/home-empty; with ?empty=none before the # (index.html?empty=none#/home-empty)
@@ -45,21 +45,18 @@ VIEWS['home-empty'] = () => {
 	const hasApp = FIRST_RUN.apps > 0
 	const hasDeploy = FIRST_RUN.deploys > 0
 	const steps = [
-		{ done: hasServer, title: 'Join your first server', text: 'One command on any Ubuntu or Debian machine. It joins in about a minute.', act: `<a class="btn primary sm" href="#/new/server">${ic('plus', 'sm')}Add a server</a>` },
-		{ done: hasApp, title: 'Add your first app', text: 'Pick its GitHub repository. Stackstead reads it and proposes its parts, server and variables.', act: hasServer ? `<a class="btn primary sm" href="#/new/app">${ic('plus', 'sm')}Add an app</a>` : '', note: 'Once a server has joined.' },
+		{ done: hasServer, title: 'Join your first server', text: 'One command on any Ubuntu or Debian machine. It joins in about a minute.', act: `<a class="btn primary" href="#/new/server">${ic('plus')}Add a server</a>` },
+		{ done: hasApp, title: 'Add your first app', text: 'Pick its GitHub repository. Stackstead reads it and proposes its parts, server and variables.', act: hasServer ? `<a class="btn primary" href="#/new/app">${ic('plus')}Add an app</a>` : '', note: 'Once a server has joined.' },
 		{ done: hasDeploy, title: 'Deploy it', text: 'Adding an app ends with its first deploy. Stackstead starts it and checks it is answering.', act: '', note: 'Ticks when the app is live.' },
 	]
 	// The first step still to do is the one that gets the filled button.
-	const now = steps.findIndex((s) => !s.done)
-	return `<div class="v7c h7 h7e">
-		<header class="h7-head"><h1 class="h7-say">Welcome to Stackstead. <span>Three steps to your first app.</span></h1><p class="lead">Each step ticks itself when it is done.</p></header>
-		<section aria-label="Getting started">
-			<ol class="h7e-steps">${steps.map((s, i) => `<li class="v7c-card h7e-step ${s.done ? 'is-done' : i === now ? 'is-now' : ''}">
-				<span class="h7e-n num">${s.done ? ic('check', 'sm') : i + 1}</span>
-				<h2 class="h7e-t">${s.title}</h2>
-				<p class="h7e-c">${s.text}</p>
-				<div class="h7e-a">${s.done ? `<span class="h7e-ok">Done</span>` : i === now && s.act ? s.act : `<span class="h7e-note">${s.note}</span>`}</div>
-			</li>`).join('')}</ol>
-		</section>
+	const now = steps.findIndex((s) => !s.done), done = steps.filter((s) => s.done).length
+	return `<div class="start10 first11">
+		<section class="surface10 hello11"><div><h1>Welcome to Stackstead.</h1><p>Three steps to your first app. Each step ticks itself when it is done.</p>
+			<div class="prog11"><progress max="${steps.length}" value="${done}" aria-label="Steps done"></progress><small>${done} of ${steps.length} done</small></div></div>${layers11()}</section>
+		<ol class="surface10 todo11" aria-label="Getting started">${steps.map((s, i) => `<li class="${s.done ? 'done11' : i === now ? 'now11' : ''}" ${i === now ? 'aria-current="step"' : ''}>
+			<span class="num11">${s.done ? ic('check', 'sm') : i + 1}</span>
+			<div><h2>${s.title}</h2><p>${s.text}</p></div>
+			${s.done ? badge8('ok', 'Done') : i === now && s.act ? s.act : `<small>${s.note}</small>`}</li>`).join('')}</ol>
 	</div>`
 }

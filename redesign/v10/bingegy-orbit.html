@@ -3598,6 +3598,147 @@ body .badge8{font-size:11.5px;font-weight:550}
 @media(max-width:700px){.toolhead82:has(~ .toolbody82 .db10) .toolacts82{display:none}}
 
 </style>
+  <style>
+/* Signing in, back from GitHub, the first run, Add a server and the control server. */
+.door11{position:fixed;inset:0;z-index:60;background:var(--bg);color:var(--ink);overflow:auto;display:flex;flex-direction:column;font-size:14px;line-height:1.5}
+.door11>nav,.draw11{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:12px;color:var(--ink-3)}
+.door11>nav{padding:9px 20px;border-bottom:1px dashed var(--line-2)}
+.door11>nav b,.draw11 b{font-weight:500}
+:is(.door11>nav,.draw11) a:hover,:is(.door11>nav,.draw11) a[aria-current]{color:var(--brand)}
+.door11>nav a:last-child{margin-left:auto}
+.doorBody11{flex:1;display:grid;grid-template-columns:minmax(340px,42%) minmax(0,1fr)}
+.doorBody11>aside{background:var(--rail);color:#fff;padding:36px 42px;display:flex;flex-direction:column;justify-content:space-between;gap:30px;background-image:radial-gradient(circle,#ffffff17 .9px,transparent 1.1px);background-size:20px 20px}
+.doorBody11>aside p,.host11{font:12.5px 'Geist Mono',monospace;margin:0}
+.doorBody11>aside p{color:var(--rail-text)}
+.brand11{display:flex;align-items:center;gap:11px;font-size:18px;font-weight:620;letter-spacing:-.03em}
+.layers11{width:min(290px,80%);align-self:center;color:#8f83ff}
+.doorBody11>main{display:grid;place-items:center;padding:44px 24px}
+.form11{width:min(392px,100%);overflow-wrap:anywhere}
+.form11 h1{font-size:27px;line-height:1.25;letter-spacing:-.04em;font-weight:640;margin:18px 0 0}
+.form11 .lead11{color:var(--ink-2);margin:7px 0 0}
+.fields11{display:grid;gap:16px;margin-top:24px}
+.form11 b{font-weight:580;color:var(--ink)}
+.fields11>p,.fields11 details p{font-size:13px;color:var(--ink-3);margin:0}
+.fields11 .input{height:42px}
+.form11 .inputFlow10 small,.join11 .inputFlow10 small{font-weight:400;color:var(--ink-3);font-size:12.5px;margin:0}
+.form11 .inputFlow10 .ok11{color:var(--ok-t)}
+.form11 [aria-invalid=true]{border-color:var(--bad);box-shadow:none}
+.wide11{width:100%;justify-content:center;height:42px;font-size:14px}
+.foot11{margin-top:20px;text-align:center;font-size:13px;color:var(--ink-3)}
+.host11,.small11{display:none}
+.say11{display:flex;gap:10px;align-items:flex-start;padding:13px 14px;border-radius:10px;font-size:13px;background:var(--brand-soft);color:var(--ink)}
+.say11 svg{flex:none;margin-top:1px;color:var(--brand)}
+.say11.bad{background:var(--bad-soft)}.say11.bad svg{color:var(--bad-t)}
+.say11.ok{background:var(--ok-soft)}.say11.ok svg{color:var(--ok-t)}
+.say11.warn{background:var(--warn-soft)}.say11.warn svg{color:var(--warn-t)}
+.code11{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.code11 input{width:100%;min-width:0;height:54px;border:1px solid var(--line-2);border-radius:10px;background:var(--bg);color:var(--ink);text-align:center;font:500 21px 'Geist Mono',monospace;padding:0}
+.code11 input:focus{outline:2px solid var(--brand);outline-offset:1px}
+.code11 i{width:9px;height:2px;flex:none;background:var(--line-2)}
+.fields11 summary{cursor:pointer;color:var(--brand);font-size:13px;font-weight:520}
+.fields11 details p{margin:9px 0 7px}
+.fields11 code{display:block;font:12px/1.6 'Geist Mono',monospace;background:var(--fill);border-radius:8px;padding:10px 12px;user-select:all}
+.form11 .facts10 dd{font-weight:480}
+.form11 .facts10>div{gap:22px;align-items:flex-start}
+@media(max-width:800px){
+ .doorBody11{grid-template-columns:minmax(0,1fr)}
+ .doorBody11>aside,.form11>.workIcon10{display:none}
+ .small11{display:flex;margin-bottom:8px}
+ .host11{display:block;text-align:center;color:var(--ink-3);margin-top:26px}
+ .doorBody11>main{padding:30px 20px;place-items:start center}
+}
+
+.land11{max-width:760px}
+.draw11{margin-bottom:20px}
+.end11{padding:34px var(--pad10);text-align:center}
+.end11 h2{font-size:21px}
+.end11>p{max-width:520px;margin-inline:auto}
+.end11 .workIcon10{margin:0 auto 14px}
+.workIcon10.ok{color:var(--ok-t);background:var(--ok-soft)}
+.acts11{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:22px}
+.land11 .sections10{margin-top:16px}
+.land11 code{font:.93em 'Geist Mono',monospace;color:var(--ink)}
+.link11{display:flex;align-items:center;justify-content:center;margin-bottom:20px;--tone:var(--brand);--soft:var(--brand-soft)}
+.link11.ok{--tone:var(--ok-t);--soft:var(--ok-soft)}.link11.bad{--tone:var(--bad-t);--soft:var(--bad-soft)}
+.link11>span{display:grid;place-items:center;width:56px;height:56px;border:1px solid var(--line-2);border-radius:15px;background:var(--bg);box-shadow:var(--lift)}
+.link11>span svg{width:29px;height:29px}
+.link11 i{display:grid;place-items:center;width:32px;height:32px;margin:0 26px;border-radius:50%;background:var(--soft);color:var(--tone);position:relative}
+.link11 i:before,.link11 i:after{content:"";position:absolute;width:26px;border-top:2px dashed var(--tone);opacity:.45;top:15px}
+.link11 i:before{right:100%}.link11 i:after{left:100%}
+.repo11{padding:13px 0;border-bottom:1px solid var(--line)}
+.repo11 svg{color:var(--ink-3);flex:none}
+.repo11 b{font:500 13.5px 'Geist Mono',monospace}
+.land11 .facts10>div{gap:24px}
+
+.hello11{display:flex;align-items:center;justify-content:space-between;gap:30px;overflow:hidden;padding:0 clamp(20px,4cqi,52px);background:linear-gradient(105deg,var(--bg) 30%,var(--brand-soft))}
+.hello11>div{padding:38px 0;min-width:0;flex:1}
+.hello11 .layers11{width:200px;flex:none;margin-block:-12px}
+.prog11{display:flex;align-items:center;gap:14px;margin-top:22px}
+.prog11 progress{appearance:none;height:7px;width:min(250px,100%);border:0;border-radius:9px;overflow:hidden;background:var(--fill-2)}
+.prog11 progress::-webkit-progress-bar{background:var(--fill-2)}
+.prog11 progress::-webkit-progress-value{background:var(--brand);border-radius:9px}
+.prog11 progress::-moz-progress-bar{background:var(--brand)}
+.start10 .prog11 small{margin:0;white-space:nowrap}
+.todo11{list-style:none;padding:0;margin:20px 0 0;overflow:hidden}
+.todo11 li{display:flex;align-items:center;gap:20px;padding:24px var(--pad10)}
+.todo11 li+li{border-top:1px solid var(--line)}
+.todo11 li>div{flex:1;min-width:0}
+.todo11 h2{font-size:16px}
+.todo11 li>div p{margin-top:3px}
+.todo11 li>small{margin:0;max-width:190px;text-align:right}
+.num11{display:grid;place-items:center;width:36px;height:36px;flex:none;border-radius:50%;border:1px solid var(--line-2);font-weight:600;font-size:14px;color:var(--ink-3)}
+.now11{background:var(--brand-soft)}
+.now11 .num11{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.done11 .num11{background:var(--ok-soft);border-color:transparent;color:var(--ok-t)}
+.done11 h2{color:var(--ink-2)}
+@container(max-width:600px){
+ .hello11 .layers11{display:none}
+ .hello11>div{padding:26px 0}
+ .todo11 li{flex-wrap:wrap;gap:12px 14px;align-items:flex-start;padding-block:19px}
+ .todo11 li>div{flex-basis:calc(100% - 52px)}
+ .todo11 li>:is(.btn,small,.badge8){margin-left:50px;text-align:left;max-width:none}
+}
+
+.join11 .cmd{margin-top:4px}
+.join11 .cmd span{min-width:0}
+.join11 .inputFlow10{max-width:420px}
+.role11{margin-top:18px}
+.call11{display:flex;gap:14px;align-items:center;margin-top:18px;padding:15px 16px;border-radius:11px;background:var(--canvas)}
+.call11>svg{color:var(--ink-3);flex:none}
+.call11.on11{background:var(--brand-soft)}
+.call11>.radar{margin:0 6px}
+.need11{padding:var(--pad10)}
+.need11 h2{font-size:16px}
+.need11 .flex10{padding:14px 0;border-bottom:1px solid var(--line);align-items:flex-start}
+.need11 .flex10 svg{color:var(--brand);flex:none;margin-top:1px}
+.need11 h2:nth-of-type(2){margin-top:24px}
+.need11 ol{margin:12px 0 0;padding-left:20px;color:var(--ink-2);display:grid;gap:7px}
+
+.ctl11{display:grid;gap:20px}
+.ctl11>*{margin:0!important}
+.ctlGrid11{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(280px,1fr);gap:20px;align-items:start}
+.looks11>a{display:grid;grid-template-columns:34px minmax(110px,1.3fr) minmax(120px,1fr) 74px 84px 50px 16px;gap:14px;align-items:center;padding:16px var(--space8);border-top:1px solid var(--line);font-size:13px}
+.looks11>a:hover{background:var(--canvas)}
+.looks11>a:hover b{color:var(--brand)}
+.looks11 b,.is11 b{font-weight:580;overflow-wrap:anywhere}
+.looks11>header,.is11>header{border:0}
+:is(.looks11,.is11) small{display:block;font-size:12px;color:var(--ink-3)}
+.is11 .flex10{display:flex;gap:14px;align-items:flex-start;padding:13px var(--space8);border-top:1px solid var(--line);font-size:13.5px}
+.is11 .flex10>svg{color:var(--brand);flex:none;margin-top:2px}
+.is11 .flex10>span{min-width:0}
+@container(max-width:900px){.ctlGrid11{grid-template-columns:minmax(0,1fr)}}
+@container(max-width:640px){
+ .looks11>a{grid-template-columns:34px minmax(0,1fr) auto;gap:10px 12px}
+ .looks11>a>span:nth-child(3){justify-self:end}
+ .looks11>a>span:nth-child(n+4){grid-row:2}
+ .looks11>a>span:nth-child(4){grid-column:2}
+ .looks11>a>span:nth-child(5){grid-column:3}
+ .looks11>a>:nth-child(n+6){display:none}
+}
+.form11 .facts10 dt,.land11 .facts10 dt{flex:none;max-width:48%}
+.form11 .inputFlow10 .input,.join11 .inputFlow10 .input{margin:0}.join11 .inputFlow10 small{margin-top:2px}
+
+</style>
 <style>/*
 Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font) Geist-Italic[wght].ttf: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
 
@@ -7295,7 +7436,7 @@ ACT.joinCopy = () => {
 	if (S.join.phase !== 'name') return
 	S.join.phase = 'wait'; S.join.t0 = Date.now()
 	render()
-	setTimeout(() => { if (S.join.phase === 'wait') { S.join.phase = 'joining'; S.join.shown = 0; render(); joinStep() } }, 4200)
+	setTimeout(() => { if (S.join.phase === 'wait') { S.join.phase = 'joining'; S.join.shown = LATER ? 0 : JOIN_STEPS.length; joinStep() } }, 4200)
 }
 function joinStep() {
 	if (S.join.phase !== 'joining') return
@@ -7312,33 +7453,28 @@ function joinStep() {
 }
 BIND.joinwait = () => dur((Date.now() - S.join.t0) / 1000)
 BIND.joinleft = () => { const s = Math.max(0, 3600 - (Date.now() - S.join.t0) / 1000); return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') }
+// As web/src/routes/servers/AddServerPage.tsx: a name, one command, and the page moves on when
+// the server calls in. What it will do, the setup steps and what was decided are for later (#2091).
 VIEWS.joinServer = () => {
-	const J = S.join
+	const J = S.join, ready = J.phase === 'ready', waiting = J.phase === 'wait' || J.phase === 'joining'
 	const roles = [['apps', 'Run apps and build them'], ['run', 'Run apps only'], ['build', 'Builds only']]
-	const steps = J.phase === 'joining' || J.phase === 'ready' ? `<section class="sec"><h2 class="h2">${J.phase === 'ready' ? ic('okc', 'ok-t') + esc(J.name) + ' is ready' : ic('spin', 'spin brand-t') + esc(J.name) + ' is joining'}</h2>
-		<div class="dsteps" style="margin-left:0">${JOIN_STEPS.map(([t, d], i) => i < J.shown ? `<div class="dstep done" style="align-items:start">${ic('okc', 'ok-t')}<span><b style="font-weight:500;color:var(--ink)">${t}</b><span class="small muted" style="display:block">${d}</span></span><time></time></div>` : i === J.shown && J.phase === 'joining' ? `<div class="dstep at">${ic('spin', 'spin brand-t')}<span>${t}</span><time></time></div>` : `<div class="dstep">${ic('minus')}<span>${t}</span><time></time></div>`).join('')}</div></section>` : ''
-	const fits = ['Happy', 'SISE', 'ImagePressor', 'almanica']
-	const ready = J.phase === 'ready' ? `<section class="sec"><h2 class="h2">Decided for it</h2>
-			<div style="margin-top:4px">
-				<div class="sline" style="border-top:0"><div class="sl"><span>Builds run here</span><span class="sh">2 vCPU and 4 GB are enough to build while its apps run.</span></div>${sw(J.role !== 'run', 'joinRole', J.role === 'run' ? 'apps' : 'run')}</div>
-				<div class="sline"><div class="sl"><span>Security updates install by themselves at 03:00</span><span class="sh">Your time (${tzOffset()}). A restart, when one is needed, waits for you.</span></div>${sw(true, 'noop')}</div>
-				<div class="sline"><div class="sl"><span>Firewall on</span><span class="sh">22, 80 and 443 open; everything else closed.</span></div>${sw(true, 'noop')}</div>
-			</div></section>
-		<section class="sec"><h2 class="h2">What fits on it</h2><p class="muted" style="margin-top:6px">${fits.join(', ')} would each fit with room to spare. Telema would too (2.2 GB); biobele would not (3 GB of workers).</p>
-			<div class="row-flex" style="margin-top:14px"><button class="btn primary" data-act="addTo" data-a="${J.name}">${ic('plus')}Add its first app</button><a class="btn ghost" href="#/server/${J.name}">Open ${esc(J.name)}</a></div></section>` : ''
-	return `<header><h1 class="h1">Add a server</h1><p class="lead">Any machine with Ubuntu or Debian and a public address. One command joins it.</p></header>
-	<div style="max-width:720px;margin-top:26px">
-		<section><h2 class="h2">Name it, and what it will do</h2>
-			<div class="row-flex" style="margin-top:12px;gap:12px"><input class="input mono" id="joinname" style="width:200px" value="${esc(J.name)}" data-in="joinName" ${J.phase !== 'name' ? 'disabled' : ''} aria-label="Server name">${segHTML('joinRole', roles, J.role, 'sm')}</div>
-			<p class="small muted" style="margin-top:8px">Not sure? Keep the usual choice. Once Stackstead sees how big the machine is, it says if another would suit it better.</p>
-		</section>
-		<section class="sec"><h2 class="h2">Run this on it, as root</h2>
-			<div class="cmd"><span id="joincmd">${esc(joinCmd())}</span><button class="btn xs" data-act="joinCopy">${ic('copy')}Copy</button></div>
-			<p class="small muted" style="margin-top:8px">The code in it works once, for an hour (${live('joinleft')} left). It installs Docker, Stackstead’s helper and the proxy, and brings the system up to date.${LATER ? ' <button class="ulink" data-act="openSite" data-a="hetzner.com">Or have Stackstead create one at Hetzner</button>' : ''}</p>
-			${J.phase === 'wait' ? `<p class="wait"><span class="radar"></span>Waiting for ${esc(J.name)} to call in… <span class="mono muted">${live('joinwait')}</span></p>` : J.phase === 'name' ? `<p class="small muted" style="margin-top:14px">${ic('info', 'sm')} Copy the command; this page moves on by itself when the server calls in.</p>` : ''}
-		</section>
-		${steps}${ready}
-	</div>`
+	const steps = LATER && (J.phase === 'joining' || ready) ? block10('server', 'Setting it up', `<div class="checks10">${JOIN_STEPS.map(([t, d], i) => `<div class="flex10 ${i < J.shown ? 'done10' : i === J.shown ? 'now10' : ''}">${i < J.shown ? ic('okc') : i === J.shown ? ic('spin', 'spin') : ic('clock')}<span>${t}${i < J.shown ? `<small>${d}</small>` : ''}</span></div>`).join('')}</div>`) : ''
+	return `<div class="start10 join11">
+		<header class="head10"><div><h1 tabindex="-1">Add a server</h1><p>Any machine with Ubuntu or Debian and a public address. One command joins it.</p></div>
+			<ol class="steps10" aria-label="Progress">${['Name', 'Run the command', 'Connected'].map((t, i) => { const at = ready ? 3 : waiting ? 1 : 0; return `<li ${i === at ? 'aria-current="step"' : ''} class="${i < at ? 'past10' : ''}"><span>${i < at ? ic('check', 'sm') : i + 1}</span>${t}</li>` }).join('')}</ol></header>
+		<div class="split10"><div class="sections10">
+			${ready ? `<section class="surface10 end11" role="status"><span class="workIcon10 ok">${ic('okc')}</span><h2>${esc(J.name)} called in.</h2><p>It is ready for its first app.</p>
+				<div class="acts11"><button class="btn primary" data-act="addTo" data-a="${J.name}">${ic('plus')}Add its first app</button><a class="btn" href="#/server/${J.name}">Open ${esc(J.name)}</a></div></section>` : ''}
+			${block10('server', 'Name', `<label class="inputFlow10">Server name<input class="input mono" id="joinname" value="${esc(J.name)}" data-in="joinName" ${J.phase !== 'name' ? 'disabled' : ''} autocomplete="off"><small>Lowercase letters, numbers and hyphens. The machine’s own hostname is not changed.</small></label>
+				${LATER ? `<div class="role11">${segHTML('joinRole', roles, J.role, 'sm')}</div>` : ''}`)}
+			${ready ? '' : block10('terminal', 'Run this on it, as root', `<div class="cmd"><span id="joincmd" tabindex="0">${esc(joinCmd())}</span><button class="btn xs" data-act="joinCopy">${ic('copy')}Copy</button></div>
+				<p class="note10">The code in it works once, for an hour (${live('joinleft')} left).</p>
+				<div class="call11 ${waiting ? 'on11' : ''}" role="status">${waiting ? '<span class="radar"></span>' : ic('info')}<span><b>${waiting ? 'Waiting for ' + esc(J.name) + ' to call in' : 'Copy the command and run it'}</b><small>${waiting ? `This page moves on by itself. ${live('joinwait')}` : 'This page moves on by itself when the server calls in.'}</small></span></div>`)}
+			${steps}
+		</div>
+		<aside class="surface10 need11"><h2>Before you start</h2>
+			${[['server', 'System', 'Ubuntu 26.04 or 24.04, Debian 13 or 12'], ['globe', 'Public address', 'So visitors and Stackstead can reach it'], ['key', 'Root', 'To run the command once']].map(([i, t, d]) => `<div class="flex10">${ic(i)}<span><b>${t}</b><small>${d}</small></span></div>`).join('')}
+			<h2>What the command does</h2><ol><li>Checks the system</li><li>Installs Stackstead’s helper</li><li>Calls in here by itself</li></ol></aside></div></div>`
 }
 ACT.noop = () => toast('Kept on', 'Change it later in the server’s Settings.')
 
@@ -8000,155 +8136,127 @@ function movesData() {
 
 </script>
 	<script>
-// Getting in, in v6 (#811, 2026-11-28; the getting-in study, 2026-11-15, its
-// five additions agreed by the owner; v3/signing-in.html, getting-in-states.html,
-// invite.html; the live pages). Pages outside the dashboard, over it: sign in,
-// the second step, the right password and still no way in, a sign-in that
-// ended, a forgotten password (with mail, and without), a new password, the
-// first setup, and an invitation. A row of links on top steps through them
-// (the drawing's own, not the product's).
-
+// Signing in, as the dashboard has it (web/src/routes/auth): sign in, the two-step code, a
+// forgotten password, a password link, the first setup and an invitation. One panel says where
+// you are, the other holds the form. The row on top steps through the pages; it is the
+// drawing's own, not the product's. Every message is the control server's own.
 const GETIN = [
-	['signin', 'Sign in'], ['signin/wrong', 'Wrong password'], ['signin/code', 'Two-step'], ['signin/stopped', 'No way in'], ['signin/ended', 'Sign-in ended'],
-	['forgot', 'Forgot'], ['forgot/sent', 'Link sent'], ['forgot/nomail', 'No mail'], ['reset/k7q', 'New password'], ['setup', 'First setup'], ['invite/m3x', 'Invitation'],
+	['signin', 'Sign in'], ['signin/wrong', 'Wrong password'], ['signin/nomail', 'No mail service'], ['signin/code', 'Two-step'],
+	['forgot', 'Forgot'], ['forgot/sent', 'Link sent'], ['reset/k7q', 'New password'], ['reset/used', 'Used link'],
+	['setup', 'First setup'], ['invite/m3x', 'Invitation'], ['invite/account', 'Invited, has an account'], ['invite/used', 'Used invitation'],
+	// For later (#2091): the dashboard has no page of its own for these.
+	...(LATER ? [['signin/stopped', 'Account paused'], ['signin/ended', 'Sign-in ended']] : []),
 ]
+const HOST11 = 'control.kraftysprouts.app', MAIL11 = 'kingsley@kraftysprouts.com'
 
-/** The page around a getting-in card: the mark, the card, the address of the control server. */
-function getInPage(here, body) {
-	return `<div style="position:fixed;inset:0;z-index:60;background:var(--bg);overflow:auto">
-		<nav aria-label="Drawing: the getting-in pages" class="row-flex small" style="gap:4px 12px;padding:10px 16px;border-bottom:1px dashed var(--line-2);color:var(--ink-3)">
-			<span>Drawing:</span>${GETIN.map(([p, n]) => `<a href="#/${p}" style="${p === here ? 'color:var(--ink);font-weight:500' : ''}">${n}</a>`).join('')}<a href="#/" style="margin-left:auto">Back to Home</a>
-		</nav>
-		<div style="min-height:calc(100% - 44px);display:grid;place-items:center;padding:40px 16px">
-			<div style="width:min(380px,100%)">
-				<div class="row-flex" style="gap:10px;justify-content:center;margin-bottom:22px"><span class="logo" style="width:30px;height:30px;border-radius:9px">${LOGO}</span><b style="font-size:16px;font-weight:600;letter-spacing:-.01em">Stackstead</b></div>
-				${body}
-				<p class="mono small muted" style="text-align:center;margin-top:20px">control.kraftysprouts.com</p>
-			</div>
-		</div>
-	</div>`
+function door11(here, icon, title, lead, inner, foot = '') {
+	return `<div class="door11">
+		<nav aria-label="Drawing: the signing-in pages"><b>Drawing</b>${GETIN.map(([p, n]) => `<a href="#/${p}" ${p === here ? 'aria-current="page"' : ''}>${n}</a>`).join('')}<a href="#/">Close</a></nav>
+		<div class="doorBody11">
+			<aside aria-hidden="true"><div class="brand11">${brand8}<span>Stackstead</span></div>${layers11()}<p>${HOST11}</p></aside>
+			<main><div class="form11">
+				<div class="brand11 small11">${brand8}<span>Stackstead</span></div>
+				<span class="workIcon10">${ic(icon)}</span>
+				<h1>${title}</h1>${lead ? `<p class="lead11">${lead}</p>` : ''}
+				<div class="fields11">${inner}</div>
+				${foot ? `<div class="foot11">${foot}</div>` : ''}
+				<p class="host11">${HOST11}</p>
+			</div></main>
+		</div></div>`
 }
-const field = (label, input, note = '') => `<label style="display:block"><p class="lbl" style="font-weight:500;margin-bottom:6px">${label}</p>${input}${note ? `<p class="small muted" style="margin-top:6px">${note}</p>` : ''}</label>`
-const card = (title, lead, inner) => `<h1 class="h1" style="font-size:23px">${title}</h1>${lead ? `<p class="muted" style="margin-top:6px">${lead}</p>` : ''}<div style="display:grid;gap:14px;margin-top:20px">${inner}</div>`
-const wide = (label, cls = 'primary', act = 'getIn') => `<button class="btn ${cls}" style="width:100%;justify-content:center;height:38px" data-act="${act}">${label}</button>`
-const note = (tone, text) => `<div class="row-flex small" style="gap:8px;align-items:flex-start;flex-wrap:nowrap;padding:10px 12px;border-radius:10px;background:var(--${tone}-soft)">${ic(tone === 'ok' ? 'okc' : tone === 'bad' ? 'alert' : 'info', tone + '-t')}<span>${text}</span></div>`
+/** The product mark's three layers, large. */
+function layers11() {
+	return `<svg class="layers11" viewBox="0 0 320 300"><g fill="none" stroke="currentColor" opacity=".22"><path d="M160 14 306 92l-146 78L14 92z"/><path d="M14 208l146 78 146-78"/></g>
+		<path fill="#5848ed" d="M46 176l114 61 114-61v26l-114 61-114-61z" opacity=".75"/><path fill="#7465fa" d="M46 134l114 61 114-61v26l-114 61-114-61z" opacity=".88"/><path fill="#a99fff" d="m46 104 114-61 114 61-114 61z"/></svg>`
+}
+const field11 = (label, value = '', o = {}) => `<label class="inputFlow10">${label}<input class="input ${o.cls || ''}" type="${o.type || 'text'}" value="${esc(value)}" placeholder="${o.ph || ''}" ${o.off ? 'disabled' : ''} ${o.bad ? 'aria-invalid="true"' : ''} autocomplete="off">${o.note ? `<small class="${o.tone || ''}">${o.note}</small>` : ''}</label>`
+const pass11 = (label, v = '', o = {}) => field11(label, v, { type: 'password', ...o })
+const go11 = (label, cls = 'primary') => `<button class="btn ${cls} wide11" data-act="getIn">${label}</button>`
+const say11 = (tone, text) => `<div class="say11 ${tone}" ${tone === 'bad' ? 'role="alert"' : ''}>${ic(tone === 'ok' ? 'okc' : tone === 'bad' ? 'alert' : 'info')}<span>${text}</span></div>`
+const LEN11 = 'At least 12 characters.'
 
-ACT.getIn = () => toast('This is the drawing', 'The links on top step through every getting-in page.', 'brand')
+ACT.getIn = () => toast('This is the drawing', 'The links on top open every signing-in page.', 'brand')
 
 VIEWS.signin = (r) => {
 	const k = r.id || ''
-	const email = field('Email', `<input class="input" value="kingsley@kraftysprouts.com" autocomplete="username">`)
-	const pw = (v = '') => field('Password', `<input class="input" type="password" value="${v}" autocomplete="current-password">`)
-	if (k === 'code') return getInPage('signin/code', card('Two-step sign-in', 'Enter the 6-digit code from your authenticator app. It goes on by itself once it is complete.', `
-		${field('Six-digit code', `<input class="input mono" inputmode="numeric" value="4829" placeholder="000000" style="font-size:20px;letter-spacing:.35em;height:46px;text-align:center">`)}
-		<p class="small muted">You stay signed in on this device for 14 days, or until you sign out.</p>
-		<p class="small muted">Lost your phone? An instance admin can reset two-step sign-in for you from Settings, People: <b style="font-weight:500;color:var(--ink-2)">Kingsley Felix</b>.</p>
-		<a class="link small" href="#/signin">Not you? Sign in as someone else</a>`))
-	if (k === 'stopped') return getInPage('signin/stopped', card('You cannot sign in yet', 'Your email and password are right.', `
-		${note('warn', 'An instance admin paused your account on 26 November. Until it is turned back on, you cannot sign in to any workspace.')}
-		<p class="small muted">Who can turn it back on: <b style="font-weight:500;color:var(--ink-2)">Kingsley Felix</b>, the instance admin. Nothing you own was removed.</p>
-		<a class="link small" href="#/signin">Sign in as someone else</a>`))
-	if (k === 'ended') return getInPage('signin/ended', card('Your sign-in ended', 'It lasts 14 days on a device; this one reached its end. Nothing was read or changed since.', `
-		${email}${pw()}
-		${wide('Sign in, and go back')}
-		<p class="small muted">You go back to <b style="font-weight:500;color:var(--ink-2)">Teme, Variables</b>, with the value you were typing put back.</p>`))
-	return getInPage(k === 'wrong' ? 'signin/wrong' : 'signin', card('Sign in', k === 'wrong' ? '' : 'With your email and password.', `
-		${k === 'wrong' ? note('bad', 'That email and password do not match. Two more tries, then sign-in pauses for 15 minutes.') : ''}
-		${email}${pw(k === 'wrong' ? 'xxxxxxxxxx' : '')}
-		${wide('Sign in')}
-		<a class="link small" href="#/forgot" style="text-align:center">Forgot your password?</a>`))
+	if (k === 'code') return door11('signin/code', 'shield', 'Two-step sign-in', 'Enter the 6-digit code from your authenticator app. It goes on by itself once it is complete.', `
+		<div class="code11" role="group" aria-label="Six-digit code">${[...'4829  '].map((n, i) => `<input inputmode="numeric" maxlength="1" value="${n.trim()}" aria-label="Digit ${i + 1}">${i === 2 ? '<i></i>' : ''}`).join('')}</div>
+		<p>You stay signed in on this device for 14 days, or until you sign out.</p>
+		<p>Lost your phone? An instance admin can reset two-step sign-in for you from Settings, People.</p>`, '<a class="link" href="#/signin">Not you? Sign in as someone else</a>')
+	if (LATER && k === 'stopped') return door11('signin/stopped', 'pause', 'You cannot sign in yet', 'Your email and password are right.', `${say11('warn', 'An instance admin paused your account on 26 November.')}<p>Ask <b>Kingsley Felix</b> to turn it back on. Nothing you own was removed.</p>`, '<a class="link" href="#/signin">Sign in as someone else</a>')
+	if (LATER && k === 'ended') return door11('signin/ended', 'clock', 'Your sign-in ended', 'It lasts 14 days on a device. You go back to <b>Teme, Variables</b>.', field11('Email', MAIL11) + pass11('Password') + go11('Sign in'))
+	const wrong = k === 'wrong', nomail = k === 'nomail'
+	return door11(wrong || nomail ? 'signin/' + k : 'signin', 'lock', 'Sign in', wrong ? '' : 'With your email and password.', `
+		${wrong ? say11('bad', 'That email and password don’t match. Check for typos, or ask your workspace owner to reset access.') : ''}
+		${field11('Email', MAIL11)}${pass11('Password', wrong ? 'xxxxxxxxxx' : '', { bad: wrong })}${go11('Sign in')}`,
+	nomail ? 'Forgot your password? Ask an instance admin to set a new password.' : '<a class="link" href="#/forgot">Forgot your password?</a>')
 }
 
-VIEWS.forgot = (r) => {
-	if (r.id === 'sent') return getInPage('forgot/sent', card('Check your email', '', `
-		${note('ok', 'If kingsley@kraftysprouts.com has an account here, a link to set a new password is on its way.')}
-		<p class="small muted">It works once, for 30 minutes. Nothing arrived? Check the address, or ask an instance admin to set a new password.</p>
-		<a class="link small" href="#/signin">Back to sign in</a>`))
-	if (r.id === 'nomail') return getInPage('forgot/nomail', card('Forgot your password?', '', `
-		${note('info', 'This control server does not send mail yet, so it cannot email you a link.')}
-		<p class="small">Ask an instance admin to set a new password for you: <b style="font-weight:500">Kingsley Felix</b>. They get a link that works once, within an hour, to pass on to you.</p>
-		<a class="link small" href="#/signin">Back to sign in</a>`))
-	return getInPage('forgot', card('Forgot your password?', 'We email you a link to set a new one.', `
-		${field('Email', `<input class="input" value="kingsley@kraftysprouts.com">`)}
-		${wide('Email me a link')}
-		<a class="link small" href="#/signin" style="text-align:center">Back to sign in</a>`))
+const back11 = '<a class="link" href="#/signin">Back to sign in</a>'
+VIEWS.forgot = (r) => r.id === 'sent'
+	? door11('forgot/sent', 'okc', 'Check your email', '', `${say11('ok', 'If that address has an account, a link is on its way.')}<p>It works once, for 30 minutes. Nothing arrived? Check the address, or ask an instance admin to set a new password.</p>`, back11)
+	: door11('forgot', 'key', 'Forgot your password?', 'We email you a link to set a new one.', field11('Email', MAIL11) + go11('Email me a link'), back11)
+
+VIEWS.reset = (r) => r.id === 'used'
+	? door11('reset/used', 'clock', 'This link cannot be used', '', `${say11('warn', '<b>This password link was already used or has expired.</b> Password links work once: 30 minutes when you asked for one by email, one hour from an instance admin. Ask for a new one.')}`, back11)
+	: door11('reset/k7q', 'key', 'Set a new password', 'Choose a new password for your account.', `
+		${pass11('New password', 'xxxxxxxxxxxxxxx', { note: 'Long enough.', tone: 'ok11' })}${pass11('Type it again', 'xxxxxxxxxxxxxxx')}${go11('Set password')}
+		<p>Every other place you are signed in is signed out. This link works once.</p>`)
+
+VIEWS.setup = () => door11('setup', 'rocket', 'Set up Stackstead', 'You are the first person here. Create the admin account and your first workspace.', `
+	${field11('Workspace name', 'Krafty Sprouts Media', { note: 'Your team or company. You can add workspaces for clients later.' })}
+	${field11('Your email', MAIL11)}${pass11('Password', '', { note: LEN11 })}${go11('Create and sign in')}
+	<p>You become the instance admin and the workspace owner. Next, Home walks you through adding a server and your first app.</p>
+	<details><summary>Lost this link?</summary><p>It works once. Print it again on the control server:</p><code>sudo sh -c 'set -a; . /etc/stackstead/brain.env; stackstead-brain setup-link'</code></details>`)
+
+VIEWS.invite = (r) => {
+	if (r.id === 'used') return door11('invite/used', 'clock', 'This invite cannot be used', '', say11('warn', '<b>This invite link was already used or has expired.</b> Invite links work once and expire after 7 days. Ask whoever invited you for a new one.'), back11)
+	const has = r.id === 'account'
+	return door11(has ? 'invite/account' : 'invite/m3x', 'users', 'You’re invited', 'You are invited to <b>Krafty Sprouts Media</b> on this control server.', `
+		${facts10([['You join as', 'Developer'], ['You can', 'Deploy and change apps, read logs, use app terminals. No access to people, servers or integrations.']])}
+		${has ? `<p>You already have an account with this email. Sign in, and you come straight back here to join.</p>${go11('Sign in to accept')}`
+		: `${field11('Your email', 'ada@kraftysprouts.com', { off: true })}${pass11('Choose a password', '', { note: LEN11 })}${go11('Join Krafty Sprouts Media')}<p>This link works once and ends 7 days after it was sent.</p>`}`)
 }
-
-VIEWS.reset = () => getInPage('reset/k7q', card('Set a new password', 'For kingsley@kraftysprouts.com.', `
-	${field('New password', `<input class="input" type="password" value="xxxxxxxxxxxxxxx">`, 'At least 12 characters.')}
-	${field('Type it again', `<input class="input" type="password" value="xxxxxxxxxxxxxxx">`)}
-	${wide('Set it and sign in')}
-	<p class="small muted">Every other place you are signed in is signed out. This link works once.</p>`))
-
-VIEWS.setup = () => getInPage('setup', card('Set up Stackstead', 'You are the first person here. Create the admin account and your first workspace.', `
-	${note('info', 'Opened from the link the installer printed. It works once; after that, this page is closed for good.')}
-	${field('Workspace name', `<input class="input" placeholder="Harbour & Pine Studio" value="Krafty Sprouts Media">`, 'Your team or company. You can add workspaces for clients later.')}
-	${field('Your email', `<input class="input" value="kingsley@kraftysprouts.com">`)}
-	${field('Password', `<input class="input" type="password" value="">`, 'At least 12 characters.')}
-	${wide('Create and sign in')}
-	<p class="small muted">You become the instance admin and the workspace owner. Next, Home walks you through adding a server and your first app.</p>`))
-
-VIEWS.invite = () => getInPage('invite/m3x', card('You’re invited', '<b style="font-weight:500;color:var(--ink)">Kingsley Felix</b> invited you to <b style="font-weight:500;color:var(--ink)">Krafty Sprouts Media</b> on this control server.', `
-	<div class="lines" style="border-radius:12px;padding:2px 14px;box-shadow:inset 0 0 0 1px var(--line)">
-		<div class="kv"><span>You join as</span><span>Developer</span></div>
-		<div class="kv"><span>You can</span><span style="font-weight:400">Deploy and change apps, read logs, use app terminals</span></div>
-		<div class="kv"><span>You cannot</span><span style="font-weight:400">See people, servers or integrations</span></div>
-		<div class="kv"><span>In</span><span style="font-weight:400">Teme and Telema only</span></div>
-	</div>
-	${field('Your email', `<input class="input" value="ada@kraftysprouts.com" disabled>`)}
-	${field('Choose a password', `<input class="input" type="password">`, 'At least 12 characters.')}
-	${wide('Join Krafty Sprouts Media')}
-	<p class="small muted">Already have an account here with this email? <a class="link" href="#/signin">Sign in</a>, and you come straight back to join. This link works once and ends on 5 December.</p>`))
 
 </script>
 	<script>
-// Back from GitHub (#811, 2026-11-28; the connections study, 2026-11-14;
-// v3/connect-git.html; the live GitHubLanding). Where GitHub sends you after
-// making the app or adding an account, in its four endings: the app made, an
-// account added, waiting for an organisation's owner, and not finished. Each
-// says what GitHub granted or why it stopped, and leads back to where you
-// started (Add an app, or Settings, GitHub). A row of links steps through the
-// endings (the drawing's own).
-
+// Back from GitHub: where GitHub sends you after making the app or adding an account, in its
+// four endings, as web/src/routes/settings/GitHubLanding.tsx has them. The row on top steps
+// through the endings; it is the drawing's own.
 const GH_ENDS = [['made', 'App made'], ['added', 'Account added'], ['waiting', 'Waiting for an owner'], ['failed', 'Did not finish']]
+const GH_APP = '<code>stackstead-kraftysprouts</code>'
 
 VIEWS.github = (r) => {
 	const k = GH_ENDS.some((e) => e[0] === r.id) ? r.id : 'added'
-	const back = `<a class="btn primary" href="#/new/app">Back to Add an app</a>`
-	const steps = `<nav aria-label="Drawing: the endings" class="row-flex small" style="gap:4px 12px;margin-bottom:18px;color:var(--ink-3)"><span>Drawing:</span>${GH_ENDS.map(([p, n]) => `<a href="#/github/${p}" style="${p === k ? 'color:var(--ink);font-weight:500' : ''}">${n}</a>`).join('')}</nav>`
-	const granted = `<div class="lines" style="margin-top:6px">
-		<div class="kv"><span>It may read</span><span>Code, and commit checks</span></div>
-		<div class="kv"><span>It may write</span><span>Checks and deployments, to show a deploy on GitHub</span></div>
-		<div class="kv"><span>Nothing else</span><span style="font-weight:400" class="muted">No issues, no settings, no other repositories</span></div>
-	</div>`
-	const body = {
-		made: `<div class="sugg" style="background:var(--ok-soft)">${ic('okc', 'ok-t')}<div class="w"><b>GitHub is connected</b><span>The GitHub app <b>stackstead-kraftysprouts</b> was made for this control server.</span></div></div>
-			<section class="sec" style="margin-top:28px"><h2 class="h2">What GitHub granted ${hint('Read back from GitHub, not what was asked for. Stackstead asks only for these.')}</h2>${granted}</section>
-			<section class="sec"><h2 class="h2">Next: whose code</h2><p class="muted" style="margin-top:6px">Add your account and the organisations whose code your apps build. On GitHub you choose which repositories it may read.</p>
-				<div class="row-flex" style="margin-top:14px;gap:8px"><button class="btn primary" data-act="ghAdd">${ic('github')}Add an account on GitHub</button><a class="btn ghost" href="#/settings/github">Later</a></div></section>`,
-		added: `<div class="sugg" style="background:var(--ok-soft)">${ic('okc', 'ok-t')}<div class="w"><b>iamkingsleyf was added</b><span>GitHub shares 4 repositories with this workspace. Pushes to them can now deploy by themselves.</span></div></div>
-			<section class="sec" style="margin-top:28px"><div class="sec-h"><h2 class="h2">The repositories it shares <span class="sub num">4</span></h2><a class="more-link" data-act="ghChange">Change on GitHub ${ic('external', 'sm')}</a></div>
-				<div class="lines">${[['iamkingsleyf/Happy', 'Laravel, updated 2 days ago'], ['iamkingsleyf/SISE', 'Next.js, updated today'], ['iamkingsleyf/ImagePressor', 'Node, updated last week'], ['Krafty-Sprouts-Media-LLC/plantnimals', 'Astro, updated yesterday']].map(([n, w]) => `<div class="line" style="min-height:46px">${ic('github', 'muted')}<div style="flex:1;min-width:0"><b class="mono" style="font-weight:500">${esc(n)}</b><p class="small muted">${esc(w)}</p></div></div>`).join('')}</div>
-				<p class="small muted" style="margin-top:8px">Missing one? Add it to the app's access on GitHub; it shows here within a minute.</p></section>
-			<div class="row-flex" style="margin-top:22px;gap:8px">${back}<a class="btn ghost" href="#/settings/github">Settings, GitHub</a></div>`,
-		waiting: `<div class="sugg">${ic('clock', 'brand-t')}<div class="w"><b>Waiting for an owner of Krafty-Sprouts-Media-LLC</b><span>GitHub asked the organisation’s owners to approve the app. Once one does, it shows here by itself; you can leave this page.</span></div></div>
-			<section class="sec" style="margin-top:28px"><h2 class="h2">While you wait</h2>
-				<p class="muted" style="margin-top:6px">Ask an owner to open GitHub, Settings, GitHub Apps, Pending requests, and approve <b style="font-weight:500;color:var(--ink-2)">stackstead-kraftysprouts</b>. Your own account’s repositories can be added now.</p>
-				<p class="wait small" style="margin-top:12px"><span class="radar"></span>Checking every minute.</p></section>
-			<div class="row-flex" style="margin-top:22px;gap:8px">${back}<button class="btn ghost" data-act="ghAdd">Add my own account</button></div>`,
-		failed: `<div class="sugg" style="background:var(--bad-soft)">${ic('alert').replace('<svg ', '<svg style="color:var(--bad)" ')}<div class="w"><b>Connecting GitHub did not finish</b><span>The link GitHub sent back had already been used or was more than an hour old, so nothing was saved. Nothing changed on GitHub either.</span></div></div>
-			<section class="sec" style="margin-top:28px"><h2 class="h2">Other reasons it stops</h2>
-				<div class="lines" style="margin-top:6px">
-					<div class="kv"><span>You pressed Cancel on GitHub</span><span style="font-weight:400" class="muted">Nothing was made; try again when ready</span></div>
-					<div class="kv"><span>The app’s name was taken</span><span style="font-weight:400" class="muted">Names are unique on GitHub; Stackstead offers another</span></div>
-					<div class="kv"><span>GitHub could not reach this server</span><span style="font-weight:400" class="muted">It needs HTTPS at control.kraftysprouts.com</span></div>
-				</div></section>
-			<div class="row-flex" style="margin-top:22px;gap:8px"><button class="btn primary" data-act="ghAdd">Try again</button><a class="btn ghost" href="#/new/app">Back to Add an app</a></div>`,
+	const git = (label, cls = '') => `<a class="btn ${cls}" href="#/settings/git">${label}</a>`
+	const app = (cls) => `<a class="btn ${cls}" href="#/new/app">Add an app</a>`
+	const add = (label, cls = '') => `<button class="btn ${cls}" data-act="ghAdd">${ic('github')}${label}</button>`
+	const rows = (l) => facts10(l)
+	const shared = [['iamkingsleyf/Happy', 'main, private'], ['iamkingsleyf/SISE', 'main, private'], ['iamkingsleyf/ImagePressor', 'main, public'], ['Krafty-Sprouts-Media-LLC/plantnimals', 'main, private']]
+	const E = {
+		made: ['ok', 'okc', 'GitHub is connected', `The GitHub app ${GH_APP} was made for this control server.`, 'From connecting GitHub to this control server.',
+			block10('users', 'Next: whose code', '<p>Add your account and the organisations whose code your apps build. On GitHub you choose which repositories it may read.</p>') +
+			block10('shield', 'What it asks GitHub for', rows([['It may read', 'Code, and commit statuses'], ['It may write', 'Checks and deployments, to show a deploy on GitHub'], ['Nothing else', 'No issues, no settings, no repositories you do not share']])),
+			add('Add an account on GitHub', 'primary') + git('Later')],
+		added: ['ok', 'okc', 'The account was added', `GitHub shares ${shared.length} repositories with this workspace. Pushes to them can now deploy by themselves.`, 'From adding an account on GitHub.',
+			block10('github', 'The repositories it shares', shared.map(([n, w]) => `<div class="flex10 repo11">${ic('box')}<div><b>${esc(n)}</b><small>${w}</small></div></div>`).join('') + '<p class="note10">Missing one? Add it to the app’s access on GitHub; it shows here within a minute.</p>', amount8(shared.length)),
+			app('primary') + git('Settings, GitHub')],
+		waiting: ['live', 'clock', 'Waiting for an owner of the organisation', 'GitHub asked the organisation’s owners to approve the app. Once one does, it shows in Settings, GitHub by itself; you can leave this page.', 'From adding an organisation on GitHub.',
+			block10('users', 'While you wait', `<p>Ask an owner to open GitHub, Settings, GitHub Apps, Pending requests, and approve ${GH_APP}. Your own account’s repositories can be added now.</p>`),
+			git('Settings, GitHub', 'primary') + add('Add my own account')],
+		failed: ['bad', 'alert', 'Connecting GitHub did not finish', 'Nothing was saved, and nothing changed on GitHub.', 'From connecting GitHub.',
+			block10('info', 'Other reasons it stops', rows([['You pressed Cancel on GitHub', 'Nothing was made; try again when ready'], ['The app’s name was taken', 'Names are unique on GitHub; replacing it makes another'], ['GitHub could not reach this server', 'It needs HTTPS at control.kraftysprouts.app']])),
+			git('Try again from Settings, GitHub', 'primary') + app('')],
 	}[k]
-	return `${steps}<header><h1 class="h1">Back from GitHub</h1><p class="lead">You started this from Add an app.</p></header><div style="margin-top:22px;max-width:680px">${body}</div>`
+	const [tone, icon, title, text, lead, body, acts] = E
+	return `<div class="start10 land11">
+		<nav class="draw11" aria-label="Drawing: the endings"><b>Drawing</b>${GH_ENDS.map(([p, n]) => `<a href="#/github/${p}" ${p === k ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</nav>
+		<header class="head10"><div><h1>Back from GitHub</h1><p>${lead}</p></div></header>
+		<section class="surface10 end11" role="${tone === 'bad' ? 'alert' : 'status'}"><div class="link11 ${tone}" aria-hidden="true"><span>${brand8}</span><i>${ic(icon)}</i><span>${ic('github')}</span></div>
+			<h2>${title}</h2><p>${text}</p><div class="acts11">${acts}</div></section>
+		<div class="sections10">${body}</div></div>`
 }
 ACT.ghAdd = () => toast('This would open GitHub', 'To install the app on your account or an organisation.', 'brand')
-ACT.ghChange = () => toast('This would open GitHub', 'The app’s repository access, where you add or remove repositories.', 'brand')
 
 </script>
 	<script>
@@ -10621,33 +10729,23 @@ function ctl7Overview(s) {
 		: upd ? `<section class="sv7-upd"><div class="sv7-upd-h">${ic('refresh', 'brand-t')}<div><p class="t">Stackstead ${esc(s.latest)} is ready</p><p class="c">You run ${esc(s.version)}. It fixes deploys that waited on GitHub’s checks for ever, and the proxy keeps request ids. About a minute; your apps keep running.</p></div>
 			<span class="spacer"></span><button class="btn ghost sm ai" data-act="ask" data-a="Should I update Stackstead now?">${ic('sparkle', 'sm')}What changes?</button><button class="btn primary sm" data-act="updateNow">Update now</button></div></section>`
 		: `<p class="v7c-fine">${dotFor('ok')}<b>Stackstead is up to date.</b><span>${esc(s.version)}, checked an hour ago. <a class="link" href="#/server/${s.id}/settings/updates">How updates arrive</a></span></p>`
-	const fact = (k, v, n = '') => `<div><dt>${k}</dt><dd>${v}</dd>${n ? `<dd class="n">${n}</dd>` : ''}</div>`
-	return `<div class="v7c">
+	const facts = [
+		['rocket', 'Stackstead', esc(s.version), upd ? esc(s.latest) + ' is ready' : 'Up to date'],
+		['globe', 'Address', '<span class="mono">control.kraftysprouts.app</span>', 'HTTPS, renewed by itself'],
+		['shield', 'Its own backup', 'Last night, 03:30', 'To R2 · <a class="link" href="#/backups">Backups</a>'],
+		...(LATER ? [['database', 'Its own database', 'PostgreSQL 18, 1.4 GB', 'Apps, settings, history']] : []),
+		['cpu', 'Machine', `${s.vcpu} vCPU, ${fmtMb(s.ramMb)}`, LATER ? esc(madeOf(s)) : ''],
+		['box', 'Runs only Stackstead', 'No apps', 'A busy app can never slow the dashboard'],
+	]
+	return `<div class="v7c ctl11">
 		${strip}
 		${srv7Cards(s)}
-		<section>
-			<div class="sec-h"><h2 class="h2">Servers it looks after <span class="sub num">${hosts().length}</span></h2><a class="btn ghost sm" href="#/new/server">${ic('plus', 'sm')}Add a server</a></div>
-			<div class="tb7" style="--cols:minmax(160px,1.2fr) minmax(150px,1fr) 130px ${LATER ? '110px ' : ''}90px 40px">
-				<div class="tb7-h" aria-hidden="true"><span>Server</span><span>State</span><span>Helper</span>${LATER ? '<span>Answers in</span>' : ''}<span>Apps</span><span></span></div>
-				${hosts().map((h) => `<div class="tb7-r">
-					<a class="tb7-n" href="#/server/${h.id}"><span class="s7ic">${ic('server', 'sm')}</span><span><b>${esc(h.name)}</b><small>${esc(madeOf(h))}</small></span></a>
-					<span>${srvUnreachable(h) ? stateHTML({ tone: 'bad', word: 'Visitors cannot reach it' }) : stateHTML({ tone: h.status, word: h.status === 'warn' ? 'Disk ' + diskPct(h) + '% full' : 'Healthy' })}</span>
-					<span class="num">${esc(s.version)}</span>
-					${LATER ? `<span class="num">${h.latency} ms</span>` : ''}
-					<span class="num">${appsOn(h.id).length}</span>
-					<a class="tb7-a" href="#/server/${h.id}" aria-label="Open">${ic('right', 'sm muted')}</a>
-				</div>`).join('')}
-			</div>
-		</section>
-		<section class="v7c-made"><h2 class="h2">What it is</h2><dl class="v7c-facts">
-			${fact('Stackstead', esc(s.version), upd ? esc(s.latest) + ' is ready' : 'Up to date')}
-			${fact('Address', '<span class="mono">control.kraftysprouts.app</span>', 'HTTPS, renewed by itself')}
-			${fact('Its own database', 'PostgreSQL 18, 1.4 GB', 'Apps, settings, history')}
-			${fact('Its own backup', 'Last night, 03:30', 'To R2, kept 30 days · <a class="link" href="#/backups">Backups</a>')}
-			${fact('Machine', `${s.vcpu} vCPU, ${fmtMb(s.ramMb)}`, LATER ? esc(madeOf(s)) : `${s.diskGb} GB disk, ${esc(s.arch)}`)}
-			${fact('Runs only Stackstead', 'No apps', 'A busy app can never slow the dashboard')}
-		</dl></section>
-	</div>`
+		<div class="ctlGrid11">
+		<section class="panel8 looks11"><header><h2>Servers it looks after ${amount8(hosts().length)}</h2><a class="btn sm" href="#/new/server">${ic('plus', 'sm')}Add a server</a></header>
+			${hosts().map((h) => { const st = srvUnreachable(h) ? ['bad', 'Visitors cannot reach it'] : [h.status, h.status === 'warn' ? 'Disk ' + diskPct(h) + '% full' : 'Healthy']; return `<a href="#/server/${h.id}">${serverMark82(h)}<span><b>${esc(h.name)}</b><small>${h.vcpu} vCPU, ${fmtMb(h.ramMb)}</small></span>
+				<span>${badge8(st[0], st[1])}</span><span><small>Helper</small>${esc(s.version)}</span><span><small>Answers in</small>${h.latency} ms</span><span><small>Apps</small>${appsOn(h.id).length}</span>${ic('right', 'sm')}</a>` }).join('') || '<p class="empty8">No server has joined this workspace yet.</p>'}</section>
+		<section class="panel8 is11"><header><h2>What it is</h2></header>${facts.map(([i, k, v, n]) => `<div class="flex10">${ic(i)}<span><small>${k}</small><b>${v}</b>${n ? `<small>${n}</small>` : ''}</span></div>`).join('')}</section>
+		</div></div>`
 }
 
 function srv7Terminal(s) {
@@ -10675,10 +10773,11 @@ VIEWS.server = (r) => {
 	if (!s) return VIEWS.notfound()
 	const isCtl = s.role === 'control'
 	// Its helper's own log, as the dashboard has; the control server has its own Activity too (ctlact7.js, #1331).
-	const tabs = [SRV_TABS[0], ['logs', 'Logs'], SRV_TABS[1], ...(isCtl ? [['activity', 'Activity']] : []), SRV_TABS[2]]
+	const tabs = [SRV_TABS[0], ['logs', 'Logs'], ...(isCtl && !LATER ? [] : [SRV_TABS[1]]), ...(isCtl ? [['activity', 'Activity']] : []), SRV_TABS[2]]
 	const tab = tabs.some((t) => t[0] === r.tab) ? r.tab : 'overview'
 	const noReach = srvUnreachable(s)
-	const parts = [
+	// The control server reports its helper and its updates, nothing else; it has no terminal.
+	const parts = isCtl && !LATER ? [['Helper', 'ok', 'Stackstead ' + s.version], ['Updates', 'ok', 'Checked an hour ago']] : [
 		['Helper', 'ok', isCtl ? 'Stackstead ' + s.version : LATER ? 'Connected, ' + s.latency + ' ms' : 'Connected, ' + control().version],
 		['Docker', 'ok', '28.1'],
 		['Proxy', noReach ? 'bad' : 'ok', noReach ? 'Not reachable on 80 and 443' : 'Answers from outside'],
@@ -10691,7 +10790,7 @@ VIEWS.server = (r) => {
 	<header class="app-head">
 		<div class="app-id">${isCtl ? `<span class="logo" style="width:46px;height:46px;border-radius:13px">${LOGO}</span>` : `<span class="mono-tile lg" style="--h:220">${ic('server')}</span>`}<div style="min-width:0">
 			<h1 class="h1">${esc(s.name)} ${stateHTML(state)}</h1>
-			<p class="app-meta"><span>${isCtl ? 'Control server, runs Stackstead ' + esc(s.version) : plural(appsOn(s.id).length, 'app')}</span>${LATER ? `<span>${esc(madeOf(s))}</span>` : ''}<button class="mono" data-act="copy" data-what="Address" data-a="${s.ip}">${s.ip} ${ic('copy', 'sm')}</button></p>
+			<p class="app-meta"><span>${isCtl ? 'Control server, runs Stackstead ' + esc(s.version) : plural(appsOn(s.id).length, 'app')}</span>${LATER ? `<span>${esc(madeOf(s))}</span>` : ''}${isCtl && !LATER ? '' : `<button class="mono" data-act="copy" data-what="Address" data-a="${s.ip}">${s.ip} ${ic('copy', 'sm')}</button>`}</p>
 			<p class="sv7-parts">${parts.map(([n, t, w]) => `<span>${dotFor(t)}<b>${n}</b><span class="muted">${w}</span></span>`).join('')}</p>
 		</div></div>
 		<div class="row-flex" style="gap:8px">
@@ -10859,9 +10958,9 @@ VIEWS.home = () => {
 
 </script>
 	<script>
-// Home, V7, for a workspace with no app yet (#1801). The first-run guide that
+// Home, for a workspace with no app yet (#1801). The first-run guide that
 // FirstRun.tsx shows: the steps tick themselves from real data (a server has
-// joined, an app was added, its first deploy is live), drawn in v7's cards.
+// joined, an app was added, its first deploy is live), one list, the step to do now standing out.
 // The sample is the owner's case, a second workspace (Tecky Planet) with one
 // server and no app: step 1 is ticked, step 2 is the one to do, step 3 waits.
 // Opens at #/home-empty; with ?empty=none before the # (index.html?empty=none#/home-empty)
@@ -10906,22 +11005,19 @@ VIEWS['home-empty'] = () => {
 	const hasApp = FIRST_RUN.apps > 0
 	const hasDeploy = FIRST_RUN.deploys > 0
 	const steps = [
-		{ done: hasServer, title: 'Join your first server', text: 'One command on any Ubuntu or Debian machine. It joins in about a minute.', act: `<a class="btn primary sm" href="#/new/server">${ic('plus', 'sm')}Add a server</a>` },
-		{ done: hasApp, title: 'Add your first app', text: 'Pick its GitHub repository. Stackstead reads it and proposes its parts, server and variables.', act: hasServer ? `<a class="btn primary sm" href="#/new/app">${ic('plus', 'sm')}Add an app</a>` : '', note: 'Once a server has joined.' },
+		{ done: hasServer, title: 'Join your first server', text: 'One command on any Ubuntu or Debian machine. It joins in about a minute.', act: `<a class="btn primary" href="#/new/server">${ic('plus')}Add a server</a>` },
+		{ done: hasApp, title: 'Add your first app', text: 'Pick its GitHub repository. Stackstead reads it and proposes its parts, server and variables.', act: hasServer ? `<a class="btn primary" href="#/new/app">${ic('plus')}Add an app</a>` : '', note: 'Once a server has joined.' },
 		{ done: hasDeploy, title: 'Deploy it', text: 'Adding an app ends with its first deploy. Stackstead starts it and checks it is answering.', act: '', note: 'Ticks when the app is live.' },
 	]
 	// The first step still to do is the one that gets the filled button.
-	const now = steps.findIndex((s) => !s.done)
-	return `<div class="v7c h7 h7e">
-		<header class="h7-head"><h1 class="h7-say">Welcome to Stackstead. <span>Three steps to your first app.</span></h1><p class="lead">Each step ticks itself when it is done.</p></header>
-		<section aria-label="Getting started">
-			<ol class="h7e-steps">${steps.map((s, i) => `<li class="v7c-card h7e-step ${s.done ? 'is-done' : i === now ? 'is-now' : ''}">
-				<span class="h7e-n num">${s.done ? ic('check', 'sm') : i + 1}</span>
-				<h2 class="h7e-t">${s.title}</h2>
-				<p class="h7e-c">${s.text}</p>
-				<div class="h7e-a">${s.done ? `<span class="h7e-ok">Done</span>` : i === now && s.act ? s.act : `<span class="h7e-note">${s.note}</span>`}</div>
-			</li>`).join('')}</ol>
-		</section>
+	const now = steps.findIndex((s) => !s.done), done = steps.filter((s) => s.done).length
+	return `<div class="start10 first11">
+		<section class="surface10 hello11"><div><h1>Welcome to Stackstead.</h1><p>Three steps to your first app. Each step ticks itself when it is done.</p>
+			<div class="prog11"><progress max="${steps.length}" value="${done}" aria-label="Steps done"></progress><small>${done} of ${steps.length} done</small></div></div>${layers11()}</section>
+		<ol class="surface10 todo11" aria-label="Getting started">${steps.map((s, i) => `<li class="${s.done ? 'done11' : i === now ? 'now11' : ''}" ${i === now ? 'aria-current="step"' : ''}>
+			<span class="num11">${s.done ? ic('check', 'sm') : i + 1}</span>
+			<div><h2>${s.title}</h2><p>${s.text}</p></div>
+			${s.done ? badge8('ok', 'Done') : i === now && s.act ? s.act : `<small>${s.note}</small>`}</li>`).join('')}</ol>
 	</div>`
 }
 

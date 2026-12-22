@@ -181,7 +181,7 @@ ACT.joinCopy = () => {
 	if (S.join.phase !== 'name') return
 	S.join.phase = 'wait'; S.join.t0 = Date.now()
 	render()
-	setTimeout(() => { if (S.join.phase === 'wait') { S.join.phase = 'joining'; S.join.shown = 0; render(); joinStep() } }, 4200)
+	setTimeout(() => { if (S.join.phase === 'wait') { S.join.phase = 'joining'; S.join.shown = LATER ? 0 : JOIN_STEPS.length; joinStep() } }, 4200)
 }
 function joinStep() {
 	if (S.join.phase !== 'joining') return
@@ -198,32 +198,27 @@ function joinStep() {
 }
 BIND.joinwait = () => dur((Date.now() - S.join.t0) / 1000)
 BIND.joinleft = () => { const s = Math.max(0, 3600 - (Date.now() - S.join.t0) / 1000); return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') }
+// As web/src/routes/servers/AddServerPage.tsx: a name, one command, and the page moves on when
+// the server calls in. What it will do, the setup steps and what was decided are for later (#2091).
 VIEWS.joinServer = () => {
-	const J = S.join
+	const J = S.join, ready = J.phase === 'ready', waiting = J.phase === 'wait' || J.phase === 'joining'
 	const roles = [['apps', 'Run apps and build them'], ['run', 'Run apps only'], ['build', 'Builds only']]
-	const steps = J.phase === 'joining' || J.phase === 'ready' ? `<section class="sec"><h2 class="h2">${J.phase === 'ready' ? ic('okc', 'ok-t') + esc(J.name) + ' is ready' : ic('spin', 'spin brand-t') + esc(J.name) + ' is joining'}</h2>
-		<div class="dsteps" style="margin-left:0">${JOIN_STEPS.map(([t, d], i) => i < J.shown ? `<div class="dstep done" style="align-items:start">${ic('okc', 'ok-t')}<span><b style="font-weight:500;color:var(--ink)">${t}</b><span class="small muted" style="display:block">${d}</span></span><time></time></div>` : i === J.shown && J.phase === 'joining' ? `<div class="dstep at">${ic('spin', 'spin brand-t')}<span>${t}</span><time></time></div>` : `<div class="dstep">${ic('minus')}<span>${t}</span><time></time></div>`).join('')}</div></section>` : ''
-	const fits = ['Happy', 'SISE', 'ImagePressor', 'almanica']
-	const ready = J.phase === 'ready' ? `<section class="sec"><h2 class="h2">Decided for it</h2>
-			<div style="margin-top:4px">
-				<div class="sline" style="border-top:0"><div class="sl"><span>Builds run here</span><span class="sh">2 vCPU and 4 GB are enough to build while its apps run.</span></div>${sw(J.role !== 'run', 'joinRole', J.role === 'run' ? 'apps' : 'run')}</div>
-				<div class="sline"><div class="sl"><span>Security updates install by themselves at 03:00</span><span class="sh">Your time (${tzOffset()}). A restart, when one is needed, waits for you.</span></div>${sw(true, 'noop')}</div>
-				<div class="sline"><div class="sl"><span>Firewall on</span><span class="sh">22, 80 and 443 open; everything else closed.</span></div>${sw(true, 'noop')}</div>
-			</div></section>
-		<section class="sec"><h2 class="h2">What fits on it</h2><p class="muted" style="margin-top:6px">${fits.join(', ')} would each fit with room to spare. Telema would too (2.2 GB); biobele would not (3 GB of workers).</p>
-			<div class="row-flex" style="margin-top:14px"><button class="btn primary" data-act="addTo" data-a="${J.name}">${ic('plus')}Add its first app</button><a class="btn ghost" href="#/server/${J.name}">Open ${esc(J.name)}</a></div></section>` : ''
-	return `<header><h1 class="h1">Add a server</h1><p class="lead">Any machine with Ubuntu or Debian and a public address. One command joins it.</p></header>
-	<div style="max-width:720px;margin-top:26px">
-		<section><h2 class="h2">Name it, and what it will do</h2>
-			<div class="row-flex" style="margin-top:12px;gap:12px"><input class="input mono" id="joinname" style="width:200px" value="${esc(J.name)}" data-in="joinName" ${J.phase !== 'name' ? 'disabled' : ''} aria-label="Server name">${segHTML('joinRole', roles, J.role, 'sm')}</div>
-			<p class="small muted" style="margin-top:8px">Not sure? Keep the usual choice. Once Stackstead sees how big the machine is, it says if another would suit it better.</p>
-		</section>
-		<section class="sec"><h2 class="h2">Run this on it, as root</h2>
-			<div class="cmd"><span id="joincmd">${esc(joinCmd())}</span><button class="btn xs" data-act="joinCopy">${ic('copy')}Copy</button></div>
-			<p class="small muted" style="margin-top:8px">The code in it works once, for an hour (${live('joinleft')} left). It installs Docker, Stackstead’s helper and the proxy, and brings the system up to date.${LATER ? ' <button class="ulink" data-act="openSite" data-a="hetzner.com">Or have Stackstead create one at Hetzner</button>' : ''}</p>
-			${J.phase === 'wait' ? `<p class="wait"><span class="radar"></span>Waiting for ${esc(J.name)} to call in… <span class="mono muted">${live('joinwait')}</span></p>` : J.phase === 'name' ? `<p class="small muted" style="margin-top:14px">${ic('info', 'sm')} Copy the command; this page moves on by itself when the server calls in.</p>` : ''}
-		</section>
-		${steps}${ready}
-	</div>`
+	const steps = LATER && (J.phase === 'joining' || ready) ? block10('server', 'Setting it up', `<div class="checks10">${JOIN_STEPS.map(([t, d], i) => `<div class="flex10 ${i < J.shown ? 'done10' : i === J.shown ? 'now10' : ''}">${i < J.shown ? ic('okc') : i === J.shown ? ic('spin', 'spin') : ic('clock')}<span>${t}${i < J.shown ? `<small>${d}</small>` : ''}</span></div>`).join('')}</div>`) : ''
+	return `<div class="start10 join11">
+		<header class="head10"><div><h1 tabindex="-1">Add a server</h1><p>Any machine with Ubuntu or Debian and a public address. One command joins it.</p></div>
+			<ol class="steps10" aria-label="Progress">${['Name', 'Run the command', 'Connected'].map((t, i) => { const at = ready ? 3 : waiting ? 1 : 0; return `<li ${i === at ? 'aria-current="step"' : ''} class="${i < at ? 'past10' : ''}"><span>${i < at ? ic('check', 'sm') : i + 1}</span>${t}</li>` }).join('')}</ol></header>
+		<div class="split10"><div class="sections10">
+			${ready ? `<section class="surface10 end11" role="status"><span class="workIcon10 ok">${ic('okc')}</span><h2>${esc(J.name)} called in.</h2><p>It is ready for its first app.</p>
+				<div class="acts11"><button class="btn primary" data-act="addTo" data-a="${J.name}">${ic('plus')}Add its first app</button><a class="btn" href="#/server/${J.name}">Open ${esc(J.name)}</a></div></section>` : ''}
+			${block10('server', 'Name', `<label class="inputFlow10">Server name<input class="input mono" id="joinname" value="${esc(J.name)}" data-in="joinName" ${J.phase !== 'name' ? 'disabled' : ''} autocomplete="off"><small>Lowercase letters, numbers and hyphens. The machine’s own hostname is not changed.</small></label>
+				${LATER ? `<div class="role11">${segHTML('joinRole', roles, J.role, 'sm')}</div>` : ''}`)}
+			${ready ? '' : block10('terminal', 'Run this on it, as root', `<div class="cmd"><span id="joincmd" tabindex="0">${esc(joinCmd())}</span><button class="btn xs" data-act="joinCopy">${ic('copy')}Copy</button></div>
+				<p class="note10">The code in it works once, for an hour (${live('joinleft')} left).</p>
+				<div class="call11 ${waiting ? 'on11' : ''}" role="status">${waiting ? '<span class="radar"></span>' : ic('info')}<span><b>${waiting ? 'Waiting for ' + esc(J.name) + ' to call in' : 'Copy the command and run it'}</b><small>${waiting ? `This page moves on by itself. ${live('joinwait')}` : 'This page moves on by itself when the server calls in.'}</small></span></div>`)}
+			${steps}
+		</div>
+		<aside class="surface10 need11"><h2>Before you start</h2>
+			${[['server', 'System', 'Ubuntu 26.04 or 24.04, Debian 13 or 12'], ['globe', 'Public address', 'So visitors and Stackstead can reach it'], ['key', 'Root', 'To run the command once']].map(([i, t, d]) => `<div class="flex10">${ic(i)}<span><b>${t}</b><small>${d}</small></span></div>`).join('')}
+			<h2>What the command does</h2><ol><li>Checks the system</li><li>Installs Stackstead’s helper</li><li>Calls in here by itself</li></ol></aside></div></div>`
 }
 ACT.noop = () => toast('Kept on', 'Change it later in the server’s Settings.')

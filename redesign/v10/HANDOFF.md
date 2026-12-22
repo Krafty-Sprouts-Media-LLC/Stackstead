@@ -93,26 +93,23 @@ Routes and files are in `web/src/test/parity.ts`. Open the drawing at `#/<place>
 | Add an app | `#/new/app`, or `add-app.html` alone: source, configure, deploy | A Compose file with more than four services, or that builds; running a database as written instead of managed, and its files; shared variables; which Compose file is read, when there are several; the To do an app starts with; looking for data an earlier run left; Import a Compose file again |
 | Deployments, one deployment | `#/deployments`, `#/deploy/d-3118` | The plain words of what happened (below) |
 | Servers, a server | `#/servers`, `#/server/apps-01`, `/logs`, `/terminal`, `/settings` | Volumes nothing uses (Review); updates of the helper; a server that is away |
-| Control server | `#/server/control-01`, `/logs`, `/activity`, `/settings` | Moving it; its recovery |
-| Add a server | `#/new/server` | |
+| Control server | `#/server/control-01`, `/logs`, `/activity`, `/settings` | Moving it; its recovery; an update that failed; no update source set |
+| Add a server | `#/new/server`: copy the command to see it wait, then connect | An error making the command; who may add one |
 | Backups, a restore | `#/backups`, `#/restore/telema` | Restore tests; kept restore points; deleted apps |
 | Alerts, Activity, Addresses | `#/alerts`, `#/activity`, `#/addresses` | |
 | Workspace settings | `#/settings` | Passkeys and two-step; the backup key and recovery kit |
 | Imports | `#/moves` | Every step and refusal under `imports/`: the drawing shows a short sample |
 | Look inside a database | `#/app/telema/database/pg` | MariaDB, MySQL, Redis and ClickHouse; the owner's window for changes; the real SQL rules |
-| Signing in | `#/signin`, `#/forgot`, `#/setup`, `#/invite/m3x`, `#/github` | The two-step code |
+| Signing in | `#/signin`, `/wrong`, `/nomail`, `/code`; `#/forgot`, `/sent`; `#/reset/k7q`, `/used`; `#/setup`; `#/invite/m3x`, `/account`, `/used` | Signed in as someone else on an invitation; setup already done; no workspace yet |
+| Back from GitHub | `#/github/made`, `/added`, `/waiting`, `/failed` | The reason the control server gives for a failure |
 
-**One deployment.** v10 draws steps and a log. Since #1794 the page tells what happened in plain sentences, which the owner approved on 2026-12-11. Build v10's layout and keep those sentences in it.
+**One deployment.** v10 draws steps and a log. Since #1794 the page tells what happened in plain sentences, which the owner approved on 2026-12-11. Build v10's layout exactly, with nothing added to it: choosing a step shows its sentence (`deployments/plain.ts`) as one line above the log.
 
 **Orbit** shows declared links between parts, never traffic. Its dots are decoration: never call them requests. Above ten parts, open on List.
 
 ## Words the drawing uses about itself
 
-"Simulated deployment", "Preview", "sample", "example", "No server changes": the drawing says these because nothing in it is real. Never copy them into the dashboard. Use today's words there.
-
-## Not redesigned yet
-
-These open in the drawing in v10's frame but are still v7 inside. **Do not build them from it.** They are being drawn: Add a server, the GitHub page, the control server, the first run, signing in.
+"Simulated deployment", "Preview", "sample", "example", "No server changes", and the "Drawing" row of links on top of the signing-in and GitHub pages: the drawing says these because nothing in it is real. Never copy them into the dashboard. Use today's words there.
 
 ## Checking your work
 
