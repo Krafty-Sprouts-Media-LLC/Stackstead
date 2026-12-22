@@ -211,6 +211,10 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 		if p.db != nil && databases.MySQLLike(p.db.Engine) {
 			refuse(p.name + " is a MariaDB or MySQL database, which a move does not copy yet, so this app cannot be moved for now.")
 		}
+		// The same for ClickHouse (#2086): its data would stay behind.
+		if p.db != nil && p.db.Engine == databases.ClickHouse {
+			refuse(p.name + " is a ClickHouse database, which a move does not copy yet, so this app cannot be moved for now.")
+		}
 	}
 	users, err := c.mainUsers(ctx, ws, env, &r)
 	if err != nil {

@@ -917,6 +917,53 @@ describe('Add an app', () => {
 		expect(screen.queryByRole('switch', { name: 'Leave app out' })).toBeNull()
 	})
 
+	it('of several parts on the web, the address goes to web, or to the one picked (#2085)', async () => {
+		const one = happy.parts[0]
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: {
+					proposal: {
+						...happy,
+						variables: [],
+						parts: [
+							{ ...one, name: 'jobs', port: 8788 },
+							{ ...one, name: 'web', port: 8790 },
+						],
+					},
+					servers: [{ ...test01, addressDomain: '203-0-113-7.sslip.io' }],
+				},
+			},
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1', 'v2'],
+					databaseIds: [],
+					services: { jobs: 'v1', web: 'v2' },
+				},
+			},
+			'POST /api/v1/workspaces/w1/services/v2/domains': { status: 201, body: {} },
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+			'GET /api/v1/workspaces/w1/deployments/d1': { body: { id: 'd1', status: 'running', log: '' } },
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		// jobs is listed first, and web has the address.
+		expect(await screen.findByText('https://web.203-0-113-7.sslip.io')).toBeInTheDocument()
+		const pick = screen.getByRole('radiogroup', { name: 'The part its address opens' })
+		await userEvent.click(within(pick).getByRole('radio', { name: 'jobs' }))
+		expect(screen.getByText('https://jobs.203-0-113-7.sslip.io')).toBeInTheDocument()
+		await userEvent.click(within(pick).getByRole('radio', { name: 'web' }))
+		await userEvent.click(screen.getByRole('radio', { name: 'My own domain' }))
+		await userEvent.type(screen.getByPlaceholderText('happy.example.com'), 'count.example.com')
+		await deployHere()
+		expect(await screen.findByText('Deploying Happy')).toBeInTheDocument()
+		expect(calls.find((c) => c.path.endsWith('/services/v2/domains'))?.body).toEqual({
+			host: 'count.example.com',
+		})
+	})
+
 	it('a failed domain is tried again without making the app twice (review 6)', async () => {
 		let domainTries = 0
 		const calls = api({

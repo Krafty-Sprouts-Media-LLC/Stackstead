@@ -315,6 +315,15 @@ func TestCheckRefusesAMySQLLikePart(t *testing.T) {
 	}
 }
 
+// Nor a ClickHouse part (#2086).
+func TestCheckRefusesAClickHousePart(t *testing.T) {
+	w := setup(t)
+	w.exec(`update services set settings = jsonb_set(settings, '{database,engine}', '"clickhouse"') where id = $1`, w.db)
+	if r := w.check(); !has(r, "db is a ClickHouse database, which a move does not copy yet") {
+		t.Fatalf("refusals = %q", r.Refusals)
+	}
+}
+
 // #1434 item 2: a server with no public address cannot be forwarded to:
 // a warning, not a refusal (it may be reached another way).
 func TestCheckWarnsWhenTheNewServerHasNoPublicAddress(t *testing.T) {
