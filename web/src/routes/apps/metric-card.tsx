@@ -98,7 +98,7 @@ export function Card({
 		<article
 			data-v7={v7}
 			className={cn(
-				'flex min-w-0 flex-col rounded-card px-5 pt-4.5 pb-4 shadow-line',
+				'flex min-w-0 flex-col rounded-card bg-surface px-5 pt-4.5 pb-4 shadow-line',
 				bad && 'shadow-bad-edge',
 			)}
 		>

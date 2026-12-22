@@ -507,7 +507,7 @@ export function AppLogs({
 			<section
 				aria-label="Lines"
 				data-v7="l7-panel"
-				className="flex h-logs min-h-130 min-w-0 flex-col overflow-hidden rounded-16 shadow-line"
+				className="flex h-logs min-h-130 min-w-0 flex-col overflow-hidden rounded-16 bg-surface shadow-line"
 			>
 				<div
 					data-v7="l7-top"

@@ -44,7 +44,7 @@ export function RepoPicker({
 				/>
 			</label>
 			<ul
-				className="max-h-72 divide-y divide-line overflow-auto rounded-lg ring-1 ring-line"
+				className="max-h-72 divide-y divide-line overflow-auto rounded-lg bg-surface ring-1 ring-line"
 				aria-label="Repositories"
 			>
 				{shown.map((r) => {

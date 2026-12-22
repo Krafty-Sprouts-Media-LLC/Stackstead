@@ -89,7 +89,12 @@ export function LinedTable<T>({
 	const line = 'grid grid-cols-(--cols) items-center gap-4 px-4.5'
 	return (
 		// A real table laid out as a grid: every row uses the header's column template.
-		<div className={cn('@container overflow-x-auto rounded-card ring-1 ring-line ring-inset', className)}>
+		<div
+			className={cn(
+				'@container overflow-x-auto rounded-card bg-surface ring-1 ring-line ring-inset',
+				className,
+			)}
+		>
 			<table aria-label={label} className="block w-full">
 				<thead className={hideHead ? 'sr-only' : 'block @max-row:sr-only'}>
 					<tr

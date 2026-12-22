@@ -168,7 +168,7 @@ export function AppList({ ws }: { ws: string }) {
 						) : a.need > 0 ? (
 							<span
 								data-v7="count-row"
-								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-err px-1.25 text-mini font-medium text-brand-ink tabular-nums"
+								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-err-ink px-1.25 text-mini font-medium text-brand-ink tabular-nums"
 								role="img"
 								aria-label={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
 								data-tip={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
@@ -178,7 +178,7 @@ export function AppList({ ws }: { ws: string }) {
 						) : a.backup > 0 ? (
 							<span
 								data-v7="count-row"
-								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-warn px-1.25 text-mini font-medium text-brand-ink tabular-nums"
+								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-warn-ink px-1.25 text-mini font-medium text-brand-ink tabular-nums"
 								role="img"
 								aria-label={`${a.backup} ${a.backup === 1 ? 'backup problem' : 'backup problems'}`}
 								data-tip={`${a.backup} ${a.backup === 1 ? 'backup problem' : 'backup problems'}`}

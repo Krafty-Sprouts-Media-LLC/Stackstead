@@ -586,7 +586,7 @@ function FolderView({
 				{/* biome-ignore lint/a11y/noStaticElementInteractions: dropping files is a shortcut for Upload. */}
 				<div
 					data-v7="f7-table"
-					className="overflow-hidden rounded-card shadow-line"
+					className="overflow-hidden rounded-card bg-surface shadow-line"
 					onDragOver={(e) => writable && e.preventDefault()}
 					onDrop={drop}
 				>
@@ -964,7 +964,7 @@ function OpenFile({
 		<aside
 			data-v7="f7-open"
 			aria-label={entry.name}
-			className="grid gap-2.5 rounded-card px-4 py-3.5 shadow-line"
+			className="grid gap-2.5 rounded-card bg-surface px-4 py-3.5 shadow-line"
 		>
 			<div data-v7="f7-oh" className="flex flex-wrap items-center gap-2">
 				<Glyph name="braces" size="sm" />

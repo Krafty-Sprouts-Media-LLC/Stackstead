@@ -1157,7 +1157,7 @@ export function AppVariables({
 					<section
 						data-v7="v7-env"
 						aria-label=".env file"
-						className="mt-4.5 overflow-hidden rounded-card shadow-line"
+						className="mt-4.5 overflow-hidden rounded-card bg-surface shadow-line"
 					>
 						<header
 							data-v7="v7-env-h"
@@ -1288,7 +1288,7 @@ export function AppVariables({
 							</ul>
 						</section>
 					)}
-					<div data-v7="v7-table" className="overflow-hidden rounded-card shadow-line">
+					<div data-v7="v7-table" className="overflow-hidden rounded-card bg-surface shadow-line">
 						<div
 							data-v7="v7-head"
 							aria-hidden="true"

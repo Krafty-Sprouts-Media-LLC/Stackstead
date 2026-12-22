@@ -280,7 +280,7 @@ function Requests({
 			</div>
 			{open && (
 				<>
-					<ul data-v7="d7-req-list" className="overflow-hidden rounded-card shadow-line">
+					<ul data-v7="d7-req-list" className="overflow-hidden rounded-card bg-surface shadow-line">
 						{triggers.length === 0 && (
 							<li className="py-9 text-center text-ink-3">Nothing has asked for a deploy yet.</li>
 						)}
@@ -363,7 +363,7 @@ function RollBack({
 			tabIndex={-1}
 			aria-label="Roll back"
 			data-v7="d7-roll"
-			className="grid gap-3 rounded-card px-6 py-4.5 shadow-line outline-none"
+			className="grid gap-3 rounded-card bg-surface px-6 py-4.5 shadow-line outline-none"
 		>
 			<p className="text-h2 font-semibold">Roll {appName} back to which deploy?</p>
 			<div className="grid gap-1.5">
@@ -527,7 +527,11 @@ export function AppDeployments({
 	const startedCtx = { me: myId, branch, waitedForChecks }
 	return (
 		<div data-v7="d7" className="mt-6.5 grid min-h-0 gap-7">
-			<section aria-label="Live now" data-v7="d7-live" className="overflow-hidden rounded-card shadow-line">
+			<section
+				aria-label="Live now"
+				data-v7="d7-live"
+				className="overflow-hidden rounded-card bg-surface shadow-line"
+			>
 				<div data-v7="d7-lh" className="flex flex-wrap justify-between gap-4 bg-side px-6 py-5">
 					<div className="min-w-0">
 						<p data-v7="d7-lk" className="text-note font-medium text-ok-ink">
@@ -672,7 +676,7 @@ export function AppDeployments({
 				<ul
 					aria-label="Deploys"
 					data-v7="d7-list"
-					className="m-0 list-none overflow-hidden rounded-card p-0 shadow-line"
+					className="m-0 list-none overflow-hidden rounded-card bg-surface p-0 shadow-line"
 				>
 					{shown.length === 0 && all.isSuccess && (
 						<li data-v7="d7-empty" className="py-9 text-center text-ink-3">

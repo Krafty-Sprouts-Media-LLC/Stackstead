@@ -250,7 +250,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 			/>
 
 			<div className="mt-5.5 grid grid-cols-1 gap-3.5 bk:grid-cols-2">
-				<div className="grid content-start gap-2.5 rounded-card px-5 py-4 ring-1 ring-line ring-inset">
+				<div className="grid content-start gap-2.5 rounded-card bg-surface px-5 py-4 ring-1 ring-line ring-inset">
 					<p className="text-note text-ink-3">The last 14 nights</p>
 					<ol aria-label="The last 14 nights" className="flex gap-1">
 						{ns.map((n) => (

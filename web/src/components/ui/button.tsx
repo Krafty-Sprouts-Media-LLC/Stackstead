@@ -16,7 +16,7 @@ const variants = cva(
         outline: "bg-surface text-ink shadow-edge hover:bg-fill aria-expanded:bg-fill",
         secondary: "bg-fill text-ink hover:bg-fill-2 aria-expanded:bg-fill-2",
         ghost: "bg-transparent text-ink hover:bg-fill aria-expanded:bg-fill",
-        destructive: "bg-transparent text-err-ink shadow-edge hover:bg-fill",
+        destructive: "bg-surface text-err-ink shadow-edge hover:bg-fill",
         link: "text-brand underline-offset-4 hover:underline",
       },
       size: {

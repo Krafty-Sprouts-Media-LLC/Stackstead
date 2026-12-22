@@ -149,8 +149,8 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
 		const count = await within(within(nav).getByRole('link', { name: /^Alerts/ })).findByText('2')
-		expect(count).toHaveClass('bg-warn')
-		expect(count).not.toHaveClass('bg-err')
+		expect(count).toHaveClass('bg-warn-ink')
+		expect(count).not.toHaveClass('bg-err-ink')
 	})
 
 	it('turns the Alerts count red while an outage is open', async () => {
@@ -158,7 +158,7 @@ describe('the sidebar, V7 (redesign/v7 side7.js)', () => {
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
 		const count = await within(within(nav).getByRole('link', { name: /^Alerts/ })).findByText('2')
-		expect(count).toHaveClass('bg-err')
+		expect(count).toHaveClass('bg-err-ink')
 	})
 
 	it('Apps is the word, projects the address', async () => {

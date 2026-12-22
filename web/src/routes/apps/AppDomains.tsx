@@ -390,7 +390,7 @@ export function AppDomains({
 				n={lines.length}
 				note={`Reach ${web.map((p) => p.name).join(' and ')} over HTTPS`}
 			/>
-			<div data-v7="dm7-table" className="rounded-card shadow-line">
+			<div data-v7="dm7-table" className="rounded-card bg-surface shadow-line">
 				<div
 					data-v7="dm7-head"
 					aria-hidden="true"
@@ -831,7 +831,7 @@ export function AppDomains({
 				n={shown.length}
 				note={`How ${app}’s parts reach each other, by name${server ? `, on ${server}` : ''}`}
 			/>
-			<div data-v7="dm7-table" className="rounded-card shadow-line">
+			<div data-v7="dm7-table" className="rounded-card bg-surface shadow-line">
 				<div
 					data-v7="dm7-head"
 					aria-hidden="true"

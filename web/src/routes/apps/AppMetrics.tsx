@@ -282,7 +282,7 @@ export function AppMetrics({
 						<Glyph name="arrow" size="sm" />
 					</Go>
 				</div>
-				<div data-v7="m7-table" className="overflow-hidden rounded-card shadow-line">
+				<div data-v7="m7-table" className="overflow-hidden rounded-card bg-surface shadow-line">
 					<div
 						data-v7="m7-head"
 						aria-hidden="true"

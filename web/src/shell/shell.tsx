@@ -176,8 +176,8 @@ function Count({ n, tone }: { n?: number; tone?: 'brand' | 'err' | 'warn' }) {
 				'ml-auto font-medium text-ink-3 tabular-nums',
 				tone ? 'grid h-4.5 min-w-4.5 place-items-center rounded-pill px-1.25 text-mini' : 'text-xs',
 				tone === 'brand' && 'bg-brand text-brand-ink',
-				tone === 'err' && 'bg-err text-brand-ink',
-				tone === 'warn' && 'bg-warn text-brand-ink',
+				tone === 'err' && 'bg-err-ink text-brand-ink',
+				tone === 'warn' && 'bg-warn-ink text-brand-ink',
 			)}
 		>
 			{n}
@@ -291,7 +291,7 @@ function BellLink({ ws }: { ws: string }) {
 					aria-hidden
 					className={cn(
 						'absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-tag font-semibold',
-						outage ? 'bg-err text-surface' : 'bg-warn-soft text-warn-ink',
+						outage ? 'bg-err-ink text-surface' : 'bg-warn-soft text-warn-ink',
 					)}
 				>
 					{n}
