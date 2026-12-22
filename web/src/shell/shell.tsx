@@ -1,23 +1,24 @@
-// The app's frame. The sidebar is V7's (redesign/v7 views/side7.js, approved
-// 2026-11-30): the workspace; Find and New in one row; Home, Deployments and
-// Alerts; your apps and your servers listed (side-lists.tsx), the control server
-// first; the workspace's Backups, Addresses and Activity; you and a Settings
-// gear at its foot. The top bar is v6's (redesign/v6 app.js chrome()): where you
-// are, what is deploying, the bell, light or dark, and the assistant, which has
-// no sidebar row (the top bar and Ctrl J keep it). Every page lists its own
-// sections, so there is no second menu. The page is V7's width (up to 1720px).
-// Below 1024 px the sidebar slides in over a veil.
-// Only built areas show. Tokens only: src/test/drift.test.ts holds this file to it.
+// The app's frame, v10 (redesign/v10 navigation.js, navigation.css, workspace.js top8; the
+// owner's #2046, step 2). The workspace menu is dark in both themes (workspace-menu.tsx). On an
+// app's, a server's or the control server's page it folds to a strip of icons and the page's
+// own column stands beside it (local-nav.tsx), listing the sections its tabs list. The top bar:
+// the menu's button, the workspace (switch it, its settings, people and access), where you are,
+// what is deploying, Search anything (Ctrl K), light or dark, the bell, and Ask AI (Ctrl J). Below
+// 1001 px the menu slides in over a veil, the keyboard stays in it, and Escape closes it.
+// Before v10 the frame was V7's (redesign/v7 views/side7.js); the pull request for #2046 step 2
+// says where each of its entries went. Tokens only: src/test/drift.test.ts holds this file to it.
 import { useQuery } from '@tanstack/react-query'
-import { Link, useMatchRoute, useNavigate, useRouterState } from '@tanstack/react-router'
-import { type ReactNode, useEffect, useState } from 'react'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { alertCountQuery } from '@/api/alerts'
 import { projectsQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
+import { controlInfoQuery } from '@/api/updates'
 import { Dock } from '@/assistant/Dock'
 import { AssistantProvider, useOptionalAssistant } from '@/assistant/useAssistant'
 import { useMe } from '@/auth/session'
 import { PRODUCT_NAME } from '@/brand'
 import { Dot } from '@/components/dot'
+import { FrameSectionsProvider } from '@/components/frame-sections'
 import { Glyph } from '@/components/glyph'
 import {
 	DropdownMenu,
@@ -31,14 +32,14 @@ import {
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { runningWords } from '@/lib/version'
+import { serversQuery } from '@/routes/servers/queries'
 import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
-import { AccountMenu } from './account-menu'
 import { ChangesBar } from './ChangesBar'
-import { type Area, pageLabel, TOP_AREAS, WORKSPACE_AREAS } from './nav'
-import { NewMenu } from './new-menu'
+import { LocalNav, localAt } from './local-nav'
+import { pageLabel } from './nav'
 import { SearchDialog, shortcutLabel } from './search/SearchDialog'
-import { AppList, ServerList } from './side-lists'
 import { HrefLink } from './thing-nav'
+import { WorkspaceMenu } from './workspace-menu'
 
 const initials = (name: string) =>
 	name
@@ -48,8 +49,6 @@ const initials = (name: string) =>
 		.map((w) => w[0].toUpperCase())
 		.join('') || '?'
 
-const ROLE_LABEL = { owner: 'Owner', admin: 'Admin', developer: 'Developer', viewer: 'Viewer' } as const
-
 /** The workspace on screen: the one in the address, else the default (not-found pages). */
 function useShellWorkspace(): MyWorkspace | undefined {
 	const inUrl = useWorkspace()
@@ -57,40 +56,43 @@ function useShellWorkspace(): MyWorkspace | undefined {
 	return inUrl ?? (me.data ? defaultWorkspace(me.data) : undefined)
 }
 
-const TILE = 'grid size-7.5 shrink-0 place-items-center rounded-lg bg-ink text-xs font-semibold text-surface'
-
-/** Stackstead's mark (redesign/v7 app.js LOGO): three lines and a dot. */
-function BrandMark() {
-	return (
-		<svg
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			strokeWidth="2.2"
-			strokeLinecap="round"
-			className="size-4.5"
-			aria-hidden="true"
-		>
-			<path d="M5 7.5h14" />
-			<path d="M5 12h14" opacity=".72" />
-			<path d="M5 16.5h8" opacity=".45" />
-			<circle cx="18" cy="16.5" r="1.6" fill="currentColor" stroke="none" />
-		</svg>
-	)
+/** Whether the screen is narrower than the frame's 1001 px: the menu slides in over the page there. */
+function useNarrow(): boolean {
+	const query = '(max-width: 1000px)'
+	const [narrow, setNarrow] = useState(() => !!window.matchMedia?.(query).matches)
+	useEffect(() => {
+		const m = window.matchMedia?.(query)
+		if (!m?.addEventListener) return
+		const on = () => setNarrow(m.matches)
+		m.addEventListener('change', on)
+		return () => m.removeEventListener('change', on)
+	}, [])
+	return narrow
 }
 
-/** The workspace button: every workspace this person belongs to, and nothing else. */
-function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded: boolean }) {
+// redesign/v10 workspace.css .tool8: 32 by 34, 8px corners.
+const TOOL =
+	'relative flex min-h-8.5 w-8 shrink-0 items-center justify-center gap-2.25 rounded-8 text-more font-nav-on text-ink-2 transition-colors hover:bg-fill hover:text-ink'
+
+/**
+ * The workspace in the top bar (redesign/v10 top8 .org8): its mark and name. It opens every
+ * workspace this person belongs to, New workspace for instance admins, and the workspace's
+ * Settings and People and access.
+ */
+function WorkspaceSwitcher({ current }: { current?: MyWorkspace }) {
 	const me = useMe()
 	const navigate = useNavigate()
 	const list = me.data?.workspaces ?? []
 	if (!current)
 		return (
-			<Link to="/" className="flex h-11 items-center gap-2.5 px-1">
-				<span className={TILE}>
+			<Link
+				to="/"
+				className="flex h-8.5 min-w-0 items-center gap-2.25 rounded-8 text-more font-nav-on text-ink"
+			>
+				<span className="grid size-6.75 shrink-0 place-items-center rounded-7 bg-rail-on text-rail-bright">
 					<Glyph name="layers" className="size-4" />
 				</span>
-				{!folded && <b className="truncate text-ui font-semibold">{PRODUCT_NAME}</b>}
+				<span className="truncate">{PRODUCT_NAME}</span>
 			</Link>
 		)
 	return (
@@ -100,31 +102,21 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 					<button
 						type="button"
 						aria-label={`Workspace: ${current.name}. Switch workspace`}
-						data-v7="s7ws"
-						className="flex w-full items-center gap-2.5 rounded-10 px-2 py-1.5 text-left transition-bg hover:bg-fill-2"
+						data-v7="org"
+						className="flex min-h-8.5 max-w-full min-w-0 shrink items-center justify-center gap-2.25 max-page:gap-1.5 rounded-8 text-center text-more font-nav-on text-ink transition-colors hover:bg-fill"
 					/>
 				}
 			>
 				<span
 					data-v7="logo"
-					className="block size-7.5 shrink-0 items-center rounded-lg bg-ink text-xs leading-side text-ink-3"
+					className="grid size-6.75 shrink-0 place-items-center rounded-7 bg-rail-on text-xs font-tile tracking-tile text-rail-bright"
 				>
-					<BrandMark />
+					{initials(current.name)}
 				</span>
-				{!folded && (
-					<span className="block min-w-0 flex-1 text-left text-xs leading-side text-ink-3">
-						<b
-							data-v7="ws-name"
-							className="block text-ui leading-ws font-semibold tracking-h2"
-							title={current.name}
-						>
-							{current.name}
-						</b>
-						<span data-v7="ws-sub" className="block text-xs leading-side text-ink-3">
-							{PRODUCT_NAME}, self-hosted
-						</span>
-					</span>
-				)}
+				<span data-v7="ws-name" className="min-w-0 truncate max-page:max-w-41" title={current.name}>
+					{current.name}
+				</span>
+				<Glyph name="expand" className="size-3.75 shrink-0 text-ink-3" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="start" className="min-w-60">
 				<DropdownMenuGroup>
@@ -140,102 +132,48 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 					))}
 				</DropdownMenuGroup>
 				{me.data?.user.instanceAdmin && (
-					<>
-						<DropdownMenuSeparator />
-						<DropdownMenuItem
-							onClick={() => navigate({ href: `/${current.id}/control/settings?sec=workspaces` })}
-						>
-							<Glyph name="plus" />
-							New workspace
-							<span className="ml-auto rounded-md bg-sunken px-1.5 text-tag text-ink-2">Instance</span>
-						</DropdownMenuItem>
-					</>
+					<DropdownMenuItem
+						onClick={() => navigate({ href: `/${current.id}/control/settings?sec=workspaces` })}
+					>
+						<Glyph name="plus" />
+						New workspace
+						<span className="ml-auto rounded-md bg-sunken px-1.5 text-tag text-ink-2">Instance</span>
+					</DropdownMenuItem>
 				)}
+				<DropdownMenuSeparator />
+				<DropdownMenuItem onClick={() => navigate({ href: `/${current.id}/settings` })}>
+					<Glyph name="gear" />
+					Workspace settings
+				</DropdownMenuItem>
+				<DropdownMenuItem onClick={() => navigate({ href: `/${current.id}/settings/people` })}>
+					<Glyph name="users" />
+					People and access
+				</DropdownMenuItem>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	)
 }
 
-// V7 .nav a (redesign/v7 app.css): 32px high in the V7 sidebar (.s7nav > a), 9px corners, the current one lifted.
-const NAV =
-	'group flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 font-medium text-ink-2 transition-nav hover:bg-fill-2 hover:text-ink current:bg-surface current:text-ink current:shadow-on'
-const NAV_ICON =
-	'size-4.5 shrink-0 text-ink-3 transition-colors group-hover:text-ink group-current:text-brand'
-const GROUP = 'px-2.5 pt-2.5 pb-0.75 text-tag font-medium text-ink-3'
-// V7 .kbd: 500 11px/1 mono, 3px 5px, 5px corners, a line under it.
-const KBD =
-	'rounded-5 bg-fill px-1.25 py-0.75 font-mono text-mini leading-none font-medium whitespace-nowrap text-ink-3 shadow-kbd'
-
-/** A count beside a menu entry: plain, or a pill for something live (brand) or wrong (err). */
-function Count({ n, tone }: { n?: number; tone?: 'brand' | 'err' | 'warn' }) {
-	if (n == null || n <= 0) return null
-	return (
-		<span
-			data-v7={tone ? `count-${tone}` : 'count'}
-			className={cn(
-				'ml-auto font-medium text-ink-3 tabular-nums',
-				tone ? 'grid h-4.5 min-w-4.5 place-items-center rounded-pill px-1.25 text-mini' : 'text-xs',
-				tone === 'brand' && 'bg-brand text-brand-ink',
-				tone === 'err' && 'bg-err-ink text-brand-ink',
-				tone === 'warn' && 'bg-warn-ink text-brand-ink',
-			)}
-		>
-			{n}
-		</span>
-	)
-}
-
-function AreaLink({
-	area,
-	ws,
-	count,
-	tone,
-}: {
-	area: Area
-	ws: string
-	count?: number
-	tone?: 'brand' | 'err' | 'warn'
-}) {
-	const matchRoute = useMatchRoute()
-	const path = useRouterState({ select: (s) => s.location.pathname })
-	// Home is lit only on Home; the rest also for the pages inside them.
-	const here =
-		area.to === '/$ws'
-			? path.replace(/\/$/, '') === `/${ws}`
-			: Boolean(matchRoute({ to: area.to, params: { ws }, fuzzy: true }))
-	return (
-		<Link
-			to={area.to}
-			params={{ ws }}
-			// The router marks a link current for every page under its route;
-			// Home's route holds every workspace page, so Home matches exactly.
-			activeOptions={{ exact: area.to === '/$ws' }}
-			className={NAV}
-			data-v7={here ? 'nav-on' : 'nav-a'}
-			aria-current={here ? 'page' : undefined}
-		>
-			<Glyph name={area.icon} className={NAV_ICON} />
-			<span>{area.label}</span>
-			<Count n={count} tone={tone} />
-		</Link>
-	)
-}
-
 /**
- * Where you are (v6 app.js crumbs()): "Apps › Telema", "Servers › control-01", "Control server",
- * else the page's own name. The app's name comes from the workspace's apps list; the address may
- * carry its id or its slug (#1052).
+ * Where you are (redesign/v10 top8 .trail8): "Apps / Telema", "Servers / apps-01", "Servers /
+ * control-01". A page that is one level deep has its own heading, so its name is said to the
+ * screen reader only. The app's name comes from the workspace's apps list; the address may carry
+ * its id or its slug (#1052); a server's, from its servers.
  */
 function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
 	const apps = useQuery({ ...projectsQuery(ws?.id ?? ''), enabled: !!ws })
+	const servers = useQuery({ ...serversQuery(ws?.id ?? ''), enabled: !!ws })
+	const control = useQuery({ ...controlInfoQuery, enabled: !!ws && path.split('/')[2] === 'control' })
 	if (!ws)
 		return (
-			<b className="truncate font-medium">
+			<b className="sr-only">
 				{path === '/' ? 'Home' : path === '/github' ? 'Back from GitHub' : 'Not found'}
 			</b>
 		)
-	const [, , area, id] = path.split('/')
+	const [, , area, raw] = path.split('/')
+	const id = raw ? decodeURIComponent(raw) : raw
 	const base = `/${ws.id}`
+	const serverName = id ? (servers.data?.find((s) => s.name === id || s.id === id)?.name ?? id) : ''
 	const trail: { label: string; href?: string }[] =
 		area === 'apps' && id && id !== 'new'
 			? [
@@ -247,25 +185,32 @@ function Crumbs({ ws, path }: { ws?: MyWorkspace; path: string }) {
 					},
 				]
 			: area === 'servers' && id
-				? [{ label: 'Servers', href: `${base}/servers` }, { label: id }]
-				: area === 'backups' && id === 'restores'
-					? [{ label: 'Backups', href: `${base}/backups` }, { label: 'Restore' }]
-					: area === 'new'
-						? id === 'server'
-							? [{ label: 'Servers', href: `${base}/servers` }, { label: 'Add a server' }]
-							: [{ label: 'Apps', href: `${base}/apps` }, { label: 'Add an app' }]
-						: [{ label: pageLabel(path) }]
+				? [{ label: 'Servers', href: `${base}/servers` }, { label: serverName }]
+				: area === 'control'
+					? [{ label: 'Servers', href: `${base}/servers` }, { label: control.data?.name ?? 'Control server' }]
+					: area === 'backups' && id === 'restores'
+						? [{ label: 'Backups', href: `${base}/backups` }, { label: 'Restore' }]
+						: area === 'deployments' && id
+							? [{ label: 'Deployments', href: `${base}/deployments` }, { label: 'Deployment' }]
+							: area === 'new'
+								? id === 'server'
+									? [{ label: 'Servers', href: `${base}/servers` }, { label: 'Add a server' }]
+									: [{ label: 'Apps', href: `${base}/apps` }, { label: 'Add an app' }]
+								: [{ label: pageLabel(path) }]
+	if (trail.length === 1) return <b className="sr-only">{trail[0].label}</b>
 	return (
 		<>
-			{trail.map((c, i) => (
-				<span key={c.href ?? c.label} className="flex min-w-0 items-center gap-1.5">
-					{i > 0 && <Glyph name="right" className="size-3.25 shrink-0 text-ink-3" aria-hidden />}
+			{trail.map((c) => (
+				<span key={c.href ?? c.label} className="flex min-w-0 items-center gap-3">
+					<span aria-hidden className="text-ink-3">
+						/
+					</span>
 					{c.href ? (
-						<HrefLink href={c.href} className="whitespace-nowrap text-ink-3 hover:text-ink">
+						<HrefLink href={c.href} className="whitespace-nowrap text-ink-2 hover:text-ink">
 							{c.label}
 						</HrefLink>
 					) : (
-						<b className="truncate font-medium">{c.label}</b>
+						<b className="truncate font-medium text-ink">{c.label}</b>
 					)}
 				</span>
 			))}
@@ -283,14 +228,14 @@ function BellLink({ ws }: { ws: string }) {
 			href={`/${ws}/alerts`}
 			title="Alerts"
 			aria-label={n === 0 ? 'Alerts' : `Alerts, ${n} open`}
-			className="relative grid size-8 place-items-center rounded-lg text-ink-2 hover:bg-sunken"
+			className={TOOL}
 		>
-			<Glyph name="bell" className="size-4" />
+			<Glyph name="bell" className="size-4.5" />
 			{n > 0 && (
 				<span
 					aria-hidden
 					className={cn(
-						'absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-tag font-semibold',
+						'absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-tag font-semibold ring-2 ring-surface',
 						outage ? 'bg-err-ink text-surface' : 'bg-warn-soft text-warn-ink',
 					)}
 				>
@@ -301,145 +246,93 @@ function BellLink({ ws }: { ws: string }) {
 	)
 }
 
-/** The sidebar's contents, V7 (redesign/v7 views/side7.js). */
-function PlatformNav({ running, onFind }: { running: number; onFind: () => void }) {
-	const current = useShellWorkspace()
-	const ws = current?.id ?? ''
-	const alerts = useQuery({ ...alertCountQuery(ws), enabled: !!current })
-	const path = useRouterState({ select: (s) => s.location.pathname })
-	const counts: Record<string, { n?: number; tone?: 'brand' | 'err' | 'warn' }> = {
-		deployments: { n: running, tone: 'brand' },
-		// Red only while an outage is open, as the bell: a backup problem alone is amber (#1637).
-		alerts: { n: alerts.data?.open, tone: (alerts.data?.outage ?? 0) > 0 ? 'err' : 'warn' },
-	}
-	return (
-		<nav
-			aria-label="Stackstead"
-			data-v7="side"
-			className="flex h-full min-h-0 w-62 flex-col border-r border-line bg-side px-2.5 pt-3 pb-2.5"
-		>
-			<WorkspaceSwitcher current={current} folded={false} />
-			{current && (
-				<>
-					<div data-v7="s7top" className="mt-2 flex gap-1.5">
-						<button
-							type="button"
-							data-v7="find"
-							aria-label="Find anything"
-							className="flex h-8.5 w-full min-w-0 flex-1 items-center gap-2 rounded-lg bg-surface px-2.5 text-ink-3 shadow-line transition-find hover:text-ink hover:shadow-edge"
-							onClick={onFind}
-						>
-							<Glyph name="search" className="size-3.75 shrink-0" strokeWidth={1.75} />
-							<span className="flex-1 text-left text-ui">Find</span>
-							<kbd data-v7="kbd" className={KBD}>
-								{shortcutLabel()}
-							</kbd>
-						</button>
-						<NewMenu />
-					</div>
-					<div data-v7="s7nav" className="mt-3 flex-1 overflow-y-auto scroll-thin">
-						{TOP_AREAS.map((a) => (
-							<AreaLink
-								key={a.id}
-								area={a}
-								ws={current.id}
-								count={counts[a.id]?.n}
-								tone={counts[a.id]?.tone}
-							/>
-						))}
-						<AppList ws={current.id} />
-						<ServerList ws={current.id} />
-						<div className={GROUP}>Workspace</div>
-						{WORKSPACE_AREAS.map((a) => (
-							<AreaLink key={a.id} area={a} ws={current.id} />
-						))}
-					</div>
-					<div
-						data-v7="s7foot"
-						className="mt-2 flex items-center gap-2.5 border-t border-line pt-2.5 pr-1.5 pb-0.5 pl-2.5"
-					>
-						<div className="min-w-0 flex-1">
-							<AccountMenu role={ROLE_LABEL[current.role]} />
-						</div>
-						<Link
-							to="/$ws/settings"
-							params={{ ws: current.id }}
-							aria-label="Settings"
-							title="Settings"
-							aria-current={path.startsWith(`/${current.id}/settings`) ? 'page' : undefined}
-							className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-3 hover:bg-fill-2 hover:text-ink current:bg-surface current:text-brand current:ring-1 current:ring-line"
-						>
-							<Glyph name="gear" className="size-4" />
-						</Link>
-					</div>
-				</>
-			)}
-		</nav>
-	)
-}
-
 function TopBar({
 	onMenu,
 	running,
-	inThing,
 	menuOpen,
+	onFind,
+	current,
 }: {
 	onMenu: () => void
 	running?: WorkspaceDeployment[]
-	inThing: boolean
 	menuOpen: boolean
+	onFind: () => void
+	current?: MyWorkspace
 }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
-	const current = useWorkspace()
+	const inUrl = useWorkspace()
 	const { resolvedTheme, setTheme } = useTheme()
 	const dark = resolvedTheme === 'dark'
 	return (
 		<header
 			data-v7="top"
-			className="relative flex h-13.5 shrink-0 items-center gap-2.5 border-b border-line px-6"
+			className="relative z-20 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-gutter tracking-body short:h-14.5 shorter:h-13.5 max-page:h-13.75 max-page:gap-0.75"
 		>
 			<button
 				type="button"
+				id="menu-button"
+				data-v7="tool"
 				onClick={onMenu}
-				aria-label="Open the menu"
+				aria-label="Menu"
 				aria-expanded={menuOpen}
 				aria-controls="sidebar"
-				className={cn(
-					'-ml-1 grid size-8 place-items-center rounded-lg text-ink-3 hover:bg-sunken hover:text-ink',
-					!inThing && 'side:hidden',
-				)}
+				title="Show or hide the menu"
+				className={cn(TOOL, '-ml-1.5')}
 			>
-				<Glyph name="menu" className="size-4" />
+				<Glyph name="sidebar" className="size-4.5" />
 			</button>
-			<nav aria-label="You are here" data-v7="crumbs" className="flex min-w-0 items-center gap-1.5 text-ui">
-				<Crumbs ws={current} path={path} />
+			<span aria-hidden className="h-5 w-px shrink-0 bg-line-strong max-page:hidden" />
+			<WorkspaceSwitcher current={current} />
+			<nav
+				aria-label="You are here"
+				data-v7="crumbs"
+				className="flex min-w-0 items-center gap-3 text-more text-ink-2 max-page:hidden"
+			>
+				<Crumbs ws={inUrl} path={path} />
 			</nav>
-			<span className="flex-1" />
-			{current && running && running.length > 0 && (
+			<span className="min-w-0 flex-1" />
+			{inUrl && running && running.length > 0 && (
 				<HrefLink
 					href={
 						running.length === 1
-							? `/${current.id}/apps/${running[0].projectId}/deployments`
-							: `/${current.id}/deployments`
+							? `/${inUrl.id}/apps/${running[0].projectId}/deployments`
+							: `/${inUrl.id}/deployments`
 					}
 					data-v7="livepill"
-					className="inline-flex h-7 items-center gap-1.75 rounded-pill bg-brand-soft px-2.75 text-note font-medium whitespace-nowrap text-brand max-md:hidden"
+					className="inline-flex h-7 shrink-0 items-center gap-1.75 rounded-pill bg-brand-soft px-2.75 text-note font-medium whitespace-nowrap text-brand max-bk:hidden"
 				>
 					<Dot tone="run" />
 					{running.length === 1 ? runningWords(running[0]) : `${running.length} deploying`}
 				</HrefLink>
 			)}
-			{current && <BellLink ws={current.id} />}
+			{inUrl && (
+				<button
+					type="button"
+					data-v7="search"
+					onClick={onFind}
+					className="flex min-h-8.5 w-68.5 min-w-8 shrink items-center justify-center gap-2.25 rounded-8 bg-bg pr-2 pl-3 text-note text-ink-3 shadow-line transition-colors hover:text-ink max-page:w-8 max-page:bg-transparent max-page:p-0 max-page:text-ink-2 max-page:shadow-off"
+				>
+					<Glyph name="search" className="size-3.75 shrink-0" />
+					<span className="min-w-0 truncate text-left max-page:sr-only">Search anything...</span>
+					<kbd
+						data-v7="kbd"
+						className="ml-auto shrink-0 rounded-4 border border-line bg-surface px-1.25 py-0.5 font-sans text-kbd-s leading-font font-medium text-ink-3 max-page:hidden"
+					>
+						{shortcutLabel()}
+					</kbd>
+				</button>
+			)}
 			<button
 				type="button"
 				onClick={() => setTheme(dark ? 'light' : 'dark')}
 				aria-label={dark ? 'Use light colours' : 'Use dark colours'}
 				title={dark ? 'Light colours' : 'Dark colours'}
-				className="grid size-8 place-items-center rounded-lg text-ink-2 hover:bg-sunken hover:text-ink"
+				className={TOOL}
 			>
-				{dark ? <Glyph name="sun" className="size-4" /> : <Glyph name="moon" className="size-4" />}
+				{dark ? <Glyph name="sun" className="size-4.5" /> : <Glyph name="moon" className="size-4.5" />}
 			</button>
-			{current && <AssistantButton />}
+			{inUrl && <BellLink ws={inUrl.id} />}
+			{inUrl && <AssistantButton />}
 			{running && running.length > 0 && (
 				<span aria-hidden className="progress-indeterminate absolute inset-x-0 -bottom-px h-0.5 text-brand" />
 			)}
@@ -447,7 +340,7 @@ function TopBar({
 	)
 }
 
-/** Opens and closes the assistant dock (also Ctrl J, Cmd J on a Mac). */
+/** Opens and closes the assistant dock (also Ctrl J, Cmd J on a Mac): v10's Ask AI. */
 function AssistantButton() {
 	const a = useOptionalAssistant()
 	if (!a) return null
@@ -457,10 +350,11 @@ function AssistantButton() {
 			onClick={a.toggle}
 			aria-pressed={a.open}
 			title={`Ask the assistant (${shortcutLabel().slice(0, -1)}J)`}
-			className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-ui font-medium text-brand shadow-line hover:bg-brand-soft aria-pressed:bg-brand-soft"
+			data-v7="ask"
+			className="inline-flex min-h-8.5 shrink-0 items-center justify-center gap-1.75 rounded-8 bg-brand-soft px-3 text-more font-nav-on text-brand transition-colors hover:bg-brand hover:text-brand-ink aria-pressed:bg-brand aria-pressed:text-brand-ink max-page:w-8 max-page:bg-transparent max-page:px-0"
 		>
 			<Glyph name="sparkle" className="size-4" />
-			<span className="hidden sm:inline">Assistant</span>
+			<span className="max-page:sr-only">Ask AI</span>
 		</button>
 	)
 }
@@ -486,40 +380,113 @@ function AssistantKey() {
 /** The signed-in frame around every dashboard page. */
 export function Shell({ children }: { children: ReactNode }) {
 	const ws = useWorkspace()
-	if (!ws) return <Frame>{children}</Frame>
+	if (!ws)
+		return (
+			<FrameSectionsProvider>
+				<Frame>{children}</Frame>
+			</FrameSectionsProvider>
+		)
 	return (
 		<AssistantProvider ws={ws.id}>
 			<AssistantKey />
-			<Frame>{children}</Frame>
+			<FrameSectionsProvider>
+				<Frame>{children}</Frame>
+			</FrameSectionsProvider>
 		</AssistantProvider>
 	)
+}
+
+/** The controls a menu may hold, in order, that are on screen. */
+function focusables(root: HTMLElement | null): HTMLElement[] {
+	const all = root ? [...root.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')] : []
+	const seen = all.filter((el) => el.getClientRects().length > 0)
+	// A page that lays nothing out (a test's) has no boxes at all: every control counts then.
+	return seen.length > 0 ? seen : all
 }
 
 function Frame({ children }: { children: ReactNode }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	const ws = useWorkspace()
-	const [open, setOpen] = useState(false)
+	const shown = useShellWorkspace()
+	const narrow = useNarrow()
 	const running = useQuery({ ...workspaceDeploymentsQuery(ws?.id ?? '', 'status=running'), enabled: !!ws })
 	const [finding, setFinding] = useState(false)
-	// Escape closes the menu that slid in; opening it puts the keyboard in it.
+	// On a phone: the menu slid in. On a wide screen: the workspace pages' menu folded to its strip,
+	// or, on an app's or server's page, the strip opened over the page by its button.
+	const [open, setOpen] = useState(false)
+	const [folded, setFolded] = useState(false)
+	const [held, setHeld] = useState(false)
+	// The strip also opens while the pointer rests on it, or the keyboard is in it (redesign/v10 .compact82).
+	const [hover, setHover] = useState(false)
+	const [focusIn, setFocusIn] = useState(false)
+	const hoverTimer = useRef<number | undefined>(undefined)
+	// A new page starts with the strip closed and no pointer counted on it.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: on every change of page.
 	useEffect(() => {
-		if (!open) return
-		// The menu becomes visible on the next frame; focus can only land once it is.
-		const t = window.setTimeout(
-			() => document.querySelector<HTMLElement>('#sidebar a, #sidebar button')?.focus(),
-			30,
-		)
-		const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-		window.addEventListener('keydown', onKey)
-		return () => {
-			window.clearTimeout(t)
-			window.removeEventListener('keydown', onKey)
+		window.clearTimeout(hoverTimer.current)
+		hoverTimer.current = undefined
+	}, [path])
+	const side = useRef<HTMLElement>(null)
+	const me = useMe()
+	// The control server's page is for instance admins (#1742): nobody else gets its column.
+	const at = ws ? localAt(path) : undefined
+	const local = at?.kind === 'control' && !me.data?.user.instanceAdmin ? undefined : at
+	const compact = narrow ? !!local : !!local || folded
+	const wide = compact && !narrow && (held || hover || focusIn)
+	const menuOpen = narrow ? open : local ? wide : !folded
+	const close = useCallback((focusButton: boolean) => {
+		setOpen(false)
+		setHeld(false)
+		if (focusButton) document.getElementById('menu-button')?.focus()
+	}, [])
+	const onMenu = () => {
+		if (narrow) setOpen((o) => !o)
+		else if (local) setHeld((h) => !h)
+		else setFolded((f) => !f)
+	}
+	// Opening the menu on a phone puts the keyboard in it; Escape closes it and gives the keyboard
+	// back to its button; Tab goes round inside it while it is open (redesign/v10 navigation.js).
+	useEffect(() => {
+		if (!open && !held) return
+		const t = open ? window.setTimeout(() => focusables(side.current)[0]?.focus(), 30) : undefined
+		const onKey = (e: globalThis.KeyboardEvent) => {
+			if (e.key === 'Escape') {
+				// A dialog or menu inside handles its own Escape first.
+				if (document.querySelector('[role="dialog"], [role="menu"]')) return
+				close(true)
+			}
+			if (e.key !== 'Tab' || !open) return
+			const all = focusables(side.current)
+			if (all.length === 0) return
+			const end = e.shiftKey ? all[0] : all[all.length - 1]
+			if (document.activeElement === end) {
+				e.preventDefault()
+				;(e.shiftKey ? all[all.length - 1] : all[0]).focus()
+			}
 		}
-	}, [open])
+		// The strip held open closes when you press anywhere else (redesign/v10 pointerdown).
+		const onDown = (e: PointerEvent) => {
+			if (!held) return
+			const t = e.target as Node
+			if (side.current?.contains(t) || document.getElementById('menu-button')?.contains(t)) return
+			setHeld(false)
+		}
+		window.addEventListener('keydown', onKey, true)
+		document.addEventListener('pointerdown', onDown)
+		return () => {
+			if (t) window.clearTimeout(t)
+			window.removeEventListener('keydown', onKey, true)
+			document.removeEventListener('pointerdown', onDown)
+		}
+	}, [open, held, close])
 	// A new page closes the menu that slid in over the last one.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: closing on every change of page is the point.
-	useEffect(() => setOpen(false), [path])
-	// Ctrl K (Cmd K on a Mac) opens Find anything on every page.
+	useEffect(() => {
+		setOpen(false)
+		setHeld(false)
+		setHover(false)
+	}, [path])
+	// Ctrl K (Cmd K on a Mac) opens Search anything on every page.
 	useEffect(() => {
 		const onKey = (e: globalThis.KeyboardEvent) => {
 			if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && ws) {
@@ -530,26 +497,62 @@ function Frame({ children }: { children: ReactNode }) {
 		window.addEventListener('keydown', onKey)
 		return () => window.removeEventListener('keydown', onKey)
 	}, [ws])
+	const canHover = () => !narrow && !!window.matchMedia?.('(hover: hover)').matches
 	return (
 		<div className="flex h-svh overflow-hidden bg-bg">
 			{open && (
 				<button
 					type="button"
 					aria-label="Close the menu"
-					onClick={() => setOpen(false)}
+					tabIndex={-1}
+					onClick={() => close(true)}
 					className="fixed inset-0 z-40 bg-scrim side:hidden"
 				/>
 			)}
 			<aside
 				id="sidebar"
+				ref={side}
 				aria-label="Sidebar"
 				data-open={open}
-				className="fixed inset-y-0 left-0 z-50 flex h-svh shrink-0 -translate-x-full bg-side shadow-pop transition-all duration-200 data-open:translate-x-0 max-side:invisible max-side:data-open:visible side:sticky side:top-0 side:translate-x-0 side:shadow-none"
+				// Only a pointer that moves onto the strip opens it: a browser also tells of a pointer
+				// that stood still while the page moved under it, and that is no one resting on it.
+				onPointerMove={(e) => {
+					if (!compact || hover || hoverTimer.current || !canHover()) return
+					if (e.movementX === 0 && e.movementY === 0) return
+					hoverTimer.current = window.setTimeout(() => setHover(true), 280)
+				}}
+				onPointerLeave={() => {
+					window.clearTimeout(hoverTimer.current)
+					hoverTimer.current = undefined
+					setHover(false)
+				}}
+				onFocus={(e) => {
+					let keyboard = true
+					try {
+						keyboard = (e.target as HTMLElement).matches(':focus-visible')
+					} catch {}
+					if (compact && keyboard && e.target.closest('[data-v7="side"]')) setFocusIn(true)
+				}}
+				onBlur={(e) => {
+					if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusIn(false)
+					else if (!(e.relatedTarget as HTMLElement | null)?.closest('[data-v7="side"]')) setFocusIn(false)
+				}}
+				className={cn(
+					'fixed inset-y-0 left-0 z-50 flex h-svh shrink-0 -translate-x-full shadow-pop transition-all duration-200 data-open:translate-x-0 max-side:invisible max-side:data-open:visible side:sticky side:top-0 side:translate-x-0 side:shadow-none',
+					local ? 'w-71 max-side:w-84.5 max-side:max-w-phone-menu' : compact ? 'w-15.5' : 'w-58',
+				)}
 			>
-				<PlatformNav running={running.data?.length ?? 0} onFind={() => setFinding(true)} />
+				<WorkspaceMenu current={shown} running={running.data?.length ?? 0} compact={compact} wide={wide} />
+				{local && ws && <LocalNav ws={ws.id} local={local} />}
 			</aside>
 			<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-				<TopBar onMenu={() => setOpen((o) => !o)} running={running.data} inThing={false} menuOpen={open} />
+				<TopBar
+					onMenu={onMenu}
+					running={running.data}
+					menuOpen={menuOpen}
+					onFind={() => setFinding(true)}
+					current={shown}
+				/>
 				<div className="flex min-h-0 min-w-0 flex-1">
 					{/* The page area scrolls, not the window: the scroll bar sits beside the dock (v6 app.css .scroll). */}
 					<main className="min-h-0 min-w-0 flex-1 overflow-y-auto">

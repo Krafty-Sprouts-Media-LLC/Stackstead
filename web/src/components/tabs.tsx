@@ -1,5 +1,8 @@
 // v6's page tabs (redesign/v6 .tabs): the sections of one area, under its
 // header, the current one underlined (V7 .tabs: 40px tall, a 2px bar under the current one).
+// The frame's second column lists the same sections (components/frame-sections.tsx, v10).
+
+import { sectionIcon, useFrameSections } from '@/components/frame-sections'
 import { Go } from '@/components/link'
 
 /** One tab: its name, where it goes, and whether it is the page shown. */
@@ -7,6 +10,13 @@ export type Tab = [name: string, href: string, current: boolean]
 
 /** A row of tabs. */
 export function Tabs({ label, tabs }: { label: string; tabs: Tab[] }) {
+	useFrameSections({
+		label,
+		items: tabs.map(([name, href, current]) => {
+			const id = name.toLowerCase()
+			return { id, name, href, current, icon: sectionIcon(id) }
+		}),
+	})
 	return (
 		<nav
 			aria-label={label}

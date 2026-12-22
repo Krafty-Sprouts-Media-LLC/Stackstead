@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
+import { fitFrame, liveFrame } from '../e2e/v7/frame-fit.mjs'
 import { answer } from './fixtures.mjs'
 import { drawingProblem, SCREENS } from './screens.mjs'
 
@@ -178,6 +179,8 @@ for (const width of WIDTHS) {
 	if (screen.liveReady) await live.waitForSelector(screen.liveReady, { timeout: 10000 }).catch(() => {})
 	if (screen.liveSteps) await screen.liveSteps(live)
 	await live.waitForTimeout(800)
+	// The live frame is v10's since #2046 step 2; a v7 drawing's frame takes its room before the compare.
+	const frame = V7 ? await liveFrame(live) : null
 	await unfold(live)
 	await live.screenshot({ path: join(OUT, `${name}-live-${width}.png`), fullPage: true })
 
@@ -185,6 +188,7 @@ for (const width of WIDTHS) {
 	const v6 = await browser.newPage({ viewport: { width, height }, colorScheme: 'light' })
 	await v6.goto(V6 + screen.v6, { waitUntil: 'networkidle' })
 	await v6.waitForTimeout(900)
+	if (frame?.top) await fitFrame({ evaluate: async () => frame }, v6)
 	if (screen.v6Steps) await screen.v6Steps(v6)
 	await unfold(v6)
 	await v6.screenshot({ path: join(OUT, `${name}-v6-${width}.png`), fullPage: true })

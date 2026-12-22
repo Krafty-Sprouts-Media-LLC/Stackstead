@@ -1,18 +1,20 @@
-// The sidebar's lists, V7 (redesign/v7 views/side7.js, approved 2026-11-30): what
-// you work on, not only where it is. Your apps, the ones that need you first,
-// each with its state (a count of what needs you, a spinner while it deploys,
-// else its dot), five shown then "All N apps"; and your servers, the control
-// server first with its Update tag or how far an update has gone.
+// The workspace menu's lists, v10 (redesign/v10 navigation.js global82): the pinned apps, each
+// with its state (a count of what needs you, a spinner while it deploys, else its dot), and the
+// control server at the foot with its health, its Update tag or how far an update has gone.
+// Before v10 the sidebar listed the apps that need you first, five of them, and every server
+// (V7 side7.js); the apps it listed first are the pins until someone chooses (pins.ts).
 import { useQuery } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
-import { LoaderCircleIcon, ServerIcon } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { LoaderCircleIcon } from 'lucide-react'
+import { useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { type Project, projectsQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
 import type { Server } from '@/api/types'
 import { controlInfoQuery, type UpdateProgress, updatesQuery } from '@/api/updates'
 import { useMe } from '@/auth/session'
 import { Dot, type DotTone } from '@/components/dot'
+import { Glyph } from '@/components/glyph'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { appState } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
@@ -26,10 +28,10 @@ import {
 	type Trouble,
 	unreachableServers,
 } from '@/routes/apps/trouble'
-import { serversQuery } from '@/routes/servers/queries'
+import { usePins } from './pins'
 import { HrefLink } from './thing-nav'
 
-/** How many apps show before "All N apps". */
+/** How many apps are pinned until someone chooses (the V7 sidebar's five). */
 export const APPS_SHOWN = 5
 
 /** One app as the sidebar lists it. */
@@ -95,40 +97,12 @@ export function memShare(s: Server): number | undefined {
 	return Math.round((s.latest.memUsedBytes / s.memTotalBytes) * 100)
 }
 
-// V7 .nav a.s7i (redesign/v7 app.css): 30px high, 9px gap, weight 450, the current one lifted.
-const ROW =
-	'group flex h-7.5 w-full items-center gap-2.25 rounded-lg px-2.5 font-row text-ink-2 transition-nav hover:bg-fill-2 hover:text-ink current:bg-surface current:text-ink current:shadow-on'
-/** The mark at a row's right. */
-const MARK = 'ml-auto inline-flex items-center text-tag text-ink-3 tabular-nums'
-
-/** A group's heading: its name, as a link to the full list, and how many. */
-function Head({ href, here, children }: { href?: string; here?: boolean; children: ReactNode }) {
-	const cls = 'inline-flex items-center gap-1.5 text-tag font-medium text-ink-3'
-	return (
-		<div data-v7="s7h" className="flex items-center px-2.5 pt-2.5 pb-0.75">
-			{href ? (
-				<HrefLink href={href} current={here} className={cn(cls, 'hover:text-ink current:text-ink')}>
-					{children}
-				</HrefLink>
-			) : (
-				<span className={cls}>{children}</span>
-			)}
-		</div>
-	)
-}
-
-/** A count beside a group's name. */
-const Num = ({ n }: { n?: number }) =>
-	n == null ? null : <span className="font-normal tabular-nums">{n}</span>
-
-/** Your apps, under the heading Apps. */
-export function AppList({ ws }: { ws: string }) {
-	const path = useRouterState({ select: (s) => s.location.pathname })
+/** The workspace's apps in menu order, with their state, as the menu and the columns show them. */
+export function useSideApps(ws: string): { list: SideApp[]; loaded: boolean } {
 	const projects = useQuery({ ...projectsQuery(ws), enabled: !!ws })
 	const alerts = useQuery({ ...alertsQuery(ws), enabled: !!ws })
 	const deps = useQuery({ ...workspaceDeploymentsQuery(ws, 'limit=50'), enabled: !!ws })
 	const running = useQuery({ ...workspaceDeploymentsQuery(ws, 'status=running'), enabled: !!ws })
-	const [all, setAll] = useState(false)
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const list = sideApps(
 		projects.data ?? [],
@@ -138,92 +112,149 @@ export function AppList({ ws }: { ws: string }) {
 		partBackups(alerts.data ?? []),
 		silentServers(alerts.data ?? []),
 	)
-	const shown = all ? list : list.slice(0, APPS_SHOWN)
+	return { list, loaded: !!projects.data }
+}
+
+/** An app's state at the right of its row: a spinner, a count of what needs you, or its dot. */
+export function AppMark({ a, compact = false }: { a: SideApp; compact?: boolean }) {
+	if (compact) return null
+	const count = (n: number, words: string, tone: 'err' | 'warn') => (
+		<span
+			data-v7="count-row"
+			className={cn(
+				'ml-auto grid h-4.5 min-w-4.5 shrink-0 place-items-center rounded-pill px-1.25 text-mini font-medium text-brand-ink tabular-nums',
+				tone === 'err' ? 'bg-err-ink' : 'bg-warn-ink',
+			)}
+			role="img"
+			aria-label={`${n} ${words}`}
+			data-tip={`${n} ${words}`}
+		>
+			{n}
+		</span>
+	)
+	if (a.deploying)
+		return (
+			<span className="ml-auto inline-flex shrink-0 items-center text-rail-live">
+				<LoaderCircleIcon role="img" aria-label="Deploying" className="size-3.25 motion-safe:animate-spin" />
+			</span>
+		)
+	if (a.need > 0) return count(a.need, a.need === 1 ? 'thing needs you' : 'things need you', 'err')
+	if (a.backup > 0) return count(a.backup, a.backup === 1 ? 'backup problem' : 'backup problems', 'warn')
+	return (
+		<span
+			className="ml-auto inline-flex shrink-0 items-center"
+			role="img"
+			aria-label={a.word}
+			data-tip={a.word}
+		>
+			<Dot tone={a.tone} className="mx-1 size-1.75" />
+		</span>
+	)
+}
+
+/** A row of the dark menu (redesign/v10 .rail8 a): 38px, its icon 18px, the page you are on lit. */
+export const RAIL_ROW =
+	'group relative mb-0.75 flex min-h-9.5 w-full shrink-0 items-center gap-4.25 rounded-9 px-2.75 text-ui font-nav whitespace-nowrap text-rail-text transition-colors hover:bg-rail-hover hover:text-rail-bright short:min-h-8.5 shorter:min-h-8 current:bg-rail-on current:font-nav-on current:text-rail-bright current:shadow-rail-on'
+/** A row's icon. */
+export const RAIL_ICON =
+	'size-4.5 shrink-0 text-rail-icon group-hover:text-rail-bright group-current:text-rail-bright'
+
+/**
+ * The pinned apps (redesign/v10 global82 "Pinned apps"), with the button that chooses them. In
+ * the folded strip only their tiles show, each named for the screen reader.
+ */
+export function PinnedApps({ ws, compact }: { ws: string; compact: boolean }) {
+	const path = useRouterState({ select: (s) => s.location.pathname })
+	const { list } = useSideApps(ws)
+	const [saved, toggle] = usePins(ws)
+	const [choosing, setChoosing] = useState(false)
+	const fallback = list.slice(0, APPS_SHOWN).map((a) => a.p.id)
+	const pins = saved ?? fallback
+	const pinned = pins.map((id) => list.find((a) => a.p.id === id)).filter((a): a is SideApp => !!a)
 	const [, , area, id] = path.split('/')
 	return (
 		<>
-			<Head href={`/${ws}/apps`} here={area === 'apps' && !id}>
-				Apps <Num n={projects.data?.length} />
-			</Head>
-			{shown.map((a) => {
+			<div
+				data-v7="pins-h"
+				className={cn(
+					'mt-3.25 flex h-11 shrink-0 items-center justify-between gap-4.25 border-t border-rail-line text-cap-s font-semibold tracking-rail-cap text-rail-label uppercase short:mt-2.5 short:h-9.5',
+					compact ? 'w-10 pr-2.5' : 'pr-2.5',
+				)}
+			>
+				<button
+					type="button"
+					onClick={() => setChoosing(true)}
+					aria-label="Choose the pinned apps"
+					title="Choose the pinned apps"
+					className="grid h-8.5 w-10 shrink-0 place-items-center rounded-9 text-rail-label transition-colors hover:bg-rail-hover hover:text-rail-bright"
+				>
+					<Glyph name="pin" className="size-3.75" />
+				</button>
+				{!compact && <span className="mr-auto">Pinned apps</span>}
+			</div>
+			{pinned.map((a) => {
 				const slug = a.p.slug ?? a.p.id
+				const here = area === 'apps' && (id === slug || id === a.p.id)
 				return (
 					<HrefLink
 						key={a.p.id}
 						href={`/${ws}/apps/${slug}`}
-						current={area === 'apps' && (id === slug || id === a.p.id)}
-						data-v7={area === 'apps' && (id === slug || id === a.p.id) ? 's7i-on' : 's7i'}
-						className={ROW}
+						current={here}
+						aria-label={compact ? `${a.p.name}, ${a.deploying ? 'deploying' : a.word}` : undefined}
+						data-v7={here ? 'pin-on' : 'pin'}
+						className={cn(
+							RAIL_ROW,
+							'min-h-8.5 gap-4 px-2.5 py-1 short:min-h-8 shorter:min-h-7.5',
+							compact && 'w-10 overflow-hidden',
+						)}
 					>
 						<AppTile name={a.p.name} tiny />
-						<span className="min-w-0 flex-1 truncate">{a.p.name}</span>
-						{a.deploying ? (
-							<span className={cn(MARK, 'text-brand')}>
-								<LoaderCircleIcon
-									role="img"
-									aria-label="Deploying"
-									className="size-3.25 motion-safe:animate-spin"
-								/>
-							</span>
-						) : a.need > 0 ? (
-							<span
-								data-v7="count-row"
-								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-err-ink px-1.25 text-mini font-medium text-brand-ink tabular-nums"
-								role="img"
-								aria-label={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
-								data-tip={`${a.need} ${a.need === 1 ? 'thing needs' : 'things need'} you`}
-							>
-								{a.need}
-							</span>
-						) : a.backup > 0 ? (
-							<span
-								data-v7="count-row"
-								className="ml-auto grid h-4.5 min-w-4.5 place-items-center rounded-pill bg-warn-ink px-1.25 text-mini font-medium text-brand-ink tabular-nums"
-								role="img"
-								aria-label={`${a.backup} ${a.backup === 1 ? 'backup problem' : 'backup problems'}`}
-								data-tip={`${a.backup} ${a.backup === 1 ? 'backup problem' : 'backup problems'}`}
-							>
-								{a.backup}
-							</span>
-						) : null}
-						{a.deploying || a.need > 0 || a.backup > 0 ? null : (
-							<span data-v7="s7m" className={MARK} role="img" aria-label={a.word} data-tip={a.word}>
-								<Dot tone={a.tone} className="mx-1" />
-							</span>
-						)}
+						{!compact && <span className="min-w-0 flex-1 truncate">{a.p.name}</span>}
+						<AppMark a={a} compact={compact} />
 					</HrefLink>
 				)
 			})}
-			{list.length > APPS_SHOWN && (
-				<button
-					type="button"
-					onClick={() => setAll((x) => !x)}
-					data-v7="s7more"
-					className="flex h-6.5 w-full items-center gap-2.5 rounded-lg pr-2.5 pl-9.25 text-note font-normal text-ink-3 transition-nav hover:bg-fill-2"
-				>
-					{all ? 'Fewer' : `All ${list.length} apps`}
-				</button>
-			)}
+			<Dialog open={choosing} onOpenChange={setChoosing}>
+				<DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
+					<DialogHeader className="border-b border-line px-5.5 py-4">
+						<DialogTitle>Pinned apps</DialogTitle>
+						<DialogDescription>Kept in this browser, for this workspace.</DialogDescription>
+					</DialogHeader>
+					<div className="max-h-96 overflow-y-auto p-2">
+						{list.length === 0 && <p className="px-3 py-4 text-ui text-ink-3">No apps yet.</p>}
+						{list.map((a) => {
+							const on = pins.includes(a.p.id)
+							return (
+								<button
+									key={a.p.id}
+									type="button"
+									aria-pressed={on}
+									onClick={() => toggle(a.p.id, fallback)}
+									className="flex min-h-10 w-full items-center gap-3 rounded-8 px-3 text-left text-ui text-ink hover:bg-fill aria-pressed:font-medium"
+								>
+									<AppTile name={a.p.name} small />
+									<span className="min-w-0 flex-1 truncate">{a.p.name}</span>
+									<Glyph
+										name="pin"
+										className={cn('size-3.75', on ? 'text-brand' : 'text-ink-3')}
+										label={on ? 'Pinned' : 'Not pinned'}
+									/>
+								</button>
+							)
+						})}
+					</div>
+				</DialogContent>
+			</Dialog>
 		</>
 	)
 }
 
-const STATUS_WORD: Record<Server['status'], string> = {
-	online: 'Online',
-	reconnecting: 'Reconnecting…',
-	offline: 'Offline',
-	waiting: 'Waiting to join',
-}
-const STATUS_TONE: Record<Server['status'], DotTone> = {
-	online: 'ok',
-	reconnecting: 'warn',
-	offline: 'err',
-	waiting: 'off',
-}
-
-/** Your servers, under the heading Servers: the control server first. */
-export function ServerList({ ws }: { ws: string }) {
-	const path = useRouterState({ select: (s) => s.location.pathname })
+/**
+ * The control server at the menu's foot (redesign/v10 global82 .health8): its health, a link for
+ * instance admins (#1742), its name alone for everyone else; the Update tag or how far an update
+ * has gone, for those who run updates.
+ */
+export function ControlRow({ ws, compact }: { ws: string; compact: boolean }) {
 	const me = useMe().data
 	const admin = !!me?.user.instanceAdmin
 	// The Update tag is for owners and admins only (owner's decision).
@@ -235,97 +266,58 @@ export function ServerList({ ws }: { ws: string }) {
 		enabled: admin,
 		refetchInterval: (q) => (q.state.data?.progress?.step ? 3000 : false),
 	})
-	const servers = useQuery({ ...serversQuery(ws), enabled: !!ws })
-	const [, , area, id] = path.split('/')
+	if (!info.data) return null
 	const share = admin ? updateShare(updates.data?.progress) : undefined
-	const list = servers.data ?? []
-	return (
+	const word =
+		share != null
+			? 'Updating'
+			: !admin && info.data.updating
+				? 'Updating'
+				: `${admin ? 'Healthy' : 'Running'}, ${info.data.running}`
+	const mark =
+		share != null ? (
+			<span className="ml-auto text-tag text-rail-live tabular-nums" data-tip="Updating">
+				{share}%
+			</span>
+		) : info.data.newerReady && runsUpdates && admin ? (
+			<span className="ml-auto inline-flex h-4.5 shrink-0 items-center rounded-md bg-rail-on px-1.5 text-tag font-medium text-rail-bright">
+				Update
+			</span>
+		) : null
+	const body = (
 		<>
-			<Head href={`/${ws}/servers`} here={area === 'servers' && !id}>
-				Servers <Num n={servers.data ? list.length + (info.data ? 1 : 0) : undefined} />
-			</Head>
-			{info.data && (
-				// The control server's page is for instance admins (#1742): everyone else
-				// sees it by its name, not as a link, and with no Update they could not do.
-				<ControlRow admin={admin} href={`/${ws}/control`} current={area === 'control'}>
-					<ServerIcon className="size-3.75 shrink-0 text-ink-3" aria-hidden="true" />
-					<span className="min-w-0 flex-1 truncate">
-						{info.data.name}
-						<small className="ml-1.5 text-tag text-ink-3">Control</small>
-					</span>
-					{share != null ? (
-						<span className={cn(MARK, 'text-brand')} data-tip="Updating">
-							{share}%
-						</span>
-					) : info.data.newerReady && runsUpdates && admin ? (
-						<span className="ml-auto inline-flex h-4.5 shrink-0 items-center rounded-md bg-brand-soft px-1.5 text-tag font-medium text-brand">
-							Update
-						</span>
-					) : !admin && info.data.updating ? (
-						// Its health is for instance admins: anyone else learns only that it updates (#1778).
-						<span className={cn(MARK, 'text-brand')} role="img" aria-label="Updating" data-tip="Updating">
-							<Dot tone="run" className="mx-1" />
-						</span>
-					) : (
-						<span
-							className={MARK}
-							role="img"
-							aria-label={`${admin ? 'Healthy' : 'Running'}, ${info.data.running}`}
-						>
-							<Dot tone="ok" className="mx-1" />
-						</span>
-					)}
-				</ControlRow>
+			<span
+				role="img"
+				aria-label={word}
+				className={cn(
+					'mx-1.5 inline-block size-1.75 shrink-0 rounded-pill',
+					word === 'Updating' ? 'bg-rail-live' : 'bg-rail-ok ring-4 ring-rail-ok/15',
+				)}
+			/>
+			{!compact && (
+				<span className="min-w-0 flex-1 truncate" title={info.data.name}>
+					Control server
+					<span className="sr-only">: {info.data.name}</span>
+				</span>
 			)}
-			{list.map((s) => {
-				const mem = memShare(s)
-				return (
-					<HrefLink
-						key={s.id}
-						href={`/${ws}/servers/${s.name}`}
-						current={area === 'servers' && (id === s.name || id === s.id)}
-						className={ROW}
-					>
-						<ServerIcon className="size-3.75 shrink-0 text-ink-3" aria-hidden="true" />
-						<span className="min-w-0 flex-1 truncate">{s.name}</span>
-						{s.status === 'online' && mem != null && mem >= 85 ? (
-							<span className={cn(MARK, 'text-warn-ink')} data-tip="Memory in use">
-								{mem}%
-							</span>
-						) : (
-							<span
-								className={MARK}
-								role="img"
-								aria-label={STATUS_WORD[s.status]}
-								data-tip={STATUS_WORD[s.status]}
-							>
-								<Dot tone={STATUS_TONE[s.status] ?? 'off'} className="mx-1" />
-							</span>
-						)}
-					</HrefLink>
-				)
-			})}
+			{!compact && mark}
+			{!compact && admin && !mark && <Glyph name="right" className="size-3.75 text-rail-label" />}
 		</>
 	)
-}
-
-/** The control server's row: a link for instance admins, its name alone for everyone else (#1742). */
-function ControlRow({
-	admin,
-	href,
-	current,
-	children,
-}: {
-	admin: boolean
-	href: string
-	current: boolean
-	children: React.ReactNode
-}) {
+	const cls = cn(RAIL_ROW, 'text-note text-rail-health', compact && 'w-10 overflow-hidden')
 	return admin ? (
-		<HrefLink href={href} current={current} className={ROW}>
-			{children}
+		// Its page lights Servers above, as any server's does: one entry says where you are.
+		<HrefLink
+			href={`/${ws}/control`}
+			aria-label={compact ? `Control server, ${info.data.name}` : undefined}
+			className={cls}
+		>
+			{body}
 		</HrefLink>
 	) : (
-		<div className={ROW}>{children}</div>
+		<div className={cls}>
+			{body}
+			{compact && <span className="sr-only">Control server, {info.data.name}</span>}
+		</div>
 	)
 }

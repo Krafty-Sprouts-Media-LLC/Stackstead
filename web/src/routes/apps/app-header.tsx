@@ -5,6 +5,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Role } from '@/api/types'
 import { Dot } from '@/components/dot'
+import { sectionIcon, useFrameSections } from '@/components/frame-sections'
 import { appHue, hueStyle } from '@/components/lane'
 import { Go } from '@/components/link'
 import { cn } from '@/lib/utils'
@@ -101,6 +102,27 @@ export function AppTabs({
 		['settings', 'Settings', dev],
 	]
 	const tabs = all.filter(([, , may]) => may)
+	const href = (id: string) => `${id === 'overview' ? project : `${project}/${id}`}${query}`
+	// The frame's column lists the same sections, the setup ones under Configuration (v10 resource82).
+	useFrameSections({
+		label: 'App sections',
+		items: tabs.map(([id, name]) => {
+			const changed = (id === 'variables' || id === 'settings') && !!marks?.[id]
+			return {
+				id,
+				name,
+				href: href(id),
+				current: id === current,
+				icon: sectionIcon(id),
+				setup: id === 'variables' || id === 'domains' || id === 'settings',
+				...(id === 'deployments' && deploying
+					? { dot: 'run' as const, note: 'a deploy is running' }
+					: changed
+						? { dot: 'warn' as const, note: 'has changes waiting for a deploy' }
+						: {}),
+			}
+		}),
+	})
 	// On a phone the tabs scroll sideways (#1779): the open one is brought into view, and an
 	// edge with more tabs past it fades, so the row reads as one that goes on.
 	const bar = useRef<HTMLElement>(null)
@@ -148,7 +170,7 @@ export function AppTabs({
 			{tabs.map(([id, name]) => (
 				<Go
 					key={id}
-					href={`${id === 'overview' ? project : `${project}/${id}`}${query}`}
+					href={href(id)}
 					aria-current={id === current ? 'page' : undefined}
 					data-v7={id === current ? 'tab-on' : 'tab'}
 					className="relative inline-flex h-10 items-center gap-1.75 px-2.75 font-medium whitespace-nowrap text-ink-3 transition-ink after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full hover:text-ink current:text-ink current:after:bg-ink"

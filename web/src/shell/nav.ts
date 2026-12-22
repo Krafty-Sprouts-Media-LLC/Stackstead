@@ -1,9 +1,9 @@
 import type { GlyphName } from '@/components/glyph'
-// The sidebar's fixed links, V7's (redesign/v7 views/side7.js); before it v6's platform menu
-// (redesign/v6/app.js chrome()). Only areas that are built are listed: an entry that leads
-// nowhere is a broken state.
+// The workspace menu's fixed links, v10's (redesign/v10 workspace.js navigation8, with ?now=1):
+// before it V7's sidebar (redesign/v7 views/side7.js). Only areas that are built are listed: an
+// entry that leads nowhere is a broken state.
 
-/** A workspace page path that the platform menu links to. */
+/** A workspace page path that the workspace menu links to. */
 export type WsPath =
 	| '/$ws'
 	| '/$ws/activity'
@@ -14,25 +14,26 @@ export type WsPath =
 	| '/$ws/alerts'
 	| '/$ws/addresses'
 
-/** An area of the platform menu. */
+/** An area of the workspace menu. */
 export type Area = { id: string; to: WsPath; label: string; icon: GlyphName }
 
 /**
- * The sidebar's fixed links, V7 (redesign/v7 views/side7.js, approved 2026-11-30): Home,
- * Deployments and Alerts at the top; the workspace's own pages under "Workspace". Apps and
- * Servers are not links here: the sidebar lists the apps and servers themselves.
+ * The workspace menu's first group (redesign/v10 navigation8, first five): Overview, Apps,
+ * Deployments, Servers and Addresses. Overview is the workspace's home page.
  */
 export const TOP_AREAS: Area[] = [
-	{ id: 'home', to: '/$ws', label: 'Home', icon: 'home' },
+	{ id: 'home', to: '/$ws', label: 'Overview', icon: 'dashboard' },
+	{ id: 'apps', to: '/$ws/apps', label: 'Apps', icon: 'box' },
 	{ id: 'deployments', to: '/$ws/deployments', label: 'Deployments', icon: 'rocket' },
-	{ id: 'alerts', to: '/$ws/alerts', label: 'Alerts', icon: 'bell' },
+	{ id: 'servers', to: '/$ws/servers', label: 'Servers', icon: 'server' },
+	{ id: 'addresses', to: '/$ws/addresses', label: 'Addresses', icon: 'globe' },
 ]
 
-/** The workspace's own pages, at the foot of the list. */
+/** Its second group, under a line: what keeps the workspace safe and what happened in it. */
 export const WORKSPACE_AREAS: Area[] = [
-	{ id: 'backups', to: '/$ws/backups', label: 'Backups', icon: 'shield' },
-	{ id: 'addresses', to: '/$ws/addresses', label: 'Addresses', icon: 'globe' },
-	{ id: 'activity', to: '/$ws/activity', label: 'Activity', icon: 'list' },
+	{ id: 'backups', to: '/$ws/backups', label: 'Backups', icon: 'database' },
+	{ id: 'alerts', to: '/$ws/alerts', label: 'Alerts', icon: 'bell' },
+	{ id: 'activity', to: '/$ws/activity', label: 'Activity', icon: 'pulse' },
 ]
 
 /** The breadcrumb label for a path inside a workspace ("/<workspace>/servers/<x>" -> "Servers"). */

@@ -1037,4 +1037,18 @@ export const GLYPHS = {
 			},
 		],
 	],
+	// v10's own icons (redesign/v10 workspace.js ICONS): the workspace menu's Overview, the top bar's
+	// sidebar button, a switcher's up-and-down chevrons and a pin.
+	dashboard: [
+		['rect', { x: '3', y: '3', width: '7', height: '7', rx: '1.5' }],
+		['rect', { x: '14', y: '3', width: '7', height: '7', rx: '1.5' }],
+		['rect', { x: '3', y: '14', width: '7', height: '7', rx: '1.5' }],
+		['rect', { x: '14', y: '14', width: '7', height: '7', rx: '1.5' }],
+	],
+	sidebar: [
+		['rect', { x: '2.5', y: '4', width: '19', height: '16', rx: '2.5' }],
+		['path', { d: 'M9 4v16' }],
+	],
+	expand: [['path', { d: 'm8 9 4-4 4 4m-8 6 4 4 4-4' }]],
+	pin: [['path', { d: 'M14 3l7 7-4 1-4 5v4L4 11h4l5-4zm-5 13-6 6' }]],
 } as const satisfies Record<string, readonly (readonly [string, Record<string, string>])[]>

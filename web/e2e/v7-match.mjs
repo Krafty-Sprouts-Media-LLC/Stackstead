@@ -13,8 +13,9 @@
 // Run: DRAW=http://localhost:5320 LIVE=http://localhost:5173 node e2e/v7-match.mjs [page...]
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright-core'
+import { fitFrame } from './v7/frame-fit.mjs'
 import { PAGES } from './v7/pages.mjs'
-import { drawingPage, widthsOf } from './v7/select.mjs'
+import { drawingOf, drawingPage, widthsOf } from './v7/select.mjs'
 
 const DRAW = process.env.DRAW ?? 'http://localhost:5320'
 const LIVE = process.env.LIVE ?? 'http://localhost:5173'
@@ -366,6 +367,8 @@ async function runScreen(pg, state, width, screen, trackers) {
 		step = 'open the drawing'
 		await open(draw, `${DRAW}/${drawingPage(pg)}${state.draw ?? pg.draw}`)
 		await draw.waitForTimeout(1500)
+		// A page still held to v7 sits in v10's frame (#2046 step 2): its drawing's frame takes the same room.
+		if (drawingOf(pg) === 'v7') await fitFrame(live, draw)
 		step = 'prepareDraw of the page'
 		if (pg.prepareDraw) await pg.prepareDraw(draw)
 		step = 'prepareDraw of the state'
