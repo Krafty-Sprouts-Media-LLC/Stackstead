@@ -53,7 +53,7 @@ Stackstead's proxy answers every address with HTTPS, compresses what it sends (z
 
 ## What you should see
 
-The **Addresses** tab shows each address with its **HTTPS** and **DNS** state. Under it, **Inside the server** shows each part's private address and who reaches it.
+The **Addresses** page opens on **Public addresses**: each address with its **HTTPS** and **DNS** state. **Private network** shows each part's private address on the server and who reaches it.
 
 **DNS** says what the domain points to now:
 
