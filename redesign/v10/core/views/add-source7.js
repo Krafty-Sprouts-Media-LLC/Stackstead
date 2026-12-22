@@ -144,7 +144,7 @@ ACT.readSource = () => {
 		if (S.add.shown >= READS[id].found.length) {
 			S.add.phase = 'ready'
 			const fit = bestServer()
-			S.add.server = S.add.from && freeMb(srvOf(S.add.from)) >= addBooked() ? S.add.from : fit ? fit.id : null
+			S.add.server = S.add.from ? S.add.from : fit ? fit.id : null
 			S.add.backup = READS[id].data
 			render()
 			setTimeout(() => $('#add-proposal')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)

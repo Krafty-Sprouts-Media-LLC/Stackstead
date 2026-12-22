@@ -12,6 +12,9 @@ body :is(#page,#layer,#inspect8,#icon82) :is(input.input,select,textarea.input,i
 }
 body :is(#page,#layer,#inspect8,#icon82) select:is(.input,.select,.btn,select){padding-right:32px}
 body #page textarea.input:not([rows="1"]){height:auto;min-height:78px;resize:vertical;padding-block:9px}
+/* A field with an icon in it: its words start after the icon. */
+body :is(#page,#layer,#inspect8,#icon82) :is(.searchbox,.big10) :is(input,input.input){padding-left:37px}
+body #page .big10 input.input{height:46px;padding-left:44px}
 body #page :is(.input,select,.ds-searchbar,.tools8 label,.query82 label):hover{border-color:color-mix(in srgb,var(--brand) 45%,var(--line-2))}
 body :is(#page,#layer,#inspect8,#icon82) :is(.input,select,.ds-searchbar,.tools8 label,.query82 label,input[type=date],input[type=time]):focus-within{border-color:var(--brand);outline:0;box-shadow:0 0 0 3px var(--brand-soft)}
 #page :is(.query82,.tools8,.ds-searchbar) input:not(.input){outline:none;font-size:var(--label82);color:var(--ink);font-weight:450}

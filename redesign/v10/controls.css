@@ -124,4 +124,3 @@ body #tip{border-radius:9px;max-width:min(330px,calc(100vw - 18px));font-size:12
 #toasts .toast>.mark8{display:inline-grid;margin:0;width:26px;border-radius:7px;color:white}
 #toasts .toast:has(.mark8)>.i{display:none}
 .timeline8 .mark8{box-shadow:0 0 0 4px var(--bg)}
-body .searchbox .input{padding-left:36px}

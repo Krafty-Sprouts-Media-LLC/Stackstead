@@ -90,7 +90,7 @@ Routes and files are in `web/src/test/parity.ts`. Open the drawing at `#/<place>
 | Environments | `#/app/telema/environments` | Previews' rules and passwords |
 | Its tabs | `#/app/telema/deployments`, `metrics`, `logs`, `terminal`, `files`, `variables`, `domains` | SFTP; Only this path on an address; upload limits |
 | App settings | `#/app/telema/settings` | Every line in `AppSettings.tsx` and `part/settings/`; moving to a managed database; backups to any second |
-| Add an app | `#/new/app`: GitHub, An image, A Compose file | It opens (which part has the address, #2085); shared variables; Import a Compose file again |
+| Add an app | `#/new/app`, or `add-an-app.html` alone: source, review, first deploy | Shared variables; which Compose file is read, when there are several; the To do an app starts with; looking for data an earlier run left; Import a Compose file again |
 | Deployments, one deployment | `#/deployments`, `#/deploy/d-3118` | The plain words of what happened (below) |
 | Servers, a server | `#/servers`, `#/server/apps-01`, `/logs`, `/terminal`, `/settings` | Volumes nothing uses (Review); updates of the helper; a server that is away |
 | Control server | `#/server/control-01`, `/logs`, `/activity`, `/settings` | Moving it; its recovery |
@@ -104,6 +104,10 @@ Routes and files are in `web/src/test/parity.ts`. Open the drawing at `#/<place>
 **One deployment.** v10 draws steps and a log. Since #1794 the page tells what happened in plain sentences, which the owner approved on 2026-12-11. Build v10's layout and keep those sentences in it.
 
 **Orbit** shows declared links between parts, never traffic. Its dots are decoration: never call them requests. Above ten parts, open on List.
+
+## Not redesigned yet
+
+These open in the drawing in v10's frame but are still v7 inside. **Do not build them from it.** They are being drawn: Add a server, the GitHub page, moves from Dokploy, the control server, the first run, signing in.
 
 ## Checking your work
 

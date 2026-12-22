@@ -60,7 +60,7 @@ async function run(){
  await p.setViewportSize({width:1280,height:820})
  await go('new/app');await click('[data-act=pickRepo][data-a=happy]');await open()
  await mode('library');await click('[data-icon=laravel]');await save()
- await p.locator('#add-proposal [data-source=library]').waitFor()
+ await p.locator('#add-proposal .newidentity82 [data-source=library]').waitFor()
  await p.fill('[data-in=addVal]','demo-only')
  // On this server: On GitHub only makes the app and offers the workflow.
  await click('.where-pick label:nth-child(2)')

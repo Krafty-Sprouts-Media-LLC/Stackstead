@@ -7,6 +7,10 @@ What Stackstead does not have yet (#2091: a server's provider and place, chosen 
 
 Double-click `stackstead-v10.html` to open Telema on General under App settings. The file includes the sample workspace, fonts, styles and scripts. It works offline and can be moved on its own. All operations are simulated.
 
+## Add an app
+
+Double-click `add-an-app.html` for that page alone: choose GitHub, An image or A Compose file, import Happy, or press Try Plausible. Source: `create.js` and `create.css`.
+
 ## Design System
 
 Open Design System in the workspace sidebar, or double-click `design-system.html` to start the portable dashboard on that page. Use the section links to try the component states in both themes. The form, menu, notification and confirmation examples are simulated. The table uses the sample app list. The gallery and shared defaults live in `system.js` and `system.css`.

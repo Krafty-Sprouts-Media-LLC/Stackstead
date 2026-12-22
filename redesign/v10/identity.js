@@ -215,7 +215,7 @@ VIEWS.new=r=>{
     return html.replace(/<h1[^>]*>/,tag=>tag+mark)
   }
   if(S.add.phase!=='ready'||!LATER)return html
-  return html.replace('<div id="add-proposal">',()=>`<div id="add-proposal"><div class="panel8 newidentity82">${identityRow82(newResource82())}</div>`)
+  return html.replace('<div class="dash8" id="add-proposal">',()=>`<div class="dash8" id="add-proposal"><div class="panel8 newidentity82">${identityRow82(newResource82())}</div>`)
 }
 addFinish=function(){
   const id=S.add.repo

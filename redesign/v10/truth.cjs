@@ -29,6 +29,19 @@ async function run(){
   await go('new/app')
   for(const name of ['An image','A Compose file']){await p.getByRole('button',{name}).click();await p.getByRole('button',{name:'Read it'}).waitFor()}
   await go('app/telema/settings');await p.reload();await p.evaluate(()=>ACT.gpOpen());await p.getByText('How new versions arrive').first().waitFor()
+  // Words never run under the icon of their field, on any page that has one.
+  for(const r of ['','apps','addresses','activity','alerts','backups','new/app','app/telema/variables','app/telema/domains','app/telema/logs','app/telema/settings','settings']){
+   await go(r)
+   assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('input')].filter(i=>{const g=i.parentElement.querySelector(':scope>svg');if(!g||!i.getClientRects().length)return false;const a=g.getBoundingClientRect(),b=i.getBoundingClientRect();return a.left>=b.left&&a.right<=b.right&&a.left<b.left+30&&b.left+parseFloat(getComputedStyle(i).paddingLeft)<a.right+2}).map(i=>i.id||i.placeholder)),[],r)
+  }
+  // Add an app, whole: the image and the Compose file read, a database kept as written asks for its files, and deploys.
+  await p.reload();await go('new/app')
+  await p.locator('[data-act=codeFrom][data-a=compose]').click();await p.locator('[data-act=addTryYaml]').click();await p.locator('#read10').click();await p.locator('#add-sum').waitFor()
+  assert.equal(await p.locator('#files10').count(),0)
+  await p.locator('[data-ch=addRunBy10][data-a=ch]').selectOption('plain');await p.locator('#files10').waitFor()
+  assert.ok(await p.locator('[data-act=addDeploy]').isDisabled())
+  await p.locator('[data-ch=addRunBy10][data-a=ch]').selectOption('own')
+  await p.locator('[data-act=addDeploy]').click();await p.waitForFunction(()=>S.add.phase==='live',null,{timeout:30000})
   // The handoff's colours are the drawing's, in both themes, and every place it names opens.
   const doc=require('node:fs').readFileSync(__dirname+'/HANDOFF.md','utf8')
   const rows=[...doc.matchAll(/^\| `--[^|]*\| `(#\w+)` \| `(#\w+)` \| `(--[\w-]+)` \|$/gm)]

@@ -18,7 +18,7 @@ try{
    }
  }
  execFileSync(process.execPath,['pack.cjs'],{cwd:tmp})
- for(const file of ['stackstead-v10.html','design-system.html','bingegy-map.html','bingegy-orbit.html']){
+ for(const file of ['stackstead-v10.html','add-an-app.html','design-system.html','bingegy-map.html','bingegy-orbit.html']){
    const data=fs.readFileSync(path.join(tmp,file),'utf8')
    assert.ok(data===fs.readFileSync(path.join(__dirname,file),'utf8'),'Rebuild '+file)
    assert.doesNotMatch(data,/<script src=|<link rel="stylesheet"|\.\.\/v7\//)
