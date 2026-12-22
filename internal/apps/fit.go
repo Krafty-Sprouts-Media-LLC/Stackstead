@@ -4,15 +4,16 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/google/uuid"
 
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/room"
 )
 
 // ServerFit is whether an app fits on one server, and why not.
@@ -20,17 +21,21 @@ type ServerFit struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
 	Spec string    `json:"spec"`
-	// FreeMB is the server's memory less its margin and what its parts
-	// book (#1619); NeedMB is what the new app's parts book.
+	// FreeMB is the server's room for new apps (#2050): its memory less the
+	// most it really used this week and its margin. NeedMB is the new app's
+	// memory limits, for each copy.
 	FreeMB int  `json:"freeMb"`
 	NeedMB int  `json:"needMb"`
 	Fits   bool `json:"fits"`
+	// Tight is set when the new app's limits are more than the room: it may
+	// still be put there; the page says so (#2050).
+	Tight bool `json:"tight"`
 	// TotalMB is the server's memory, 0 while it has not said; MarginMB is
-	// what it keeps free for the system, the helper and builds; BookedMB
-	// what its parts book; CeilingMB the new app's memory ceilings.
+	// what it keeps free for the system, the helper and builds; UsedMB the
+	// most it really used this week; CeilingMB the new app's memory limits.
 	TotalMB   int `json:"totalMb"`
 	MarginMB  int `json:"marginMb"`
-	BookedMB  int `json:"bookedMb"`
+	UsedMB    int `json:"usedMb"`
 	CeilingMB int `json:"ceilingMb"`
 	// Online is whether the server's helper has reported lately (#1617). An
 	// app is never put on a server that is not, by itself.
@@ -54,33 +59,34 @@ func gb(mb int) string {
 	return fmt.Sprintf("%.1f GB", g)
 }
 
-// Fits says, for each of the workspace's servers, whether p fits in the
-// memory its parts' bookings and its margin leave free, and its largest
-// ceiling in the server's memory less the margin (#1619). Servers that are
-// online come first, those p fits on first, the roomiest first; a server
-// that is not reporting comes last, however much room it has (#1617).
+// Fits says, for each of the workspace's servers, whether p can go there:
+// online, built for its processor, and its largest limit within the
+// server's memory less the margin. Memory short of p's limits is said, not
+// refused (#2050): limits are ceilings, and the server's room is measured.
+// Servers that are online come first, those p fits on first, the roomiest
+// first; a server that is not reporting comes last (#1617).
 func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]ServerFit, error) {
 	var appDomain *string
 	if err := q.QueryRow(ctx, `select app_domain from workspaces where id = $1`, ws).Scan(&appDomain); err != nil {
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `select v.id, v.name, coalesce(v.cpu_count, 0), coalesce(v.mem_total_bytes, 0),
-			coalesce((v.build_limits ->> 'off')::boolean, false), coalesce(v.public_ip, ''), coalesce(v.last_seen_at > now() - make_interval(secs => $2), false),
-			`+booking.OnServer("v.id")+`
+			coalesce((v.build_limits ->> 'off')::boolean, false), coalesce(v.public_ip, ''), coalesce(v.last_seen_at > now() - make_interval(secs => $2), false), coalesce(v.arch, ''),
+			`+room.Used("v.id")+`
 		from servers v where v.workspace_id = $1 and v.removed_at is null`, ws, fleet.OfflineAfter.Seconds())
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	need := p.BookMB()
+	need := p.CeilingMB()
 	largest, largestMB := p.LargestCeiling()
 	var out []ServerFit
 	for rows.Next() {
 		var f ServerFit
 		var cpus int
-		var total, booked int64
-		var ip string
-		if err := rows.Scan(&f.ID, &f.Name, &cpus, &total, &f.BuildsOff, &ip, &f.Online, &booked); err != nil {
+		var total, used int64
+		var ip, arch string
+		if err := rows.Scan(&f.ID, &f.Name, &cpus, &total, &f.BuildsOff, &ip, &f.Online, &arch, &used); err != nil {
 			return nil, err
 		}
 		switch {
@@ -90,16 +96,26 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 			// domains.TemporaryHost, less the name.
 			f.AddressDomain = strings.TrimPrefix(domains.TemporaryHost("x", "", net.ParseIP(ip)), "x.")
 		}
-		margin := booking.Margin(total)
-		f.TotalMB, f.BookedMB, f.CeilingMB = int(total>>20), int(booked>>20), p.CeilingMB()
-		f.MarginMB = int(margin >> 20)
-		f.FreeMB = max(int((total-margin-booked)>>20), 0)
+		r := room.New(total, used)
+		f.TotalMB, f.UsedMB, f.CeilingMB = int(total>>20), int(used>>20), p.CeilingMB()
+		f.MarginMB = int(r.MarginBytes >> 20)
+		f.FreeMB = int(r.RoomBytes >> 20)
 		f.NeedMB = need
 		f.Spec = fmt.Sprintf("%d vCPU, %s", cpus, gb(int(total>>20)))
 		known := total > 0
-		tooBig := known && largestMB > 0 && int64(largestMB)<<20 > total-margin
-		f.Fits = known && !tooBig && need <= f.FreeMB
+		tooBig := known && largestMB > 0 && int64(largestMB)<<20 > total-r.MarginBytes
+		f.Fits = known && !tooBig
+		f.Tight = f.Fits && need > f.FreeMB
+		// An image not built for the server's processor cannot run there, and
+		// app.create refuses it: it does not fit (#1955). A server that has
+		// not said its processor is read for any, as create does.
+		wrongArch := arch != "" && len(p.platforms) > 0 && !slices.Contains(p.platforms, "linux/"+arch)
+		if wrongArch {
+			f.Fits = false
+		}
 		switch {
+		case wrongArch:
+			f.Why = fmt.Sprintf("Not this server: the image is built for %s only, and %s is %s.", arches(p.platforms), f.Name, arch)
 		case !f.Online && f.Fits:
 			f.Why = fmt.Sprintf("Offline: %s is not reporting, so %s is not put there by itself.", f.Name, p.Name)
 		case !f.Online && !known:
@@ -108,6 +124,8 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 			f.Why = "Offline. " + noRoom(f, p.Name, largest, largestMB, tooBig)
 		case !known:
 			f.Why = fmt.Sprintf("Waiting: %s has not said yet how much memory it has.", f.Name)
+		case f.Tight:
+			f.Why = fmt.Sprintf("Tight: its limits add up to %s, and %s has %s of room. It can go here; it may run short when every app is busy.", gb(need), f.Name, gb(f.FreeMB))
 		case f.Fits:
 			f.Why = "Fits."
 		default:
@@ -122,19 +140,21 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 		if out[i].Fits != out[j].Fits {
 			return out[i].Fits
 		}
+		if out[i].Tight != out[j].Tight {
+			return !out[i].Tight
+		}
 		return out[i].FreeMB > out[j].FreeMB
 	})
 	return out, rows.Err()
 }
 
-// noRoom says why app does not fit on f's server: a part's ceiling larger
-// than the server can give, or what it books against what is free.
-func noRoom(f ServerFit, app, largest string, largestMB int, tooBig bool) string {
+// noRoom says why app cannot go on f's server: a part's limit larger than
+// the server can give.
+func noRoom(f ServerFit, _ string, largest string, largestMB int, tooBig bool) string {
 	if tooBig {
 		return fmt.Sprintf("Does not fit: %s may use up to %s, more than %s can give.", largest, gb(largestMB), f.Name)
 	}
-	return fmt.Sprintf("Does not fit: %s books about %s, %s has %s free after %s kept free for the system and builds.",
-		app, gb(f.NeedMB), f.Name, gb(f.FreeMB), gb(f.MarginMB))
+	return fmt.Sprintf("%s has %s of room.", f.Name, gb(f.FreeMB))
 }
 
 // TakenNames are the Stackstead address names the workspace's parts hold

@@ -104,7 +104,7 @@ func ReadSource(ctx context.Context, src Source, look ImageLook) (Proposal, erro
 		p.Shared = []SharedVar{}
 	}
 	p.setCanMake(src.Image)
-	p.FillBooking()
+	p.FillCopies()
 	return p, nil
 }
 
@@ -362,7 +362,7 @@ func readFromPlan(ctx context.Context, p *Proposal, file []byte, pasted map[stri
 	}
 	p.groups = plan.Groups
 	p.project = plan.Project
-	p.NeedFiles = plan.NeedFiles
+	p.needAll = plan.NeedFiles
 	names := make([]string, 0, len(plan.Services)+len(plan.Builds))
 	for _, s := range plan.Services {
 		names = append(names, s.Name)
@@ -373,6 +373,7 @@ func readFromPlan(ctx context.Context, p *Proposal, file []byte, pasted map[stri
 		p.Found = append(p.Found, what+" with "+strconv.Itoa(len(names))+" service"+plural(len(names))+": "+quoteAll(names))
 	}
 	fromPlan(p, files{all: map[string]bool{}}, plan, noFile)
+	p.NeedFiles = needed(p.needAll, p.Parts)
 	p.Todo = append(p.Todo, renamedTodo...)
 	for _, n := range plan.Builds {
 		// There is no repository to build it from, so it cannot be kept: no
@@ -555,6 +556,7 @@ func readImage(ctx context.Context, p *Proposal, src Source, look ImageLook) err
 		p.Warnings = append(p.Warnings, "Stackstead cannot keep the folder "+quoteAll(cutAll(p.cannotKeep))+" the image keeps data in, so nothing can be made from it. Use another image or tag.")
 	}
 	if lookErr == nil && len(cfg.Platforms) > 0 {
+		p.platforms = slices.Clone(cfg.Platforms)
 		p.Found = append(p.Found, "Built for "+arches(cfg.Platforms))
 	}
 	if !named {
@@ -710,4 +712,20 @@ func arches(platforms []string) string {
 		return out[0] + " only"
 	}
 	return strings.Join(out[:len(out)-1], ", ") + " and " + out[len(out)-1]
+}
+
+// needed are the files not pasted yet that a part run as a plain container
+// uses: a database Stackstead runs and a left-out service use none (#715).
+func needed(all []compose.NeedFile, parts []Part) []compose.NeedFile {
+	kind := map[string]string{}
+	for _, x := range parts {
+		kind[x.Name] = x.Kind
+	}
+	var out []compose.NeedFile
+	for _, f := range all {
+		if k := kind[f.Service]; k != KindDatabase && k != KindLeftOut {
+			out = append(out, f)
+		}
+	}
+	return out
 }

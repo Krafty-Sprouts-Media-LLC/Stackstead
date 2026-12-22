@@ -35,7 +35,7 @@ export function FindBox({
 				placeholder={placeholder ?? label}
 				value={value}
 				onChange={(e) => onChange(e.target.value)}
-				className="h-9 w-full rounded-lg bg-bg pr-2.75 pl-8.5 text-ink shadow-edge transition-edge outline-none placeholder:text-ink-3 focus:shadow-focus"
+				className="h-9 w-full rounded-lg bg-surface pr-2.75 pl-8.5 text-ink shadow-edge transition-edge outline-none placeholder:text-ink-3 focus:shadow-focus"
 			/>
 		</label>
 	)

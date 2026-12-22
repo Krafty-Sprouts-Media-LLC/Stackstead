@@ -100,3 +100,11 @@ func SetSlotLimits(min, unknown, grace, look time.Duration) (restore func()) {
 	set(min, unknown, grace, look)
 	return func() { set(a, b, c, d) }
 }
+
+// RemoveVolumes and RetryRemovals are removeVolumes and retryRemovals (#2055).
+func (d *Deps) RemoveVolumes(ctx context.Context, ws, server uuid.UUID, vols []string) {
+	d.removeVolumes(ctx, ws, server, vols)
+}
+func (d *Deps) RetryRemovals(ctx context.Context, now time.Time) error {
+	return d.retryRemovals(ctx, now)
+}

@@ -1,0 +1,181 @@
+/* Embedded Orbit layout. Its breakpoints follow the Architecture card, including when sidebars move. */
+.orbit-tools82,.motion82,.incoming82,.core82,.partname82,.orbicon82,.weborb82,.badgeOrbit82,.orbHistory82>div,.orbMetric82{display:flex;align-items:center;justify-content:center}
+.orbit-tools82{gap:9px;max-width:100%}
+.motion82{width:31px;height:31px;flex:none;color:var(--ink-2);border-radius:8px}
+.motion82:hover{background:var(--brand-soft);color:var(--brand)}
+.architecture81 .orbit-tools82 .switch8{display:inline-flex}
+.orbit82{position:relative;isolation:isolate;flex:1;min-height:366px;border-block:1px solid var(--line);background:radial-gradient(ellipse 46% 86% at center,color-mix(in srgb,var(--brand) 7%,transparent),transparent),radial-gradient(circle,var(--line-2) .78px,transparent 1px) center/17px 17px,color-mix(in srgb,var(--canvas) 70%,var(--bg))}
+.o-blue{--color:#377fd7}.o-red{--color:#ea555d}.o-violet{--color:#9650d8}.o-amber{--color:#da8a21}.o-indigo{--color:var(--brand)}
+[data-theme=dark] .o-blue{--color:#68adff}[data-theme=dark] .o-red{--color:#ff8092}[data-theme=dark] .o-violet{--color:#bd8fff}[data-theme=dark] .o-amber{--color:#ffc363}
+.routes82{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.route82{opacity:.28;transition:opacity .18s;fill:var(--color)}
+.route82.active82{opacity:1}
+.route82 path{fill:none;stroke:var(--color)}
+.track82{stroke-width:5;opacity:.09}
+.line82{stroke-width:1.6;opacity:.65}
+.terminal82{stroke:var(--bg);stroke-width:2}
+.signal82{stroke:var(--bg);stroke-width:1}
+.halo82{opacity:.18}
+.route82:not(.active82) :is(.signal82,.halo82){visibility:hidden}
+.incoming82,.core82,.endpoint82{position:absolute}
+.incoming82{left:50%;transform:translateX(-50%);top:6%;gap:7px;background:var(--bg);border:1px solid var(--line-2);border-radius:30px;padding:7px 13px;font-size:12px;line-height:18px;white-space:nowrap;box-shadow:var(--lift)}
+.incoming82 svg{color:var(--brand)}
+.incoming82 b{font-weight:560}
+.incoming82>span{font-variant-numeric:tabular-nums;color:var(--ink-2);padding-left:9px;border-left:1px solid var(--line)}
+.core82{left:50%;top:50%;transform:translate(-50%,-50%);width:146px;height:110px;flex-direction:column;border-radius:50%}
+.weborb82{position:relative;width:104px;height:104px;flex:none;border-radius:50%;background:radial-gradient(circle,var(--bg) 38%,var(--brand-soft) 70%);border:1px solid color-mix(in srgb,var(--brand) 23%,var(--bg));box-shadow:0 0 0 8px color-mix(in srgb,var(--brand) 5%,transparent)}
+.weborb82:before,.weborb82:after,.orbitRing82{content:"";position:absolute;border-radius:50%;pointer-events:none}
+.weborb82:before{inset:9px;background:var(--bg);box-shadow:0 3px 12px #32216a12,0 0 0 1px var(--line)}
+.weborb82:after{inset:-22px;border:1px dashed color-mix(in srgb,var(--brand) 27%,transparent)}
+.orbitRing82{inset:-1px;border:2px solid transparent;border-top-color:var(--brand);border-bottom-color:var(--brand);animation:turnOrbit82 12s linear infinite}
+[data-paused=true] .orbitRing82{animation-play-state:paused}
+@keyframes turnOrbit82{to{transform:rotate(360deg)}}
+.badgeOrbit82{position:relative}
+.badgeOrbit82>.mark8{width:53px;border-radius:15px;box-shadow:0 4px 12px #3f1a741c}
+.badgeOrbit82>.dot8{position:absolute;right:-2px;bottom:-1px;width:11px;height:11px;box-shadow:0 0 0 3px var(--bg)}
+.core82 strong,.core82>.partmeta82{position:absolute;top:calc(100% + 25px);font-size:16px;font-weight:620;line-height:20px;letter-spacing:-.025em}
+.core82 .partmeta82{top:calc(100% + 47px);font-size:12px;color:var(--ink-2);font-weight:450;letter-spacing:0;white-space:nowrap}
+.core82[aria-pressed=true] strong,.core82:hover strong{color:var(--brand)}
+.core82[aria-pressed=false] .orbitRing82{opacity:.4}
+.endpoint82{isolation:isolate;width:clamp(165px,28%,242px);height:102px;padding:12px 14px 0;text-align:left;border:1px solid var(--line-2);background:var(--bg);border-radius:14px;display:flex;flex-direction:column;gap:5px;overflow:hidden;box-shadow:0 2px 4px #18165106;transition:box-shadow .15s,border-color .15s}
+.endpoint82:is(:hover,[aria-pressed=true]){border-color:var(--color);box-shadow:0 0 0 3px color-mix(in srgb,var(--color) 13%,transparent)}
+.port0,.port2{left:3.5%}.port1,.port3{right:3.5%}
+.port0,.port1{top:12%}.port2,.port3{bottom:12%}
+.partname82{width:100%;justify-content:flex-start;gap:8px;line-height:20px}
+.partname82 b{font-size:13.5px;letter-spacing:-.02em;font-weight:590;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.partname82>.dot8{margin-left:auto;flex:none}
+.orbicon82{width:24px;height:24px;color:var(--color);flex:none;background:color-mix(in srgb,var(--color) 11%,var(--bg));border-radius:7px}
+.orbicon82 .mark8{width:24px;border-radius:7px}
+.orbicon82 .mark8 svg{color:white}
+.endpoint82 .partmeta82{font-size:12px;line-height:18px;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.endpoint82>[data-b]{margin-top:auto;width:100%}
+.orbplot82{display:block;height:28px;width:100%;color:var(--color);overflow:visible}
+.orbHistory82{margin:12px var(--space8) 2px}
+.orbHistory82>div{justify-content:space-between;gap:4px;flex-wrap:wrap}
+.orbHistory82 small,.orbMetric82 button{color:var(--ink-3);font-size:12px}
+.orbMetric82 button{padding:4px 8px;border-radius:6px;font-weight:520}
+.orbMetric82 button:hover{color:var(--brand)}
+.orbMetric82 [aria-pressed=true]{background:var(--brand-soft);color:var(--brand)}
+.orbHistory82 svg{margin-top:9px;height:46px}
+.orbHistory82 [data-b]{display:block}
+@container(min-width:781px){
+ .orbit82{min-height:382px}
+ .endpoint82{height:110px;padding:14px 17px 0}
+ .orbplot82{height:32px}
+ .partname82 b{font-size:14px}
+}
+@container(max-width:620px){
+ .endpoint82{padding:10px 9px 0;height:91px;width:30%}
+ .partname82{gap:5px}
+ .partname82 b{font-size:12px}
+ .orbicon82,.orbicon82 .mark8{width:19px;height:19px;border-radius:5px}
+ .orbicon82 .i{width:15px}
+ .endpoint82 .partmeta82{font-size:11px}
+ .port0,.port2{left:2.5%}.port1,.port3{right:2.5%}
+ .port0,.port1{top:16%}.port2,.port3{bottom:16%}
+ .weborb82{width:86px;height:86px}
+ .weborb82:after{inset:-14px}
+ .badgeOrbit82>.mark8{width:44px;border-radius:12px}
+ .core82 strong{top:calc(100% + 9px)}
+ .core82 .partmeta82{top:calc(100% + 30px)}
+}
+@container(max-width:570px){
+ .architecture81 .orbit-tools82 .switch8 button[data-a=map]{display:none}
+ .orbit82{min-height:390px}
+ .architecture81 .orbit-tools82 .switch8 button{font-size:12px;padding:4px 8px}
+}
+@container(max-width:480px){
+ .orbit82{min-height:456px}
+ .incoming82{top:3%}
+ .endpoint82{width:43%;height:85px;padding:8px 9px 0;gap:3px}
+ .port0,.port1{top:14%}.port2,.port3{bottom:5%}
+ .port0,.port2{left:4%}.port1,.port3{right:4%}
+ .core82{top:51%}
+ .orbit-tools82{gap:2px}
+ .architecture81:has(.orbit-tools82) header{gap:4px;padding:13px}
+ .architecture81:has(.orbit-tools82) h2{gap:6px}
+}
+@container(max-width:360px){
+ .architecture81 .orbit-tools82 .switch8 button{padding-inline:6px}
+ .orbit-tools82 .switch8 svg{display:none}
+ .endpoint82{width:45%;padding:8px 6px 0}
+ .port0,.port2{left:2.5%}.port1,.port3{right:2.5%}
+ .partname82 b{font-size:11px}
+ .partname82{gap:3px}
+ .endpoint82 .partmeta82{font-size:10.5px}
+ .partname82 .dot8{width:5px;height:5px}
+ .orbicon82,.orbicon82 .mark8{width:16px;height:16px}
+}
+
+/* Shared workers can reach the same storage. Reserve a separate band for those routes. */
+.o-teal{--color:#16847b}
+[data-theme=dark] .o-teal{--color:#57cebc}
+.orbit82 .core82 strong,.provider82{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.provider82{font-size:11px;color:var(--ink-3);margin-top:3px}
+.orbit82 [data-failed=true]{--color:var(--bad);border-color:var(--bad)}
+.orbit82 [data-failed=true] .partmeta82{color:var(--bad-t);font-weight:550}
+.orbit82 .orbicon82>.i{width:16px;height:16px}
+.radial82.count2 .endpoint82,.radial82.count1 .endpoint82{top:50%;transform:translateY(-50%)}
+.radial82.count3 .port1{top:50%;transform:translateY(-50%)}
+.radial82.count1 .core82{left:33%}
+.radial82.count1 .incoming82{left:33%}
+.radial82.count1 .port0{left:auto;right:6%}
+.radial82.count0 .weborb82{width:126px;height:126px}
+.radial82.count0 .core82{height:126px}
+.tier82{display:flex;flex-direction:column;justify-content:space-between;gap:56px;padding:86px 18px 23px;min-height:393px}
+.tier82 .incoming82{top:15px;left:var(--ingress,50%)}
+.tier82:has(.compute82[style="--n:2"]) .incoming82{left:26%}
+.orbitRow82{position:relative;display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));align-items:center;justify-items:center;gap:14px}
+.orbitRow82 .endpoint82,.orbitRow82 .core82{position:relative;inset:auto;transform:none;max-width:100%;width:min(100%,220px)}
+.orbitRow82 .core82{height:124px;justify-content:center;padding-bottom:39px;border-radius:16px}
+.orbitRow82 .core82 strong{top:91px;font-size:14px}
+.orbitRow82 .core82 .partmeta82{top:111px}
+.orbitRow82 .weborb82{width:76px;height:76px}
+.orbitRow82 .weborb82:after{inset:-10px}
+.orbitRow82 .weborb82:before{inset:6px}
+.orbitRow82 .badgeOrbit82>.mark8{width:42px;border-radius:11px}
+.tier82 .endpoint82{padding:10px 11px 2px;height:95px}
+.tier82 .compute82{margin-block:auto}
+.tier82 .storage82{margin-top:auto}
+.orbit82 .orbicon82 .mark8>svg{color:white}
+.orbit82 .core82:focus-visible{outline-offset:6px}
+@container(max-width:700px){
+ .tier82{padding-inline:12px}
+ .orbitRow82{gap:8px}
+ .tier82 .endpoint82{padding:9px 8px 1px}
+ .tier82 .partname82 b{font-size:12px}
+ .tier82 .partname82{gap:5px}
+ .tier82 .orbicon82,.tier82 .orbicon82 .mark8{width:18px;height:18px}
+ .tier82 .endpoint82 .partmeta82{font-size:11px}
+}
+@container(max-width:480px){
+ .radial82.count2 .endpoint82,.radial82.count1 .endpoint82{top:auto;bottom:5%;transform:none}
+ .radial82.count3 .port1{top:14%;transform:none}
+ .radial82.count3 .port2,.radial82.count1 .port0{left:50%;transform:translateX(-50%);right:auto}
+ .radial82.count1 .core82,.radial82.count1 .incoming82{left:50%}
+ .radial82:is(.count1,.count2,.count0){min-height:380px}
+ .radial82:is(.count1,.count2) .core82{top:41%}
+ .tier82{padding:76px 8px 18px;gap:54px;min-height:370px}
+ .tier82 .endpoint82{height:106px;gap:3px;text-align:center;padding:8px 3px 2px;align-items:center}
+ .tier82 .partname82{flex-direction:column;gap:3px}
+ .tier82 .partname82 b{max-width:100%;font-size:11px;line-height:17px}
+ .tier82 .partname82 i{position:absolute;right:7px;top:10px}
+ .tier82 .endpoint82 .partmeta82,.tier82 .core82 .partmeta82,.tier82 .provider82{white-space:normal;font-size:10.5px;line-height:14px}
+ .tier82 .orbplot82{height:20px}
+ .tier82 .orbitRow82{gap:5px}
+ .tier82 .weborb82{width:64px;height:64px}
+ .tier82 .weborb82:after{inset:-5px}
+ .tier82 .badgeOrbit82>.mark8{width:35px;border-radius:9px}
+ .tier82 .core82 strong{top:83px}
+ .tier82 .core82 .partmeta82{top:102px}
+ .orbitRow82 .core82{padding-bottom:42px}
+ .tier82:has(.compute82[style="--n:2"]) .incoming82{left:30%;max-width:56%;font-size:11px;gap:4px;padding:6px}
+ .tier82 .incoming82>span{padding-left:4px}
+}
+@container(max-width:360px){
+ .tier82:has(.compute82[style="--n:2"]) .incoming82 svg{display:none}
+ .tier82 .endpoint82 .partmeta82{max-width:72px}
+ .tier82 .partname82 b{font-size:10.5px}
+ .tier82 .partname82 i{right:5px}
+}
+

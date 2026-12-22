@@ -53,13 +53,14 @@ func TestFits(t *testing.T) {
 	if len(fs) != 1 || fs[0].Fits || fs[0].Why != "Does not fit: web may use up to 0.5 GB, more than test-01 can give." || fs[0].ID != test {
 		t.Fatalf("only test-01 = %+v", fs)
 	}
-	// 16 GB with 11 GB of ceilings, booking half each while new, and one
-	// part with none (256 MB). Telema books half its ceilings, 128 MB at least.
+	// 16 GB with an 11.25 GB part and one with no limit, both just added: the
+	// server's measure does not include them yet, so their limits count (the
+	// one with none, 1 GB) until it does (#2050).
 	apps := server("apps-01", 8, 16*1024, 11*1024+512-256, 0)
 	fs, _ = Fits(ctx, pool, ws.ID, telema)
-	booked := (11*1024+512-256)/2 + 256
-	if len(fs) != 2 || fs[0].ID != apps || !fs[0].Fits || fs[0].BookedMB != booked || fs[0].MarginMB != 1638 ||
-		fs[0].FreeMB != int((16<<30-16<<30/10)>>20)-booked || fs[0].Spec != "8 vCPU, 16 GB" || fs[0].NeedMB != 3*256+128+128 || fs[0].CeilingMB != 1920 || fs[1].Fits {
+	used := 11*1024 + 512 - 256 + 1024
+	if len(fs) != 2 || fs[0].ID != apps || !fs[0].Fits || fs[0].Tight || fs[0].UsedMB != used || fs[0].MarginMB != 1638 ||
+		fs[0].FreeMB != int((16<<30-16<<30/10-int64(used)<<20)>>20) || fs[0].Spec != "8 vCPU, 16 GB" || fs[0].NeedMB != 1920 || fs[0].CeilingMB != 1920 || fs[1].Fits {
 		t.Fatalf("fits = %+v", fs)
 	}
 	if fs[0].Why != "Fits." {
@@ -154,6 +155,37 @@ func TestFitsRanksOfflineServersLast(t *testing.T) {
 	for _, f := range fs[1:] {
 		if f.Online || !f.Fits || !strings.HasPrefix(f.Why, "Offline") {
 			t.Fatalf("%s = %+v, want offline and said so", f.Name, f)
+		}
+	}
+}
+
+// #1955: an image built for some processors only does not fit a server of
+// another, and says why, so the server shown on Add an app can be chosen.
+func TestFitsLeavesOutServersTheImageIsNotBuiltFor(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	for name, arch := range map[string]string{"intel": "amd64", "graviton": "arm64", "unknown": ""} {
+		if _, err := pool.Exec(ctx, `insert into servers (id, workspace_id, name, cpu_count, mem_total_bytes, arch, last_seen_at)
+			values ($1, $2, $3, 2, $4, nullif($5, ''), now())`, uuid.New(), ws.ID, name, 4096*mb, arch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := Proposal{Name: "A", Parts: []Part{{MemoryMB: 256}}, platforms: []string{"linux/arm64"}}
+	fs, err := Fits(ctx, pool, ws.ID, p)
+	if err != nil || len(fs) != 3 {
+		t.Fatalf("fits = %+v, %v", fs, err)
+	}
+	for _, f := range fs {
+		switch f.Name {
+		case "intel":
+			if f.Fits || !strings.Contains(f.Why, "built for arm64 only") {
+				t.Errorf("intel: %+v, want not fitting: built for arm64 only", f)
+			}
+		default: // arm64, and a server not yet known, which create reads for any platform
+			if !f.Fits {
+				t.Errorf("%s: %+v, want it to fit", f.Name, f)
+			}
 		}
 	}
 }

@@ -36,6 +36,8 @@ func baseVariable(engine string) string {
 		return "DATABASE_URL"
 	case Redis, Valkey:
 		return "REDIS_URL"
+	case ClickHouse:
+		return "CLICKHOUSE_URL"
 	}
 	return ""
 }
@@ -91,19 +93,27 @@ type Link struct {
 	Deployed bool      `json:"deployed"`
 	Live     bool      `json:"live"`
 	LinkedAt time.Time `json:"linkedAt"`
+	// Databases are the MariaDB or MySQL databases the part's user is
+	// granted on, the first the one its address names; none until its user
+	// is recorded (#2010).
+	Databases []string `json:"databases"`
 }
 
 // Linked returns the parts a database is linked to, by name. The caller has
 // already checked the person may see the database.
 func Linked(ctx context.Context, q db.Querier, wsID, dbID uuid.UUID) ([]Link, error) {
-	rows, err := q.Query(ctx, `select l.service_id, s.name, l.created_at from database_links l join services s on s.id = l.service_id
+	rows, err := q.Query(ctx, `select l.service_id, s.name, l.created_at, l.databases from database_links l join services s on s.id = l.service_id
 		where l.database_id = $1 and s.workspace_id = $2 and s.restore_of is null order by lower(s.name)`, dbID, wsID)
 	if err != nil {
 		return nil, err
 	}
 	links, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Link, error) {
 		var l Link
-		return l, r.Scan(&l.ServiceID, &l.Name, &l.LinkedAt)
+		err := r.Scan(&l.ServiceID, &l.Name, &l.LinkedAt, &l.Databases)
+		if l.Databases == nil {
+			l.Databases = []string{}
+		}
+		return l, err
 	})
 	if err != nil {
 		return nil, err

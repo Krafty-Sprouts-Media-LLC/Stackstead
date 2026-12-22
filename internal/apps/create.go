@@ -291,17 +291,14 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 			return actions.Result{}, err
 		}
 		changed = "The file changed since it was read. Read it again, then deploy."
-		// Refused exactly when the proposal says canMake is false (#1925).
+		// Refused exactly when the proposal says canMake is false (#1925), on a
+		// server the proposal says it fits: one the image is not built for is
+		// shown as not fitting (#1955).
 		if !p.CanMake {
 			return actions.Result{}, actions.Invalid(p.CantMakeWhy)
 		}
 		if in.Source.Kind == SourceImage {
 			changed = "The image changed since it was read. Read it again, then deploy."
-		}
-		// A file mounted from beside the Compose file is needed to start it.
-		if len(p.NeedFiles) > 0 {
-			f := p.NeedFiles[0]
-			return actions.Result{}, actions.Invalid(f.Path + " is mounted by " + f.Service + " and has not been pasted. Paste it, then deploy.")
 		}
 	} else {
 		// The repository must be one GitHub shares with this workspace; its
@@ -339,6 +336,12 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 	}
 	if err := apply(&p, in.Parts); err != nil {
 		return actions.Result{}, err
+	}
+	// A file mounted from beside the Compose file is needed to start the
+	// part that mounts it, once the person's choices are applied (#715).
+	if need := needed(p.needAll, p.Parts); len(need) > 0 {
+		f := need[0]
+		return actions.Result{}, actions.Invalid(f.Path + " is mounted by " + f.Service + " and has not been pasted. Paste it, then deploy.")
 	}
 	// No part kept: an app with nothing in it is not made (#1686).
 	if !slices.ContainsFunc(p.Parts, func(x Part) bool { return x.Kind != KindLeftOut }) && in.Source != nil {
@@ -596,11 +599,49 @@ func create(ctx context.Context, tx pgx.Tx, box *secrets.Box, r Reader, images I
 				}
 			}
 		}
+		// Parts that name the same database are one program: they share it (#2010).
+		if err := databases.ShareNamed(ctx, tx, ids[y.Name], apps); err != nil {
+			return actions.Result{}, err
+		}
 		src := databases.ImportSource{Engine: y.Engine, Line: y.Version, Moving: y.MySQL.Moving, DataVolume: y.MySQL.DataVolume, Project: p.project, Database: y.MySQL.Database}
 		if err := databases.QueueImport(ctx, tx, c.WorkspaceID, ids[y.Name], src, apps, c.Actor.Label); err != nil {
 			return actions.Result{}, err
 		}
 		looking = append(looking, ids[y.Name])
+	}
+	// A ClickHouse one (#715): the parts that reach it or whose addresses
+	// name it are linked, each with its own user; parts that name the same
+	// database share it, as Countlytics's jobs and web do. It starts empty:
+	// moving data from a ClickHouse run before is a later step.
+	for _, y := range p.Parts {
+		if y.Kind != KindDatabase || y.Engine != proto.EngineClickHouse || ids[y.Name] == uuid.Nil {
+			continue
+		}
+		apps := map[uuid.UUID]string{}
+		for _, x := range p.Parts {
+			if x.Kind != KindBuild && x.Kind != KindImage || ids[x.Name] == uuid.Nil {
+				continue
+			}
+			vars := map[string]string{}
+			if x.Planned != nil {
+				for _, v := range x.Planned.Vars {
+					vars[v.Name] = v.Value
+				}
+			}
+			drop, named := databases.ClickHouseAppVars(vars, y.Name)
+			reaches := contains(x.DependsOn, y.Name) || len(x.DependsOn) == 0 && x.Kind == KindBuild
+			if len(drop) == 0 && !reaches {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2) on conflict do nothing`, ids[y.Name], ids[x.Name]); err != nil {
+				return actions.Result{}, err
+			}
+			linked[ids[y.Name]] = true
+			apps[ids[x.Name]] = named
+		}
+		if err := databases.ShareNamed(ctx, tx, ids[y.Name], apps); err != nil {
+			return actions.Result{}, err
+		}
 	}
 	// A linked database is started by the app's first deploy, which takes a
 	// new linked database along (#977). Started on its own as well, the two
@@ -669,6 +710,10 @@ func partService(x Part, p Proposal) compose.PlannedService {
 	for _, y := range p.Parts {
 		if y.Kind == KindDatabase && proto.MySQLLike(y.Engine) {
 			drop, _ := databases.MySQLAppVars(vars, y.Name)
+			mysqlDrop = append(mysqlDrop, drop...)
+		}
+		if y.Kind == KindDatabase && y.Engine == proto.EngineClickHouse {
+			drop, _ := databases.ClickHouseAppVars(vars, y.Name)
 			mysqlDrop = append(mysqlDrop, drop...)
 		}
 	}
@@ -821,11 +866,11 @@ func setVars(ctx context.Context, tx pgx.Tx, box *secrets.Box, ws, env uuid.UUID
 			value, meta.FromExample = v.Value, true
 		case v.State == VarSet && v.Name == "PORT" && port > 0:
 			value = fmt.Sprint(port)
-		case v.State == VarSet && ownSecret(v.Name) && strings.TrimSpace(values[v.Name]) != "":
+		case v.State == VarSet && v.made && strings.TrimSpace(values[v.Name]) != "":
 			// A secret Stackstead would make, given by the person: theirs is
 			// kept exactly as pasted (#1216, #1973).
 			value, meta.Secret = strings.TrimSpace(values[v.Name]), true
-		case v.State == VarSet && ownSecret(v.Name):
+		case v.State == VarSet && v.made:
 			made, err := madeSecret(v.Name)
 			if err != nil {
 				return err

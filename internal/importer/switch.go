@@ -375,9 +375,12 @@ func (h runnerHere) Start(ctx context.Context, wsID uuid.UUID, serviceIDs []uuid
 			// The first moved domain that is a single domain name is the app's
 			// main address and the others keep serving, as they did before
 			// the move (#1089).
-			if _, err := h.r.Pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, role) values ($1, $2, $3, lower($4),
-				case when $5 and not exists (select 1 from domains where service_id = $3 and role = 'main') then 'main' else 'serves' end)
-				on conflict (workspace_id, lower(host)) do nothing`, uuid.Must(uuid.NewV7()), wsID, id, host, addresses.ValidHost(strings.ToLower(host))); err != nil {
+			// A host already on any of the workspace's apps is left there, with
+			// or without a path (#2062).
+			if _, err := h.r.Pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, role) select $1, $2, $3, lower($4),
+				case when $5 and not exists (select 1 from domains where service_id = $3 and role = 'main') then 'main' else 'serves' end
+				where not exists (select 1 from domains where workspace_id = $2 and lower(host) = lower($4))
+				on conflict (workspace_id, lower(host), coalesce(path_prefix, '')) do nothing`, uuid.Must(uuid.NewV7()), wsID, id, host, addresses.ValidHost(strings.ToLower(host))); err != nil {
 				return err
 			}
 		}

@@ -20,11 +20,13 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-// KeepDeployments and KeepFor say which images a server keeps for rollback:
-// those of each service's last 5 deployments from the past 24 hours.
+// KeepBuilt and KeepFor say which images a server keeps for rollback
+// (#2056): of an image built from Git, the live one and the one before; of
+// one from a registry, only the live one; a deploy's image that did not go
+// live, for a day.
 const (
-	KeepDeployments = 5
-	KeepFor         = 24 * time.Hour
+	KeepBuilt = 2
+	KeepFor   = 24 * time.Hour
 )
 
 // NetworkName is an environment's private network.

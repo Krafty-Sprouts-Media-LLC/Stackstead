@@ -716,9 +716,9 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 					}
 				}
 			}
-		case databases.MySQLLike(m.Engine) && m.Points[PartDatabase] != "":
+		case databases.OwnDatabaseEach(m.Engine) && m.Points[PartDatabase] != "":
 			// The apps' users are made again in the copy, so they sign in as
-			// before once it takes the part's place (#96, #1442.5).
+			// before once it takes the part's place (#96, #1442.5, #715).
 			users, err := databases.MySQLRestoreUsers(ctx, d.Pool, d.Box, m.Live)
 			if err == nil {
 				var res proto.JobResult
@@ -726,7 +726,11 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 					Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}, Users: users}})
 				if err == nil {
 					c.OK, c.Detail = true, counts(res.Backup.Tables)
-					if why := ObjectsDiffer(objectsOf(res.Backup), savedOf(ctx, d.Pool, m.Points[PartDatabase])); why != "" {
+					why := ObjectsDiffer(objectsOf(res.Backup), savedOf(ctx, d.Pool, m.Points[PartDatabase]))
+					if m.Engine == databases.ClickHouse {
+						why = RowsDiffer(rowsOf(res.Backup), savedOf(ctx, d.Pool, m.Points[PartDatabase]))
+					}
+					if why != "" {
 						c.OK, c.Detail = false, sentence(errors.New(why))
 					}
 				}
@@ -803,6 +807,14 @@ func savedOf(ctx context.Context, q db.Querier, snapshot string) *proto.BackupSa
 		return nil
 	}
 	return &s
+}
+
+// rowsOf is what a ClickHouse restore found, per table (#715).
+func rowsOf(b *proto.BackupResult) []proto.TableRows {
+	if b == nil || b.Saved == nil {
+		return nil
+	}
+	return b.Saved.Rows
 }
 
 // objectsOf is what a MariaDB or MySQL restore found, per database.
@@ -963,7 +975,61 @@ func (d *Deps) removeVolumes(ctx context.Context, ws, server uuid.UUID, vols []s
 			time.Sleep(10 * time.Second)
 		}
 	}
-	d.logf("backups: could not remove volumes %v on server %s yet", vols, server)
+	// Not removed yet (its containers still going, the server busy or away):
+	// kept, and tried again until it is (#2055), never given up for good.
+	d.logf("backups: could not remove volumes %v on server %s yet; trying again later", vols, server)
+	if _, err := d.Pool.Exec(context.WithoutCancel(ctx), `insert into volume_removals (server_id, workspace_id, volume, next_at)
+		select $1, $2, v, now() + $4::interval from unnest($3::text[]) v on conflict do nothing`,
+		server, ws, vols, fmt.Sprintf("%d seconds", int(removalRetry.Seconds()))); err != nil {
+		d.logf("backups: could not keep volumes %v to remove later: %v", vols, err)
+	}
+}
+
+// removalRetry is how long a volume a server could not remove waits before
+// it is asked again (#2055).
+const removalRetry = 15 * time.Minute
+
+// retryRemovals asks servers again to remove the volumes they could not
+// (#2055), each server's due volumes in one job. A removed volume, or one
+// already gone, is done; one still refused waits removalRetry again.
+func (d *Deps) retryRemovals(ctx context.Context, now time.Time) error {
+	rows, err := d.Pool.Query(ctx, `select server_id, array_agg(volume order by volume) from volume_removals
+		where next_at <= $1 group by server_id`, now)
+	if err != nil {
+		return err
+	}
+	type due struct {
+		server uuid.UUID
+		vols   []string
+	}
+	var all []due
+	for rows.Next() {
+		var x due
+		if err := rows.Scan(&x.server, &x.vols); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, x := range all {
+		res, err := d.Jobs.RunJob(ctx, x.server, proto.Job{ID: uuid.NewString(), Kind: proto.JobVolumeRemove, Timeout: time.Minute,
+			Backup: &proto.BackupJob{Volumes: x.vols}}, nil)
+		if err == nil && res.OK {
+			if _, err := d.Pool.Exec(ctx, `delete from volume_removals where server_id = $1 and volume = any($2)`, x.server, x.vols); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := d.Pool.Exec(ctx, `update volume_removals set tries = tries + 1, next_at = $3 where server_id = $1 and volume = any($2)`,
+			x.server, x.vols, now.Add(removalRetry)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // cleanCopies discards copies left ready or failed for over 24 hours.

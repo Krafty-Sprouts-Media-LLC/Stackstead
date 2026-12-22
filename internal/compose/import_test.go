@@ -327,3 +327,67 @@ func TestImport_MariaDBManagedWaitsForTheLook(t *testing.T) {
 		t.Fatalf("the import: %s %+v", state, det)
 	}
 }
+
+// #2010: web and worker of one WordPress name the same database, so they
+// share it; each still signs in as its own user.
+func TestImport_PartsNamingOneDatabaseShareIt(t *testing.T) {
+	f := setupDB(t)
+	ctx := context.Background()
+	f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": string(load(t, "wordpress-worker.yaml")), "choices": map[string]string{"mariadb": "managed"}})
+	svcs, _ := services.InEnvironment(ctx, f.pool, f.ws, f.env)
+	by := map[string]services.Service{}
+	for _, s := range svcs {
+		by[s.Name] = s
+	}
+	db := by["mariadb"]
+	if db.Kind != services.KindDatabase {
+		t.Fatalf("mariadb = %+v", db)
+	}
+	for _, part := range []string{"web", "worker"} {
+		var dbs []string
+		var kept bool
+		if err := f.pool.QueryRow(ctx, `select databases, databases_kept from database_links where database_id = $1 and service_id = $2`, db.ID, by[part].ID).Scan(&dbs, &kept); err != nil {
+			t.Fatalf("%s is not linked: %v", part, err)
+		}
+		if len(dbs) != 1 || dbs[0] != "wordpress" || !kept {
+			t.Fatalf("%s's link holds %v (kept %v), want the shared wordpress", part, dbs, kept)
+		}
+	}
+}
+
+// #715: a ClickHouse made managed on import. Its apps' own CLICKHOUSE_*
+// values go (the link fills them with each part's own user), other values
+// stay, and web and jobs share the database they both named.
+func TestImport_ClickHouseManagedSharesTheNamedDatabase(t *testing.T) {
+	f := setupDB(t)
+	ctx := context.Background()
+	f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": string(load(t, "countlytics.yaml")), "choices": map[string]string{"clickhouse": "managed"}})
+	svcs, _ := services.InEnvironment(ctx, f.pool, f.ws, f.env)
+	by := map[string]services.Service{}
+	for _, s := range svcs {
+		by[s.Name] = s
+	}
+	db := by["clickhouse"]
+	var ds databases.Settings
+	_ = json.Unmarshal(db.Settings.Database, &ds)
+	if db.Kind != services.KindDatabase || ds.Engine != "clickhouse" || ds.Version != "26.8" {
+		t.Fatalf("clickhouse = %+v", db)
+	}
+	for _, part := range []string{"web", "jobs"} {
+		for _, n := range []string{"CLICKHOUSE_URL", "CLICKHOUSE_USER", "CLICKHOUSE_PASSWORD", "CLICKHOUSE_DATABASE"} {
+			if _, set, _ := variables.SetFor(ctx, f.pool, f.box, f.ws, by[part].ID, n); set {
+				t.Fatalf("%s is still %s's own", n, part)
+			}
+		}
+		var dbs []string
+		if err := f.pool.QueryRow(ctx, `select databases from database_links where database_id = $1 and service_id = $2`, db.ID, by[part].ID).Scan(&dbs); err != nil {
+			t.Fatalf("%s is not linked: %v", part, err)
+		}
+		if len(dbs) != 1 || dbs[0] != "countlytics" {
+			t.Fatalf("%s's link holds %v, want the shared countlytics", part, dbs)
+		}
+	}
+	if _, set, _ := variables.SetFor(ctx, f.pool, f.box, f.ws, by["jobs"].ID, "NODE_ENV"); !set {
+		t.Fatal("NODE_ENV went")
+	}
+}

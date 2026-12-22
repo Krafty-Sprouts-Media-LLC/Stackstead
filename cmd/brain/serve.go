@@ -27,7 +27,6 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/bucketrules"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/control"
@@ -238,6 +237,10 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 		return ok, ok && h.RunsMySQLParts()
 	}
 	databases.HelperRunsMySQL = helperRunsMySQL
+	databases.HelperRunsClickHouse = func(server uuid.UUID) (known, can bool) {
+		h, ok := hub.Hello(server)
+		return ok, ok && h.RunsClickHouseParts()
+	}
 	tunnels = fleet.NewTunnels(hub)
 	terms = terminals.New(pool, hub)
 	terms.Logf = logf
@@ -958,11 +961,6 @@ func prune(ctx context.Context, pool *pgxpool.Pool, logf func(string, ...any)) {
 			// samples a helper sent late after a reconnect.
 			if err := metrics.RollupAll(ctx, pool, now); err != nil && ctx.Err() == nil {
 				logf("Could not roll up late metric samples: %v", err)
-			}
-			// Then what each part books of its server's memory, from its
-			// busiest hour of the week (#1619).
-			if err := booking.Refresh(ctx, pool, now); err != nil && ctx.Err() == nil {
-				logf("Could not work out what parts book: %v", err)
 			}
 			// Then each web part's usual levels, from the hour roll-ups.
 			if err := alerts.ComputeUsual(ctx, pool, now); err != nil && ctx.Err() == nil {

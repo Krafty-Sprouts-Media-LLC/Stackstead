@@ -161,10 +161,10 @@ function Host({
 			live: deploying.has(p.serviceId),
 		})),
 	}))
-	const set = laneApps.reduce((t, a) => t + a.parts.reduce((u, p) => u + p.bytes, 0), 0)
 	const used = s.latest?.memUsedBytes ?? 0
 	const system = Math.max(0, used - apps.reduce((t, a) => t + a.parts.reduce((u, p) => u + p.memBytes, 0), 0))
-	const free = Math.max(0, s.memTotalBytes - set - system)
+	// Room for new apps, as the server page says it (#2050): measured, not the sum of the limits.
+	const free = s.roomBytes ?? Math.max(0, s.memTotalBytes - used - Math.max(1024 ** 3, s.memTotalBytes / 10))
 	const pct = (v: number, of: number) => (of > 0 ? (v / of) * 100 : 0)
 	const online = s.status === 'online'
 	return (
@@ -211,7 +211,7 @@ function Host({
 							Empty. Add its first app
 						</Go>
 					)}
-					{!unread && <span className="text-ink-3">{fmtBytes(free)} free</span>}
+					{!unread && <span className="text-ink-3">{fmtBytes(free)} room left</span>}
 				</p>
 			</div>
 			<div className="grid gap-1 text-note text-ink-3 md:w-37.5 md:shrink-0">
@@ -694,7 +694,7 @@ export function HomePage() {
 				<Section
 					title="Where everything runs"
 					count={`${servers_.length + 1} servers`}
-					hint="Each server, with one block per app sized by the memory set aside for its parts (or what they use, when no limit is set). The stripes inside a block are its parts; databases are darker. Click a block to open the app."
+					hint="Each server, with one block per app sized by its parts' memory limits (or what they use, when no limit is set). The stripes inside a block are its parts; databases are darker. Click a block to open the app."
 					action={
 						w.role === 'owner' || w.role === 'admin' ? (
 							<Go
@@ -737,7 +737,7 @@ export function HomePage() {
 					<ol className="relative m-0 mt-1.5 list-none p-0 before:absolute before:top-3 before:bottom-3 before:left-2.25 before:w-px before:bg-line">
 						{(activity.data ?? []).slice(0, 7).map((e) => (
 							<li key={e.id} className="relative grid grid-cols-moment items-start gap-3 py-2.25">
-								<span className="relative grid size-5 place-items-center rounded-full bg-bg">
+								<span className="relative grid size-5 place-items-center rounded-full bg-surface">
 									<CheckIcon className="size-3.5 text-ink-3" aria-hidden="true" />
 								</span>
 								<Go href={`/${w.id}/activity`} className="group grid min-w-0">

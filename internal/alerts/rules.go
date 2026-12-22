@@ -38,11 +38,13 @@ const (
 	crashDeaths    = 3
 	stoppedAfter   = 3 * time.Minute
 	silentFor      = 5 * time.Minute
-	diskFullPct    = 95
-	diskFullOK     = 90
-	runGrace       = 10 * time.Minute
-	recentSample   = 5 * time.Minute
-	RulesEvery     = 30 * time.Second
+	// dockerDownFor is how long Docker may answer that it is not running before it is said (#1961).
+	dockerDownFor = 2 * time.Minute
+	diskFullPct   = 95
+	diskFullOK    = 90
+	runGrace      = 10 * time.Minute
+	recentSample  = 5 * time.Minute
+	RulesEvery    = 30 * time.Second
 )
 
 // Rules evaluates the fixed rules on every Tick, and hears deploys and
@@ -567,18 +569,20 @@ func (r *Rules) missedRule(ctx context.Context, s watched, now time.Time) error 
 // memory running short and the two disk rules.
 func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 	type server struct {
-		id, ws   uuid.UUID
-		name     string
-		lastSeen time.Time
+		id, ws      uuid.UUID
+		name        string
+		lastSeen    time.Time
+		dockerError *string
+		dockerSince *time.Time
 	}
-	rows, err := r.pool().Query(ctx, `select id, workspace_id, name, last_seen_at from servers where removed_at is null and last_seen_at is not null`)
+	rows, err := r.pool().Query(ctx, `select id, workspace_id, name, last_seen_at, docker_error, docker_error_at from servers where removed_at is null and last_seen_at is not null`)
 	if err != nil {
 		return err
 	}
 	var list []server
 	for rows.Next() {
 		var s server
-		if err := rows.Scan(&s.id, &s.ws, &s.name, &s.lastSeen); err != nil {
+		if err := rows.Scan(&s.id, &s.ws, &s.name, &s.lastSeen, &s.dockerError, &s.dockerSince); err != nil {
 			rows.Close()
 			return err
 		}
@@ -610,6 +614,18 @@ func (r *Rules) serverRules(ctx context.Context, now time.Time) error {
 			}))
 		} else {
 			errs = append(errs, r.E.Clear(ctx, &s.ws, KindServerSilent, s.id))
+		}
+		// Docker answers that it is not running while the helper is heard (#1961).
+		if s.dockerError != nil && s.dockerSince != nil && now.Sub(*s.dockerSince) > dockerDownFor {
+			errs = append(errs, r.E.Raise(ctx, Alert{WorkspaceID: &s.ws, Kind: KindDockerDown, SubjectKind: "server", SubjectID: s.id, Name: s.name, Severity: Outage,
+				Title:   "Docker not answering: " + s.name,
+				What:    s.name + "'s Docker has not answered for " + Lasted(now.Sub(*s.dockerSince)) + ". It says: " + *s.dockerError,
+				Matters: "Apps on it may be down. The server and Stackstead's helper are fine, so its CPU, memory and disk are still shown.",
+				Todo:    "On the server, check Docker (systemctl status docker) and start it (systemctl start docker). A full disk is a common cause: see the server's disk on its page.",
+				Link:    "/w/" + s.ws.String() + "/servers/" + s.id.String(),
+			}))
+		} else {
+			errs = append(errs, r.E.Clear(ctx, &s.ws, KindDockerDown, s.id))
 		}
 	}
 	rows, err = r.pool().Query(ctx, `select distinct on (m.server_id) m.server_id, v.workspace_id, v.name, m.disk_used_bytes, v.disk_total_bytes

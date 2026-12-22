@@ -330,13 +330,13 @@ function Overview({
 							>
 								<span
 									className={cn(
-										'relative grid size-5.25 place-items-center rounded-full bg-bg ring-1 ring-line ring-inset',
+										'relative grid size-5.25 place-items-center rounded-full bg-surface ring-1 ring-line ring-inset',
 										states[i] === 'ok' && 'bg-ok-soft ring-0',
 										states[i] === 'run' && 'bg-brand-soft ring-0',
 									)}
 								>
 									{states[i] === 'ok' ? (
-										<CheckIcon className="size-3 text-ok" aria-hidden="true" />
+										<CheckIcon className="size-3 text-ok-ink" aria-hidden="true" />
 									) : states[i] === 'run' ? (
 										<RefreshCwIcon className="size-3 animate-spin text-brand" aria-hidden="true" />
 									) : (

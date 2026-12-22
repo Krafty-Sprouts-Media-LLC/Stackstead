@@ -209,6 +209,31 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					lvNames[d.Name][ps.Name] = databases.NamesLaravel(drop)
 				}
 			}
+			// A ClickHouse Stackstead runs (#715): the same, without a look for
+			// data an earlier run left (it starts empty).
+			chApps := map[string]map[string]string{} // database -> app -> its database
+			for _, d := range p.Databases {
+				if _, ok := managed[d.Name]; !ok || d.Engine != proto.EngineClickHouse {
+					continue
+				}
+				chApps[d.Name] = map[string]string{}
+				for i := range p.Services {
+					ps := &p.Services[i]
+					if _, isDB := managed[ps.Name]; isDB {
+						continue
+					}
+					vars := map[string]string{}
+					for _, v := range ps.Vars {
+						vars[v.Name] = v.Value
+					}
+					drop, named := databases.ClickHouseAppVars(vars, d.Name)
+					if len(drop) == 0 && !slices.Contains(ps.DependsOn, d.Name) {
+						continue
+					}
+					ps.Vars = slices.DeleteFunc(ps.Vars, func(v PlannedVar) bool { return slices.Contains(drop, v.Name) })
+					chApps[d.Name][ps.Name] = named
+				}
+			}
 			groups, err := makeGroups(ctx, tx, c.WorkspaceID, env.ID, p.Groups)
 			if err != nil {
 				return actions.Result{}, err
@@ -273,11 +298,29 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					}
 					byID[ids[app]] = dbName
 				}
+				// Parts that name the same database are one program: they share it (#2010).
+				if err := databases.ShareNamed(ctx, tx, ids[d.Name], byID); err != nil {
+					return actions.Result{}, err
+				}
 				src := databases.ImportSource{Engine: d.Engine, Line: d.Version, Moving: d.Moving, DataVolume: d.DataVolume, Project: p.Project, Database: d.Database}
 				if err := databases.QueueImport(ctx, tx, c.WorkspaceID, ids[d.Name], src, byID, c.Actor.Label); err != nil {
 					return actions.Result{}, err
 				}
 				note += " " + d.Name + " and its apps wait until Stackstead has looked on the server for data an earlier run of the stack left."
+			}
+			for db, apps := range chApps {
+				byID := map[uuid.UUID]string{}
+				for app, dbName := range apps {
+					if _, err := tx.Exec(ctx, `insert into database_links (database_id, service_id) values ($1, $2) on conflict do nothing`, ids[db], ids[app]); err != nil {
+						return actions.Result{}, err
+					}
+					if dbName != "" {
+						byID[ids[app]] = dbName
+					}
+				}
+				if err := databases.ShareNamed(ctx, tx, ids[db], byID); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			made, err := makeSecrets(ctx, tx, box, c.WorkspaceID, env.ID, p.Secrets)
 			if err != nil {

@@ -72,8 +72,6 @@ function api(
 										status: 'running',
 										memBytes: GB,
 										limitBytes: 2 * GB,
-										// What it books (#1619), not its 2 GB ceiling, is what counts as set aside.
-										bookedBytes: 1.5 * GB,
 									},
 								],
 							},
@@ -161,9 +159,9 @@ describe('Servers', () => {
 		expect(await within(busy).findByText('Updating')).toBeInTheDocument()
 	})
 
-	// #1731: each server's own booked total, not only the parts the viewer sees.
-	it('sums what each server says it books', async () => {
-		api([server({ bookedBytes: 3 * GB }), server({ id: 's2', name: 'edge-02', bookedBytes: GB })])
+	// #2050: what the servers really use, every part on them, not only the parts the viewer sees.
+	it('sums what each server says it uses', async () => {
+		api([server(), server({ id: 's2', name: 'edge-02' })])
 		renderAt('/w1/servers')
 		const line = await screen.findByLabelText('The servers in numbers')
 		await waitFor(() => expect(line.textContent).toContain('4 GB of 16 GB'))
@@ -183,14 +181,14 @@ describe('Servers', () => {
 		renderAt('/w1/servers')
 		const table = await screen.findByRole('table', { name: 'Servers' })
 		const line = await screen.findByLabelText('The servers in numbers')
-		await waitFor(() => expect(line.textContent).toContain('1.5 GB of 16 GB'))
+		await waitFor(() => expect(line.textContent).toContain('2 GB of 16 GB'))
 		const cells = Array.from(line.querySelectorAll('div')).map((d) => d.textContent)
-		expect(cells).toEqual(['Servers3', 'Apps1', 'Memory set aside1.5 GB of 16 GB', 'Needs you2'])
+		expect(cells).toEqual(['Servers3', 'Apps1', 'Memory in use2 GB of 16 GB', 'Needs you2'])
 		expect(
 			within(table)
 				.getAllByRole('columnheader')
 				.map((h) => h.textContent),
-		).toEqual(['Server', 'State', 'Apps', 'CPU', 'Memory set aside', 'Disk', ''])
+		).toEqual(['Server', 'State', 'Apps', 'CPU', 'Memory', 'Disk', ''])
 		const rows = within(table).getAllByRole('row').slice(1)
 		expect(rows.map((r) => within(r).getAllByRole('link')[0].textContent)).toEqual([
 			'control-01Control, Stackstead v0.3.0',
@@ -226,6 +224,6 @@ describe('Servers', () => {
 		})
 		renderAt('/w1/servers')
 		const word = await screen.findByText('Healthy · disk filling')
-		expect(word).toHaveClass('text-warn')
+		expect(word).toHaveClass('text-warn-ink')
 	})
 })

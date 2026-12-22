@@ -1,0 +1,29 @@
+services:
+  web:
+    image: ghcr.io/example/press:1.0
+    ports:
+      - "8080:80"
+    environment:
+      WORDPRESS_DB_HOST: mariadb
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+    depends_on: [mariadb]
+  worker:
+    image: ghcr.io/example/press:1.0
+    command: ["press-worker", "--once"]
+    environment:
+      WORDPRESS_DB_HOST: mariadb
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+    depends_on: [mariadb]
+  mariadb:
+    image: mariadb:11.8
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MARIADB_DATABASE: wordpress
+    volumes:
+      - db-data:/var/lib/mysql
+volumes:
+  db-data: {}

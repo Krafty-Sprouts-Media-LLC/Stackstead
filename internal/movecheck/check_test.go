@@ -17,11 +17,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db/dbtest"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/movecheck"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/room"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
@@ -190,8 +190,11 @@ func TestCheckRefusesWhatTheDesignRefuses(t *testing.T) {
 	w.exec(`insert into deployments (id, workspace_id, environment_id, service_id, service_ids, tag, trigger, status) values ($1, $2, $4, $3, array[$3]::uuid[], 'v1', 'dashboard', 'queued')`,
 		uuid.Must(uuid.NewV7()), w.ws, w.web, w.env)
 	r := w.check()
+	// Short of memory is said, not refused (#2050).
+	if !slices.ContainsFunc(r.Warnings, func(s string) bool { return strings.HasPrefix(s, "Tight: apps-02 has 0 MB of room for new apps") }) {
+		t.Errorf("warnings %q lack the tight memory", r.Warnings)
+	}
 	for _, want := range []string{
-		"apps-02 needs 256 MB of memory and has 0 MB free, after 1 GB kept free for the system and builds.",
 		"db is stopped. Start it again first",
 		"web connects as the database's main user. Give it its own user first.",
 		"web is being deployed. Wait for the deploy to end.",
@@ -308,6 +311,15 @@ func TestCheckRefusesAMySQLLikePart(t *testing.T) {
 	w := setup(t)
 	w.exec(`update services set settings = jsonb_set(settings, '{database,engine}', '"mariadb"') where id = $1`, w.db)
 	if r := w.check(); !has(r, "db is a MariaDB or MySQL database, which a move does not copy yet") {
+		t.Fatalf("refusals = %q", r.Refusals)
+	}
+}
+
+// Nor a ClickHouse part (#2086).
+func TestCheckRefusesAClickHousePart(t *testing.T) {
+	w := setup(t)
+	w.exec(`update services set settings = jsonb_set(settings, '{database,engine}', '"clickhouse"') where id = $1`, w.db)
+	if r := w.check(); !has(r, "db is a ClickHouse database, which a move does not copy yet") {
 		t.Fatalf("refusals = %q", r.Refusals)
 	}
 }
@@ -437,40 +449,36 @@ func TestCheckDiskFromWhatTheBackupsRead(t *testing.T) {
 	}
 }
 
-// #1619: B's room is counted by what parts book, not their ceilings, with
-// its margin kept: the moving app books what its own week says, and what
-// already runs on B books the same.
-func TestMoveRoomCountsBookings(t *testing.T) {
+// #2050: B's room is what B really used this week, less its margin and the
+// limits of a part added there within the hour; the moving app needs what
+// it really used (its limits before it has run). Short is said, not refused.
+func TestMoveRoomCountsWhatIsReallyUsed(t *testing.T) {
 	w := setup(t)
-	ctx := context.Background()
 	const mib = int64(1 << 20)
 	w.exec(`update services set settings = settings || '{"memoryBytes": 2147483648}', live_settings = coalesce(live_settings, settings) || '{"memoryBytes": 2147483648}' where id = $1`, w.web)
 	w.exec(`update services set settings = settings || '{"memoryBytes": 1073741824}', live_settings = coalesce(live_settings, settings) || '{"memoryBytes": 1073741824}' where id = $1`, w.db)
-	now := time.Now().UTC().Truncate(time.Hour)
-	for h := 1; h <= 48; h++ {
-		w.exec(`insert into copy_memory (service_id, server_id, container, started_at, step, at, avg_bytes, peak_bytes, samples) values ($1, $2, 'c1', $3, 3600, $4, $5, $5, 60)`,
-			w.web, w.a, now.Add(-72*time.Hour), now.Add(-time.Duration(h)*time.Hour), 336*mib)
-	}
-	// B already runs a part with a 5 GB ceiling and no history: it books half.
+	at := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Minute)
+	w.exec(`insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum) values (60, 'container', $1, 'mem', $2, $3, $3, $3)`, w.web.String(), at, float64(336*mib))
+	// B used 1 GiB at its most, and a part with a 5 GiB limit was just added there.
+	w.exec(`insert into metric_rollups (step, kind, subject, name, at, avg, peak, sum) values (60, 'server', $1, 'mem', $2, $3, $3, $3)`, w.b.String(), at, float64(1024*mib))
 	p := w.must("project.create", map[string]any{"name": "Other"})
 	other := w.must("environment.create", map[string]any{"projectId": p["id"], "name": "production", "serverId": w.b})["id"].(uuid.UUID)
 	svc := w.must("service.create", map[string]any{"environmentId": other, "name": "big", "image": "app"})["id"].(uuid.UUID)
-	w.exec(`update services set settings = settings || '{"memoryBytes": 5368709120}' where id = $1`, svc)
-	if err := booking.Refresh(ctx, w.pool, now); err != nil {
-		t.Fatal(err)
-	}
+	w.exec(`update services set settings = settings || '{"memoryBytes": 5368709120}', live_settings = settings || '{"memoryBytes": 5368709120}' where id = $1`, svc)
 	r := w.check()
-	// web 336 MiB × 1.25 up to 448; the database its measured kind (170).
-	if r.NeedMemory != 448*mib+170*mib {
+	// web used 336 MiB at its most; the database has not run: its 1 GiB limit.
+	if r.NeedMemory != 336*mib+1024*mib {
 		t.Fatalf("need %d MiB", r.NeedMemory/mib)
 	}
-	if want := int64(8<<30) - booking.Margin(8<<30) - 2560*mib; r.FreeMemory != want || !r.Fits {
+	if want := int64(8<<30) - room.Margin(8<<30) - 1024*mib - 5120*mib; r.FreeMemory != want || !r.Fits || len(r.Refusals) != 0 {
 		t.Fatalf("free %d MiB, want %d; report %+v", r.FreeMemory/mib, want/mib, r)
 	}
-	// The margin is kept: B's part grows to book all but 100 MiB of what is free.
-	w.exec(`update services set settings = settings || '{"memoryBytes": 13790871552}' where id = $1`, svc) // half is 6.4 GiB + 100 MiB less
-	r = w.check()
-	if r.Fits || !has(r, "kept free for the system and builds") {
+	if !slices.ContainsFunc(r.Warnings, func(s string) bool { return strings.HasPrefix(s, "Tight: apps-02 has 1 GB of room for new apps") }) {
+		t.Fatalf("warnings = %q", r.Warnings)
+	}
+	// An hour on, B's own measure includes the part: its limit no longer counts.
+	w.exec(`update services set created_at = now() - interval '2 hours' where id = $1`, svc)
+	if r = w.check(); r.FreeMemory != int64(8<<30)-room.Margin(8<<30)-1024*mib || slices.ContainsFunc(r.Warnings, func(s string) bool { return strings.HasPrefix(s, "Tight") }) {
 		t.Fatalf("report = %+v", r)
 	}
 }

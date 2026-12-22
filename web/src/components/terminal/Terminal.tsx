@@ -101,7 +101,9 @@ export function TerminalBox({
 		let gone = false
 		const el = host.current
 		let observer: ResizeObserver | undefined
-		void import('./xterm').then(({ makeScreen }) => {
+		// Its font first (#2031): xterm measures its cells once, as it opens, and measured with the
+		// fallback font it draws the web font's wider letters past them, and the cursor columns early.
+		void Promise.all([import('./xterm'), fontReady(el)]).then(([{ makeScreen }]) => {
 			if (gone) return
 			const s = makeScreen(el)
 			screen.current = s
@@ -157,7 +159,8 @@ export function TerminalBox({
 	// box is drawn again when a session ends or a new one starts.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the phase decides whether the box (host) is drawn.
 	useEffect(() => {
-		const el = host.current
+		// On the box around the terminal (#2031), so a paste anywhere in it is asked about.
+		const el = host.current?.parentElement ?? host.current
 		if (!el) return
 		const onPaste = (e: ClipboardEvent) => {
 			const text = e.clipboardData?.getData('text/plain') ?? ''
@@ -290,7 +293,6 @@ export function TerminalBox({
 					</div>
 				) : (
 					<div
-						ref={host}
 						role="application"
 						aria-label="Terminal"
 						data-v7="t7-box"
@@ -302,7 +304,11 @@ export function TerminalBox({
 						}}
 						onClick={() => setMenu(null)}
 						onKeyDown={() => setMenu(null)}
-					/>
+					>
+						{/* xterm opens inside the box's padding (#2031): its fit counts its parent's whole
+						    height, padding and all, so in the padded box itself the last rows fell below it. */}
+						<div ref={host} className="size-full" />
+					</div>
 				)}
 				{t.state.phase === 'closed' && !never && (
 					<p role="status" data-v7="t7-sr" className="sr-only">
@@ -313,7 +319,7 @@ export function TerminalBox({
 					<div
 						role="menu"
 						aria-label="Terminal"
-						className="absolute z-10 grid min-w-36 rounded-lg bg-bg p-1 text-ui text-ink shadow-lg ring-1 ring-line"
+						className="absolute z-10 grid min-w-36 rounded-lg bg-surface p-1 text-ui text-ink shadow-lg ring-1 ring-line"
 						style={{ left: menu.x, top: menu.y }}
 					>
 						{(
@@ -353,7 +359,7 @@ export function TerminalBox({
 						className="absolute inset-x-3 bottom-3 rounded-lg border border-err/60 bg-term px-3 py-2.5 font-sans text-ui shadow-lg"
 					>
 						<p>
-							<b className="block font-semibold text-err">Stopped before it ran</b>
+							<b className="block font-semibold text-err-ink">Stopped before it ran</b>
 							{t.stopped.words}
 						</p>
 						{!t.stopped.canRun && t.stopped.why && <p className="mt-1 opacity-80">{t.stopped.why}</p>}
@@ -380,7 +386,7 @@ export function TerminalBox({
 					<div
 						role="alertdialog"
 						aria-label="Paste into the terminal"
-						className="absolute inset-x-3 bottom-3 rounded-lg bg-bg px-3 py-2.5 text-ui text-ink shadow-lg ring-1 ring-line"
+						className="absolute inset-x-3 bottom-3 rounded-lg bg-surface px-3 py-2.5 text-ui text-ink shadow-lg ring-1 ring-line"
 					>
 						<p>{ask.words}</p>
 						<div className="mt-2 flex gap-2">
@@ -409,5 +415,16 @@ export function TerminalBox({
 				)}
 			</div>
 		</section>
+	)
+}
+
+/** Resolves once the font the terminal's box asks for has loaded, or could not; at once where the browser cannot say. */
+export function fontReady(el: HTMLElement): Promise<void> {
+	const fonts = typeof document !== 'undefined' ? document.fonts : undefined
+	if (!fonts?.load) return Promise.resolve()
+	const b = getComputedStyle(el)
+	return fonts.load(`${b.fontSize} ${b.fontFamily}`).then(
+		() => undefined,
+		() => undefined,
 	)
 }

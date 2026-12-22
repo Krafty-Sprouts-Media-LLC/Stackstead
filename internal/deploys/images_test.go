@@ -1,5 +1,5 @@
 // Tests for the images a deploy keeps and rolls back to: each service's
-// last five images whatever their age, a rollback that runs the recorded
+// live image and, built from Git, the one before (#2056), a rollback that runs the recorded
 // image whichever source the service uses now, and a missing image that
 // offers a copy or a rebuild, never a silent one.
 package deploys_test
@@ -57,7 +57,10 @@ func (g *gitFixture) activity(t *testing.T) []string {
 	return out
 }
 
-func TestKeep_LastFiveDigestsPerServiceAnyAge(t *testing.T) {
+// #2056: a server keeps, of each service, the image that went live last and,
+// built from Git, the one before; an older registry image is downloaded
+// again by a rollback, not kept.
+func TestKeep_LiveAndOneBeforeFromGit(t *testing.T) {
 	g := setupGit(t)
 	ctx := context.Background()
 	server := g.serverID(t)
@@ -67,26 +70,33 @@ func TestKeep_LastFiveDigestsPerServiceAnyAge(t *testing.T) {
 		g.wentLive(t, g.env, fmt.Sprintf("stackstead/web:production-b%d", i), fmt.Sprintf("sha256:%d", i), time.Duration(240-i)*time.Hour)
 	}
 	g.wentLive(t, g.env, "stackstead/web:production-b6", "sha256:6", 200*time.Hour)
-	// From the registry: kept for a day, as before.
-	g.wentLive(t, g.env, "ghcr.io/org/web:v1", "", time.Hour)
-	g.wentLive(t, g.env, "ghcr.io/org/web:v0", "", 72*time.Hour)
-
 	if err := g.e.PushDesired(ctx, server, nil); err != nil {
 		t.Fatal(err)
 	}
 	keep := g.h.lastDesired().KeepImages
-	for i := 2; i <= 6; i++ {
-		if img := fmt.Sprintf("stackstead/web:production-b%d", i); !slices.Contains(keep, img) {
+	for _, img := range []string{"stackstead/web:production-b6", "stackstead/web:production-b5"} {
+		if !slices.Contains(keep, img) {
 			t.Fatalf("%s is not kept: %v", img, keep)
 		}
 	}
-	for _, img := range []string{"stackstead/web:production-b0", "stackstead/web:production-b1", "ghcr.io/org/web:v0"} {
-		if slices.Contains(keep, img) {
+	for i := range 5 {
+		if img := fmt.Sprintf("stackstead/web:production-b%d", i); slices.Contains(keep, img) {
 			t.Fatalf("%s is kept: %v", img, keep)
 		}
 	}
-	if !slices.Contains(keep, "ghcr.io/org/web:v1") {
-		t.Fatalf("the registry image deployed an hour ago is not kept: %v", keep)
+	// Then from a registry: only the live one stays; the Git image before it
+	// is kept for a rollback that needs no rebuild.
+	g.wentLive(t, g.env, "ghcr.io/org/web:v0", "", 2*time.Hour)
+	g.wentLive(t, g.env, "ghcr.io/org/web:v1", "", time.Hour)
+	if err := g.e.PushDesired(ctx, server, nil); err != nil {
+		t.Fatal(err)
+	}
+	keep = g.h.lastDesired().KeepImages
+	if !slices.Contains(keep, "ghcr.io/org/web:v1") || slices.Contains(keep, "ghcr.io/org/web:v0") {
+		t.Fatalf("registry images kept: %v; want only the live v1", keep)
+	}
+	if !slices.Contains(keep, "stackstead/web:production-b6") || slices.Contains(keep, "stackstead/web:production-b5") {
+		t.Fatalf("Git images kept: %v; want only b6, the one before the live one", keep)
 	}
 }
 
@@ -344,5 +354,39 @@ func TestCopyRunning_CopiesTheDigestTheServerRuns(t *testing.T) {
 	g.h.mu.Unlock()
 	if err := g.e.CopyRunning(ctx, b.Image, main, edge); err == nil || !strings.Contains(err.Error(), "no longer has") {
 		t.Fatalf("copy of an image the server lacks: %v", err)
+	}
+}
+
+// #2056: a deploy that did not go live keeps its image for a retry, until a
+// later deploy of the service goes live.
+func TestKeep_AFailedDeploysImageGoesOnceALaterOneIsLive(t *testing.T) {
+	g := setupGit(t)
+	ctx := context.Background()
+	server := g.serverID(t)
+	failed := func(image string, ago time.Duration) {
+		t.Helper()
+		repo, tag, _ := strings.Cut(image, ":")
+		snap, _ := json.Marshal(map[string]any{g.web.String(): map[string]any{"image": repo, "tag": tag, "settings": map[string]any{"port": 3000}}})
+		digests, _ := json.Marshal(map[string]any{g.web.String(): map[string]any{"image": image, "digest": "sha256:f", "commit": commit('f'), "repo": "harbourpine/booking", "installationId": 42}})
+		if _, err := g.pool.Exec(ctx, `insert into deployments (id, workspace_id, environment_id, service_id, service_ids, trigger, status, source, snapshot, image_digests, created_at, finished_at)
+			values ($1, $2, $3, $4, array[$4]::uuid[], 'dashboard', 'failed', 'git', $5, $6, now() - $7::interval, now() - $7::interval)`,
+			uuid.Must(uuid.NewV7()), g.ws, g.env, g.web, snap, digests, fmt.Sprintf("%d seconds", int(ago.Seconds()))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.wentLive(t, g.env, "stackstead/web:production-b1", "sha256:1", 5*time.Hour)
+	failed("stackstead/web:production-b2", 3*time.Hour)
+	if err := g.e.PushDesired(ctx, server, nil); err != nil {
+		t.Fatal(err)
+	}
+	if keep := g.h.lastDesired().KeepImages; !slices.Contains(keep, "stackstead/web:production-b2") {
+		t.Fatalf("the failed deploy's image is not kept for a retry: %v", keep)
+	}
+	g.wentLive(t, g.env, "stackstead/web:production-b3", "sha256:3", time.Hour)
+	if err := g.e.PushDesired(ctx, server, nil); err != nil {
+		t.Fatal(err)
+	}
+	if keep := g.h.lastDesired().KeepImages; slices.Contains(keep, "stackstead/web:production-b2") {
+		t.Fatalf("the failed deploy's image is kept after a later deploy went live: %v", keep)
 	}
 }

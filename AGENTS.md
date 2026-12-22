@@ -7,7 +7,7 @@ The guide for everyone, people and AI coding agents, who works on this repositor
 
 It is a product for anyone, not built around one person's sites.
 - Full design: `docs/superpowers/specs/2026-11-05-stackstead-platform-design.md`.
-- The UI reference: the drawing in `redesign/v6` (open `redesign/v6/index.html` over any local HTTP server). Every dashboard page is rebuilt to its drawing, not restyled. The owner's rulings (`docs/notes/v6-rulings.md`), the page-by-page comparison (`docs/notes/v6-drawing-audit.md`) and every other design note are in the private repository [Krafty-Sprouts-Media-LLC/stackstead-private](https://github.com/Krafty-Sprouts-Media-LLC/stackstead-private) since 2026-12-09, with the older drawings; only `redesign/v6` and `redesign/v7` stay here, for CI's visual check and the dev sample data. Security findings are issues in that same private repository (labelled `security`) or a private advisory here, never a public issue.
+- The UI reference: **the drawing in `redesign/v10`, which replaces v7** (owner, 2026-12-22; open `redesign/v10/stackstead-v10.html`, it works offline). Read `redesign/v10/HANDOFF.md` before any screen work: its rules, colours, page list and order. Every dashboard page is rebuilt to its drawing, not restyled. A page not rebuilt yet still follows v7, and is checked against it until its turn. The owner's rulings (`docs/notes/v6-rulings.md`), the page-by-page comparison (`docs/notes/v6-drawing-audit.md`) and every other design note are in the private repository [Krafty-Sprouts-Media-LLC/stackstead-private](https://github.com/Krafty-Sprouts-Media-LLC/stackstead-private) since 2026-12-09, with the older drawings; only `redesign/v6`, `redesign/v7` and `redesign/v10` stay here: v10 as the reference, v6 and v7 for CI's visual check of pages not rebuilt yet and the dev sample data. Security findings are issues in that same private repository (labelled `security`) or a private advisory here, never a public issue.
 
 **It is not** a GitHub Actions clone, a Kubernetes platform, a mail host, or a simplified toy. "Easy to understand" means **full depth, explained**, never hidden features.
 
@@ -78,8 +78,8 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 - `internal/metrics`: stores the samples helpers send, and the control server's samples of its own machine, and answers range queries for the charts.
 - `internal/machine`: reads the machine it runs on (CPU, memory, disk, network); the helper and the control server both use it.
 - `internal/moves`: the record of moving an environment to another server (#546) and the lock that holds its backups, deploys, restores and database work while it moves.
-- `internal/booking`: what each part books of its server's memory (#1619): the rule (its week's busiest moment plus a quarter, else an estimate), the hourly refresh that stores it, and the one SQL sum Add app, moves and previews fit by.
 - `internal/movecheck`: the check before a move starts: room on the new server, storage, what is under way, the quiet time's estimate, and a look inside the databases on the old one.
+- `internal/room`: a server's room for new apps (#2050): its memory less the most it really used in the last 7 days (builds left out) and the margin kept for the system and builds; nothing is set aside per app. Add app, moves, previews and alerts' memory fixes count by it.
 - `internal/alerts`: one row per problem, said through the notification outbox.
 - `internal/notify`: email and Telegram messages in the four-field style.
 
@@ -144,7 +144,7 @@ Further rules:
 - **Tests first.** Write the failing test, watch it fail, then make it pass.
 - **Dependencies.** Add with `@latest`; never pin a version from memory.
 - **Commits.** Use Conventional Commits.
-- **The dashboard follows the v6 drawing.** Screens follow `redesign/v6` (docs/superpowers/specs/2026-11-23-dashboard-v6-design.md). Colours, sizes and corners come from the tokens in `web/src/styles.css`, never raw values. Pages live in `web/src/routes/<area>/` beside their data, shared pieces in `web/src/components/`. Every route has an entry in `web/src/test/parity.ts`, and every file outside `components/ui` uses tokens and the shared pieces only (no `text-[13px]`, no Tailwind palette colours, no old `components/kit`). `web/src/test/drift.test.ts` enforces this in CI.
+- **The dashboard follows the v10 drawing.** Screens follow `redesign/v10` and its `HANDOFF.md`; a page not rebuilt yet stays as v7 drew it (its structure rules: docs/superpowers/specs/2026-11-23-dashboard-v6-design.md, section 8). Colours, sizes and corners come from the tokens in `web/src/styles.css`, never raw values. Pages live in `web/src/routes/<area>/` beside their data, shared pieces in `web/src/components/`. Every route has an entry in `web/src/test/parity.ts`, and every file outside `components/ui` uses tokens and the shared pieces only (no `text-[13px]`, no Tailwind palette colours, no old `components/kit`). `web/src/test/drift.test.ts` enforces this in CI.
 
 ## Tracking work
 Work is tracked in GitHub issues on `Krafty-Sprouts-Media-LLC/Stackstead`, filed as it happens rather than afterwards.

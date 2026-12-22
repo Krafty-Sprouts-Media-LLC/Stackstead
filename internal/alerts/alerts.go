@@ -32,12 +32,15 @@ const (
 
 // Kinds of alert: one per rule.
 const (
-	KindSiteDown      = "site-down"
-	KindErrors        = "errors"
-	KindSlow          = "slow"
-	KindCrashing      = "crashing"
-	KindStopped       = "stopped"
-	KindServerSilent  = "server-silent"
+	KindSiteDown     = "site-down"
+	KindErrors       = "errors"
+	KindSlow         = "slow"
+	KindCrashing     = "crashing"
+	KindStopped      = "stopped"
+	KindServerSilent = "server-silent"
+	// KindDockerDown is a server whose Docker answers that it is not running
+	// while its helper is heard (#1961).
+	KindDockerDown    = "docker-down"
 	KindDiskFilling   = "disk-filling"
 	KindDiskFull      = "disk-full"
 	KindDeployFailed  = "deploy-failed"
@@ -106,7 +109,7 @@ const (
 )
 
 // Kinds lists every kind, for checking input.
-var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDiskFilling, KindDiskFull,
+var Kinds = []string{KindSiteDown, KindErrors, KindSlow, KindCrashing, KindStopped, KindServerSilent, KindDockerDown, KindDiskFilling, KindDiskFull,
 	KindDeployFailed, KindRunFailed, KindRunMissed, KindCheckinMissed, KindCertExpiring, KindBackupFailing, KindBackupLate, KindBackupGroup,
 	KindStorageFull, KindPlatformBackup, KindControlOffline, KindControlUnreached, KindChecksOverCap, KindAssistantCap, KindChannelFailing, KindUnreachable, KindWrongPort,
 	KindRestoreTestFailed, KindRestoreTestSkipped, KindRestoreTestNone, KindLimit, KindDatabaseSignIn, KindVisitorsStopped, KindWALStopped, KindPartErrors, KindMailStopped, KindSitesDown,
@@ -377,22 +380,30 @@ func (e *Engine) say(ctx context.Context, tx pgx.Tx, ws *uuid.UUID, id uuid.UUID
 // Clear resolves the open alert of a rule for a subject, if there is one,
 // and says it is back and how long it lasted (unless it is snoozed).
 func (e *Engine) Clear(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID) error {
-	return e.clear(ctx, ws, kind, subject, "", nil)
+	return e.clear(ctx, ws, kind, subject, "", "", nil)
+}
+
+// ClearQuietWhen ends the open alert of a rule for a subject, if ok says it
+// still should, without a "back" message to anyone: what it says in
+// Activity is why it ended. For an alert whose problem did not go away but
+// stopped being one to tell (#1958).
+func (e *Engine) ClearQuietWhen(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID, why string, ok func(context.Context, db.Querier) bool) error {
+	return e.clear(ctx, ws, kind, subject, "", why, ok)
 }
 
 // ClearWhen is Clear, but only if ok, asked inside the same transaction that
 // holds the alert, says it still should end.
 func (e *Engine) ClearWhen(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID, ok func(context.Context, db.Querier) bool) error {
-	return e.clear(ctx, ws, kind, subject, "", ok)
+	return e.clear(ctx, ws, kind, subject, "", "", ok)
 }
 
 // ClearInto resolves the open alert of a rule for a subject without a word
 // to anyone, because another alert now says it: into is that alert's title.
 func (e *Engine) ClearInto(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID, into string) error {
-	return e.clear(ctx, ws, kind, subject, into, nil)
+	return e.clear(ctx, ws, kind, subject, into, "", nil)
 }
 
-func (e *Engine) clear(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID, into string, ok func(context.Context, db.Querier) bool) error {
+func (e *Engine) clear(ctx context.Context, ws *uuid.UUID, kind string, subject uuid.UUID, into, why string, ok func(context.Context, db.Querier) bool) error {
 	now := e.now()
 	tx, err := e.Pool.Begin(ctx)
 	if err != nil {
@@ -428,6 +439,9 @@ func (e *Engine) clear(ctx context.Context, ws *uuid.UUID, kind string, subject 
 	if into != "" {
 		a.What = "Now part of " + into + "."
 		quiet = true
+	}
+	if why != "" {
+		a.What, quiet = why, true
 	}
 	if !quiet {
 		if err := e.say(ctx, tx, ws, id, "resolved", "alert.resolved", a); err != nil {

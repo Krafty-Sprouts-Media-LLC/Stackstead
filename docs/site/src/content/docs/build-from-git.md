@@ -75,7 +75,7 @@ Builds run inside limits, so the apps on the server keep their share. Each serve
 | Builds at once | one for every 4 GB of build memory, between 1 and 4 |
 | Build cache | 10% of the disk, at most 40 GB |
 
-Owners and admins change them or **Reset to defaults**. A build that runs out of memory says how much it had and where to raise it. **Clear the build cache** frees the disk; the next builds take longer.
+Owners and admins change them or **Reset to defaults**. A build that runs out of memory says how much it had and where to raise it. **Clear the build cache** frees the disk; the next builds take longer. It runs on the server, after any build running now, and Activity says what it freed. Turning builds off removes the cache too.
 
 ## The snapshot before a release step, and restoring it
 
@@ -89,7 +89,7 @@ If your workflow builds an image and calls Stackstead to deploy it, remove the d
 
 ## Rollback and promote, across servers
 
-The last five images built for each service are kept on its server, whatever their age. **Roll back** runs the exact image that ran, by its ID, even if the service now uses a registry image. If that image has been cleaned up, Stackstead offers to copy it from another server that still has it, or to rebuild that commit. A rebuild is labelled as not the original image. It is never rebuilt without asking.
+Each service's live image and the one built before it are kept on its server, whatever their age. **Roll back** runs the exact image that ran, by its ID, even if the service now uses a registry image. If that image has been cleaned up, Stackstead offers to copy it from another server that still has it, or to rebuild that commit. A rebuild is labelled as not the original image. It is never rebuilt without asking.
 
 **Promote** to an environment on another server copies the exact image there through Stackstead's own connections: only the layers the other server lacks travel, compressed, and the receiving server checks the image before using it. No registry is needed.
 

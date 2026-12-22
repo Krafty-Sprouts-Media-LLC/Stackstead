@@ -9,7 +9,8 @@ import (
 )
 
 // ClickHouse is not a web page. Its image publishes a port for local work;
-// it must not come in public, and 256 MB would have it killed.
+// it must not come in public, and 256 MB would have it killed. Stackstead
+// runs it (#715): a database part on the newest line, which reads 25.3's data.
 func TestClickHouseComesInPrivateWithMemory(t *testing.T) {
 	p := readRepo(t, repoOf(t, map[string]string{
 		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  clickhouse:\n    image: clickhouse/clickhouse-server:25.3\n    ports: ['8123:8123']\n",
@@ -19,8 +20,8 @@ func TestClickHouseComesInPrivateWithMemory(t *testing.T) {
 	if ch.Public {
 		t.Fatalf("clickhouse is public: %+v", ch)
 	}
-	if ch.Kind != KindImage || ch.MemoryMB < 1024 {
-		t.Fatalf("clickhouse = %+v, want a private image part with at least 1024 MB", ch)
+	if ch.Kind != KindDatabase || ch.Engine != "clickhouse" || ch.Version != "26.8" || ch.MemoryMB < 1024 || strings.Contains(ch.What, "upgrades") {
+		t.Fatalf("clickhouse = %+v, want a private ClickHouse part with at least 1024 MB", ch)
 	}
 	if w := part(t, p, "web"); !w.Public {
 		t.Fatalf("web = %+v, want it public", w)
@@ -110,30 +111,19 @@ func TestTheFilesLargeMemoryIsKept(t *testing.T) {
 	}
 }
 
-// #1733: a Postgres-family image books by how it is made, as the server
-// counts it: 170 MB as a Stackstead database; run as a plain part, by its
-// image alone (postgres measured, pgvector not: half its 1 GB ceiling).
-// The page is told both, read from the Compose file as Read makes them.
-func TestEstimateFollowsHowThePartIsMade(t *testing.T) {
-	p := readRepo(t, repoOf(t, map[string]string{
-		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n" +
-			"  db:\n    image: postgres:18\n    mem_limit: 1g\n" +
-			"  vec:\n    image: pgvector/pgvector:pg17\n    mem_limit: 1g\n",
-		"Dockerfile": "FROM node:20\nEXPOSE 3000\n",
-	}))
-	p.FillBooking()
-	for _, c := range []struct {
-		name                   string
-		database, plain, books int
-	}{{"db", 170, 170, 170}, {"vec", 170, 0, 170}} {
-		x := part(t, p, c.name)
-		if x.Kind != KindDatabase || x.EstimateDatabaseMB != c.database || x.EstimatePlainMB != c.plain || x.BookMB() != c.books {
-			t.Errorf("%s: kind %s, as a database %d, plain %d, books %d", c.name, x.Kind, x.EstimateDatabaseMB, x.EstimatePlainMB, x.BookMB())
-		}
-		// Made plain, as create makes it.
-		x.Kind, x.Image = KindImage, x.Planned.Image
-		if want := map[string]int{"db": 170, "vec": 512}[c.name]; x.BookMB() != want {
-			t.Errorf("%s made plain books %d, want %d", c.name, x.BookMB(), want)
+// #715: when Stackstead runs the ClickHouse, the file's CLICKHOUSE_PASSWORD
+// is used only by the database's own settings and by the parts' values the
+// link replaces: it is not asked of the person.
+func TestManagedClickHouseAsksForNoPassword(t *testing.T) {
+	file := "services:\n  clickhouse:\n    image: clickhouse/clickhouse-server:26.8\n    environment:\n      CLICKHOUSE_USER: countlytics\n      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set it}\n" +
+		"  web:\n    image: ghcr.io/example/countlytics-web:1.0.0\n    ports: ['3000:3000']\n    environment:\n      CLICKHOUSE_URL: http://clickhouse:8123\n      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set it}\n"
+	p := mustPasted(t, file, nil)
+	if k := part(t, p, "clickhouse").Kind; k != KindDatabase {
+		t.Fatalf("clickhouse is a %s part, want a database Stackstead runs", k)
+	}
+	for _, v := range p.Vars {
+		if v.Name == "CLICKHOUSE_PASSWORD" && (v.State == VarNeed || v.Required) {
+			t.Errorf("CLICKHOUSE_PASSWORD is asked of the person (%s, required %v)", v.State, v.Required)
 		}
 	}
 }

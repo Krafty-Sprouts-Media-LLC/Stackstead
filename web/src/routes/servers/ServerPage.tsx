@@ -74,21 +74,12 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const apps = ov.data?.servers.find((x) => x.id === s.id)?.apps ?? []
 	const used = s.latest?.memUsedBytes ?? 0
 	const d = m.data
-	const online = s.status === 'online'
-	// What the parts book (#1619): each its busiest moment this week plus a quarter, as the control
-	// server stores it. The server's own total counts every part, not only those the viewer sees (#1731);
-	// an older control server sends none, and then the parts shown count, by limit, else by use.
-	const setAside =
-		s.bookedBytes ??
-		apps.reduce(
-			(t, a) => t + a.parts.reduce((v, p) => v + (p.bookedBytes ?? (p.limitBytes || p.memBytes)), 0),
-			0,
-		)
-	// Kept free for the system and builds, as Add app, moves and previews keep it: 1 GB, or a tenth.
-	const margin = Math.max(GiB, s.memTotalBytes / 10)
+	// Room for new apps (#2050): the server's memory less the most it really used this week and
+	// what stays free for the system and builds, as the control server works it out; an older one
+	// sends none, and then it is worked out from the newest sample.
 	// What Stackstead itself uses (#781); an older helper does not say.
 	const own = s.latest?.own ? s.latest.own.reduce((t, p) => t + p.memBytes, 0) : null
-	const free = Math.max(0, s.memTotalBytes - setAside - margin)
+	const room = s.roomBytes ?? Math.max(0, s.memTotalBytes - used - Math.max(GiB, s.memTotalBytes / 10))
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const backups = partBackups(alerts.data ?? [])
 	const last = (vals: (number | null)[] | undefined) => [...(vals ?? [])].reverse().find((x) => x != null)
@@ -107,13 +98,20 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const needs = (a: (typeof apps)[number]) => a.parts.filter((p) => trouble.has(p.serviceId)).length
 	// Backup problems count apart and stay amber: the app still serves (#1637).
 	const backupsOf = (a: (typeof apps)[number]) => a.parts.filter((p) => backups.has(p.serviceId)).length
+	// A part without a memory limit reports the whole server as its limit; one not running reports none (#2040).
+	const unlimited = (p: (typeof apps)[number]['parts'][number]) =>
+		p.limitBytes > 0 && s.memTotalBytes > 0 && p.limitBytes >= s.memTotalBytes
+	// With the server's CPU high, the busiest apps come first (#2040); else the biggest.
+	const cpuHigh = !!u && u.cpu >= 70
 	const listed = [...apps]
 		.map((a) => ({
 			a,
 			bytes: a.parts.reduce((t, p) => t + p.memBytes, 0),
-			limit: a.parts.reduce((t, p) => t + p.limitBytes, 0),
+			limit: a.parts.reduce((t, p) => t + (unlimited(p) ? 0 : p.limitBytes), 0),
+			noLimit: a.parts.filter(unlimited).length,
+			cpu: a.parts.reduce((t, p) => t + (p.cpuPct ?? 0), 0),
 		}))
-		.sort((x, y) => y.bytes - x.bytes)
+		.sort((x, y) => (cpuHigh ? y.cpu - x.cpu : 0) || y.bytes - x.bytes)
 	const facts: Fact[] = [
 		{
 			id: 'machine',
@@ -239,7 +237,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								label="Memory in use"
 								value={u ? gb(used) : '—'}
 								unit={u ? `of ${gb(s.memTotalBytes)}` : undefined}
-								compare={{ text: u ? `${gb(free)} free to set aside` : none }}
+								compare={{ text: u ? `${gb(room)} room for new apps` : none }}
 								chart={
 									d && (
 										<LineChart
@@ -333,7 +331,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 												<b className="font-semibold group-hover:text-brand">{a.name}</b>
 												{needs(a) > 0 && (
 													<span
-														className="ml-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-err px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
+														className="ml-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-err-ink px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
 														title={`${needs(a)} needs you`}
 													>
 														{needs(a)}
@@ -341,7 +339,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 												)}
 												{needs(a) === 0 && backupsOf(a) > 0 && (
 													<span
-														className="ml-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-warn px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
+														className="ml-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-warn-ink px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
 														title={`${backupsOf(a)} backup ${backupsOf(a) === 1 ? 'problem' : 'problems'}`}
 													>
 														{backupsOf(a)}
@@ -353,30 +351,41 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									{
 										id: 'parts',
 										h: 'Parts',
-										w: '90px',
+										w: '70px',
 										cell: ({ a }) => `${a.parts.length} ${a.parts.length === 1 ? 'part' : 'parts'}`,
 									},
 									{
 										id: 'memory',
-										h: 'Memory, used of set aside',
-										w: 'minmax(160px, 1.4fr)',
-										cell: ({ a, bytes, limit }) => (
+										h: 'Memory used / limit',
+										w: 'minmax(160px, 1.5fr)',
+										cell: ({ a, bytes, limit, noLimit }) => (
 											<span className="grid min-w-0 gap-1">
 												<span className="tabular-nums">
-													{bytes ? gb(bytes) : '—'}
-													{limit > 0 && ` of ${gb(limit)}`}
+													{bytes ? gb(bytes) : '—'} / {limit > 0 && !noLimit ? gb(limit) : 'no limit'}
 												</span>
 												<Meter
-													pct={limit > 0 ? Math.round((bytes / limit) * 100) : 0}
-													label={`${a.name}'s memory against what is set aside`}
+													pct={limit > 0 && !noLimit ? Math.min(100, Math.round((bytes / limit) * 100)) : 0}
+													label={`${a.name}'s memory against its limit`}
 												/>
 											</span>
 										),
 									},
 									{
+										id: 'cpu',
+										h: 'CPU',
+										w: '56px',
+										// Its parts' newest samples, as a share of the whole server.
+										cell: ({ a, cpu }) =>
+											a.parts.some((p) => p.cpuPct != null) ? (
+												<span className="tabular-nums">{cpuWords(cpu)}</span>
+											) : (
+												'—'
+											),
+									},
+									{
 										id: 'share',
 										h: 'Share',
-										w: '70px',
+										w: '56px',
 										cell: ({ bytes }) => (
 											<span className="tabular-nums">
 												{s.memTotalBytes > 0 ? Math.round((bytes / s.memTotalBytes) * 100) : 0}%
@@ -403,13 +412,10 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								]}
 							/>
 						)}
-						{online && apps.length > 0 && s.memTotalBytes > 0 && (
+						{s.status === 'online' && apps.length > 0 && s.memTotalBytes > 0 && (
 							<p className="mt-2.5 text-note text-ink-3">
-								<span className="block">{bookedOf(setAside, s.memTotalBytes, used)}</span>
-								<span className="block">
-									{mem(margin)} kept free for the system and builds.
-									{own != null && ` Stackstead itself uses ${mem(own)}.`}
-								</span>
+								{mem(Math.max(GiB, s.memTotalBytes / 10))} kept free for the system and builds.
+								{own != null && ` Stackstead itself uses ${mem(own)}.`}
 							</p>
 						)}
 
@@ -422,7 +428,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									It updates with the server's packages, which Ubuntu's automatic updates skip. Upgrade it on
 									the server; running apps restart once:
 								</p>
-								<code className="mt-1.5 block rounded-md bg-bg px-2 py-1 font-mono text-note break-all">
+								<code className="mt-1.5 block rounded-md bg-surface px-2 py-1 font-mono text-note break-all">
 									{s.dockerUpgrade}
 								</code>
 							</div>
@@ -454,10 +460,8 @@ function securityNote(u: { on: boolean; nextAt?: string } | undefined): string |
 
 const GiB = 1024 ** 3
 
-/** "Set aside 6.1 of 11.4 GB · in use 3.8 GB" (#1619): one unit said once when both are in it. */
-export function bookedOf(booked: number, total: number, used: number): string {
-	const b = mem(booked)
-	const t = mem(total)
-	const both = b.endsWith(' GB') && t.endsWith(' GB')
-	return `Set aside ${both ? b.slice(0, -3) : b} of ${t} · in use ${mem(used)}`
+/** An app's CPU, its share of the whole server: "12%", "0.4%", "0%". */
+export function cpuWords(pct: number): string {
+	if (pct <= 0) return '0%'
+	return pct < 1 ? `${pct.toFixed(1)}%` : `${Math.round(pct)}%`
 }

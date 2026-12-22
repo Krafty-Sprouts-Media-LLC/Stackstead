@@ -13,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
@@ -31,8 +30,8 @@ type overviewPart struct {
 	Status     string    `json:"status"`
 	MemBytes   int64     `json:"memBytes"`
 	LimitBytes int64     `json:"limitBytes"`
-	// BookedBytes is what its copies book of the server's memory (#1619).
-	BookedBytes int64 `json:"bookedBytes"`
+	// CPUPct is its newest CPU sample, as a share of the whole server (#2040).
+	CPUPct float64 `json:"cpuPct"`
 }
 
 // overviewApp is one project's parts on one server.
@@ -140,17 +139,17 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 }
 
 // overviewServices reads the visible services with their server, project and
-// newest memory sample of the last five minutes.
+// newest memory and CPU sample of the last five minutes.
 func (s *server) overviewServices(ctx context.Context, ws uuid.UUID, all bool, ids []uuid.UUID, now time.Time) ([]overviewService, error) {
 	rows, err := s.Pool.Query(ctx, `
 		select sv.id, sv.name, sv.kind, sv.status, e.server_id, p.id, p.name,
 			coalesce((sv.live_settings->>'port')::int, (sv.settings->>'port')::int, 0) > 0,
-			coalesce(c.mem_bytes, 0), coalesce(c.mem_limit_bytes, 0), `+booking.Part("sv", "e")+` * `+booking.Copies("sv")+`
+			coalesce(c.mem_bytes, 0), coalesce(c.mem_limit_bytes, 0), coalesce(c.cpu_pct, 0)::float8
 		from services sv
 		join environments e on e.id = sv.environment_id
 		join projects p on p.id = e.project_id
 		left join lateral (
-			select mem_bytes, mem_limit_bytes from container_samples cs
+			select mem_bytes, mem_limit_bytes, cpu_pct from container_samples cs
 			where cs.service_id = sv.id and cs.at >= $4 order by cs.at desc limit 1
 		) c on true
 		where sv.workspace_id = $1 and ($2::bool or p.id = any($3))
@@ -163,7 +162,7 @@ func (s *server) overviewServices(ctx context.Context, ws uuid.UUID, all bool, i
 	for rows.Next() {
 		var x overviewService
 		if err := rows.Scan(&x.id, &x.part.Name, &x.part.Kind, &x.part.Status, &x.server, &x.project, &x.projectName,
-			&x.site, &x.part.MemBytes, &x.part.LimitBytes, &x.part.BookedBytes); err != nil {
+			&x.site, &x.part.MemBytes, &x.part.LimitBytes, &x.part.CPUPct); err != nil {
 			return nil, err
 		}
 		x.part.ServiceID = x.id

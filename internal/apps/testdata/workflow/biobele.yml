@@ -69,8 +69,34 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Reuse ${{ matrix.part }} if nothing it is built from changed
+        id: reuse
+        env:
+          BEFORE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+          CONTEXT: ${{ matrix.context }}
+          FILE: ${{ matrix.file }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          [ "$EVENT" = "push" ] || exit 0
+          case "$BEFORE" in ""|0000000000000000000000000000000000000000) exit 0 ;; esac
+          ctx=${CONTEXT#./}; ctx=${ctx%/}; file=${FILE#./}
+          [ -z "$ctx" ] || [ "$ctx" = "." ] && exit 0
+          git fetch --no-tags --depth=1 origin "$BEFORE" 2>/dev/null || exit 0
+          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA") || exit 0
+          for f in $changed; do
+            case "$f" in
+              .github/workflows/*) exit 0 ;;
+              "$ctx"/*|"$file") exit 0 ;;
+            esac
+          done
+          docker buildx imagetools create -t "$IMAGE:$GITHUB_SHA" "$IMAGE:$BEFORE" 2>/dev/null || exit 0
+          digest=$(docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          echo "Nothing in $CONTEXT changed since $BEFORE: its image is reused."
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Build and push ${{ matrix.part }}
         id: build
+        if: steps.reuse.outputs.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: ${{ matrix.context }}
@@ -88,7 +114,7 @@ jobs:
       - name: Keep the digest
         env:
           PART: ${{ matrix.part }}
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.reuse.outputs.digest || steps.build.outputs.digest }}
         run: |
           jq -n --arg part "$PART" --arg digest "$DIGEST" '{($part): $digest}' > digest.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

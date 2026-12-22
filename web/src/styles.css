@@ -1,5 +1,5 @@
-/* Dashboard theme: v6 (redesign/v6, chosen 2026-11-22) on shadcn/ui (base-nova),
-   decision 0007. Before it: the redesign's v3 system (2026-11-16), and demo v2.
+/* Dashboard theme: v10's colours (redesign/v10, chosen 2026-12-22, #2046 step 1) on v6's and v7's
+   pieces and shadcn/ui (base-nova), decision 0007. Before it: v6 (2026-11-22), v3 (2026-11-16), demo v2.
    - neutrals, one accent (brand) and five state colours, light and dark;
    - shadcn's names (background, card, border, ...) mapped onto them;
    - Geist and Geist Mono; 9 px corners.
@@ -20,9 +20,18 @@
    than v6's, so status text reads at 4.5:1 or more (WCAG AA); dots and fills keep v6's.
    The names stay the ones the screens already use, so every screen takes v6's colours. */
 :root {
-	--bg: #ffffff;
+	/* V10's workspace menu (redesign/v10 --rail*): dark in both themes. */
+	--rail: #171a29;
+	--rail-text: #c3c8d9;
+	--rail-label: #929ab3;
+	--rail-line: #2c3041;
+	/* V10's earlier period on a chart (redesign/v10 --compare). */
+	--compare: #acb2c6;
+	/* V10's panel shadow (redesign/v10 --lift): none in dark. */
+	--lift: 0 1px 3px rgb(17 24 48 / 0.024), 0 2px 5px rgb(16 21 43 / 0.012);
+	--bg: #f6f7fb;
 	--surface: #ffffff;
-	--side: #f6f7f9;
+	--side: #f4f5f9;
 	/* V7's terminal panel's shadow (redesign/v7 .t7-panel), the same in both themes. */
 	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
 	/* V7's dimmed page under a question box (redesign/v7 .veil); the same in both themes. */
@@ -31,36 +40,36 @@
 	--disk-kept: hsl(222 50% 70%);
 	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
 	--rail-choices: 200px;
-	--sunken: #f3f4f7;
-	--fill-2: #e9ebf0;
-	--line: #e7e9ee;
-	--line-strong: #d6d9e0;
+	--sunken: #f4f5f9;
+	--fill-2: #e9ebf2;
+	--line: #e6e8ef;
+	--line-strong: #d9dce7;
 	/* V7's focus ring around a box (redesign/v7 --ring). */
-	--focus-ring: 0 0 0 3px rgb(43 89 230 / 0.18);
-	--ink: #12151c;
-	--ink-2: #4a5160;
-	--ink-3: #6f7686;
-	--brand: #2b59e6;
-	--brand-2: #1d44c4;
+	--focus-ring: 0 0 0 3px var(--brand-soft);
+	--ink: #191c2c;
+	--ink-2: #52596e;
+	--ink-3: #60687f;
+	--brand: #6250eb;
+	--brand-2: #5040d4;
 	--brand-ink: #ffffff;
-	--brand-soft: #edf1ff;
-	--data: #2b59e6;
-	--ok: #108a56;
-	--ok-ink: #0b7a4b;
-	--ok-soft: #e4f5ec;
-	--warn: #ad5f00;
-	--warn-ink: #9a5400;
-	--warn-soft: #fff3dc;
-	--err: #d03b3b;
-	--err-ink: #c03030;
-	--err-soft: #fdecec;
-	--run: #2b59e6;
-	--run-ink: #2b59e6;
-	--run-soft: #edf1ff;
-	--idle: #6f7686;
-	--idle-ink: #4a5160;
-	--idle-soft: #f3f4f7;
-	--part: #f8f9fb;
+	--brand-soft: #f0eeff;
+	--data: #6250eb;
+	--ok: #13ab79;
+	--ok-ink: #06714e;
+	--ok-soft: #e5f8f0;
+	--warn: #ee9819;
+	--warn-ink: #985307;
+	--warn-soft: #fff3df;
+	--err: #e6495f;
+	--err-ink: #ba2e47;
+	--err-soft: #ffebee;
+	--run: #6250eb;
+	--run-ink: #5040d4;
+	--run-soft: #f0eeff;
+	--idle: #60687f;
+	--idle-ink: #52596e;
+	--idle-soft: #f4f5f9;
+	--part: #f8f9fc;
 	--term: #0f1218;
 	--term-ink: #d2d7e2;
 	/* The terminal is dark in both themes: its failed, done and quiet lines (v6 .term .e, .g, .t). */
@@ -85,7 +94,7 @@
 	--term-quiet: #8b93a1;
 	--scrim: rgb(10 12 16 / 0.28);
 	--chart-4: #b4479a;
-	--shadow-pop: 0 1px 2px rgb(18 21 28 / 0.05), 0 10px 30px -8px rgb(18 21 28 / 0.18);
+	--shadow-pop: 0 2px 6px rgb(17 23 52 / 0.05), 0 8px 30px rgb(17 23 52 / 0.1);
 
 	--background: var(--bg);
 	--foreground: var(--ink);
@@ -99,8 +108,8 @@
 	--secondary-foreground: var(--ink);
 	--muted: var(--sunken);
 	--muted-foreground: var(--ink-3);
-	--accent: var(--sunken);
-	--accent-foreground: var(--ink);
+	--accent: var(--brand-soft);
+	--accent-foreground: var(--brand);
 	--destructive: var(--err);
 	--border: var(--line);
 	--input: var(--line-strong);
@@ -114,16 +123,22 @@
 	--sidebar-foreground: var(--ink-2);
 	--sidebar-primary: var(--brand);
 	--sidebar-primary-foreground: var(--brand-ink);
-	--sidebar-accent: var(--bg);
+	--sidebar-accent: var(--surface);
 	--sidebar-accent-foreground: var(--ink);
 	--sidebar-border: var(--line);
 	--sidebar-ring: var(--brand);
 }
 
 .dark {
-	--bg: #0d0f14;
-	--surface: #0d0f14;
-	--side: #0a0c10;
+	--rail: #141723;
+	--rail-text: #c3c8d9;
+	--rail-label: #929ab3;
+	--rail-line: #2c3041;
+	--compare: #656e8a;
+	--lift: none;
+	--bg: #10121c;
+	--surface: #191d2b;
+	--side: #141723;
 	/* V7's terminal panel's shadow (redesign/v7 .t7-panel), the same in both themes. */
 	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
 	/* V7's dimmed page under a question box (redesign/v7 .veil); the same in both themes. */
@@ -131,19 +146,19 @@
 	--disk-kept: hsl(222 50% 70%);
 	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
 	--rail-choices: 200px;
-	--sunken: #161922;
-	--fill-2: #1f2330;
-	--line: #222632;
-	--line-strong: #2e3342;
-	--focus-ring: 0 0 0 3px rgb(115 146 255 / 0.25);
-	--ink: #eceef4;
-	--ink-2: #b3b9c7;
-	--ink-3: #8a91a3;
-	--brand: #7392ff;
-	--brand-2: #91a9ff;
-	--brand-ink: #0a0c10;
-	--brand-soft: #18203f;
-	--data: #7392ff;
+	--sunken: #222637;
+	--fill-2: #30364a;
+	--line: #2a3042;
+	--line-strong: #383e51;
+	--focus-ring: 0 0 0 3px var(--brand-soft);
+	--ink: #f1f3fc;
+	--ink-2: #c0c5d8;
+	--ink-3: #9ca4bf;
+	--brand: #a092ff;
+	--brand-2: #b9afff;
+	--brand-ink: #18132b;
+	--brand-soft: #302d53;
+	--data: #a092ff;
 	--ok: #44cf8f;
 	--ok-ink: #44cf8f;
 	--ok-soft: #0f2a1f;
@@ -153,13 +168,13 @@
 	--err: #ff7d7d;
 	--err-ink: #ff7d7d;
 	--err-soft: #351819;
-	--run: #7392ff;
-	--run-ink: #7392ff;
-	--run-soft: #18203f;
-	--idle: #8a91a3;
-	--idle-ink: #b3b9c7;
-	--idle-soft: #161922;
-	--part: #12151d;
+	--run: #a092ff;
+	--run-ink: #a092ff;
+	--run-soft: #302d53;
+	--idle: #9ca4bf;
+	--idle-ink: #c0c5d8;
+	--idle-soft: #222637;
+	--part: #1e2232;
 	--term: #07080c;
 	--term-ink: #c6cddb;
 	--term-err: #ff8a8a;
@@ -230,6 +245,11 @@
 	--color-bg: var(--bg);
 	--color-surface: var(--surface);
 	--color-side: var(--side);
+	--color-rail: var(--rail);
+	--color-rail-text: var(--rail-text);
+	--color-rail-label: var(--rail-label);
+	--color-rail-line: var(--rail-line);
+	--color-compare: var(--compare);
 	--color-veil: var(--veil);
 	--color-disk-kept: var(--disk-kept);
 	--color-fill: var(--sunken);
@@ -282,9 +302,10 @@
 	--color-idle-soft: var(--idle-soft);
 	/* The segmented switch's corners (redesign/v6 and v7 .seg). */
 	--radius-seg: 10px;
-	/* v6's type sizes (redesign/v6/app.css): page titles, the UI's small text, notes, tags. */
-	--text-title: 27px;
-	--text-title--line-height: 1.15;
+	/* Type: v10's page heading (28 / 35) and section heading (16 / 22) (redesign/v10/HANDOFF.md); v6's
+	   UI text, notes and tags (redesign/v6/app.css). */
+	--text-title: 28px;
+	--text-title--line-height: 35px;
 	/* v6 .h1 on a phone (max-width 760px). */
 	--text-title-s: 23px;
 	--text-title-s--line-height: 1.15;
@@ -300,9 +321,9 @@
 	--text-chip: 10px;
 	/* V7's initials in a person's avatar (redesign/v7 .avatar at 22px). */
 	--text-avatar: 9.5px;
-	/* v6 .h2 (section headings) and .more-link (quiet "All →" links). */
-	--text-h2: 14.5px;
-	--text-h2--line-height: 1.5;
+	/* v10's section heading (16 / 22), and v6's .more-link (quiet "All →" links). */
+	--text-h2: 16px;
+	--text-h2--line-height: 22px;
 	--tracking-h2: -0.01em;
 	/* V7's Settings group heading (redesign/v7 .s7-head .h2). */
 	--text-sec: 15px;
@@ -318,8 +339,8 @@
 	--text-say: 26px;
 	--text-say--line-height: 1.2;
 	--tracking-say: -0.02em;
-	/* V7's cards, strips and facts (redesign/v7 .v7c-card, .v7c-alert, .v7c-facts): 14px corners. */
-	--radius-card: 14px;
+	/* Panels: v10's 15px corners (redesign/v10 --radius8), on v7's cards, strips and facts. */
+	--radius-card: 15px;
 	/* V7's chart row (redesign/v7 .v7c-charts): 4 across above 880px of its own width, 2 above 560px. */
 	--container-cards-4: 881px;
 	--container-cards-2: 561px;
@@ -668,7 +689,7 @@
 	height: 17px;
 }
 @utility seg-tint {
-	background: color-mix(in srgb, var(--bg) 70%, transparent);
+	background: color-mix(in srgb, var(--surface) 70%, transparent);
 }
 @utility transition-seg {
 	transition:
@@ -863,10 +884,17 @@
 @utility shadow-bad-edge {
 	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--err) 30%, var(--line));
 }
+/* V10's chosen segment (redesign/v10 .switch8 button[aria-pressed=true]): a hairline and a soft lift. */
 @utility shadow-seg {
 	box-shadow:
-		0 0 0 1px var(--line),
-		0 1px 2px rgb(18 21 28 / 0.06);
+		0 1px 3px rgb(21 25 51 / 0.086),
+		0 0 0 1px var(--line);
+}
+/* V10's primary button (redesign/v10 .btn.primary): a soft drop and a light top edge. */
+@utility shadow-primary {
+	box-shadow:
+		0 2px 4px rgb(37 32 80 / 0.086),
+		inset 0 1px 0 rgb(255 255 255 / 0.125);
 }
 @utility shadow-edge {
 	box-shadow: inset 0 0 0 1px var(--line-strong);
@@ -1041,7 +1069,7 @@
 		height: 8px;
 		border-radius: 50%;
 		background: var(--brand);
-		box-shadow: 0 0 0 2px var(--bg);
+		box-shadow: 0 0 0 2px var(--surface);
 	}
 }
 @utility mark-deploy-bad {

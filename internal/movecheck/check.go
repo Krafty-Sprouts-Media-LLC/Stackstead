@@ -22,10 +22,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/booking"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/room"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -114,10 +114,10 @@ type part struct {
 	kind    string
 	volumes int
 	paused  bool
-	// booked is what the part's copies book; ceiling its memory ceiling,
-	// 0 for none (#1619).
-	booked, ceiling int64
-	db              *databases.Settings
+	// inUse is the most the part's copies really used this week (its
+	// limits before it has run); ceiling its memory limit, 0 for none (#2050).
+	inUse, ceiling int64
+	db             *databases.Settings
 }
 
 func (p part) hasData() bool { return p.db != nil || p.volumes > 0 }
@@ -211,6 +211,10 @@ func (c *Checker) Check(ctx context.Context, ws, env, to uuid.UUID) (Report, err
 		if p.db != nil && databases.MySQLLike(p.db.Engine) {
 			refuse(p.name + " is a MariaDB or MySQL database, which a move does not copy yet, so this app cannot be moved for now.")
 		}
+		// The same for ClickHouse (#2086): its data would stay behind.
+		if p.db != nil && p.db.Engine == databases.ClickHouse {
+			refuse(p.name + " is a ClickHouse database, which a move does not copy yet, so this app cannot be moved for now.")
+		}
 	}
 	users, err := c.mainUsers(ctx, ws, env, &r)
 	if err != nil {
@@ -237,7 +241,7 @@ var ErrNotFound = errors.New("not found")
 func (c *Checker) parts(ctx context.Context, ws, env uuid.UUID) ([]part, error) {
 	rows, err := c.Pool.Query(ctx, `select s.id, s.name, s.kind, coalesce(jsonb_array_length(s.settings->'volumes'), 0),
 			coalesce((coalesce(s.live_settings, s.settings)->>'paused')::boolean, false), -- deployed, as booking reads it (#1756)
-			`+booking.Part("s", "e")+` * `+booking.Copies("s")+`, `+booking.Ceiling("s", "e")+`,
+			`+room.InUse("s", "e")+`, `+room.Ceiling("s", "e")+`,
 			s.settings->'database'
 		from services s join environments e on e.id = s.environment_id
 		where s.workspace_id = $1 and s.environment_id = $2 and s.restore_of is null order by s.name, s.id`, ws, env)
@@ -247,7 +251,7 @@ func (c *Checker) parts(ctx context.Context, ws, env uuid.UUID) ([]part, error) 
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (part, error) {
 		var p part
 		var raw []byte
-		if err := row.Scan(&p.id, &p.name, &p.kind, &p.volumes, &p.paused, &p.booked, &p.ceiling, &raw); err != nil {
+		if err := row.Scan(&p.id, &p.name, &p.kind, &p.volumes, &p.paused, &p.inUse, &p.ceiling, &raw); err != nil {
 			return p, err
 		}
 		if p.kind == "database" && len(raw) > 0 {
@@ -261,14 +265,14 @@ func (c *Checker) parts(ctx context.Context, ws, env uuid.UUID) ([]part, error) 
 	})
 }
 
-// room fills in what B needs and has, and refuses what does not fit:
-// memory for what every part books, with B's margin kept and each part's
-// ceiling within what B can give (#1619), and disk for the data as its last
-// backups read it, plus 20%.
+// room fills in what B needs and has, and refuses what cannot fit: a part's
+// limit past what B can give, or disk for the data as its last backups read
+// it, plus 20%. Memory short of what the app really used this week is said,
+// not refused (#2050): B's room is measured, and limits are ceilings.
 func (c *Checker) room(ctx context.Context, ws, env, to uuid.UUID, parts []part, r *Report, refuse func(string)) error {
 	var largest part
 	for _, p := range parts {
-		r.NeedMemory += p.booked
+		r.NeedMemory += p.inUse
 		if p.ceiling > largest.ceiling {
 			largest = p
 		}
@@ -292,19 +296,23 @@ func (c *Checker) room(ctx context.Context, ws, env, to uuid.UUID, parts []part,
 	var total, used int64
 	var diskTotal, diskUsed *int64
 	if err := c.Pool.QueryRow(ctx, `select coalesce(v.mem_total_bytes, 0),
-			`+booking.OnServer("v.id")+`,
+			`+room.Used("v.id")+`,
 			v.disk_total_bytes,
 			(select m.disk_used_bytes from server_metrics m where m.server_id = v.id and m.disk_used_bytes is not null order by m.at desc limit 1)
 		from servers v where v.workspace_id = $1 and v.id = $2`, ws, to).Scan(&total, &used, &diskTotal, &diskUsed); err != nil {
 		return err
 	}
-	r.MarginMemory = booking.Margin(total)
-	r.FreeMemory = max(total-r.MarginMemory-used, 0)
+	mem := room.New(total, used)
+	r.MarginMemory, r.FreeMemory = mem.MarginBytes, mem.RoomBytes
 	if diskTotal != nil && diskUsed != nil {
 		r.DiskKnown, r.FreeDisk = true, max(*diskTotal-*diskUsed, 0)
 	}
 	tooBig := total > 0 && largest.ceiling > 0 && largest.ceiling > total-r.MarginMemory
-	r.Fits = total > 0 && !tooBig && r.NeedMemory <= r.FreeMemory && (!r.DiskKnown || r.NeedDisk <= r.FreeDisk)
+	r.Fits = total > 0 && !tooBig && (!r.DiskKnown || r.NeedDisk <= r.FreeDisk)
+	if total > 0 && !tooBig && r.NeedMemory > r.FreeMemory {
+		r.Warnings = append(r.Warnings, "Tight: "+r.ToName+" has "+Size(r.FreeMemory)+" of room for new apps, and the app used up to "+Size(r.NeedMemory)+
+			" this week. It can move; it may run short when every app on "+r.ToName+" is busy.")
+	}
 	switch {
 	case total == 0:
 		refuse(r.ToName + " has not said yet how much memory it has. Check it in Servers first.")
@@ -312,7 +320,7 @@ func (c *Checker) room(ctx context.Context, ws, env, to uuid.UUID, parts []part,
 		refuse(largest.name + " may use up to " + Size(largest.ceiling) + ", more than " + r.ToName + " can give.")
 	}
 	if total > 0 && !r.Fits && !tooBig {
-		refuse(r.ToName + " needs " + room(*r) + ".")
+		refuse(r.ToName + " needs " + lacks(*r) + ".")
 	}
 	// Not checked, or counted low, is said, not passed over (#1395 item 3).
 	more := ""
@@ -333,13 +341,9 @@ func (c *Checker) room(ctx context.Context, ws, env, to uuid.UUID, parts []part,
 	return nil
 }
 
-// room says what B lacks: "1.5 GB of memory and has 512 MB free, after
-// 1 GB kept free for the system and builds".
-func room(r Report) string {
+// lacks says what B lacks: "20 GB of disk and has 12 GB free".
+func lacks(r Report) string {
 	var out []string
-	if r.NeedMemory > r.FreeMemory {
-		out = append(out, Size(r.NeedMemory)+" of memory and has "+Size(r.FreeMemory)+" free, after "+Size(r.MarginMemory)+" kept free for the system and builds")
-	}
 	if r.DiskKnown && r.NeedDisk > r.FreeDisk {
 		out = append(out, Size(r.NeedDisk)+" of disk and has "+Size(r.FreeDisk)+" free")
 	}

@@ -420,7 +420,7 @@ describe('an app whose backups fail but whose parts run (#1637)', () => {
 		renderAt('/w1/apps')
 		await main()
 		const badge = await screen.findByRole('img', { name: '2 backup problems' })
-		expect(badge).toHaveClass('bg-warn')
+		expect(badge).toHaveClass('bg-warn-ink')
 	})
 
 	it('says waiting, not failing, while only the key is awaited', async () => {

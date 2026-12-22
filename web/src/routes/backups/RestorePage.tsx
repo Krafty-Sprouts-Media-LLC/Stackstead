@@ -211,7 +211,7 @@ function ApplyWaiting({ x, rows }: { x: Restore; rows: StagedChange[] }) {
 				{rows.map((r) => {
 					const d = describeChange(r)
 					return (
-						<li key={r.id} className="flex min-w-0 items-center gap-2 rounded-lg bg-bg px-2.5 py-1.5">
+						<li key={r.id} className="flex min-w-0 items-center gap-2 rounded-lg bg-surface px-2.5 py-1.5">
 							<span className="min-w-0 flex-1 break-words">
 								<span className="font-medium">{changeName(r)}</span>
 								<span className="text-ink-3">
@@ -345,7 +345,7 @@ export function RestorePage({ id }: { id: string }) {
 			)}
 			{x.state === 'applied' && (
 				<div className="mt-4.5 flex items-center gap-3 rounded-xl bg-ok-soft px-3.5 py-3">
-					<CircleCheckIcon className="size-4.5 shrink-0 text-ok" aria-hidden="true" />
+					<CircleCheckIcon className="size-4.5 shrink-0 text-ok-ink" aria-hidden="true" />
 					<div className="min-w-0">
 						<p className="font-semibold">{name} runs on the restored data</p>
 						<p className="text-more text-ink-2">
@@ -454,9 +454,9 @@ export function RestorePage({ id }: { id: string }) {
 								{x.checks.map((c) => (
 									<li key={c.name} className="flex min-h-10.5 items-center gap-3.5 py-2">
 										{c.ok ? (
-											<CircleCheckIcon className="size-4 shrink-0 text-ok" aria-hidden="true" />
+											<CircleCheckIcon className="size-4 shrink-0 text-ok-ink" aria-hidden="true" />
 										) : (
-											<CircleXIcon className="size-4 shrink-0 text-err" aria-hidden="true" />
+											<CircleXIcon className="size-4 shrink-0 text-err-ink" aria-hidden="true" />
 										)}
 										<span className="min-w-0">
 											{c.name}

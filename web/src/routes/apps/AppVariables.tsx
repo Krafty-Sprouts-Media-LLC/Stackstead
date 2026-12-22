@@ -179,7 +179,7 @@ const STAGED: Record<string, string> = {
 
 /** The input of the drawing (.input): a white box with a hairline, the brand ring on focus. */
 const INPUT =
-	'h-9 w-full min-w-0 rounded-9 bg-bg px-2.75 text-ink shadow-edge transition-input outline-none placeholder:text-ink-3 focus:shadow-focus disabled:opacity-60'
+	'h-9 w-full min-w-0 rounded-9 bg-surface px-2.75 text-ink shadow-edge transition-input outline-none placeholder:text-ink-3 focus:shadow-focus disabled:opacity-60'
 
 /** A part's name in the Goes to column, for a variable that is not every part's. */
 function One({ children }: { children: ReactNode }) {
@@ -574,7 +574,7 @@ function EditLine({
 				Cancel
 			</Button>
 			{onRemove && (
-				<Button type="button" variant="ghost" size="sm" className="text-err" onClick={onRemove}>
+				<Button type="button" variant="ghost" size="sm" className="text-err-ink" onClick={onRemove}>
 					Remove
 				</Button>
 			)}
@@ -1157,7 +1157,7 @@ export function AppVariables({
 					<section
 						data-v7="v7-env"
 						aria-label=".env file"
-						className="mt-4.5 overflow-hidden rounded-14 shadow-line"
+						className="mt-4.5 overflow-hidden rounded-card bg-surface shadow-line"
 					>
 						<header
 							data-v7="v7-env-h"
@@ -1179,7 +1179,7 @@ export function AppVariables({
 								Download
 							</Button>
 						</header>
-						<div data-v7="v7-ed" className="grid grid-cols-gutter bg-bg focus-within:shadow-env-focus">
+						<div data-v7="v7-ed" className="grid grid-cols-gutter bg-surface focus-within:shadow-env-focus">
 							<div
 								aria-hidden="true"
 								className="grid content-start border-r border-line bg-side py-3.5 text-right font-mono text-more leading-env text-ink-3 select-none"
@@ -1267,7 +1267,7 @@ export function AppVariables({
 						<section
 							data-v7="v7-needs"
 							aria-label="Needs a value"
-							className="rounded-14 bg-warn-soft px-5 pt-4 pb-2"
+							className="rounded-card bg-warn-soft px-5 pt-4 pb-2"
 						>
 							<div className="flex items-start gap-3 pb-2.5">
 								<Glyph name="alert" className="mt-0.5 flex-none text-warn-ink" />
@@ -1288,7 +1288,7 @@ export function AppVariables({
 							</ul>
 						</section>
 					)}
-					<div data-v7="v7-table" className="overflow-hidden rounded-14 shadow-line">
+					<div data-v7="v7-table" className="overflow-hidden rounded-card bg-surface shadow-line">
 						<div
 							data-v7="v7-head"
 							aria-hidden="true"

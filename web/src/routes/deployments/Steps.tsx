@@ -77,7 +77,7 @@ export function Steps({
 											'flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-ui text-ink-2 transition-colors hover:bg-sunken',
 											on && 'bg-sunken',
 											r.state === 'running' && 'font-medium text-ink',
-											r.state === 'failed' && 'font-medium text-err',
+											r.state === 'failed' && 'font-medium text-err-ink',
 										)}
 									>
 										<StepIcon state={r.state} />
@@ -116,7 +116,7 @@ export function Steps({
 															className={cn(
 																'min-w-0 flex-1 truncate text-ui text-ink-2',
 																selected === p.key && parts.length > 1 && 'font-medium text-ink',
-																p.state === 'failed' && 'text-err',
+																p.state === 'failed' && 'text-err-ink',
 															)}
 														>
 															{p.label}

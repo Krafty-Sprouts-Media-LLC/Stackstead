@@ -39,6 +39,9 @@ const (
 	TermPsql  = "psql"      // PostgreSQL's client, as the app's database user
 	TermRedis = "redis-cli" // Redis's client, with the password from its config file
 	TermMySQL = "mysql"     // MariaDB's or MySQL's client, as root from its client file (#96)
+	// TermClickHouse is ClickHouse's client, as Stackstead's owner from its
+	// client file (#715).
+	TermClickHouse = "clickhouse-client"
 )
 
 // Reasons a helper ends a terminal, in TermClose.Reason. The control server
@@ -190,6 +193,9 @@ type HelperCaps struct {
 	// with a user that is never made (#1463 item 5): the control server
 	// makes no such part, and deploys none or its apps, there.
 	MySQLParts bool `json:"mysqlParts,omitempty"`
+	// ClickHouseParts: the helper does a ClickHouse part's jobs (#715):
+	// its users, backups and restores. Helpers from 2.4.0 say it.
+	ClickHouseParts bool `json:"clickHouseParts,omitempty"`
 	// PGVector: the helper makes pgvector's extension in a database on
 	// pgvector's image and reads a database's version() (DBQueryAbout)
 	// (#1453). Turning pgvector on needs it.
@@ -208,6 +214,10 @@ func (h Hello) MakesPGVector() bool { return h.Caps != nil && h.Caps.PGVector }
 func (h Hello) RunsMySQLParts() bool {
 	return h.Caps != nil && h.Caps.MySQLParts || versionAtLeast(h.AgentVersion, 1, 9)
 }
+
+// RunsClickHouseParts reports whether the helper does ClickHouse parts' jobs
+// (HelperCaps.ClickHouseParts).
+func (h Hello) RunsClickHouseParts() bool { return h.Caps != nil && h.Caps.ClickHouseParts }
 
 // versionAtLeast reports whether v ("1.9.1", "v1.10.0", "1.9.0-rc.1") is at
 // least major.minor. A version that is not one ("dev", "") is not.

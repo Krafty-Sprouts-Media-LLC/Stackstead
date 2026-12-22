@@ -7,6 +7,163 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-22
+
+### Changes
+
+- **The dashboard takes v10's colours and pieces** (#2046, step 1 of the v10 redesign). The page is a soft grey and panels, fields and menus sit white on it, light and dark. The accent is violet: primary buttons, switches and the chosen choice of a switch use it, and a menu lights up the line under the pointer. Panels have slightly rounder corners, tags are pill-shaped, and page and section headings are a little larger. Nothing moved and nothing was removed: every page keeps its layout until its own step of the redesign.
+- **State words read clearly on white**: words such as Failing or Disk filling now use the darker shade of their colour, so they stay readable against the new brighter reds, ambers and greens.
+- **Count badges read clearly**: the white numbers on red and amber badges sit on the darker shade.
+
+## [2.4.3] - 2026-12-22
+
+One address can be split between two parts from the dashboard. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **Only this path is on the app's Addresses page** (#2093). 2.4.1 let two parts of an app share an address by path, and the guide and the messages pointed to **Only this path**, but no page showed it. It is now under **More options** when you add an address, with a password, www, http to https, and Cloudflare's proxy. Typing the path with the address, such as `count.example.com/ingest`, works too; before, the path was dropped without a word.
+- **An address for a path says so** (#2093): its row shows the path and the part it reaches, **Open** and **Copy** include it, and **Make main**, which is not possible for one, is no longer offered. It takes the certificate the address already has at once, instead of saying it is being issued.
+
+## [2.4.2] - 2026-12-22
+
+Apps with a ClickHouse Stackstead runs, such as Countlytics, now deploy. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **An app linked to a new ClickHouse signs in on its first deploy** (#2086). 2.4.0 gave each part its own ClickHouse user in its variables, but neither the deploy nor the check that runs every minute ever made that user, so the app stopped with "Authentication failed" and the deploy was undone. The user is now made before the part starts, as for MariaDB. If your deploy failed this way, update and deploy the app again.
+- **The address goes to `web`** (#2085). When several parts of a new app had a port, Add an app gave the address, or your own domain, to the first by name (`jobs` before `web`). It now goes to the part named `web`, and **It opens** lets you pick another.
+- **An app with a ClickHouse is not moved to another server** (#2086). A move does not copy ClickHouse yet, so its data would have stayed behind. The move is now refused and says why, as for MariaDB and MySQL.
+- **Parts can share a ClickHouse database from its Settings** (#2086), as the page already offered.
+
+## [2.4.1] - 2026-12-22
+
+One address can now be shared by two parts of an app, each with its own path. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **One address on two parts of an app** (#2062). **Only this path** suggested that `/api` could go to one part and the rest of the address to another, but adding the address to the second part was refused: *already on one of your apps*. Now the same address can be on several parts of one app when their paths differ, as Dokploy and Coolify allow: for example `count.example.com` on `web` and `count.example.com` with only `/ingest` on `jobs`. The longest path wins, and they share one certificate and one DNS record. The same path twice, or the address on another app, is still refused, and the message says what to do. Over plain HTTP, an address that sends visitors to HTTPS now does so only for its own path.
+
+## [2.4.0] - 2026-12-21
+
+Stackstead now runs ClickHouse for you, as it runs PostgreSQL and MariaDB, for analytics apps such as Countlytics, Plausible and Umami. Update with the **Update** button; helpers update themselves.
+
+### Added
+
+- **ClickHouse databases Stackstead runs** (#715, decision 0015). Add one from **Add a part**, then **Database**, with version 26.8 or 26.3, or let Add an app make one from a `clickhouse/clickhouse-server` image in a Compose file. It is set up for a small server: 1 GB of memory at least, at most 80% of it used so a heavy query fails instead of the part being killed, its own logs kept 7 days, and no `default` user. Each linked part gets its own user and database through `CLICKHOUSE_URL`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE` and `CLICKHOUSE_DATABASE_URL`; parts that named the same database share it. Terminal opens `clickhouse-client`, and a statement that deletes data asks first.
+- **Backups and restore tests for it.** It is backed up with ClickHouse's own `BACKUP`, with each table's rows counted from the backup; a restore loads it into a fresh copy, makes the apps' users again, and checks every table is there with the same rows.
+- Not yet for ClickHouse: version updates, **Numbers**, **Look inside**, connecting from your computer, and moving the data of a ClickHouse that runs as an app. A new one starts empty: to keep an existing ClickHouse's data, keep it **As an app**, which is backed up safely since 2.3.1.
+
+### Fixes
+
+- **Add an app no longer asks for files a database Stackstead runs never uses** (#2074). A pasted Compose file whose database mounted its own settings files (Plausible's ClickHouse mounts three) asked for each before it could deploy, though the managed database sets itself up. They are asked for only when the part runs as a plain app.
+
+## [2.3.1] - 2026-12-21
+
+ClickHouse run as an app, as analytics apps such as Countlytics use it, is now backed up safely. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **ClickHouse run as an app is backed up safely** (#2061). ClickHouse merges its data files in the background, so a copy of them taken while it ran could hold half-merged parts and not restore, with no warning; analytics apps such as Countlytics, Plausible and Umami keep all their visits there. Before its files are copied, Stackstead now has ClickHouse make its own backup with its `BACKUP` command, in the part's container, into `backups/stackstead-dump.zip` in the data folder, so every restore point holds a whole copy that `RESTORE ALL FROM File('stackstead-dump.zip')` loads. The password never leaves the container. Helpers update themselves; a helper older than 2.3.1 copies the files as before, with the copied-while-running note.
+
+## [2.3.0] - 2026-12-21
+
+Servers stop filling their disks with old images, restore tests' copies and a build cache nothing uses. Update with the **Update** button; helpers update themselves, and the space is freed at their next clean-up.
+
+### Fixes
+
+- **Old images no longer fill servers** (#2056). Each part kept the images of its last 5 deploys, and every failed deploy's image for a day, so an app with five parts redeployed often held 35 images of 4 GB: 103 GB on one server. A server now keeps each part's live image and, for an image built from Git, the one before it, so rolling back one step stays instant; a failed deploy's image goes once a later deploy succeeds. Rolling back to an older registry image downloads it again. Space is freed at the next clean-up after you update.
+- **Restore tests no longer leave copies on the disk** (#2055). When a restore ended, its copy's volume was removed only if the server answered within 20 seconds; otherwise it stayed for good (10 GB on one server). The volume is now kept on a list and removed as soon as the server can, tried again every 15 minutes.
+- **Turning builds off removes the build cache, and Clear the build cache says what happens** (#2057). A server with builds turned off kept its cache forever, and Clear refused while saying "Build cache cleared." Turning builds off now removes the cache, Clear works with builds off, the page says the clear has started and Activity says what it freed, and the disk card measures again at once.
+
+## [2.2.0] - 2026-12-21
+
+A server's room for new apps now comes from what the server really uses, and nothing is set aside per app any more: servers that showed no room have room again, and Add an app warns instead of refusing. Update with the **Update** button.
+
+### Changed
+
+- **A server's room for new apps is measured, not set aside** (#2050). Stackstead used to set memory aside for every app at its busiest moment of the week plus a quarter, and add those up as if every app were at its busiest at once: a server whose apps used 5.4 GB showed none of its 11.4 GB as room. Room is now what the server itself really used at its most in the last 7 days (builds left out), less what is kept free for the system and builds, as Coolify, Dokploy, CapRover and Dokku do it: nothing is set aside. Each app's memory limit stays its ceiling, so one app can never take the whole server.
+- **Add an app warns, it doesn't refuse.** When an app's limits are more than a server's room, the server card says **Tight**, and you can still choose it. Moving an app says the same. A part whose limit is more than the server can give is still refused.
+- **Less on screen.** The server page shows each app's memory as **used / limit**; "counted", the first-day notes and the long lines under the list are gone, and so are **Set aside on the server** and **Keep its full size** in a part's settings. The Servers list shows **Memory in use**.
+
+## [2.1.2] - 2026-12-20
+
+A deploy no longer makes a server look full, and the server page says which apps are still in their first day. Update with the **Update** button.
+
+### Fixes
+
+- **A deploy no longer makes a server look full** (#2045). A deploy runs an app's new container beside the old one for a moment, and 2.1.1 counted both in that hour, so the server's busiest hour of the week could be an hour of deploys: on one server, 12 extra containers made it look 1.6 GB busier than it ever was. An app now counts once in each hour, as its own figure always did.
+- **The server page says when apps are in their first day.** A new app counts an estimate in full until it has run a day, then what it really uses, together with the other apps; until then a server can show little room while using much less. The page now names those apps, and a new app's own page says why it counts what it does from its first hour.
+
+## [2.1.1] - 2026-12-20
+
+A server's room for new apps comes from its own busiest moment, so a server with plenty free no longer shows none; the server page shows each app's CPU; and the server terminal's cursor and last line sit where they should. Update with the **Update** button.
+
+### Fixes
+
+- **A server no longer runs out of room while it has plenty** (#2039). Since 2.1.0 each app counts its own busiest hour of the week, and a server added those up as if every app were at its busiest at the same moment, so a server using 6.3 GB of 11.4 could show no room at all. A server now counts its own busiest moment: the most its apps used together in any one hour of the week, or what they use now if that is more, plus 15 %. Apps still learning, kept at full size, scheduled ones and restores' copies count on top. Nothing to do: the room shows on the server page and in Add an app as soon as you update.
+- **The server terminal's last line and cursor are where they should be** (#2031). The terminal measured its letters before its font had loaded, so the cursor could sit inside the prompt where nothing can be typed, and it counted its own padding as room, so long output lost its last line below the box.
+
+### Changed
+
+- **The server page shows each app's CPU** (#2040), as a share of the whole server, beside its memory; when the server's CPU is high, the busiest apps come first. Under the list, the page says when the apps' own figures add up to more than the server counts. A part with no memory limit now says "no limit on 1 part", where its app read as counted above its limit.
+- **Add an app uses the server page's words**: each server's **room for new apps**, and what the app "needs about 384 MB of room", where it said "free" and "set aside".
+
+## [2.1.0] - 2026-12-20
+
+Servers fit more apps: a new app starts at what your own apps of its kind really use, a busy app counts at once, and a part that needs its whole memory now and then can keep it. The server page now says what each memory number means. Update with the **Update** button.
+
+### Changed
+
+- **Room for new apps follows what your apps really use, better** (#2034). Stackstead already counts each part's busiest moment of the week, not its memory limit, when it decides whether an app fits. Three things now make that count closer to what really runs:
+  - **A new part starts at what your own parts of its kind use.** A new StacksteadPress site's `web`, `worker`, `mariadb` and `redis` count what your other StacksteadPress sites' parts of the same name use, from the first minute, instead of half their limits for a whole day. Add an app shows it: "what your own parts of this kind use at their busiest".
+  - **A part that gets busy counts at once.** When a part uses more than it is counted for, it counts what it uses now, plus a quarter, without waiting for the hourly update, so a new app is never placed on top of it. It counts less again only from the week's peak.
+  - **Keep its full size**, a switch in a part's **Parts & resources** settings, counts its whole limit whatever it uses most days: for a part that rarely needs much but then needs it all, such as a video worker. It applies at once, with no deploy.
+- **The server page says what each number is.** "Free to set aside" reads **room for new apps**; each app shows what it uses, what it is counted for, and its limit, where "2.0 GB of 6.1 GB set aside" read as if the whole limit were held. On Home, each server's "free" reads **room left**.
+
+## [2.0.11] - 2026-12-19
+
+Servers no longer run out of room for new apps, variables that refer to other references get their final value, and backups wait for a busy server instead of skipping the day. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **Servers no longer run out of room for new apps** (#2026). Every backup restore test ran its copies on a network of its own, and Stackstead never removed that network. Each one took one of Docker's limited address ranges, so after a few weeks a server could start no new app ("all predefined address pools have been fully subnetted"). The helper now removes networks nothing uses within a few minutes, so a server that had run out recovers by itself after you update; if it still says so, `sudo docker network prune` on the server frees them at once, and that message now says this. Helpers update themselves.
+- **A variable that refers to another variable that is itself a reference now gets the final value** (#2016). `APP_URL=${SITE_URL}` with `SITE_URL=${PUBLIC_URL}` used to deploy the text `${PUBLIC_URL}`, which broke sign-in and start-up on apps added from a Compose file. Two variables that refer to each other are named and hold the deploy, and a required value left empty along such a chain holds it too, instead of starting the app with the text. Adding an app from a Compose file no longer saves `X: ${X:-}` as an empty value of the part's own, which hid a value you later set for every part.
+- **Backups queued behind a long job now wait for it** (#2009). A server runs one backup job at a time, and backups queued behind a long one, such as the weekly clean-up of a storage, were skipped after 2 hours and not tried again until the next day. They now wait while that job runs, up to 12 hours.
+
+## [2.0.10] - 2026-12-19
+
+Nothing changes in Stackstead itself: this release makes Stackstead's own checks faster, so fixes reach you sooner. There is no need to update until the next release, though updating does no harm.
+
+### Changed
+
+- Stackstead's check that every dashboard page still matches its design now runs on several machines at once, and on an ordinary fix only for the pages that fix can change. Every release is still checked page by page in full (#1818).
+
+## [2.0.9] - 2026-12-19
+
+A WordPress site's worker now shares the site's database. Sites added before keep a worker that reads an empty database until you choose **Use web's database** for it, once. Update with the **Update** button.
+
+### Fixes
+
+- **A WordPress worker no longer runs against an empty database** (#2010). When an app was added with a MariaDB or MySQL that Stackstead runs, each linked part got a database of its own, even when the Compose file gave two parts the same one. StacksteadPress's `worker` then read an empty database: every scheduled run failed, scheduled posts were not published, and plugins' background jobs did not run. Now parts whose variables name the same database share it, each still signing in as its own user. **For an app added before**: on the database's **Settings** tab, under **Who reaches it**, choose **Use web's database** on the worker's line, then deploy the worker. Its own database is left as it is. Each linked part's line now also says which database it uses.
+
+## [2.0.8] - 2026-12-19
+
+When a server's Docker stops, Stackstead now says so instead of losing sight of the server. Build on GitHub skips rebuilding parts that did not change. Add an app's variables read more clearly: a filled one shows Given, an optional one says what empty does, and a Meilisearch or Typesense the app runs itself gets its key made. Several smaller fixes, and releases publish about 25 minutes sooner. Update with the **Update** button; helpers update themselves. Apps that build on GitHub get the faster workflow with **Open the pull request again**.
+
+### Fixes
+
+- Add an app: a **Needed** variable's tag turns into a green **Given** once it has a value, and back to **Needed** if it is cleared. An optional one says what leaving it empty does: an override of the database address Stackstead sets ("Empty is fine: Stackstead sets DATABASE_URL…"), a name only tests read, or nothing the Compose file needs. When the app runs Meilisearch, Typesense or MinIO itself, its master key or root password is made like the app's own secrets. A key Meilisearch makes from its master key, `MEILI_API_KEY`, is still left to you (#1991).
+- Add an app from an image built for one processor only (say arm64) shows a server of another processor as not fitting, with the reason, instead of letting you choose it and then refusing (#1955).
+- **When a server's Docker stops, Stackstead now says so** (#1961). Before, the helper went quiet with it: the server read as Offline, "Not reporting" told you to check the helper, and its disk and memory, which often explain why, stopped coming in. Now the helper keeps reporting, and after 2 minutes a **Docker not answering** alert gives Docker's own words and how to start it again. A Docker that hangs without answering still makes the helper stop saying it is there. Helpers update themselves.
+- A database command that is cancelled or runs out of time, such as a backup's `pg_dump` or a query's `psql`, is now stopped inside the database container too. Before, Stackstead stopped waiting, but the command ran on, holding locks and a connection until it ended by itself (#1957).
+- A grouped backup alert whose parts were turned off, removed, or have not run for a week now ends quietly, instead of emailing "Backups working again" when nothing backed up. Asked about one part, the assistant now also sees the grouped backup alert that holds it (#1958).
+- After a base backup, the change Stackstead writes so that going back to any second opens is now made in the second after the backup ends. A database image that copies its changes with whole-second times (Alpine's) could otherwise read that change as made before the backup, and keep the window shut until the next night (#1959).
+- An image whose config names no processor is no longer refused as "built for  only". On Add an app, an image with no build for the server's processor says so in the port step, instead of "its port could not be read". Checking whether a part was ever deployed from GitHub reads only its own environment's deploys, so it stays quick (#1960).
+- Build on GitHub no longer rebuilds a part nothing of which changed (#1975). On a push, a part whose own folder and Dockerfile are untouched since the previous push reuses that push's image under the new commit, and still deploys together with the rest. A part built from the whole repository (`context: .`), or any push that changes the workflow, builds as before. A reused image keeps the previous commit in its `STACKSTEAD_COMMIT` build argument, since its code is the same. An app that already builds on GitHub gets this with **Open the pull request again**.
+- Add an app points out a Dockerfile that copies everything before it installs packages (`COPY . .` then `npm ci`, `pip install` and the like). Every code change then reinstalls all its packages. It says how to keep installs between builds; nothing is changed for you (#1975).
+- Pending changes: a part that ran an image picked from a registry when its app moved to Build on GitHub now has its switch to GitHub's image locked too, as a part built on the server already had, until GitHub's image runs (#1968).
+- Releases are published about 25 minutes sooner. The release no longer waits for the tests to run again on the merge commit when its files are the same as the Release PR's, which already passed (#1996).
+
 ## [2.0.7] - 2026-12-19
 
 A Redis that Stackstead runs can no longer grow until it is killed and then be killed again at every start: with no memory limit of its own it gets one under its part's, and a Redis made from a Compose file keeps the file's own memory and saving settings. Update with the **Update** button; an existing Redis gets its limit at its next deploy.

@@ -7,6 +7,7 @@
 // follows on the same page (AddAppDeploy.tsx).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
+import { CheckIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { type Repository, repositoriesQuery } from '@/api/apps'
 import { type Policy, policiesQuery, type Storage, storagesQuery } from '@/api/backups'
@@ -39,7 +40,6 @@ import {
 	type SourceRead,
 } from '@/routes/apps/AddAppSource'
 import {
-	bookMb,
 	canGive,
 	ceilingMb,
 	largestCeiling,
@@ -83,7 +83,7 @@ const ULINK =
 
 /** A field as the drawing draws it (redesign/v7 .input): 36px, an inset outline, 9px corners. */
 const FIELD =
-	'h-9 w-full min-w-0 rounded-9 bg-bg px-2.75 text-ink shadow-edge transition-input outline-none placeholder:text-ink-3 focus:shadow-focus'
+	'h-9 w-full min-w-0 rounded-9 bg-surface px-2.75 text-ink shadow-edge transition-input outline-none placeholder:text-ink-3 focus:shadow-focus'
 
 /** Code inside a line (redesign/v7 code). */
 export const CODE = 'rounded-5 bg-fill px-1.25 py-px font-mono text-mono'
@@ -549,17 +549,15 @@ function Proposed({
 }
 
 /**
- * The server cards show what is free after the app, as the drawing says it.
- * Room is what parts book, not their ceilings (#1619); largest is the part
- * with the largest ceiling, which must fit in what the server can give.
+ * The server cards show the room left after the app's limits, as the drawing says it. Room is
+ * what the server really uses, measured (#2050); limits past it are said, not refused: they are
+ * ceilings. largest is the part with the largest limit, which must fit in what the server can give.
  */
-function fitText(s: ServerFit & { fits: boolean }, need: number, name: string, largest?: Part) {
+function fitText(s: ServerFit & { fits: boolean; tight: boolean }, need: number, largest?: Part) {
 	const why =
-		largest && !canGive(s, largest.memoryMb)
-			? s.totalMb === 0
-				? `Waiting: ${s.name} has not said yet how much memory it has.`
-				: `Does not fit: ${largest.name} may use up to ${size(largest.memoryMb)}, more than ${s.name} can give.`
-			: `Does not fit: ${name} needs about ${size(need)} set aside.`
+		s.totalMb === 0
+			? `Waiting: ${s.name} has not said yet how much memory it has.`
+			: `Does not fit: ${largest?.name} may use up to ${size(largest?.memoryMb ?? 0)}, more than ${s.name} can give.`
 	// A server not reporting says so first, whatever room it has (#1617).
 	if (s.online === false) {
 		return (
@@ -568,6 +566,12 @@ function fitText(s: ServerFit & { fits: boolean }, need: number, name: string, l
 			</span>
 		)
 	}
+	if (s.fits && s.tight)
+		return (
+			<span className="text-warn-ink">
+				Tight: its limits add up to {size(need)}, and {s.name} has {size(s.freeMb)} of room.
+			</span>
+		)
 	return s.fits ? (
 		<>
 			<span className="text-ok-ink">Fits.</span> {size(s.freeMb - need)} left after
@@ -582,15 +586,19 @@ function fitText(s: ServerFit & { fits: boolean }, need: number, name: string, l
  * that fits. An app built from Git skips servers with builds off while any
  * other server fits (#1032).
  */
-export function pickFirstFit<T extends { id: string; fits: boolean; online?: boolean; buildsOff?: boolean }>(
-	fits: T[],
-	builds: boolean,
-	prefer?: string,
-): T | undefined {
+export function pickFirstFit<
+	T extends { id: string; fits: boolean; tight?: boolean; online?: boolean; buildsOff?: boolean },
+>(fits: T[], builds: boolean, prefer?: string): T | undefined {
 	// A server that is not reporting is never picked by itself (#1617).
 	const up = (s: T) => s.fits && s.online !== false
 	const ok = (s: T) => up(s) && !(builds && s.buildsOff)
-	return fits.find((s) => ok(s) && (prefer ? s.id === prefer : true)) ?? fits.find(ok) ?? fits.find(up)
+	// The server the person came from is kept, tight or not; else one with room comes first (#2050).
+	return (
+		(prefer ? fits.find((s) => ok(s) && s.id === prefer) : undefined) ??
+		fits.find((s) => ok(s) && !s.tight) ??
+		fits.find(ok) ??
+		fits.find(up)
+	)
 }
 
 function Choose({
@@ -645,13 +653,21 @@ function Choose({
 	// Its address: Stackstead's own, the person's, or none (kept private).
 	const [address, setAddress] = useState<'stackstead' | 'own' | 'none'>('stackstead')
 	const ownDomain = address === 'own'
+	// The part it goes to, once the person picks one of several (#2085).
+	const [addressPart, setAddressPart] = useState('')
 	const [showAll, setShowAll] = useState(false)
 	// Variables every part sets the same are shared unless the person keeps them apart (#1088).
 	const [unshared, setUnshared] = useState<Set<string>>(new Set())
-	// What the kept parts book, not their ceilings (#1619); every ceiling must still fit in what a server can give.
+	// The kept parts' limits, against each server's measured room (#2050): short of it is said, not
+	// refused; every limit must still fit in what a server can give.
 	const need = needMb(parts)
 	const largest = largestCeiling(parts)
-	const fits = servers.map((s) => ({ ...s, fits: need <= s.freeMb && canGive(s, largest?.memoryMb ?? 0) }))
+	const fits = servers.map((s) => ({
+		...s,
+		// An older control server sends no total: what it sent decides.
+		fits: s.totalMb === undefined ? s.fits : s.totalMb > 0 && canGive(s, largest?.memoryMb ?? 0),
+		tight: need > s.freeMb,
+	}))
 	// An app built from Git needs a server that builds (#1014), so it comes first (#1032).
 	const builds = !source && parts.some((p) => p.kind === 'build')
 	// Where it builds (#1800): On GitHub unless the person says otherwise, and
@@ -686,7 +702,11 @@ function Choose({
 	const sent = address === 'none' ? parts.map((p) => ({ ...p, public: false })) : parts
 	// A part left out, or made a database, is not on the web, whatever it was found as (#1014).
 	const onWeb = (p: Part) => p.public && p.kind !== 'left-out' && p.kind !== 'database'
-	const web = sent.find(onWeb)
+	// The address goes to the part the person picks, else the one named web, as
+	// the server decides an app's address, else the first (#2085).
+	const webParts = sent.filter(onWeb)
+	const web =
+		webParts.find((p) => p.name === addressPart) ?? webParts.find((p) => p.name === 'web') ?? webParts[0]
 	// Offered while the app parts are the ones that set it, as read: the
 	// server shares it only then (#1088 review).
 	const appParts = parts.filter((p) => p.kind === 'build' || p.kind === 'image').map((p) => p.name)
@@ -862,7 +882,6 @@ function Choose({
 	const chosen = fits.find((s) => s.id === server)
 	// Some server has the room but none of them is reporting (#1617): say so with the numbers.
 	const noneOnline = fits.some((s) => s.fits && s.online === false)
-	const roomiest = [...fits].filter((s) => s.online !== false).sort((a, b) => b.freeMb - a.freeMb)[0]
 	// The server the person came with cannot fit the app, and another is chosen: say so (fromSrv).
 	// When none fits, "No server fits" below says it all.
 	const passed = prefer && chosen ? fits.find((s) => s.id === prefer && !s.fits) : undefined
@@ -935,14 +954,8 @@ function Choose({
 			</Page>
 		)
 	const suggested = (n: string) => proposal.parts.find((p) => p.name === n)
-	// Whether the chosen server has room for p at ceiling mb: what it would book, beside the others' bookings.
-	const room = (p: Part) =>
-		chosen
-			? (mb: number) =>
-					canGive(chosen, mb) &&
-					need - (p.copies ?? 1) * bookMb(p).mb + (p.copies ?? 1) * bookMb({ ...p, memoryMb: mb }).mb <=
-						chosen.freeMb
-			: null
+	// Whether the chosen server can give p a limit of mb at all: a limit is a ceiling, not held (#2050).
+	const room = (_p: Part) => (chosen ? (mb: number) => canGive(chosen, mb) : null)
 	// What the button does while something is missing: take the person to it.
 	const focus = (id: string) => document.getElementById(id)?.focus()
 	const ready = !missing && !noPort && !firstFile && !missingImagePort && !unmakable && !!server
@@ -992,8 +1005,11 @@ function Choose({
 			// "2, 1 run by Stackstead, nginx left out".
 			`${kept.length}${dbs ? `, ${dbs} run by Stackstead` : ''}${stillOut.length ? `, ${stillOut.map((p) => p.name).join(', ')} left out` : ''}`,
 		],
-		['Server', chosen ? `${chosen.name} · ${size(chosen.freeMb - need)} left after` : 'None fits'],
-		['Memory', `${size(ceilingMb(parts))} limits · sets aside about ${size(need)}`],
+		[
+			'Server',
+			chosen ? `${chosen.name} · ${size(Math.max(0, chosen.freeMb - need))} left after` : 'None fits',
+		],
+		['Memory', `${size(ceilingMb(parts))} limits`],
 		['Release step', release.trim() || 'None'],
 		[
 			'Address',
@@ -1095,13 +1111,13 @@ function Choose({
 				<ul className="mt-3.5 grid gap-1.5">
 					{proposal.found.map((f) => (
 						<li key={f} data-v7="found-line" className="flex items-start gap-2.5 text-ui">
-							<Glyph name="check" className="mt-px text-ok" />
+							<Glyph name="check" className="mt-px text-ok-ink" />
 							<span>{plain(f)}</span>
 						</li>
 					))}
 					{(proposal.warnings ?? []).map((w) => (
 						<li key={w} className="flex items-start gap-2.5 text-ui text-warn-ink">
-							<Glyph name="warn" className="mt-px text-warn" />
+							<Glyph name="warn" className="mt-px text-warn-ink" />
 							<span className="whitespace-pre-line">{w}</span>
 						</li>
 					))}
@@ -1242,8 +1258,7 @@ function Choose({
 			<Sec title="Where it runs" v7="runs">
 				{passed && (
 					<p data-v7="passed" className="mt-1.5 text-note text-warn-ink">
-						{passed.name} was chosen, but {proposal.name} needs about {size(need)} set aside and it has{' '}
-						{size(passed.freeMb)} free. {chosen?.name} is chosen instead.
+						{passed.name} was chosen, but {proposal.name} cannot go there. {chosen?.name} is chosen instead.
 					</p>
 				)}
 				<div className="mt-2.5 grid grid-cols-srv gap-2.5">
@@ -1266,9 +1281,9 @@ function Choose({
 						>
 							<b className="font-semibold">{s.name}</b>
 							<span className="block text-note text-ink-3">
-								{s.spec}, {size(s.freeMb)} free
+								{s.spec}, {size(s.freeMb)} room for new apps
 							</span>
-							<span className="mt-1 block text-note">{fitText(s, need, proposal.name, largest)}</span>
+							<span className="mt-1 block text-note">{fitText(s, need, largest)}</span>
 						</button>
 					))}
 				</div>
@@ -1282,16 +1297,10 @@ function Choose({
 				{!firstFit && (
 					<p className="mt-2 text-note text-warn-ink">
 						{noneOnline ? (
-							<>
-								Fits on no server that is online
-								{roomiest
-									? `: ${roomiest.name} has ${size(roomiest.freeMb)} free, this needs ${size(need)} set aside`
-									: ''}
-								. Lower the parts' memory, or add a bigger server.
-							</>
+							<>Fits on no server that is online. Lower the parts' memory, or add a bigger server.</>
 						) : (
 							<>
-								{proposal.name} needs about {size(need)} set aside. No server has that much free. Make parts
+								{largest?.name ?? proposal.name} may use more memory than any server can give. Make its limit
 								smaller above, or add a bigger server.
 							</>
 						)}
@@ -1314,6 +1323,18 @@ function Choose({
 							onChange={(v) => setAddress(v as 'stackstead' | 'own' | 'none')}
 						/>
 					</div>
+					{web && webParts.length > 1 && (
+						<div className="mt-3 flex flex-wrap items-center gap-2.5">
+							<span className="text-ink-2">It opens</span>
+							<Seg
+								small
+								label="The part its address opens"
+								value={web.name}
+								options={webParts.map((p) => [p.name, p.name] as [string, string])}
+								onChange={setAddressPart}
+							/>
+						</div>
+					)}
 					{ownDomain ? (
 						<div className="mt-3 max-w-115">
 							<Input
@@ -1417,7 +1438,13 @@ function Choose({
 						<div key={v.name} data-v7="vrow" className="grid items-center gap-3.5 py-2 page:grid-cols-vrow">
 							<label htmlFor={`var-${v.name}`} className="min-w-0">
 								<span className="font-mono text-mono font-medium break-all">{v.name}</span>
-								{required(v) ? (
+								{/* The tag follows the field: a value given is no longer a to-do (#1991). */}
+								{values[v.name]?.trim() ? (
+									<Tag className="ml-2 bg-ok-soft text-ok-ink">
+										<CheckIcon className="size-3" aria-hidden="true" />
+										Given
+									</Tag>
+								) : required(v) ? (
 									<Tag className="ml-2 bg-warn-soft text-warn-ink">Needed</Tag>
 								) : (
 									<Tag className="ml-2">Optional</Tag>
@@ -1427,7 +1454,11 @@ function Choose({
 										{v.reason ?? `${name} cannot start without it.`}
 									</span>
 								)}
-								{v.note && <span className="block text-fine text-ink-3">{v.note}</span>}
+								{!required(v) && optionalWhy(v.name, parts) ? (
+									<span className="block text-fine text-ink-3">{optionalWhy(v.name, parts)}</span>
+								) : (
+									v.note && <span className="block text-fine text-ink-3">{v.note}</span>
+								)}
 							</label>
 							<SecretInput
 								plain
@@ -1458,9 +1489,9 @@ function Choose({
 										<Tag
 											className={
 												v.state === 'set'
-													? 'bg-ok-soft text-ok'
+													? 'bg-ok-soft text-ok-ink'
 													: v.state === 'out'
-														? 'bg-warn-soft text-warn'
+														? 'bg-warn-soft text-warn-ink'
 														: undefined
 											}
 										>
@@ -1581,6 +1612,23 @@ function Choose({
 }
 
 /**
+ * What leaving an optional variable empty does (#1991): an override of an
+ * address Stackstead sets for a database it runs, a name only tests read, or
+ * else nothing the Compose file needs. "" when it is none of these and the
+ * row's own note says enough.
+ */
+export function optionalWhy(name: string, parts: { kind: string; engine?: string }[]): string {
+	const n = name.toUpperCase()
+	if (/(^|_)TESTS?_/.test(n)) return "Only used when running tests, so it's not needed on a server."
+	const runs = (re: RegExp) => parts.some((p) => p.kind === 'database' && re.test(p.engine ?? ''))
+	if (n.endsWith('DATABASE_URL') && n !== 'DATABASE_URL' && runs(/postgres|mysql|mariadb/))
+		return 'Empty is fine: Stackstead sets DATABASE_URL for the database it runs. Fill this only to use a different one.'
+	if (n.endsWith('REDIS_URL') && n !== 'REDIS_URL' && runs(/redis|valkey/))
+		return 'Empty is fine: Stackstead sets REDIS_URL for the Redis it runs. Fill this only to use a different one.'
+	return "Empty leaves it unset: the Compose file doesn't require it."
+}
+
+/**
  * The Add an app line on backups, as the workspace's default policy really
  * has it (#1932): a new part follows that policy, and only that policy, and
  * is sent nowhere when the policy has no storage that passed its test.
@@ -1690,7 +1738,7 @@ function Decided({
 				<span className="block text-note leading-sh text-ink-3">{note}</span>
 			</span>
 			{control ??
-				(on != null && <Tag className={on ? 'bg-ok-soft text-ok' : undefined}>{on ? 'On' : 'Off'}</Tag>)}
+				(on != null && <Tag className={on ? 'bg-ok-soft text-ok-ink' : undefined}>{on ? 'On' : 'Off'}</Tag>)}
 		</li>
 	)
 }

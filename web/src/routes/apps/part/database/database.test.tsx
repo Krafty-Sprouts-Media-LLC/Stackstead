@@ -276,6 +276,35 @@ describe('no Databases pages', () => {
 		})
 	}, 20_000)
 
+	it('adding a ClickHouse offers its long-term lines, 26.8 first, and says it needs 1 GB (#715)', async () => {
+		const calls = api('owner', PG, {
+			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
+		})
+		renderAt(`${SETTINGS}?sec=parts`)
+		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		await userEvent.click(
+			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
+		)
+		const dialog = await screen.findByRole('dialog')
+		const engines = within(dialog).getByRole('radiogroup', { name: 'Engine' })
+		expect(within(engines).getByText(/Needs 1 GB of memory at least/)).toBeInTheDocument()
+		await userEvent.click(within(engines).getByRole('radio', { name: /ClickHouse/ }))
+		const lines = within(dialog).getByRole('radiogroup', { name: 'ClickHouse version' })
+		expect(
+			within(lines)
+				.getAllByRole('radio')
+				.map((r) => r.getAttribute('aria-label')),
+		).toEqual(['26.8', '26.3'])
+		await userEvent.type(within(dialog).getByLabelText('Name'), 'events')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Create database' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+			name: 'events',
+			engine: 'clickhouse',
+			version: '26.8',
+		})
+	}, 20_000)
+
 	it('developers add a part, but a database is only for owners and admins', async () => {
 		api('developer', PG)
 		renderAt(`${SETTINGS}?sec=parts`)
@@ -413,6 +442,45 @@ describe("a database part's Settings", () => {
 		await waitFor(() =>
 			expect(calls.find((c) => c.path.endsWith('/link'))?.body).toEqual({ serviceIds: ['a2'] }),
 		)
+	})
+
+	it("a MariaDB part's worker takes web's database, after confirming (#2010)", async () => {
+		const both = {
+			...MAP,
+			parts: [
+				...MAP.parts,
+				{ ...MAP.parts[0], id: 'a2', name: 'worker', kind: 'app', role: 'worker', reaches: ['d1'] },
+			],
+		}
+		const calls = api(
+			'owner',
+			{ engine: 'mariadb', version: '11.8' },
+			{
+				[`GET ${W}/projects/p1/map?env=e1`]: { body: both },
+				[`GET ${W}/databases/d1/links`]: {
+					body: {
+						links: [
+							{ ...WEB_LINK, databases: ['shop_web'] },
+							{ ...WORKER_LINK, deployed: true, live: true, databases: ['shop_worker'] },
+						],
+					},
+				},
+				[`POST ${W}/databases/d1/users/a2/share`]: { body: { ok: true, databases: ['shop_web'] } },
+			},
+		)
+		renderAt(`${SETTINGS}?part=app-db&sec=users`)
+		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
+		expect(
+			await within(linked).findByText('Signs in as its own user, on its own database shop_worker'),
+		).toBeInTheDocument()
+		await userEvent.click(within(linked).getByRole('combobox', { name: 'worker: app-db' }))
+		await userEvent.click(await screen.findByRole('option', { name: "Use web's database" }))
+		// Nothing is sent before the question is answered.
+		expect(calls.some((c) => c.path.endsWith('/share'))).toBe(false)
+		const ask = await screen.findByRole('alertdialog')
+		expect(ask).toHaveTextContent('shop_web')
+		await userEvent.click(within(ask).getByRole('button', { name: 'Use it' }))
+		await waitFor(() => expect(calls.find((c) => c.path.endsWith('/share'))?.body).toEqual({ from: 'a1' }))
 	})
 
 	it('shows a link made but not deployed yet at once, with Undo', async () => {

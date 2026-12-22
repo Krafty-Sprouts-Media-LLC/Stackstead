@@ -32,7 +32,7 @@ VIEWS.home = () => {
 	</section>`
 
 	const fleet = `<section>
-		<div class="sec-h"><h2 class="h2">Where everything runs <span class="sub num">${hosts().length + 1} servers</span> ${hint('Each server, with one block per app sized by the memory set aside for it. The stripes inside a block are its parts; databases are darker. Point at a block for its parts; click to open the app.')}</h2><a class="btn ghost sm" href="#/new/server">${ic('plus', 'sm')}Add a server</a></div>
+		<div class="sec-h"><h2 class="h2">Where everything runs <span class="sub num">${hosts().length + 1} servers</span> ${hint('Each server, with one block per app sized by its parts’ memory limits. The stripes inside a block are its parts; databases are darker. Point at a block for its parts; click to open the app.')}</h2><a class="btn ghost sm" href="#/new/server">${ic('plus', 'sm')}Add a server</a></div>
 		<div class="fleet">
 			<div class="host">
 				<a class="host-name" href="#/server/control-01"><span class="mono-tile sm" style="--h:222;background:var(--ink);color:var(--bg)">${LOGO.replace('<svg', '<svg width="15" height="15"')}</span><span><b>control-01</b><span>Runs Stackstead</span></span></a>
@@ -43,7 +43,7 @@ VIEWS.home = () => {
 				<a class="host-name" href="#/server/${s.id}">${dotFor(srvUnreachable(s) ? 'bad' : s.status)}<span><b>${s.name}</b><span>${s.region}, ${s.vcpu} vCPU, ${fmtMb(s.ramMb)}</span></span></a>
 				<div>${laneHTML(s)}
 					<p class="lane-names">${appsOn(s.id).map((a) => `<a href="#/app/${a.id}" data-float="app|${a.id}"><i class="sw" style="--h:${a.hue}" aria-hidden="true"></i>${a.parts.some((p) => p.status === 'failing') ? dotFor('bad') : running().some((d) => d.app === a.id) ? dotFor('live') : ''}${esc(a.name)} <span class="pc">${a.parts.length}</span></a>`).join('') || `<button class="link" data-act="addTo" data-a="${s.id}">Empty. Add its first app</button>`}
-					<span class="muted">${fmtMb(freeMb(s))} free</span></p></div>
+					<span class="muted">${fmtMb(freeMb(s))} room left</span></p></div>
 				<div class="host-nums"><div data-b="hcpu:${s.id}">${BIND.hcpu(s.id)}</div><div data-b="hmem:${s.id}">${BIND.hmem(s.id)}</div><div data-b="hdisk:${s.id}">${BIND.hdisk(s.id)}</div></div>
 			</div>`).join('')}
 		</div>

@@ -16,7 +16,7 @@ export interface Fact {
 /** One cell, for a strip whose cells read their own data (children of FactsStrip). */
 export function FactCell({ label, value, note }: Omit<Fact, 'id'>) {
 	return (
-		<div data-v7="v7c-fact" className="min-w-0 bg-bg px-4.5 pt-3.75 pb-4">
+		<div data-v7="v7c-fact" className="min-w-0 bg-surface px-4.5 pt-3.75 pb-4">
 			<dt data-v7="v7c-fact-dt" className="text-note font-medium text-ink-3">
 				{label}
 			</dt>
@@ -55,7 +55,7 @@ export function FactsStrip({
 			aria-label={label}
 			data-v7="v7c-facts"
 			className={cn(
-				'm-0 grid grid-cols-facts gap-px overflow-hidden rounded-14 bg-line shadow-ring',
+				'm-0 grid grid-cols-facts gap-px overflow-hidden rounded-card bg-line shadow-ring',
 				className,
 			)}
 		>

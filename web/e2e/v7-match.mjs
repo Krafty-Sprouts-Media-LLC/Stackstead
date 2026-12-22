@@ -1,3 +1,6 @@
+// The match check. A page is compared with the drawing it names: v7, or v10 once
+// it is rebuilt (`drawing: 'v10'` in its spec; v10 replaces v7, #2046).
+//
 // The V7 match check (owner, 2026-12-01: "the live page must be the drawing,
 // exactly"). For each page listed in ./v7/, it opens the drawing
 // (redesign/v7/index.html, served statically) and the live page on the dev
@@ -11,10 +14,10 @@
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { PAGES } from './v7/pages.mjs'
+import { drawingPage, widthsOf } from './v7/select.mjs'
 
 const DRAW = process.env.DRAW ?? 'http://localhost:5320'
 const LIVE = process.env.LIVE ?? 'http://localhost:5173'
-const WIDTHS = [1536, 1920]
 const OUT = new URL('./out/', import.meta.url).pathname
 mkdirSync(OUT, { recursive: true })
 
@@ -176,6 +179,12 @@ async function stylesOf(page, selector, props, index = 0, without = null, hide =
 
 const theme = process.env.THEME ?? 'light'
 const only = process.argv.slice(2)
+// A name that is not a page (a stale one from CI's shard list) must stop the run, not compare nothing and pass.
+const unknown = only.filter((n) => !PAGES.some((p) => p.name === n))
+if (unknown.length) {
+	console.log(`✗ no such page: ${unknown.join(', ')} (pages: ${PAGES.map((p) => p.name).join(', ')})`)
+	process.exit(1)
+}
 let failures = 0
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
 // Signs in once and shares the session: the dev sign-in refuses many quick sign-ins in a row.
@@ -303,8 +312,8 @@ async function probe(url) {
 }
 
 /** The reason a stalled screen is reported with: both servers' response times and what each page waited for. */
-async function stallReport(trackers) {
-	const lines = [await probe(`${LIVE}/`), await probe(`${DRAW}/v7/index.html`)]
+async function stallReport(trackers, pg) {
+	const lines = [await probe(`${LIVE}/`), await probe(`${DRAW}/${drawingPage(pg)}`)]
 	for (const t of trackers) {
 		const waiting = [...t.pending].map(([r, at]) => `${Math.round((Date.now() - at) / 1000)} s ${r.url()}`)
 		lines.push(
@@ -355,7 +364,7 @@ async function runScreen(pg, state, width, screen, trackers) {
 		const draw = await ctx.newPage()
 		trackers.push(track(draw, 'drawing'))
 		step = 'open the drawing'
-		await open(draw, `${DRAW}/v7/index.html${state.draw ?? pg.draw}`)
+		await open(draw, `${DRAW}/${drawingPage(pg)}${state.draw ?? pg.draw}`)
 		await draw.waitForTimeout(1500)
 		step = 'prepareDraw of the page'
 		if (pg.prepareDraw) await pg.prepareDraw(draw)
@@ -432,11 +441,11 @@ async function runScreen(pg, state, width, screen, trackers) {
 }
 
 for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))) {
-	const states = [{ name: '', elements: pg.elements, widths: WIDTHS }, ...(pg.states ?? [])]
+	const states = [{ name: '', elements: pg.elements, widths: widthsOf(pg) }, ...(pg.states ?? [])]
 	// STATE=name compares only that state (while working on it); CI compares every one.
 	const pick = process.env.STATE
 	for (const state of states.filter((x) => pick === undefined || x.name === pick)) {
-		for (const width of state.widths ?? WIDTHS) {
+		for (const width of state.widths ?? widthsOf(pg)) {
 			const screen = `${pg.name}${state.name ? ` [${state.name}]` : ''} @${width}`
 			const before = failures
 			let trackers = []
@@ -445,7 +454,7 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 			// printed; one that differs from the drawing, or fails any other way, is not retried.
 			if (failed && isTimeout(failed.err) && !['compare', 'the pictures'].includes(failed.step)) {
 				console.log(
-					`· ${screen}: ${failed.step} timed out (${whatFailed(failed.err)}); trying once more. Why:\n${await stallReport(trackers)}`,
+					`· ${screen}: ${failed.step} timed out (${whatFailed(failed.err)}); trying once more. Why:\n${await stallReport(trackers, pg)}`,
 				)
 				failures = before
 				trackers = []
@@ -456,7 +465,7 @@ for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))
 				// what it waited for; the other screens are still compared.
 				failures++
 				console.log(`✗ ${screen}: ${failed.step} failed: ${whatFailed(failed.err)}`)
-				if (isTimeout(failed.err)) console.log(await stallReport(trackers))
+				if (isTimeout(failed.err)) console.log(await stallReport(trackers, pg))
 			}
 		}
 	}

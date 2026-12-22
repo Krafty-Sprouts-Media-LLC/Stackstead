@@ -5,6 +5,7 @@ package docker
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -292,9 +293,36 @@ func (d *Driver) PushImage(ctx context.Context, local, remote string, auth proto
 // stdout, and gives what it wrote to stderr (its last 4 KiB). A command that
 // ends with another exit code than 0 is an error.
 func (d *Driver) ExecIn(ctx context.Context, name string, cmd []string, stdin io.Reader, stdout io.Writer) (string, error) {
+	// Docker stops nothing it runs this way when the caller gives up: run
+	// under a shell that notes its process, so it can be stopped (#1957).
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	pidFile := "/tmp/stackstead-exec-" + hex.EncodeToString(b) + ".pid"
+	wrapped := append([]string{"sh", "-c", `find /tmp -maxdepth 1 -name 'stackstead-exec-*.pid' -mmin +1440 -delete 2>/dev/null; echo $$ > ` + pidFile + `; exec "$@"`, "sh"}, cmd...)
+	out, err := d.execStream(ctx, name, wrapped, stdin, stdout, pidFile)
+	if err != nil && errors.Is(err, errNoShell) {
+		// A container with no shell runs it as it is, as before.
+		return d.execStream(ctx, name, cmd, stdin, stdout, "")
+	}
+	return out, err
+}
+
+// errNoShell is a container that has no sh to run a command under.
+var errNoShell = errors.New("no shell in the container")
+
+// execStream is ExecIn for cmd as given; pidFile, when set, is where cmd's
+// process is noted, to stop it when ctx ends first.
+func (d *Driver) execStream(ctx context.Context, name string, cmd []string, stdin io.Reader, stdout io.Writer, pidFile string) (string, error) {
 	ex, err := d.c.ExecCreate(ctx, name, client.ExecCreateOptions{AttachStdin: stdin != nil, AttachStdout: true, AttachStderr: true, Cmd: cmd})
 	if err != nil {
 		return "", err
+	}
+	if pidFile != "" {
+		defer func() {
+			if ctx.Err() != nil {
+				d.stopExec(name, pidFile)
+			}
+		}()
 	}
 	resp, err := d.c.ExecAttach(ctx, ex.ID, client.ExecAttachOptions{})
 	if err != nil {
@@ -318,8 +346,34 @@ func (d *Driver) ExecIn(ctx context.Context, name string, cmd []string, stdin io
 	if err != nil {
 		return stderr.String(), err
 	}
+	// sh: not found (126/127) before anything ran: the container has no shell.
+	if pidFile != "" && (in.ExitCode == 126 || in.ExitCode == 127) && strings.Contains(stderr.String(), "sh") && !strings.Contains(stderr.String(), "stackstead-exec") {
+		return stderr.String(), errNoShell
+	}
 	if in.ExitCode != 0 {
 		return stderr.String(), fmt.Errorf("%s ended with exit code %d", cmd[0], in.ExitCode)
 	}
 	return stderr.String(), nil
+}
+
+// stopExec stops the process noted in pidFile inside container name: TERM,
+// then KILL after 10 seconds if it is still there (#1957).
+func (d *Driver) stopExec(name, pidFile string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	script := `p=$(cat ` + pidFile + ` 2>/dev/null) || exit 0; kill -TERM "$p" 2>/dev/null; i=0; while kill -0 "$p" 2>/dev/null && [ $i -lt 10 ]; do sleep 1; i=$((i+1)); done; kill -KILL "$p" 2>/dev/null; rm -f ` + pidFile
+	ex, err := d.c.ExecCreate(ctx, name, client.ExecCreateOptions{Cmd: []string{"sh", "-c", script}})
+	if err != nil {
+		return
+	}
+	if _, err := d.c.ExecStart(ctx, ex.ID, client.ExecStartOptions{Detach: true}); err != nil {
+		return
+	}
+	for ctx.Err() == nil {
+		in, err := d.c.ExecInspect(ctx, ex.ID, client.ExecInspectOptions{})
+		if err != nil || !in.Running {
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }

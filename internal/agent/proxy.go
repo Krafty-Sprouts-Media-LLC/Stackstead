@@ -581,7 +581,17 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		// HTTP, whatever the control server said: the password would cross
 		// the network unencrypted (#1185).
 		if r.ForceHTTPS || r.BasicAuth != nil {
-			httpRoutes = append(httpRoutes, obj{"match": []any{obj{"host": append(slices.Clone(r.Hosts), wwwHosts...), "path": onlyPaths}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true})
+			// Only its own path: another part may serve the rest of the host
+			// over plain HTTP (#2062). Its www twin redirects every path.
+			toHTTPS := []any{redirect("https://{http.request.host}{http.request.uri}")}
+			if p, ok := match["path"].([]string); ok && r.PathPrefix != "" {
+				httpRoutes = append(httpRoutes, obj{"match": []any{obj{"host": slices.Clone(r.Hosts), "path": p}}, "handle": toHTTPS, "terminal": true})
+				if len(wwwHosts) > 0 {
+					httpRoutes = append(httpRoutes, obj{"match": []any{obj{"host": wwwHosts, "path": onlyPaths}}, "handle": toHTTPS, "terminal": true})
+				}
+			} else {
+				httpRoutes = append(httpRoutes, obj{"match": []any{obj{"host": append(slices.Clone(r.Hosts), wwwHosts...), "path": onlyPaths}}, "handle": toHTTPS, "terminal": true})
+			}
 		} else {
 			httpRoutes = append(append(httpRoutes, wwwRoutes...), app)
 		}

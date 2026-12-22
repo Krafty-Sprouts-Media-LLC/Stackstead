@@ -300,7 +300,7 @@ function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 				<Button
 					size="sm"
 					variant={l.danger ? 'destructive' : 'outline'}
-					className={l.danger ? 'bg-bg' : undefined}
+					className={l.danger ? 'bg-surface' : undefined}
 					aria-describedby={describedBy}
 					disabled={!!l.readonly || !l.run}
 					onClick={l.run}
@@ -528,13 +528,13 @@ export function SettingsPane({
 								}}
 								className={cn(
 									'group flex h-8 shrink-0 items-center gap-2.25 rounded-lg px-2.5 text-ui whitespace-nowrap text-ink-2 transition-colors hover:bg-fill hover:text-ink current:bg-fill current:font-medium current:text-ink',
-									s.danger && 'text-err current:text-err',
+									s.danger && 'text-err-ink current:text-err-ink',
 								)}
 							>
 								<Icon
 									className={cn(
 										'size-4 text-ink-3 group-current:text-brand',
-										s.danger && 'text-err group-current:text-err',
+										s.danger && 'text-err-ink group-current:text-err-ink',
 									)}
 								/>
 								<span className="min-w-0 truncate">{s.name}</span>
@@ -566,7 +566,7 @@ export function SettingsPane({
 									<h2
 										className={cn(
 											'mb-1 flex items-center gap-1.75 text-h2 font-semibold tracking-h2',
-											sec.danger && 'text-err',
+											sec.danger && 'text-err-ink',
 										)}
 									>
 										{sec.name}

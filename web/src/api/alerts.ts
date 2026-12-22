@@ -158,6 +158,8 @@ export const RULES: Record<string, string> = {
 	stopped:
 		'Stopped. An app that should run has no running copy for 3 minutes, outside a deploy. It ends when it runs.',
 	'server-silent': 'Not reporting. A server sends nothing for 5 minutes. It ends when it reports again.',
+	'docker-down':
+		"Docker not answering. A server's Docker says it is not running for 2 minutes, while Stackstead's helper is heard. It ends when Docker answers again.",
 	'disk-filling':
 		'A disk will be full soon. Within 14 days at its pace over the last 7 days, once the server has 4 full days of history. The biggest daily jumps (a build, a new app) and the build cache, which Stackstead gives back, are left out of the pace. At once within 3 days. It ends when that is more than 21 days away and the disk is under 90%.',
 	'disk-full': 'Disk nearly full. A disk is over 95% full. It ends under 90%.',

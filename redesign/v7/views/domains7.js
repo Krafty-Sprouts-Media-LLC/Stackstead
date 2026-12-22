@@ -147,6 +147,7 @@ function tabDomains7b(a) {
 	const addRow = dc ? '' : `<div class="dm7-add">
 		<input id="newdom" class="input" placeholder="Add a domain: app.example.com" data-enter="newdom" autocomplete="off" spellcheck="false">
 		<label class="dm7-chk"><input type="checkbox" id="dom7-main" ${m && m.own ? '' : 'checked'}>Make it the main address</label>
+		<button class="btn ghost sm" data-act="dom7More" aria-expanded="false">More options</button>
 		<button class="btn primary sm" data-act="dom7Add" data-a="${a.id}">${ic('plus', 'sm')}Add</button>
 	</div>`
 
@@ -198,3 +199,5 @@ function tabDomains7b(a) {
 
 	return `<div class="dm7">${outside}${inside}</div>`
 }
+// #2093: only a path of the host, a password, www, http and Cloudflare's proxy (AppDomains.tsx).
+ACT.dom7More = () => toast('More options', 'Only this path, a password, www, http to https, and Cloudflare’s proxy.', 'brand')

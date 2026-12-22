@@ -1,5 +1,5 @@
 // Servers, V7 (redesign/v7 views/servers7.js VIEWS.servers): the drawing's one
-// sentence, a number line (servers, apps, memory set aside, who needs you), the
+// sentence, a number line (servers, apps, memory in use, who needs you), the
 // helper rollout when one runs, then one lined-up table: the control server first,
 // then a row per server with its state, its apps and its CPU, memory and disk now.
 // A server not reporting shows no numbers. Owners and admins add a server from here.
@@ -56,19 +56,8 @@ export function ServersPage() {
 			Add a server
 		</Go>
 	)
-	// What the servers' parts book (#1619), of all the memory they have; an older control server
-	// sends no booking, and then a part's limit counts.
-	const setAside = list.reduce(
-		(n, s) =>
-			n +
-			// The server's own total, every part (#1731); else the parts shown.
-			(s.bookedBytes ??
-				(appsOn(s.id) ?? []).reduce(
-					(m, a) => m + a.parts.reduce((k, p) => k + (p.bookedBytes ?? p.limitBytes), 0),
-					0,
-				)),
-		0,
-	)
+	// What the servers really use now, of all the memory they have (#2050).
+	const inUse = list.reduce((n, s) => n + (s.latest?.memUsedBytes ?? 0), 0)
 	const memory = list.reduce((n, s) => n + s.memTotalBytes, 0)
 	const needYou = list.filter(
 		(s) => serverState(s, 'row', diskForecast(alerts.data, s.id)).tone !== 'ok',
@@ -102,11 +91,10 @@ export function ServersPage() {
 					{ label: 'Servers', value: list.length + 1 },
 					{ label: 'Apps', value: apps ?? '—' },
 					{
-						label: 'Memory set aside',
+						label: 'Memory in use',
 						value: (
 							<>
-								{mem(setAside)}{' '}
-								<small className="text-smaller font-semibold text-ink-3">of {mem(memory)}</small>
+								{mem(inUse)} <small className="text-smaller font-semibold text-ink-3">of {mem(memory)}</small>
 							</>
 						),
 					},
@@ -225,7 +213,7 @@ export function ServersPage() {
 					},
 					...(['cpu', 'mem', 'disk'] as const).map((k) => ({
 						id: k,
-						h: k === 'cpu' ? 'CPU' : k === 'mem' ? 'Memory set aside' : 'Disk',
+						h: k === 'cpu' ? 'CPU' : k === 'mem' ? 'Memory' : 'Disk',
 						w: 'minmax(110px, 1fr)',
 						cell: ({ s }: Row) => {
 							const u = s ? usage(s) : null

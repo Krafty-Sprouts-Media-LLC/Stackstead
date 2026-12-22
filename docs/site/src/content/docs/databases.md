@@ -1,6 +1,6 @@
 ---
 title: Databases
-description: Add a managed PostgreSQL, Redis or Valkey database, link it to your apps, run migrations with the release step, and connect to it from your computer.
+description: Add a managed PostgreSQL, Redis, Valkey, MariaDB, MySQL or ClickHouse database, link it to your apps, run migrations with the release step, and connect to it from your computer.
 ---
 
 **What you will do:** add a managed PostgreSQL, Redis or Valkey database to an environment, link it to your app so the app gets its address in a variable, and run your migrations with a release step. You can also open a tunnel from your own computer to the database, for your database tool or a coding agent.
@@ -22,6 +22,7 @@ description: Add a managed PostgreSQL, Redis or Valkey database, link it to your
    - **Valkey**, version 9 (8 for a database brought from elsewhere). Valkey is the open fork of Redis: the same protocol, the same settings (**Persistence**, **When memory is full**, a memory limit) and the same address. An app reaches it as it does Redis, through `REDIS_URL`, so a client that works with Redis works unchanged. Its dump, restore tests and key counts work as Redis's do.
 
      Redis and Valkey settings can change later, in the database's **Settings** (owners and admins): it restarts once with them. Moving to **Every write** first has the running Redis write its file from the data it holds, so nothing is lost (a Redis simply restarted that way would start empty); moving to **Snapshots** saves one first; moving to **None** asks first, because the restart empties it. A memory limit below what Redis holds now is not applied with **noeviction**, because after the restart it would refuse every write, and neither is a lower limit with **noeviction** when Stackstead has not read how much it holds in the last 15 minutes; with a policy that deletes keys, it says how much would go and applies only when you confirm. Moving a Redis that is nearly full to a policy that deletes keys asks first too. When other changes are waiting for the database, any change asks first and names them, before and after: its restart applies them as well (a waiting tag change is not applied; it waits for a deploy).
+   - **ClickHouse**, version 26.8 or 26.3, for analytics apps that store every visit or event (Countlytics, Plausible, Umami). It needs 1 GB of memory at least; see [ClickHouse](#clickhouse).
 5. Choose **Create database**.
 6. Deploy the environment from its staged changes bar. The database starts new and empty with that deploy.
 
@@ -107,6 +108,19 @@ A MariaDB or MySQL image that runs as a part of an app (a WordPress site's datab
 
 If any check fails, everything is put back as it was: the apps start again on the old part with their variables unchanged. If Stackstead cannot make the old part writable again (its server away, its root password changed), it keeps trying, at most once an hour, and the part's line says so; an owner who made it writable by hand chooses **It is writable again…** to end that. If an undone conversion leaves the old part stopped and nothing is waiting to start it, an owner chooses **Let the helper start it…** on its Settings: its server's helper lets go of the part, and it runs again if it is meant to run (its apps are not started). After it is done, the old part is kept stopped with its data: without restore points it is removed after 30 days; with them, it goes only with its app, and a deploy never starts it again.
 
+## ClickHouse
+
+A ClickHouse Stackstead runs is set up for a small server:
+
+- **Memory.** It starts with 1 GB, the least it is given, and uses at most 80% of its part's limit, so a heavy query fails with ClickHouse's own memory error instead of the part being killed. Raise it under **Memory & CPU** in its **Settings**.
+- **Its own logs** (queries, metrics, traces) are kept 7 days, and its server log about 100 MB at most.
+- **Users.** It has no `default` user. Each linked part gets its own user and database, as with MariaDB; parts that named the same database in their Compose file share it.
+- **What a linked part gets:** `CLICKHOUSE_URL` (`http://events:8123`), `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE`, and `CLICKHOUSE_DATABASE_URL` with all of them in it (`http://user:password@events:8123/database`, as Plausible reads it). A part that sets any of these itself gets none of them.
+- **Terminal** opens `clickhouse-client`. A statement that deletes data (`DROP`, `TRUNCATE`, `ALTER TABLE … DELETE`, `DROP PARTITION`, `DETACH`) asks first.
+- **Backups** use ClickHouse's own `BACKUP`, counted table by table; see [Backups](/backups/).
+
+Not yet for ClickHouse: version updates, **Numbers**, **Look inside**, connecting from your computer, and moving the data of a ClickHouse that runs as an app into one Stackstead runs. A ClickHouse Stackstead runs starts empty.
+
 ## Change the version
 
 **A newer version of the same major** (PostgreSQL 18.1 to 18.2, Redis 8.2.1 to 8.2.3), or for MariaDB and MySQL a newer patch of the same line (MariaDB 12.3.3 to 12.3.4, MySQL 8.4.11 to 8.4.13), is looked for once a day. While one is out, the database's part panel says so, for example *PostgreSQL 18.2 is out. This runs 18.1.*, with **Not now** and **Update…**. Stackstead never updates a database by itself. Owners and admins choose **Update…**:
@@ -169,6 +183,8 @@ Each linked app signs in as its own database user, named for the app and its par
 On an app's first deploy with a new database, the deploy starts the database, makes the app's user, and only then runs the release step and starts the app, so both sign in as their own user and not as the shared one (a superuser; apps such as TemeCMS refuse it). The sign-in is checked once the app is up; a deploy made before that check has run still uses the app's own user, but not one whose check failed for a real reason, such as a wrong password (a part that has never been deployed takes its own user even then). The same holds for a new part linked to a database that already runs. If a release step or health check fails while the app signs in as such a user, its message ends with a line such as "It uses its new own database user shop_web, which has not been checked yet." If the user cannot be made (the database is still starting up, say), the deploy goes on with the shared user and says so in its log; the app's user is made within a minute and the next deploy carries it.
 
 The part panel says, for each linked part, whether it signed in and when. Under **Users** on the database's **Settings** tab, each part's user is listed with its sign-in. Only the names show; no password is ever shown.
+
+**MariaDB and MySQL: one database for parts that are one program.** In a MariaDB or MySQL part, each linked part gets a database of its own, named for its user. Parts that are one program, such as a WordPress site's `web` and its `worker`, must read the same tables. When you add an app or import a Compose file, parts whose own variables named the same database (`WORDPRESS_DB_NAME: wordpress` on both) share that database, each still signing in as its own user. For an app added before Stackstead 2.0.9, open the database's **Settings** tab, and under **Who reaches it** choose **Use web's database** on the worker's line (admins and owners). Its user is given web's database at once; deploy the worker so it uses it. Its own database is left as it is.
 
 **Change password** (admins and owners) changes one app's password without cutting the app off. A second user takes over, the app's part is deployed again with the new address (the same image, nothing built, nothing staged), the second user signs in, and the first is removed. The app keeps answering while this happens. If it cannot sign in, it goes back to its first user, and the change says so.
 

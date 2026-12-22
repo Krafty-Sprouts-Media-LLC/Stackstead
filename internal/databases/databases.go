@@ -58,6 +58,8 @@ func MinMemoryBytes(engine string) int64 {
 		return 64 << 20
 	case engine == MySQL:
 		return 512 << 20 // MySQL alone takes a few hundred MB (decision 0020, section 4)
+	case engine == ClickHouse:
+		return clickHouseMinMemory // decision 0015 section 2
 	}
 	return 256 << 20
 }
@@ -326,8 +328,12 @@ func plan(d *Settings, name string) (image, tag string, st services.Settings, er
 		if image, tag, err = mysqlPlan(d, name, &st); err != nil {
 			return "", "", st, err
 		}
+	case ClickHouse:
+		if image, tag, err = clickHousePlan(d, name, &st); err != nil {
+			return "", "", st, err
+		}
 	default:
-		return "", "", st, actions.Invalid("Choose postgres, redis, valkey, mariadb or mysql.")
+		return "", "", st, actions.Invalid("Choose postgres, redis, valkey, mariadb, mysql or clickhouse.")
 	}
 	raw, _ := json.Marshal(d)
 	st.Database = raw
@@ -347,6 +353,8 @@ func EngineName(engine string) string {
 		return "MariaDB"
 	case MySQL:
 		return "MySQL"
+	case ClickHouse:
+		return "ClickHouse"
 	}
 	return engine
 }
@@ -414,6 +422,8 @@ func CreateWith(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID uuid.UUID
 		err = set("REDIS_CONFIG", redisConfig(pw, d.Redis), variables.Meta{Secret: true, AsFile: RedisConfigFile, Version: 1})
 	case MariaDB, MySQL:
 		err = MySQLVariables(d.Engine, pw, set)
+	case ClickHouse:
+		err = ClickHouseVariables(pw, set)
 	}
 	return id, err
 }
@@ -508,6 +518,15 @@ func Automatic(box *secrets.Box) func(ctx context.Context, q db.Querier, s servi
 					return nil, err
 				}
 				firstMySQL = false
+			case ClickHouse:
+				// Its own user and database from the start (decision 0015
+				// section 3): CLICKHOUSE_URL and the names apart.
+				sfx := strings.TrimPrefix(linkKey(seen, "CLICKHOUSE_URL", d.Name), "CLICKHOUSE_URL")
+				if err := clickHouseAddress(ctx, q, box, s, d, sfx, out); err != nil {
+					return nil, err
+				}
+				seen["CLICKHOUSE_URL"], seen["CLICKHOUSE_URL"+sfx] = true, true
+				continue
 			default:
 				continue
 			}
@@ -540,6 +559,10 @@ func getDatabase(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (
 // every helper does. The control server sets it from its helpers' hellos.
 var HelperRunsMySQL func(server uuid.UUID) (known, can bool)
 
+// HelperRunsClickHouse says whether a server's helper is connected and does
+// ClickHouse parts' jobs (#715): helpers before 2.4.0 do not.
+var HelperRunsClickHouse func(server uuid.UUID) (known, can bool)
+
 // RegisterActions adds the database actions to reg.
 func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	registerInsideActions(reg)
@@ -549,6 +572,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 	registerImportActions(reg)
 	registerPasswordAction(reg)
 	registerRetryAction(reg)
+	registerShareAction(reg)
 	registerGiveAction(reg)
 	registerProtectAction(reg)
 	registerUpgradeActions(reg)
@@ -583,12 +607,17 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					return actions.Result{}, actions.Invalid("This server's helper is too old to run a " + EngineName(in.Engine) + " database. " + proto.UpdateForMySQLWords)
 				}
 			}
+			if in.Engine == ClickHouse && HelperRunsClickHouse != nil {
+				if known, can := HelperRunsClickHouse(env.ServerID); known && !can {
+					return actions.Result{}, actions.Invalid("This server's helper is too old to run a ClickHouse database. " + proto.UpdateForMySQLWords)
+				}
+			}
 			id, err := Create(ctx, tx, box, c.WorkspaceID, env, in.Name, Settings{Engine: in.Engine, Version: in.Version, Extensions: in.Extensions, Redis: in.Redis})
 			if err != nil {
 				return actions.Result{}, err
 			}
 			what := "PostgreSQL " + in.Version
-			if RedisLike(in.Engine) || MySQLLike(in.Engine) {
+			if RedisLike(in.Engine) || MySQLLike(in.Engine) || in.Engine == ClickHouse {
 				what = EngineName(in.Engine) + " " + in.Version
 			}
 			return actions.Result{

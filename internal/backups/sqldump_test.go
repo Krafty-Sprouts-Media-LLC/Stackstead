@@ -294,3 +294,66 @@ func TestPostgresPartOnAnOldHelperIsNotCovered(t *testing.T) {
 		t.Fatalf("an ordinary app got dump %q", c.Dump)
 	}
 }
+
+// #2061: a ClickHouse app part is backed up with ClickHouse's own BACKUP
+// before its files are copied, asked only of helpers from 2.3.1, and its
+// Coverage names the backup's file.
+func TestClickHouseAppPartIsBackedUpBeforeItsFiles(t *testing.T) {
+	x := newSched(t)
+	id := sqlPart(t, x, "clickhouse", "clickhouse/clickhouse-server", "/var/lib/clickhouse")
+	helperAt(t, x, "2.3.1")
+	x.f.answer = func(_ uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackup && j.Backup.Parts[0] == "volumes" && j.Backup.Dump != nil {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{SnapshotIDs: map[string]string{"volumes": "a1b2c3d4"},
+				LiveDB: "ClickHouse", Dumped: proto.DumpedDump}}, true
+		}
+		return proto.JobResult{}, false
+	}
+	for i := range 4 {
+		x.tick(t, at(2, i))
+	}
+	b := volumesJob(x, id)
+	if b == nil || b.Dump == nil || b.Dump.Engine != "clickhouse" || b.Dump.Path != "/var/lib/clickhouse" {
+		t.Fatalf("the volumes job asks for no clickhouse backup: %+v", b)
+	}
+	c := x.coverage(t, id)
+	if c.Dump != backups.DumpDone || c.State != backups.StateCovered || c.LiveDB != "" {
+		t.Fatalf("dump %q, state %q (%s), note %q; want dumped and covered with no note", c.Dump, c.State, c.Reason, c.LiveDB)
+	}
+	if c.DumpFile != "backups/stackstead-dump.zip" {
+		t.Fatalf("dump file %q", c.DumpFile)
+	}
+}
+
+func TestClickHouseBackupIsAskedOnlyOfNewHelpers(t *testing.T) {
+	for version, want := range map[string]bool{
+		"2.3.1": true, "v2.3.2": true, "2.3.1-rc.1": true, "2.4.0": true, "dev": true,
+		"2.3.0": false, "1.11.0": false, "": false, "garbage": false,
+	} {
+		t.Run(cmp.Or(version, "unknown"), func(t *testing.T) {
+			x := newSched(t)
+			helperAt(t, x, version)
+			id := sqlPart(t, x, "clickhouse", "clickhouse/clickhouse-server", "/var/lib/clickhouse")
+			for i := range 4 {
+				x.tick(t, at(2, i))
+			}
+			b := volumesJob(x, id)
+			if b == nil {
+				t.Fatal("no volumes backup was sent")
+			}
+			if got := b.Dump != nil; got != want {
+				t.Fatalf("helper %q: asked to back up first %v, want %v", version, got, want)
+			}
+		})
+	}
+	// An image named clickhouse that is not the server holds no data.
+	x := newSched(t)
+	helperAt(t, x, "2.3.1")
+	id := sqlPart(t, x, "exporter", "f1yegor/clickhouse-exporter", "/var/lib/clickhouse")
+	for i := range 4 {
+		x.tick(t, at(2, i))
+	}
+	if b := volumesJob(x, id); b == nil || b.Dump != nil {
+		t.Fatalf("a ClickHouse lookalike is asked to back up first: %+v", b)
+	}
+}

@@ -138,6 +138,14 @@ type VolumeDump struct {
 // plain file there.
 const DumpFile = "stackstead-dump.sql"
 
+// ClickHouseDumpFile is a ClickHouse app part's own backup (#2061), in the
+// backups folder of its data folder; ClickHouseDumpPart is its name while it
+// is written (it must end in .zip for ClickHouse to write one zip file).
+const (
+	ClickHouseDumpFile = "stackstead-dump.zip"
+	ClickHouseDumpPart = "stackstead-dump.part.zip"
+)
+
 // What BackupResult.Dumped says of a volumes backup that was asked to dump.
 const (
 	DumpedDump    = "dump"    // dumped while it ran
@@ -158,6 +166,14 @@ func SQLImage(image string) bool {
 		return true
 	}
 	return false
+}
+
+// ClickHouseImage reports whether image is ClickHouse's own server image
+// (#2061): clickhouse/clickhouse-server and the older yandex/clickhouse-server,
+// by its last path segment without tag. Other images named clickhouse (an
+// exporter, a client) hold no data.
+func ClickHouseImage(image string) bool {
+	return imageName(image) == "clickhouse-server"
 }
 
 // PGImage reports whether image is PostgreSQL (#1559): the official image
@@ -409,6 +425,18 @@ type BackupSaved struct {
 	// from the dump as it streamed (#96, decision 0020 section 2); Tables
 	// is their tables added up.
 	Objects []DBObjects `json:"objects,omitempty"`
+	// Rows are a ClickHouse backup's tables and their rows, read from the
+	// backup itself (#715, decision 0015 section 4); Tables is how many.
+	Rows []TableRows `json:"rows,omitempty"`
+}
+
+// TableRows is one ClickHouse table and its rows. Counted is false for a
+// table whose rows a backup cannot say (not a MergeTree table).
+type TableRows struct {
+	Database string `json:"database"`
+	Table    string `json:"table"`
+	Rows     int64  `json:"rows"`
+	Counted  bool   `json:"counted"`
 }
 
 // DBObjects are what one MariaDB or MySQL database holds.

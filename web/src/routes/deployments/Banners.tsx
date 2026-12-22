@@ -48,7 +48,7 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 			<div className={cn(BOX, 'bg-err-soft')}>
 				<div className="flex flex-wrap items-start gap-x-4 gap-y-3">
 					<div className="min-w-0 flex-1 basis-70">
-						<p className="font-semibold text-err">
+						<p className="font-semibold text-err-ink">
 							It stopped at {step.toLowerCase()}. The version before is still live.
 						</p>
 						{d.reason && <p className="mt-0.5 text-ink-2 whitespace-pre-line">{d.reason}</p>}

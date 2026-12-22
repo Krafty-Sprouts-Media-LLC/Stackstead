@@ -57,7 +57,7 @@ function useShellWorkspace(): MyWorkspace | undefined {
 	return inUrl ?? (me.data ? defaultWorkspace(me.data) : undefined)
 }
 
-const TILE = 'grid size-7.5 shrink-0 place-items-center rounded-lg bg-ink text-xs font-semibold text-bg'
+const TILE = 'grid size-7.5 shrink-0 place-items-center rounded-lg bg-ink text-xs font-semibold text-surface'
 
 /** Stackstead's mark (redesign/v7 app.js LOGO): three lines and a dot. */
 function BrandMark() {
@@ -158,7 +158,7 @@ function WorkspaceSwitcher({ current, folded }: { current?: MyWorkspace; folded:
 
 // V7 .nav a (redesign/v7 app.css): 32px high in the V7 sidebar (.s7nav > a), 9px corners, the current one lifted.
 const NAV =
-	'group flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 font-medium text-ink-2 transition-nav hover:bg-fill-2 hover:text-ink current:bg-bg current:text-ink current:shadow-on'
+	'group flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 font-medium text-ink-2 transition-nav hover:bg-fill-2 hover:text-ink current:bg-surface current:text-ink current:shadow-on'
 const NAV_ICON =
 	'size-4.5 shrink-0 text-ink-3 transition-colors group-hover:text-ink group-current:text-brand'
 const GROUP = 'px-2.5 pt-2.5 pb-0.75 text-tag font-medium text-ink-3'
@@ -176,8 +176,8 @@ function Count({ n, tone }: { n?: number; tone?: 'brand' | 'err' | 'warn' }) {
 				'ml-auto font-medium text-ink-3 tabular-nums',
 				tone ? 'grid h-4.5 min-w-4.5 place-items-center rounded-pill px-1.25 text-mini' : 'text-xs',
 				tone === 'brand' && 'bg-brand text-brand-ink',
-				tone === 'err' && 'bg-err text-brand-ink',
-				tone === 'warn' && 'bg-warn text-brand-ink',
+				tone === 'err' && 'bg-err-ink text-brand-ink',
+				tone === 'warn' && 'bg-warn-ink text-brand-ink',
 			)}
 		>
 			{n}
@@ -291,7 +291,7 @@ function BellLink({ ws }: { ws: string }) {
 					aria-hidden
 					className={cn(
 						'absolute -top-0.5 -right-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-tag font-semibold',
-						outage ? 'bg-err text-bg' : 'bg-warn-soft text-warn-ink',
+						outage ? 'bg-err-ink text-surface' : 'bg-warn-soft text-warn-ink',
 					)}
 				>
 					{n}
@@ -326,7 +326,7 @@ function PlatformNav({ running, onFind }: { running: number; onFind: () => void 
 							type="button"
 							data-v7="find"
 							aria-label="Find anything"
-							className="flex h-8.5 w-full min-w-0 flex-1 items-center gap-2 rounded-lg bg-bg px-2.5 text-ink-3 shadow-line transition-find hover:text-ink hover:shadow-edge"
+							className="flex h-8.5 w-full min-w-0 flex-1 items-center gap-2 rounded-lg bg-surface px-2.5 text-ink-3 shadow-line transition-find hover:text-ink hover:shadow-edge"
 							onClick={onFind}
 						>
 							<Glyph name="search" className="size-3.75 shrink-0" strokeWidth={1.75} />
@@ -367,7 +367,7 @@ function PlatformNav({ running, onFind }: { running: number; onFind: () => void 
 							aria-label="Settings"
 							title="Settings"
 							aria-current={path.startsWith(`/${current.id}/settings`) ? 'page' : undefined}
-							className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-3 hover:bg-fill-2 hover:text-ink current:bg-bg current:text-brand current:ring-1 current:ring-line"
+							className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-3 hover:bg-fill-2 hover:text-ink current:bg-surface current:text-brand current:ring-1 current:ring-line"
 						>
 							<Glyph name="gear" className="size-4" />
 						</Link>

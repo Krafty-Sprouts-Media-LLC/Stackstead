@@ -465,6 +465,19 @@ func TestStaged_TheSwitchToGitHubIsNotOfferedForUndo(t *testing.T) {
 	}
 }
 
+// #1968: a part that ran an image picked from a registry when its app moved
+// to GitHub is switching too, until GitHub's image runs: its switch is locked.
+func TestStaged_ASwitchFromAPickedRegistryImageIsLockedToo(t *testing.T) {
+	f := onGitHubFixture(t)
+	if _, err := f.pool.Exec(context.Background(), `update services set live_image = 'docker.io/acme/web', live_tag = '1.2' where id = $1`, f.web); err != nil {
+		t.Fatal(err)
+	}
+	p := f.pending(t)
+	if len(p) != 1 || p[0].Kind != deploys.KindImage || p[0].Locked == "" {
+		t.Fatalf("pending = %+v, want the switch to GitHub locked", p)
+	}
+}
+
 // #1956: once the part has deployed from GitHub, a tag staged by hand is an
 // ordinary change and Undo restores it.
 func TestStaged_ATagEditedAfterAGitHubDeployCanBeUndone(t *testing.T) {

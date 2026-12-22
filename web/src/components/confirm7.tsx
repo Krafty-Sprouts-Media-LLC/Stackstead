@@ -45,7 +45,7 @@ export function Confirm7({
 				/>
 				<AlertDialog.Popup
 					data-v7="dlg"
-					className="fixed top-1/2 left-1/2 z-71 w-dlg -translate-x-1/2 -translate-y-1/2 animate-dlg rounded-14 bg-bg p-5.5 text-ink shadow-float outline-none motion-reduce:animate-none"
+					className="fixed top-1/2 left-1/2 z-71 w-dlg -translate-x-1/2 -translate-y-1/2 animate-dlg rounded-card bg-surface p-5.5 text-ink shadow-float outline-none motion-reduce:animate-none"
 				>
 					<AlertDialog.Title data-v7="dlg-h" className="text-head font-semibold tracking-lead">
 						{title}

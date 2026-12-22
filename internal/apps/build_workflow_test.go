@@ -336,3 +336,34 @@ func TestBuildWorkflowPartsOfOneDockerfileShareACache(t *testing.T) {
 		t.Fatalf("caches %v: web and worker build the same and share one; admin builds another stage", cache)
 	}
 }
+
+// #1975: a part whose folder, Dockerfile and workflow did not change since the
+// last push reuses that push's image instead of building, and still deploys
+// with the others; a part built from the whole repository always builds.
+func TestBuildWorkflowReusesTheImageOfAnUnchangedPart(t *testing.T) {
+	got, err := BuildWorkflow(WorkflowInput{App: "shop", Branch: "main", ControlURL: "https://panel.example.com",
+		Parts: []BuildPart{{Name: "api", Image: "ghcr.io/acme/shop/api", Dockerfile: "services/api/Dockerfile", Context: "services/api"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"id: reuse",
+		`BEFORE: ${{ github.event.before }}`,
+		`git diff --name-only "$BEFORE" "$GITHUB_SHA"`,
+		`docker buildx imagetools create -t "$IMAGE:$GITHUB_SHA" "$IMAGE:$BEFORE"`,
+		`if: steps.reuse.outputs.digest == ''`,
+		`DIGEST: ${{ steps.reuse.outputs.digest || steps.build.outputs.digest }}`,
+		`[ -z "$ctx" ] || [ "$ctx" = "." ] && exit 0`,
+		`ctx=${CONTEXT#./}; ctx=${ctx%/}; file=${FILE#./}`,
+		`.github/workflows/*) exit 0`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("workflow lacks %q", want)
+		}
+	}
+	// The file stays valid YAML.
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(got), &doc); err != nil {
+		t.Fatal(err)
+	}
+}

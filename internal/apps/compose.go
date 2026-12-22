@@ -163,6 +163,9 @@ func fromPlan(p *Proposal, f files, plan compose.ImportPlan, readFile func(strin
 				} else {
 					p.Found = append(p.Found, "Found the Dockerfile at the top")
 				}
+				if installsAfterWholeCopy(df) {
+					p.Found = append(p.Found, installHint) // a hint only: nothing is changed (#1975)
+				}
 				if x.Port > 0 {
 					p.Found = append(p.Found, answering(fw, x.Port))
 				}
@@ -183,10 +186,17 @@ func fromPlan(p *Proposal, f files, plan compose.ImportPlan, readFile func(strin
 				p.Warnings = append(p.Warnings, w)
 			}
 			x.What = "A " + engineName(d.Engine) + " Stackstead runs: backed up every night, with upgrades offered when they are safe"
+			if d.Engine == proto.EngineClickHouse {
+				// Its updates come later (#715): say only what is true now.
+				x.What = "A ClickHouse Stackstead runs: backed up every night"
+			}
 			if x.MemoryMB == 0 {
 				x.MemoryMB = 512
 				if proto.RedisLike(d.Engine) {
 					x.MemoryMB = 128
+				}
+				if d.Engine == proto.EngineClickHouse {
+					x.MemoryMB = 1024 // its floor (decision 0015 section 2)
 				}
 			}
 		case proxies[imageName(ps.Image)] && frontsBuilt(ps.DependsOn, built):
@@ -302,6 +312,8 @@ func offered(engine, version string) string {
 	case "valkey":
 		// 9 and 8 are offered; latest is 9, older Valkey data (7.2) loads in 8.
 		return proto.ValkeyVersion(version)
+	case proto.EngineClickHouse:
+		return proto.ClickHouseVersion(version)
 	}
 	return version
 }
@@ -318,6 +330,8 @@ func engineName(e string) string {
 		return "MariaDB"
 	case proto.EngineMySQL:
 		return "MySQL"
+	case proto.EngineClickHouse:
+		return "ClickHouse"
 	}
 	return e
 }
@@ -397,7 +411,7 @@ func composeOnly(file []byte, parts []Part) map[string]bool {
 	dropped := droppedByManagedMySQL(parts)
 	used, dropRefs := map[string]bool{}, map[string]bool{}
 	for _, x := range parts {
-		if x.madeAs() == KindLeftOut || x.Planned == nil || x.madeAs() == KindDatabase && proto.MySQLLike(x.Engine) {
+		if x.madeAs() == KindLeftOut || x.Planned == nil || x.madeAs() == KindDatabase && (proto.MySQLLike(x.Engine) || x.Engine == proto.EngineClickHouse) {
 			continue
 		}
 		for _, v := range x.Planned.Vars {
@@ -444,7 +458,7 @@ func composeOnly(file []byte, parts []Part) map[string]bool {
 func droppedByManagedMySQL(parts []Part) map[string]map[string]bool {
 	out := map[string]map[string]bool{}
 	for _, y := range parts {
-		if y.madeAs() != KindDatabase || !proto.MySQLLike(y.Engine) {
+		if y.madeAs() != KindDatabase || !proto.MySQLLike(y.Engine) && y.Engine != proto.EngineClickHouse {
 			continue
 		}
 		for _, x := range parts {
@@ -456,6 +470,9 @@ func droppedByManagedMySQL(parts []Part) map[string]map[string]bool {
 				vars[v.Name] = v.Value
 			}
 			drop, _ := databases.MySQLAppVars(vars, y.Name)
+			if y.Engine == proto.EngineClickHouse {
+				drop, _ = databases.ClickHouseAppVars(vars, y.Name)
+			}
 			for _, n := range drop {
 				if out[x.Name] == nil {
 					out[x.Name] = map[string]bool{}

@@ -58,6 +58,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The merge commit and its parents: the release branch's head is
+          # its second parent (#1996).
+          fetch-depth: 2
       - uses: actions/setup-go@v7
         with:
           # go.mod's toolchain line sets the exact Go release (security fixes in
@@ -78,6 +82,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: |
+          # A Release PR's merge commit holds the same files as the release
+          # branch's head, which CI already passed: reuse that, when the trees
+          # are the same, instead of waiting for CI to run again (#1996).
+          if head=$(git rev-parse -q --verify "$SHA^2") && [ "$(git rev-parse "$SHA^{tree}")" = "$(git rev-parse "$head^{tree}")" ]; then
+            ok=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci --commit "$head" --status success --limit 1 --json conclusion --jq 'length')
+            if [ "$ok" = "1" ]; then
+              echo "CI passed on $head, whose files are this commit's: reused."
+              echo "passed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           for i in $(seq 1 120); do
             run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci --commit "$SHA" --event push --limit 1 --json status,conclusion --jq '.[0] // empty')
             if [ -z "$run" ]; then echo "No CI run for $SHA yet"; [ "$i" -ge 10 ] && break; sleep 30; continue; fi

@@ -129,7 +129,7 @@ describe('one server', () => {
 		})
 		renderAt('/w1/servers/s1')
 		const word = await screen.findByText('Healthy · disk filling')
-		expect(word).toHaveClass('text-warn')
+		expect(word).toHaveClass('text-warn-ink')
 		expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
 	})
 
@@ -155,7 +155,7 @@ describe('one server', () => {
 			},
 		})
 		renderAt('/w1/servers/s1')
-		expect(await screen.findByText('Disk full in about 2 days')).toHaveClass('text-err')
+		expect(await screen.findByText('Disk full in about 2 days')).toHaveClass('text-err-ink')
 		expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
 	})
 
@@ -181,17 +181,17 @@ describe('one server', () => {
 			},
 		})
 		renderAt('/w1/servers/s1')
-		expect(await screen.findByText('Disk filling fast')).toHaveClass('text-err')
+		expect(await screen.findByText('Disk filling fast')).toHaveClass('text-err-ink')
 		expect(screen.queryByText('Running, disk 85% full')).not.toBeInTheDocument()
 	})
 
-	it('words each card as drawn: CPUs, steady, free to set aside, MB/s in and out', async () => {
+	it('words each card as drawn: CPUs, steady, room for new apps, MB/s in and out', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
 		const figs = await screen.findByRole('region', { name: 'How it is doing' })
 		expect(within(figs).getByLabelText('CPU')).toHaveTextContent(/of \d+ CPUs?/)
 		expect(within(figs).getByText('Steady')).toBeInTheDocument()
-		expect(within(figs).getByText(/free to set aside$/)).toBeInTheDocument()
+		expect(within(figs).getByText(/room for new apps$/)).toBeInTheDocument()
 		expect(within(figs).getByText('MB/s')).toBeInTheDocument()
 		expect(within(figs).getByText('In and out')).toBeInTheDocument()
 	})
@@ -331,9 +331,9 @@ describe('one server', () => {
 		expect(screen.queryByText(/Stackstead itself/)).not.toBeInTheDocument()
 	})
 
-	describe('what its parts book (#1619)', () => {
+	describe('its memory: room for new apps, and each app used / limit (#2050)', () => {
 		const MB = 1024 ** 2
-		const booked = (parts: { bookedBytes?: number; limitBytes: number; memBytes: number }[]) => ({
+		const withApp = (parts: { limitBytes: number; memBytes: number; cpuPct?: number }[]) => ({
 			...overview,
 			servers: [
 				{
@@ -341,7 +341,7 @@ describe('one server', () => {
 					apps: [
 						{
 							projectId: 'p1',
-							name: 'Booking',
+							name: 'Telema',
 							parts: parts.map((p, i) => ({
 								serviceId: `v${i}`,
 								name: `web${i}`,
@@ -359,54 +359,52 @@ describe('one server', () => {
 			latest: {
 				at: new Date().toISOString(),
 				cpuPct: 12,
-				memUsedBytes: 3.8 * GB,
+				memUsedBytes: 7 * GB,
 				diskUsedBytes: 10 * GB,
 				load1: 0.4,
 			},
 		})
 
-		it('says what is booked of its memory, what is in use, and what is kept free', async () => {
-			api(big, {
-				[`GET ${W}/overview?range=1h`]: {
-					body: booked([
-						{ bookedBytes: 4 * GB, limitBytes: 8 * GB, memBytes: 2 * GB },
-						{ bookedBytes: 2.1 * GB, limitBytes: 4 * GB, memBytes: GB },
-					]),
-				},
-			})
-			renderAt('/w1/servers/s1')
-			expect(await screen.findByText('Set aside 6.1 of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
-			expect(screen.getByText('1.1 GB kept free for the system and builds.')).toBeInTheDocument()
-			// Free to book: 11.4 less 6.1 booked less the 1.1 kept free.
-			expect(screen.getByText('4.2 GB free to set aside')).toBeInTheDocument()
-		})
-
-		// #1731: a member sees only some apps; the server says what it books in all.
-		it("says the server's own booked total, not only the parts the viewer sees", async () => {
+		it('says the room the control server works out from what the server really uses', async () => {
 			api(
-				{ ...big, bookedBytes: 8 * GB },
-				{
-					[`GET ${W}/overview?range=1h`]: {
-						body: booked([{ bookedBytes: 2 * GB, limitBytes: 4 * GB, memBytes: GB }]),
-					},
-				},
+				{ ...big, usedBytes: 7.2 * GB, roomBytes: 3.1 * GB },
+				{ [`GET ${W}/overview?range=1h`]: { body: withApp([]) } },
 			)
 			renderAt('/w1/servers/s1')
-			expect(await screen.findByText('Set aside 8 of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
-			expect(screen.getByText('2.3 GB free to set aside')).toBeInTheDocument()
+			expect(await screen.findByText('3.1 GB room for new apps')).toBeInTheDocument()
 		})
 
-		it('counts a part an older control server sends without a booking by its limit, else its use', async () => {
+		it('works the room out from the newest sample when an older control server sends none', async () => {
+			api(big, { [`GET ${W}/overview?range=1h`]: { body: withApp([]) } })
+			renderAt('/w1/servers/s1')
+			// 11.4 less 7 in use less the 1.1 kept free.
+			expect(await screen.findByText('3.3 GB room for new apps')).toBeInTheDocument()
+		})
+
+		it('says each app as used / limit, with its CPU, and nothing counted', async () => {
 			api(big, {
 				[`GET ${W}/overview?range=1h`]: {
-					body: booked([
-						{ limitBytes: 512 * MB, memBytes: 300 * MB },
-						{ limitBytes: 0, memBytes: 200 * MB },
+					body: withApp([
+						{ limitBytes: GB, memBytes: 512 * MB, cpuPct: 20.5 },
+						{ limitBytes: GB, memBytes: 300 * MB, cpuPct: 0.25 },
 					]),
 				},
 			})
 			renderAt('/w1/servers/s1')
-			expect(await screen.findByText('Set aside 712 MB of 11.4 GB · in use 3.8 GB')).toBeInTheDocument()
+			expect(await screen.findByRole('columnheader', { name: 'Memory used / limit' })).toBeInTheDocument()
+			expect(screen.getByText('0.8 GB / 2.0 GB')).toBeInTheDocument()
+			expect(screen.getByText('21%')).toBeInTheDocument()
+			expect(screen.queryByText(/counted/)).not.toBeInTheDocument()
+		})
+
+		it('says no limit when a part has none', async () => {
+			api(big, {
+				[`GET ${W}/overview?range=1h`]: {
+					body: withApp([{ limitBytes: 11.4 * GB, memBytes: 300 * MB }]),
+				},
+			})
+			renderAt('/w1/servers/s1')
+			expect(await screen.findByText('0.3 GB / no limit')).toBeInTheDocument()
 		})
 	})
 

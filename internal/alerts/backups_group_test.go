@@ -397,9 +397,16 @@ func TestEachLookEndsAGroupWithNoPartsLeft(t *testing.T) {
 	if _, err := g.pool.Exec(ctx, `delete from services where id = $1`, g.parts["blog/web"]); err != nil {
 		t.Fatal(err)
 	}
+	g.deliver(t)
+	before := len(g.rec.sent)
 	b.KeyWaitsAre(ctx, nil)
 	if g.open(t, alerts.KindBackupGroup) != 0 {
 		t.Fatal("a group with no parts left must end")
+	}
+	// Its parts were removed, not backed up: no "working again" (#1958).
+	g.deliver(t)
+	if len(g.rec.sent) != before {
+		t.Fatalf("emails after it ended: %v; want none", g.rec.subjects()[before:])
 	}
 }
 
