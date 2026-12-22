@@ -18,6 +18,7 @@ export function AppTile({
 	small,
 	tiny,
 	row,
+	mark,
 }: {
 	name: string
 	large?: boolean
@@ -26,6 +27,8 @@ export function AppTile({
 	tiny?: boolean
 	/** A table row's size (V7 .tb7-n .mono-tile.xs): 22px. */
 	row?: boolean
+	/** The Overview's mark (redesign/v10 .mark8): 31px, 9px corners. */
+	mark?: boolean
 }) {
 	// Two words give their first letters (Biri Bo: BB); one word its first two (Teme: Te), as v6's tiles.
 	const words = name.split(/[\s_-]+/).filter(Boolean)
@@ -45,13 +48,15 @@ export function AppTile({
 				'hue-tile grid shrink-0 place-items-center font-tile tracking-tile',
 				large
 					? 'size-11.5 rounded-13 text-tile-lg font-tile tracking-tile'
-					: row
-						? 'size-5.5 rounded-chip text-chip'
-						: tiny
-							? 'size-4.5 rounded-5 text-tile-xs font-tile tracking-tile'
-							: small
-								? 'size-6.5 rounded-lg text-xs'
-								: 'size-8.5 rounded-lg text-more',
+					: mark
+						? 'size-7.75 rounded-9 text-sline'
+						: row
+							? 'size-5.5 rounded-chip text-chip'
+							: tiny
+								? 'size-4.5 rounded-5 text-tile-xs font-tile tracking-tile'
+								: small
+									? 'size-6.5 rounded-lg text-xs'
+									: 'size-8.5 rounded-lg text-more',
 			)}
 			style={hueStyle(appHue(name))}
 			aria-hidden="true"

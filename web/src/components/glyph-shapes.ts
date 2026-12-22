@@ -1051,4 +1051,13 @@ export const GLYPHS = {
 	],
 	expand: [['path', { d: 'm8 9 4-4 4 4m-8 6 4 4 4-4' }]],
 	pin: [['path', { d: 'M14 3l7 7-4 1-4 5v4L4 11h4l5-4zm-5 13-6 6' }]],
+	// The Overview's (redesign/v10 workspace.js ICONS): the Apps panel's Server map, and a figure's rise or fall.
+	map: [
+		['rect', { x: '9', y: '3', width: '6', height: '5', rx: '1' }],
+		['rect', { x: '2', y: '16', width: '6', height: '5', rx: '1' }],
+		['rect', { x: '16', y: '16', width: '6', height: '5', rx: '1' }],
+		['path', { d: 'M12 8v4m-7 4v-4h14v4' }],
+	],
+	rise: [['path', { d: 'M5 19 19 5M6 5h13v13' }]],
+	fall: [['path', { d: 'M5 5l14 14M6 19h13V6' }]],
 } as const satisfies Record<string, readonly (readonly [string, Record<string, string>])[]>

@@ -1,0 +1,316 @@
+// The Overview's Performance panel (redesign/v10 performance.js performance8): every app's traffic
+// over the chosen range, as four figures (requests, the time half the answers came within, the
+// share that failed, and the share of time the checked addresses were up) and one chart of the
+// figure chosen, with the same hours before it dashed. Every figure comes from the workspace
+// overview or the uptime checks; with no traffic yet the figures say so and no line is drawn.
+// The drawing's 30 day range is left out: the overview answers 1h, 24h and 7d (#2046 step 3 issue).
+import type { ReactNode } from 'react'
+import type { Overview } from '@/api/overview'
+import type { UptimeCheck } from '@/api/uptime'
+import { meanOf } from '@/components/chart-card'
+import { Glyph } from '@/components/glyph'
+import { Panel } from '@/components/panel'
+import { Seg } from '@/components/seg'
+import { TrendChart } from '@/components/trend-chart'
+import { clock, day } from '@/lib/format'
+import { cn } from '@/lib/utils'
+
+/** The ranges the overview answers. */
+export type PerfRange = Overview['range']
+/** The four figures, in the drawing's order. */
+export type Metric = 'requests' | 'time' | 'errors' | 'uptime'
+
+const RANGES: [PerfRange, string][] = [
+	['1h', '1h'],
+	['24h', '24h'],
+	['7d', '7d'],
+]
+
+/** What the dashed line is, for each range: the overview compares a day (a week for 7d) earlier. */
+const BEFORE: Record<PerfRange, string> = {
+	'1h': 'Same hour yesterday',
+	'24h': 'Previous 24h',
+	'7d': 'Previous 7d',
+}
+
+const compact = (n: number) =>
+	Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(n)
+const whole = (n: number) => Math.round(n).toLocaleString('en-US')
+const share = (v: number) => `${+v.toFixed(2)}%`
+const sum = (v: (number | null)[] | undefined) => (v ?? []).reduce<number>((t, x) => t + (x ?? 0), 0)
+
+/** The failed share of a period, from its answers and its failures; undefined with no answer. */
+function failedShare(failed: (number | null)[] | undefined, all: (number | null)[] | undefined) {
+	const n = sum(all)
+	return n > 0 ? (sum(failed) / n) * 100 : undefined
+}
+
+/** How far a figure moved from the period before, in percent; undefined when either is unknown. */
+export function change(now: number | undefined, before: number | undefined): number | undefined {
+	if (now == null || before == null || before === 0) return undefined
+	return ((now - before) / before) * 100
+}
+
+/** The uptime checks' last 30 days: the mean of each day across every address, oldest first. */
+export function upByDay(checks: UptimeCheck[]): { day: string; up: number }[] {
+	const days = new Map<string, number[]>()
+	for (const c of checks)
+		for (const d of c.days.slice(-30))
+			if (d.upShare != null) days.set(d.day, [...(days.get(d.day) ?? []), d.upShare * 100])
+	return [...days.entries()]
+		.sort(([a], [b]) => a.localeCompare(b))
+		.map(([day, v]) => ({ day, up: v.reduce((t, x) => t + x, 0) / v.length }))
+}
+
+/** One figure: its name, its value, and how it moved (green when better, red when worse). */
+function Figure({
+	name,
+	value,
+	moved,
+	goodWhenUp,
+	note,
+	on,
+	onPick,
+	beforeWords,
+}: {
+	name: string
+	value: string
+	moved?: number
+	goodWhenUp?: boolean
+	note?: ReactNode
+	on: boolean
+	onPick: () => void
+	beforeWords: string
+}) {
+	const better = moved != null && (goodWhenUp ? moved > 0 : moved < 0)
+	return (
+		<button
+			type="button"
+			aria-pressed={on}
+			onClick={onPick}
+			data-v7={on ? 'metric-on' : 'metric'}
+			className="group relative pt-1.5 pb-3.5 text-left tabular-nums after:absolute after:-bottom-px after:left-0 after:h-0.5 after:w-0 after:rounded-8 after:bg-brand aria-pressed:after:right-3/20 aria-pressed:after:w-auto @max-perf-s:pb-2.5"
+		>
+			<span className="mb-0.75 block text-note text-ink-2 group-hover:font-medium group-hover:text-brand group-aria-pressed:font-medium group-aria-pressed:text-brand @max-perf-s:text-tag">
+				{name}
+			</span>
+			<strong className="text-metric font-panel tracking-metric whitespace-nowrap">{value}</strong>
+			{moved != null && Math.abs(moved) >= 0.05 && (
+				<small
+					title={`Compared with: ${beforeWords.toLowerCase()}`}
+					className={cn(
+						'ml-1.5 inline-flex items-center gap-0.5 text-tag font-medium @max-perf-s:mt-0.5 @max-perf-s:ml-0 @max-perf-s:flex',
+						better ? 'text-ok-ink' : 'text-err-ink',
+					)}
+				>
+					<Glyph name={moved > 0 ? 'rise' : 'fall'} className="size-3" aria-hidden />
+					<span className="sr-only">{moved > 0 ? 'Up' : 'Down'}</span>
+					{Math.abs(moved) >= 10 ? Math.round(Math.abs(moved)) : Math.abs(moved).toFixed(1)}%
+				</small>
+			)}
+			{note}
+		</button>
+	)
+}
+
+/** The Performance panel. */
+export function PerformancePanel({
+	range,
+	onRange,
+	metric,
+	onMetric,
+	compare,
+	onCompare,
+	overview,
+	failed,
+	checks,
+	onAsk,
+}: {
+	range: PerfRange
+	onRange: (r: PerfRange) => void
+	metric: Metric
+	onMetric: (m: Metric) => void
+	compare: boolean
+	onCompare: (on: boolean) => void
+	overview: Overview | undefined
+	/** The overview could not be read. */
+	failed: boolean
+	checks: UptimeCheck[] | undefined
+	/** Asks the assistant about the range; absent where the assistant is off. */
+	onAsk?: (question: string) => void
+}) {
+	const ov = overview
+	const hasTraffic = !!ov && ov.traffic.requests.some((v) => v != null)
+	const none = failed ? 'Could not be read' : ov ? 'No traffic yet' : 'Looking…'
+	const perMinute = ov ? ov.stepSeconds / 60 : 1
+	const per = (v: (number | null)[] | undefined) => v?.map((x) => (x == null ? null : x / perMinute))
+	const failedLine = (t: Overview['traffic'] | undefined) =>
+		(t?.requests ?? []).map((n, i) => {
+			const f = t?.r5xx[i]
+			return n == null || f == null || n === 0 ? null : (f / n) * 100
+		})
+	// Up: the checked days' mean across every address, as Home has said it since #862.
+	const days = upByDay(checks ?? [])
+	const up = days.length ? days.reduce((t, d) => t + d.up, 0) / days.length : undefined
+	const worst = (checks ?? [])
+		.flatMap((c) => c.days.slice(-30).map((d) => ({ c, d })))
+		.filter((x) => x.d.upShare != null && x.d.upShare < 1)
+		.sort((a, b) => b.d.day.localeCompare(a.d.day))[0]
+	const upNote =
+		up == null
+			? 'No address is checked yet'
+			: worst
+				? `Down on ${worst.c.address}, ${day(new Date(worst.d.day).toISOString())}`
+				: 'Not once down'
+
+	const reqNow = hasTraffic ? sum(ov?.traffic.requests) : undefined
+	const reqBefore = ov?.before ? sum(ov.before.requests) : undefined
+	const timeNow = hasTraffic ? meanOf(ov?.traffic.p50Ms) : undefined
+	const timeBefore = meanOf(ov?.before?.p50Ms)
+	const errNow = hasTraffic ? failedShare(ov?.traffic.r5xx, ov?.traffic.requests) : undefined
+	const errBefore = failedShare(ov?.before?.r5xx, ov?.before?.requests)
+
+	const figures: {
+		id: Metric
+		name: string
+		value: string
+		moved?: number
+		goodWhenUp?: boolean
+		note?: ReactNode
+	}[] = [
+		{
+			id: 'requests',
+			name: 'Requests',
+			value: reqNow == null ? '—' : compact(reqNow),
+			moved: change(reqNow, reqBefore),
+			goodWhenUp: true,
+		},
+		{
+			id: 'time',
+			name: 'Response time',
+			value: timeNow == null ? '—' : `${Math.round(timeNow)} ms`,
+			moved: change(timeNow, timeBefore),
+		},
+		{
+			id: 'errors',
+			name: 'Error rate',
+			value: errNow == null ? '—' : share(errNow),
+			moved: change(errNow, errBefore),
+		},
+		{
+			id: 'uptime',
+			name: 'Uptime',
+			value: up == null ? '—' : up >= 99.995 ? '100%' : share(up),
+			note: <span className="sr-only">, last 30 days</span>,
+		},
+	]
+
+	// The chosen figure's line, and the same hours before it.
+	const series: Record<
+		Metric,
+		{ now: (number | null)[]; before?: (number | null)[]; fmt: (v: number) => string }
+	> = {
+		requests: { now: per(ov?.traffic.requests) ?? [], before: per(ov?.before?.requests), fmt: whole },
+		time: { now: ov?.traffic.p50Ms ?? [], before: ov?.before?.p50Ms, fmt: (v) => `${Math.round(v)} ms` },
+		errors: {
+			now: failedLine(ov?.traffic),
+			before: ov?.before ? failedLine(ov.before) : undefined,
+			fmt: share,
+		},
+		uptime: { now: days.map((d) => d.up), fmt: share },
+	}
+	const s = series[metric]
+	const isUp = metric === 'uptime'
+	const drawn = isUp ? days.length > 1 : hasTraffic
+	const times = isUp
+		? days.map((d) => day(new Date(d.day).toISOString()))
+		: (ov?.times ?? []).map((t) => (range === '7d' ? `${day(t)} ${clock(t)}` : clock(t)))
+	const labels = Array.from({ length: 7 }, (_, i) =>
+		i === 6 ? (isUp ? 'Today' : 'Now') : (times[Math.round(((times.length - 1) * i) / 6)] ?? ''),
+	)
+	const name = figures.find((f) => f.id === metric)?.name ?? ''
+	const legend = isUp ? 'Uptime per day, last 30 days' : metric === 'requests' ? 'Requests per minute' : name
+
+	return (
+		<Panel
+			title="Performance"
+			v7="perf"
+			className="flex flex-col"
+			action={<Seg label="Time range" value={range} options={RANGES} onChange={onRange} small />}
+		>
+			<div
+				data-v7="metrics"
+				className="mx-5.5 grid grid-cols-4 border-b border-line @max-dash-m/page:mx-4 @max-row-xs:grid-cols-2 @max-row-xs:gap-y-1"
+			>
+				{figures.map((f) => (
+					<Figure
+						key={f.id}
+						name={f.name}
+						value={f.value}
+						moved={f.moved}
+						goodWhenUp={f.goodWhenUp}
+						note={f.note}
+						on={metric === f.id}
+						onPick={() => onMetric(f.id)}
+						beforeWords={BEFORE[range]}
+					/>
+				))}
+			</div>
+			{drawn ? (
+				<TrendChart
+					name={`${legend}, ${isUp ? 'last 30 days' : range}`}
+					values={s.now}
+					before={compare && !isUp ? s.before : undefined}
+					min={isUp ? Math.min(98, Math.floor(Math.min(...days.map((d) => d.up)))) : 0}
+					max={isUp ? 100 : undefined}
+					fmt={s.fmt}
+					timeOf={(i) => times[i] ?? ''}
+					times={labels}
+				/>
+			) : (
+				<p
+					data-v7="perf-none"
+					className="mx-5.5 my-7 grid min-h-35 flex-1 place-items-center rounded-12 bg-sunken text-note text-ink-3"
+				>
+					{isUp ? 'No address is checked yet' : none}
+				</p>
+			)}
+			<footer
+				data-v7="perf-foot"
+				className="flex items-center gap-4.25 px-5.5 pt-2 pb-4.25 @max-perf-xs:flex-wrap text-fine text-ink-2 @max-dash-m/page:px-4 @max-perf-s:gap-2.5 @max-perf-s:text-mini"
+			>
+				<span className="inline-flex items-center">
+					<i aria-hidden className="mr-1.75 inline-block w-4.25 border-t-2 border-brand" />
+					{legend}
+					{isUp && <span className="text-ink-3">&nbsp;· {upNote}</span>}
+					{!isUp && hasTraffic && ov && (
+						<span className="text-ink-3">
+							&nbsp;· {ov.lastMinute.requests.toLocaleString('en-US')} in the last minute
+						</span>
+					)}
+				</span>
+				{!isUp && (
+					<button
+						type="button"
+						aria-pressed={compare}
+						onClick={() => onCompare(!compare)}
+						className="inline-flex items-center not-aria-pressed:text-ink-3 not-aria-pressed:line-through"
+					>
+						<i aria-hidden className="mr-1.75 inline-block w-4.25 border-t-2 border-dashed border-compare" />
+						{BEFORE[range]}
+					</button>
+				)}
+				{onAsk && (
+					<button
+						type="button"
+						onClick={() => onAsk(`How are my apps performing over the last ${range}?`)}
+						className="ml-auto inline-flex items-center gap-1.25 text-note font-jump text-brand hover:text-brand-2 hover:underline"
+					>
+						<Glyph name="sparkle" size="sm" />
+						<span className="@max-row-xs:sr-only">Ask AI</span>
+					</button>
+				)}
+			</footer>
+		</Panel>
+	)
+}

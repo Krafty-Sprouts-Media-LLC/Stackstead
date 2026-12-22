@@ -1,0 +1,204 @@
+// V10's trend chart (redesign/v10 performance.js performance8, panels.css .graph8): one series as a
+// line over a soft brand fill, the earlier period as a grey dashed line when it is asked for, five
+// figures up the left side, seven times along the bottom, and a cursor with the point's value and
+// time. The pointer moves the cursor; so do the arrow keys, Home and End once the plot has focus.
+// A gap (null) breaks the line: nothing is drawn where nothing was measured.
+import { type KeyboardEvent, type PointerEvent, useId, useState } from 'react'
+import { cn } from '@/lib/utils'
+
+const W = 1000
+const H = 180
+
+/** The path of a series in the chart's box, broken where a value is missing. */
+export function trendPath(values: (number | null)[], min: number, max: number): string {
+	const n = values.length
+	const span = max - min || 1
+	let out = ''
+	let open = false
+	values.forEach((v, i) => {
+		if (v == null) {
+			open = false
+			return
+		}
+		const x = n > 1 ? (i * W) / (n - 1) : 0
+		const y = H * (1 - (Math.min(Math.max(v, min), max) - min) / span)
+		out += `${open ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`
+		open = true
+	})
+	return out
+}
+
+/** A round top for the axis: the next step above the highest value (1, 2 or 5 times a power of ten). */
+export function niceTop(highest: number): number {
+	if (!(highest > 0)) return 1
+	const p = 10 ** Math.floor(Math.log10(highest))
+	for (const m of [1, 2, 2.5, 5, 10]) if (m * p >= highest) return m * p
+	return 10 * p
+}
+
+/** A line chart with its axis, its times and a cursor. */
+export function TrendChart({
+	name,
+	values,
+	before,
+	min = 0,
+	max,
+	fmt,
+	timeOf,
+	times,
+}: {
+	name: string
+	values: (number | null)[]
+	/** The earlier period, point for point; drawn dashed when given. */
+	before?: (number | null)[]
+	min?: number
+	/** The top of the axis; by default a round step above the highest value. */
+	max?: number
+	/** A value in words: "2,040", "86 ms", "0.18%". */
+	fmt: (v: number) => string
+	/** A point's time in words, for the cursor. */
+	timeOf: (i: number) => string
+	/** The seven labels under the chart, the last "Now". */
+	times: string[]
+}) {
+	const id = useId()
+	const [at, setAt] = useState<number | null>(null)
+	const n = values.length
+	const known = [...values, ...(before ?? [])].filter((v): v is number => v != null)
+	const top = max ?? niceTop(Math.max(0, ...known))
+	const line = trendPath(values, min, top)
+	const ticks = [4, 3, 2, 1, 0].map((i) => min + ((top - min) * i) / 4)
+	const pick = (e: PointerEvent<HTMLDivElement>) => {
+		const r = e.currentTarget.getBoundingClientRect()
+		setAt(Math.min(n - 1, Math.max(0, Math.round(((e.clientX - r.left) / Math.max(1, r.width)) * (n - 1)))))
+	}
+	const key = (e: KeyboardEvent<HTMLDivElement>) => {
+		const now = at ?? n - 1
+		const next =
+			e.key === 'ArrowLeft' || e.key === 'ArrowDown'
+				? now - 1
+				: e.key === 'ArrowRight' || e.key === 'ArrowUp'
+					? now + 1
+					: e.key === 'Home'
+						? 0
+						: e.key === 'End'
+							? n - 1
+							: null
+		if (next == null) return
+		e.preventDefault()
+		setAt(Math.min(n - 1, Math.max(0, next)))
+	}
+	const v = at == null ? null : values[at]
+	const was = at == null || !before ? null : before[at]
+	const x = at == null || n < 2 ? 0 : (at / (n - 1)) * 100
+	return (
+		<div
+			data-v7="graph"
+			className="mx-5.5 mt-7 mb-8.5 flex min-h-35 flex-1 gap-2.75 text-mini text-ink-3 tabular-nums @max-dash-m/page:mx-4"
+		>
+			<div data-v7="axis" aria-hidden className="-my-2 flex flex-col justify-between text-right">
+				{ticks.map((t) => (
+					<span key={t}>{fmt(t)}</span>
+				))}
+			</div>
+			<div
+				role="slider"
+				tabIndex={0}
+				aria-label={name}
+				aria-valuemin={0}
+				aria-valuemax={Math.max(0, n - 1)}
+				aria-valuenow={at ?? n - 1}
+				aria-valuetext={
+					v == null && at != null
+						? `${timeOf(at)}: not measured`
+						: at == null
+							? undefined
+							: `${timeOf(at)}: ${fmt(v as number)}`
+				}
+				onPointerMove={pick}
+				onPointerLeave={() => setAt(null)}
+				onKeyDown={key}
+				onBlur={() => setAt(null)}
+				className="relative flex-1 cursor-crosshair touch-pan-y rounded-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+			>
+				<svg
+					viewBox={`0 0 ${W} ${H}`}
+					preserveAspectRatio="none"
+					aria-hidden
+					className="absolute size-full overflow-visible"
+				>
+					<defs>
+						<linearGradient id={`${id}-under`} x2="0" y2="1">
+							<stop stopColor="var(--brand)" stopOpacity="0.27" />
+							<stop offset="1" stopColor="var(--brand)" stopOpacity="0.015" />
+						</linearGradient>
+					</defs>
+					{[0, 45, 90, 135, 180].map((y) => (
+						<path
+							key={y}
+							d={`M0 ${y}H${W}`}
+							className="stroke-line-strong"
+							strokeDasharray="3 4"
+							vectorEffect="non-scaling-stroke"
+						/>
+					))}
+					{line && (
+						<path d={`${line} L${W} ${H}H0Z`} fill={`url(#${id}-under)`} vectorEffect="non-scaling-stroke" />
+					)}
+					{before && (
+						<path
+							data-v7="compare"
+							d={trendPath(before, min, top)}
+							fill="none"
+							className="stroke-compare"
+							strokeWidth="1.6"
+							strokeDasharray="4 4"
+							vectorEffect="non-scaling-stroke"
+						/>
+					)}
+					<path
+						d={line}
+						fill="none"
+						className="stroke-brand"
+						strokeWidth="2.35"
+						strokeLinejoin="round"
+						strokeLinecap="round"
+						vectorEffect="non-scaling-stroke"
+					/>
+				</svg>
+				<div aria-hidden className="absolute inset-x-0 top-full mt-2.25 flex justify-between">
+					{times.map((t, i) => (
+						// biome-ignore lint/suspicious/noArrayIndexKey: the labels keep their places.
+						<span key={i} className={cn(i % 2 === 1 && '@max-perf-s:hidden')}>
+							{t}
+						</span>
+					))}
+				</div>
+				{at != null && (
+					<div
+						aria-hidden
+						className="pointer-events-none absolute inset-y-0 w-px bg-brand"
+						style={{ left: `${x}%` }}
+					>
+						{v != null && (
+							<i
+								className="absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-pill border-2 border-surface bg-brand"
+								style={{ top: `${(1 - (Math.min(Math.max(v, min), top) - min) / (top - min || 1)) * 100}%` }}
+							/>
+						)}
+						<output
+							className={cn(
+								'absolute top-1.25 rounded-9 bg-rail px-3 py-2.5 leading-relaxed whitespace-nowrap text-rail-text shadow-pop',
+								x > 60 ? 'right-3' : 'left-3',
+							)}
+						>
+							<b className="block text-sline text-rail-bright">{v == null ? 'Not measured' : fmt(v)}</b>
+							{timeOf(at)}
+							{was != null && <span className="block">Before: {fmt(was)}</span>}
+						</output>
+					</div>
+				)}
+			</div>
+		</div>
+	)
+}
