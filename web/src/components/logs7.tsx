@@ -321,6 +321,7 @@ export function LogFoot({
 	times,
 	setTimes,
 	choices = LINE_CHOICES,
+	className,
 }: {
 	count: number
 	limit: number
@@ -333,11 +334,15 @@ export function LogFoot({
 	setTimes: (f: (v: boolean) => boolean) => void
 	/** The choices of how many lines; LINE_CHOICES unless one page holds fewer. */
 	choices?: number[]
+	className?: string
 }) {
 	return (
 		<div
 			data-v7="l7-foot"
-			className="flex flex-wrap items-center gap-2.5 border-t border-line px-3 py-2 text-note text-ink-3"
+			className={cn(
+				'flex flex-wrap items-center gap-2.5 border-t border-line px-3 py-2 text-note text-ink-3',
+				className,
+			)}
 		>
 			<span className="tabular-nums">
 				{count} {count === 1 ? 'line' : 'lines'}

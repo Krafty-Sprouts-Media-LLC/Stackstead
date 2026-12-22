@@ -255,6 +255,15 @@
 	--idle-soft: #222637;
 	--part: #1e2232;
 	--term: #07080c;
+	/* V10's log stream (redesign/v10 tools.css .stream81, .log81): one dark ground in both themes. */
+	--console: #151925;
+	--console-ink: #e0e5f0;
+	--console-mute: #a7afc8;
+	--console-part: #b1bbff;
+	--console-warn: #ffce72;
+	--console-err: #ffacb7;
+	--console-err-soft: rgb(240 68 94 / 0.11);
+	--console-hover: rgb(255 255 255 / 0.07);
 	--term-ink: #c6cddb;
 	--term-err: #ff8a8a;
 	--term-err-soft: rgb(255 138 138 / 0.12);
@@ -887,6 +896,38 @@
 }
 @utility grid-cols-console {
 	grid-template-columns: 72px minmax(0, 1fr);
+}
+/* A line of an app's log (redesign/v10 .log81): time, part, level, words, its arrow. Under 760px of the
+   panel the words take their own row; under 540px so does the time. */
+@utility grid-cols-line {
+	grid-template-columns: 92px 112px 54px minmax(0, 1fr) 16px;
+}
+@utility grid-cols-line-bare {
+	grid-template-columns: 112px 54px minmax(0, 1fr) 16px;
+}
+@utility grid-cols-line-m {
+	grid-template-columns: auto minmax(0, 1fr) auto 18px;
+}
+@utility grid-cols-line-s {
+	grid-template-columns: minmax(0, 1fr) auto 16px;
+}
+/* What a part uses (redesign/v10 .usage81 article), with room for its two lines. */
+@utility grid-cols-usage {
+	grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 0.5fr) auto;
+}
+/* A moment across a chart (redesign/v10 .markTime81): a dashed line with a dot on top, in its colour. */
+@utility mark-time {
+	border-left: 1.5px dashed currentColor;
+	&::before {
+		content: "";
+		position: absolute;
+		top: -3px;
+		left: -4px;
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: currentColor;
+	}
 }
 /* The line from a deploy's step to the next (redesign/v10 .step81:before). */
 @utility stage-thread {

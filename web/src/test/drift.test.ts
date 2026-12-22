@@ -149,7 +149,6 @@ describe('the dashboard', () => {
 		'routes/apps/part/Logs.tsx',
 		'routes/apps/part/Search.tsx',
 		'routes/apps/part/stopped.ts',
-		'routes/apps/AppMetrics.tsx',
 		'routes/apps/metric-card.tsx',
 		'assistant/Dock.tsx',
 		'routes/backups/shared.ts',

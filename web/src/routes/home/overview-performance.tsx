@@ -11,7 +11,7 @@ import { meanOf } from '@/components/chart-card'
 import { Glyph } from '@/components/glyph'
 import { Jump, Panel } from '@/components/panel'
 import { Seg } from '@/components/seg'
-import { TrendChart } from '@/components/trend-chart'
+import { TrendChart, type TrendMark } from '@/components/trend-chart'
 import { clock, day } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -61,6 +61,24 @@ export interface ExtraFigure {
 	legend: string
 	/** The axis's top, when the line has a ceiling (a memory limit). */
 	max?: number
+}
+
+/** A moment on the chart: a deploy or a stop, with its words. */
+export interface PerfEvent {
+	key: string
+	at: number
+	bad: boolean
+	tip: string
+}
+
+/** Where the moments inside the chart's time fall across it. */
+export function marksIn(events: PerfEvent[], times: string[]): TrendMark[] {
+	if (times.length < 2) return []
+	const from = Date.parse(times[0])
+	const to = Date.parse(times[times.length - 1])
+	return events
+		.filter((e) => e.at >= from && e.at <= to)
+		.map(({ at, ...e }) => ({ ...e, x: ((at - from) / (to - from)) * 100 }))
 }
 
 const compact = (n: number) =>
@@ -169,6 +187,9 @@ export function PerformancePanel({
 	about = 'my apps',
 	all,
 	noTraffic,
+	events = [],
+	onPick,
+	slowest,
 }: {
 	range: PerfRange
 	onRange: (r: PerfRange) => void
@@ -192,6 +213,12 @@ export function PerformancePanel({
 	all?: string
 	/** In place of the traffic figures when nothing reaches the app from the internet. */
 	noTraffic?: string
+	/** Moments marked on the chart: deploys and stops. */
+	events?: PerfEvent[]
+	/** Pressing a point of the chart chooses its moment. */
+	onPick?: (at: string) => void
+	/** How long the slowest 5% of answers took, in ms, said beside Response time's line. */
+	slowest?: number
 }) {
 	const ov = overview
 	const hasTraffic = !!ov && ov.traffic.requests.some((v) => v != null)
@@ -292,7 +319,7 @@ export function PerformancePanel({
 	const drawn = own ? own.now.some((v) => v != null) : isUp ? days.length > 1 : hasTraffic
 	const times = isUp
 		? days.map((d) => day(new Date(d.day).toISOString()))
-		: (ov?.times ?? []).map((t) => (range === '7d' ? `${day(t)} ${clock(t)}` : clock(t)))
+		: (ov?.times ?? []).map((t) => (range === '7d' || range === '30d' ? `${day(t)} ${clock(t)}` : clock(t)))
 	const labels = Array.from({ length: 7 }, (_, i) =>
 		i === 6 ? (isUp ? 'Today' : 'Now') : (times[Math.round(((times.length - 1) * i) / 6)] ?? ''),
 	)
@@ -343,6 +370,8 @@ export function PerformancePanel({
 					fmt={s.fmt}
 					timeOf={(i) => times[i] ?? ''}
 					times={labels}
+					marks={isUp ? undefined : marksIn(events, ov?.times ?? [])}
+					onPick={isUp || !onPick ? undefined : (i) => ov?.times[i] && onPick(ov.times[i])}
 				/>
 			) : (
 				<p
@@ -360,6 +389,9 @@ export function PerformancePanel({
 					<i aria-hidden className="mr-1.75 inline-block w-4.25 border-t-2 border-brand" />
 					{legend}
 					{isUp && <span className="text-ink-3">&nbsp;· {upNote}</span>}
+					{metric === 'time' && hasTraffic && slowest != null && (
+						<span className="text-ink-3">&nbsp;· the slowest 5% took over {Math.round(slowest)} ms</span>
+					)}
 					{!isUp && !own && hasTraffic && ov?.lastMinute && (
 						<span className="text-ink-3">
 							&nbsp;· {ov.lastMinute.requests.toLocaleString('en-US')} in the last minute

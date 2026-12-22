@@ -16,17 +16,16 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { AddEnvironmentPanel } from '@/routes/apps/AddEnvironment'
 import { AppDeployments } from '@/routes/apps/AppDeployments'
+import { AppDiagnostics } from '@/routes/apps/AppDiagnostics'
 import { AppDomains } from '@/routes/apps/AppDomains'
 import { AppEnvironments } from '@/routes/apps/AppEnvironments'
 import { AppFiles } from '@/routes/apps/AppFiles'
-import { AppMetrics } from '@/routes/apps/AppMetrics'
 import { AppSettingsPane } from '@/routes/apps/AppSettings'
 import { AppTop } from '@/routes/apps/AppTop'
 import { AppVariables } from '@/routes/apps/AppVariables'
 import { EnvironmentBranch } from '@/routes/apps/EnvironmentBranch'
 import { partsOf as servicesOf } from '@/routes/apps/PartChoice'
 import { ProjectStandard } from '@/routes/apps/ProjectStandard'
-import { AppLogs } from '@/routes/apps/part/AppLogs'
 import { RunsTab } from '@/routes/apps/part/Runs'
 import { TerminalTab } from '@/routes/apps/part/Terminal'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -194,7 +193,7 @@ function AppSectionView({
 	const [deployingApp, setDeployingApp] = useState(false)
 	const partsOf = useQuery({
 		...appMapQuery(w.id, p.id, current?.id),
-		enabled: (section === 'variables' || section === 'domains' || section === 'metrics') && !!current,
+		enabled: ['variables', 'domains', 'metrics', 'logs'].includes(section) && !!current,
 	})
 
 	const base0 = `/${w.id}/apps/${p.slug ?? p.id}`
@@ -252,23 +251,19 @@ function AppSectionView({
 						)}
 					</div>
 				)}
-				{section === 'metrics' && (
-					<div className="grid grid-cols-1 gap-10">
-						<AppMetrics
-							app={p.name}
-							project={p}
-							env={current}
-							parts={partsOf.data?.parts ?? []}
-							detail={part}
-							href={here}
-						/>
-					</div>
-				)}
-				{section === 'logs' && (
-					// A grid keeps the page's own top margin (V7's 22px) from folding into this one.
-					<div className="grid">
-						<AppLogs project={p} env={current} part={part} href={here} />
-					</div>
+				{(section === 'metrics' || section === 'logs') && (
+					<AppDiagnostics
+						// Each section starts with its own time and part.
+						key={section}
+						project={p}
+						env={current}
+						parts={partsOf.data?.parts}
+						partsFailed={partsOf.isError}
+						part={part}
+						href={here}
+						base={base0}
+						logsFirst={section === 'logs'}
+					/>
 				)}
 				{section === 'terminal' && (
 					<div className="grid">

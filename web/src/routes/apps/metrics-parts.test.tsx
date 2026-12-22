@@ -134,10 +134,8 @@ describe("an app's Metrics, a part's own charts", () => {
 		expect(within(sec).getByText('Requests a minute')).toBeInTheDocument()
 		expect(within(sec).getByText('CPU')).toBeInTheDocument()
 		expect(within(sec).getByText('Memory')).toBeInTheDocument()
-		// One Range control for the page; the old 1 hour … 30 days picker and Explain are gone.
-		expect(screen.getAllByRole('radiogroup', { name: 'Range' })).toHaveLength(1)
-		expect(screen.queryByRole('radiogroup', { name: 'Time range' })).not.toBeInTheDocument()
-		expect(screen.queryByRole('radio', { name: '30 days' })).not.toBeInTheDocument()
+		// One time control for the page, Performance's; no picker of the part's own.
+		expect(screen.getAllByRole('radiogroup', { name: 'Time range' })).toHaveLength(1)
 		expect(screen.queryByRole('button', { name: /Explain/ })).not.toBeInTheDocument()
 	})
 
@@ -169,17 +167,45 @@ describe("an app's Metrics, a part's own charts", () => {
 	it('draws the dashed earlier line and its legend when the page compares against yesterday', async () => {
 		api()
 		renderAt('/w1/apps/p1/metrics?part=web')
-		await userEvent.click(await screen.findByRole('radio', { name: '24 hours' }))
-		await userEvent.click(await screen.findByRole('radio', { name: 'Against yesterday' }))
-		const sec = screen.getByRole('region', { name: 'web, its own' })
+		const sec = await screen.findByRole('region', { name: 'web, its own' })
 		await waitFor(() => expect(within(sec).getAllByText('Yesterday, same hours').length).toBeGreaterThan(0))
+		await userEvent.click(screen.getByRole('button', { name: 'Previous 24h' }))
+		await waitFor(() => expect(within(sec).queryByText('Yesterday, same hours')).toBeNull())
 	})
 
 	it('agrees with Overview on how many parts run, even with an open alert on one', async () => {
 		api([alert])
 		renderAt('/w1/apps/p1/metrics')
-		const table = await screen.findByText('What each part uses')
-		const running = await within(table.closest('section') as HTMLElement).findAllByText('Running')
+		const table = await screen.findByRole('region', { name: 'Resource use by part' })
+		const running = await within(table).findAllByText('Running')
 		expect(running).toHaveLength(2)
+	})
+
+	it('marks a stop on the chart and the timeline; pressing it shows the log five minutes either side', async () => {
+		const at = new Date(Date.now() - 3_600_000).toISOString()
+		const calls: string[] = []
+		api([], { ...web, deaths: [{ at, exitCode: 137 }] })
+		const real = globalThis.fetch
+		globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			calls.push(String(input))
+			return real(input, init)
+		}) as typeof fetch
+		renderAt('/w1/apps/p1/metrics')
+		const line = await screen.findByRole('region', { name: 'Timeline' })
+		const stop = await within(line).findByRole('button', { name: /web stopped.*Exit code 137/ })
+		await userEvent.click(stop)
+		expect(stop).toHaveAttribute('aria-pressed', 'true')
+		const from = encodeURIComponent(new Date(Date.parse(at) - 300_000).toISOString())
+		await waitFor(() => expect(calls.some((c) => c.includes('/logs?') && c.includes(from))).toBe(true))
+		await userEvent.click(screen.getByRole('button', { name: 'Full range' }))
+		expect(stop).toHaveAttribute('aria-pressed', 'false')
+	})
+
+	it("a part's Logs button shows only that part, and the page stays on Metrics", async () => {
+		api()
+		renderAt('/w1/apps/p1/metrics')
+		await userEvent.click(await screen.findByRole('button', { name: 'Logs of db' }))
+		expect(screen.getByLabelText('Part')).toHaveValue('v2')
+		expect(screen.getByRole('heading', { level: 1, name: 'Metrics' })).toBeInTheDocument()
 	})
 })

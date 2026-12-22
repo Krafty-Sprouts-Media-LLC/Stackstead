@@ -163,6 +163,7 @@ function api(role: string, extra: Record<string, Reply | ((b: unknown) => Reply)
 		},
 		[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		[`GET ${W}/services/web1/metrics?range=24h`]: { body: metrics(spike) },
+		[`GET ${W}/services/web1/metrics?range=24h&compare=day`]: { body: metrics(spike) },
 		[`GET ${W}/services/web1/metrics?range=1h`]: { body: metrics(spike) },
 		[`GET ${W}/projects/p1/limits`]: { body: { limits: [] } },
 		[`GET ${W}/projects/p1/notifications`]: {
