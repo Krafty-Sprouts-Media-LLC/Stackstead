@@ -180,12 +180,25 @@ func OwnAddress(ctx context.Context, q db.Querier, wsID, databaseID, appID uuid.
 }
 
 // addressKey is the variable a database's address goes in for an app: the
-// first linked PostgreSQL gets DATABASE_URL, the others DATABASE_URL_<NAME>
-// (as Automatic fills them in).
+// first linked PostgreSQL, MariaDB or MySQL gets DATABASE_URL, the others
+// DATABASE_URL_<NAME>; a ClickHouse the same with CLICKHOUSE_URL (as
+// Automatic fills them in).
 func addressKey(ctx context.Context, q db.Querier, wsID, databaseID, appID uuid.UUID) (string, error) {
+	var engine string
+	err := q.QueryRow(ctx, `select coalesce(settings->'database'->>'engine', '') from services where id = $1 and workspace_id = $2`, databaseID, wsID).Scan(&engine)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	base := cmpOr(baseVariable(engine), "DATABASE_URL")
+	var same []string // the engines whose addresses go in the same variable
+	for _, e := range userEngines {
+		if baseVariable(e) == base {
+			same = append(same, e)
+		}
+	}
 	rows, err := q.Query(ctx, `select d.id, d.name from database_links l join services d on d.id = l.database_id
-		where l.service_id = $1 and d.workspace_id = $2 and d.settings->'database'->>'engine' in ('postgres', 'mariadb', 'mysql')
-		order by l.created_at, d.name`, appID, wsID)
+		where l.service_id = $1 and d.workspace_id = $2 and d.settings->'database'->>'engine' = any($3)
+		order by l.created_at, d.name`, appID, wsID, same)
 	if err != nil {
 		return "", err
 	}
@@ -199,13 +212,13 @@ func addressKey(ctx context.Context, q db.Querier, wsID, databaseID, appID uuid.
 		}
 		if id == databaseID {
 			if first {
-				return "DATABASE_URL", nil
+				return base, nil
 			}
-			return "DATABASE_URL_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")), nil
+			return base + "_" + strings.ToUpper(strings.ReplaceAll(name, "-", "_")), nil
 		}
 		first = false
 	}
-	return "DATABASE_URL", rows.Err()
+	return base, rows.Err()
 }
 
 // Jobs sends a job to a server's helper and waits for its answer.
@@ -414,16 +427,16 @@ func (u *Users) password(ctx context.Context, id uuid.UUID) (string, error) {
 	return string(pw), err
 }
 
-// makeMissing makes a user for each linked app of a running PostgreSQL that
+// makeMissing makes a user for each linked app of a running database that
 // has none, and finishes ones whose making did not finish.
 func (u *Users) makeMissing(ctx context.Context) error {
 	rows, err := u.Pool.Query(ctx, `select d.workspace_id, l.database_id, l.service_id from database_links l
 		join services d on d.id = l.database_id join services s on s.id = l.service_id
-		where d.settings->'database'->>'engine' in ('postgres', 'mariadb', 'mysql') and d.status = 'running'
+		where d.settings->'database'->>'engine' = any($2) and d.status = 'running'
 		and not exists (select 1 from database_users x where x.database_id = l.database_id and x.service_id = l.service_id
 			and x.active and (x.made_at is not null or x.proof_at > $1))
 		and `+moves.NotMovingSQL("d.environment_id")+` -- held until the move ends (#546)
-		order by l.created_at`, u.now().Add(-proveAgainAfter))
+		order by l.created_at`, u.now().Add(-proveAgainAfter), userEngines)
 	if err != nil {
 		return err
 	}
@@ -577,7 +590,7 @@ func (e *NamedAgainError) Error() string { return e.Words }
 // MakeForApp makes app's users that are not made yet, now: a deploy runs it
 // before the app's release step and start, as the app's address names its
 // user from the start and the app could not sign in until the minute's loop
-// made it (#96). A MariaDB or MySQL database not running yet is left to that
+// made it (#96). A MariaDB, MySQL or ClickHouse part not running yet is left to that
 // loop. A user that had to take another name fails it: the app's address
 // must name the new one, so it needs another deploy.
 //
@@ -598,9 +611,9 @@ func (u *Users) MakeForApp(ctx context.Context, ws, appID uuid.UUID, deploying .
 		join services d on d.id = x.database_id
 		join database_links l on l.database_id = x.database_id and l.service_id = x.service_id
 		where x.workspace_id = $1 and x.service_id = $2 and x.active and x.made_at is null
-		and d.settings->'database'->>'engine' in ('mariadb', 'mysql')
+		and d.settings->'database'->>'engine' = any($3)
 		and `+moves.NotMovingSQL("d.environment_id")+`
-		order by d.name`, ws, appID)
+		order by d.name`, ws, appID, ownDatabaseEngines)
 	if err != nil {
 		return false, err
 	}
