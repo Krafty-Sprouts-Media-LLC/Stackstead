@@ -28,7 +28,7 @@ function mark8(a) {
   return drawMark82(identityFor82('app',a))
 }
 const navigation8 = [
-  ['','dashboard','Overview'],['apps','box','Apps'],['deployments','rocket','Deployments'],['servers','server','Servers'],
+  ['','dashboard','Overview'],['apps','box','Apps'],...(LATER?[['templates','templates10','Templates']]:[]),['deployments','rocket','Deployments'],['servers','server','Servers'],
   ['addresses','globe','Addresses'],['backups','database','Backups'],['alerts','bell','Alerts'],['activity','pulse','Activity']
 ]
 function top8(){

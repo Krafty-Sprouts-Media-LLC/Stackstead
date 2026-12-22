@@ -9,7 +9,7 @@ async function run(){
  const errors=[]
  p.on('pageerror',e=>errors.push(e.message))
  p.setDefaultTimeout(8000)
- const go=async (r,later='')=>{await p.goto(url+later+'#/'+r);await p.waitForTimeout(100)}
+ const go=async (r,now='')=>{await p.goto(url+now+'#/'+r);await p.waitForTimeout(100)}
  const key=k=>p.keyboard.press(k)
  const check=async s=>assert.ok(await p.locator(s+':focus').count(),'Expected focus on '+s)
  const start=async s=>{await p.locator(s).first().focus();await key('Enter')}
@@ -54,7 +54,7 @@ async function run(){
  await check('[data-choice=staging]')
  await key('Escape');await check('#ds-more')
  await key('Escape');await check('#ds-menu')
- await go('app/telema/settings','?later=1')
+ await go('app/telema/settings')
  await start('[data-act=editMark82]');await key('Escape')
  await check('[data-act=editMark82]')
  await p.setViewportSize({width:375,height:820})

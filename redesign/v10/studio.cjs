@@ -11,7 +11,7 @@ async function test(){
  p.on('pageerror',e=>errors.push(e.message))
  p.on('request',r=>{if(/^https?:/.test(r.url()))errors.push(r.url())})
  const click=s=>p.locator(s).first().click()
- const go=async path=>{await p.goto(url('stackstead-v10.html')+'?later=1#/'+path);await p.waitForTimeout(80)}
+ const go=async path=>{await p.goto(url('stackstead-v10.html')+'#/'+path);await p.waitForTimeout(80)}
  const fit=async selectors=>assert.deepEqual(await p.evaluate(s=>Array.from(document.querySelectorAll(s)).filter(x=>x.clientWidth&&x.scrollWidth>x.clientWidth+4).map(x=>[x.className,x.clientWidth,x.scrollWidth]),selectors),[])
  await go('app/bingegy')
  assert.ok(await p.locator('a[href="#/design"]').count(),'Design System navigation')

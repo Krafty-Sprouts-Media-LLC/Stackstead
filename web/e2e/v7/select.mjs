@@ -75,6 +75,9 @@ export function drawingOf(page) {
 	return drawing
 }
 
+/** The file a page is compared with. v10 also draws what is planned (#2091); `?now=1` leaves that out. */
+export const drawingPage = (page) => (drawingOf(page) === 'v10' ? 'v10/index.html?now=1' : 'v7/index.html')
+
 /** The widths a page is compared at: its own, else its drawing's. */
 export const widthsOf = (page) => page.widths ?? WIDTHS[drawingOf(page)]
 

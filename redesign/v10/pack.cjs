@@ -24,6 +24,10 @@ writeFileSync(resolve(__dirname,output),bundle)
 }
 buildPreview('flow.html','bingegy-map.html')
 buildPreview('index.html','stackstead-v10.html','app/telema/settings')
-buildPreview('index.html','add-an-app.html','new/app')
 buildPreview('index.html','design-system.html','design')
 buildPreview('index.html','bingegy-orbit.html','app/bingegy?view=orbit')
+
+buildPreview('index.html','add-app.html','new/app')
+buildPreview('index.html','templates.html','templates')
+
+buildPreview('index.html','database.html','app/telema/database/pg')

@@ -32,12 +32,14 @@ const protected81=p=>p.managed||p.diskGb
 function backup81(a){
   const parts=a.parts.filter(protected81)
   const progress=S.bk[a.id]
+  const first=a.nightly10!==undefined&&!a.lastBackup10
   return `<article class="backup81"><a href="#/app/${a.id}">${mark8(a)}<span><b>${esc(a.name)}</b><small>${parts.map(p=>esc(p.name)).join(', ')}</small></span></a>
     <span>${progress?`<progress value="${progress}" max="100"></progress> ${Math.round(progress)}%`:
-      `${ic('check','sm ok-t')} ${clock(S.backups.lastAt+(a.name.length%9)*MIN)}<small>${fmtMb(sum(parts,p=>p.diskGb||0)*180)} saved</small>`}</span>
+      first?(a.nightly10?'Scheduled':'Off')+'<small>No backups yet</small>':
+      `${ic('check','sm ok-t')} ${clock(a.lastBackup10||S.backups.lastAt+(a.name.length%9)*MIN)}<small>${fmtMb(sum(parts,p=>p.diskGb||0)*180)} saved</small>`}</span>
     <div class="actions81"><button class="btn sm" data-act="bkNow" data-a="${a.id}" ${progress?'disabled':''}>Back up now</button>
-    <button class="btn sm" data-act="bkRestore" data-a="${a.id}">Restore</button>
-    ${parts.some(p=>p.kind==='db'&&p.managed)?`<button class="tool8" data-act="bkDownload" data-a="${a.id}" aria-label="Download ${esc(a.name)} database backup">${ic('download','sm')}</button>`:''}</div></article>`
+    <button class="btn sm" data-act="bkRestore" data-a="${a.id}" ${first?'disabled':''}>Restore</button>
+    ${!first&&parts.some(p=>p.kind==='db'&&p.managed)?`<button class="tool8" data-act="bkDownload" data-a="${a.id}" aria-label="Download ${esc(a.name)} database backup">${ic('download','sm')}</button>`:''}</div></article>`
 }
 VIEWS.backups=()=>{
   const apps=S.apps.filter(a=>a.parts.some(protected81)), other=S.apps.filter(a=>!apps.includes(a))

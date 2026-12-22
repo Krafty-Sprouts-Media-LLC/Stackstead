@@ -18,8 +18,8 @@ function global82(compact) {
     <a class="brand8" href="#/" aria-label="Stackstead overview">${brand8}<span>Stackstead</span></a>
     <nav class="rail8" aria-label="Workspace">
       <button class="add82" data-act="create82" aria-label="Create or import">${ic('plus')}<span>New</span></button>
-      ${navigation8.slice(0,4).map(link).join('')}
-      <hr>${navigation8.slice(4).map(link).join('')}
+      ${navigation8.slice(0,5).map(link).join('')}
+      <hr>${navigation8.slice(5).map(link).join('')}
       <h3><span>Pinned apps</span><button data-act="pins8" aria-label="Manage pinned apps" data-tip="Manage pinned apps">${ic('pin','sm')}</button></h3>
       ${pins.map(a=>`<a class="pin8" aria-label="${esc(a.name)}" href="#/app/${a.id}" ${R.name==='app'&&R.id===a.id?'aria-current="location"':''}>${mark8(a)}<span>${esc(a.name)}</span><i class="dot8 ${appState(a).tone}"></i></a>`).join('')}
     </nav>
@@ -45,7 +45,7 @@ function partList82(a) {
     }).join('')}`
 }
 
-const tabIcons82 = {overview:'dashboard',deployments:'rocket',metrics:'chart',logs:'logs',terminal:'terminal',files:'files',variables:'braces',domains:'globe',settings:'gear',activity:'pulse'}
+const tabIcons82 = {overview:'dashboard',deployments:'rocket',metrics:'chart',logs:'logs',terminal:'terminal',files:'files',database:'database',variables:'braces',domains:'globe',settings:'gear',activity:'pulse'}
 function resource82(item,isApp) {
   const section = isApp?'apps':'servers'
   const tabs = Array.from(document.querySelectorAll('#page > .tabs a'))

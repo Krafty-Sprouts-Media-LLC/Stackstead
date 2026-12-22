@@ -65,7 +65,7 @@ function tabFiles7(a) {
 	const f = (S.ui.files = S.ui.files || {})
 	const v = vols.find((x) => x.id === f.vol) || vols[0]
 	if (v && f.vol !== v.id) { f.vol = v.id; f.path = f.path || '' }
-	const on = v && S.ui.sftp && S.ui.sftp[v.id]
+	const on=v && S.ui.sftp?.[v.id]>Date.now()
 	const rail = `<aside class="l7-rail" aria-label="Where files are kept">
 		<div class="l7-fs">
 			<p class="l7-cap">On ${esc(a.server)}</p>
@@ -73,7 +73,7 @@ function tabFiles7(a) {
 		</div>
 		${ext.length ? `<div class="l7-fs"><p class="l7-cap">Off the server</p>${ext.map((p) => `<div class="f7-ext">${ic(partIcon(p), 'sm')}<span><b>${esc(p.name)}</b><span>${esc(p.tech)}. Browse it in its own dashboard; ${esc(a.name)} reaches it with its <a class="link" href="#/app/${a.id}/variables">S3_ variables</a>.</span></span></div>`).join('')}</div>` : ''}
 		${v ? `<div class="f7-sftp">
-			<p class="h">SFTP for <span class="mono">${esc(v.id)}</span> ${on ? '<span class="tag ok">On until 5 Dec</span>' : '<span class="tag">Off</span>'}</p>
+			<p class="h">SFTP for <span class="mono">${esc(v.id)}</span> ${on ? '<span class="tag ok">Until '+esc(when(S.ui.sftp[v.id]))+'</span>' : '<span class="tag">Off</span>'}</p>
 			${on ? `<dl><div><dt>Host</dt><dd class="mono">apps-01.kraftysprouts.app</dd></div><div><dt>Port</dt><dd class="mono">2222</dd></div><div><dt>User</dt><dd class="mono">${esc(a.id)}-${esc(v.id)}</dd></div><div><dt>Sign in</dt><dd>Your SSH key</dd></div></dl>
 				<button class="btn sm" data-act="sftpOff" data-a="${v.id}">Turn off</button>`
 			: `<p class="small muted">For FileZilla or a script. Only this folder, your SSH key, off by itself after 7 days.</p><button class="btn sm" data-act="sftpOn" data-a="${v.id}">Turn on for 7 days</button>`}
@@ -84,14 +84,14 @@ function tabFiles7(a) {
 	if (!v) return `<div class="l7 f7">${rail}<section class="f7-empty">${ic('files')}<div><p class="t">${esc(a.name)} keeps no files on ${esc(a.server)}</p><p class="c">${ext.length ? `Its uploads go to ${esc(ext.map((p) => p.name).join(' and '))}, outside the server. Its data is in its databases, which Backups keep.` : 'Its data is in its databases, which Backups keep.'}</p></div></section></div>`
 
 	const segs = f.path ? f.path.split('/') : []
-	const rows = (v.tree[f.path] || []).slice().sort((x, y) => (x[1] === y[1] ? x[0].localeCompare(y[0]) : x[1] === 'dir' ? -1 : 1))
+	const rows = folderRows10(v,f.path).slice().sort((x, y) => (x[1] === y[1] ? x[0].localeCompare(y[0]) : x[1] === 'dir' ? -1 : 1))
 	const q = (S.ui.fileQ || '').toLowerCase()
 	const shown = q ? rows.filter((r) => r[0].toLowerCase().includes(q)) : rows
 	const open = f.open && rows.find((r) => r[0] === f.open)
-	const text = open && /\.(txt)$|^\./.test(open[0])
+	const text = open && isText10(open)
 	const side = open ? `<aside class="f7-open">
 		<div class="f7-oh">${ic('braces', 'sm')}<b class="mono">${esc(open[0])}</b><span class="small muted">${gbWords(open[2])} · changed ${daysAgo(open[3])}</span><span class="spacer"></span><button class="btn ghost icon sm" data-act="f7Close" aria-label="Close">${ic('x', 'sm')}</button></div>
-		${text ? `<textarea class="f7-edit mono" spellcheck="false">${open[0] === 'robots.txt' ? 'User-agent: *\nDisallow: /admin\nSitemap: https://temecms.com/sitemap.xml' : '*\n!.gitignore'}</textarea>
+		${text ? `<textarea id="fileText10" aria-label="Edit file" class="f7-edit mono" data-in="textDraft10" spellcheck="false">${esc(fileText10(open))}</textarea>
 			<div class="row-flex" style="gap:6px"><button class="btn sm primary" data-act="fileSave" data-a="${esc(open[0])}">Save</button><button class="btn sm ghost" data-act="fileDownload" data-a="${esc(open[0])}">${ic('download', 'sm')}Download</button><span class="small muted">The part reads it at once.</span></div>`
 		: `<p class="small muted">Not text, so it is not shown here.</p><div><button class="btn sm" data-act="fileDownload" data-a="${esc(open[0])}">${ic('download', 'sm')}Download</button></div>`}
 	</aside>` : ''
@@ -105,7 +105,7 @@ function tabFiles7(a) {
 				</nav>
 				<span class="small muted mono f7-path">${esc(v.path)}${f.path ? '/' + esc(f.path) : ''}</span>
 				<span class="spacer"></span>
-				<label class="searchbox f7-q">${ic('search', 'sm')}<input id="file-q" class="input" data-in="fileQ" placeholder="Find in this folder" value="${esc(S.ui.fileQ || '')}"></label>
+				<label class="searchbox f7-q">${ic('search', 'sm')}<input id="file-q" aria-label="Find in this folder" class="input" data-in="fileQ" placeholder="Find in this folder" value="${esc(S.ui.fileQ || '')}"></label>
 				<button class="btn sm" data-act="fileFolder">${ic('plus', 'sm')}New folder</button>
 				<button class="btn sm primary" data-act="fileUpload">${ic('upload', 'sm')}Upload</button>
 			</div>
@@ -116,12 +116,12 @@ function tabFiles7(a) {
 						<button class="f7-name" data-act="${kind === 'dir' ? 'fileGo' : 'fileOpen'}" data-a="${kind === 'dir' ? esc((f.path ? f.path + '/' : '') + n) : esc(n)}">${ic(kind === 'dir' ? 'files' : 'braces', 'sm')}<span class="${kind === 'dir' ? '' : 'mono'}">${esc(n)}</span></button>
 						<span class="num">${gbWords(g)}</span>
 						<span>${daysAgo(d)}</span>
-						<span class="f7-acts"><button class="btn ghost icon sm" data-tip="Download${kind === 'dir' ? ' as .tar.gz' : ''}" aria-label="Download ${esc(n)}" data-act="fileDownload" data-a="${esc(n)}">${ic('download', 'sm')}</button><div class="rel"><button class="btn ghost icon sm" data-act="menu" data-a="f7-${esc(n)}" aria-label="More">${ic('more')}</button>${S.ui.menu === 'f7-' + n ? `<div class="menu" style="right:0;top:34px"><button data-act="fileRename" data-a="${esc(n)}">${ic('logs')}Rename</button><div class="sep"></div><button class="bad-t" data-act="fileDelete" data-a="${esc(n)}">${ic('trash')}Delete</button></div>` : ''}</div></span>
+						<span class="f7-acts"><button class="btn ghost icon sm" data-tip="Download${kind === 'dir' ? ' folder listing' : ''}" aria-label="Download ${esc(n)}" data-act="fileDownload" data-a="${esc(n)}">${ic('download', 'sm')}</button><div class="rel"><button class="btn ghost icon sm" data-act="menu" data-a="f7-${esc(n)}" aria-label="More actions for ${esc(n)}">${ic('more')}</button>${S.ui.menu === 'f7-' + n ? `<div class="menu" style="right:0;top:34px"><button data-act="fileRename" data-a="${esc(n)}">${ic('logs')}Rename</button><div class="sep"></div><button class="bad-t" data-act="fileDelete" data-a="${esc(n)}">${ic('trash')}Delete</button></div>` : ''}</div></span>
 					</div>`).join('') || `<p class="empty" style="padding:28px 18px">${q ? 'Nothing here matches.' : 'This folder is empty. Drop files here, or Upload.'}</p>`}
 				</div>
 				${side}
 			</div>
-			<p class="small muted" style="margin-top:10px">Drop files anywhere on the list to upload them here. ${esc(v.id)} is used by ${v.parts.map(esc).join(' and ')}${v.parts.length > 1 ? ': a change is seen by each at once' : ''}.</p>
+			<p class="small muted" style="margin-top:10px">Drop sample files here. Changes stay in this tab until you reload. ${esc(v.id)} is used by ${v.parts.map(esc).join(' and ')}${v.parts.length > 1 ? ': a change is seen by each at once' : ''}.</p>
 		</section>
 	</div>`
 }

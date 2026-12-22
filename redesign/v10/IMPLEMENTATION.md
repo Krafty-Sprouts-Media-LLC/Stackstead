@@ -14,6 +14,8 @@ Start with section 1. The tables below identify where to implement each decision
 | `index.html` | Editable workspace overview | Local files in this directory and `core/` |
 | `stackstead-v10.html` | Telema app identity | Generated from `index.html` |
 | `bingegy-orbit.html` | Bingegy with Orbit and its inspector | Same dashboard with a different starting route |
+| `add-app.html` | Source selection and app setup | Same dashboard at `#/new/app` |
+| `templates.html` | Template catalog and detail dialog | Same dashboard at `#/templates` |
 | `design-system.html` | Interactive component states, typography, colours and icons | Same dashboard at `#/design` |
 | `bingegy-map.html` | Separate traffic experiment | `flow.html`, `flow.js` and `flow.css` |
 
@@ -85,7 +87,8 @@ Moving markers illustrate declared dependencies. They do not establish that a re
 | --- | --- | --- |
 | Home and lists | `views.js`, `performance.js`, `overview.js` | `routes/home` and `routes/apps`. Retain widget order, pins, filters, list, cards and map views. |
 | App overview | `#/app/telema` | `AppPage.tsx` and `AppTop.tsx`. Preserve environment, current deployment, warning, Orbit, inspector and metrics. |
-| App creation | `#/new/app`, `identity.js` | `AddAppPage.tsx` and related parts. Retain all supported production source types. The sample repository flow covers only part of the production feature set. |
+| Templates | `templates.js`, `creation.css` | Use workspace-scoped catalog data, service requirements, versioned deployment definitions and saved preferences. Display only supported services. |
+| App creation | `#/new/app`, `core/views/add-app.js`, `sources.js`, `creation.js`, `identity.js` | `AddAppPage.tsx` and related parts. Retain all supported production source types. Keep source validation on the control server. The sample Compose reader and template plans are UI fixtures. |
 | Settings | `preferences.js` | `AppSettings.tsx` and server/workspace routes. One group per page, cross-group search, changed-only mode, visible apply timing, safe discard and separate danger section. |
 | Variables and domains | `interiors.js`, `management.js` | `AppVariables.tsx` and `AppDomains.tsx`. Mask secrets, distinguish staged changes, and show address and certificate states. |
 | Environments and deployments | `operations.js`, `interiors.js` | `AppEnvironments.tsx`, `AppDeployments.tsx` and deployment routes. Match history to deployment IDs. Show the failed step, active version and safe next action. |
@@ -109,3 +112,9 @@ Run the commands in `README.md`. Check desktop and phone, both colour themes, ke
 
 The route audit checks page rendering, visible control names, declared event handlers, route links, layout bounds and graph membership. The scripted workflow checks exercise selected actions. They do not certify every possible interaction, assistive technology, backend state or browser.
 
+
+## 8. Service and migration workflows
+
+`workflows.js` owns the shared native dialog, keyboard focus return, service configuration, CI examples, upgrade trials and simulated tunnel sessions. `workflows.css` styles these views and the migration planner. `advanced.js` provides build, release, address and starting-data choices to `creation.js`. `migrations.js` carries decisions and app drafts across the migration stages. `volumes.js` keeps file edits and uploads in browser memory. `workflows.cjs` exercises these interactions using offline Chrome.
+
+For production, use server-provided capabilities, engine versions, capacity checks and authorisation. Keep every actual infrastructure change on the action registry path. Never use the sample counts, timers or local state to decide that an upgrade or move is safe. See `V10-REVIEW.md` for the supported examples and remaining differences.

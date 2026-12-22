@@ -125,7 +125,7 @@ function inspector81(a,p){
     <dl>${(p.external?[['Provider',esc(p.tech)]]:[['CPU',live('pcpu',id)],['Memory',live('pmem',id)],['Restarts today',p.restarts],['Copies',p.running+' of '+p.copies]]).map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
     ${orbitMode82(a,orbitParts82(a))==='orbit'?orbitHistory82(a,p):''}
     ${links.length?`<div class="related81">${links.map(x=>`<button class="link" data-act="pick81" data-a="${x.id}">${partMark82(x,a,'sm')} ${esc(x.name)}</button>`).join('')}</div>`:''}
-    <footer>${p.external?jump8('app/'+a.id+'/variables','Variables'):`<a class="btn sm" href="#/app/${a.id}/logs" data-act="partLogs81" data-a="${p.id}">${ic('logs','sm')}Logs</a><a class="btn sm" href="#/app/${a.id}/terminal" data-act="termPartGo" data-a="${p.id}">${ic('terminal','sm')}Terminal</a>`}
+    <footer>${canBrowse10(p)?`<a class="btn primary sm" href="#/app/${a.id}/database/${p.id}">${ic("database","sm")}Look inside</a>`:""}${p.external?jump8('app/'+a.id+'/variables','Variables'):`<a class="btn sm" href="#/app/${a.id}/logs" data-act="partLogs81" data-a="${p.id}">${ic('logs','sm')}Logs</a><a class="btn sm" href="#/app/${a.id}/terminal" data-act="termPartGo" data-a="${p.id}">${ic('terminal','sm')}Terminal</a>`}
     <button class="btn sm" data-act="details81">Details</button></footer></aside>`
 }
 ACT.details81=()=>{W.expanded81=!W.expanded81;render();$('.pdetail')?.scrollIntoView({block:'nearest'})}

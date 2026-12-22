@@ -1,7 +1,7 @@
 // Offline identity and control regressions for the portable V10 demo.
 const {chromium}=require('./browser-test.cjs')
 const assert=require('node:assert/strict')
-const url=require('node:url').pathToFileURL(__dirname+'/'+(process.argv[2]||'index.html')).href+'?later=1' // icons are drawn for later (#2091)
+const url=require('node:url').pathToFileURL(__dirname+'/'+(process.argv[2]||'index.html')).href
 async function run(){
  const b=await chromium.launch({channel:'chrome'})
  try{
@@ -60,10 +60,9 @@ async function run(){
  await p.setViewportSize({width:1280,height:820})
  await go('new/app');await click('[data-act=pickRepo][data-a=happy]');await open()
  await mode('library');await click('[data-icon=laravel]');await save()
- await p.locator('#add-proposal .newidentity82 [data-source=library]').waitFor()
+ await p.locator('#add-proposal .identityrow82 [data-identity="new:happy"][data-source=library]').waitFor()
+ await p.locator('#add-sum [data-identity="new:happy"][data-source=library]').waitFor()
  await p.fill('[data-in=addVal]','demo-only')
- // On this server: On GitHub only makes the app and offers the workflow.
- await click('.where-pick label:nth-child(2)')
  await click('[data-act=addDeploy]')
  await p.waitForFunction(()=>S.add.phase==='live',null,{timeout:24000})
  await p.locator('.toast [data-identity="app:happy"][data-source=library]').waitFor()

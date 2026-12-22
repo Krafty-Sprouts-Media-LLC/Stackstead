@@ -263,6 +263,9 @@ jobs:
       - run: node redesign/v10/truth.cjs stackstead-v10.html
       - run: node redesign/v10/review.cjs stackstead-v10.html
       - run: node redesign/v10/access.cjs stackstead-v10.html
+      - run: node redesign/v10/creation.cjs stackstead-v10.html
+      - run: node redesign/v10/workflows.cjs stackstead-v10.html
+      - run: node redesign/v10/database.cjs database.html
   web-check:
     needs: changes
     if: needs.changes.outputs.web == 'true'

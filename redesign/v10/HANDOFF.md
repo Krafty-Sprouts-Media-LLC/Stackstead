@@ -2,17 +2,17 @@
 
 For whoever builds it, a person or an agent. **v10 replaces v7** (owner, 2026-12-22): it is the one drawing new screen work follows. v6 and v7 stay in the repository only for the checks of pages not rebuilt yet, and go when the last one is.
 
-Open `redesign/v10/stackstead-v10.html` in a browser; it works offline. `IMPLEMENTATION.md` says how each piece behaves, `AGENTS.md` (repository root) how work is done here, and issue #2046 holds the plan. Where they disagree, this file wins for the redesign.
+Open `redesign/v10/stackstead-v10.html?now=1` in a browser; it works offline. **Always with `?now=1`**: that is the drawing with only what Stackstead has. Without it, the drawing also shows what is planned. `IMPLEMENTATION.md` says how each piece behaves, `AGENTS.md` (repository root) how work is done here, and issue #2046 holds the plan. Where they disagree, this file wins for the redesign.
 
 ## The rules
 
 1. **Screens only.** Change `web/`. Do not change the Go services, the API, the database or the helper. A screen that needs data it does not have gets an issue labelled `task` and is built without that piece.
-2. **Never show what Stackstead does not know.** No sample numbers, no guesses. Everything in #2091 is for later: it is hidden in the drawing and shows only with `?later=1`. Do not build it.
+2. **Never show what Stackstead does not know.** No sample numbers, no guesses. Everything in #2091 is for later: `?now=1` hides it. Do not build it.
 3. **Nothing is lost.** Every action, setting, state and message the dashboard has today is still there after a page is rebuilt. If v10 does not draw something, keep it, in v10's components. Say in the pull request where each moved.
 4. **Short words.** A label, a number, one plain sentence where it is needed. No paragraph explaining how something works; that goes in a tooltip or the guides. Keep today's messages unless the drawing has a shorter one that is as true.
 5. **Memory is measured.** Room for new apps is `roomBytes` from the API. A limit is a ceiling, shown as "used / limit". Nothing is "set aside" or "reserved", and an app whose limits are more than the room is said to be **Tight**, never refused (#2050).
 6. **Roles.** The drawing shows an owner. Viewers, developers and admins keep exactly what they can see and do today; the server decides, and the screen hides what it would refuse.
-7. **Every state.** Loading, empty, no match, error with a way to try again, server not connected, long names. The Design System page (`design-system.html?later=1`) draws their look.
+7. **Every state.** Loading, empty, no match, error with a way to try again, server not connected, long names. The Design System page (`design-system.html`, without `?now=1`) draws their look.
 8. **Light, dark, 390 px to 1920 px, keyboard only, reduced motion.** All of them, on every page.
 9. **Tokens and shared pieces only.** Colours, sizes and corners come from `web/src/styles.css`; shared pieces live in `web/src/components/`. Do not copy the drawing's CSS or its class names. `web/src/test/drift.test.ts` enforces it.
 
@@ -90,7 +90,7 @@ Routes and files are in `web/src/test/parity.ts`. Open the drawing at `#/<place>
 | Environments | `#/app/telema/environments` | Previews' rules and passwords |
 | Its tabs | `#/app/telema/deployments`, `metrics`, `logs`, `terminal`, `files`, `variables`, `domains` | SFTP; Only this path on an address; upload limits |
 | App settings | `#/app/telema/settings` | Every line in `AppSettings.tsx` and `part/settings/`; moving to a managed database; backups to any second |
-| Add an app | `#/new/app`, or `add-an-app.html` alone: source, review, first deploy | Shared variables; which Compose file is read, when there are several; the To do an app starts with; looking for data an earlier run left; Import a Compose file again |
+| Add an app | `#/new/app`, or `add-app.html` alone: source, configure, deploy | A Compose file with more than four services, or that builds; running a database as written instead of managed, and its files; shared variables; which Compose file is read, when there are several; the To do an app starts with; looking for data an earlier run left; Import a Compose file again |
 | Deployments, one deployment | `#/deployments`, `#/deploy/d-3118` | The plain words of what happened (below) |
 | Servers, a server | `#/servers`, `#/server/apps-01`, `/logs`, `/terminal`, `/settings` | Volumes nothing uses (Review); updates of the helper; a server that is away |
 | Control server | `#/server/control-01`, `/logs`, `/activity`, `/settings` | Moving it; its recovery |
@@ -98,16 +98,21 @@ Routes and files are in `web/src/test/parity.ts`. Open the drawing at `#/<place>
 | Backups, a restore | `#/backups`, `#/restore/telema` | Restore tests; kept restore points; deleted apps |
 | Alerts, Activity, Addresses | `#/alerts`, `#/activity`, `#/addresses` | |
 | Workspace settings | `#/settings` | Passkeys and two-step; the backup key and recovery kit |
-| Imports | `#/moves` | |
+| Imports | `#/moves` | Every step and refusal under `imports/`: the drawing shows a short sample |
+| Look inside a database | `#/app/telema/database/pg` | MariaDB, MySQL, Redis and ClickHouse; the owner's window for changes; the real SQL rules |
 | Signing in | `#/signin`, `#/forgot`, `#/setup`, `#/invite/m3x`, `#/github` | The two-step code |
 
 **One deployment.** v10 draws steps and a log. Since #1794 the page tells what happened in plain sentences, which the owner approved on 2026-12-11. Build v10's layout and keep those sentences in it.
 
 **Orbit** shows declared links between parts, never traffic. Its dots are decoration: never call them requests. Above ten parts, open on List.
 
+## Words the drawing uses about itself
+
+"Simulated deployment", "Preview", "sample", "example", "No server changes": the drawing says these because nothing in it is real. Never copy them into the dashboard. Use today's words there.
+
 ## Not redesigned yet
 
-These open in the drawing in v10's frame but are still v7 inside. **Do not build them from it.** They are being drawn: Add a server, the GitHub page, moves from Dokploy, the control server, the first run, signing in.
+These open in the drawing in v10's frame but are still v7 inside. **Do not build them from it.** They are being drawn: Add a server, the GitHub page, the control server, the first run, signing in.
 
 ## Checking your work
 

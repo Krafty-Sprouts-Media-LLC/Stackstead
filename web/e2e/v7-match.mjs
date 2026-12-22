@@ -14,7 +14,7 @@
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { PAGES } from './v7/pages.mjs'
-import { drawingOf, widthsOf } from './v7/select.mjs'
+import { drawingPage, widthsOf } from './v7/select.mjs'
 
 const DRAW = process.env.DRAW ?? 'http://localhost:5320'
 const LIVE = process.env.LIVE ?? 'http://localhost:5173'
@@ -313,7 +313,7 @@ async function probe(url) {
 
 /** The reason a stalled screen is reported with: both servers' response times and what each page waited for. */
 async function stallReport(trackers, pg) {
-	const lines = [await probe(`${LIVE}/`), await probe(`${DRAW}/${drawingOf(pg)}/index.html`)]
+	const lines = [await probe(`${LIVE}/`), await probe(`${DRAW}/${drawingPage(pg)}`)]
 	for (const t of trackers) {
 		const waiting = [...t.pending].map(([r, at]) => `${Math.round((Date.now() - at) / 1000)} s ${r.url()}`)
 		lines.push(
@@ -364,7 +364,7 @@ async function runScreen(pg, state, width, screen, trackers) {
 		const draw = await ctx.newPage()
 		trackers.push(track(draw, 'drawing'))
 		step = 'open the drawing'
-		await open(draw, `${DRAW}/${drawingOf(pg)}/index.html${state.draw ?? pg.draw}`)
+		await open(draw, `${DRAW}/${drawingPage(pg)}${state.draw ?? pg.draw}`)
 		await draw.waitForTimeout(1500)
 		step = 'prepareDraw of the page'
 		if (pg.prepareDraw) await pg.prepareDraw(draw)

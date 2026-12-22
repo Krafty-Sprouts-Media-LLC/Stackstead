@@ -26,10 +26,10 @@ function s2Thing(a, p) {
 	return (S.s2[id] ??= { id, app: a, part: p, name: p.name, set: {} })
 }
 /** The backup plan an app follows (the workspace's plans, made on Backups). */
-const s2Plan = (a) => (a.id === 'countlytics' ? { name: 'Every 6 hours', what: 'keep 4 a day for 7 days' } : { name: 'Nightly', what: '03:00, keep 7 daily and 4 weekly' })
+const s2Plan = (a) => a.nightly10===false ? {name:'Off',what:'No automatic backups'} : a.nightly10 ? {name:'Nightly',what:sVal('workspace',S.workspace,backupLine82)} : (a.id === 'countlytics' ? { name: 'Every 6 hours', what: 'keep 4 a day for 7 days' } : { name: 'Nightly', what: '03:00, keep 7 daily and 4 weekly' })
 /** The parts whose data is backed up; PostgreSQL also keeps every change. */
 const s2Kept = (a) => a.parts.filter((p) => !p.external && (p.managed || p.diskGb))
-const s2Pitr = (p) => p.kind === 'db' && p.managed && /PostgreSQL/.test(p.name)
+const s2Pitr = (p) => p.kind === 'db' && p.managed && (p.engine10 ? p.engine10==='postgres' : /PostgreSQL/i.test(p.name+' '+p.tech))
 /** Which kind of settings a part has. */
 function s2Scope(p) {
 	if (p.external) return 'pext'
@@ -64,14 +64,14 @@ SETTINGS.app2 = [
 			{ k: 'where', label: 'Where it builds', type: 'pick', apply: 'now', def: 'github', opts: () => [['github', 'On GitHub'], ['server', 'On this server']], tip: 'On GitHub, the images are built there and this server only runs them. On this server, it builds them itself on every push.' },
 			{ k: 'auto', label: 'Deploy on every push', type: 'switch', def: true, apply: 'now', tip: 'Off means it changes only when you press Deploy.' },
 			{ k: 'checks', label: "Wait for GitHub's checks", type: 'switch', def: true, apply: 'now', tip: 'If the repository runs tests on GitHub, deploy only once they pass.' },
-			{ k: 'buildOn', label: 'Builds run on', type: 'pick', apply: 'now', def: 'here', opts: (a) => [['here', 'Its own server'], ...hosts().filter((h) => h.id !== a.server && h.vcpu > 1).map((h) => [h.id, h.name])], tip: 'Building elsewhere keeps this server calm. Servers with one CPU are not offered.' },
+			{ k: 'buildOn', label: 'Builds run on', type: 'pick', apply: 'now', def: 'here', opts: (a) => [['github','GitHub'],['here', 'Its own server'], ...hosts().filter((h) => h.id !== a.server && h.vcpu > 1).map((h) => [h.id, h.name])], tip: 'Building elsewhere keeps this server calm. Servers with one CPU are not offered.' },
 			{ k: 'cache', label: 'Build cache', type: 'action', cta: 'Clear', run: (a) => toast('Build cache cleared', 'The next build of ' + a.name + ' starts clean.'), tip: 'Clear it when a build behaves strangely.' },
 		)
 		else out.push(
 			{ k: 'newer', label: 'When a new version is out', type: 'pick', def: 'tell', apply: 'now', opts: (a) => [['tell', 'Tell me, I deploy'], ['same', 'Deploy new ' + (a.tag || '1') + '.x by itself'], ['never', 'Do not look']], tip: 'A new major version always waits for you.' },
 			{ k: 'login', label: 'Registry login', type: 'info', value: 'None: a public image', hint: 'From the workspace', tip: 'Logins are kept once, in the workspace’s settings, and picked here.' },
 		)
-		out.push({ k: 'ci', label: 'Deploy from CI', type: 'action', cta: 'Show the step', run: (a) => toast('In the full build', 'The same token and step as the first version.', 'brand'), tip: 'For a repository that builds its own image in GitHub Actions.' })
+		out.push({ k: 'ci', label: 'Deploy from CI', type: 'action', cta: 'Show the step', run: a=>openCi10(a), tip: 'For a repository that builds its own image in GitHub Actions.' })
 		return out
 	} },
 	{ id: 'deploys', name: 'Deploy behaviour', icon: 'rocket', lines: [
@@ -147,8 +147,13 @@ SETTINGS.pcode = [
 
 SETTINGS.pdb = [
 	{ id: 'engine', name: 'Engine & version', icon: 'database', lines: (t) => [
-		{ k: 'version', label: 'Version', type: 'info', value: t.part.name, hint: t.part.tech, tip: 'A new major version is tried on a copy first; the old data is kept 7 days.' },
-		{ k: 'upgrade', label: 'Newer major version', type: 'action', cta: 'Try on a copy', run: () => toast('In the full build', 'A copy is upgraded and compared first.', 'brand') },
+		{ k: 'version', label: 'Version', type: 'info', value: t.part.version10||t.part.name, hint: t.part.tech, tip: 'A new major version is tried on a copy first; the old data is kept 7 days.' },
+		...(t.part.cache10 ? [
+			{ k: 'dataLimit', label: 'Data memory limit', type: 'info', value: t.part.cache10.maxMb ? t.part.cache10.maxMb + ' MB' : 'No limit' },
+			{ k: 'policy', label: 'Eviction policy', type: 'info', value: t.part.cache10.policy },
+			{ k: 'persistence', label: 'Persistence', type: 'info', value: {none:'None',aof:'Every write',rdb:'Periodic snapshots'}[t.part.cache10.persistence] },
+		] : []),
+		{ k: 'upgrade', label: 'Upgrade preview', type: 'action', cta: 'Try on a copy', run: t=>openTrial10(t) },
 	] },
 	{ id: 'size', name: 'Memory & CPU', icon: 'cpu', lines: (t) => {
 		const p = t.part, a = t.app, srv = srvOf(a.server)
@@ -163,7 +168,7 @@ SETTINGS.pdb = [
 		return [
 			{ k: 'by', label: 'Reached by', type: 'info', value: by.length ? by.map((x) => x.name).join(', ') : 'Nothing yet', tip: 'Each linked app has its own user; its address arrives as a variable.' },
 			...(t.part.kind === 'db' ? [{ k: 'pw', label: t.app.id + '_web', type: 'action', cta: 'Change password', hint: 'Signed in', run: () => toast('Changing the password', 'Set in the database and ' + t.app.name + ' together.', 'brand'), tip: 'The old one comes back if the app cannot sign in.' }] : []),
-			{ k: 'tunnel', label: 'Reach it from your computer', type: 'action', cta: 'Open a tunnel', run: () => toast('In the full build', 'A private tunnel for a database tool, closed after an hour.', 'brand') },
+			{ k: 'tunnel', label: 'Reach it from your computer', type: 'action', cta: tunnel10(t)?'View tunnel':'Open a tunnel', run: t=>openTunnel10(t) },
 		]
 	} },
 	{ id: 'backups', name: 'Backups', icon: 'shield', lines: (t) => [
@@ -272,4 +277,4 @@ function s2PartsList(a) {
 			<div class="sv"><span class="valtxt muted">${p.external ? 'Off the server' : fmtMb(p.memLimit)}</span>${ic('arrow', 'sm')}</div></a>`).join('')}</div>
 		<div class="row-flex" style="margin-top:12px"><button class="btn sm" data-act="s2AddPart">${ic('plus')}Add a part</button></div>`
 }
-ACT.s2AddPart = () => toast('In the full build', 'A database, a worker or a plain image; it appears in the picker.', 'brand')
+ACT.s2AddPart = () => newPart10(appOf(R.id))
