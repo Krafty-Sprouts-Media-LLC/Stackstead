@@ -873,7 +873,7 @@ func hostShared(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s services.Service
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, "domain-host:"+ws.String()+":"+host); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, `select s.name, s.environment_id, coalesce(d.path_prefix, '') from domains d join services s on s.id = d.service_id
+	rows, err := tx.Query(ctx, `select s.id, s.name, s.environment_id, coalesce(d.path_prefix, '') from domains d join services s on s.id = d.service_id
 		where d.workspace_id = $1 and lower(d.host) = lower($2) order by d.created_at`, ws, host)
 	if err != nil {
 		return err
@@ -881,14 +881,14 @@ func hostShared(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s services.Service
 	defer rows.Close()
 	for rows.Next() {
 		var name, p string
-		var env uuid.UUID
-		if err := rows.Scan(&name, &env, &p); err != nil {
+		var id, env uuid.UUID
+		if err := rows.Scan(&id, &name, &env, &p); err != nil {
 			return err
 		}
 		switch {
 		case env != s.EnvironmentID:
 			return actions.Invalid(host + " is already on one of your other apps. One address can be shared only by parts of the same app, each with its own path.")
-		case p == path && path == "":
+		case p == path && path == "" && id != s.ID:
 			return actions.Invalid(host + " is already on " + name + ". To share it, give this part its own path, such as /api, with Only this path.")
 		case p == path:
 			return actions.Invalid(host + path + " is already on " + name + ".")
