@@ -2,7 +2,7 @@
 // and a check-in on a schedule (#737).
 import { describe, expect, it } from 'vitest'
 import { rhythm } from '@/api/uptime'
-import { uploadWords } from '@/routes/apps/part/settings/Domains'
+import { uploadWords } from '@/routes/apps/AppDomains'
 
 describe('upload limits', () => {
 	it('says the standard for 0, and MB or GB', () => {

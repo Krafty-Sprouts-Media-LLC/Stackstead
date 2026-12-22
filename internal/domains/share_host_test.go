@@ -24,7 +24,15 @@ func TestOneHostOnTwoPartsByPath(t *testing.T) {
 	_, _ = f.pool.Exec(ctx, `update services set live_settings = settings, live_image = image, live_tag = tag where id = $1`, jobs)
 
 	f.must(t, admin, "domain.add", map[string]any{"serviceId": f.web, "host": "count.example.com"})
+	if _, err := f.pool.Exec(ctx, `update domains set cert = '{"host":"count.example.com","notAfter":"2027-03-01T00:00:00Z"}'`); err != nil {
+		t.Fatal(err)
+	}
 	f.must(t, admin, "domain.add", map[string]any{"serviceId": jobs, "host": "Count.example.com", "pathPrefix": "/ingest"})
+	// The host's certificate is jobs' address's too, from the start (#2093).
+	var certs int
+	if err := f.pool.QueryRow(ctx, `select count(*) from domains where cert->>'notAfter' = '2027-03-01T00:00:00Z'`).Scan(&certs); err != nil || certs != 2 {
+		t.Fatalf("addresses with the host's certificate = %d, %v; want both", certs, err)
+	}
 
 	// Both route, /ingest to jobs and the rest to web.
 	if err := f.eng.PushDesired(ctx, f.srv, nil); err != nil {

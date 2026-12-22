@@ -7,6 +7,15 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.4.3] - 2026-12-22
+
+One address can be split between two parts from the dashboard. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **Only this path is on the app's Addresses page** (#2093). 2.4.1 let two parts of an app share an address by path, and the guide and the messages pointed to **Only this path**, but no page showed it. It is now under **More options** when you add an address, with a password, www, http to https, and Cloudflare's proxy. Typing the path with the address, such as `count.example.com/ingest`, works too; before, the path was dropped without a word.
+- **An address for a path says so** (#2093): its row shows the path and the part it reaches, **Open** and **Copy** include it, and **Make main**, which is not possible for one, is no longer offered. It takes the certificate the address already has at once, instead of saying it is being issued.
+
 ## [2.4.2] - 2026-12-22
 
 Apps with a ClickHouse Stackstead runs, such as Countlytics, now deploy. Update with the **Update** button; helpers update themselves.
