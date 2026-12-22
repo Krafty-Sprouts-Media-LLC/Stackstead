@@ -383,7 +383,10 @@ export function AppsPanel({
 						>
 							<span className="flex min-w-0 items-center gap-2.5 @max-perf-s:gap-1.75">
 								<AppTile name={a.side.p.name} mark />
-								<b className="truncate text-ui leading-issue font-name text-ink group-hover:text-brand">
+								<b
+									className="truncate text-ui leading-issue font-name text-ink group-hover:text-brand"
+									title={a.side.p.name}
+								>
 									{a.side.p.name}
 								</b>
 							</span>
@@ -392,7 +395,9 @@ export function AppsPanel({
 									{a.side.word}
 								</StateBadge>
 							</span>
-							<span className="truncate @max-row-m:hidden">{a.servers.join(', ') || '—'}</span>
+							<span className="truncate @max-row-m:hidden" title={a.servers.join(', ') || undefined}>
+								{a.servers.join(', ') || '—'}
+							</span>
 							<span className="tabular-nums">
 								{a.rpm == null ? (
 									<span className="text-ink-3">—</span>
@@ -419,7 +424,12 @@ export function AppsPanel({
 						>
 							<span className="flex flex-wrap items-center gap-2.25">
 								<AppTile name={a.side.p.name} mark />
-								<b className="min-w-19.5 flex-1 truncate font-name group-hover:text-brand">{a.side.p.name}</b>
+								<b
+									className="min-w-19.5 flex-1 truncate font-name group-hover:text-brand"
+									title={a.side.p.name}
+								>
+									{a.side.p.name}
+								</b>
 								<StateBadge tone={badgeTone(a.side.tone)}>{a.side.word}</StateBadge>
 							</span>
 							<span className="mt-auto flex items-center justify-between text-note">
@@ -455,7 +465,9 @@ export function AppsPanel({
 								>
 									<ServerTile />
 									<span className="grid min-w-0">
-										<b className="truncate font-name">{s.name}</b>
+										<b className="truncate font-name" title={s.name}>
+											{s.name}
+										</b>
 										<small className="text-fine text-ink-3">
 											{room.has(s.id) ? `${mem(room.get(s.id) ?? 0)} room` : s.statusSentence}
 										</small>
@@ -472,7 +484,9 @@ export function AppsPanel({
 												<AppTile name={a.side.p.name} row />
 												<span className="grid min-w-0">
 													<span className="flex items-center gap-1.5">
-														<b className="truncate font-name">{a.side.p.name}</b>
+														<b className="truncate font-name" title={a.side.p.name}>
+															{a.side.p.name}
+														</b>
 														<Dot tone={a.side.tone} className="size-1.75" />
 														<span className="sr-only">{a.side.word}</span>
 													</span>
@@ -760,7 +774,9 @@ function CardName({ c }: { c: ServerCard }) {
 	return (
 		<>
 			<ServerTile />
-			<span className="truncate">{c.name}</span>
+			<span className="truncate" title={c.name}>
+				{c.name}
+			</span>
 			<Dot tone={c.tone} className="size-1.75" />
 			<span className="sr-only">{c.tone === 'ok' ? 'Online' : c.tone === 'err' ? 'Not reporting' : ''}</span>
 		</>
