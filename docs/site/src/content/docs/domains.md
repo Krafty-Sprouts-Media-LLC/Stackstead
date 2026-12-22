@@ -109,7 +109,7 @@ With Cloudflare connected, Stackstead creates or fixes the DNS record when you a
 
 You see *Cloudflare is connected. It covers 2 domains.* and the list of domains, each with **Can edit**. The token is stored encrypted on the control server and never shown again.
 
-Records Stackstead makes carry the comment `managed by Stackstead`. It never touches records it did not make: if `shop.example.com` already has one, adding the domain says *shop.example.com already has a DNS record Stackstead did not make, so it was left alone: point it to 203.0.113.7 yourself.* To have the record proxied, tick **Proxied through Cloudflare (when Stackstead makes the DNS record)** when you add the domain.
+Records Stackstead makes carry the comment `managed by Stackstead`. It never touches records it did not make: if `shop.example.com` already has one, adding the domain says *shop.example.com already has a DNS record Stackstead did not make, so it was left alone: point it to 203.0.113.7 yourself.* To have the record proxied, tick **Through Cloudflare’s proxy** (under **More options**) when you add the domain.
 
 If you change a record Stackstead made, it leaves it alone and says so on the address. If you delete one at Cloudflare, Stackstead does not make it again: the address says *You removed this record at Cloudflare, so Stackstead stopped managing it.*, and Activity says so too. An admin can choose **Add it back** on the address to have Stackstead make it again and keep it from then on; a domain's record comes back proxied or not, as it was. Stackstead still makes an app address's record under your app domain that Cloudflare refused, on its next check.
 
