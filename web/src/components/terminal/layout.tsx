@@ -1,19 +1,15 @@
-// V7's terminal page (redesign/v7 views/servers7.js srv7Terminal and
-// views/tools7.js tabTerminal7): a rail with where the shell opens (an app's
-// parts) or what it is (a server's warning), a few commands to start from and
+// V7's terminal page for a server (redesign/v7 views/servers7.js srv7Terminal;
+// an app's is part/Terminal.tsx): a rail with its warning, a few commands to start from and
 // what is kept, and the terminal filling the height beside it. Below 1100px of
 // screen the rail goes over the terminal, its groups side by side.
 import { TriangleAlertIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
+import type { Try } from '@/components/places'
 import { RailGroup, RailNote } from '@/components/rail'
-
-/** A command to start from: what it types, and what it is for. */
-export type Try = { command: string; what: string }
 
 /** The rail and the panel. */
 export function TerminalLayout({
 	warning,
-	where,
 	tries,
 	onTry,
 	note,
@@ -21,8 +17,6 @@ export function TerminalLayout({
 	children,
 }: {
 	warning?: ReactNode
-	/** What the shell opens in, above the commands (an app's parts: redesign/v7 tabTerminal7). */
-	where?: ReactNode
 	tries: Try[]
 	onTry: (command: string) => void
 	note: ReactNode
@@ -49,7 +43,6 @@ export function TerminalLayout({
 						<p>{warning}</p>
 					</div>
 				)}
-				{where}
 				{tries.length > 0 && (
 					<RailGroup cap="Try" v7="l7-try">
 						{tries.map((t) => (

@@ -10,6 +10,7 @@
 // clickable links; find with Ctrl+Shift+F; the terminal fits its box.
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { inColour } from './colour'
 import type { Opened } from './useTerminal'
 import { useTerminal } from './useTerminal'
@@ -46,6 +47,7 @@ export function TerminalBox({
 	label,
 	who,
 	typeRef,
+	short = false,
 }: {
 	ws: string
 	query: string
@@ -56,6 +58,8 @@ export function TerminalBox({
 	who?: ReactNode
 	/** Gets a function that types a command at the prompt without running it. */
 	typeRef?: RefObject<((text: string) => void) | null>
+	/** About half the screen tall, with the page going on under it (an app's); else it fills the height. */
+	short?: boolean
 }) {
 	const host = useRef<HTMLDivElement>(null)
 	const screen = useRef<Screen | null>(null)
@@ -198,7 +202,10 @@ export function TerminalBox({
 		<section
 			aria-label={label}
 			data-v7="t7-panel"
-			className="flex h-term min-h-term min-w-0 flex-col overflow-hidden rounded-panel bg-term shadow-term"
+			className={cn(
+				'flex min-w-0 flex-col overflow-hidden rounded-panel bg-term shadow-term',
+				short ? 'h-shell' : 'h-term min-h-term',
+			)}
 			onKeyDown={(e) => {
 				// As drawn, Enter after the end opens a new session.
 				if (reopen && e.key === 'Enter') t.reopen()

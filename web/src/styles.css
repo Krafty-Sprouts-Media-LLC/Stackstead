@@ -1200,6 +1200,10 @@
 }
 
 /* V7's terminal panel fills the height under the page's head (redesign/v7 .t7-panel). */
+/* V10's terminal on an app's page (redesign/v10 .toolbody82 .t7-panel): about half the screen. */
+@utility h-shell {
+	height: clamp(340px, 49vh, 660px);
+}
 @utility h-term {
 	height: calc(100vh - 300px);
 }
@@ -1275,6 +1279,10 @@
 	grid-template-columns: minmax(0, 1fr) 100px 120px 84px;
 	@media (width < 1101px) {
 		grid-template-columns: minmax(0, 1fr) 80px 84px;
+	}
+	@media (width < 541px) {
+		grid-template-columns: minmax(0, 1fr) 44px 68px;
+		column-gap: 8px;
 	}
 }
 @utility grid-cols-f7-open {

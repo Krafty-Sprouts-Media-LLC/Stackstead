@@ -1,11 +1,9 @@
-// An app's Terminal tab, V7 (redesign/v7 views/tools7.js tabTerminal7): the
-// rail lists the app's parts on its server with their state and what opens in
-// each (a shell, psql or redis-cli; a stopped part cannot be chosen), commands
-// that help for that kind of part (one click types one at the prompt, it does
-// not run), and what is kept; the terminal fills the height beside it, with
-// Copy 1, Copy 2 for a part that runs several copies. The part chosen is kept
-// in the address as ?part=. Parts off the server (R2) are not listed: there is
-// nothing to open a shell in.
+// An app's Terminal, v10 (redesign/v10 interiors.js tabTerminal7 over v7's tools7.js): the app's parts
+// on its server as buttons in a row with their state and what opens in each (a shell, psql or
+// redis-cli; a stopped part cannot be chosen), the terminal under them, with Copy 1, Copy 2 for a part
+// that runs several copies, then quick commands for that kind of part (one press types one at the
+// prompt, it does not run) and what is kept. The part chosen is kept in the address as ?part=. Parts
+// off the server (R2) are not listed: there is nothing to open a shell in.
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
@@ -15,9 +13,8 @@ import { insideTablesQuery } from '@/api/inside'
 import { Dot } from '@/components/dot'
 import { Empty } from '@/components/empty'
 import { Glyph, type GlyphName } from '@/components/glyph'
-import { RailGroup, RailItem } from '@/components/rail'
+import { PlaceButton, Places, QuickCommands, type Try } from '@/components/places'
 import { Seg } from '@/components/seg'
-import { TerminalLayout, type Try } from '@/components/terminal/layout'
 import { TerminalBox } from '@/components/terminal/Terminal'
 import type { Opened } from '@/components/terminal/useTerminal'
 import { partState } from '@/routes/apps/parts-map'
@@ -124,7 +121,7 @@ export function TerminalTab({
 		)
 	if (map.isPending)
 		return (
-			<p role="status" className="mt-5.5 text-ink-2">
+			<p role="status" className="text-ink-2">
 				Looking at its parts…
 			</p>
 		)
@@ -167,36 +164,30 @@ export function TerminalTab({
 		return `A shell inside ${chosen.name}${n > 1 ? `, copy ${o.copy ?? copy} of ${n}` : ''}. Type help.`
 	}
 	return (
-		<TerminalLayout
-			label="Where"
-			where={
-				<RailGroup cap="Open a terminal in">
-					{parts.map((x) => (
-						<RailItem
-							key={x.id}
-							on={x.id === chosen.id}
-							disabled={!canOpen(x)}
-							mark={<Dot tone={partState(x).tone} />}
-							name={x.name}
-							end={opens(x)}
-							onClick={() => go(x.name)}
-						/>
-					))}
-				</RailGroup>
-			}
-			tries={tries}
-			onTry={(c) => type.current?.(c)}
-			note={`It opens inside the running part on ${env.serverName}. Everything typed is in Activity. A command that deletes data is stopped and asks first.${shell ? ' Files changed here are gone at the next deploy.' : ''}`}
-		>
+		<div data-v7="terminal" className="grid min-w-0 grid-cols-1 gap-4">
+			<Places cap="Connect to">
+				{parts.map((x) => (
+					<PlaceButton
+						key={x.id}
+						on={x.id === chosen.id}
+						disabled={!canOpen(x)}
+						mark={<Dot tone={partState(x).tone} />}
+						name={x.name}
+						end={canOpen(x) ? opens(x) : 'not running'}
+						onClick={() => go(x.name)}
+					/>
+				))}
+			</Places>
 			<TerminalBox
 				key={query}
+				short
 				ws={w.id}
 				query={query}
 				intro={intro}
 				label={`Terminal in ${chosen.name}`}
 				typeRef={type}
 				who={
-					<span data-v7="t7-who" className="inline-flex items-center gap-2 text-term-who">
+					<span data-v7="t7-who" className="inline-flex min-w-0 flex-wrap items-center gap-2 text-term-who">
 						<Glyph name={partGlyph(chosen)} size="sm" />
 						<b className="font-semibold">{chosen.name}</b>
 						{of > 1 && (
@@ -212,6 +203,12 @@ export function TerminalTab({
 					</span>
 				}
 			/>
-		</TerminalLayout>
+			{tries.length > 0 && <QuickCommands tries={tries} onTry={(c) => type.current?.(c)} />}
+			<p className="px-2 text-fine leading-normal text-ink-3">
+				It opens inside the running part on {env.serverName}. Everything typed is in Activity. A command that
+				deletes data is stopped and asks first.
+				{shell && ' Files changed here are gone at the next deploy.'}
+			</p>
+		</div>
 	)
 }
