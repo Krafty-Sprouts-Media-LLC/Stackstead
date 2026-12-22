@@ -72,7 +72,7 @@ func TestTheSameDomainInTwoWorkspaces(t *testing.T) {
 		t.Fatalf("the answer tells of the other workspace: %s", raw)
 	}
 	// In one workspace, a name is still one app's.
-	if _, err := o.exec("domain.add", map[string]any{"serviceId": o.web, "host": "shop.example.com"}); err == nil || !strings.Contains(err.Error(), "already on one of your apps") {
+	if _, err := o.exec("domain.add", map[string]any{"serviceId": o.web, "host": "shop.example.com"}); err == nil || !strings.Contains(err.Error(), "is already on web.") {
 		t.Fatalf("the same name twice in one workspace: %v", err)
 	}
 	record := func(when string) {

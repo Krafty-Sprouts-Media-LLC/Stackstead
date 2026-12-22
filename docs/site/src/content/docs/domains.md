@@ -131,7 +131,7 @@ It says *Apps now get addresses under apps.example.com, for example web.apps.exa
 | `Set the port booking-api listens on first, in its settings.` | An app without a port has no web address. | Set **Listens on** in the part's **Settings**, deploy, then add the domain. |
 | `shop example.com is not a domain name. Use one like shop.example.com.` | Nothing was added. | Check the spelling. |
 | `That is a temporary address; every app gets one by itself. Add a domain you own.` | sslip.io and nip.io addresses are made by Stackstead. | Add a domain you own. |
-| `shop.example.com is already on one of your apps.` or `… is already on one of your other apps.` | Nothing was added. | Remove it from the other app first. Parts of the same app can share it, each with its own path. |
+| `shop.example.com is already on one of your other apps …` | Nothing was added. | Remove it from the other app first. Parts of the same app can share it, each with its own path. |
 | `shop.example.com is already on web. To share it, give this part its own path …` | Nothing was added. | Under **More options**, set **Only this path** (such as `/api`) for this part. |
 | **Points elsewhere** or **No record yet** | Visitors do not reach this app, and its certificate cannot be issued. | Change or add the A record as the line under the address says. DNS changes can take a while to spread. |
 | **Not issued** with an `HTTPS:` reason | The domain is served without a valid certificate. | Check that port 80 is open on the server and the record points to it. Behind Cloudflare's proxy, set SSL/TLS to **Full (strict)**. |
