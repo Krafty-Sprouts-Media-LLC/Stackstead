@@ -83,9 +83,9 @@ Certificates are free, public ones, issued and renewed by themselves:
 
 While a domain's DNS is wrong, a deploy shows a **Warning**: *shop.example.com does not point to this server yet*. It does not stop the deploy, because DNS is often pointed after the app is up.
 
-## Certificates on Home
+## Certificates on Overview
 
-When Stackstead holds a certificate for one of your apps' addresses, **Home** shows a **Certificates** fact:
+When Stackstead holds a certificate for one of your apps' addresses, **Overview** shows a **Certificates** fact:
 
 - **All valid**, with "Next renews in 12 days, by itself" (or "today"): every certificate is good. A certificate is renewed 30 days before it ends, without you doing anything.
 - **2 of 9 not valid**, with a link to **Addresses**: a certificate has ended, or the web proxy reported an error getting it. Open **Addresses** to see which address and why.
