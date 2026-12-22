@@ -7,6 +7,8 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-22
+
 ### Changes
 
 - **The dashboard takes v10's colours and pieces** (#2046, step 1 of the v10 redesign). The page is a soft grey and panels, fields and menus sit white on it, light and dark. The accent is violet: primary buttons, switches and the chosen choice of a switch use it, and a menu lights up the line under the pointer. Panels have slightly rounder corners, tags are pill-shaped, and page and section headings are a little larger. Nothing moved and nothing was removed: every page keeps its layout until its own step of the redesign.
