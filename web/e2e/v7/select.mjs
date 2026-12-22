@@ -20,7 +20,17 @@ import { posix } from 'node:path'
 
 /** Dashboard files (relative to the repository root) that only these pages show. A trailing `/**` is a folder. */
 const DEPLOYMENTS = ['web/src/routes/apps/AppDeployments.tsx', 'web/src/routes/apps/deploy-words.ts']
-const OVERVIEW = ['web/src/routes/apps/overview-blocks.tsx', 'web/src/routes/apps/overview-how.tsx']
+const OVERVIEW = [
+	'web/src/routes/apps/overview-blocks.tsx',
+	'web/src/routes/apps/overview-how.tsx',
+	'web/src/routes/apps/app-architecture.tsx',
+	'web/src/routes/apps/app-performance.tsx',
+	'web/src/routes/apps/arch-map.tsx',
+	'web/src/routes/apps/copies-fold.tsx',
+	'web/src/routes/apps/orbit.tsx',
+	'web/src/routes/apps/orbit-shape.ts',
+	'web/src/routes/apps/part-inspector.tsx',
+]
 export const OWNS = {
 	// The frame is compared on the Deployments tab (placement included), so it shares its claims.
 	frame: DEPLOYMENTS,
@@ -67,6 +77,7 @@ export const OWNS = {
 		'web/src/routes/home/overview-layout.ts',
 	],
 	'home-empty': ['web/src/routes/home/FirstRun.tsx'],
+	environments: ['web/src/routes/apps/AppEnvironments.tsx', 'web/src/routes/apps/previews-list.tsx'],
 }
 
 const SPEC_DIR = 'web/e2e/v7/'

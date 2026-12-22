@@ -185,7 +185,9 @@ export function PinnedApps({ ws, compact }: { ws: string; compact: boolean }) {
 					type="button"
 					onClick={() => setChoosing(true)}
 					aria-label="Choose the pinned apps"
-					title="Choose the pinned apps"
+					title={compact ? undefined : 'Choose the pinned apps'}
+					data-tip={compact ? 'Choose the pinned apps' : undefined}
+					data-tip-side="right"
 					className="grid h-8.5 w-10 shrink-0 place-items-center rounded-9 text-rail-label transition-colors hover:bg-rail-hover hover:text-rail-bright"
 				>
 					<Glyph name="pin" className="size-3.75" />
@@ -201,6 +203,8 @@ export function PinnedApps({ ws, compact }: { ws: string; compact: boolean }) {
 						href={`/${ws}/apps/${slug}`}
 						current={here}
 						aria-label={compact ? `${a.p.name}, ${a.deploying ? 'deploying' : a.word}` : undefined}
+						data-tip={compact ? `${a.p.name}, ${a.deploying ? 'deploying' : a.word}` : undefined}
+						data-tip-side="right"
 						data-v7={here ? 'pin-on' : 'pin'}
 						className={cn(
 							RAIL_ROW,
@@ -310,6 +314,8 @@ export function ControlRow({ ws, compact }: { ws: string; compact: boolean }) {
 		<HrefLink
 			href={`/${ws}/control`}
 			aria-label={compact ? `Control server, ${info.data.name}` : undefined}
+			data-tip={compact ? `Control server, ${info.data.name}` : undefined}
+			data-tip-side="right"
 			className={cls}
 		>
 			{body}

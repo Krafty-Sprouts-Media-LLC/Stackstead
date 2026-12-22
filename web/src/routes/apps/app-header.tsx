@@ -19,6 +19,8 @@ export function AppTile({
 	tiny,
 	row,
 	mark,
+	orb,
+	head,
 }: {
 	name: string
 	large?: boolean
@@ -29,6 +31,10 @@ export function AppTile({
 	row?: boolean
 	/** The Overview's mark (redesign/v10 .mark8): 31px, 9px corners. */
 	mark?: boolean
+	/** The middle of an app's Orbit (redesign/v10 .badgeOrbit82 .mark8): 53px, 15px corners. */
+	orb?: boolean
+	/** The heading of an app's page (redesign/v10 .app-id .mark8): 40px, 11px corners. */
+	head?: boolean
 }) {
 	// Two words give their first letters (Biri Bo: BB); one word its first two (Teme: Te), as v6's tiles.
 	const words = name.split(/[\s_-]+/).filter(Boolean)
@@ -48,15 +54,19 @@ export function AppTile({
 				'hue-tile grid shrink-0 place-items-center font-tile tracking-tile',
 				large
 					? 'size-11.5 rounded-13 text-tile-lg font-tile tracking-tile'
-					: mark
-						? 'size-7.75 rounded-9 text-sline'
-						: row
-							? 'size-5.5 rounded-chip text-chip'
-							: tiny
-								? 'size-4.5 rounded-5 text-tile-xs font-tile tracking-tile'
-								: small
-									? 'size-6.5 rounded-lg text-xs'
-									: 'size-8.5 rounded-lg text-more',
+					: orb
+						? 'size-13.25 rounded-card text-lead @max-orbit-m:size-11 @max-orbit-m:text-head'
+						: head
+							? 'size-10 rounded-11 text-head max-md:size-9'
+							: mark
+								? 'size-7.75 rounded-9 text-sline'
+								: row
+									? 'size-5.5 rounded-chip text-chip'
+									: tiny
+										? 'size-4.5 rounded-5 text-tile-xs font-tile tracking-tile'
+										: small
+											? 'size-6.5 rounded-lg text-xs'
+											: 'size-8.5 rounded-lg text-more',
 			)}
 			style={hueStyle(appHue(name))}
 			aria-hidden="true"
@@ -196,7 +206,7 @@ export function AppTabs({
 	)
 }
 
-/** The header of an app's page. */
+/** The header of an app's page (redesign/v10 .app-head): its mark, its name at the page heading's size, its copy and state, the line under it, and its actions. */
 export function AppHeader({
 	name,
 	switcher,
@@ -215,26 +225,32 @@ export function AppHeader({
 	actions?: ReactNode
 }) {
 	return (
-		<header data-v7="app-head" className="flex flex-wrap items-start justify-between gap-4.5">
-			<div data-v7="app-id" className="flex min-w-0 items-center gap-3.5">
-				<AppTile name={name} large />
+		<header
+			data-v7="app-head"
+			className="flex flex-wrap items-center justify-between gap-4.5 max-page:items-start max-page:gap-3.25"
+		>
+			<div data-v7="app-id" className="flex min-w-0 items-center gap-3.5 max-md:items-start">
+				<AppTile name={name} head />
 				<div className="min-w-0">
 					<h1
 						data-v7="h1"
-						className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight break-words max-md:text-title-s"
+						className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-page font-hello tracking-title8 break-words"
 					>
-						{name}
+						<span className="min-w-0 wrap-anywhere">{name}</span>
 						{switcher}
 						{state}
 					</h1>
-					{/* v6 .app-meta: the address, what it is, its server and what runs, on one line. */}
-					<div data-v7="app-meta" className="mt-1.25 flex flex-wrap gap-x-4 gap-y-1 text-ui text-ink-3">
+					{/* v10 .app-meta: the address, what it is, its server and what runs, on one line. */}
+					<div
+						data-v7="app-meta"
+						className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-ui text-ink-3 max-page:mt-1.25"
+					>
 						{meta}
 						{description && <span>{description}</span>}
 					</div>
 				</div>
 			</div>
-			{actions && <div className="flex gap-2">{actions}</div>}
+			{actions && <div className="flex items-center gap-2">{actions}</div>}
 		</header>
 	)
 }

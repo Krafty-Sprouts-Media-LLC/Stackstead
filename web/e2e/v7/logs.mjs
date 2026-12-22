@@ -172,6 +172,8 @@ export const logs = {
 	// which was replaced at 21:06:00"): the server does not say which deploy made the copy, which the
 	// drawing's sample sentence names. Asked in the PR; every other word is compared.
 	deliberate: {
+		'l7 @top':
+			"the app's heading is v10's since #2046 step 4a (one pixel taller); this tab's own page follows v10 in step 4b",
 		'l7-sep @text': "a stopped copy's heading is #960's sentence; the server does not know the copy's deploy",
 	},
 	states: [

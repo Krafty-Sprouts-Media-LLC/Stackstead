@@ -113,7 +113,9 @@ export function NewMenu({ variant, folded = false }: { variant?: 'rail' | 'page'
 							<button
 								type="button"
 								aria-label="New"
-								title="New: an app, a server, a database"
+								title={folded ? undefined : 'New: an app, a server, a database'}
+								data-tip={folded ? 'New' : undefined}
+								data-tip-side="right"
 								data-v7="add"
 								className={cn(
 									'relative mt-1.5 mb-3.5 flex min-h-9.5 shrink-0 items-center gap-4.25 whitespace-nowrap rounded-9 border border-rail-edge bg-rail-hover px-2.5 text-ui font-nav text-rail-bright transition-colors hover:bg-rail-hover-2 short:min-h-8.5 short:mb-2.5',

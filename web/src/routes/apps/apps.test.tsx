@@ -12,6 +12,9 @@ import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
 
+/** The app's Architecture on Map (v10 opens on Orbit): the tests that read the map choose it first. */
+const onMap = () => localStorage.setItem('stackstead.architecture.p1', 'map')
+
 const W = '/api/v1/workspaces/w1'
 
 /** The page itself, not the sidebar (which lists apps and servers too). */
@@ -380,6 +383,7 @@ describe('an app whose backups fail but whose parts run (#1637)', () => {
 
 	it('keeps the header Running, the parts green, and the backup line amber', async () => {
 		api('owner', [booking], failing)
+		onMap()
 		renderAt('/w1/apps/p1')
 		await screen.findByRole('heading', { level: 1, name: /Booking/ })
 		const note = await screen.findByText(/backups failing/)
@@ -408,7 +412,7 @@ describe('an app whose backups fail but whose parts run (#1637)', () => {
 		api('owner', [booking], failing)
 		renderAt('/w1/apps/p1')
 		await screen.findByRole('heading', { level: 1, name: /Booking/ })
-		await userEvent.click(await screen.findByRole('radio', { name: 'List' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'List' }))
 		const rows = await screen.findAllByRole('button', { name: /^(web|db), Running$/ })
 		expect(rows).toHaveLength(2)
 		await waitFor(() => expect(within(rows[0]).getByText('Backup failing')).toHaveClass('text-warn-ink'))
@@ -476,6 +480,7 @@ describe('the strip about data from Dokploy', () => {
 describe('one app', () => {
 	it('shows its header, its tabs, and its parts map with a wire for a real link', async () => {
 		api('owner', [booking])
+		onMap()
 		renderAt('/w1/apps/p1')
 		expect(await screen.findByRole('heading', { level: 1, name: /Booking/ })).toBeInTheDocument()
 		expect(await screen.findByRole('link', { name: 'book.example.com' })).toHaveAttribute(
@@ -493,9 +498,12 @@ describe('one app', () => {
 
 	it('opens a part in place', async () => {
 		api('owner', [booking])
+		onMap()
 		renderAt('/w1/apps/p1')
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		await userEvent.click(within(map).getByRole('button', { name: /^db/ }))
+		// v10: the part chosen shows beside the map; Details opens all of it under them.
+		await userEvent.click(screen.getByRole('button', { name: 'Details' }))
 		const panel = screen.getByRole('region', { name: 'db' })
 		expect(within(panel).getByRole('button', { name: /db:5432/ })).toBeInTheDocument()
 		expect(within(panel).getByRole('link', { name: 'Settings' })).toHaveAttribute(
@@ -1089,6 +1097,7 @@ describe('one app', () => {
 
 	it('opens the environment named in the address', async () => {
 		api('viewer', [booking])
+		onMap()
 		renderAt('/w1/apps/p1?env=staging')
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		expect(await within(map).findByRole('button', { name: /^api/ })).toBeInTheDocument()
@@ -1176,6 +1185,7 @@ describe('one app', () => {
 
 	it('a viewer changes nothing', async () => {
 		api('viewer', [booking])
+		onMap()
 		renderAt('/w1/apps/p1')
 		await screen.findByRole('group', { name: /parts and what reaches what/ })
 		expect(screen.queryByRole('button', { name: 'Deploy' })).not.toBeInTheDocument()
@@ -1223,7 +1233,7 @@ describe('one app', () => {
 	it('the Overview has no Visitors block that says Coming soon (#1052)', async () => {
 		api('owner', [booking])
 		renderAt('/w1/apps/p1')
-		await screen.findByText('Its parts')
+		await screen.findByRole('region', { name: 'Architecture' })
 		expect(screen.queryByText('Coming soon')).not.toBeInTheDocument()
 		expect(screen.queryByRole('heading', { name: 'Visitors' })).not.toBeInTheDocument()
 	})
@@ -1332,6 +1342,7 @@ describe('review fixes', () => {
 				},
 			},
 		})
+		onMap()
 		renderAt('/w1/apps/p1')
 		// The heading is the app's name; its state sits beside it.
 		expect(await screen.findByRole('heading', { level: 1, name: /^Booking/ })).toBeInTheDocument()
@@ -1362,9 +1373,11 @@ describe('review fixes', () => {
 
 	it('a viewer’s part panel offers only the pages a viewer may open', async () => {
 		api('viewer', [booking])
+		onMap()
 		renderAt('/w1/apps/p1')
 		const map = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		await userEvent.click(within(map).getByRole('button', { name: /^web/ }))
+		await userEvent.click(screen.getByRole('button', { name: 'Details' }))
 		const panel = screen.getByRole('region', { name: 'web' })
 		expect(within(panel).getByRole('link', { name: 'Deployments' })).toBeInTheDocument()
 		expect(within(panel).queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument()
@@ -1390,7 +1403,7 @@ describe('review fixes', () => {
 		})
 		renderAt('/w1/apps/p1')
 		expect(await screen.findByText('as of 2 min ago')).toBeInTheDocument()
-		expect(screen.getByRole('heading', { name: /^Its parts/ }).textContent).not.toContain('as of')
+		expect(screen.getByRole('heading', { name: /^Architecture/ }).textContent).not.toContain('as of')
 	})
 
 	it('the part panel says the memory now and the peak on one line (#1795)', async () => {
@@ -1406,9 +1419,11 @@ describe('review fixes', () => {
 			[`GET ${W}/projects/p1/map`]: { body: map },
 			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
 		})
+		onMap()
 		renderAt('/w1/apps/p1')
 		const group = await screen.findByRole('group', { name: /parts and what reaches what/ })
 		await userEvent.click(within(group).getByRole('button', { name: /^web/ }))
+		await userEvent.click(screen.getByRole('button', { name: 'Details' }))
 		const panel = screen.getByRole('region', { name: 'web' })
 		expect(within(panel).getByText('300 MB now · peaked 450 MB at 05:31')).toBeInTheDocument()
 	})
@@ -1431,7 +1446,7 @@ describe('review fixes', () => {
 	it('says nothing of age when no part has a sample', async () => {
 		api('owner', [booking])
 		renderAt('/w1/apps/p1')
-		await screen.findByRole('heading', { name: /^Its parts/ })
+		await screen.findByRole('heading', { name: /^Architecture/ })
 		expect(screen.queryByText(/^as of /)).not.toBeInTheDocument()
 	})
 

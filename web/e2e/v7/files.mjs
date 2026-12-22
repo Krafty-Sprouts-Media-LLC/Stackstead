@@ -636,6 +636,10 @@ export const files7 = {
 		},
 	],
 	deliberate: {
+		'l7 @top':
+			"the app's heading is v10's since #2046 step 4a (one pixel taller); this tab's own page follows v10 in step 4b",
+		'tip top':
+			"the app's heading is v10's since #2046 step 4a (one pixel taller); this tab's own page follows v10 in step 4b",
 		'f7-sftp @text':
 			'Off: "or with a password" after Turn on, for a client that cannot use a key (the owner asked for a key or a password). On: the host key, so the first connection can be checked, and a line on what it runs as and what the firewall does (the brief asks the card to say both). Noted in docs/notes/v6-match/55-v7-files.md, kept different 13 to 15.',
 		'f7-sftp-tag @text':
@@ -716,6 +720,8 @@ export const filesNone7 = {
 		{ name: 'f7-empty-c', draw: '.f7-empty .c' },
 	],
 	deliberate: {
+		'l7 @top':
+			"the app's heading is v10's since #2046 step 4a (one pixel taller); this tab's own page follows v10 in step 4b",
 		'f7-ext-where @text':
 			"Where the files are is the app map's (internal/api app_map_handlers.go storageVar): from the variables' names only, since their values are sealed. Telema's are S3_ENDPOINT and S3_BUCKET, which do not say Cloudflare R2 (the drawing's sample knows it).",
 	},

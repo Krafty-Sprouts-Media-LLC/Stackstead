@@ -1,7 +1,7 @@
-// The top of every page of an app (redesign/v6 views/apps.js VIEWS.app): its
-// tile, name and state; its address, server and live version; Ask, Deploy and
-// More; its tabs; and, with more than one environment, which one is shown. One
-// component for every tab, so an app looks the same wherever you land on it.
+// The top of every page of an app (redesign/v10 .app-head, since #2046 step 4a; v6 views/apps.js
+// VIEWS.app before): its mark, name and state; its address, server and live version; Ask, Deploy
+// (the brand's button) and More; its tabs; and, with more than one environment, which one is
+// shown. One component for every tab, so an app looks the same wherever you land on it.
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { appState } from '@/routes/apps/AppsPage'
-import { AppHeader, AppTabs } from '@/routes/apps/app-header'
+import { AppHeader, AppTabs, AppTile } from '@/routes/apps/app-header'
 import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
 import { changesWord, neverDeployed, tabMarks, useChanges } from '@/routes/apps/changes'
 import { EnvSwitch, isProduction, liveCommits } from '@/routes/apps/env-switch'
@@ -52,10 +52,16 @@ export function AppTop({
 	tab,
 	deployOpen,
 	onDeployOpen,
+	tool,
 }: {
 	p: Project
 	env?: string
 	tab: string
+	/**
+	 * A page of the app that is a tool of its own (redesign/v10 .toolhead82: Environments): its name
+	 * is the heading, beside the copy shown, and the app and its Settings are at the right.
+	 */
+	tool?: string
 	/** The Deploy dialog's state, when the page below also opens it (the Deployments tab's Deploy button). */
 	deployOpen?: boolean
 	onDeployOpen?: (open: boolean) => void
@@ -123,163 +129,203 @@ export function AppTop({
 
 	return (
 		<>
-			<AppHeader
-				name={p.name}
-				switcher={
-					envs.length > 1 &&
-					current && (
-						<EnvSwitch
-							envs={envs}
-							current={current}
-							appName={p.name}
-							onPick={(e) =>
-								navigate({
-									href: `${tab === 'overview' ? base : `${base}/${tab}`}?env=${encodeURIComponent(e.name)}`,
-								})
-							}
-							live={live}
-							onAdd={admin ? () => setAddingEnv(true) : undefined}
-						/>
-					)
-				}
-				state={
-					// v6 .state: a dot and a word, in the state's colour, 13 px.
-					<span
-						className={cn(
-							'inline-flex items-center gap-1.5 text-more font-medium tracking-normal whitespace-nowrap',
-							STATE_INK[st.tone],
+			{tool ? (
+				<header
+					data-v7="tool-head"
+					className="mb-6 flex flex-wrap items-center justify-between gap-3.5 max-page:mb-4"
+				>
+					<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+						<h1 className="text-page font-title8 tracking-title8 max-page:text-page-s">{tool}</h1>
+						{envs.length > 1 && current && (
+							<EnvSwitch
+								envs={envs}
+								current={current}
+								appName={p.name}
+								onPick={(e) => navigate({ href: `${base}/${tab}?env=${encodeURIComponent(e.name)}` })}
+								live={live}
+								onAdd={admin ? () => setAddingEnv(true) : undefined}
+							/>
 						)}
-					>
-						<Dot tone={st.tone} />
-						{st.word}
-						{st.note && <span className="font-medium text-warn-ink">· {st.note}</span>}
-					</span>
-				}
-				meta={
-					<>
-						{address && (
-							<a
-								href={`https://${address}`}
-								target="_blank"
-								rel="noreferrer"
-								className="inline-flex items-center gap-1 text-brand hover:underline"
-							>
-								{address}
-								<Glyph name="external" className="size-3.5" aria-hidden="true" />
-							</a>
-						)}
-						{p.description && <span>{p.description}</span>}
-						{current?.serverName && (
+					</div>
+					<div className="flex items-center gap-3">
+						<Go
+							href={`${base}${q}`}
+							className="inline-flex min-w-0 items-center gap-2 text-ui font-medium text-ink-2 hover:text-brand"
+						>
+							<AppTile name={p.name} small />
+							<span className="truncate">{p.name}</span>
+						</Go>
+						{dev && (
 							<Go
-								href={`/${w.id}/servers/${current.serverName}`}
-								className="inline-flex items-center gap-1.5 hover:text-ink"
+								href={`${base}/settings${q}`}
+								className="inline-flex h-8.5 items-center gap-1.75 rounded-9 border border-line-strong bg-surface px-3 text-ui font-medium hover:bg-sunken"
 							>
-								<Glyph name="server" className="size-3.5 text-ink-3" aria-hidden="true" />
-								{current.serverName}
+								<Glyph name="gear" size="sm" />
+								Settings
 							</Go>
 						)}
-						{last && (
-							<Go href={`/${w.id}/deployments/${last.id}`} className="hover:text-ink">
-								Live {deployVersion(last)}, {ago(last.createdAt)}
-							</Go>
-						)}
-					</>
-				}
-				actions={
-					<>
-						{assistant && (
-							<Button
-								size="default"
-								variant="ghost"
-								data-v7="btn-ai"
-								className="text-brand"
-								onClick={() => assistant.setOpen(true)}
-								aria-label={`Ask the assistant about ${p.name}`}
-							>
-								<Glyph name="sparkle" data-icon="inline-start" />
-								<span className="max-md:hidden">Ask</span>
-							</Button>
-						)}
-						{dev && units.length > 0 && (
-							<Button variant="outline" data-v7="btn" disabled={running} onClick={() => setDeploying(true)}>
-								<Glyph name="rocket" data-icon="inline-start" />
-								{running ? 'Deploying' : 'Deploy'}
-								{/* The changes waiting for it, so a saved change is never silent (#1092). */}
-								{pending > 0 && (
-									<>
-										<span
-											aria-hidden="true"
-											className="rounded-full bg-warn-soft px-1.5 text-tag font-semibold text-warn-ink tabular-nums"
-										>
-											{pending}
-										</span>
-										<span className="sr-only">, {changesWord(pending)} waiting</span>
-									</>
-								)}
-							</Button>
-						)}
-						<div className="relative">
-							<DropdownMenu>
-								<DropdownMenuTrigger
-									render={<Button size="icon" variant="outline" aria-label="More" data-v7="btn-icon" />}
+					</div>
+				</header>
+			) : (
+				<AppHeader
+					name={p.name}
+					switcher={
+						envs.length > 1 &&
+						current && (
+							<EnvSwitch
+								envs={envs}
+								current={current}
+								appName={p.name}
+								onPick={(e) =>
+									navigate({
+										href: `${tab === 'overview' ? base : `${base}/${tab}`}?env=${encodeURIComponent(e.name)}`,
+									})
+								}
+								live={live}
+								onAdd={admin ? () => setAddingEnv(true) : undefined}
+							/>
+						)
+					}
+					state={
+						// v6 .state: a dot and a word, in the state's colour, 13 px.
+						<span
+							className={cn(
+								'inline-flex items-center gap-1.5 text-more font-medium tracking-normal whitespace-nowrap',
+								map.data ? STATE_INK[st.tone] : 'text-ink-3',
+							)}
+						>
+							{/* Until its parts are read, it says so: never "Nothing in it yet" before it is known. */}
+							<Dot tone={map.data ? st.tone : 'off'} />
+							{map.data ? st.word : map.isError ? 'Not known' : 'Looking…'}
+							{map.data && st.note && <span className="font-medium text-warn-ink">· {st.note}</span>}
+						</span>
+					}
+					meta={
+						<>
+							{address && (
+								<a
+									href={`https://${address}`}
+									target="_blank"
+									rel="noreferrer"
+									className="inline-flex items-center gap-1 text-brand hover:underline"
 								>
-									<Glyph name="more" />
-								</DropdownMenuTrigger>
-								<DropdownMenuContent align="end" className="w-60">
-									{dev && current && (
-										<DropdownMenuItem onClick={() => setAdding(true)}>Add a part</DropdownMenuItem>
-									)}
-									{dev && current && (
-										<DropdownMenuItem onClick={() => setImporting(true)}>
-											{parts.length ? 'Import a Compose file again' : 'Import a Compose file'}
-										</DropdownMenuItem>
-									)}
-									{admin && (
-										<DropdownMenuItem onClick={() => setAddingEnv(true)}>
-											{envs.length > 1 ? 'Add a copy' : 'Add a copy, like staging'}
-										</DropdownMenuItem>
-									)}
-									{dev && (
-										<DropdownMenuItem
-											disabled={!current || restartAll.isPending}
-											onClick={() => restartAll.mutate()}
-										>
-											Restart every part
-										</DropdownMenuItem>
-									)}
-									{dev && (
-										<DropdownMenuItem onClick={() => navigate({ href: `${base}/terminal${q}` })}>
-											Open a terminal
-										</DropdownMenuItem>
-									)}
-									{dev && (
-										<DropdownMenuItem disabled title="Coming soon">
-											Move to another server
-											<span className="ml-auto text-tag text-ink-3">Coming soon</span>
-										</DropdownMenuItem>
-									)}
-									{dev && (
-										<DropdownMenuItem onClick={() => navigate({ href: `${base}/logs${q}` })}>
-											Logs
-										</DropdownMenuItem>
-									)}
-									{dev && (
+									{address}
+									<Glyph name="external" className="size-3.5" aria-hidden="true" />
+								</a>
+							)}
+							{p.description && <span>{p.description}</span>}
+							{current?.serverName && (
+								<Go
+									href={`/${w.id}/servers/${current.serverName}`}
+									className="inline-flex items-center gap-1.5 hover:text-ink"
+								>
+									<Glyph name="server" className="size-3.5 text-ink-3" aria-hidden="true" />
+									{current.serverName}
+								</Go>
+							)}
+							{last && (
+								<Go href={`/${w.id}/deployments/${last.id}`} className="hover:text-ink">
+									Live {deployVersion(last)}, {ago(last.createdAt)}
+								</Go>
+							)}
+						</>
+					}
+					actions={
+						<>
+							{assistant && (
+								<Button
+									size="default"
+									variant="ghost"
+									data-v7="btn-ai"
+									className="text-brand"
+									onClick={() => assistant.setOpen(true)}
+									aria-label={`Ask the assistant about ${p.name}`}
+								>
+									<Glyph name="sparkle" data-icon="inline-start" />
+									<span className="max-md:hidden">Ask</span>
+								</Button>
+							)}
+							{dev && units.length > 0 && (
+								<Button data-v7="btn" disabled={running} onClick={() => setDeploying(true)}>
+									<Glyph name="rocket" data-icon="inline-start" />
+									{running ? 'Deploying' : 'Deploy'}
+									{/* The changes waiting for it, so a saved change is never silent (#1092). */}
+									{pending > 0 && (
 										<>
-											<DropdownMenuSeparator />
-											<DropdownMenuItem
-												className="text-err-ink"
-												onClick={() => navigate({ href: `${base}/settings?sec=danger` })}
+											<span
+												aria-hidden="true"
+												className="rounded-full bg-surface px-1.5 text-tag font-semibold text-brand tabular-nums"
 											>
-												Stop or delete
-											</DropdownMenuItem>
+												{pending}
+											</span>
+											<span className="sr-only">, {changesWord(pending)} waiting</span>
 										</>
 									)}
-								</DropdownMenuContent>
-							</DropdownMenu>
-						</div>
-					</>
-				}
-			/>
+								</Button>
+							)}
+							<div className="relative">
+								<DropdownMenu>
+									<DropdownMenuTrigger
+										render={<Button size="icon" variant="outline" aria-label="More" data-v7="btn-icon" />}
+									>
+										<Glyph name="more" />
+									</DropdownMenuTrigger>
+									<DropdownMenuContent align="end" className="w-60">
+										{dev && current && (
+											<DropdownMenuItem onClick={() => setAdding(true)}>Add a part</DropdownMenuItem>
+										)}
+										{dev && current && (
+											<DropdownMenuItem onClick={() => setImporting(true)}>
+												{parts.length ? 'Import a Compose file again' : 'Import a Compose file'}
+											</DropdownMenuItem>
+										)}
+										{admin && (
+											<DropdownMenuItem onClick={() => setAddingEnv(true)}>
+												{envs.length > 1 ? 'Add a copy' : 'Add a copy, like staging'}
+											</DropdownMenuItem>
+										)}
+										{dev && (
+											<DropdownMenuItem
+												disabled={!current || restartAll.isPending}
+												onClick={() => restartAll.mutate()}
+											>
+												Restart every part
+											</DropdownMenuItem>
+										)}
+										{dev && (
+											<DropdownMenuItem onClick={() => navigate({ href: `${base}/terminal${q}` })}>
+												Open a terminal
+											</DropdownMenuItem>
+										)}
+										{dev && (
+											<DropdownMenuItem disabled title="Coming soon">
+												Move to another server
+												<span className="ml-auto text-tag text-ink-3">Coming soon</span>
+											</DropdownMenuItem>
+										)}
+										{dev && (
+											<DropdownMenuItem onClick={() => navigate({ href: `${base}/logs${q}` })}>
+												Logs
+											</DropdownMenuItem>
+										)}
+										{dev && (
+											<>
+												<DropdownMenuSeparator />
+												<DropdownMenuItem
+													className="text-err-ink"
+													onClick={() => navigate({ href: `${base}/settings?sec=danger` })}
+												>
+													Stop or delete
+												</DropdownMenuItem>
+											</>
+										)}
+									</DropdownMenuContent>
+								</DropdownMenu>
+							</div>
+						</>
+					}
+				/>
+			)}
 			<AppTabs
 				ws={w.id}
 				app={p.slug ?? p.id}

@@ -233,6 +233,8 @@ export const addresses7 = {
 	now: () => NOW,
 	routes,
 	deliberate: {
+		'dm7 @top':
+			"the app's heading is v10's since #2046 step 4a (one pixel taller); this tab's own page follows v10 in step 4b",
 		'dm7-kind-web @text': TECHED,
 		'dm7-wait-cname @text': CNAMED,
 		'dm7-rec-cname @text': CNAMED,

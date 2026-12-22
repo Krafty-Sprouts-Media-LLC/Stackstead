@@ -7,9 +7,6 @@
 .global82{width:var(--wide82);height:100%;display:flex;flex-direction:column;background:var(--rail);padding:0 11px;color:var(--rail-text);overflow:hidden}
 .compact82{position:absolute;left:0;top:0;width:var(--strip82);z-index:2}
 .compact82:is(.wide82,:has(:focus-visible)){width:var(--wide82);box-shadow:10px 0 32px #08092421}
-@media (hover:hover) and (min-width:1001px){
- .compact82:hover{width:var(--wide82);box-shadow:10px 0 32px #08092421;transition:width .16s .28s,box-shadow .16s .28s}
-}
 .global82 .brand8,.global82 .rail8,.global82 .person8{width:calc(var(--wide82) - 22px)}
 .global82 .brand8{padding:0 5px;min-height:var(--bar82);gap:14px;color:white;font-size:20px}
 .global82 .rail8{scrollbar-width:none;overscroll-behavior:contain;overflow-x:hidden}

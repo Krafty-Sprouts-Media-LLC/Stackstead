@@ -1,7 +1,8 @@
 // The page's one tooltip, as the drawing has it (redesign/v7 app.js showTip, #tip):
 // any element with data-tip shows its words on hover or focus, above it (below
 // when there is no room), kept 8px inside the window. A first line under 42
-// letters is the short kind; later lines are quieter.
+// letters is the short kind; later lines are quieter. data-tip-side="right" is for the folded
+// menu's icons: beside them, and for the pointer only, since the keyboard opens that menu whole.
 import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 
@@ -32,7 +33,7 @@ export function TipLayer() {
 		}
 		const focus = (e: Event) => {
 			const t = (e.target as Element | null)?.closest?.('[data-tip]')
-			if (t) show(t)
+			if (t && t.getAttribute('data-tip-side') !== 'right') show(t)
 		}
 		document.addEventListener('mouseover', over)
 		document.addEventListener('focusin', focus)
@@ -54,8 +55,9 @@ export function TipLayer() {
 		const r = t.getBoundingClientRect()
 		const w = box.offsetWidth
 		const h = box.offsetHeight
-		const x = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))
-		let y = r.top - h - 8
+		const beside = t.getAttribute('data-tip-side') === 'right'
+		const x = beside ? r.right + 12 : Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))
+		let y = beside ? r.top + (r.height - h) / 2 : r.top - h - 8
 		if (y < 8) y = r.bottom + 8
 		setTip((s) => ({ ...s, x, y, on: true }))
 	}, [tip])

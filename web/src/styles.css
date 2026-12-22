@@ -61,6 +61,13 @@
 	--blue-soft: #3697de16;
 	--amber: #c57d19;
 	--amber-soft: #e89b211c;
+	/* An app's Orbit (redesign/v10 orbit.css .o-*): each part's colour by what it does. Databases and
+	   proxies blue, caches red, search violet, files amber, workers and jobs teal; web parts the brand's. */
+	--o-blue: #377fd7;
+	--o-red: #ea555d;
+	--o-violet: #9650d8;
+	--o-amber: #da8a21;
+	--o-teal: #16847b;
 	/* V10's panel shadow (redesign/v10 --lift): none in dark. */
 	--lift: 0 1px 3px rgb(17 24 48 / 0.024), 0 2px 5px rgb(16 21 43 / 0.012);
 	--bg: #f6f7fb;
@@ -193,6 +200,11 @@
 	--blue-soft: #3697de16;
 	--amber: #c57d19;
 	--amber-soft: #e89b211c;
+	--o-blue: #68adff;
+	--o-red: #ff8092;
+	--o-violet: #bd8fff;
+	--o-amber: #ffc363;
+	--o-teal: #57cebc;
 	--lift: none;
 	--bg: #10121c;
 	--surface: #191d2b;
@@ -385,6 +397,8 @@
 	--leading-start: 1.55;
 	--font-weight-badge-s: 550;
 	--radius-20: 20px;
+	/* Orbit's Visitors (redesign/v10 orbit.css .incoming82). */
+	--radius-30: 30px;
 	/* A count's chip sits on its heading's line (redesign/v10 .amount8 inside the panel's h2). */
 	--text-amount: 12px;
 	--text-amount--line-height: 22px;
@@ -402,6 +416,21 @@
 	--color-blue-soft: var(--blue-soft);
 	--color-amber: var(--amber);
 	--color-amber-soft: var(--amber-soft);
+	/* A part's own colour in Orbit: set on the part (--hue), read by its border, icon and lines. */
+	--color-hue: var(--hue);
+	--color-o-blue: var(--o-blue);
+	--color-o-red: var(--o-red);
+	--color-o-violet: var(--o-violet);
+	--color-o-amber: var(--o-amber);
+	--color-o-teal: var(--o-teal);
+	/* An app's Architecture panel's own widths (redesign/v10 orbit.css @container): above 780px its
+	   parts grow; below 620px, 570px (Map leaves the switch, the classic map being a list there),
+	   480px (the parts stack) and 360px they tighten. */
+	--container-orbit-l: 781px;
+	--container-orbit-m: 620px;
+	--container-arch-s: 570px;
+	--container-orbit-s: 480px;
+	--container-orbit-xs: 360px;
 	--color-veil: var(--veil);
 	--color-disk-kept: var(--disk-kept);
 	--color-fill: var(--sunken);
@@ -746,6 +775,90 @@
 /* V7's facts strip (redesign/v7 .v7c-facts): cells side by side, wrapping below 200px each. */
 @utility grid-cols-facts {
 	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+/* An app's Orbit (redesign/v10 orbit.css): its dotted ground with a soft brand glow in the middle,
+   the middle part's orb (a white disc on a brand halo, with a dashed ring around it and a turning arc),
+   and a chosen part's ring in its own colour. */
+@utility orbit-ground {
+	background:
+		radial-gradient(ellipse 46% 86% at center, color-mix(in srgb, var(--brand) 7%, transparent), transparent),
+		radial-gradient(circle, var(--line-strong) 0.78px, transparent 1px) center / 17px 17px,
+		color-mix(in srgb, var(--bg) 70%, var(--surface));
+}
+@utility orbit-orb {
+	background: radial-gradient(circle, var(--surface) 38%, var(--brand-soft) 70%);
+	border: 1px solid color-mix(in srgb, var(--brand) 23%, var(--surface));
+	box-shadow: 0 0 0 8px color-mix(in srgb, var(--brand) 5%, transparent);
+	&::before {
+		content: "";
+		position: absolute;
+		inset: 9px;
+		border-radius: 50%;
+		background: var(--surface);
+		box-shadow:
+			0 3px 12px color-mix(in srgb, var(--brand) 7%, transparent),
+			0 0 0 1px var(--line);
+	}
+	&::after {
+		content: "";
+		position: absolute;
+		inset: -22px;
+		border-radius: 50%;
+		border: 1px dashed color-mix(in srgb, var(--brand) 27%, transparent);
+		pointer-events: none;
+	}
+}
+@utility orbit-arc {
+	border: 2px solid transparent;
+	border-top-color: var(--brand);
+	border-bottom-color: var(--brand);
+	animation: orbit-turn 12s linear infinite;
+}
+/* Orbit paused: its arc stops where it is (Pause, and from the start with reduced motion). */
+@utility orbit-still {
+	animation-play-state: paused;
+}
+@keyframes orbit-turn {
+	to {
+		transform: rotate(360deg);
+	}
+}
+/* A part in Orbit lifts its ring and edge, nothing else (redesign/v10 orbit.css .endpoint82). */
+@utility transition-orbit {
+	transition-property: box-shadow, border-color;
+	transition-duration: 0.15s, 0.15s;
+}
+@utility shadow-hue {
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--hue) 13%, transparent);
+}
+@utility hue-ground {
+	background: color-mix(in srgb, var(--hue) 11%, var(--surface));
+}
+/* The Map's first lane, Visitors, narrower than the parts' (redesign/v10 .map81:has(.visitor81)). */
+/* The Map's lanes and the space between them follow the panel (redesign/v10 .map81 gap). */
+@utility gap-lanes {
+	gap: clamp(30px, 7cqw, 76px);
+}
+@utility grid-cols-visitors {
+	grid-template-columns: minmax(95px, 0.6fr);
+}
+@utility grid-cols-orbit {
+	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+@utility grid-cols-row-n {
+	grid-template-columns: repeat(var(--n, 1), minmax(0, 1fr));
+}
+@utility grid-cols-copies {
+	/* v10's copies table (redesign/v10 core/app.css .e7b-row). */
+	grid-template-columns: minmax(170px, 1.2fr) 150px 100px minmax(130px, 1fr) minmax(170px, 1.4fr) 140px 190px;
+}
+@utility grid-cols-previews {
+	/* v10's previews table (.e7b-p.e7b-row). */
+	grid-template-columns: minmax(200px, 1.6fr) 130px 120px minmax(120px, 1fr) minmax(170px, 1.4fr) 140px 190px;
+}
+@utility grid-cols-dl {
+	grid-template-columns: minmax(0, 1fr) auto;
 }
 
 /* V7's What happened (redesign/v7 .v7-time li): an icon, the moment, and when. */
