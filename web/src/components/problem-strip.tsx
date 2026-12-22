@@ -18,10 +18,10 @@ const SURFACE: Record<StripTone, string> = {
 }
 
 const ICON: Record<StripTone, ReactNode> = {
-	err: <Glyph name="alert" className="block size-4.5 shrink-0 text-err" aria-hidden="true" />,
-	warn: <Glyph name="warn" className="block size-4.5 shrink-0 text-warn" aria-hidden="true" />,
+	err: <Glyph name="alert" className="block size-4.5 shrink-0 text-err-ink" aria-hidden="true" />,
+	warn: <Glyph name="warn" className="block size-4.5 shrink-0 text-warn-ink" aria-hidden="true" />,
 	idea: <LightbulbIcon className="block size-4.5 shrink-0 text-brand" aria-hidden="true" />,
-	done: <Glyph name="okc" className="block size-4.5 shrink-0 text-ok" aria-hidden="true" />,
+	done: <Glyph name="okc" className="block size-4.5 shrink-0 text-ok-ink" aria-hidden="true" />,
 }
 
 /**
@@ -51,7 +51,7 @@ export function ProblemStrip({
 			aria-labelledby={id}
 			data-tone={tone}
 			data-v7="v7c-alert"
-			className={cn('@container rounded-14 px-5', SURFACE[tone], className)}
+			className={cn('@container rounded-card px-5', SURFACE[tone], className)}
 		>
 			<div
 				data-v7="prob"

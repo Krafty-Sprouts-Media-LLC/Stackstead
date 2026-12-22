@@ -117,7 +117,7 @@ export function Chart7({
 						style={{ left: `${x}%` }}
 					/>
 					<span
-						className="pointer-events-none absolute -top-1.5 -translate-x-1/2 rounded-6 bg-ink px-1.75 py-0.75 text-tag font-medium whitespace-nowrap text-bg"
+						className="pointer-events-none absolute -top-1.5 -translate-x-1/2 rounded-6 bg-ink px-1.75 py-0.75 text-tag font-medium whitespace-nowrap text-surface"
 						style={{ left: `${Math.min(88, Math.max(12, x))}%` }}
 					>
 						{(fmt ?? ((y: number) => y.toFixed(1)))(v)}

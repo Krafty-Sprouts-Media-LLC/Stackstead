@@ -225,7 +225,7 @@ export function ProjectStandard({
 							<ul className="divide-y divide-line">
 								{exceptions.map((n) => (
 									<li key={n.id} className="flex items-start gap-3 py-3">
-										<FlagIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warn" />
+										<FlagIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warn-ink" />
 										<span className="min-w-0 flex-1 font-medium">{n.text}</span>
 										{canTick && (
 											<Button

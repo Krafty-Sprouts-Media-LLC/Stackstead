@@ -331,7 +331,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 												<b className="font-semibold group-hover:text-brand">{a.name}</b>
 												{needs(a) > 0 && (
 													<span
-														className="ml-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-err px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
+														className="ml-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-err-ink px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
 														title={`${needs(a)} needs you`}
 													>
 														{needs(a)}
@@ -339,7 +339,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 												)}
 												{needs(a) === 0 && backupsOf(a) > 0 && (
 													<span
-														className="ml-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-warn px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
+														className="ml-1.5 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-warn-ink px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
 														title={`${backupsOf(a)} backup ${backupsOf(a) === 1 ? 'problem' : 'problems'}`}
 													>
 														{backupsOf(a)}
@@ -428,7 +428,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									It updates with the server's packages, which Ubuntu's automatic updates skip. Upgrade it on
 									the server; running apps restart once:
 								</p>
-								<code className="mt-1.5 block rounded-md bg-bg px-2 py-1 font-mono text-note break-all">
+								<code className="mt-1.5 block rounded-md bg-surface px-2 py-1 font-mono text-note break-all">
 									{s.dockerUpgrade}
 								</code>
 							</div>

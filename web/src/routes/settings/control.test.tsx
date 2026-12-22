@@ -227,7 +227,7 @@ describe('control server', () => {
 		})
 		renderAt('/w1/control')
 		const talks = await screen.findByRole('region', { name: 'Servers it looks after' })
-		expect(await within(talks).findByText('Healthy · disk filling')).toHaveClass('text-warn')
+		expect(await within(talks).findByText('Healthy · disk filling')).toHaveClass('text-warn-ink')
 	})
 
 	it('measures its own machine like any server: four figures over a range, and what the machine is (#827)', async () => {

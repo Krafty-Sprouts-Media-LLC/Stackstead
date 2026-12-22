@@ -737,7 +737,7 @@ export function HomePage() {
 					<ol className="relative m-0 mt-1.5 list-none p-0 before:absolute before:top-3 before:bottom-3 before:left-2.25 before:w-px before:bg-line">
 						{(activity.data ?? []).slice(0, 7).map((e) => (
 							<li key={e.id} className="relative grid grid-cols-moment items-start gap-3 py-2.25">
-								<span className="relative grid size-5 place-items-center rounded-full bg-bg">
+								<span className="relative grid size-5 place-items-center rounded-full bg-surface">
 									<CheckIcon className="size-3.5 text-ink-3" aria-hidden="true" />
 								</span>
 								<Go href={`/${w.id}/activity`} className="group grid min-w-0">

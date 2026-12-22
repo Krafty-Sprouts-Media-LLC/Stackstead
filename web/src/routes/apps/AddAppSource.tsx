@@ -149,7 +149,7 @@ export function AddAppSource({
 					spellCheck={false}
 					aria-describedby={read.isError ? 'app-source-error compose-count' : 'compose-count'}
 					className={cn(
-						'mt-3.5 field-sizing-fixed resize-y bg-bg font-mono text-ui md:text-ui',
+						'mt-3.5 field-sizing-fixed resize-y bg-surface font-mono text-ui md:text-ui',
 						ready ? 'min-h-85' : 'min-h-50',
 					)}
 					rows={ready ? 16 : 9}
@@ -276,7 +276,7 @@ function ImageLook({ ws, image }: { ws: string; image: string }) {
 				</>
 			) : found ? (
 				<>
-					<Glyph name="check" size="sm" className="shrink-0 text-ok" />
+					<Glyph name="check" size="sm" className="shrink-0 text-ok-ink" />
 					<span>
 						<b>Found on {hub ? 'Docker Hub' : registry}.</b> The image answers on port {found.port}.
 						{withoutTag}
@@ -374,7 +374,7 @@ export function SourceFiles({
 							<span className={cn('flex items-center gap-1.5 text-note', !pasted && 'text-warn-ink')}>
 								{pasted ? (
 									<>
-										<Glyph name="check" size="sm" className="text-ok" /> Pasted
+										<Glyph name="check" size="sm" className="text-ok-ink" /> Pasted
 									</>
 								) : (
 									'Needed'
@@ -385,7 +385,7 @@ export function SourceFiles({
 							{...noAutofill}
 							id={`app-source-file-${i}`}
 							spellCheck={false}
-							className="mt-1.5 field-sizing-fixed resize-y bg-bg font-mono text-ui md:text-ui"
+							className="mt-1.5 field-sizing-fixed resize-y bg-surface font-mono text-ui md:text-ui"
 							rows={pasted ? 2 : 3}
 							placeholder={`Paste ${fileName(path)}`}
 							value={fileValue(values, path)}

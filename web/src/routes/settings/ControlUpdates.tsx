@@ -301,7 +301,7 @@ function LastResult({ s }: { s: UpdatesState }) {
 	if (!l) return null
 	const tone = l.outcome === 'updated' ? 'ok' : l.outcome === 'undone' ? 'warn' : 'err'
 	return (
-		<div className="grid gap-1.5 rounded-xl p-3 ring-1 ring-line">
+		<div className="grid gap-1.5 rounded-xl bg-surface p-3 ring-1 ring-line">
 			<p>
 				<StateWord tone={tone} className="whitespace-normal">
 					{(ENDED[l.outcome] ?? ENDED.failed)(l)}
@@ -326,7 +326,7 @@ function LastResult({ s }: { s: UpdatesState }) {
 function Changelog({ text }: { text: string }) {
 	if (!text.trim()) return null
 	return (
-		<div className="max-h-56 overflow-auto rounded-xl p-3 ring-1 ring-line">
+		<div className="max-h-56 overflow-auto rounded-xl bg-surface p-3 ring-1 ring-line">
 			<Markdown text={text} />
 		</div>
 	)

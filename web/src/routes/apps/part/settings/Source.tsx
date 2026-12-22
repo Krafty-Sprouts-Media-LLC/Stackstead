@@ -254,7 +254,7 @@ export function SourceSection({ s }: { s: Service }) {
 							{(pushed.data?.images.length ?? 0) > 0 && (
 								<ul
 									aria-label={`Images ${pushed.data?.repo || 'its repository'} pushes`}
-									className="divide-y divide-line overflow-hidden rounded-lg ring-1 ring-line"
+									className="divide-y divide-line overflow-hidden rounded-lg bg-surface ring-1 ring-line"
 								>
 									{pushed.data?.images.map((p) => (
 										<li key={`${p.workflow}:${p.image}`}>
@@ -325,7 +325,7 @@ export function SourceSection({ s }: { s: Service }) {
 								autoComplete="off"
 							/>
 							<ul
-								className="max-h-72 divide-y divide-line overflow-auto rounded-lg ring-1 ring-line"
+								className="max-h-72 divide-y divide-line overflow-auto rounded-lg bg-surface ring-1 ring-line"
 								aria-label="Repositories"
 							>
 								{shown.map((r) => {

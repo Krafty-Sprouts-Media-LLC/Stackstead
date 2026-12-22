@@ -5,8 +5,8 @@ import { CircleAlertIcon, LightbulbIcon, TriangleAlertIcon } from 'lucide-react'
 import { type ReactNode, useId } from 'react'
 
 const ICON = {
-	err: <CircleAlertIcon className="mt-0.5 size-4.5 text-err" aria-hidden="true" />,
-	warn: <TriangleAlertIcon className="mt-0.5 size-4.5 text-warn" aria-hidden="true" />,
+	err: <CircleAlertIcon className="mt-0.5 size-4.5 text-err-ink" aria-hidden="true" />,
+	warn: <TriangleAlertIcon className="mt-0.5 size-4.5 text-warn-ink" aria-hidden="true" />,
 	idea: <LightbulbIcon className="mt-0.5 size-4.5 text-brand" aria-hidden="true" />,
 }
 

@@ -411,7 +411,7 @@ export function PartsMap({
 				title={`${st.word}. ${p.outside ? `${p.where ?? 'Off the server'}.` : p.public ? 'Reached from the internet.' : 'Private, found by name.'}${p.exception ? ` Exception: ${p.exception}` : ''}`}
 				onClick={() => onSelect(p.id)}
 				className={cn(
-					'relative z-10 block min-h-0 w-full rounded-12 bg-bg px-2.75 py-2.25 text-left shadow-xs ring-1 ring-line-strong transition-node hover:ring-ink-3 aria-pressed:ring-2 aria-pressed:ring-brand',
+					'relative z-10 block min-h-0 w-full rounded-12 bg-surface px-2.75 py-2.25 text-left shadow-xs ring-1 ring-line-strong transition-node hover:ring-ink-3 aria-pressed:ring-2 aria-pressed:ring-brand',
 					st.tone === 'err' && 'ring-err',
 					p.outside && 'bg-transparent shadow-none ring-0 border border-dashed border-line-strong',
 					dim(p.id) && 'opacity-45',
@@ -427,7 +427,7 @@ export function PartsMap({
 							role="img"
 							aria-label={`Exception: ${p.exception}`}
 						>
-							<FlagIcon className="size-3 text-warn" aria-hidden="true" />
+							<FlagIcon className="size-3 text-warn-ink" aria-hidden="true" />
 						</span>
 					)}
 					{!p.outside && <Dot tone={st.tone} className="ml-auto" />}
@@ -714,9 +714,9 @@ function ListView({
 
 /** A state's word colour (v6 .state.ok, .warn, .bad, .live, .mute). */
 const INK: Record<DotTone, string> = {
-	ok: 'text-ok',
-	warn: 'text-warn',
-	err: 'text-err',
+	ok: 'text-ok-ink',
+	warn: 'text-warn-ink',
+	err: 'text-err-ink',
 	run: 'text-brand',
 	off: 'text-ink-3',
 }

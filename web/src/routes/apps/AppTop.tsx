@@ -306,7 +306,7 @@ export function AppTop({
 						{production && (
 							<Go
 								href={`${base}${tab === 'overview' ? '' : `/${tab}`}?env=${encodeURIComponent(production.name)}`}
-								className="inline-flex h-7 items-center rounded-lg border border-line-strong px-2.5 text-ui font-medium hover:bg-sunken"
+								className="inline-flex h-7 items-center rounded-lg border border-line-strong bg-surface px-2.5 text-ui font-medium hover:bg-sunken"
 							>
 								Back to production
 							</Go>
@@ -342,9 +342,9 @@ export function AppTop({
 
 /** The state word's colour (redesign/v6 .state.ok, .warn, .bad, .live, .mute). */
 const STATE_INK: Record<DotTone, string> = {
-	ok: 'text-ok',
-	warn: 'text-warn',
-	err: 'text-err',
+	ok: 'text-ok-ink',
+	warn: 'text-warn-ink',
+	err: 'text-err-ink',
 	run: 'text-brand',
 	off: 'text-ink-3',
 }

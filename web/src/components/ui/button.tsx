@@ -2,8 +2,8 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
-// V7's buttons (redesign/v7 app.css .btn and its kinds): no border, an inset
-// outline on the plain one, ink for the primary, nothing for ghost; 34, 30 and
+// V7's buttons (redesign/v7 app.css .btn and its kinds) in v10's colours (#2046 step 1): no border, an
+// inset outline on the plain one, the brand colour for the primary, nothing for ghost; 34, 30 and
 // 26 px high with 13.5, 13 and 12.5 px text and 9, 8 and 7 px corners; the
 // background, outline and colour move in .14s, a press shrinks it to .97, and
 // an unavailable one fades to .45.
@@ -12,11 +12,11 @@ const variants = cva(
   {
     variants: {
       variant: {
-        default: "bg-ink text-bg hover:bg-ink-2",
-        outline: "bg-bg text-ink shadow-edge hover:bg-fill aria-expanded:bg-fill",
+        default: "bg-brand text-brand-ink shadow-primary hover:bg-brand-2",
+        outline: "bg-surface text-ink shadow-edge hover:bg-fill aria-expanded:bg-fill",
         secondary: "bg-fill text-ink hover:bg-fill-2 aria-expanded:bg-fill-2",
         ghost: "bg-transparent text-ink hover:bg-fill aria-expanded:bg-fill",
-        destructive: "bg-transparent text-err shadow-edge hover:bg-fill",
+        destructive: "bg-surface text-err-ink shadow-edge hover:bg-fill",
         link: "text-brand underline-offset-4 hover:underline",
       },
       size: {

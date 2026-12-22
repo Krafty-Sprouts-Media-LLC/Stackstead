@@ -168,9 +168,9 @@ export function WhatHappened({
 			at: a.openedAt,
 			icon:
 				alertStrip(a).tone === 'warn' ? (
-					<Glyph name="warn" className="size-4 text-warn" aria-hidden="true" />
+					<Glyph name="warn" className="size-4 text-warn-ink" aria-hidden="true" />
 				) : (
-					<Glyph name="alert" className="size-4 text-err" aria-hidden="true" />
+					<Glyph name="alert" className="size-4 text-err-ink" aria-hidden="true" />
 				),
 			title: a.title,
 			meta: 'Still open',
@@ -181,7 +181,7 @@ export function WhatHappened({
 					{
 						key: 'backup',
 						at: lastBackup,
-						icon: <Glyph name="okc" className="size-4 text-ok" aria-hidden="true" />,
+						icon: <Glyph name="okc" className="size-4 text-ok-ink" aria-hidden="true" />,
 						title: 'Backed up',
 						meta: kept.map((c) => c.name).join(', '),
 						href: `/${ws}/backups?app=${projectId}`,
@@ -206,7 +206,9 @@ export function WhatHappened({
 				<ol className="relative m-0 list-none p-0 before:absolute before:top-3 before:bottom-3 before:left-2.25 before:w-px before:bg-line">
 					{moments.map((m) => (
 						<li key={m.key} className="relative grid grid-cols-moment items-start gap-3 py-2.25">
-							<span className="relative grid size-5 place-items-center rounded-full bg-bg">{m.icon}</span>
+							<span className="relative grid size-5 place-items-center rounded-full bg-surface">
+								{m.icon}
+							</span>
 							<Go href={m.href} className="group grid min-w-0">
 								<b className="truncate font-medium group-hover:underline group-hover:underline-offset-3">
 									{m.title}

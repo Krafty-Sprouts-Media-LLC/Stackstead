@@ -1109,7 +1109,7 @@ describe('Add an app', () => {
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		const w = await screen.findByText(/Left out because of this: postgres, redis\./)
 		expect(w.textContent).toContain('services[postgres].ports[0]')
-		expect(w.closest('li')?.querySelector('.text-ok')).toBeNull()
+		expect(w.closest('li')?.querySelector('.text-ok-ink')).toBeNull()
 	})
 
 	it('opens a repository whose lists come as null, without taking the page away (#897)', async () => {
@@ -1297,7 +1297,7 @@ describe('Add an app', () => {
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		expect(await screen.findByText('2 parts')).toBeInTheDocument()
-		expect(screen.getByText('Run by Stackstead')).toHaveClass('bg-ok-soft', 'text-ok')
+		expect(screen.getByText('Run by Stackstead')).toHaveClass('bg-ok-soft', 'text-ok-ink')
 		expect(screen.getByRole('heading', { name: 'Its address' })).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('switch', { name: 'Leave minio out' }))
 		expect(screen.queryByRole('heading', { name: 'Its address' })).not.toBeInTheDocument()

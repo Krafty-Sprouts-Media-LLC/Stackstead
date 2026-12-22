@@ -7,6 +7,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changes
+
+- **The dashboard takes v10's colours and pieces** (#2046, step 1 of the v10 redesign). The page is a soft grey and panels, fields and menus sit white on it, light and dark. The accent is violet: primary buttons, switches and the chosen choice of a switch use it, and a menu lights up the line under the pointer. Panels have slightly rounder corners, tags are pill-shaped, and page and section headings are a little larger. Nothing moved and nothing was removed: every page keeps its layout until its own step of the redesign.
+- **State words read clearly on white**: words such as Failing or Disk filling now use the darker shade of their colour, so they stay readable against the new brighter reds, ambers and greens.
+- **Count badges read clearly**: the white numbers on red and amber badges sit on the darker shade.
+
 ## [2.4.3] - 2026-12-22
 
 One address can be split between two parts from the dashboard. Update with the **Update** button; helpers update themselves.

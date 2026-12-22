@@ -1,4 +1,4 @@
-// The tag (redesign/v7 .tag: 20px, 6px corners, 7px sides): a small neutral word beside a name, such as
+// The tag (redesign/v7 .tag: 20px, 7px sides; a pill, as v10's badges are): a small neutral word beside a name, such as
 // Default or You. Never a state: a state is a dot and a word.
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
@@ -18,7 +18,7 @@ export function Tag({
 	return (
 		<span
 			className={cn(
-				'inline-flex items-center gap-1 rounded-chip px-1.75 font-medium whitespace-nowrap',
+				'inline-flex items-center gap-1 rounded-pill px-1.75 font-medium whitespace-nowrap',
 				mini ? 'ml-0.5 h-tag-mini text-pick-tag' : 'h-5 text-tag',
 				brand ? 'bg-brand-soft text-brand' : 'bg-fill text-ink-2',
 				className,

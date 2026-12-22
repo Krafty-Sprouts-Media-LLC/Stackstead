@@ -512,7 +512,7 @@ function Box({ close }: { close: () => void }) {
 					</div>
 				))}
 			</div>
-			<div className="flex items-center gap-3.5 border-t bg-bg px-4 py-2 text-note text-ink-3">
+			<div className="flex items-center gap-3.5 border-t bg-surface px-4 py-2 text-note text-ink-3">
 				<span>↑ ↓ move</span>
 				<span>Enter open</span>
 				<span>{chosen ? 'Esc back to the results' : 'Tab what you can do with a service'}</span>

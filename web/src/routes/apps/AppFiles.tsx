@@ -274,7 +274,7 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 /** The drawing's .f7-empty: an app with no folders on the server, or folders that could not be read. */
 function Nothing({ title, words }: { title: string; words: string }) {
 	return (
-		<section data-v7="f7-empty" className="flex items-start gap-3.5 rounded-14 bg-side px-6 py-5.5">
+		<section data-v7="f7-empty" className="flex items-start gap-3.5 rounded-card bg-side px-6 py-5.5">
 			<Glyph name="files" className="mt-0.5 text-ink-3" />
 			<div>
 				<p data-v7="f7-empty-t" className="font-semibold">
@@ -486,7 +486,7 @@ function FolderView({
 				onChange={(e) => setNaming((n) => n && { ...n, name: e.target.value })}
 				onKeyDown={(e) => e.key === 'Escape' && setNaming(null)}
 				onBlur={() => naming && !naming.name.trim() && setNaming(null)}
-				className="h-7.5 min-w-0 flex-1 rounded-8 bg-bg px-2.5 font-mono text-mono shadow-edge outline-none focus:shadow-focus"
+				className="h-7.5 min-w-0 flex-1 rounded-8 bg-surface px-2.5 font-mono text-mono shadow-edge outline-none focus:shadow-focus"
 			/>
 		</form>
 	)
@@ -545,7 +545,7 @@ function FolderView({
 						placeholder="Find in this folder"
 						value={find}
 						onChange={(e) => setFind(e.target.value)}
-						className="h-9 w-full rounded-9 bg-bg pr-2.75 pl-8.5 shadow-edge transition-edge outline-none focus:shadow-focus"
+						className="h-9 w-full rounded-9 bg-surface pr-2.75 pl-8.5 shadow-edge transition-edge outline-none focus:shadow-focus"
 					/>
 				</label>
 				{writable && (
@@ -586,7 +586,7 @@ function FolderView({
 				{/* biome-ignore lint/a11y/noStaticElementInteractions: dropping files is a shortcut for Upload. */}
 				<div
 					data-v7="f7-table"
-					className="overflow-hidden rounded-14 shadow-line"
+					className="overflow-hidden rounded-card bg-surface shadow-line"
 					onDragOver={(e) => writable && e.preventDefault()}
 					onDrop={drop}
 				>
@@ -678,7 +678,7 @@ function FolderView({
 												<div
 													role="menu"
 													data-v7="menu"
-													className="absolute top-8.5 right-0 z-40 min-w-55 rounded-12 bg-bg p-1.5 shadow-float"
+													className="absolute top-8.5 right-0 z-40 min-w-55 rounded-13 bg-surface p-1.5 shadow-float"
 												>
 													<MenuItem
 														icon="logs"
@@ -819,11 +819,11 @@ function MenuItem({
 			data-v7="menu-item"
 			onClick={onClick}
 			className={cn(
-				'flex min-h-8.5 w-full items-center gap-2.25 rounded-7 px-2.5 py-1.25 text-left text-ui hover:bg-fill',
-				bad && 'text-err-ink',
+				'group/item flex min-h-8.5 w-full items-center gap-2.25 rounded-8 px-2.5 py-1.25 text-left text-ui',
+				bad ? 'text-err-ink hover:bg-err-soft' : 'hover:bg-brand-soft hover:text-brand',
 			)}
 		>
-			<Glyph name={icon} className="size-4 text-ink-3" />
+			<Glyph name={icon} className="size-4 text-ink-3 group-hover/item:text-current" />
 			{children}
 		</button>
 	)
@@ -964,7 +964,7 @@ function OpenFile({
 		<aside
 			data-v7="f7-open"
 			aria-label={entry.name}
-			className="grid gap-2.5 rounded-14 px-4 py-3.5 shadow-line"
+			className="grid gap-2.5 rounded-card bg-surface px-4 py-3.5 shadow-line"
 		>
 			<div data-v7="f7-oh" className="flex flex-wrap items-center gap-2">
 				<Glyph name="braces" size="sm" />

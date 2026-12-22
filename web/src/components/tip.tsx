@@ -68,7 +68,7 @@ export function TipLayer() {
 			data-v7="tip"
 			style={{ left: tip.x, top: tip.y }}
 			className={cn(
-				'pointer-events-none fixed z-95 max-w-72.5 translate-y-0.75 rounded-10 bg-ink px-2.75 py-2.25 text-note leading-tip text-bg opacity-0 shadow-pop transition-tip',
+				'pointer-events-none fixed z-95 max-w-72.5 translate-y-0.75 rounded-9 bg-ink px-2.75 py-2.25 text-note leading-tip text-surface opacity-0 shadow-pop transition-tip',
 				short && 'px-2.25 py-1.25 text-xs font-medium',
 				tip.on && 'translate-y-0 opacity-100',
 			)}

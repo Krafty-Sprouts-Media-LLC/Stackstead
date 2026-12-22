@@ -23,7 +23,7 @@ export function Toast7({ text, sub, tone = 'ok' }: { text: string; sub?: string;
 		<div
 			data-v7="toast"
 			role={tone === 'bad' ? 'alert' : 'status'}
-			className="flex min-h-auto w-82.5 items-start gap-2.5 rounded-12 bg-bg px-3.5 py-3 font-sans text-ink shadow-float"
+			className="flex min-h-auto w-82.5 items-start gap-2.5 rounded-13 bg-surface px-3.5 py-3 font-sans text-ink shadow-float"
 		>
 			<Glyph name={icon} className={colour} />
 			<div className="min-w-0">

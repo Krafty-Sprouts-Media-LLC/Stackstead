@@ -97,7 +97,7 @@ function Line({ children, label }: { children: React.ReactNode; label: string })
 			<div
 				role="status"
 				aria-label={label}
-				className="pointer-events-auto flex h-11 max-w-190 min-w-0 items-center gap-2.5 rounded-xl border border-line bg-bg pr-1.5 pl-3.5 text-more shadow-pop max-md:w-full"
+				className="pointer-events-auto flex h-11 max-w-190 min-w-0 items-center gap-2.5 rounded-xl border border-line bg-surface pr-1.5 pl-3.5 text-more shadow-pop max-md:w-full"
 			>
 				{children}
 			</div>

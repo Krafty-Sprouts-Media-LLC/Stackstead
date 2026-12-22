@@ -92,7 +92,7 @@ export function AlertsPage() {
 			<div className="@container mt-6 grid gap-6">
 				{open.data && n === 0 ? (
 					<p className="flex flex-wrap items-baseline gap-x-2.5 text-head">
-						<CircleCheckIcon className="size-4.5 self-center text-ok" aria-hidden="true" />
+						<CircleCheckIcon className="size-4.5 self-center text-ok-ink" aria-hidden="true" />
 						<b className="font-semibold">All clear.</b>
 						<span className="text-ink-2">Stackstead is watching every app and server.</span>
 					</p>
@@ -330,9 +330,9 @@ export function LevelTag({ severity, level }: { severity: Alert['severity']; lev
 	const l = level ?? (severity === 'outage' ? 'wake' : severity === 'action' ? 'today' : 'keep')
 	const [word, cls] =
 		l === 'wake'
-			? ['Wake me', 'bg-err-soft text-err']
+			? ['Wake me', 'bg-err-soft text-err-ink']
 			: l === 'today'
-				? ['Tell me today', 'bg-warn-soft text-warn']
+				? ['Tell me today', 'bg-warn-soft text-warn-ink']
 				: ['Just keep it', '']
 	return <Tag className={cls}>{word}</Tag>
 }

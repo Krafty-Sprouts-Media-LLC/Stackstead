@@ -551,7 +551,7 @@ export function DeployBehaviour({ s, onClose }: { s: Service; onClose?: () => vo
 						</div>
 					</Section>
 
-					<details id="set-commands" className="rounded-lg border border-line p-4" open={foldOpen}>
+					<details id="set-commands" className="rounded-lg border border-line bg-surface p-4" open={foldOpen}>
 						{/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is the details element's own button */}
 						<summary
 							onClick={(e) => {

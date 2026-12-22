@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 export function StacksteadTile({ className, iconClassName }: { className?: string; iconClassName?: string }) {
 	return (
 		<span
-			className={cn('grid size-6.5 shrink-0 place-items-center rounded-lg bg-ink text-bg', className)}
+			className={cn('grid size-6.5 shrink-0 place-items-center rounded-lg bg-ink text-surface', className)}
 			aria-hidden="true"
 		>
 			<svg

@@ -12,7 +12,7 @@ export function StepIcon({ state, className }: { state: Row['state']; className?
 	switch (state) {
 		case 'succeeded':
 			return (
-				<svg viewBox="0 0 16 16" className={cn(cls, 'text-ok')} aria-hidden="true">
+				<svg viewBox="0 0 16 16" className={cn(cls, 'text-ok-ink')} aria-hidden="true">
 					<circle cx="8" cy="8" r="7" fill="currentColor" />
 					<path
 						d="M4.8 8.2l2.1 2.1 4.3-4.6"
@@ -25,7 +25,7 @@ export function StepIcon({ state, className }: { state: Row['state']; className?
 			)
 		case 'failed':
 			return (
-				<svg viewBox="0 0 16 16" className={cn(cls, 'text-err')} aria-hidden="true">
+				<svg viewBox="0 0 16 16" className={cn(cls, 'text-err-ink')} aria-hidden="true">
 					<circle cx="8" cy="8" r="7" fill="currentColor" />
 					<path d="M5.5 5.5l5 5m0-5l-5 5" stroke="var(--brand-ink)" strokeWidth="1.8" strokeLinecap="round" />
 				</svg>
@@ -57,7 +57,7 @@ export function StepIcon({ state, className }: { state: Row['state']; className?
 			)
 		case 'waiting':
 			return (
-				<svg viewBox="0 0 16 16" className={cn(cls, 'text-warn')} aria-hidden="true">
+				<svg viewBox="0 0 16 16" className={cn(cls, 'text-warn-ink')} aria-hidden="true">
 					<circle cx="8" cy="8" r="7" fill="currentColor" />
 					<path
 						d="M8 4.5V8l2.3 1.6"
