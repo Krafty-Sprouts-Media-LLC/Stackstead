@@ -284,7 +284,8 @@ func (c *Certs) sweepRecords(ctx context.Context, kind string, wanted func(conte
 // as it was asked for. A Cloudflare error is tried again on the next run.
 // The caller holds the sync lock.
 func (c *Certs) moveDomainRecords(ctx context.Context) {
-	rows, err := c.Pool.Query(ctx, `select r.host, r.workspace_id, r.ip, r.moving_ips, r.proxied, r.made, r.state, sv.public_ip from dns_records r
+	// A host on two parts of one app (#2062) is one record: met once.
+	rows, err := c.Pool.Query(ctx, `select distinct on (r.workspace_id, r.host) r.host, r.workspace_id, r.ip, r.moving_ips, r.proxied, r.made, r.state, sv.public_ip from dns_records r
 		join domains d on d.host = r.host and d.workspace_id = r.workspace_id
 		join services s on s.id = d.service_id join environments e on e.id = s.environment_id
 		join servers sv on sv.id = e.server_id

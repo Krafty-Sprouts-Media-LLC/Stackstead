@@ -520,6 +520,17 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			if _, err := tx.Exec(ctx, `select 1 from services where id = $1 for update`, s.ID); err != nil {
 				return actions.Result{}, err
 			}
+			// A host may be on two parts of one app copy when their paths
+			// differ (#2062): its DNS record points at one server, and its
+			// proxy sends each path to its part. Two adds of one host wait
+			// for each other.
+			path := ""
+			if prefix != nil {
+				path = prefix.(string)
+			}
+			if err := hostShared(ctx, tx, c.WorkspaceID, s, host, path); err != nil {
+				return actions.Result{}, err
+			}
 			// An address that asks for a password is reached only over HTTPS
 			// (#1185): Force HTTPS cannot be off for one, whether the
 			// password is its own or the app's.
@@ -575,7 +586,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}
 			if err != nil {
 				if strings.Contains(err.Error(), "domains_host") {
-					return actions.Result{}, actions.Invalid(host + " is already on one of your apps. A domain can belong to one service.")
+					return actions.Result{}, actions.Invalid(host + path + " is already on one of your apps.")
 				}
 				return actions.Result{}, err
 			}
@@ -853,4 +864,35 @@ func sizeWords(n int64) string {
 		return strconv.FormatInt(n>>30, 10) + " GB"
 	}
 	return strconv.FormatInt(n>>20, 10) + " MB"
+}
+
+// hostShared refuses host (with path, "" for none) for part s when the host is
+// on another app copy, or on any part with the same path (#2062). Parts of one
+// app copy share a host when their paths differ.
+func hostShared(ctx context.Context, tx pgx.Tx, ws uuid.UUID, s services.Service, host, path string) error {
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext($1))`, "domain-host:"+ws.String()+":"+host); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `select s.id, s.name, s.environment_id, coalesce(d.path_prefix, '') from domains d join services s on s.id = d.service_id
+		where d.workspace_id = $1 and lower(d.host) = lower($2) order by d.created_at`, ws, host)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, p string
+		var id, env uuid.UUID
+		if err := rows.Scan(&id, &name, &env, &p); err != nil {
+			return err
+		}
+		switch {
+		case env != s.EnvironmentID:
+			return actions.Invalid(host + " is already on one of your other apps. One address can be shared only by parts of the same app, each with its own path.")
+		case p == path && path == "" && id != s.ID:
+			return actions.Invalid(host + " is already on " + name + ". To share it, give this part its own path, such as /api, with Only this path.")
+		case p == path:
+			return actions.Invalid(host + path + " is already on " + name + ".")
+		}
+	}
+	return rows.Err()
 }

@@ -96,6 +96,7 @@ It counts the addresses of the apps you can see. When Stackstead cannot read the
 
 - **Password**: when the app has a password, an address answers only to visitors who give it, and a password on the app protects its temporary address too, or the site would be open there. In an address's menu, **No password on this address** opens that one address on purpose; it then says *No password, on purpose*, and is recorded in Activity.
 - **Largest upload**: each address takes requests of up to 100 MB. Under the table, choose a larger limit (up to 1 GB) for an app that takes big uploads or imports. It applies to every address at once.
+- **Only this path** (under **More options** when adding an address): with `/api`, only addresses under `/api` reach this part. One address can be shared by parts of the same app this way: `count.example.com` on `web`, and `count.example.com` with only `/ingest` on `jobs`. The longest path wins, and the rest of the address goes to the part with no path. They share one certificate and one DNS record. An address can't be shared with another app.
 - **Remove** in an address's menu stops it reaching the app at once. Its DNS record is left as it is: remove it where the domain's DNS is kept. Its certificate is no longer renewed.
 
 ## Connect Cloudflare
@@ -130,7 +131,8 @@ It says *Apps now get addresses under apps.example.com, for example web.apps.exa
 | `Set the port booking-api listens on first, in its settings.` | An app without a port has no web address. | Set **Listens on** in the part's **Settings**, deploy, then add the domain. |
 | `shop example.com is not a domain name. Use one like shop.example.com.` | Nothing was added. | Check the spelling. |
 | `That is a temporary address; every app gets one by itself. Add a domain you own.` | sslip.io and nip.io addresses are made by Stackstead. | Add a domain you own. |
-| `shop.example.com is already on one of your apps. A domain can belong to one service.` | Nothing was added. | Remove it from the other app first. |
+| `shop.example.com is already on one of your other apps …` | Nothing was added. | Remove it from the other app first. Parts of the same app can share it, each with its own path. |
+| `shop.example.com is already on web. To share it, give this part its own path …` | Nothing was added. | Under **More options**, set **Only this path** (such as `/api`) for this part. |
 | **Points elsewhere** or **No record yet** | Visitors do not reach this app, and its certificate cannot be issued. | Change or add the A record as the line under the address says. DNS changes can take a while to spread. |
 | **Not issued** with an `HTTPS:` reason | The domain is served without a valid certificate. | Check that port 80 is open on the server and the record points to it. Behind Cloudflare's proxy, set SSL/TLS to **Full (strict)**. |
 | `Cloudflare does not accept this token. Check that it was copied whole and has not expired.` | Nothing was saved. | Copy the token again, or create a new one. |
