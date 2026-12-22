@@ -7,9 +7,13 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-22
+
+The new Overview. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
-- **A new Overview** (#2046, step 3 of the v10 redesign). Home is now Overview: your totals (apps, servers, deployments in the last 24 hours, the last backup), Performance with requests, response time, error rate and uptime over 1 hour, 24 hours or 7 days against the period before, what needs attention, your apps as a list, cards or a map by server, recent activity and each server's CPU, memory, disk and room. Everything Home showed is still there: each problem keeps its fix and **Ask why**, and when more than five need you, **Show all** lists the rest.
+- **A new Overview** (#2046, step 3 of the v10 redesign). Home is now Overview: your totals (apps, servers, deployments in the last 24 hours, the last backup), Performance with requests, response time and error rate over 1 hour, 24 hours or 7 days against the period before, and uptime over 30 days, what needs attention, your apps as a list, cards or a map by server, recent activity and each server's CPU, memory, disk and room. Everything Home showed is still there: each problem keeps its fix and **Ask why**, and when more than five need you, **Show all** lists the rest.
 - **A new first run** for a workspace with nothing in it yet: a welcome with how far along you are, and three steps that tick themselves as your first server joins, your first app is added and it deploys.
 
 ## [2.6.0] - 2026-12-22
