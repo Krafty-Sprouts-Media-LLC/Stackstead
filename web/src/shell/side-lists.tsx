@@ -97,7 +97,7 @@ export function memShare(s: Server): number | undefined {
 
 // V7 .nav a.s7i (redesign/v7 app.css): 30px high, 9px gap, weight 450, the current one lifted.
 const ROW =
-	'group flex h-7.5 w-full items-center gap-2.25 rounded-lg px-2.5 font-row text-ink-2 transition-nav hover:bg-fill-2 hover:text-ink current:bg-bg current:text-ink current:shadow-on'
+	'group flex h-7.5 w-full items-center gap-2.25 rounded-lg px-2.5 font-row text-ink-2 transition-nav hover:bg-fill-2 hover:text-ink current:bg-surface current:text-ink current:shadow-on'
 /** The mark at a row's right. */
 const MARK = 'ml-auto inline-flex items-center text-tag text-ink-3 tabular-nums'
 

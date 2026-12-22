@@ -106,7 +106,7 @@ export function PreviewsSection({
 				<ul className="mt-2.5 divide-y divide-line">
 					{waiting.map((pv) => (
 						<li key={pv.id} className="flex flex-wrap items-start gap-3.5 py-3.5">
-							<TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
+							<TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden="true" />
 							<div className="min-w-0 flex-1">
 								<div className="flex flex-wrap items-center gap-2">
 									<b className="font-semibold">

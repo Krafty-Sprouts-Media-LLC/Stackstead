@@ -428,7 +428,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 									It updates with the server's packages, which Ubuntu's automatic updates skip. Upgrade it on
 									the server; running apps restart once:
 								</p>
-								<code className="mt-1.5 block rounded-md bg-bg px-2 py-1 font-mono text-note break-all">
+								<code className="mt-1.5 block rounded-md bg-surface px-2 py-1 font-mono text-note break-all">
 									{s.dockerUpgrade}
 								</code>
 							</div>

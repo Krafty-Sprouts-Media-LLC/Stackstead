@@ -158,7 +158,7 @@ export function Deploying({
 										at
 											? 'font-medium text-ink'
 											: r.state === 'failed'
-												? 'font-medium text-err'
+												? 'font-medium text-err-ink'
 												: done
 													? 'text-ink-2'
 													: 'text-ink-3',

@@ -66,7 +66,7 @@ function Reading({
 	const rows = (payload ?? []).filter((p) => p.value != null)
 	if (!active || rows.length === 0) return null
 	return (
-		<div className="grid gap-0.5 rounded-md bg-ink px-2 py-1 text-tag font-medium whitespace-nowrap text-bg">
+		<div className="grid gap-0.5 rounded-md bg-ink px-2 py-1 text-tag font-medium whitespace-nowrap text-surface">
 			<span className="opacity-70">{label}</span>
 			{rows.map((p) => (
 				<span key={String(p.dataKey)}>

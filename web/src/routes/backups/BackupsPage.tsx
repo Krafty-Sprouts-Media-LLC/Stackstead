@@ -387,7 +387,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 											)
 										return last ? (
 											<span className="inline-flex items-center gap-1.5">
-												<CheckIcon className="size-3.75 text-ok" aria-hidden="true" />
+												<CheckIcon className="size-3.75 text-ok-ink" aria-hidden="true" />
 												{clock(last)}
 											</span>
 										) : (

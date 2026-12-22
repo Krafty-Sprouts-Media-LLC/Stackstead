@@ -342,9 +342,9 @@ export function AppTop({
 
 /** The state word's colour (redesign/v6 .state.ok, .warn, .bad, .live, .mute). */
 const STATE_INK: Record<DotTone, string> = {
-	ok: 'text-ok',
-	warn: 'text-warn',
-	err: 'text-err',
+	ok: 'text-ok-ink',
+	warn: 'text-warn-ink',
+	err: 'text-err-ink',
 	run: 'text-brand',
 	off: 'text-ink-3',
 }

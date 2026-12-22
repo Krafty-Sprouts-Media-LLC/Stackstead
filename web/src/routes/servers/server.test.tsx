@@ -129,7 +129,7 @@ describe('one server', () => {
 		})
 		renderAt('/w1/servers/s1')
 		const word = await screen.findByText('Healthy · disk filling')
-		expect(word).toHaveClass('text-warn')
+		expect(word).toHaveClass('text-warn-ink')
 		expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
 	})
 
@@ -155,7 +155,7 @@ describe('one server', () => {
 			},
 		})
 		renderAt('/w1/servers/s1')
-		expect(await screen.findByText('Disk full in about 2 days')).toHaveClass('text-err')
+		expect(await screen.findByText('Disk full in about 2 days')).toHaveClass('text-err-ink')
 		expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
 	})
 
@@ -181,7 +181,7 @@ describe('one server', () => {
 			},
 		})
 		renderAt('/w1/servers/s1')
-		expect(await screen.findByText('Disk filling fast')).toHaveClass('text-err')
+		expect(await screen.findByText('Disk filling fast')).toHaveClass('text-err-ink')
 		expect(screen.queryByText('Running, disk 85% full')).not.toBeInTheDocument()
 	})
 

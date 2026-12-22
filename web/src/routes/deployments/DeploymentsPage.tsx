@@ -66,8 +66,8 @@ const isRunning = (d: WorkspaceDeployment) => d.status === 'running' || d.status
 /** The mark of a state (redesign/v7 depIcon): a spinner, a cross, a ban, a tick (green when live). */
 function Mark({ status }: { status: Status | 'replaced' }) {
 	const c = 'size-4.5 shrink-0'
-	if (status === 'succeeded') return <CircleCheckIcon className={cn(c, 'text-ok')} aria-hidden="true" />
-	if (status === 'failed') return <CircleXIcon className={cn(c, 'text-err')} aria-hidden="true" />
+	if (status === 'succeeded') return <CircleCheckIcon className={cn(c, 'text-ok-ink')} aria-hidden="true" />
+	if (status === 'failed') return <CircleXIcon className={cn(c, 'text-err-ink')} aria-hidden="true" />
 	if (status === 'cancelled') return <BanIcon className={cn(c, 'text-ink-3')} aria-hidden="true" />
 	if (status === 'running')
 		return <LoaderCircleIcon className={cn(c, 'animate-spin text-brand')} aria-hidden="true" />

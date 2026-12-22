@@ -106,7 +106,7 @@ export function ChartCard({
 			data-bad={bad ? 'true' : undefined}
 			data-v7="v7c-card"
 			className={cn(
-				'm-0 flex min-w-0 flex-col rounded-14 bg-bg px-4.5 pt-4 pb-3.5 shadow-line transition-card hover:shadow-edge',
+				'm-0 flex min-w-0 flex-col rounded-card bg-surface px-4.5 pt-4 pb-3.5 shadow-line transition-card hover:shadow-edge',
 				bad && 'shadow-bad-edge hover:shadow-bad-edge',
 				className,
 			)}

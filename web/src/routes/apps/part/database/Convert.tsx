@@ -240,7 +240,7 @@ export function ConvertDialog({
 		)
 	} else if (look.isError) {
 		body = (
-			<p className="mt-4 text-ui text-err">
+			<p className="mt-4 text-ui text-err-ink">
 				{look.error instanceof Error ? look.error.message : 'The look failed.'}
 			</p>
 		)
@@ -248,7 +248,7 @@ export function ConvertDialog({
 		body = (
 			<ul className="mt-4 grid gap-1.5 text-ui">
 				{refused.map((r) => (
-					<li key={r} className="text-err">
+					<li key={r} className="text-err-ink">
 						{r}
 					</li>
 				))}

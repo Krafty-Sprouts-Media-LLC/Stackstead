@@ -120,7 +120,7 @@ export function FirstRun({
 								key={s.title}
 								data-state={state}
 								data-v7="h7e-step"
-								className="flex min-w-0 flex-col rounded-14 bg-bg px-5 pt-5 pb-4.5 shadow-line transition-card hover:shadow-edge"
+								className="flex min-w-0 flex-col rounded-card bg-surface px-5 pt-5 pb-4.5 shadow-line transition-card hover:shadow-edge"
 							>
 								<span
 									data-v7="h7e-n"

@@ -153,7 +153,7 @@ export function ImportPage({ id }: { id: string }) {
 								<ul className="mt-5.5 divide-y divide-line" aria-label="Done">
 									{folded.slice(0, Math.min(step, 3)).map(([t, d]) => (
 										<li key={t} className="flex min-h-11.5 items-start gap-3.5 py-2.5">
-											<CircleCheckIcon className="mt-0.5 size-4.5 shrink-0 text-ok" aria-hidden="true" />
+											<CircleCheckIcon className="mt-0.5 size-4.5 shrink-0 text-ok-ink" aria-hidden="true" />
 											<div className="min-w-0">
 												<p className="font-medium">{t}</p>
 												<p className="text-note text-ink-3">{d}</p>

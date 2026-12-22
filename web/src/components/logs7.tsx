@@ -346,7 +346,7 @@ export function LogFoot({
 				aria-label="How many lines"
 				value={limit}
 				onChange={(e) => setLimit(Number(e.target.value))}
-				className="h-7 w-auto rounded-9 bg-bg px-2.75 text-note text-ink shadow-edge outline-none focus:shadow-focus"
+				className="h-7 w-auto rounded-9 bg-surface px-2.75 text-note text-ink shadow-edge outline-none focus:shadow-focus"
 			>
 				{choices.map((n) => (
 					<option key={n} value={n}>

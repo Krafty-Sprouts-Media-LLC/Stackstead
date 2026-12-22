@@ -83,9 +83,9 @@ function Mono({ text, words }: { text: string; words: string[] }) {
 
 /** A deploy's state as a word in a pill, in the tag colours. */
 const PILL: Record<string, string> = {
-	ok: 'bg-ok-soft text-ok',
-	bad: 'bg-err-soft text-err',
-	warn: 'bg-warn-soft text-warn',
+	ok: 'bg-ok-soft text-ok-ink',
+	bad: 'bg-err-soft text-err-ink',
+	warn: 'bg-warn-soft text-warn-ink',
 	run: 'bg-brand-soft text-brand',
 	off: 'bg-fill text-ink-2',
 }
@@ -126,7 +126,7 @@ function Going({
 		<section
 			aria-label="Deploying now"
 			data-v7="d7-going"
-			className="grid gap-3 rounded-14 bg-brand-soft px-6 py-4.5"
+			className="grid gap-3 rounded-card bg-brand-soft px-6 py-4.5"
 		>
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div>
@@ -155,7 +155,7 @@ function Going({
 				aria-valuenow={pct}
 				aria-label="How far the deploy is"
 				data-v7="d7-prog"
-				className="h-2 overflow-hidden rounded-pill bg-bg"
+				className="h-2 overflow-hidden rounded-pill bg-surface"
 			>
 				<i className="block h-full rounded-pill bg-brand" style={{ width: `${pct}%` }} />
 			</div>
@@ -222,7 +222,7 @@ function Row({
 			<span
 				data-v7={e.live ? 'd7-state-live' : 'd7-state'}
 				className={cn(
-					'inline-flex h-5 items-center gap-1 rounded-6 px-1.75 text-tag font-medium whitespace-nowrap',
+					'inline-flex h-5 items-center gap-1 rounded-pill px-1.75 text-tag font-medium whitespace-nowrap',
 					PILL[e.live ? 'ok' : word.tone],
 				)}
 			>
@@ -280,7 +280,7 @@ function Requests({
 			</div>
 			{open && (
 				<>
-					<ul data-v7="d7-req-list" className="overflow-hidden rounded-14 shadow-line">
+					<ul data-v7="d7-req-list" className="overflow-hidden rounded-card shadow-line">
 						{triggers.length === 0 && (
 							<li className="py-9 text-center text-ink-3">Nothing has asked for a deploy yet.</li>
 						)}
@@ -363,7 +363,7 @@ function RollBack({
 			tabIndex={-1}
 			aria-label="Roll back"
 			data-v7="d7-roll"
-			className="grid gap-3 rounded-14 px-6 py-4.5 shadow-line outline-none"
+			className="grid gap-3 rounded-card px-6 py-4.5 shadow-line outline-none"
 		>
 			<p className="text-h2 font-semibold">Roll {appName} back to which deploy?</p>
 			<div className="grid gap-1.5">
@@ -527,7 +527,7 @@ export function AppDeployments({
 	const startedCtx = { me: myId, branch, waitedForChecks }
 	return (
 		<div data-v7="d7" className="mt-6.5 grid min-h-0 gap-7">
-			<section aria-label="Live now" data-v7="d7-live" className="overflow-hidden rounded-14 shadow-line">
+			<section aria-label="Live now" data-v7="d7-live" className="overflow-hidden rounded-card shadow-line">
 				<div data-v7="d7-lh" className="flex flex-wrap justify-between gap-4 bg-side px-6 py-5">
 					<div className="min-w-0">
 						<p data-v7="d7-lk" className="text-note font-medium text-ok-ink">
@@ -672,7 +672,7 @@ export function AppDeployments({
 				<ul
 					aria-label="Deploys"
 					data-v7="d7-list"
-					className="m-0 list-none overflow-hidden rounded-14 p-0 shadow-line"
+					className="m-0 list-none overflow-hidden rounded-card p-0 shadow-line"
 				>
 					{shown.length === 0 && all.isSuccess && (
 						<li data-v7="d7-empty" className="py-9 text-center text-ink-3">

@@ -15,9 +15,9 @@ export const STATE_INK: Record<DotTone, string> = {
 
 /** The state word's own colours (redesign/v7 .state): the state's colour itself, not its text ink. */
 const STATE_COLOUR: Record<DotTone, string> = {
-	ok: 'text-ok',
-	warn: 'text-warn',
-	err: 'text-err',
+	ok: 'text-ok-ink',
+	warn: 'text-warn-ink',
+	err: 'text-err-ink',
 	run: 'text-brand',
 	off: 'text-ink-3',
 }
