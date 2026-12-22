@@ -65,9 +65,26 @@ export const OWNS = {
 
 const SPEC_DIR = 'web/e2e/v7/'
 
+/** The drawings a page can be compared with, and the widths each is reviewed at. v10 draws phones too. */
+const WIDTHS = { v7: [1536, 1920], v10: [1440, 1920, 390] }
+
+/** The drawing a page is held to: v7 until it is rebuilt, then v10 (#2046). An unknown one stops the run. */
+export function drawingOf(page) {
+	const drawing = page.drawing ?? 'v7'
+	if (!Object.hasOwn(WIDTHS, drawing)) throw new Error(`${page.name}: there is no drawing ${drawing}`)
+	return drawing
+}
+
+/** The file a page is compared with. v10 also draws what is planned (#2091); `?now=1` leaves that out. */
+export const drawingPage = (page) => (drawingOf(page) === 'v10' ? 'v10/index.html?now=1' : 'v7/index.html')
+
+/** The widths a page is compared at: its own, else its drawing's. */
+export const widthsOf = (page) => page.widths ?? WIDTHS[drawingOf(page)]
+
 /** What one comparison costs: a screen per state and width (v7-match.mjs: the page itself, then each of its states). */
-export function pageCost(page, defaultWidths = 2) {
-	const screens = [page.widths?.length ?? defaultWidths]
+export function pageCost(page) {
+	const defaultWidths = widthsOf(page).length
+	const screens = [defaultWidths]
 	for (const s of page.states ?? []) screens.push(s.widths?.length ?? defaultWidths)
 	return screens.reduce((a, b) => a + b, 0)
 }
@@ -131,7 +148,7 @@ export function specOwnership(pages, specs) {
 export function ownersOf(pages, specs, owns = OWNS) {
 	const spec = specOwnership(pages, specs)
 	const out = {}
-	for (const p of pages) out[p.name] = { ...spec[p.name], src: owns[p.name] ?? [] }
+	for (const p of pages) out[p.name] = { ...spec[p.name], src: owns[p.name] ?? [], drawing: drawingOf(p) }
 	return out
 }
 
@@ -186,6 +203,11 @@ function full(pageNames, reason) {
 }
 
 function classify(f, pageNames, owners) {
+	// v10's views share one script namespace: a change there means every page rebuilt to it, and no other.
+	if (f.startsWith('redesign/v10/')) {
+		const pages = pageNames.filter((n) => owners[n].drawing === 'v10')
+		return pages.length ? { pages } : { skip: true }
+	}
 	const own = touchesEverything(f)
 	if (own) return { all: own }
 	if (own === false) return { skip: true }

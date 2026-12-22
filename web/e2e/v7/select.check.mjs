@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { PAGES } from './pages.mjs'
 import {
 	choose,
+	drawingOf,
 	importsOf,
 	OWNS,
 	ownersOf,
@@ -12,6 +13,7 @@ import {
 	resolveImport,
 	shardOf,
 	specOwnership,
+	widthsOf,
 } from './select.mjs'
 import { loadSpecs } from './select-cli.mjs'
 
@@ -225,4 +227,28 @@ test('sharding balances by cost, not by page count', () => {
 test('a shard with no page gets none', () => {
 	assert.deepEqual(shardOf(['a'], () => 2, 3, 4).names, [])
 	assert.deepEqual(shardOf([], () => 2, 1, 4).names, [])
+})
+
+test('a page is held to v7 until its spec says v10, and an unknown drawing stops the run', () => {
+	assert.equal(drawingOf({ name: 'a' }), 'v7')
+	assert.equal(drawingOf({ name: 'a', drawing: 'v10' }), 'v10')
+	assert.throws(() => drawingOf({ name: 'a', drawing: 'v9' }), /no drawing v9/)
+	assert.deepEqual(widthsOf({ name: 'a', drawing: 'v10' }), [1440, 1920, 390])
+	assert.deepEqual(widthsOf({ name: 'a', drawing: 'v10', widths: [390] }), [390])
+	assert.equal(
+		pageCost({ name: 'a', drawing: 'v10', states: [{ name: 's' }, { name: 't', widths: [390] }] }),
+		7,
+	)
+})
+
+test('a change to v10 picks the pages rebuilt to it, and only those', () => {
+	const own = { old: { ...owners.logs, drawing: 'v7' }, fresh: { ...owners.logs, drawing: 'v10' } }
+	const run = (files) => choose({ event: 'pull_request', files }, ['old', 'fresh'], own)
+	assert.deepEqual(run(['redesign/v10/orbit.js']).pages, ['fresh'])
+	assert.equal(run(['redesign/v7/app.css']).all, true)
+	delete own.fresh
+	assert.deepEqual(
+		choose({ event: 'pull_request', files: ['redesign/v10/orbit.js'] }, ['old'], own).pages,
+		[],
+	)
 })
