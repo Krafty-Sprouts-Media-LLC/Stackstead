@@ -404,6 +404,26 @@ function focusables(root: HTMLElement | null): HTMLElement[] {
 	return seen.length > 0 ? seen : all
 }
 
+const FOLD_KEY = 'stackstead.menu.folded'
+
+/** Whether the menu was left folded in this browser. */
+function savedFold(): boolean {
+	try {
+		return localStorage.getItem(FOLD_KEY) === '1'
+	} catch {
+		return false
+	}
+}
+
+function saveFold(folded: boolean) {
+	try {
+		if (folded) localStorage.setItem(FOLD_KEY, '1')
+		else localStorage.removeItem(FOLD_KEY)
+	} catch {
+		// A browser that keeps nothing opens the menu again on the next visit.
+	}
+}
+
 function Frame({ children }: { children: ReactNode }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	const ws = useWorkspace()
@@ -414,7 +434,7 @@ function Frame({ children }: { children: ReactNode }) {
 	// On a phone: the menu slid in. On a wide screen: the workspace pages' menu folded to its strip,
 	// or, on an app's or server's page, the strip opened over the page by its button.
 	const [open, setOpen] = useState(false)
-	const [folded, setFolded] = useState(false)
+	const [folded, setFolded] = useState(savedFold)
 	const [held, setHeld] = useState(false)
 	// The strip also opens while the pointer rests on it, or the keyboard is in it (redesign/v10 .compact82).
 	const [hover, setHover] = useState(false)
@@ -437,17 +457,21 @@ function Frame({ children }: { children: ReactNode }) {
 	const close = useCallback((focusButton: boolean) => {
 		setOpen(false)
 		setHeld(false)
+		setFocusIn(false)
 		if (focusButton) document.getElementById('menu-button')?.focus()
 	}, [])
 	const onMenu = () => {
 		if (narrow) setOpen((o) => !o)
 		else if (local) setHeld((h) => !h)
-		else setFolded((f) => !f)
+		else {
+			saveFold(!folded)
+			setFolded(!folded)
+		}
 	}
 	// Opening the menu on a phone puts the keyboard in it; Escape closes it and gives the keyboard
 	// back to its button; Tab goes round inside it while it is open (redesign/v10 navigation.js).
 	useEffect(() => {
-		if (!open && !held) return
+		if (!open && !held && !focusIn) return
 		const t = open ? window.setTimeout(() => focusables(side.current)[0]?.focus(), 30) : undefined
 		const onKey = (e: globalThis.KeyboardEvent) => {
 			if (e.key === 'Escape') {
@@ -478,7 +502,7 @@ function Frame({ children }: { children: ReactNode }) {
 			window.removeEventListener('keydown', onKey, true)
 			document.removeEventListener('pointerdown', onDown)
 		}
-	}, [open, held, close])
+	}, [open, held, focusIn, close])
 	// A new page closes the menu that slid in over the last one.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: closing on every change of page is the point.
 	useEffect(() => {

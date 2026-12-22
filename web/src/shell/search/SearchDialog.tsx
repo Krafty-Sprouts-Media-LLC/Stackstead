@@ -64,7 +64,7 @@ const GROUP_ORDER = ['Apps', 'Parts', 'Servers']
 
 /** The pages in Go to, in the sidebar's order (v6 app.js palette). */
 const PAGES: [label: string, to: string, icon: string][] = [
-	['Home', '', 'house'],
+	['Overview', '', 'house'],
 	['Apps', '/apps', 'box'],
 	['Deployments', '/deployments', 'rocket'],
 	['Servers', '/servers', 'server'],
@@ -216,15 +216,19 @@ function Box({ close }: { close: () => void }) {
 			return [{ label: `What to do with ${chosen.name}`, options }]
 		}
 		const low = typed.toLowerCase()
-		const goTo: Option[] = PAGES.filter(([label]) => !searching || label.toLowerCase().includes(low)).map(
-			([label, to, icon]) => ({
-				key: `page-${to || 'home'}`,
-				group: 'goto',
-				icon,
-				label,
-				href: `/${id}${to}`,
-			}),
-		)
+		const goTo: Option[] = PAGES.filter(
+			([label, to]) =>
+				!searching ||
+				label.toLowerCase().includes(low) ||
+				// Overview was called Home before v10: its old name still finds it.
+				(to === '' && 'home'.startsWith(low)),
+		).map(([label, to, icon]) => ({
+			key: `page-${to || 'home'}`,
+			group: 'goto',
+			icon,
+			label,
+			href: `/${id}${to}`,
+		}))
 		const doAll: Option[] = [
 			{
 				key: 'do-app',

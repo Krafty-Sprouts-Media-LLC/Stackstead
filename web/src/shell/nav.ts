@@ -41,7 +41,7 @@ export function pageLabel(path: string): string {
 	const part = path.split('/')[2] ?? ''
 	return (
 		{
-			'': 'Home',
+			'': 'Overview',
 			apps: 'Apps',
 			services: 'Apps',
 			deployments: 'Deployments',

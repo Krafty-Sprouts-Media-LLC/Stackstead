@@ -420,8 +420,32 @@ describe('the workspace menu, v10 (redesign/v10 navigation.js global82)', () => 
 		// Folded, each icon is still named.
 		expect(within(nav).getByRole('link', { name: 'Apps' })).toHaveAttribute('href', '/w1/apps')
 		expect(within(nav).queryByText('Pinned apps')).not.toBeInTheDocument()
+		expect(localStorage.getItem('stackstead.menu.folded')).toBe('1')
 		await userEvent.click(button)
 		expect(nav).not.toHaveAttribute('data-compact')
+		expect(localStorage.getItem('stackstead.menu.folded')).toBeNull()
+	})
+
+	it('stays folded on the next visit', async () => {
+		localStorage.setItem('stackstead.menu.folded', '1')
+		api('owner')
+		renderAt('/w1')
+		expect(await screen.findByRole('navigation', { name: 'Stackstead' })).toHaveAttribute(
+			'data-compact',
+			'true',
+		)
+		localStorage.removeItem('stackstead.menu.folded')
+	})
+
+	it('Escape closes the strip the keyboard opened, and gives the keyboard to the Menu button', async () => {
+		api('owner')
+		renderAt('/w1/apps/p1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		await userEvent.tab()
+		await waitFor(() => expect(nav).toHaveAttribute('data-wide', 'true'))
+		await userEvent.keyboard('{Escape}')
+		expect(nav).not.toHaveAttribute('data-wide')
+		expect(screen.getByRole('button', { name: 'Menu' })).toHaveFocus()
 	})
 
 	it('slides in over a veil on a phone: the keyboard goes into it, Escape closes it and gives the keyboard back', async () => {
@@ -550,6 +574,8 @@ describe("an app's and a server's own column, v10 (redesign/v10 navigation.js re
 			'Settings',
 		])
 		expect(within(column).getByText('Configuration')).toBeInTheDocument()
+		// The page's own tabs step aside where the column stands, and stay on a narrow screen.
+		expect(screen.getByRole('navigation', { name: 'App sections' })).toHaveClass('side:hidden')
 		expect(screen.getByRole('navigation', { name: 'Stackstead' })).toHaveAttribute('data-compact', 'true')
 		expect(screen.getByRole('link', { name: 'All apps' })).toHaveAttribute('href', '/w1/apps')
 		expect(screen.getByRole('link', { name: /Runs on edge-01/ })).toHaveAttribute(

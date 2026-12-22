@@ -11,7 +11,10 @@ export async function liveFrame(live) {
 		const side = document.getElementById('sidebar')
 		const top = document.querySelector('header[data-v7="top"]')
 		const phone = matchMedia('(max-width: 1000px)').matches
+		// Where the frame's column lists a page's sections, the page's own tabs step aside.
+		const tabs = [...document.querySelectorAll('main nav[aria-label$="sections"]')]
 		return {
+			tabsGone: tabs.length > 0 && tabs.every((t) => t.getClientRects().length === 0),
 			side: phone || !side ? 0 : Math.round(side.getBoundingClientRect().width),
 			top: top ? Math.round(top.getBoundingClientRect().height) : 0,
 		}
@@ -24,6 +27,7 @@ export async function fitFrame(live, draw) {
 	if (!g.top) return
 	const css = [
 		g.side ? `.frame{grid-template-columns:${g.side}px minmax(0,1fr) !important}` : '',
+		g.tabsGone ? '.tabs{display:none !important}' : '',
 		`.top{height:${g.top}px !important}`,
 	].join('')
 	await draw.addStyleTag({ content: css })

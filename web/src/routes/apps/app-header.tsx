@@ -104,7 +104,7 @@ export function AppTabs({
 	const tabs = all.filter(([, , may]) => may)
 	const href = (id: string) => `${id === 'overview' ? project : `${project}/${id}`}${query}`
 	// The frame's column lists the same sections, the setup ones under Configuration (v10 resource82).
-	useFrameSections({
+	const listed = useFrameSections({
 		label: 'App sections',
 		items: tabs.map(([id, name]) => {
 			const changed = (id === 'variables' || id === 'settings') && !!marks?.[id]
@@ -165,6 +165,8 @@ export function AppTabs({
 				'mt-6.5 flex gap-0.5 overflow-x-auto border-b border-line [scrollbar-width:none]',
 				more.after && 'mask-r-from-85%',
 				more.before && 'mask-l-from-85%',
+				// The frame's column lists them beside the page (v10); on a narrow screen it is in the menu.
+				listed && 'side:hidden',
 			)}
 		>
 			{tabs.map(([id, name]) => (
