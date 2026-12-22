@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-22
+
+The new app Overview. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **A new app Overview** (#2046, step 4a of the v10 redesign). Under the app's name and state, anything that needs you shows as a warning with its fix. **Architecture** draws the app's parts and the links between them as **Orbit**, **Map** or **List**, and remembers your choice in your browser. Orbit's moving dots show links, never traffic; an app with more than ten parts opens on List, and with reduced motion Orbit starts still. Choosing a part shows its CPU, memory, stops in the last 24 hours, copies and last hour beside the drawing, and **Details** opens everything the part panel held, Look inside and the MariaDB, MySQL, Redis and ClickHouse differences included. **Performance** shows requests, response time, error rate, uptime and memory over 1 hour to 30 days, and **What happened** lists the app's deploys and events. Setup, variables, addresses and backups are quick links, and **Copies and previews** folds below them.
