@@ -1,6 +1,10 @@
 <!-- How to open the V10 interactive prototype and repeat its offline checks. -->
 # Stackstead V10
 
+**This is the drawing the dashboard is being rebuilt to; it replaces v7 (#2046).** Whoever builds it starts with [HANDOFF.md](HANDOFF.md): the rules, the colours and sizes, every page and the order of work.
+
+What Stackstead does not have yet (#2091: a server's provider and place, chosen icons, the Design System page in the menu) is hidden. Add `?later=1` before the `#` to see it.
+
 Double-click `stackstead-v10.html` to open Telema on General under App settings. The file includes the sample workspace, fonts, styles and scripts. It works offline and can be moved on its own. All operations are simulated.
 
 ## Design System
@@ -55,5 +59,6 @@ node redesign/v10/smoke.cjs stackstead-v10.html
 node redesign/v10/verify.cjs stackstead-v10.html
 node redesign/v10/access.cjs stackstead-v10.html
 node redesign/v10/review.cjs stackstead-v10.html
+node redesign/v10/truth.cjs stackstead-v10.html
 ```
 

@@ -29,8 +29,20 @@ async function run(){
   await go('new/app')
   for(const name of ['An image','A Compose file']){await p.getByRole('button',{name}).click();await p.getByRole('button',{name:'Read it'}).waitFor()}
   await go('app/telema/settings');await p.reload();await p.evaluate(()=>ACT.gpOpen());await p.getByText('How new versions arrive').first().waitFor()
+  // The handoff's colours are the drawing's, in both themes, and every place it names opens.
+  const doc=require('node:fs').readFileSync(__dirname+'/HANDOFF.md','utf8')
+  const rows=[...doc.matchAll(/^\| `--[^|]*\| `(#\w+)` \| `(#\w+)` \| `(--[\w-]+)` \|$/gm)]
+  assert.ok(rows.length>=20,'the colour table')
+  for(const [i,theme] of ['light','dark'].entries()){
+   const shown=await p.evaluate(([t,names])=>{if(S.ui.theme!==t)ACT.theme();const c=getComputedStyle(document.documentElement);return names.map(n=>c.getPropertyValue(n).trim())},[theme,rows.map(r=>r[3])])
+   const full=c=>c.length===4?'#'+[...c.slice(1)].map(x=>x+x).join(''):c
+   rows.forEach((r,n)=>assert.equal(full(r[i+1]),full(shown[n]),theme+' '+r[3]))
+  }
+  const places=[...new Set([...doc.matchAll(/`#\/([\w/.-]*)`/g)].map(m=>m[1]))]
+  assert.ok(places.length>20,'the places')
+  for(const r of places){const text=await go(r);assert.doesNotMatch(text,/could not be drawn|Page not found|Nothing here/i,r)}
   assert.deepEqual(errors,[])
-  console.log('Checked '+routes.length+' pages: measured memory, nothing Stackstead lacks, no screen lost.')
+  console.log('Checked '+routes.length+' pages: measured memory, nothing Stackstead lacks, no screen lost; '+rows.length+' colours and '+places.length+' places of the handoff.')
  }finally{await b.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

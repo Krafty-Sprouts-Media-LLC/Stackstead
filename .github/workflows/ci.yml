@@ -69,12 +69,14 @@ jobs:
               - *ci
               - "web/**"
               - "redesign/v7/**"
+              - "redesign/v10/**"
             # What can change a V7 page: the dashboard, the drawing, and the dev stack
             # and Go code its seed and API come from. select.mjs then picks the pages.
             v7:
               - *ci
               - "web/**"
               - "redesign/v7/**"
+              - "redesign/v10/**"
               - "**/*.go"
               - go.mod
               - go.sum
@@ -238,6 +240,29 @@ jobs:
           echo "changes: $CHANGES, pick: $PICK, shards: $SHARDS"
           [ "$CHANGES" = success ]
           for r in "$PICK" "$SHARDS"; do [ "$r" = success ] || [ "$r" = skipped ]; done
+  # The drawing the dashboard is being rebuilt to (#2046): it opens without an
+  # error at every place, says nothing untrue (redesign/v10/truth.cjs) and its
+  # packed files match its sources.
+  v10-drawing:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright-core install --with-deps chromium
+        working-directory: web
+      - run: node redesign/v10/independent.cjs
+      - run: node redesign/v10/truth.cjs stackstead-v10.html
+      - run: node redesign/v10/review.cjs stackstead-v10.html
+      - run: node redesign/v10/access.cjs stackstead-v10.html
   web-check:
     needs: changes
     if: needs.changes.outputs.web == 'true'
