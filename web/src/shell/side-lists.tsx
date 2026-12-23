@@ -16,8 +16,8 @@ import { Dot, type DotTone } from '@/components/dot'
 import { Glyph } from '@/components/glyph'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
-import { appState } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
+import { appState } from '@/routes/apps/app-state'
 import {
 	type BackupNote,
 	mainEnv,
@@ -181,6 +181,8 @@ export function PinnedApps({ ws, compact }: { ws: string; compact: boolean }) {
 					compact ? 'w-10 pr-2.5' : 'pr-2.5',
 				)}
 			>
+				{!compact && <span className="pl-2.75">Pinned apps</span>}
+				{/* A plus, not v10's pin: a pin beside the words read as a picture, not a button (#2141). */}
 				<button
 					type="button"
 					onClick={() => setChoosing(true)}
@@ -188,11 +190,13 @@ export function PinnedApps({ ws, compact }: { ws: string; compact: boolean }) {
 					title={compact ? undefined : 'Choose the pinned apps'}
 					data-tip={compact ? 'Choose the pinned apps' : undefined}
 					data-tip-side="right"
-					className="grid h-8.5 w-10 shrink-0 place-items-center rounded-9 text-rail-label transition-colors hover:bg-rail-hover hover:text-rail-bright"
+					className={cn(
+						'grid h-8.5 shrink-0 place-items-center rounded-9 text-rail-label transition-colors hover:bg-rail-hover hover:text-rail-bright',
+						compact ? 'w-10' : '-mr-1.75 w-8.5',
+					)}
 				>
-					<Glyph name="pin" className="size-3.75" />
+					<Glyph name="plus" className="size-4" />
 				</button>
-				{!compact && <span className="mr-auto">Pinned apps</span>}
 			</div>
 			{pinned.map((a) => {
 				const slug = a.p.slug ?? a.p.id

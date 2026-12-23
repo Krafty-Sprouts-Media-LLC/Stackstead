@@ -1,38 +1,10 @@
-// V7's shared pieces (redesign/v7 app.css .v7c-alert, .v7c-card, .v7c-facts,
-// .tb7, .d7-sum): each test says what the drawing asks of the piece.
+// V7's shared pieces (redesign/v7 app.css .v7c-card, .v7c-facts,
+// .tb7): each test says what the drawing asks of the piece.
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { ChartCard, compareWithBefore, meanOf } from '@/components/chart-card'
 import { FactsStrip } from '@/components/facts-strip'
 import { LinedTable } from '@/components/lined-table'
-import { PageSum } from '@/components/page-sum'
-import { ProblemStrip } from '@/components/problem-strip'
-
-describe('ProblemStrip', () => {
-	it('is one flat surface with its fix inside it, named by its title', () => {
-		render(
-			<ProblemStrip tone="err" title="Worker keeps stopping" cause="It ran out of memory 3 times today.">
-				<button type="button">Give it more memory</button>
-			</ProblemStrip>,
-		)
-		const strip = screen.getByRole('article', { name: 'Worker keeps stopping' })
-		expect(strip).toHaveAttribute('data-tone', 'err')
-		expect(strip.className).toContain('bg-err-soft')
-		// No box in a box: the strip holds no bordered or ringed card of its own.
-		expect(strip.querySelector('[class*="ring-"], [class*="border"]')).toBeNull()
-		expect(within(strip).getByRole('button', { name: 'Give it more memory' })).toBeInTheDocument()
-		expect(within(strip).getByText('It ran out of memory 3 times today.')).toBeInTheDocument()
-	})
-
-	it('turns green when it is done, and amber for a warning', () => {
-		const { rerender } = render(
-			<ProblemStrip tone="done" title="Fixed" cause="Worker has more memory now." />,
-		)
-		expect(screen.getByRole('article', { name: 'Fixed' }).className).toContain('bg-ok-soft')
-		rerender(<ProblemStrip tone="warn" title="Disk 81% full" cause="About 21 days left." />)
-		expect(screen.getByRole('article', { name: 'Disk 81% full' }).className).toContain('bg-warn-soft')
-	})
-})
 
 describe('compareWithBefore', () => {
 	it('says a count in words against yesterday', () => {
@@ -187,49 +159,5 @@ describe('LinedTable', () => {
 		render(<LinedTable label="Parts" cols={[]} rows={[]} rowKey={() => ''} empty="No parts yet" />)
 		expect(screen.getByText('No parts yet')).toBeInTheDocument()
 		expect(screen.queryByRole('table')).toBeNull()
-	})
-})
-
-describe('PageSum', () => {
-	it('is a line of numbers under a page title', () => {
-		render(
-			<PageSum
-				label="Apps in numbers"
-				items={[
-					{ label: 'Apps', value: 11 },
-					{ label: 'Need you', value: 2 },
-				]}
-			/>,
-		)
-		const sum = screen.getByLabelText('Apps in numbers')
-		expect(sum.tagName).toBe('DL')
-		expect(
-			within(sum)
-				.getAllByRole('definition')
-				.map((d) => d.textContent),
-		).toEqual(['11', '2'])
-	})
-
-	// #1948: on a phone a long name gives way to a short one, and what it leaves out goes under the number.
-	it('says a figure by a shorter name on a phone, with the rest under the number', () => {
-		render(
-			<PageSum
-				label="The backups in numbers"
-				items={[
-					{
-						label: 'In Cloudflare R2 Stackstead-apps-backup',
-						narrowLabel: 'In storage',
-						narrowNote: 'Cloudflare R2 Stackstead-apps-backup',
-						value: '61 GB',
-					},
-				]}
-			/>,
-		)
-		const sum = screen.getByLabelText('The backups in numbers')
-		expect(within(sum).getByText('In Cloudflare R2 Stackstead-apps-backup').className).toContain(
-			'max-sm:hidden',
-		)
-		expect(within(sum).getByText('In storage').className).toContain('sm:hidden')
-		expect(within(sum).getByRole('definition').textContent).toBe('61 GBCloudflare R2 Stackstead-apps-backup')
 	})
 })

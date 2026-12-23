@@ -408,7 +408,13 @@ export function ServiceBackups({ id, name, kind }: { id: string; name: string; k
 
 			<Section
 				title={`What a backup of ${name} holds`}
-				note={c ? <ToneWord tone={STATE_TONE[c.state]}>{c.reason || c.state}</ToneWord> : undefined}
+				note={
+					c ? (
+						<ToneWord wrap tone={STATE_TONE[c.state]}>
+							{c.reason || c.state}
+						</ToneWord>
+					) : undefined
+				}
 				action={
 					dev && c?.policyId ? (
 						<span className="flex flex-wrap items-center justify-end gap-2">

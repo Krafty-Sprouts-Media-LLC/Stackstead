@@ -70,7 +70,7 @@ So a report page that always takes 2 seconds is not slow at 2.5, a quiet night i
 
 Each alert opens once and says **what happened**, **whether it matters** and **what to do**, with the technical line and a link (for errors and crashes, to the app's logs at the moment it started). While it lasts you are reminded: an alert that wakes you after an hour, then once a day; anything else once a day. When it ends you get one message saying how long it lasted, such as "shop-web is back after 12 minutes." A problem that ends before its message goes out sends nothing at all.
 
-Open alerts are in the **bell** at the top of every page and on **Alerts**, worst first. **Ended** lists the last 90 days. Overview lists open alerts first, at the top of the page.
+Open alerts are in the **bell** at the top of every page and on **Alerts**, worst first. **Resolved** lists what ended in the last 7 days, with how long it lasted. Overview lists open alerts first, at the top of the page.
 
 ## Fix it in place
 
@@ -140,9 +140,9 @@ Not every alert is worth waking someone. Each one has a **level**:
 
 ## Uptime
 
-**Uptime** lists every public address of every app, made for you: each domain, or the app's temporary address when it has none. Each is checked every minute from the control server, with a 10-second limit and without following redirects. Any answer below 500 counts as up.
+**Addresses** lists every public address of every app, made for you: each domain, or the app's temporary address when it has none. Each is checked every minute from the control server, with a 10-second limit and without following redirects. Any answer below 500 counts as up.
 
-Each address shows its state now, a bar a day for the last 90 days (grey days were not checked), its share of time up and its last answer. Its page shows incidents and the last day of checks. **Owners and admins** can set the **path** it asks for (such as `/health`) and **a word the page must hold**.
+Each address shows its state now, a bar a day for the last 90 days (grey days were not checked), its share of time up and its last answer. The ones that need you come first, and **Needs attention** shows only those. Press an address to open its incidents and its last day of checks under it. **Owners and admins** can set the **path** it asks for (such as `/health`) and **a word the page must hold**.
 
 Addresses on a private or local network are not visited.
 

@@ -1,14 +1,12 @@
-// Backups, V7 (redesign/v7 views/lists7.js VIEWS.backups): a sentence (when, where,
-// kept how long), a number line, the last 14 nights beside the restore test, and
-// What is backed up: one table row per app with Back up now and Restore, Restore
-// opening the app's parts' backups under the table (?app=). The download of a dump
-// is not built, so it is not drawn.
-// The schedule, the storages, the other policies and the recovery key are in
-// Settings, Backups (the owner's ruling, 2026-11-23). Below, Deleted apps:
-// their backups are kept 30 days, with Restore into a new app (#1031).
+// Backups, v10 (redesign/v10 management.js VIEWS.backups, opened with ?now=1): the last 14 nights
+// with the schedule, where it goes and how long it is kept, beside the restore test; then What is
+// backed up: one row per app with its parts, its last backup, its size, Back up now and Restore,
+// narrowed to databases or files and found by name. Restore opens the app's parts' backups under
+// its row (?app=). The download of a dump is not built, so it is not drawn. The schedule, the
+// storages, the other policies and the recovery key are in Settings, Backups (the owner's ruling,
+// 2026-11-23). Below, Deleted apps: their backups are kept 30 days, with Restore into a new app (#1031).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { CheckIcon, SettingsIcon } from 'lucide-react'
 import { useState } from 'react'
 import { projectsQuery } from '@/api/apps'
 import {
@@ -23,11 +21,11 @@ import {
 import { pitrQuery, windowLine } from '@/api/pitr'
 import { FormError } from '@/auth/layout'
 import { Dot } from '@/components/dot'
-import { LinedTable } from '@/components/lined-table'
+import { FindBox } from '@/components/find-box'
+import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { ListHead } from '@/components/list-head'
-import { PageSum } from '@/components/page-sum'
-import { Section } from '@/components/section'
+import { PageHead, PanelNote } from '@/components/page-head'
+import { Panel, StateBadge } from '@/components/panel'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
 import { BarCell } from '@/components/table-bits'
@@ -35,8 +33,8 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { clock, dayLabel, size } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { partLabel } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
+import { partLabel } from '@/routes/apps/app-state'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { DeletedApps } from '@/routes/backups/DeletedApps'
@@ -63,6 +61,9 @@ function PITRLine({ ws, id }: { ws: string; id: string }) {
 		</p>
 	)
 }
+
+/** What the list can be narrowed to (redesign/v10 restoreScope82). */
+type Scope = 'all' | 'database' | 'volume'
 
 /** One app's backed-up parts. */
 type AppLine = { id: string; name: string; parts: ServiceCoverage[] }
@@ -100,7 +101,7 @@ function AppBackups({ parts, part }: { parts: ServiceCoverage[]; part?: string }
 	const p = parts.find((x) => x.serviceId === chosen) ?? parts[0]
 	if (!p) return null
 	return (
-		<div className="mt-4 rounded-2xl px-5 py-4.5 ring-1 ring-line">
+		<div className="border-t border-line bg-fill px-5.5 py-5 @max-dash-m/page:px-4">
 			{parts.length > 1 && (
 				<div className="mb-5">
 					<Seg
@@ -136,11 +137,35 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 		),
 	)
 
+	const [scope, setScope] = useState<Scope>('all')
+	const [find, setFind] = useState('')
+	const head = (
+		<PageHead title="Backups">
+			<Go
+				href={`/${w.id}/settings/backups`}
+				data-v7="schedule"
+				className={buttonVariants({ variant: 'outline' })}
+			>
+				<Glyph name="gear" size="sm" />
+				Schedule and storage
+			</Go>
+		</PageHead>
+	)
+
 	if (coverage.isError)
 		return (
-			<div>
-				<h1 className="text-title font-semibold tracking-tight">Backups</h1>
-				<FormError>{coverage.error.message}</FormError>
+			<div className="@container/page tracking-body">
+				{head}
+				<Panel label="Backups">
+					<PanelNote>
+						<div className="grid justify-items-center gap-3">
+							<FormError>{coverage.error.message}</FormError>
+							<Button size="sm" variant="outline" onClick={() => coverage.refetch()}>
+								Try again
+							</Button>
+						</div>
+					</PanelNote>
+				</Panel>
 			</div>
 		)
 
@@ -211,265 +236,255 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 	const lastOkOf = (a: AppLine) =>
 		a.parts.reduce<string | null>((m, p) => (p.lastOk && (!m || p.lastOk > m) ? p.lastOk : m), null)
 	const failedLast = lastNight.filter((r) => r.status === 'failed').length
-	const where = ready.length === 1 ? `In ${ready[0].name}` : 'In storage'
 	const openApp = withData.find((a) => !!app && (app === a.id || app === appKey(a.id)))
+	const partName = (p: ServiceCoverage) => {
+		const x = summary.get(p.serviceId)
+		return x ? partLabel(x) : p.name
+	}
+	const query = find.trim().toLowerCase()
+	const shown = withData.filter(
+		(a) =>
+			(scope === 'all' || a.parts.some((p) => (p.kind === 'database') === (scope === 'database'))) &&
+			(!query ||
+				[a.name, ...a.parts.flatMap((p) => [p.name, partName(p)])].join(' ').toLowerCase().includes(query)),
+	)
 	return (
-		<div>
-			<ListHead
-				title="Backups"
-				lead={sentence}
-				action={
-					<Go href={`/${w.id}/settings/backups`} className={buttonVariants({ variant: 'outline' })}>
-						<SettingsIcon aria-hidden="true" />
-						Schedule and storage
-					</Go>
-				}
-			/>
-			<PageSum
-				label="The backups in numbers"
-				className="mt-5.5"
-				items={[
-					{
-						label: 'Last night',
-						value: lastNight.length === 0 ? '—' : failedLast > 0 ? `${failedLast} failed` : 'All finished',
-						tone: lastNight.length === 0 ? undefined : failedLast > 0 ? 'text-err-ink' : 'text-ok-ink',
-					},
-					{ label: 'Apps backed up', value: withData.length },
-					{
-						label: unmeasured ? `Their data (${count(unmeasured)} not measured yet)` : 'Their data',
-						value: kept ? size(kept) : '—',
-					},
-					{
-						label: where,
-						// On a phone a long storage name would push its value under the next figure's (#1948).
-						narrowLabel: 'In storage',
-						narrowNote: ready.length === 1 ? ready[0].name : undefined,
-						value: ready.length > 0 ? size(used) : '—',
-					},
-				]}
-			/>
-
-			<div className="mt-5.5 grid grid-cols-1 gap-3.5 bk:grid-cols-2">
-				<div className="grid content-start gap-2.5 rounded-card bg-surface px-5 py-4 ring-1 ring-line ring-inset">
-					<p className="text-note text-ink-3">The last 14 nights</p>
-					<ol aria-label="The last 14 nights" className="flex gap-1">
-						{ns.map((n) => (
-							<Tooltip key={n.label}>
-								<TooltipTrigger
-									render={
-										<li
-											aria-label={n.say}
-											className={cn(
-												'block h-7.5 w-4 rounded-night',
-												n.tone === 'ok' && 'bg-ok opacity-85',
-												n.tone === 'err' && 'bg-err',
-												n.tone === 'off' && 'bg-fill-2',
-											)}
-										/>
-									}
-								/>
-								<TooltipContent>{n.say}</TooltipContent>
-							</Tooltip>
-						))}
-					</ol>
-					<p className="text-note text-ink-3">
-						{missed
-							? `${missed} with a failure.`
-							: ns.some((n) => n.tone === 'ok')
-								? 'None missed.'
-								: 'Nothing has run yet.'}
-						{finished && ` Last night every one finished by ${clock(finished)}.`}
-					</p>
-				</div>
-				{tests.data?.last ? (
-					<RestoreTestBox last={tests.data.last} next={tests.data.next} />
-				) : tests.data ? (
-					<RestoreTestPending setting={tests.data.setting} />
-				) : null}
-			</div>
-
-			<div className="mt-7">
-				<Section title="What is backed up" count={withData.length}>
-					{coverage.isPending ? (
-						<p role="status" className="text-ink-2">
-							Looking at what is backed up…
-						</p>
-					) : withData.length === 0 ? (
-						<p className="text-ink-2">No app keeps data on a server yet, so there is nothing to back up.</p>
-					) : (
-						<LinedTable
-							label="What is backed up"
-							rows={withData}
-							rowKey={(a) => a.id}
-							empty=""
-							cols={[
-								{
-									id: 'app',
-									role: 'name',
-									h: 'App',
-									w: 'minmax(200px, 1.3fr)',
-									cell: (a) => (
-										<Go
-											href={`/${w.id}/apps/${appKey(a.id)}`}
-											className="group flex min-w-0 items-center gap-2.5 text-ink"
-										>
-											<AppTile name={a.name} row />
-											<b className="font-semibold group-hover:text-brand">{a.name}</b>
-										</Go>
-									),
-								},
-								{
-									id: 'what',
-									h: 'What',
-									w: 'minmax(200px, 1.6fr)',
-									cell: (a) => (
-										<span className="block">
-											{a.parts
-												.map((p) => {
-													const s = summary.get(p.serviceId)
-													return s ? partLabel(s) : p.name
-												})
-												.join(', ')}
-											{a.parts
-												.filter((p) => p.kind === 'database' && p.engine === 'postgres')
-												.map((p) => (
-													<PITRLine key={p.serviceId} ws={w.id} id={p.serviceId} />
-												))}
-											{/* The reason goes here, where there is room; Last night keeps a short word. */}
-											{(() => {
-												const wait = waitingOf(a)
-												const bad = a.parts.find((p) => p.state !== 'covered')
-												const why = wait ? wait.reason : bad?.reason
-												if (!why) return null
-												return (
-													<span
-														className={cn(
-															'mt-1 block text-note',
-															wait
-																? 'text-warn-ink'
-																: bad && STATE_DOT[bad.state] === 'err'
-																	? 'text-err-ink'
-																	: 'text-ink-2',
-														)}
-													>
-														{why}
-													</span>
-												)
-											})()}
-										</span>
-									),
-								},
-								{
-									id: 'last',
-									h: 'Last night',
-									w: '110px',
-									cell: (a) => {
-										if (waitingOf(a))
-											return (
-												<StateWord tone="warn" className="text-note">
-													Waiting for key
-												</StateWord>
-											)
-										const going = progressOf(a)
-										if (going != null)
-											return (
-												<BarCell pct={going} tone="brand" label={`${a.name} backup`}>
-													{going}%
-												</BarCell>
-											)
-										const bad = a.parts.find((p) => p.state !== 'covered')
-										const last = lastOkOf(a)
-										if (bad)
-											return (
-												<StateWord tone={STATE_DOT[bad.state]} className="text-note">
-													{STATE_SHORT[bad.state]}
-												</StateWord>
-											)
-										return last ? (
-											<span className="inline-flex items-center gap-1.5">
-												<CheckIcon className="size-3.75 text-ok-ink" aria-hidden="true" />
-												{clock(last)}
-											</span>
-										) : (
-											<span className="text-ink-3">Not yet</span>
-										)
-									},
-								},
-								{
-									id: 'size',
-									h: 'Size',
-									w: '110px',
-									cell: (a) => {
-										const b = sizeOf(a)
-										const added = addedOf(a)
-										const rest = unmeasuredOf(a)
-										return (
-											<span className="tabular-nums">
-												{b ? size(b) : '—'}
-												{b > 0 && added > 0 && (
-													<span className="block text-note text-ink-3">{size(added)} new</span>
-												)}
-												{rest > 0 && (
-													<span className="block text-note text-ink-3">{count(rest)} not measured yet</span>
-												)}
-											</span>
-										)
-									},
-								},
-								{
-									id: 'actions',
-									role: 'end',
-									h: '',
-									hLabel: 'Back up now and Restore',
-									w: '250px',
-									// On a phone the buttons get their own row under the name (#1948).
-									narrowBelow: true,
-									className: 'flex items-center justify-end gap-0.5 @max-row:justify-start',
-									cell: (a) => (
-										<>
-											{dev && (
-												<BackUpNow
-													ws={w.id}
-													parts={a.parts}
-													name={a.name}
-													seeHref={`/${w.id}/backups?app=${a.id}`}
-													button={(b) => (
-														<Button size="sm" variant="ghost" disabled={b.disabled} onClick={b.onClick}>
-															{b.label}
-														</Button>
+		<div className="@container/page tracking-body">
+			{head}
+			<div className="grid min-w-0 grid-cols-1 gap-5 max-page:gap-3.75">
+				<div className="grid min-w-0 grid-cols-pair items-start gap-5 @max-dash-m/page:grid-cols-pair-m @max-dash-m/page:gap-3.5 @max-pair/page:grid-cols-1 max-page:gap-3.75">
+					<Panel
+						title={def?.every === 'hour' ? 'Hourly backups' : 'Nightly backups'}
+						v7="nightly"
+						action={
+							lastNight.length > 0 && (
+								<StateBadge tone={failedLast > 0 ? 'err' : 'ok'}>
+									{failedLast > 0 ? `${failedLast} failed last night` : 'All finished last night'}
+								</StateBadge>
+							)
+						}
+					>
+						<div className="grid gap-2.5 px-5.5 pb-4.25 text-more leading-relaxed text-ink-3 @max-dash-m/page:px-4">
+							<ol
+								aria-label="The last 14 nights"
+								data-v7="nights"
+								className="m-0 mb-1 flex list-none gap-1 p-0"
+							>
+								{ns.map((n) => (
+									<Tooltip key={n.label}>
+										<TooltipTrigger
+											render={
+												<li
+													aria-label={n.say}
+													className={cn(
+														'block h-7.25 min-w-0 flex-1 rounded-night',
+														n.tone === 'ok' && 'bg-ok',
+														n.tone === 'err' && 'bg-err',
+														n.tone === 'off' && 'bg-fill-2',
 													)}
 												/>
-											)}
-											<Button
-												size="sm"
-												variant="ghost"
-												aria-expanded={openApp?.id === a.id}
-												onClick={() =>
-													navigate({
-														href:
-															openApp?.id === a.id
-																? `/${w.id}/backups`
-																: `/${w.id}/backups?app=${appKey(a.id)}`,
-													})
-												}
-											>
-												{openApp?.id === a.id ? 'Close' : 'Restore'}
-											</Button>
-										</>
-									),
-								},
-							]}
-						/>
+											}
+										/>
+										<TooltipContent>{n.say}</TooltipContent>
+									</Tooltip>
+								))}
+							</ol>
+							<p>
+								The last 14 nights:{' '}
+								{missed
+									? `${missed} with a failure.`
+									: ns.some((n) => n.tone === 'ok')
+										? 'none missed.'
+										: 'nothing has run yet.'}
+								{finished && failedLast === 0 && ` Last night every one finished by ${clock(finished)}.`}
+							</p>
+							<p>{sentence}</p>
+							{ready.length > 0 && (
+								<p data-v7="stored">
+									{size(used)} in {ready.length === 1 ? ready[0].name : 'storage'}
+									{kept > 0 && ` · ${size(kept)} of app data`}
+									{unmeasured > 0 && ` (${count(unmeasured)} not measured yet)`}
+								</p>
+							)}
+						</div>
+					</Panel>
+					{tests.data?.last ? (
+						<RestoreTestBox last={tests.data.last} next={tests.data.next} />
+					) : tests.data ? (
+						<RestoreTestPending setting={tests.data.setting} />
+					) : null}
+				</div>
+
+				<Panel
+					title="What is backed up"
+					count={coverage.isSuccess ? shown.length : undefined}
+					v7="backups"
+					className="overflow-hidden"
+					action={
+						withData.length > 0 && (
+							<FindBox
+								label="Find an app or database"
+								value={find}
+								onChange={setFind}
+								className="w-55 @max-perf-s:w-full"
+							/>
+						)
+					}
+				>
+					{coverage.isPending ? (
+						<PanelNote status>Looking at what is backed up…</PanelNote>
+					) : withData.length === 0 ? (
+						<PanelNote>No app keeps data on a server yet, so there is nothing to back up.</PanelNote>
+					) : (
+						<>
+							<div
+								data-v7="backups-bar"
+								className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5.5 py-3 @max-dash-m/page:px-4"
+							>
+								<Seg
+									label="Show"
+									value={scope}
+									onChange={setScope}
+									small
+									options={[
+										['all', 'All apps'],
+										['database', 'Databases'],
+										['volume', 'File storage'],
+									]}
+								/>
+							</div>
+							{shown.length === 0 && (
+								<PanelNote>No matching backups. Try All apps or clear the search.</PanelNote>
+							)}
+							{shown.map((a) => {
+								const isOpen = openApp?.id === a.id
+								const wait = waitingOf(a)
+								const bad = a.parts.find((p) => p.state !== 'covered')
+								const why = wait ? wait.reason : bad?.reason
+								const b = sizeOf(a)
+								const added = addedOf(a)
+								const rest = unmeasuredOf(a)
+								return (
+									<article key={a.id} aria-label={a.name} data-v7="backup" className="border-t border-line">
+										<div
+											data-v7="backup-row"
+											className="grid grid-cols-backup items-center gap-3.75 px-5.5 py-3.75 text-more @max-dash-m/page:px-4 @max-host:grid-cols-backup-m @max-perf-s:grid-cols-backup-s @max-perf-s:items-start @max-perf-s:gap-3"
+										>
+											<div className="flex min-w-0 items-center gap-3 @max-perf-s:items-start @max-perf-s:gap-2">
+												<AppTile name={a.name} mark />
+												<div className="min-w-0">
+													<Go
+														href={`/${w.id}/apps/${appKey(a.id)}`}
+														className="font-name wrap-anywhere text-ink hover:text-brand"
+													>
+														{a.name}
+													</Go>
+													<small className="mt-1 block text-fine wrap-anywhere text-ink-3">
+														{a.parts.map(partName).join(', ')}
+													</small>
+													{a.parts
+														.filter((p) => p.kind === 'database' && p.engine === 'postgres')
+														.map((p) => (
+															<PITRLine key={p.serviceId} ws={w.id} id={p.serviceId} />
+														))}
+													{/* The reason goes here, where there is room; the state beside it keeps a short word. */}
+													{why && (
+														<span
+															className={cn(
+																'mt-1 block text-note',
+																wait
+																	? 'text-warn-ink'
+																	: bad && STATE_DOT[bad.state] === 'err'
+																		? 'text-err-ink'
+																		: 'text-ink-2',
+															)}
+														>
+															{why}
+														</span>
+													)}
+												</div>
+											</div>
+											<div data-v7="backup-last" className="min-w-0 tabular-nums">
+												<LastNight a={a} wait={!!wait} going={progressOf(a)} bad={bad} last={lastOkOf(a)} />
+												<small className="mt-1 block text-fine text-ink-3">
+													{b > 0 && `${size(b)} saved`}
+													{b > 0 && added > 0 && `, ${size(added)} new`}
+													{rest > 0 && `${b > 0 ? ', ' : ''}${count(rest)} not measured yet`}
+												</small>
+											</div>
+											<div className="flex flex-wrap items-center justify-end gap-2 @max-host:col-span-full @max-host:justify-start">
+												{dev && (
+													<BackUpNow
+														ws={w.id}
+														parts={a.parts}
+														name={a.name}
+														seeHref={`/${w.id}/backups?app=${a.id}`}
+														button={(x) => (
+															<Button size="sm" variant="outline" disabled={x.disabled} onClick={x.onClick}>
+																{x.label}
+															</Button>
+														)}
+													/>
+												)}
+												<Button
+													size="sm"
+													variant="outline"
+													aria-expanded={isOpen}
+													onClick={() =>
+														navigate({
+															href: isOpen ? `/${w.id}/backups` : `/${w.id}/backups?app=${appKey(a.id)}`,
+														})
+													}
+												>
+													{isOpen ? 'Close' : 'Restore'}
+												</Button>
+											</div>
+										</div>
+										{isOpen && <AppBackups parts={a.parts} part={part} />}
+									</article>
+								)
+							})}
+						</>
 					)}
-					{openApp && <AppBackups parts={openApp.parts} part={part} />}
-					{without.length > 0 && (
-						<p className="mt-2.5 text-note text-ink-3">
-							Nothing to back up for {without.map((a) => a.name).join(', ')}: they keep no data on the server.
-						</p>
-					)}
-				</Section>
+				</Panel>
+				{without.length > 0 && (
+					<p className="text-note text-ink-3">
+						Nothing to back up for {without.map((a) => a.name).join(', ')}: they keep no data on the server.
+					</p>
+				)}
+				<DeletedApps ws={w.id} admin={atLeast(w.role, 'admin')} />
 			</div>
-			<DeletedApps ws={w.id} admin={atLeast(w.role, 'admin')} />
 		</div>
+	)
+}
+
+/** How an app's last backup went: waiting, how far, what is wrong, or when it finished. */
+function LastNight({
+	a,
+	wait,
+	going,
+	bad,
+	last,
+}: {
+	a: AppLine
+	wait: boolean
+	going: number | null
+	bad?: ServiceCoverage
+	last: string | null
+}) {
+	if (wait) return <StateWord tone="warn">Waiting for key</StateWord>
+	if (going != null)
+		return (
+			<BarCell pct={going} tone="brand" label={`${a.name} backup`}>
+				{going}%
+			</BarCell>
+		)
+	if (bad) return <StateWord tone={STATE_DOT[bad.state]}>{STATE_SHORT[bad.state]}</StateWord>
+	if (!last) return <span className="text-ink-3">Not yet</span>
+	return (
+		<span className="inline-flex items-center gap-1.5">
+			<Glyph name="check" size="sm" className="text-ok-ink" />
+			{clock(last)}
+		</span>
 	)
 }

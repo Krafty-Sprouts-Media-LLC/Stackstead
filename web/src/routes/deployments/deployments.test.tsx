@@ -1,5 +1,5 @@
-// Tests for Deployments, V7 (redesign/v7 views/lists7.js VIEWS.deployments): a
-// number line, then one table, newest first, Show older; a succeeded one a
+// Tests for Deployments, v10 (redesign/v10 interiors.js VIEWS.deployments): one
+// list, newest first, narrowed by state, Show older; a succeeded one a
 // newer one replaced says Replaced. A row opens the deployment's own page.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -73,25 +73,28 @@ function api(extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
 }
 
 describe('Deployments', () => {
-	/** The row of the table that names `text`. */
+	/** The row of the list that names `text`. */
 	const rowOf = async (text: RegExp) => {
-		const table = await screen.findByRole('table', { name: 'Deployments' })
-		return within(table).getByText(text).closest('tr') as HTMLElement
+		const list = await screen.findByRole('list', { name: 'Deployments' })
+		return within(list).getByText(text).closest('li') as HTMLElement
 	}
 
-	it('opens with a number line, then one table', async () => {
+	it('narrows to what is deploying, live or failed, with how many of each', async () => {
 		api()
 		renderAt('/w1/deployments')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Deployments' })).toBeInTheDocument()
-		const sum = await screen.findByLabelText('The deployments in numbers')
-		await waitFor(() => expect(sum).toHaveTextContent('Deploying now1'))
-		expect(sum).toHaveTextContent('Failed1')
-		const table = await screen.findByRole('table', { name: 'Deployments' })
-		expect(
-			within(table)
-				.getAllByRole('columnheader')
-				.map((h) => h.textContent),
-		).toEqual(['', 'App', 'Version', 'State', 'By', 'When'])
+		await rowOf(/Newest finished/)
+		expect(screen.getAllByRole('radio').map((r) => r.textContent)).toEqual([
+			'All · 2',
+			'Deploying · 1',
+			'Live · 0',
+			'Failed · 1',
+		])
+		await userEvent.click(screen.getByRole('radio', { name: 'Deploying · 1' }))
+		expect(await rowOf(/Building now/)).toBeInTheDocument()
+		expect(screen.queryByText(/Newest finished/)).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole('radio', { name: 'Live · 0' }))
+		expect(screen.getByText('No deployments match this filter.')).toBeInTheDocument()
 	})
 
 	it('lists every deployment with its app, message, state and who started it', async () => {
@@ -100,7 +103,7 @@ describe('Deployments', () => {
 		const row = await rowOf(/Newest finished/)
 		expect(within(row).getByText('Customer Portal')).toBeInTheDocument()
 		expect(within(row).getByText('Failed')).toBeInTheDocument()
-		expect(within(row).getByText('A push')).toBeInTheDocument()
+		expect(within(row).getByText('Newest finished · A push')).toBeInTheDocument()
 		expect(within(row).getByRole('link', { name: 'Customer Portal' })).toHaveAttribute(
 			'href',
 			'/w1/deployments/d8',
@@ -172,7 +175,7 @@ describe('Deployments', () => {
 		renderAt('/w1/deployments')
 		const r = await rowOf(/Went back/)
 		expect(within(r).getByText('Rollback to latest · e831a13')).toBeInTheDocument()
-		expect(within(r).getByText('A rollback')).toBeInTheDocument()
+		expect(within(r).getByText('Went back · A rollback')).toBeInTheDocument()
 	})
 
 	it('names the commit, not the digest, for a rollback of a Git-built deploy (#957)', async () => {
@@ -222,9 +225,9 @@ describe('Deployments', () => {
 			},
 		})
 		renderAt('/w1/deployments')
-		expect(await screen.findByText('Failed 0')).toBeInTheDocument()
+		expect(await screen.findByText('Failed 0 · A push')).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'Show older' }))
-		expect(await screen.findByText('An older one')).toBeInTheDocument()
+		expect(await screen.findByText('An older one · A push')).toBeInTheDocument()
 		await waitFor(() => expect(calls.some((c) => c.path.includes('before='))).toBe(true))
 	})
 

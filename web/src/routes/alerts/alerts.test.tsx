@@ -539,7 +539,7 @@ describe('Alerts', () => {
 		api('owner', { [`GET ${W}/alerts?state=open`]: { body: { alerts: [] } } })
 		renderAt('/w1/alerts')
 		expect(await screen.findByText(/^All clear\./)).toBeInTheDocument()
-		expect(screen.getByText('Nothing needs you.')).toBeInTheDocument()
+		expect(screen.getByRole('radio', { name: 'Open · 0' })).toBeChecked()
 	})
 
 	it('the rules list the usual-level alerts and say where usual comes from', async () => {
@@ -559,7 +559,7 @@ describe('Alerts', () => {
 		expect(screen.getByText(/fixed numbers \(3 seconds, 5% failing\)/)).toBeInTheDocument()
 	})
 
-	it('Ended lists what ended and how long it lasted, on the same page', async () => {
+	it('Resolved lists what ended in the last 7 days and how long it lasted, on the same page', async () => {
 		api('owner', {
 			[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },
 			[`GET ${W}/alerts?state=resolved`]: {
@@ -570,16 +570,23 @@ describe('Alerts', () => {
 							openedAt: new Date(Date.now() - 86_400_000).toISOString(),
 							resolvedAt: new Date(Date.now() - 86_400_000 + 12 * 60_000).toISOString(),
 						}),
+						alert({
+							id: 'old',
+							title: 'Stopped: old-web',
+							state: 'resolved',
+							openedAt: new Date(Date.now() - 9 * 86_400_000).toISOString(),
+							resolvedAt: new Date(Date.now() - 8 * 86_400_000).toISOString(),
+						}),
 					],
 				},
 			},
 		})
 		renderAt('/w1/alerts')
-		const ended = await screen.findByRole('region', { name: 'Ended' })
+		await userEvent.click(await screen.findByRole('radio', { name: 'Resolved · 1' }))
+		const ended = await screen.findByRole('region', { name: 'Resolved alerts' })
 		expect(await within(ended).findByText('Stopped: shop-web')).toBeInTheDocument()
 		expect(within(ended).getByText(/Lasted 12 minutes\./)).toBeInTheDocument()
-		expect(within(ended).getByRole('table', { name: 'Ended' })).toBeInTheDocument()
-		expect(screen.getByLabelText('The alerts in numbers')).toHaveTextContent('Ended, 7 days1')
+		expect(within(ended).queryByText('Stopped: old-web')).not.toBeInTheDocument()
 	})
 
 	it('draws nothing it has not built: no Waiting for your OK, no Coming soon', async () => {
