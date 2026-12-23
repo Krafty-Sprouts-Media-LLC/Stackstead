@@ -9,7 +9,7 @@ import { ApiError } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
 import { Glyph } from '@/components/glyph'
-import { QuickCommands } from '@/components/places'
+import { TermDesk } from '@/components/places'
 import { TerminalBox } from '@/components/terminal/Terminal'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -106,7 +106,11 @@ function ServerTerminal({ ws, id, name }: { ws: string; id: string; name: string
 			/>
 		)
 	return (
-		<div className="grid min-w-0 grid-cols-1 gap-4">
+		<TermDesk
+			tries={TRIES}
+			onTry={(c) => type.current?.(c)}
+			note="Everything typed here is written to Activity. Terminals can be switched off in this server’s Settings, Security."
+		>
 			<div
 				role="note"
 				data-v7="term-warning"
@@ -132,11 +136,6 @@ function ServerTerminal({ ws, id, name }: { ws: string; id: string; name: string
 					</span>
 				}
 			/>
-			<QuickCommands tries={TRIES} onTry={(c) => type.current?.(c)} />
-			<p className="px-2 text-fine leading-normal text-ink-3">
-				Everything typed here is written to Activity. Terminals can be switched off in this server’s Settings,
-				Security.
-			</p>
-		</div>
+		</TermDesk>
 	)
 }

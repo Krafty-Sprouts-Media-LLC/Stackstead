@@ -1,6 +1,6 @@
-// The workspace's Settings, People (redesign/v6 more.js, peopleHTML): one line
-// per person (their initials, email, two-step on or off, their role), the
-// invites waiting, and Invite. Owners and admins change roles, remove people
+// The workspace's Settings, People (redesign/v10-refresh refresh-access.js people7): Invite, with what the
+// chosen role may do; the invites waiting, then one line per person (their initials, email, role, and
+// two-step on or off), to find by email or role; and what each role may do. Owners and admins change roles, remove people
 // and revoke invites; admins are not offered the owner role.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -9,13 +9,15 @@ import { api } from '@/api/client'
 import type { Member, PendingInvite, Role } from '@/api/types'
 import { meQuery, useMe } from '@/auth/session'
 import { Confirm, Pick, useLast } from '@/components/confirm'
+import { FindBox } from '@/components/find-box'
+import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { Tag } from '@/components/tag'
+import { Amount, StateBadge } from '@/components/panel'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ago, when } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { ROLE_TEXT, ROLES } from '@/roles'
 import {
 	InviteDialog,
@@ -35,6 +37,13 @@ const initials = (email: string) => {
 	return (name.length > 1 ? name[0][0] + name[1][0] : email.slice(0, 2)).toUpperCase()
 }
 
+/** A person's line: their face, email, role, and state with what can be done. */
+const ROW =
+	'grid grid-cols-person items-center gap-3.5 border-t border-line py-4.25 @max-host-s:grid-cols-person-s @max-host-s:gap-2.25'
+const REST = 'text-more @max-host-s:col-start-2 @max-host-s:justify-self-start'
+const FACE =
+	'grid size-9 shrink-0 place-items-center rounded-half bg-brand-soft text-fine font-semibold text-brand'
+
 /** The People section. */
 export function People() {
 	const w = useCurrentWorkspace()
@@ -50,6 +59,7 @@ export function People() {
 	const [inviting, setInviting] = useState(false)
 	// The inline field's address, handed to the invite dialog when Invite is pressed.
 	const [draft, setDraft] = useState('')
+	const [query, setQuery] = useState('')
 	const [inviteRole, setInviteRole] = useState<Role>('developer')
 	const [removing, setRemoving] = useState<Member | null>(null)
 	const [revoking, setRevoking] = useState<PendingInvite | null>(null)
@@ -95,145 +105,182 @@ export function People() {
 			</p>
 		)
 
-	const ROW =
-		'grid min-h-13.5 grid-cols-people items-center gap-3 border-b border-line max-md:grid-cols-people-narrow'
+	const find = query.trim().toLowerCase()
+	const hit = (email: string, role: Role) => `${email} ${ROLE_TEXT[role][0]}`.toLowerCase().includes(find)
+	const people = members.data.filter((m) => hit(m.email, m.role))
+	const waiting = invites.data ?? []
+	const asked = waiting.filter((i) => hit(i.email, i.role))
 	return (
-		<div>
+		<div className="@container py-5.5">
 			{admin && (
-				<form
-					className="flex flex-wrap gap-2 border-b border-line py-3.5"
-					onSubmit={(e) => {
-						e.preventDefault()
-						setInviting(true)
-					}}
+				<section
+					aria-label="Invite a teammate"
+					data-v7="invite-box"
+					className="rounded-12 border border-line bg-bg p-5"
 				>
-					<Input
-						type="email"
-						aria-label="Email to invite"
-						placeholder={domain ? `Invite: name@${domain}` : undefined}
-						value={draft}
-						onChange={(e) => setDraft(e.target.value)}
-						autoComplete="off"
-						className="h-8.5 flex-field rounded-lg border-0 bg-surface px-2.75 py-0 leading-normal ring-1 ring-line-strong ring-inset"
-					/>
-					<Pick
-						label="Role"
-						value={inviteRole}
-						onChange={(r) => setInviteRole(r as Role)}
-						options={roleOptions}
-						className="w-auto gap-0 border-0 bg-surface px-2.75 py-0 text-sm ring-1 ring-line-strong ring-inset h-8.5! rounded-lg!"
-					/>
-					<Button type="submit" size="sm" className="gap-1.75">
-						Invite
-					</Button>
-				</form>
+					<h3 className="text-sec font-switch tracking-say">Invite a teammate</h3>
+					<form
+						data-v7="invite-form"
+						className="mt-4 mb-2.5 grid grid-cols-invite items-end gap-3 @max-host-s:grid-cols-invite-s"
+						onSubmit={(e) => {
+							e.preventDefault()
+							setInviting(true)
+						}}
+					>
+						<label
+							htmlFor="invite-email"
+							className="grid min-w-0 gap-1.5 text-more text-ink-2 @max-host-s:col-span-full"
+						>
+							Email address
+							<Input
+								id="invite-email"
+								type="email"
+								placeholder={domain ? `name@${domain}` : undefined}
+								value={draft}
+								onChange={(e) => setDraft(e.target.value)}
+								autoComplete="off"
+								className="h-9.5 rounded-9 px-2.75 text-ink"
+							/>
+						</label>
+						<div className="grid min-w-0 gap-1.5 text-more text-ink-2">
+							<span aria-hidden>Role</span>
+							<Pick
+								label="Role"
+								value={inviteRole}
+								onChange={(r) => setInviteRole(r as Role)}
+								options={roleOptions}
+								className="h-9.5! w-full rounded-9! bg-surface text-ink"
+							/>
+						</div>
+						<Button type="submit" className="h-9.5">
+							<Glyph name="plus" />
+							Invite
+						</Button>
+					</form>
+					<p className="text-more leading-edit text-ink-2">{ROLE_TEXT[inviteRole][1]}</p>
+				</section>
 			)}
+			<header className="mt-5.5 mb-3.5 flex flex-wrap items-center justify-between gap-3">
+				<h3 className="flex items-center gap-2 text-sec font-switch tracking-say">
+					Members
+					<Amount>{members.data.length}</Amount>
+					{waiting.length > 0 && (
+						<span className="text-more font-normal tracking-normal text-ink-3">{waiting.length} pending</span>
+					)}
+				</h3>
+				<FindBox
+					label="Find a person or role"
+					value={query}
+					onChange={setQuery}
+					className="w-65 max-w-full"
+				/>
+			</header>
 			<ul aria-label="People" className="m-0 list-none p-0">
-				{members.data.map((m) => {
+				{asked.map((i) => (
+					<li key={i.id} data-v7="person-waiting" className={ROW}>
+						<span aria-hidden="true" className={FACE}>
+							<Glyph name="mail" size="sm" />
+						</span>
+						<span className="min-w-0 wrap-anywhere">
+							<b className="block text-sline font-item-on">{i.email}</b>
+							<span className="block text-note text-ink-3">
+								Invited {ago(i.createdAt)}, {i.emailedAt ? 'by email' : 'by a link you passed on'}; the link
+								works until {when(i.expiresAt)}
+							</span>
+						</span>
+						<span className={cn(REST, 'text-ink-2')}>{ROLE_TEXT[i.role][0]}</span>
+						<span
+							className={cn(REST, 'flex flex-wrap items-center justify-end gap-1 @max-host-s:justify-start')}
+						>
+							<StateBadge tone="off">Waiting</StateBadge>
+							{!(i.role === 'owner' && !isOwner) && (
+								<Button
+									size="sm"
+									variant="ghost"
+									disabled={resend.isPending}
+									aria-label={`Send the invitation to ${i.email} again`}
+									onClick={() => resend.mutate(i)}
+								>
+									Send again
+								</Button>
+							)}
+							<Button size="sm" variant="ghost" onClick={() => setRevoking(i)}>
+								Revoke
+							</Button>
+						</span>
+					</li>
+				))}
+				{people.map((m) => {
 					const fixed = !admin || (m.role === 'owner' && !isOwner) || m.userId === myId
 					return (
-						<li key={m.userId} className={ROW}>
-							<span
-								aria-hidden="true"
-								className="grid size-7 shrink-0 place-items-center rounded-avatar bg-fill-2 text-tag font-semibold text-ink"
-							>
+						<li key={m.userId} data-v7="member" className={ROW}>
+							<span aria-hidden="true" className={FACE}>
 								{initials(m.email)}
 							</span>
-							<span className="min-w-0">
-								<b className="block truncate font-medium">
+							<span className="min-w-0 wrap-anywhere">
+								<b className="block text-sline font-item-on">
 									{m.email}
 									{m.userId === myId && ' (you)'}
 								</b>
-								<span className="block truncate text-note text-ink-3">
+								<span className="block text-note text-ink-3">
 									Last signed in {m.lastLoginAt ? ago(m.lastLoginAt) : 'never'}
 									{m.emailConfirmed === false && '; email not confirmed'}
 								</span>
 							</span>
-							<span>
-								{m.totpEnabled ? (
-									<Tag className="bg-ok-soft text-ok-ink">Two-step on</Tag>
+							<span className={REST}>
+								{fixed ? (
+									ROLE_TEXT[m.role][0]
 								) : (
-									<Tooltip>
-										<TooltipTrigger render={<span />}>
-											<Tag className="bg-warn-soft text-warn-ink">Two-step off</Tag>
-										</TooltipTrigger>
-										<TooltipContent>Developers can still deploy; owners must use it</TooltipContent>
-									</Tooltip>
+									<Pick
+										label={`Role for ${m.email}`}
+										value={m.role}
+										onChange={(r) => r !== m.role && setRole.mutate({ m, role: r as Role })}
+										options={roleOptions}
+										className="w-30"
+										disabled={setRole.isPending}
+									/>
 								)}
 							</span>
-							{fixed ? (
-								<span className="text-right text-more text-ink-2">{ROLE_TEXT[m.role][0]}</span>
-							) : (
-								<Pick
-									label={`Role for ${m.email}`}
-									value={m.role}
-									onChange={(r) => r !== m.role && setRole.mutate({ m, role: r as Role })}
-									options={roleOptions}
-									className="w-30"
-									disabled={setRole.isPending}
-								/>
-							)}
-							{admin && m.userId !== myId && !(m.role === 'owner' && !isOwner) ? (
-								<Button
-									variant="ghost"
-									size="sm"
-									className="text-err-ink"
-									aria-label={`Remove ${m.email} from ${w.name}`}
-									onClick={() => setRemoving(m)}
-								>
-									Remove
-								</Button>
-							) : (
-								<span />
-							)}
+							<span
+								className={cn(
+									REST,
+									'flex flex-wrap items-center justify-end gap-1 @max-host-s:justify-start',
+								)}
+							>
+								<StateBadge tone={m.totpEnabled ? 'ok' : 'warn'}>
+									{m.totpEnabled ? 'Two-step on' : 'Two-step off'}
+								</StateBadge>
+								{admin && m.userId !== myId && !(m.role === 'owner' && !isOwner) && (
+									<Button
+										variant="ghost"
+										size="sm"
+										className="text-err-ink"
+										aria-label={`Remove ${m.email} from ${w.name}`}
+										onClick={() => setRemoving(m)}
+									>
+										Remove
+									</Button>
+								)}
+							</span>
 						</li>
 					)
 				})}
-				{(invites.data ?? []).map((i) => (
-					<li key={i.id} className={ROW}>
-						<span
-							aria-hidden="true"
-							className="grid size-7 shrink-0 place-items-center rounded-full border border-dashed border-line-strong text-note text-ink-3"
-						>
-							{initials(i.email)}
-						</span>
-						<span className="min-w-0">
-							<b className="block truncate font-medium">{i.email}</b>
-							<span className="block truncate text-note text-ink-3">
-								Invited as {ROLE_TEXT[i.role][0]} {ago(i.createdAt)},{' '}
-								{i.emailedAt ? 'by email' : 'by a link you passed on'}; the link works until{' '}
-								{when(i.expiresAt)}
-							</span>
-						</span>
-						<span>
-							<Tag>Waiting</Tag>
-						</span>
-						{i.role === 'owner' && !isOwner ? (
-							<span />
-						) : (
-							<Button
-								size="sm"
-								variant="ghost"
-								disabled={resend.isPending}
-								aria-label={`Send the invitation to ${i.email} again`}
-								onClick={() => resend.mutate(i)}
-							>
-								Send again
-							</Button>
-						)}
-						<Button size="sm" variant="ghost" onClick={() => setRevoking(i)}>
-							Revoke
-						</Button>
-					</li>
-				))}
 			</ul>
-			<p className="py-2.5 pb-3.5 text-note text-ink-3">
-				Owners can do everything. Admins everything but delete the workspace. Developers deploy and read logs.
-				Viewers only look.
-			</p>
-			{/* Instance admins, who run the whole installation, are made elsewhere (#1779). Its own line, so the
-			    roles sentence stays the drawing's one line. */}
-			<p className="-mt-2 pb-3.5 text-note text-ink-3">
+			{people.length + asked.length === 0 && (
+				<p className="border-t border-line py-5 text-center text-ink-3">
+					No one matches. Try another email or role.
+				</p>
+			)}
+			<details className="border-t border-line pt-4 text-more leading-edit text-ink-2">
+				<summary className="mb-2.25 w-fit cursor-pointer font-medium text-brand">Compare roles</summary>
+				{ROLES.map((r) => (
+					<p key={r}>
+						<b className="font-name text-ink">{ROLE_TEXT[r][0]}</b> · {ROLE_TEXT[r][1]}
+					</p>
+				))}
+			</details>
+			{/* Instance admins, who run the whole installation, are made elsewhere (#1779). */}
+			<p className="mt-3 mb-5.5 text-note text-ink-3">
 				These roles are for {w.name} only; instance admins run the whole installation and its control server.{' '}
 				{me.data?.user.instanceAdmin ? (
 					<>
@@ -247,9 +294,7 @@ export function People() {
 					'An instance admin makes another, from the control server’s page.'
 				)}
 			</p>
-			<div className="pb-3.5">
-				<LeavePanel w={w} />
-			</div>
+			<LeavePanel w={w} />
 			<Dialog open={resent != null} onOpenChange={(o) => !o && setResent(null)}>
 				<DialogContent className="sm:max-w-lg">
 					{resent && <SentLinks sent={resent} close={() => setResent(null)} />}

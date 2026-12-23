@@ -15,7 +15,8 @@ import { map7, mapProxy7 } from './map.mjs'
 import { overview } from './overview.mjs'
 import { restore7 } from './restore.mjs'
 import { addServer, control, server, serverLogs, servers, serverTerminal, updates } from './servers.mjs'
-import { appSettings, controlSettings, serverSettings, wsSettings } from './settings.mjs'
+import { appSettings, controlSettings, people, serverSettings, wsSettings } from './settings.mjs'
+import { way } from './way.mjs'
 
 export const PAGES = [
 	frame,
@@ -55,4 +56,6 @@ export const PAGES = [
 	invite,
 	gitReturn,
 	lost,
+	way,
+	people,
 ]

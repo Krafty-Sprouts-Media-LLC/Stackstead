@@ -251,7 +251,7 @@ Each deployment keeps a snapshot of its image and settings, so any of them can b
 
 An app can have more than one copy of itself, such as production and staging, each with its own addresses, variables and private network on one server. The copy switch under the app's name lists them: each says which branch it follows and which commit is live. Choose one and every tab shows that copy.
 
-**Every copy and preview**, under **Copies and previews** on Overview, opens the app's **Environments**: a table of every copy, with its state, branch, live commit, address and server, and the app's previews from pull requests with their rules.
+**Every copy and preview**, under **Copies and previews** on Overview, opens the app's **Environments**: every copy, with its state, branch, live commit, address and server, and the app's previews from pull requests with their rules.
 
 Owners and admins add one with **Add a copy** at the foot of that list (**Add a copy, like staging** while the app has only production).
 

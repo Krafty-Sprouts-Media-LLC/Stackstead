@@ -7,6 +7,15 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changes
+
+- **An app's tool pages and People in a newer design** (#2046). Everything they did is still there.
+  - **Environments** and **Addresses** list each copy, preview and address with its facts under it, instead of in a wide table.
+  - **Variables:** the find box is on the table, and variables that still need a value are beside it.
+  - **Terminal**, an app's and a server's: the terminal is taller, with its quick commands beside it.
+  - The page behind an app's setup line is now called **Setup checklist** (it was **The Stackstead way**).
+  - **People:** find someone by email or role, see what a role may do before you invite, and **Compare roles**. The page no longer says that owners must use two-step sign-in: Stackstead does not force it.
+
 ## [2.14.0] - 2026-12-23
 
 The server pages, Updates and Add a server in a newer design. Update with the **Update** button; helpers update themselves.
