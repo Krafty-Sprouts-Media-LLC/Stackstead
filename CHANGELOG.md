@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-23
+
+The list pages in the new design, and the **+** for pinned apps is back. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **Apps, Deployments, Alerts, Activity, Addresses and Backups in the new design** (#2046, step 7 of the v10 redesign, its first part). Every page is at the same address and does what it did.
