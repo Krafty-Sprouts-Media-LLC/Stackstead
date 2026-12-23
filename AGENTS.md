@@ -70,6 +70,7 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 - `internal/fleet`: the control server's side of the helper connection: one live WebSocket per server.
 - `internal/agent`: the helper's code: joining, running jobs, and sending metrics.
 - `internal/install`: serves the install script, the internal CA certificate and the helper binaries.
+- `internal/icons`: the icons people choose for apps and servers, and the workspace logo; uploads are redrawn as a small PNG before they are kept.
 - `internal/backups`: backups of services: where they go, when they run, what they keep; the helpers run restic.
 - `internal/rehearsal`: checks a rehearsed rebuild of the control server on a spare machine and writes the report the owner keeps; it only reads (#1307).
 - `internal/logs`: searches a service's kept output on its helper, with every line cleaned first.
