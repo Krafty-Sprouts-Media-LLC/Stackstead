@@ -27,6 +27,7 @@ import { PRODUCT_NAME } from '@/brand'
 import { Dot } from '@/components/dot'
 import { FrameSectionsProvider } from '@/components/frame-sections'
 import { Glyph } from '@/components/glyph'
+import { initials, WorkspaceLogo } from '@/components/icon-mark'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -48,14 +49,6 @@ import { pageLabel } from './nav'
 import { SearchDialog, shortcutLabel } from './search/SearchDialog'
 import { HrefLink } from './thing-nav'
 import { WorkspaceMenu } from './workspace-menu'
-
-const initials = (name: string) =>
-	name
-		.split(/\s+/)
-		.filter((w) => /^[\p{L}\p{N}]/u.test(w))
-		.slice(0, 2)
-		.map((w) => w[0].toUpperCase())
-		.join('') || '?'
 
 /** The workspace on screen: the one in the address, else the default (not-found pages). */
 function useShellWorkspace(): MyWorkspace | undefined {
@@ -115,12 +108,7 @@ function WorkspaceSwitcher({ current }: { current?: MyWorkspace }) {
 					/>
 				}
 			>
-				<span
-					data-v7="logo"
-					className="grid size-6.75 shrink-0 place-items-center rounded-7 bg-rail-on text-xs font-tile tracking-tile text-rail-bright"
-				>
-					{initials(current.name)}
-				</span>
+				<WorkspaceLogo name={current.name} className="size-6.75 rounded-7" />
 				<span data-v7="ws-name" className="min-w-0 truncate max-page:max-w-41" title={current.name}>
 					{current.name}
 				</span>

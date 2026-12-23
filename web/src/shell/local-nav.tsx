@@ -17,6 +17,7 @@ import { Dot, type DotTone } from '@/components/dot'
 import { FindBox } from '@/components/find-box'
 import { type FrameSection, useShownSections, useShownSettings } from '@/components/frame-sections'
 import { Glyph } from '@/components/glyph'
+import { ServerMark } from '@/components/icon-mark'
 import { SettingsMenu } from '@/components/settings-menu'
 import { SidePanel } from '@/components/side-panel'
 import { agoTiny } from '@/lib/format'
@@ -78,21 +79,6 @@ function Item({ s, count }: { s: FrameSection; count?: number }) {
 	)
 }
 
-/** A server's mark: its icon on a quiet tile (redesign/v10 serverMark82). */
-function ServerMark({ big = false }: { big?: boolean }) {
-	return (
-		<span
-			aria-hidden
-			className={cn(
-				'grid shrink-0 place-items-center rounded-lg bg-brand-soft text-brand',
-				big ? 'size-6.5' : 'size-4.5 rounded-5',
-			)}
-		>
-			<Glyph name="server" className={big ? 'size-4' : 'size-3'} />
-		</span>
-	)
-}
-
 /** Switches to another app or server at the same section (redesign/v10 ACT.switch82). */
 function Switcher({
 	kind,
@@ -130,7 +116,11 @@ function Switcher({
 				data-v7="switch"
 				className="mx-2.75 mt-3.5 mb-3.25 flex min-w-0 items-center gap-2.5 rounded-9 border border-line p-2.5 text-switch tracking-switch text-ink shadow-panel transition-colors hover:bg-fill short:my-2.5 short:py-2"
 			>
-				{kind === 'app' ? <AppTile name={name} small /> : <ServerMark big />}
+				{kind === 'app' ? (
+					<AppTile name={name} small />
+				) : (
+					<ServerMark name={name} className="size-6.5 rounded-lg" />
+				)}
 				<span className="grid min-w-0 flex-1 gap-0.5 text-left">
 					<b className="truncate text-sline leading-normal font-item-on">{name}</b>
 					{line && <small className="truncate text-fine text-ink-3">{line}</small>}
@@ -158,7 +148,11 @@ function Switcher({
 							onPick={() => setOpen(false)}
 							className="mb-1 flex min-h-13.25 items-center gap-3.25 rounded-11 border border-transparent px-3 py-2 font-name text-ink hover:bg-fill current:border-brand-edge current:bg-brand-soft"
 						>
-							{kind === 'app' ? <AppTile name={o.name} pick /> : <ServerMark big />}
+							{kind === 'app' ? (
+								<AppTile name={o.name} pick />
+							) : (
+								<ServerMark name={o.name} className="size-8.25 rounded-10" />
+							)}
 							<span className="min-w-0 flex-1 wrap-anywhere">
 								{o.name}
 								{o.line && <small className="mt-0.75 block text-note font-normal text-ink-3">{o.line}</small>}
@@ -370,7 +364,7 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 						'h-13.5 border-t border-b-0 bg-surface max-side:pr-5 short:h-13.5 shorter:h-11',
 					)}
 				>
-					<ServerMark big />
+					<ServerMark name={env.serverName} className="size-6.5 rounded-lg" />
 					<span className="min-w-0 flex-1 truncate">{env.serverName}</span>
 					<Glyph name="right" className="size-3.75 shrink-0 text-ink-3" />
 				</HrefLink>
@@ -530,7 +524,7 @@ function ControlColumn({ ws }: { ws: string }) {
 		<>
 			<Back href={`/${ws}/servers`}>All servers</Back>
 			<div className="mx-2.75 mt-3.25 mb-1.75 flex min-w-0 items-center gap-2.5 p-2.25 text-switch font-switch tracking-switch text-ink short:mt-2">
-				<ServerMark big />
+				<ServerMark className="size-6.5 rounded-lg" />
 				<b className="min-w-0 flex-1 truncate font-switch">{name}</b>
 			</div>
 			<nav

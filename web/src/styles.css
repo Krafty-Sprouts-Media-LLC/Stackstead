@@ -2055,6 +2055,49 @@
 	color: #fff;
 	background: oklch(0.53 0.14 var(--h));
 }
+/* The colours a chosen icon may have (redesign/v10-refresh identity.js colours82, glyphs82): the same in light and dark. */
+:root {
+	--pick-violet: #6251d8;
+	--pick-blue: #2461c5;
+	--pick-green: #00836d;
+	--pick-pink: #b24378;
+	--pick-orange: #b8581b;
+	--pick-purple: #923ec0;
+	--pick-teal: #147890;
+	--pick-slate: #424d63;
+	--lib-wordpress: #20719a;
+	--lib-laravel: #df4238;
+	--lib-docker: #177bce;
+	--lib-postgres: #356690;
+	--lib-redis: #c73732;
+	--lib-valkey: #186888;
+	--lib-clickhouse: #363446;
+	--lib-clickhouse-ink: #ffda46;
+	--lib-github: #303447;
+	--lib-server: #535eba;
+	--lib-cloud: #277fba;
+	--lib-database: #087664;
+	--lib-terminal: #32354a;
+	--lib-globe: #0c828c;
+	--lib-box: #9b50b8;
+	--lib-rocket: #d44972;
+	--lib-layers: #604ed3;
+	--lib-cpu: #467083;
+	--lib-zap: #b76a19;
+	--lib-chart: #316ddd;
+	--lib-files: #118374;
+}
+/* A chosen icon's ground, and the colour picked for one (redesign/v10-refresh controls.css .swatches82). */
+@utility mark-chosen {
+	container-type: inline-size;
+	color: #fff;
+	background: var(--mark);
+}
+@utility mark-picked {
+	box-shadow:
+		0 0 0 2px var(--surface),
+		0 0 0 4px var(--mark);
+}
 @utility mark-letter {
 	font-size: 43cqw;
 	line-height: 1;
