@@ -430,12 +430,14 @@ func (r *Reconciler) Apply(ctx context.Context, d proto.Desired) error {
 		return nil
 	}
 	now := r.Now()
+	wentLive := false
 	for _, s := range d.Services {
 		r.images[s.Image] = true
 		// A downloaded image that went live is kept by its part from now on,
 		// not for a day more: it can be downloaded again.
 		if _, ok := r.pulled[s.Image]; ok {
 			delete(r.made, s.Image)
+			wentLive = true
 		}
 		// The switch to the held version ends its deploy hold: it is current now.
 		if h, ok := r.holds[s.ID]; ok && h.version == proto.SpecHash(s) {
@@ -456,6 +458,9 @@ func (r *Reconciler) Apply(ctx context.Context, d proto.Desired) error {
 		return fmt.Errorf("could not save the desired state: %w", err)
 	}
 	_ = saveJSON(r.StateDir, imagesFile, imgs)
+	if wentLive {
+		_ = saveJSON(r.StateDir, madeFile, r.made)
+	}
 	r.desired = d
 	wanted := map[string]bool{}
 	for _, s := range d.Services {
