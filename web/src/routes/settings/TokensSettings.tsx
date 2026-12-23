@@ -310,7 +310,7 @@ function ShownOnce({
 	const last = useLast(shown)
 	return (
 		<Dialog open={!!shown} onOpenChange={(o) => !o && onClose()}>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="key">
 				<DialogHeader>
 					<DialogTitle>
 						{last?.rotated ? `New token for "${last.name}"` : `Token "${last?.name}" created`}
@@ -354,7 +354,7 @@ function WebhookSteps({
 	const address = `${origin}/hooks/deploy/${last?.token.targetId ?? ''}`
 	return (
 		<Dialog open={!!shown} onOpenChange={(o) => !o && onClose()}>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="key">
 				<DialogHeader>
 					<DialogTitle>Webhook secret for "{last?.token.name}"</DialogTitle>
 					<DialogDescription>Copy it now: it is not shown again.</DialogDescription>

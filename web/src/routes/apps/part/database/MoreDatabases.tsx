@@ -246,7 +246,7 @@ function AddDialog({
 	}
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent icon="database">
 				<DialogHeader>
 					<DialogTitle>Add a database to {c.s.name}</DialogTitle>
 					<DialogDescription>
@@ -331,7 +331,7 @@ function LinkToDialog({
 	}
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent icon="database">
 				<DialogHeader>
 					<DialogTitle>Link a part to {db?.name}</DialogTitle>
 					<DialogDescription>

@@ -206,7 +206,7 @@ export function ComposeImportDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-3xl">
+			<DialogContent icon="layers" wide>
 				<DialogHeader>
 					<DialogTitle>{again ? 'Import the Compose file again' : 'Import a Compose file'}</DialogTitle>
 					<DialogDescription>

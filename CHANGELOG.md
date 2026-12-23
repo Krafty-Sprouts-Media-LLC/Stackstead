@@ -9,6 +9,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Changes
 
+- **Every box that asks for something is a side panel in the newer design** (#2169): deploying, adding a part, a copy or a database, inviting people, backup storage and keys, connections, and the rest. The heading and the buttons stay in place while the middle scrolls. Short questions, such as "Revoke this?", stay small.
+  - **Deploy** says a problem several parts share once, with their names.
+  - An app's **Overview** shows its worst problem and how many more there are, so the app stays in view. Press to see them all.
+
+### Changes
+
 - **Your own icons** for apps and servers, and a logo for the workspace (#2162). Upload a PNG, SVG, WebP or ICO, choose one from the library, or set one or two letters on a colour. Everyone in the workspace sees it. Owners and admins change it: **App icon** in an app's Settings, **Server icon** in a server's, **Workspace logo** in the workspace's.
   - Only a small copy of an image is kept, never the file itself.
   - Renaming a server moved from its **Danger zone** to **Name & icon**.

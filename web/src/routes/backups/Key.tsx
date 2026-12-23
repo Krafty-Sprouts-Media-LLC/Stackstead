@@ -75,7 +75,7 @@ function KitDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bo
 	}
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent className="sm:max-w-2xl">
+			<DialogContent icon="key" wide>
 				<DialogHeader>
 					<DialogTitle>Recovery kit</DialogTitle>
 					<DialogDescription>

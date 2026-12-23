@@ -356,7 +356,7 @@ export function AddVariable({
 				onOpenChange(o)
 			}}
 		>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent icon="braces">
 				<DialogHeader>
 					<DialogTitle>Add or change a variable</DialogTitle>
 					<DialogDescription>

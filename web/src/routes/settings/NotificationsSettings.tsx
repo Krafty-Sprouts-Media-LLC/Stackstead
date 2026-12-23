@@ -98,7 +98,7 @@ function ChannelDialog({
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="bell">
 				<DialogHeader>
 					<DialogTitle>{kind === 'email' ? 'Email (SMTP)' : 'Telegram'}</DialogTitle>
 					<DialogDescription>

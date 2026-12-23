@@ -196,7 +196,7 @@ export function PeopleSettings() {
 				}}
 			/>
 			<Dialog open={link != null} onOpenChange={(o) => !o && setLink(null)}>
-				<DialogContent className="sm:max-w-lg">
+				<DialogContent icon="key">
 					<DialogHeader>
 						<DialogTitle>Password link for {lastLink?.email}</DialogTitle>
 						<DialogDescription>

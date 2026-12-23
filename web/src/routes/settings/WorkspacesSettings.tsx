@@ -79,7 +79,7 @@ export function WorkspacesSettings() {
 				</Button>
 			</LineRow>
 			<Dialog open={creating} onOpenChange={setCreating}>
-				<DialogContent className="sm:max-w-lg">
+				<DialogContent icon="layers">
 					{creating && <NewWorkspace close={() => setCreating(false)} />}
 				</DialogContent>
 			</Dialog>

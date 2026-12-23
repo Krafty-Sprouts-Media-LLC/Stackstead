@@ -43,7 +43,7 @@ export function AddEnvironmentDialog({
 }) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent icon="copy">
 				{open && <AddEnvironment ws={ws} p={p} from={from} close={() => onOpenChange(false)} />}
 			</DialogContent>
 		</Dialog>
@@ -198,11 +198,8 @@ function AddEnvironment({
 	return (
 		<>
 			<Head>
-				<Title>Add environment</Title>
-				<Desc>
-					An environment is a separate copy of the project, for example staging, with its own addresses,
-					variables and private network, on one server.
-				</Desc>
+				<Title>Add a copy</Title>
+				<Desc>A separate copy of the app, for example staging, with its own addresses and variables.</Desc>
 			</Head>
 			<form
 				id="add-env"
@@ -225,7 +222,7 @@ function AddEnvironment({
 					/>
 					{taken && (
 						<p className="text-note text-destructive">
-							{p.name} already has an environment called {slug}.
+							{p.name} already has a copy called {slug}.
 						</p>
 					)}
 				</div>
@@ -234,8 +231,8 @@ function AddEnvironment({
 					<Pick label="Start as" className="w-full" value={source} onChange={setSource} options={sources} />
 					<p className="text-note text-ink-3">
 						{src
-							? `${count(src.services.length, 'service')} with their settings and variables, staged. Secrets are not copied, and databases start new and empty.`
-							: 'Add services to it yourself, or import a Compose file.'}
+							? `${count(src.services.length, 'part')} with their settings and variables, staged. Secrets are not copied, and databases start new and empty.`
+							: 'Add parts to it yourself, or import a Compose file.'}
 					</p>
 				</div>
 				<div className="grid gap-1.5">
@@ -270,7 +267,7 @@ function AddEnvironment({
 				</Button>
 				<Button type="submit" form="add-env" disabled={!slug || taken || !chosen || add.isPending}>
 					{add.isPending && <Spinner data-icon="inline-start" />}
-					{src ? 'Make the copy' : 'Add environment'}
+					{src ? 'Make the copy' : 'Add the copy'}
 				</Button>
 			</Foot>
 		</>

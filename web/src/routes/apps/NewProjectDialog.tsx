@@ -46,7 +46,7 @@ export function NewProjectDialog({
 }) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent icon="box">
 				{open && <NewProject ws={ws} close={() => onOpenChange(false)} />}
 			</DialogContent>
 		</Dialog>

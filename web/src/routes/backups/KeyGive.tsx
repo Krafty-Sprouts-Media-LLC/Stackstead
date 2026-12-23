@@ -93,7 +93,7 @@ export function KeyGiveDialog({
 	}
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="key">
 				<DialogHeader>
 					<DialogTitle>Give {server.name} the key from your recovery kit</DialogTitle>
 					<DialogDescription>

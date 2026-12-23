@@ -109,7 +109,7 @@ function AskAgain({
 	const can = ready && !!auth.pw && (!twoStep || auth.code.length === 6) && !busy
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="github">
 				<DialogHeader>
 					<DialogTitle>{title}</DialogTitle>
 					<DialogDescription>{desc}</DialogDescription>

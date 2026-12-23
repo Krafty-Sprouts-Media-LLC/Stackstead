@@ -151,7 +151,7 @@ export function RestoreDialog({
 	return (
 		<>
 			<Dialog open={!!run} onOpenChange={onOpenChange}>
-				<DialogContent className="sm:max-w-lg">
+				<DialogContent icon="database">
 					<DialogHeader>
 						<DialogTitle>
 							{point === 'backup'

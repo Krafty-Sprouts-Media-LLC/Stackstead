@@ -189,7 +189,7 @@ function PolicyDialog({
 				onOpenChange(o)
 			}}
 		>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent icon="clock">
 				<DialogHeader>
 					<DialogTitle>{editing ? `Edit ${editing.name}` : 'New policy'}</DialogTitle>
 					<DialogDescription>
