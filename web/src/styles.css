@@ -473,6 +473,12 @@
 	--container-stage-s: 540px;
 	--container-history: 740px;
 	--container-host: 865px;
+	/* A machine's overview (redesign/v10-refresh .fleetView10): the widths its panels tighten at. */
+	--container-host-l: 1040px;
+	--container-host-m: 870px;
+	--container-host-s: 620px;
+	--container-host-xs: 365px;
+	--color-disk-system: #8593b2;
 	--container-row-m: 680px;
 	--container-row-xs: 445px;
 	--color-compare: var(--compare);
@@ -1135,6 +1141,16 @@
 	grid-template-columns: minmax(70px, 1fr) minmax(0, 1.5fr);
 }
 /* An app on a server: its name, its CPU, its memory, its parts, its logs (redesign/v10 .usage81). */
+/* A machine's overview (redesign/v10-refresh refresh.css): how it does beside its disk, and its apps' rows. */
+@utility grid-cols-machine {
+	grid-template-columns: minmax(0, 1.9fr) minmax(310px, 1fr);
+}
+@utility grid-cols-hostrow {
+	grid-template-columns: minmax(130px, 1.3fr) minmax(115px, 1fr) 0.5fr 1.2fr 0.6fr 74px;
+}
+@utility grid-cols-hostrow-m {
+	grid-template-columns: minmax(132px, 1fr) 116px 1fr 75px;
+}
 @utility grid-cols-hosting {
 	grid-template-columns: 1.7fr 0.8fr 1.4fr 0.6fr auto;
 }

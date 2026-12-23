@@ -21,7 +21,7 @@ const heading = (n) => each(n, ['padding-top', 'padding-bottom', 'row-gap', 'col
 const surface = (n) => each(n, [...SIDES, 'border-top-color', 'border-bottom-color'], PANEL)
 
 /** Every server reports, with a share of its size in use; apps-01's disk is as full as the drawing's. */
-const reporting = async (p) => {
+export const reporting = async (p) => {
 	const up = (s) => {
 		if (!s?.memTotalBytes) return
 		const at = new Date().toISOString()

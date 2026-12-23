@@ -1,41 +1,45 @@
-// One server, in v10's layout (redesign/v10 operations.js srv7Overview, opened with ?now=1): what is
-// wrong as flat strips; what uses its memory beside how much more would fit (memory.tsx); the apps on
-// it; and, folded, its charts over a range, what fills its disk (disk.tsx, #845) and what it is.
-// Moving an app between servers is left out, not built. Its head and tabs (head.tsx) are shared with Settings
-// (ServerSection.tsx). The range is in the address (?range=).
+// One server (redesign/v10-refresh refresh.js VIEWS.server): what is wrong as flat strips; how it is
+// doing beside what fills its disk (usage-panel.tsx, disk.tsx #845); the apps on it, to find one by
+// name; what uses its memory beside how much more would fit (memory.tsx); and what it is
+// (system-details.tsx). Moving an app between servers and a memory share set aside for an app are drawn
+// but not built, so they are left out: memory is measured (#2050). The head and tabs (head.tsx) are
+// shared with Settings (ServerSection.tsx). The range is in the address (?range=).
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { type ReactNode, useId, useState } from 'react'
+import { useId, useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { workspaceDeploymentsQuery } from '@/api/apps'
 import { ApiError } from '@/api/client'
 import { overviewQuery } from '@/api/overview'
 import type { MetricsRange, Server } from '@/api/types'
-import { CHART_RANGES, ChartCard, ChartRow } from '@/components/chart-card'
-import { type Fact, FactsStrip } from '@/components/facts-strip'
-import { Glyph } from '@/components/glyph'
-import { LineChart } from '@/components/line-chart'
+import { FindBox } from '@/components/find-box'
 import { Go } from '@/components/link'
-import { Jump, Panel } from '@/components/panel'
-import { Seg } from '@/components/seg'
+import { Jump, Panel, StateBadge } from '@/components/panel'
 import { buttonVariants } from '@/components/ui/button'
 import { WARNING_BUTTON, Warning } from '@/components/warning'
 import { ago, clock, gb } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
+import { appState } from '@/routes/apps/app-state'
 import { useAppKey } from '@/routes/apps/PartChoice'
 import { backupGroups, partBackups, partTrouble } from '@/routes/apps/trouble'
 import { DiskFill } from '@/routes/servers/disk'
-import { ServerHead } from '@/routes/servers/head'
+import { ServerHead, serverChecks } from '@/routes/servers/head'
 import { HelperLinkProblem } from '@/routes/servers/helperlink'
 import { CapacityPlanner, keptFree, MemoryPanel, slicesOf } from '@/routes/servers/memory'
-import { fullIn, type Software, steady, usage } from '@/routes/servers/parts'
+import { fullIn, type Software, unreachable, usage } from '@/routes/servers/parts'
 import { metricsQuery, useServer } from '@/routes/servers/queries'
 import { ReachProblem } from '@/routes/servers/reach'
 import type { ServerBuilds } from '@/routes/servers/ServerSettings'
-import { atLeast, useCurrentWorkspace } from '@/workspace'
+import { type Detail, SystemDetails } from '@/routes/servers/system-details'
+import { UsagePanel } from '@/routes/servers/usage-panel'
+import { useCurrentWorkspace } from '@/workspace'
 
 const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')
+
+/** A row of Hosted apps, and its headings: name, state, CPU, memory, its share of the server, its logs. */
+const ROW =
+	'grid grid-cols-hostrow items-center gap-3.5 border-t border-line px-5.25 py-3.25 text-more @max-host-m/page:grid-cols-hostrow-m @max-host-s/page:grid-cols-2 @max-host-s/page:gap-3 @max-host-s/page:px-3.5'
 
 /** One server's Overview. */
 export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
@@ -48,9 +52,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const ov = useQuery(overviewQuery(w.id, '1h'))
 	const alerts = useQuery(alertsQuery(w.id))
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
-	// The fold opens on its own when the address asks for a range: that is what it holds.
-	const [open, setOpen] = useState(range !== '24h')
-	const foldId = useId()
+	const [find, setFind] = useState('')
+	const diskId = useId()
 
 	if (server.isPending) return <p className="py-6 text-ink-2">Looking at the server…</p>
 	if (server.isError || !s) {
@@ -83,22 +86,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const room = s.roomBytes ?? Math.max(0, s.memTotalBytes - used - keptFree(s.memTotalBytes))
 	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
 	const backups = partBackups(alerts.data ?? [])
-	const last = (vals: (number | null)[] | undefined) => [...(vals ?? [])].reverse().find((x) => x != null)
-	// The rates are in bits a second (as the helper sends them); the card says megabytes.
-	const mbps = (rx: (number | null)[] | undefined, tx: (number | null)[] | undefined) => {
-		const a = last(rx)
-		const b = last(tx)
-		return a == null && b == null ? '—' : (((a ?? 0) + (b ?? 0)) / 8e6).toFixed(1)
-	}
 	const diskBad = !!u && u.disk >= 80
-	const series = (v: (number | null)[] | undefined) => (v ?? []).map((x) => x)
-	const netLine = (d?.netRxBps ?? []).map((x, i) => {
-		const t = d?.netTxBps?.[i]
-		return x == null && t == null ? null : ((x ?? 0) + (t ?? 0)) / 8e6
-	})
-	const needs = (a: (typeof apps)[number]) => a.parts.filter((p) => trouble.has(p.serviceId)).length
-	// Backup problems count apart and stay amber: the app still serves (#1637).
-	const backupsOf = (a: (typeof apps)[number]) => a.parts.filter((p) => backups.has(p.serviceId)).length
 	// A part without a memory limit reports the whole server as its limit; one not running reports none (#2040).
 	const unlimited = (p: (typeof apps)[number]['parts'][number]) =>
 		p.limitBytes > 0 && s.memTotalBytes > 0 && p.limitBytes >= s.memTotalBytes
@@ -113,38 +101,40 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 			cpu: a.parts.reduce((t, p) => t + (p.cpuPct ?? 0), 0),
 		}))
 		.sort((x, y) => (cpuHigh ? y.cpu - x.cpu : 0) || y.bytes - x.bytes)
-	const facts: Fact[] = [
+	const q = find.trim().toLowerCase()
+	const shown = listed.filter((x) => x.a.name.toLowerCase().includes(q))
+	const reported = Object.fromEntries(serverChecks(s).map(([n, tone, words]) => [n, { tone, words }]))
+	const set = (sec: string) => (
+		<Go href={`/${w.id}/servers/${s.name}/settings?sec=${sec}`} className="text-brand">
+			Change
+		</Go>
+	)
+	const details: Detail[] = [
 		{
 			id: 'machine',
 			label: 'Machine',
-			value: `${s.cpuCount} vCPU, ${gb(s.memTotalBytes)}`,
-			note: `${gb(s.diskTotalBytes)} disk${s.arch ? `, ${s.arch}` : ''}`,
+			value: s.cpuCount ? `${s.cpuCount} vCPU, ${gb(s.memTotalBytes)}` : 'Not known yet',
+			note: s.cpuCount ? `${gb(s.diskTotalBytes)} disk${s.arch ? `, ${s.arch}` : ''}` : undefined,
 		},
 		...(s.os
 			? [
 					{
 						id: 'system',
-						label: 'System',
-						value: `${s.os} ${s.osVersion}, ${s.arch}`,
+						label: 'Operating system',
+						value: `${s.os} ${s.osVersion}`,
 						note: securityNote(s.securityUpdates),
 					},
 				]
 			: []),
-		// Only what its helper found: SSH sign-in is not reported, so only the firewall is said.
-		...(s.firewall?.kind
-			? [
-					{
-						id: 'security',
-						label: 'Security',
-						value: s.firewall.closed ? `Firewall on, ${s.firewall.kind}, 80 and 443 closed` : 'Firewall on',
-						note: (
-							<Go href={`/${w.id}/servers/${s.name}/settings?sec=security`} className="text-brand">
-								Change
-							</Go>
-						),
-					},
-				]
-			: []),
+		...['Helper', 'Docker', 'Proxy', 'Firewall']
+			.filter((n) => reported[n])
+			.map((n) => ({
+				id: n,
+				label: n,
+				value: reported[n].words,
+				tone: reported[n].tone,
+				note: n === 'Firewall' ? set('security') : undefined,
+			})),
 		...(s.builds
 			? [
 					{
@@ -153,10 +143,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						value: `Run here, ${gb(s.builds.limits.memoryBytes)} each`,
 						note: (
 							<>
-								At most {s.builds.limits.slots} at a time ·{' '}
-								<Go href={`/${w.id}/servers/${s.name}/settings?sec=builds`} className="text-brand">
-									Change
-								</Go>
+								At most {s.builds.limits.slots} at a time · {set('builds')}
 							</>
 						),
 					},
@@ -165,8 +152,8 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 		{
 			id: 'backups',
 			label: 'Backups',
-			value: 'The server itself needs none',
-			note: 'Its apps’ databases and folders are backed up with their apps',
+			value: 'With each app',
+			note: 'The server itself needs none',
 		},
 	]
 
@@ -187,7 +174,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 				tab="overview"
 				onInstall={() => navigate({ href: `/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
 			/>
-			<div className="mt-5.5 grid min-w-0 grid-cols-1 gap-5 max-page:gap-3.75">
+			<div className="mt-5.5 grid min-w-0 grid-cols-1 gap-4.75 max-page:gap-3.75">
 				<HelperLinkProblem s={s} />
 				<ReachProblem s={s} />
 				{backupGroups(alerts.data ?? [], s.id).map((a) => (
@@ -206,12 +193,9 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						<button
 							type="button"
 							className={WARNING_BUTTON}
-							onClick={() => {
-								setOpen(true)
-								requestAnimationFrame(() =>
-									document.getElementById(foldId)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }),
-								)
-							}}
+							onClick={() =>
+								document.getElementById(diskId)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+							}
 						>
 							Review clean-up
 						</button>
@@ -233,6 +217,153 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 					/>
 				)}
 
+				<div className="grid min-w-0 grid-cols-machine gap-4.75 *:min-w-0 @max-host-m/page:grid-cols-1">
+					<UsagePanel
+						name={s.name}
+						machine={{
+							cpus: s.cpuCount,
+							memTotal: s.memTotalBytes,
+							diskTotal: s.diskTotalBytes,
+							now:
+								u && s.latest
+									? {
+											cpuPct: s.latest.cpuPct,
+											memUsed: s.latest.memUsedBytes,
+											diskUsed: s.latest.diskUsedBytes,
+										}
+									: undefined,
+							room: u ? room : undefined,
+						}}
+						series={m.data}
+						range={range}
+						onRange={(r) =>
+							navigate({
+								to: '/$ws/servers/$id',
+								params: { ws: w.id, id: s.name },
+								search: { range: r === '24h' ? undefined : r },
+							})
+						}
+						error={m.isError ? m.error.message : undefined}
+						note={
+							s.status === 'offline'
+								? `The lines stop when the helper last reported (${ago(s.lastSeenAt)}). Nothing is drawn while it is offline.`
+								: undefined
+						}
+						none={none}
+					/>
+					<div id={diskId} className="grid">
+						<DiskFill ws={w.id} s={s} />
+					</div>
+				</div>
+
+				<Panel
+					title="Hosted apps"
+					count={ov.isSuccess ? apps.length : undefined}
+					v7="usage"
+					className="overflow-hidden"
+					action={
+						apps.length > 0 && (
+							<FindBox
+								label="Find an app"
+								value={find}
+								onChange={setFind}
+								className="w-57.5 @max-host-s/page:w-full"
+							/>
+						)
+					}
+				>
+					{ov.isPending && <p className="px-5.5 pb-5 text-ink-3">Looking at what runs here…</p>}
+					{ov.isError && (
+						<p className="px-5.5 pb-5 text-ink-2">
+							The apps on {s.name} could not be read. {ov.error.message}
+						</p>
+					)}
+					{ov.isSuccess && listed.length === 0 && (
+						<p className="border-t border-line px-3.75 py-6.25 text-center text-ink-3">
+							No app runs here yet.
+						</p>
+					)}
+					{listed.length > 0 && shown.length === 0 && (
+						<p className="border-t border-line px-3.75 py-6.25 text-center text-ink-3">
+							No app here has that name.
+						</p>
+					)}
+					{shown.length > 0 && (
+						<div
+							aria-hidden
+							data-v7="usage-labels"
+							className={cn(
+								ROW,
+								'border-t-0 bg-bg py-2.5 text-fine font-back text-ink-2 @max-host-s/page:hidden',
+							)}
+						>
+							<span>App</span>
+							<span>Status</span>
+							<span className="@max-host-m/page:hidden">CPU</span>
+							<span>Memory used / limit</span>
+							<span className="@max-host-m/page:hidden">Of the server</span>
+							<span />
+						</div>
+					)}
+					{shown.map(({ a, bytes, limit, noLimit, cpu }) => {
+						const st = appState(
+							a.parts.map((p) => ({ id: p.serviceId, status: p.status })),
+							trouble,
+							unreachable(s),
+							backups,
+						)
+						const capped = limit > 0 && !noLimit
+						return (
+							<article key={a.projectId} aria-label={a.name} data-v7="usage-row" className={ROW}>
+								<Go
+									href={`/${w.id}/apps/${appKey(a.projectId)}`}
+									className="flex min-w-0 items-center gap-2.75 hover:text-brand"
+								>
+									<AppTile name={a.name} mark />
+									<span className="min-w-0 wrap-anywhere">
+										<strong className="block text-sline font-item-on">{a.name}</strong>
+										<small className="block text-fine text-ink-2">
+											{a.parts.length} {a.parts.length === 1 ? 'part' : 'parts'}
+											{st.note && <span className="text-warn-ink"> · {st.note}</span>}
+										</small>
+									</span>
+								</Go>
+								<span className="min-w-0 @max-host-s/page:justify-self-end">
+									<StateBadge tone={st.tone} wrap>
+										{st.word}
+									</StateBadge>
+								</span>
+								<span className="tabular-nums @max-host-m/page:hidden">
+									<span className="sr-only">CPU </span>
+									{a.parts.some((p) => p.cpuPct != null) ? cpuWords(cpu) : '—'}
+								</span>
+								<span className="max-w-43.75 min-w-0 text-ink-2 tabular-nums">
+									<span className="sr-only">Memory used / limit </span>
+									{bytes ? gb(bytes) : '—'} / {capped ? gb(limit) : 'no limit'}
+									{capped && (
+										<span aria-hidden className="mt-1.5 block h-1.25 overflow-hidden rounded-8 bg-fill-2">
+											<span
+												className="block h-full rounded-8 bg-brand"
+												style={{ width: `${Math.min(100, (bytes / limit) * 100)}%` }}
+											/>
+										</span>
+									)}
+								</span>
+								<span className="tabular-nums @max-host-m/page:hidden">
+									<span className="sr-only">Of the server's memory </span>
+									{bytes && s.memTotalBytes > 0 ? `${Math.round((bytes / s.memTotalBytes) * 100)}%` : '—'}
+								</span>
+								<Jump
+									href={`/${w.id}/apps/${appKey(a.projectId)}/logs`}
+									className="justify-self-end @max-host-s/page:self-center"
+								>
+									Logs<span className="sr-only"> of {a.name}</span>
+								</Jump>
+							</article>
+						)
+					})}
+				</Panel>
+
 				<div className="grid min-w-0 grid-cols-pair gap-5 @max-dash-m/page:grid-cols-pair-m @max-dash-m/page:gap-3.5 @max-pair/page:grid-cols-1 max-page:gap-3.75">
 					<MemoryPanel
 						name={s.name}
@@ -250,229 +381,13 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 					<CapacityPlanner room={u ? room : null} />
 				</div>
 
-				<Panel
-					title="Apps on this server"
-					count={ov.isSuccess ? apps.length : undefined}
-					v7="usage"
-					action={
-						atLeast(w.role, 'admin') && (
-							<Go href={`/${w.id}/new/app?server=${s.id}`} data-v7="usage-add" className={OUTLINE}>
-								<Glyph name="plus" size="sm" />
-								Add app
-							</Go>
-						)
-					}
-				>
-					{ov.isPending && (
-						<p className="px-5.5 pb-5 text-ink-3 @max-dash-m/page:px-4">Looking at what runs here…</p>
-					)}
-					{ov.isError && (
-						<p className="px-5.5 pb-5 text-ink-2 @max-dash-m/page:px-4">
-							The apps on {s.name} could not be read. {ov.error.message}
-						</p>
-					)}
-					{ov.isSuccess && listed.length === 0 && (
-						<p className="border-t border-line px-3.75 py-6.25 text-center text-ink-3">
-							Nothing runs here yet.
-						</p>
-					)}
-					{listed.map(({ a, bytes, limit, noLimit, cpu }) => (
-						<article
-							key={a.projectId}
-							aria-label={a.name}
-							data-v7="usage-row"
-							className="grid grid-cols-hosting items-center gap-3.5 border-t border-line px-5.5 py-3.25 text-more @max-dash-m/page:px-4 @max-perf-s/page:grid-cols-hosting-s @max-perf-s/page:gap-2.5"
-						>
-							<Go
-								href={`/${w.id}/apps/${appKey(a.projectId)}`}
-								className="flex min-w-0 items-center gap-2.25 hover:text-brand @max-perf-s/page:col-span-2"
-							>
-								<AppTile name={a.name} mark />
-								<strong className="min-w-0 truncate font-name" title={a.name}>
-									{a.name}
-								</strong>
-								{needs(a) > 0 ? (
-									<span
-										className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-err-ink px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
-										title={`${needs(a)} needs you`}
-									>
-										{needs(a)}
-									</span>
-								) : (
-									backupsOf(a) > 0 && (
-										<span
-											className="grid h-4.5 min-w-4.5 place-items-center rounded-full bg-warn-ink px-1.25 text-tag font-semibold text-brand-ink tabular-nums"
-											title={`${backupsOf(a)} backup ${backupsOf(a) === 1 ? 'problem' : 'problems'}`}
-										>
-											{backupsOf(a)}
-										</span>
-									)
-								)}
-							</Go>
-							<Figure label="CPU">{a.parts.some((p) => p.cpuPct != null) ? cpuWords(cpu) : '—'}</Figure>
-							<Figure
-								label="Memory used / limit"
-								tip={
-									bytes && s.memTotalBytes > 0
-										? `${Math.round((bytes / s.memTotalBytes) * 100)}% of the server's memory`
-										: undefined
-								}
-							>
-								{bytes ? gb(bytes) : '—'} / {limit > 0 && !noLimit ? gb(limit) : 'no limit'}
-							</Figure>
-							<Figure label="Parts">{a.parts.length}</Figure>
-							<Jump
-								href={`/${w.id}/apps/${appKey(a.projectId)}/logs`}
-								className="justify-self-start @max-perf-s/page:col-start-3 @max-perf-s/page:row-start-1 @max-perf-s/page:justify-self-end"
-							>
-								Logs<span className="sr-only"> of {a.name}</span>
-							</Jump>
-						</article>
-					))}
-				</Panel>
-
-				<details
-					id={foldId}
-					open={open}
-					onToggle={(e) => setOpen(e.currentTarget.open)}
-					data-v7="fold"
-					className="min-w-0 rounded-card border border-line bg-surface px-5.5 py-3.5 shadow-panel max-page:rounded-13 @max-dash-m/page:px-4"
-				>
-					<summary className="cursor-pointer font-name">Resource history, storage and what it is</summary>
-					{open && (
-						<div className="@container mt-4 mb-2 grid min-w-0 gap-8.5">
-							{s.status !== 'waiting' && (
-								<section aria-label="How it is doing" className="min-w-0">
-									<div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-										<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
-											How it is doing
-										</h2>
-										<Seg
-											label="Range"
-											small
-											value={range}
-											options={CHART_RANGES}
-											onChange={(r) =>
-												navigate({
-													to: '/$ws/servers/$id',
-													params: { ws: w.id, id: s.name },
-													search: { range: r === '24h' ? undefined : r },
-												})
-											}
-										/>
-									</div>
-									{s.status === 'offline' && (
-										<p className="mb-3 text-note text-ink-3">
-											The lines stop when the helper last reported ({ago(s.lastSeenAt)}). Nothing is drawn
-											while it is offline.
-										</p>
-									)}
-									{m.isError && <p className="text-ink-2">The charts could not be read. {m.error.message}</p>}
-									<ChartRow>
-										<ChartCard
-											label="CPU"
-											value={u ? `${u.cpu}%` : '—'}
-											unit={u ? `of ${s.cpuCount} ${s.cpuCount === 1 ? 'CPU' : 'CPUs'}` : undefined}
-											compare={{ text: u ? steady(d?.cpuPct) : none }}
-											chart={
-												d && (
-													<LineChart
-														name={d.peak?.cpuPct ? `${s.name} CPU: average and peak` : `${s.name} CPU`}
-														values={series(d.cpuPct)}
-														peak={d.peak?.cpuPct}
-														height={64}
-														tone="quiet"
-														max={100}
-													/>
-												)
-											}
-										/>
-										<ChartCard
-											label="Memory in use"
-											value={u ? gb(used) : '—'}
-											unit={u ? `of ${gb(s.memTotalBytes)}` : undefined}
-											compare={{ text: u ? `${gb(room)} room for new apps` : none }}
-											chart={
-												d && (
-													<LineChart
-														name={
-															d.peak?.memUsedBytes ? `${s.name} memory: average and peak` : `${s.name} memory`
-														}
-														values={series(d.memUsedBytes)}
-														peak={d.peak?.memUsedBytes}
-														height={64}
-														tone="quiet"
-														max={s.memTotalBytes * 1.05}
-														limit={s.memTotalBytes}
-													/>
-												)
-											}
-										/>
-										<ChartCard
-											label="Disk"
-											value={u ? String(u.disk) : '—'}
-											unit={u ? `% of ${gb(s.diskTotalBytes)}` : undefined}
-											bad={diskBad}
-											compare={{
-												text: u
-													? fullIn(d?.fullInDays)
-															.replace(/^, /, '')
-															.replace(/^./, (c) => c.toUpperCase()) ||
-														`${gb(s.latest?.diskUsedBytes ?? 0)} used`
-													: none,
-											}}
-											chart={
-												d && (
-													<LineChart
-														name={`${s.name} disk`}
-														values={series(d.diskUsedBytes)}
-														height={64}
-														tone={diskBad ? 'bad' : 'quiet'}
-														max={s.diskTotalBytes}
-														limit={s.diskTotalBytes * 0.9}
-													/>
-												)
-											}
-										/>
-										<ChartCard
-											label="Network"
-											value={u ? mbps(d?.netRxBps, d?.netTxBps) : '—'}
-											unit={u ? 'MB/s' : undefined}
-											compare={{ text: u ? 'In and out' : none }}
-											chart={
-												d && (
-													<LineChart name={`${s.name} network`} values={netLine} height={64} tone="quiet" />
-												)
-											}
-										/>
-									</ChartRow>
-								</section>
-							)}
-
-							<DiskFill ws={w.id} s={s} />
-							<section>
-								<h2 className="mb-3 text-h2 font-panel tracking-panel">What it is</h2>
-								<FactsStrip label={`What ${s.name} is`} items={facts} />
-							</section>
-						</div>
-					)}
-				</details>
+				<SystemDetails name={s.name} details={details} settings={`/${w.id}/servers/${s.name}/settings`} />
 			</div>
 		</div>
 	)
 }
 
-/** One figure of an app's row: its name over it. */
-function Figure({ label, tip, children }: { label: string; tip?: string; children: ReactNode }) {
-	return (
-		<div data-tip={tip} className="min-w-0 tabular-nums">
-			<small className="mb-0.5 block text-fine leading-small8 text-ink-3">{label}</small>
-			{children}
-		</div>
-	)
-}
-
-/** Under System (redesign/v7 servers.js): when security updates install, or that they are off; nothing when the helper could not tell. */
+/** Under Operating system: when security updates install, or that they are off; nothing when the helper could not tell. */
 function securityNote(u: { on: boolean; nextAt?: string } | undefined): string | undefined {
 	if (!u) return undefined
 	if (!u.on) return 'Security updates are off on this server'
