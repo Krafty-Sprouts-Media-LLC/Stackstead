@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.18.0] - 2026-12-23
+
+Your own icons for apps and servers, a workspace logo, a new token you can search, and menus in the newer design. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **Your own icons** for apps and servers, and a logo for the workspace (#2162). Upload a PNG, SVG, WebP or ICO, choose one from the library, or set one or two letters on a colour. Everyone in the workspace sees it. Owners and admins change it: **App icon** in an app's Settings, **Server icon** in a server's, **Workspace logo** in the workspace's.
