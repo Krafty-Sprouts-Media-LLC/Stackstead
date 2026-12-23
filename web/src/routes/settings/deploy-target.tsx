@@ -1,7 +1,8 @@
 // What a deploy token may deploy: one part or one deploy group of one app (#2165). Every app is a row
 // that opens to its parts; typing finds an app, a part or a group and opens what matches. The one
 // chosen folds to a line with Change, so nothing scrolls inside anything else. An app as a whole is
-// not a target, and neither is a production part of an app that builds on GitHub (#1800).
+// not a target, and neither is a production part of an app that builds on GitHub (#1800). A part of a
+// deploy group is listed but not offered: it deploys with its group, so a token for it alone is refused.
 import { useEffect, useRef, useState } from 'react'
 import type { Project } from '@/api/apps'
 import { FindBox } from '@/components/find-box'
@@ -16,6 +17,8 @@ export interface Target {
 	name: string
 	/** Its parts by name, for a deploy group. */
 	group?: string[]
+	/** The deploy group it is in, for a part: only the group can be chosen. */
+	within?: string
 }
 
 /** One copy of an app, with what may be deployed in it. */
@@ -34,13 +37,18 @@ export function targetApps(projects: Project[] | undefined): TargetApp[] {
 		for (const e of p.environments) {
 			if (p.buildWhere === 'github' && e.production) continue
 			const parts = e.services.filter((s) => s.kind === 'app')
+			const groupOf = new Map((e.groups ?? []).map((g) => [g.id, g.name]))
 			const targets: Target[] = [
 				...(e.groups ?? []).map((g) => ({
 					id: g.id,
 					name: g.name,
 					group: parts.filter((s) => s.groupId === g.id).map((s) => s.name),
 				})),
-				...parts.map((s) => ({ id: s.id, name: s.name })),
+				...parts.map((s) => ({
+					id: s.id,
+					name: s.name,
+					within: s.groupId ? groupOf.get(s.groupId) : undefined,
+				})),
 			]
 			if (targets.length)
 				out.push({ key: e.id, app: p.name, copy: p.environments.length > 1 ? e.name : undefined, targets })
@@ -63,13 +71,15 @@ export function findTargets(apps: TargetApp[], typed: string): TargetApp[] {
 	})
 }
 
+/** How many of an app's targets may be chosen. */
+const choices = (a: TargetApp) => a.targets.filter((t) => !t.within).length
+
 /** What a target is, in a line. */
-const about = (t: Target) =>
-	!t.group
-		? 'One part'
-		: t.group.length
-			? `Together: ${t.group.join(', ')}`
-			: 'A deploy group with no parts yet'
+function about(t: Target): string {
+	if (t.within) return `Deploys with its group, ${t.within}: choose the group`
+	if (!t.group) return 'One part'
+	return t.group.length ? `Together: ${t.group.join(', ')}` : 'A deploy group with no parts yet'
+}
 
 function TargetMark({ t }: { t: Target }) {
 	return (
@@ -162,7 +172,7 @@ export function DeployTarget({
 									{a.copy && <span className="text-ink-3"> · {a.copy}</span>}
 								</span>
 								<small className="shrink-0 text-note text-ink-3 tabular-nums">
-									{a.targets.length} {a.targets.length === 1 ? 'choice' : 'choices'}
+									{choices(a)} {choices(a) === 1 ? 'choice' : 'choices'}
 								</small>
 								<Glyph name={on ? 'down' : 'right'} size="sm" className="shrink-0 text-ink-3" />
 							</button>
@@ -172,16 +182,19 @@ export function DeployTarget({
 										<li key={t.id}>
 											<button
 												type="button"
+												disabled={!!t.within}
 												aria-label={`${t.name}, ${t.group ? 'deploy group' : 'part'} of ${a.app}`}
 												onClick={() => {
 													chose.current = true
 													onChange(t.id)
 												}}
-												className="group flex w-full items-center gap-2.75 rounded-9 px-2.5 py-2 text-left hover:bg-surface"
+												className="group flex w-full items-center gap-2.75 rounded-9 px-2.5 py-2 text-left enabled:hover:bg-surface disabled:cursor-not-allowed disabled:opacity-60"
 											>
 												<TargetMark t={t} />
 												<span className="min-w-0 flex-1 wrap-anywhere">
-													<span className="block font-item-on group-hover:text-brand">{t.name}</span>
+													<span className="block font-item-on group-enabled:group-hover:text-brand">
+														{t.name}
+													</span>
 													<small className="block text-note text-ink-3">{about(t)}</small>
 												</span>
 											</button>

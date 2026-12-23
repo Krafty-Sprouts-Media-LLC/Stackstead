@@ -198,6 +198,7 @@ describe('API tokens', () => {
 		}
 		const projects = structuredClone(PROJECTS)
 		Object.assign(projects.body.projects[0].environments[0], { groups: [{ id: 'g1', name: 'storefront' }] })
+		Object.assign(projects.body.projects[0].environments[0].services[0], { groupId: 'g1' })
 		api('owner', () => [{ ...MINE, ownerEmail: 'k@example.com' }, GROUP], { [`GET ${W}/projects`]: projects })
 		await openPanel()
 		const row = (await screen.findByText('release-ci')).closest('li') as HTMLElement
@@ -211,6 +212,11 @@ describe('API tokens', () => {
 		await userEvent.click(within(dialog).getByRole('button', { name: /^Shop/ }))
 		expect(
 			within(dialog).getByRole('button', { name: 'storefront, deploy group of Shop' }),
+		).toBeInTheDocument()
+		// Its part deploys with it: a token for the part alone would be refused.
+		expect(within(dialog).getByRole('button', { name: 'web, part of Shop' })).toBeDisabled()
+		expect(
+			within(dialog).getByText('Deploys with its group, storefront: choose the group'),
 		).toBeInTheDocument()
 	})
 
