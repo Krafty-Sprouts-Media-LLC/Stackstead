@@ -23,7 +23,7 @@ description: Deploy a new image tag from GitHub Actions or any CI with a deploy 
 5. Under **What it may deploy**, find your app: type part of its name or a part's, or press the app to see its parts and deploy groups. Choose one part, or a deploy group to deploy its parts together. The token can start deploys of this and nothing else: no logs, settings or other apps. Then **Create token**.
 6. Copy the token (it starts with `ss_d_`). It is shown once: *Copy it now: it is not shown again.*
 
-If the service is in a deploy group, make the token for the **group**. The group's services deploy together, with its release step, so they never run different versions. A token made for one service of a group is refused, because it would deploy more than it was made for.
+If the service is in a deploy group, make the token for the **group**. The group's services deploy together, with its release step, so they never run different versions. A ready-made part in the group, such as ClickHouse or MinIO, keeps its own tag: only images kept where the group's image repository is, or under the owner of the app's Git repository, take the tag your CI sends. A token made for one service of a group is refused, because it would deploy more than it was made for.
 
 ### Store it in GitHub
 

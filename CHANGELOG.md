@@ -7,8 +7,6 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
-### Changes
-
 ### Fixes
 
 - **A deploy from CI no longer gives its tag to ready-made parts** (#2063), such as ClickHouse or MinIO, that share a deploy group with your own images. They keep the tag they run. Your own images are the ones kept where the group's image repository is, or under the owner of the app's Git repository. If one of your images is kept somewhere else, it no longer follows the group's tag: set its tag on the part.
