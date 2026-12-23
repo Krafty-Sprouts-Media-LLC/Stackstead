@@ -1992,6 +1992,9 @@
 	--leading-add-term: 1.75;
 }
 /* The sections beside the Summary, 280px wide (.a-grid). */
+@utility grid-cols-setup {
+	grid-template-columns: minmax(0, 1.92fr) minmax(290px, 1fr);
+}
 @utility grid-cols-add {
 	grid-template-columns: minmax(0, 1fr) 280px;
 }

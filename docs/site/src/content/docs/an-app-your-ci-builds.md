@@ -5,7 +5,7 @@ description: Run an app whose image GitHub Actions builds and pushes to a regist
 
 **What you will do:** keep building your app's image in CI, as you do now, and let Stackstead pull it instead of building it on your server. You add one `compose.yaml` to the repository that names the image of each part, add the app with [Add an app](/add-an-app/), and then choose how a new image reaches the server: by registry watching, by a signed webhook, or by a deploy step in CI.
 
-For a single ready-made image with no repository, **An image** on Add an app is quicker; this guide is for an app whose repository you keep. Add an app reads the repository's Compose file, and a service in it that has `image:` and no `build:` is pulled, not built.
+For a single ready-made image with no repository, **Docker image** on Add an app is quicker; this guide is for an app whose repository you keep. Add an app reads the repository's Compose file, and a service in it that has `image:` and no `build:` is pulled, not built.
 
 ## Before you start
 
@@ -64,7 +64,7 @@ If a file that looks like a local setup is read anyway, Add an app says so in an
 ### 3. Add the app
 
 1. Choose **Create**, then **App**, and pick the repository under **Where its code is** (**GitHub**).
-2. Under **What Stackstead found**, check that it read the Compose file you meant. When the repository has more than one, it says which it read.
+2. Under **Read just now**, check that it read the Compose file you meant. When the repository has more than one, it says which it read.
 3. Under **What it is**, check the parts: `web` and `worker` are ready images, `db` is a database run by Stackstead.
 4. Under **What it needs**, fill in the values tagged **Needed**. Values tagged **Optional** can stay empty.
 5. Under **Release step**, type the command that makes your tables, for example `python manage.py migrate`. See below.

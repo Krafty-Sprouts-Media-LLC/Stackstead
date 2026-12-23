@@ -2,9 +2,10 @@
 // one row per part with its memory, and "Left out, the Stackstead way", one
 // card per part Stackstead already does the job of, with each thing it did and
 // where that goes now.
+
 import type { ReactNode } from 'react'
+import { Pick } from '@/components/confirm'
 import { Glyph, type GlyphName } from '@/components/glyph'
-import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -107,12 +108,12 @@ export function PartRow({
 				</p>
 				<div className="mt-2 flex flex-wrap items-center gap-2 text-note">
 					<span className="text-ink-3">Memory</span>
-					<Seg
-						small
+					<Pick
 						label={`Memory for ${p.name}`}
 						value={String(p.memoryMb)}
 						options={sizes.map((m) => [String(m), size(m)])}
 						onChange={(v) => onChange({ memoryMb: Number(v) })}
+						className="w-28 bg-surface"
 					/>
 					{p.memoryMb === suggested && (
 						<Tag brand className="h-4.5">

@@ -5,7 +5,7 @@ description: Turn a Docker Compose file into Stackstead services, see what carri
 
 **What you will do:** paste or upload a Compose file into an environment. Stackstead shows what each part becomes and lists, in plain words, everything it cannot carry over. Each service in the file becomes a Stackstead service, staged: nothing runs until the first deploy. This is also the way to move a stack from another tool, such as Dokploy.
 
-To start a new app from a pasted file, choose **A Compose file** in [Add an app](/add-an-app/).
+To start a new app from a pasted file, choose **Compose** in [Add an app](/add-an-app/).
 
 ## Before you start
 

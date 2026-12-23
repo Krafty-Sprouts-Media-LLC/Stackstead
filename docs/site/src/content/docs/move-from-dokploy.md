@@ -17,7 +17,7 @@ description: Move a Dokploy project onto a Stackstead server, service by service
 
 ## 1. Connect
 
-Open **Moving in from Dokploy** (from **Add an app**, choose **From Dokploy**), and choose **Start a move**. Paste Dokploy's address and the API key, choose the project and the server it moves to.
+Open **Moving in from Dokploy** (from **Add an app**, choose **Dokploy**), and choose **Start a move**. Paste Dokploy's address and the API key, choose the project and the server it moves to.
 
 Stackstead then shows, for each Dokploy server the project uses, one line to run there as root. It adds a key that only your Stackstead server can use (it is limited to that server's address), for this move only, with no terminal and no forwarding. The line that removes it is shown beside it; Stackstead runs it for you when you finish.
 
