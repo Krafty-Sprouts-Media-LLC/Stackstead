@@ -95,6 +95,8 @@ export interface SettingsSection {
 	danger?: boolean
 	/** The card's heading, when it says more than the group's name (redesign/v10: General is "App identity"). */
 	heading?: string
+	/** The card's icon, when it is not the group's. */
+	headGlyph?: GlyphName
 	/** Its text lines are one form with one Save (redesign/v10 edit82). */
 	form?: boolean
 }

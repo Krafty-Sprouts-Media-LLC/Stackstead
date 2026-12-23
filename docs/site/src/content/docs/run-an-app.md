@@ -110,6 +110,15 @@ To deploy another version, choose **Deploy** in the app's header, then **Deploy 
 
 Only one deploy of a part runs at a time. A second one waits, and the trigger log says *waiting for the deploy that is running to finish*.
 
+## Settings
+
+**Settings** shows one group at a time. The groups are in the menu beside the page (on a phone, press the group's name to open it), then the app's parts, each with settings of its own, and **Danger zone** last. **Back to** the app is at the top of the menu.
+
+- **Search all settings** looks through the app and every part at once; **Open** on a result goes to its group.
+- **Changed only** shows what differs from its default, with **Reset** beside each.
+- **Next deployment** or **Restarts part** beside a setting says when a change takes effect. Without either, it applies at once.
+- The app's name and description are under **General**: change them, then **Save changes**.
+
 ## Variables
 
 The **Variables** tab lists every variable the app gets. A part picker above it shows what one part really gets: the shared variables that reach it and its own, its own winning over a shared one with the same name. Beside it, choose a **List** or a **.env file**, and **Find a variable** searches the list. **All**, **Secrets** and **Pending** (changes that wait for a deploy) narrow it; a dot marks a secret.

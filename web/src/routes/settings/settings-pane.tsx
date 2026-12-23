@@ -129,40 +129,38 @@ export function SettingsPane({
 				className="mb-6 flex flex-wrap items-center justify-between gap-3.5 @max-tool/page:mb-4"
 			>
 				<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-					<h1
-						data-v7="h1"
-						className="min-w-0 text-page font-title8 tracking-title8 wrap-anywhere @max-charts-4/page:text-page-s"
-					>
+					<h1 data-v7="h1" className="min-w-0 text-page font-hello tracking-title8 wrap-anywhere">
 						{of.title}
 					</h1>
 					{switcher}
 				</div>
-				<div data-v7="query" className="flex min-w-0 items-center gap-2 @max-tool/page:w-full">
+				<div data-v7="query" className="flex min-w-0 flex-wrap items-center gap-2 @max-tool/page:w-full">
 					<label
 						data-v7="query-box"
-						className="flex h-9.5 w-query min-w-0 items-center gap-2 rounded-9 border border-line-strong bg-surface px-3 text-ink-3 transition-edge focus-within:border-brand focus-within:shadow-focus hover:border-brand @max-tool/page:w-auto @max-tool/page:min-w-34 @max-tool/page:flex-1"
+						className="flex h-9.5 w-query min-w-0 items-center gap-2 rounded-9 border border-line-strong bg-surface px-2.75 text-more font-row text-ink shadow-panel transition-edge focus-within:border-brand focus-within:shadow-focus hover:border-brand @max-tool/page:w-auto @max-tool/page:min-w-34 @max-tool/page:flex-1"
 					>
-						<Glyph name="search" size="sm" className="shrink-0" />
+						<Glyph name="search" size="sm" className="shrink-0 text-ink-3" />
 						<input
 							type="search"
 							aria-label="Search all settings"
 							placeholder="Search all settings"
 							value={q}
 							onChange={(e) => setQ(e.target.value)}
-							className="w-full min-w-0 flex-1 bg-transparent text-more font-item text-ink outline-none placeholder:text-ink-3"
+							className="w-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-3"
 						/>
 					</label>
-					<button
-						type="button"
+					<Button
+						variant="outline"
+						size="sm"
 						data-v7="query-only"
 						aria-pressed={only}
 						onClick={() => setOnly(!only)}
-						className="inline-flex h-9.5 shrink-0 items-center gap-1.75 rounded-lg border border-line-strong bg-surface px-3 text-more font-medium whitespace-nowrap hover:bg-sunken aria-pressed:border-brand aria-pressed:bg-brand-soft aria-pressed:text-brand @max-tool/page:px-2 @max-tool/page:text-fine"
+						className="h-9.5 shrink-0 px-3 aria-pressed:bg-brand-soft aria-pressed:text-brand @max-tool/page:px-2 @max-tool/page:text-fine"
 					>
 						<Glyph name="sliders" size="sm" />
 						Changed only
 						{total > 0 && <Amount>{total}</Amount>}
-					</button>
+					</Button>
 					{wide && (
 						<button
 							type="button"
@@ -177,16 +175,16 @@ export function SettingsPane({
 
 			{/* Narrow, the groups are in the menu that slides in; this names the open one and opens it. */}
 			{listed && active && (
-				<button
-					type="button"
+				<Button
+					variant="outline"
 					data-v7="mobileprefs"
 					onClick={() => document.getElementById('menu-button')?.click()}
-					className="mb-3.5 flex h-9 w-full items-center justify-between gap-2 rounded-9 border border-line-strong bg-surface px-3 text-ui font-medium hover:bg-sunken side:hidden"
+					className="mb-3.5 flex w-full justify-between side:hidden"
 				>
 					<Glyph name="sidebar" size="sm" />
 					{wide ? 'All groups' : active.name}
 					<Glyph name="down" size="sm" />
-				</button>
+				</Button>
 			)}
 			{!listed && (
 				<nav aria-label="Settings menu" className="mb-3.5">
@@ -295,7 +293,7 @@ function GroupCard({
 					)}
 				>
 					<Glyph
-						name={sec.glyph ?? 'gear'}
+						name={(!href && sec.headGlyph) || (sec.glyph ?? 'gear')}
 						className={cn('size-4.5 shrink-0', sec.danger ? 'text-err-ink' : 'text-brand')}
 					/>
 					<span className="min-w-0 wrap-anywhere">

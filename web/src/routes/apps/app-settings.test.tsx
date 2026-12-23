@@ -556,7 +556,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 		api([web, worker, db], own)
 		renderAt('/w1/apps/telema/settings?part=Worker')
 		expect(await listed('Groups')).toContain('Code & build')
-		await userEvent.click(within(nav).getByRole('button', { name: 'Code & build' }))
+		await userEvent.click(screen.getByRole('link', { name: 'Code & build' }))
 		const code = await screen.findByRole('region', { name: 'Code & build' })
 		expect(within(code).getByText('acme/jobs')).toBeInTheDocument()
 		expect(within(code).queryByText('acme/telema')).not.toBeInTheDocument()

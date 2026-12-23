@@ -984,7 +984,11 @@ export function AppSettingsPane({
 	)
 	const dangerGroup = group('danger', 'Danger zone', TriangleAlertIcon, [deleteLine], { danger: true })
 	const general = () =>
-		group('general', 'General', SettingsIcon, generalLines, { form: true, heading: 'App identity' })
+		group('general', 'General', SettingsIcon, generalLines, {
+			form: true,
+			heading: 'App identity',
+			headGlyph: 'box',
+		})
 	const sectionHref = (id: string, s?: { name: string }) =>
 		`${base}/settings?${where0}${s ? `part=${encodeURIComponent(s.name)}&` : ''}sec=${id}`
 	const of = {

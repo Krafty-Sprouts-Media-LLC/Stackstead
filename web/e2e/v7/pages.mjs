@@ -5,6 +5,7 @@
 // and `deliberate` names a difference kept on purpose, with its reason.
 import { addApp7 } from './add-app.mjs'
 import { addresses7, deployments, files7, logs, metrics7, terminal7, variables7 } from './app-tools.mjs'
+import { appsFind7 } from './apps-find.mjs'
 import { environments } from './environments.mjs'
 import { frame } from './frame.mjs'
 import { home } from './home.mjs'
@@ -13,8 +14,7 @@ import { map7, mapProxy7 } from './map.mjs'
 import { overview } from './overview.mjs'
 import { restore7 } from './restore.mjs'
 import { addServer, control, server, serverLogs, servers, serverTerminal } from './servers.mjs'
-import { settings7 } from './settings.mjs'
-import { appsFind7, controlSettings7, serverSettings7, wsSettings7 } from './settings-shared.mjs'
+import { appSettings, controlSettings, serverSettings, wsSettings } from './settings.mjs'
 
 export const PAGES = [
 	frame,
@@ -27,10 +27,10 @@ export const PAGES = [
 	files7,
 	variables7,
 	addresses7,
-	settings7,
-	wsSettings7,
-	serverSettings7,
-	controlSettings7,
+	appSettings,
+	wsSettings,
+	serverSettings,
+	controlSettings,
 	appsFind7,
 	map7,
 	mapProxy7,

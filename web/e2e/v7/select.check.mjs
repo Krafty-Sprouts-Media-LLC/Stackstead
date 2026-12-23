@@ -109,9 +109,12 @@ test('a fixture imported by several specs picks every page importing it', () => 
 	for (const n of ['deployments', 'logs', 'metrics', 'terminal', 'files', 'variables', 'addresses'])
 		assert.ok(tools.includes(n), n)
 	assert.ok(!tools.includes('restore') && !tools.includes('settings'))
-	const shared = pick(['web/e2e/v7/settings-shared.mjs'])
-	for (const n of ['ws-settings', 'server-settings', 'control-settings', 'apps-find'])
-		assert.ok(shared.includes(n), n)
+	assert.deepEqual(pick(['web/e2e/v7/settings.mjs']), [
+		'settings',
+		'ws-settings',
+		'server-settings',
+		'control-settings',
+	])
 })
 
 test('the pages of two changed files add up', () => {
