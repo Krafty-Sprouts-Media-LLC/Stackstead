@@ -9,6 +9,17 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Fixes
 
+- **Deploy requests**: a long email no longer runs over the outcome beside it (#2187).
+- **Renaming an app** takes you to its page under the new name, not to "App not found" (#2184).
+- **Renaming an app that builds on GitHub no longer stops its deploys** (#2185). The workflow keeps the name it was set up with. An app you renamed before this update is put right too.
+- **Add an app shows what the app printed when it goes live** (#2186), such as a setup code, on its own with **Copy**. The log below it now holds the whole deploy, each step and part under its own heading.
+
+## [2.20.1] - 2026-12-23
+
+Bug fixes: deploys from CI, backups, clean-up and addresses. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
 - **A deploy from CI no longer gives its tag to ready-made parts** (#2063), such as ClickHouse or MinIO, that share a deploy group with your own images. They keep the tag they run. Your own images are the ones kept where the group's image repository is, or under the owner of the app's Git repository. If one of your images is kept somewhere else, it no longer follows the group's tag: set its tag on the part.
 - **Backups wait for a busy server** (#2082). A backup whose turn did not come within 2 hours was skipped; on a server that is online it now waits up to 12 hours, and the next one starts as soon as the one before ends.
 - **Volumes waiting to be removed** (#2084) are looked at one by one. One that a part uses again is no longer removed, and one that cannot be removed no longer holds up the rest.
@@ -17,10 +28,6 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **An app with two public parts shows the address visitors use** (#2008): the one of the part called `web`, its main domain first. Each part says its own address under **Public access**.
 - **Add a domain** no longer asks for a DNS record when the domain already points to the server (#2006), and no longer ends "pointing to ." when the server's address is not known (#2127).
 - **The terminal's "Stopped before it ran" box** can be read in the light theme (#2004).
-- **Deploy requests**: a long email no longer runs over the outcome beside it (#2187).
-- **Renaming an app** takes you to its page under the new name, not to "App not found" (#2184).
-- **Renaming an app that builds on GitHub no longer stops its deploys** (#2185). The workflow keeps the name it was set up with. An app you renamed before this update is put right too.
-- **Add an app shows what the app printed when it goes live** (#2186), such as a setup code, on its own with **Copy**. The log below it now holds the whole deploy, each step and part under its own heading.
 
 ## [2.20.0] - 2026-12-23
 
