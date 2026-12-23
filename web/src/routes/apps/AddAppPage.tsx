@@ -1227,7 +1227,7 @@ function Choose({
 	return (
 		<Page
 			title={`Add ${name}`}
-			lead="What Stackstead found, and what it would do the Stackstead way. Everything is chosen; change a line only if it is wrong."
+			lead="Everything is filled in. Change a line only if it is wrong."
 			step={1}
 			aside={<div className={cn(BLOCK, 'px-6 py-5.5')}>{summary}</div>}
 		>
