@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.14.0] - 2026-12-23
+
+The server pages, Updates and Add a server in a newer design. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **A server, the control server, Updates and Add a server in a newer design** (#2046). Everything they did is still there.
