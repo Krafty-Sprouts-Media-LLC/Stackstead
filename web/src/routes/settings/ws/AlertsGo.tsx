@@ -6,6 +6,7 @@
 // service, the other addresses and who gets email; and quiet hours. Adding,
 // testing, editing and removing a channel open in a side panel. Slack is
 // not built yet, so it shows as Coming soon.
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
@@ -13,9 +14,9 @@ import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Choice, Field } from '@/components/form'
 import { Go } from '@/components/link'
+import { SidePanel } from '@/components/side-panel'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import type { Line } from '@/routes/settings/engine'
 import { type Channel, Channels } from '@/routes/settings/NotificationsSettings'
@@ -499,7 +500,7 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 	return {
 		lines,
 		dialogs: admin && (
-			<Sheet
+			<SidePanel
 				open={panel !== null}
 				onOpenChange={(o) => {
 					if (!o) {
@@ -507,48 +508,40 @@ export function useAlertsGo(): { lines: Line[]; dialogs: ReactNode } {
 						refresh()
 					}
 				}}
+				icon="bell"
+				context="Where alerts go"
+				title={
+					panel === 'mail' ? 'Mail service' : panel === 'zone' ? 'Quiet hours are in' : 'Where alerts go'
+				}
 			>
-				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
-					<SheetHeader>
-						<SheetTitle>
-							{panel === 'mail'
-								? 'Mail service'
-								: panel === 'zone'
-									? 'Quiet hours are in'
-									: 'Where alerts go'}
-						</SheetTitle>
-					</SheetHeader>
-					<div className="px-4 pb-6">
-						{panel === 'channels' && (
-							<Channels
-								base={base}
-								title="Channels"
-								note="Each channel hears the levels it takes. Outages and data at risk wake; what can wait goes out in the day."
-							/>
-						)}
-						{panel === 'zone' && q && (
-							<ZoneForm
-								zone={q.zone}
-								onSave={async (z) => {
-									await saveQuiet({ on: q.on, from: q.from, until: q.until, zone: z })
-									toast.success(`Quiet hours are in ${z}`)
-									setPanel(null)
-								}}
-							/>
-						)}
-						{panel === 'mail' && (
-							<MailForm
-								ws={w.id}
-								s={s}
-								onDone={() => {
-									setPanel(null)
-									refresh()
-								}}
-							/>
-						)}
-					</div>
-				</SheetContent>
-			</Sheet>
+				{panel === 'channels' && (
+					<Channels
+						base={base}
+						title="Channels"
+						note="Each channel hears the levels it takes. Outages and data at risk wake; what can wait goes out in the day."
+					/>
+				)}
+				{panel === 'zone' && q && (
+					<ZoneForm
+						zone={q.zone}
+						onSave={async (z) => {
+							await saveQuiet({ on: q.on, from: q.from, until: q.until, zone: z })
+							toast.success(`Quiet hours are in ${z}`)
+							setPanel(null)
+						}}
+					/>
+				)}
+				{panel === 'mail' && (
+					<MailForm
+						ws={w.id}
+						s={s}
+						onDone={() => {
+							setPanel(null)
+							refresh()
+						}}
+					/>
+				)}
+			</SidePanel>
 		),
 	}
 }

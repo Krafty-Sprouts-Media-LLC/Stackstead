@@ -21,13 +21,13 @@ An app is what you add and look after in the dashboard: its parts (the web side,
 
 ### Add the app
 
-1. Choose **New**, then **App** (or **Add an app** on the **Apps** page).
+1. Choose **Create**, then **App** (or **Add an app** on the **Apps** page).
 2. Under **Where its code is**, choose **GitHub**, **An image**, **A Compose file**, or **From Dokploy**. For GitHub, pick the repository. For an image or a Compose file, enter the source and choose **Read it**. From Dokploy opens the Moves page in Stackstead.
 3. Read what Stackstead proposes, change what you want different, and choose **Deploy**. [Add an app](/add-an-app/) goes through every step.
 
 The app's page opens as **Overview**, with **Deployments**, **Metrics**, **Logs**, **Terminal**, **Files**, **Variables**, **Addresses** and **Settings** in the app's own menu beside it (as tabs on a phone or a narrow window).
 
-Overview puts first what needs you, as a warning with its fix, under the app's name and state. Below it, **Architecture** draws the app's parts and the links between them (a part links to another when its variables name it), as **Orbit**, **Map** or **List** (an app with more than ten parts opens on List). Orbit's moving dots show links, not requests: **Pause animation** stops them, and they start stopped when your device asks for reduced motion. Choosing a part shows it beside the drawing with its CPU, memory and last hour; **Details** opens everything about it, such as **How to connect**, **Look inside** for a database, its backups and what changed. Under them are the setup and backup links, **Copies and previews**, **Performance** and **What happened**.
+Overview puts first what needs you, as a warning with its fix, under the app's name and state. Below it, **Architecture** draws the app's parts and the links between them (a part links to another when its variables name it), as **Orbit**, **Map** or **List** (Orbit draws up to ten parts; a bigger app opens on List). Orbit's moving dots show links, not requests: **Pause animation** stops them, and they start stopped when your device asks for reduced motion. Choosing a part shows it beside the drawing with its CPU, memory and last hour; **Details** opens everything about it, such as **How to connect**, **Look inside** for a database, its backups and what changed. Under them are the setup and backup links, **Copies and previews**, **Performance** and **What happened**.
 
 ### Add a part from an image
 

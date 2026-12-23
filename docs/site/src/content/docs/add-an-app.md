@@ -13,7 +13,7 @@ description: Start an app from a GitHub repository, an image, or a Compose file.
 
 ## Steps
 
-1. Choose **New**, **App** (or **Add an app** on the **Apps** page, or in Overview's guide).
+1. Choose **Create**, **App** (or **Add an app** on the **Apps** page, or in Overview's guide).
 2. Under **Where its code is**, choose how to start:
    - **GitHub**. Type part of the repository's name and choose it. See [An app your CI builds](/an-app-your-ci-builds/) to set up deploys from your CI.
    - **An image**. Enter an image and its version, then choose **Read it**.

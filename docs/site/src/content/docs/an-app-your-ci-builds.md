@@ -63,7 +63,7 @@ If a file that looks like a local setup is read anyway, Add an app says so in an
 
 ### 3. Add the app
 
-1. Choose **New**, then **App**, and pick the repository under **Where its code is** (**GitHub**).
+1. Choose **Create**, then **App**, and pick the repository under **Where its code is** (**GitHub**).
 2. Under **What Stackstead found**, check that it read the Compose file you meant. When the repository has more than one, it says which it read.
 3. Under **What it is**, check the parts: `web` and `worker` are ready images, `db` is a database run by Stackstead.
 4. Under **What it needs**, fill in the values tagged **Needed**. Values tagged **Optional** can stay empty.

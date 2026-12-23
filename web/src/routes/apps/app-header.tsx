@@ -82,6 +82,9 @@ export function AppTile({
  * way tab (Overview's last fact opens it); their pages keep their addresses. Domains is
  * named Addresses, at its old address.
  */
+/** The sections listed under Configuration in the frame's column. */
+const SETUP = new Set(['environments', 'way', 'variables', 'domains', 'settings'])
+
 export function AppTabs({
 	ws,
 	app,
@@ -112,16 +115,20 @@ export function AppTabs({
 		['logs', 'Logs', dev],
 		['terminal', 'Terminal', dev],
 		['files', 'Files', true],
+		['environments', 'Environments', true],
+		['way', 'Setup checklist', true],
 		['variables', 'Variables', dev],
 		['domains', 'Addresses', dev],
 		['settings', 'Settings', dev],
 	]
-	const tabs = all.filter(([, , may]) => may)
+	const listing = all.filter(([, , may]) => may)
+	// The row over a narrow page keeps to what is used most: these two are in the column (V7's ruling).
+	const tabs = listing.filter(([id]) => id !== 'environments' && id !== 'way')
 	const href = (id: string) => `${id === 'overview' ? project : `${project}/${id}`}${query}`
 	// The frame's column lists the same sections, the setup ones under Configuration (v10 resource82).
 	const listed = useFrameSections({
 		label: 'App sections',
-		items: tabs.map(([id, name]) => {
+		items: listing.map(([id, name]) => {
 			const changed = (id === 'variables' || id === 'settings') && !!marks?.[id]
 			return {
 				id,
@@ -129,7 +136,7 @@ export function AppTabs({
 				href: href(id),
 				current: id === current,
 				icon: sectionIcon(id),
-				setup: id === 'variables' || id === 'domains' || id === 'settings',
+				setup: SETUP.has(id),
 				...(id === 'deployments' && deploying
 					? { dot: 'run' as const, note: 'a deploy is running' }
 					: changed

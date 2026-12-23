@@ -13,7 +13,7 @@ description: Connect a server to Stackstead with one command, then watch its CPU
 
 ## Steps
 
-1. In the dashboard, choose **New**, then **Server** (or open **Servers** and choose **Add a server**).
+1. In the dashboard, choose **Create**, then **Server** (or open **Servers** and choose **Add a server**).
 2. Under **Server details**, enter a **Server name**, for example `app-02`. Use lowercase letters, numbers and hyphens. The name is shown in the dashboard; the machine's own hostname is not changed.
 3. Under **Run this on it, as root**, the page shows the install command as soon as the name is valid. You get a command like this:
 

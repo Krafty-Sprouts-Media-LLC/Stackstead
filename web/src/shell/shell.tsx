@@ -553,6 +553,20 @@ function Frame({ children }: { children: ReactNode }) {
 					local ? 'w-71 max-side:w-84.5 max-side:max-w-phone-menu' : compact ? 'w-15.5' : 'w-58',
 				)}
 			>
+				{/* Narrow, the menu slides over the page: this closes it, as pressing beside it does. */}
+				{open && (
+					<button
+						type="button"
+						aria-label="Close navigation"
+						onClick={() => close(true)}
+						className={cn(
+							'absolute top-3 right-3.25 z-10 hidden size-7.5 place-items-center rounded-9 max-side:grid',
+							local ? 'bg-fill text-ink-2' : 'bg-rail-hover text-rail-bright',
+						)}
+					>
+						<Glyph name="x" size="sm" />
+					</button>
+				)}
 				<WorkspaceMenu current={shown} running={running.data?.length ?? 0} compact={compact} wide={wide} />
 				{local && ws && <LocalNav ws={ws.id} local={local} />}
 			</aside>

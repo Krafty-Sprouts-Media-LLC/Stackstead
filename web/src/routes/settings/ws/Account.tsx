@@ -3,13 +3,14 @@
 // 2026-11-23) your personal tokens and the AI clients that act as you. Lists
 // that are whole screens of their own open in a side panel. Alerts by email
 // is the person's own choice in this workspace (alert routing, issue 426).
+
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { api } from '@/api/client'
 import { useMe } from '@/auth/session'
+import { SidePanel } from '@/components/side-panel'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { type Theme, useTheme } from '@/lib/theme'
 import type { Line } from '@/routes/settings/engine'
 import { McpConnections } from '@/routes/settings/McpConnections'
@@ -147,18 +148,17 @@ export function useAccount(): { lines: Line[]; dialogs: ReactNode } {
 	return {
 		lines,
 		dialogs: (
-			<Sheet open={panel !== null} onOpenChange={(o) => !o && setPanel(null)}>
-				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
-					<SheetHeader>
-						<SheetTitle>{panel ? TITLE[panel] : ''}</SheetTitle>
-					</SheetHeader>
-					<div className="px-4 pb-6">
-						{panel === 'twostep' && <TwoStepSettings />}
-						{panel === 'tokens' && <TokensSettings />}
-						{panel === 'ai' && <McpConnections />}
-					</div>
-				</SheetContent>
-			</Sheet>
+			<SidePanel
+				open={panel !== null}
+				onOpenChange={(o) => !o && setPanel(null)}
+				icon="users"
+				context="Your account"
+				title={panel ? TITLE[panel] : ''}
+			>
+				{panel === 'twostep' && <TwoStepSettings />}
+				{panel === 'tokens' && <TokensSettings />}
+				{panel === 'ai' && <McpConnections />}
+			</SidePanel>
 		),
 	}
 }

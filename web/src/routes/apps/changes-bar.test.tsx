@@ -360,7 +360,7 @@ describe('Review', () => {
 		renderAt('/w1/apps/p1')
 		await userEvent.click(within(await bar()).getByRole('button', { name: 'Review' }))
 		const sheet = await screen.findByRole('dialog')
-		expect(within(sheet).getByText('2 changes waiting in Telema')).toBeInTheDocument()
+		expect(within(sheet).getByRole('heading', { name: '2 changes waiting' })).toBeInTheDocument()
 		expect(
 			within(sheet).getByText(/Saved, not live. Kept until you deploy or undo them, on any device./),
 		).toBeInTheDocument()
@@ -380,7 +380,7 @@ describe('Review', () => {
 				ids: ['settings:s1:memoryBytes'],
 			}),
 		)
-		expect(await within(sheet).findByText('1 change waiting in Telema')).toBeInTheDocument()
+		expect(await within(sheet).findByRole('heading', { name: '1 change waiting' })).toBeInTheDocument()
 		await userEvent.click(within(sheet).getByRole('button', { name: 'Undo all' }))
 		await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/staged/discard'))[1].body).toEqual({}))
 		await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
@@ -546,7 +546,7 @@ describe('Review', () => {
 		renderAt('/w1/apps/p1')
 		await userEvent.click(within(await bar()).getByRole('button', { name: 'Review' }))
 		const sheet = await screen.findByRole('dialog')
-		expect(within(sheet).getByText("Telema's first deploy")).toBeInTheDocument()
+		expect(within(sheet).getByRole('heading', { name: 'First deploy' })).toBeInTheDocument()
 		expect(within(sheet).getByText(/PostgreSQL 18, each waited for until ready/)).toBeInTheDocument()
 		expect(within(sheet).getByText(/A first deploy was tried and failed/)).toBeInTheDocument()
 		expect(within(sheet).queryByRole('button', { name: /^Undo/ })).not.toBeInTheDocument()

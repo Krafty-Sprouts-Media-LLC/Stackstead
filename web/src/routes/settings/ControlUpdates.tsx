@@ -17,11 +17,11 @@ import { Go } from '@/components/link'
 import { Markdown } from '@/components/markdown'
 import { Panel, StateBadge } from '@/components/panel'
 import { noAutofill, SecretInput } from '@/components/secret-input'
+import { SidePanel } from '@/components/side-panel'
 import { StateWord } from '@/components/state'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ago, day } from '@/lib/format'
@@ -164,24 +164,23 @@ export function ControlUpdates() {
 					<Summary s={s} onEdit={() => setSheet('settings')} />
 				</div>
 			</div>
-			<Sheet open={sheet !== null} onOpenChange={(o) => !o && setSheet(null)}>
-				<SheetContent side="right" className="w-full gap-0 overflow-y-auto p-5.5 sm:max-w-2xl">
-					<SheetHeader className="p-0 pb-4">
-						<SheetTitle>
-							{sheet === 'notes' ? `Release notes, ${s.offer?.version ?? ''}` : 'Update settings'}
-						</SheetTitle>
-					</SheetHeader>
-					{sheet === 'notes' ? (
-						<Markdown text={s.offer?.changelog.trim() || 'This release came without notes.'} />
-					) : (
-						<div className="grid gap-4 text-ui">
-							<UpdateLines s={s} />
-							<AutoForm s={s} />
-							<SourceForm s={s} />
-						</div>
-					)}
-				</SheetContent>
-			</Sheet>
+			<SidePanel
+				open={sheet !== null}
+				onOpenChange={(o) => !o && setSheet(null)}
+				icon={sheet === 'notes' ? 'logs' : 'sliders'}
+				context={sheet === 'notes' ? `Stackstead ${s.offer?.version ?? ''}` : 'Updates'}
+				title={sheet === 'notes' ? 'Release notes' : 'Update settings'}
+			>
+				{sheet === 'notes' ? (
+					<Markdown text={s.offer?.changelog.trim() || 'This release came without notes.'} />
+				) : (
+					<div className="grid gap-4 text-ui">
+						<UpdateLines s={s} />
+						<AutoForm s={s} />
+						<SourceForm s={s} />
+					</div>
+				)}
+			</SidePanel>
 			<Confirm
 				open={asking}
 				onOpenChange={setAsking}

@@ -9,6 +9,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Changes
 
+- **The menus, side panels and assistant in a newer design** (#2046).
+  - Every panel that slides in from the right looks and closes the same way. They are wider, so forms are no longer squeezed.
+  - **Pinned apps:** the **+** opens a panel with a find box, and says how many are pinned.
+  - An app's menu lists **Environments** and **Setup checklist** under **Configuration**. The name at its top says which copy you are on.
+  - **New** is now called **Create**.
+  - **Ask AI:** the questions it suggests are easier to press, and **Approvals** is where changes will wait for you.
+  - On a phone, the menu has a button to close it.
+
 - **An app's tool pages and People in a newer design** (#2046). Everything they did is still there.
   - **Environments** and **Addresses** list each copy, preview and address with its facts under it, instead of in a wide table.
   - **Variables:** the find box is on the table, and variables that still need a value are beside it.
@@ -28,6 +36,11 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
   - The **two-step code** is one box: type or paste the 6 digits and it goes on by itself, as before.
   - Coming **back from GitHub** shows what happened, what GitHub shares and the next step. When the list of repositories cannot be read, it says so and offers **Try again**.
   - An address that does not exist says **This page is unavailable** and offers **Overview** and **Search workspace**.
+
+### Fixes
+
+- **Orbit** is there for every app up to ten parts. It was left out, without a word, for apps with more than three parts that run code or more than four that keep data. Above ten parts the page says so (#2148).
+- With the menu folded, pointing at an app or the control server shows its name again.
 
 ## [2.12.0] - 2026-12-23
 

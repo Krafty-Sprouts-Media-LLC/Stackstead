@@ -1,11 +1,12 @@
 // The workspace's Settings, General (redesign/v6 settings.js, workspace.general):
 // its name, the address new apps get, the times shown, and (the owner's
 // ruling, 2026-11-23) Cloudflare beside the app address.
+
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '@/api/client'
+import { SidePanel } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import type { Line } from '@/routes/settings/engine'
 import { ConnectCloudflare, domainsOf, IntegrationsSettings } from '@/routes/settings/IntegrationsSettings'
 import { integrationsQuery } from '@/routes/settings/queries'
@@ -119,16 +120,15 @@ export function useGeneral(): { lines: Line[]; dialogs: React.ReactNode } {
 		dialogs: admin && (
 			<>
 				<ConnectCloudflare w={w} open={connecting} onOpenChange={setConnecting} />
-				<Sheet open={connections} onOpenChange={setConnections}>
-					<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
-						<SheetHeader>
-							<SheetTitle>Connections</SheetTitle>
-						</SheetHeader>
-						<div className="px-4 pb-6">
-							<IntegrationsSettings />
-						</div>
-					</SheetContent>
-				</Sheet>
+				<SidePanel
+					open={connections}
+					onOpenChange={setConnections}
+					icon="link"
+					context="Workspace settings"
+					title="Connections"
+				>
+					<IntegrationsSettings />
+				</SidePanel>
 			</>
 		),
 	}

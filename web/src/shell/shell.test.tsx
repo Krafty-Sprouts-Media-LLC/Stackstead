@@ -145,11 +145,11 @@ describe('the workspace menu, v10 (redesign/v10 navigation.js global82)', () => 
 		window.matchMedia = matchMedia
 	})
 
-	it('lists New, the workspace pages in two groups, the pinned apps, then the control server, Settings and you', async () => {
+	it('lists Create, the workspace pages in two groups, the pinned apps, then the control server, Settings and you', async () => {
 		api('owner')
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		expect(within(nav).getByRole('button', { name: /^New/ })).toBeInTheDocument()
+		expect(within(nav).getByRole('button', { name: /^Create/ })).toBeInTheDocument()
 		expect(await within(nav).findByRole('link', { name: /Customer Portal/ })).toHaveAttribute(
 			'href',
 			'/w1/apps/p1',
@@ -173,7 +173,7 @@ describe('the workspace menu, v10 (redesign/v10 navigation.js global82)', () => 
 			'/w1/settings',
 		])
 		expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
-		expect(within(nav).getByText('Pinned apps')).toBeInTheDocument()
+		expect(within(nav).getByText(/^Pinned apps/)).toBeInTheDocument()
 		expect(within(nav).getByRole('button', { name: /Your account: ada@example.com/ })).toBeInTheDocument()
 		// The assistant is the top bar's Ask AI and Ctrl J; it has no row of its own.
 		expect(within(nav).queryByRole('button', { name: /Ask AI|Assistant/ })).not.toBeInTheDocument()
@@ -397,7 +397,7 @@ describe('the workspace menu, v10 (redesign/v10 navigation.js global82)', () => 
 		api('viewer')
 		renderAt('/w1')
 		await screen.findByRole('navigation', { name: 'Stackstead' })
-		expect(screen.queryByRole('button', { name: /^New/ })).not.toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: /^Create/ })).not.toBeInTheDocument()
 	})
 
 	it("an app's, a server's or a deployment's page lights the workspace page it belongs to", async () => {
@@ -573,7 +573,7 @@ describe('the top bar, v10 (redesign/v10 workspace.js top8)', () => {
 })
 
 describe("an app's and a server's own column, v10 (redesign/v10 navigation.js resource82)", () => {
-	it("folds the workspace menu to its strip, and lists the app's sections as its tabs do, the setup ones under Configuration", async () => {
+	it("folds the workspace menu to its strip, and lists the app's sections, the setup ones under Configuration", async () => {
 		api('owner')
 		renderAt('/w1/apps/p1/metrics')
 		const column = await screen.findByRole('navigation', { name: 'Customer Portal menu' })
@@ -591,6 +591,8 @@ describe("an app's and a server's own column, v10 (redesign/v10 navigation.js re
 			'Logs',
 			'Terminal',
 			'Files',
+			'Environments',
+			'Setup checklist',
 			'Variables',
 			'Addresses',
 			'Settings',
@@ -674,7 +676,7 @@ describe("a thing's sections", () => {
 			'Addresses',
 			'Settings',
 		])
-		// Environments and the Stackstead way left the row (V7); their pages stay at their addresses.
+		// Environments and the Setup checklist are in the column, not in this row.
 		expect(within(tabs).queryByRole('link', { name: 'Environments' })).not.toBeInTheDocument()
 		expect(within(tabs).getByRole('link', { name: 'Addresses' })).toHaveAttribute(
 			'href',

@@ -13,8 +13,9 @@ import type { Server } from '@/api/types'
 import { controlInfoQuery, type UpdateProgress, updatesQuery } from '@/api/updates'
 import { useMe } from '@/auth/session'
 import { Dot, type DotTone } from '@/components/dot'
+import { FindBox } from '@/components/find-box'
 import { Glyph } from '@/components/glyph'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { SidePanel } from '@/components/side-panel'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import { appState } from '@/routes/apps/app-state'
@@ -177,11 +178,11 @@ export function PinnedApps({ ws, compact }: { ws: string; compact: boolean }) {
 			<div
 				data-v7="pins-h"
 				className={cn(
-					'mt-3.25 flex h-11 shrink-0 items-center justify-between gap-4.25 border-t border-rail-line text-cap-s font-semibold tracking-rail-cap text-rail-label uppercase short:mt-2.5 short:h-9.5',
+					'mt-2.5 flex h-11.25 shrink-0 items-center justify-between gap-0 border-t pt-1.25 border-rail-line text-cap-s font-semibold tracking-rail-cap text-rail-label uppercase short:h-9.5',
 					compact ? 'w-10 pr-2.5' : 'pr-2.5',
 				)}
 			>
-				{!compact && <span className="pl-2.75">Pinned apps</span>}
+				{!compact && <span className="pl-2.75 text-rail-text">Pinned apps · {pinned.length}</span>}
 				{/* A plus, not v10's pin: a pin beside the words read as a picture, not a button (#2141). */}
 				<button
 					type="button"
@@ -198,6 +199,15 @@ export function PinnedApps({ ws, compact }: { ws: string; compact: boolean }) {
 					<Glyph name="plus" className="size-4" />
 				</button>
 			</div>
+			{saved && pinned.length === 0 && !compact && (
+				<button
+					type="button"
+					onClick={() => setChoosing(true)}
+					className="w-full rounded-9 border border-dashed border-rail-line px-3 py-2.5 text-left text-ui text-rail-text hover:text-rail-bright"
+				>
+					Pin an app here
+				</button>
+			)}
 			{pinned.map((a) => {
 				const slug = a.p.slug ?? a.p.id
 				const here = area === 'apps' && (id === slug || id === a.p.id)
@@ -222,38 +232,86 @@ export function PinnedApps({ ws, compact }: { ws: string; compact: boolean }) {
 					</HrefLink>
 				)
 			})}
-			<Dialog open={choosing} onOpenChange={setChoosing}>
-				<DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
-					<DialogHeader className="border-b border-line px-5.5 py-4">
-						<DialogTitle>Pinned apps</DialogTitle>
-						<DialogDescription>Kept in this browser, for this workspace.</DialogDescription>
-					</DialogHeader>
-					<div className="max-h-96 overflow-y-auto p-2">
-						{list.length === 0 && <p className="px-3 py-4 text-ui text-ink-3">No apps yet.</p>}
-						{list.map((a) => {
-							const on = pins.includes(a.p.id)
-							return (
-								<button
-									key={a.p.id}
-									type="button"
-									aria-pressed={on}
-									onClick={() => toggle(a.p.id, fallback)}
-									className="flex min-h-10 w-full items-center gap-3 rounded-8 px-3 text-left text-ui text-ink hover:bg-fill aria-pressed:font-medium"
-								>
-									<AppTile name={a.p.name} small />
-									<span className="min-w-0 flex-1 truncate">{a.p.name}</span>
-									<Glyph
-										name="pin"
-										className={cn('size-3.75', on ? 'text-brand' : 'text-ink-3')}
-										label={on ? 'Pinned' : 'Not pinned'}
-									/>
-								</button>
-							)
-						})}
-					</div>
-				</DialogContent>
-			</Dialog>
+			<PinChooser
+				open={choosing}
+				onOpenChange={setChoosing}
+				list={list}
+				pins={pins}
+				toggle={(id) => toggle(id, fallback)}
+			/>
 		</>
+	)
+}
+
+/** Chooses the pinned apps (redesign/v10-refresh drawers.js ACT.pins8): find one, press it. */
+function PinChooser({
+	open,
+	onOpenChange,
+	list,
+	pins,
+	toggle,
+}: {
+	open: boolean
+	onOpenChange: (open: boolean) => void
+	list: SideApp[]
+	pins: string[]
+	toggle: (id: string) => void
+}) {
+	const [q, setQ] = useState('')
+	const find = q.trim().toLowerCase()
+	const line = (a: SideApp) => {
+		const e = mainEnv(a.p)
+		return e?.serverName ? `On ${e.serverName}` : 'No server yet'
+	}
+	const shown = list.filter((a) => `${a.p.name} ${line(a)}`.toLowerCase().includes(find))
+	const count = list.filter((a) => pins.includes(a.p.id)).length
+	return (
+		<SidePanel
+			open={open}
+			onOpenChange={(o) => {
+				if (!o) setQ('')
+				onOpenChange(o)
+			}}
+			icon="pin"
+			context="This workspace"
+			title="Pinned apps"
+		>
+			<FindBox label="Find an app" value={q} onChange={setQ} className="w-full" />
+			<p className="mt-5 mb-3 flex flex-wrap items-center justify-between gap-1.25 text-note text-ink-2">
+				<b className="font-semibold text-ink">
+					{count} of {list.length} pinned
+				</b>
+				<span>Kept in this browser</span>
+			</p>
+			{list.length === 0 && <p className="py-4 text-ink-3">No apps yet.</p>}
+			{list.length > 0 && shown.length === 0 && (
+				<p className="py-4 text-ink-3">No app matches. Try its name or its server.</p>
+			)}
+			{shown.map((a) => {
+				const on = pins.includes(a.p.id)
+				return (
+					<button
+						key={a.p.id}
+						type="button"
+						aria-pressed={on}
+						onClick={() => toggle(a.p.id)}
+						data-v7={on ? 'pin-choice-on' : 'pin-choice'}
+						className="mb-1 flex min-h-13.25 w-full items-center gap-3.25 rounded-11 border border-transparent px-3 py-2 text-left font-name text-ink hover:bg-fill aria-pressed:border-brand-edge aria-pressed:bg-brand-soft"
+					>
+						<AppTile name={a.p.name} small />
+						<span className="min-w-0 flex-1 wrap-anywhere">
+							{a.p.name}
+							<small className="mt-0.75 block text-note font-normal text-ink-3">{line(a)}</small>
+						</span>
+						<Glyph
+							name="pin"
+							className={cn('size-3.75', on ? 'text-brand' : 'text-ink-3')}
+							label={on ? 'Pinned' : 'Not pinned'}
+						/>
+					</button>
+				)
+			})}
+		</SidePanel>
 	)
 }
 

@@ -33,7 +33,7 @@ The key is written once and kept sealed on the control server. It never reaches 
 
 ## Ask
 
-1. Choose **Assistant** in the top bar, or press **Ctrl J** (**⌘J** on a Mac), on any page.
+1. Choose **Ask AI** in the top bar, or press **Ctrl J** (**⌘J** on a Mac), on any page.
 2. Type your question and choose **Ask**.
 
 On a service's or a server's page, the dock says what it is about (for example *About booking-api*) and the question is about that. The assistant knows the page you are on (which app, server, environment or alert) without you saying so.

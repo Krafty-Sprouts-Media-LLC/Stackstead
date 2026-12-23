@@ -51,8 +51,8 @@ describe('the New menu', () => {
 	it('opens from the sidebar, and Server opens adding a server', async () => {
 		api('owner')
 		const router = renderAt('/w1')
-		await userEvent.click(await screen.findByRole('button', { name: /^New/ }))
-		const menu = await screen.findByRole('menu', { name: 'New' })
+		await userEvent.click(await screen.findByRole('button', { name: /^Create/ }))
+		const menu = await screen.findByRole('menu', { name: 'Create' })
 		await userEvent.click(within(menu).getByRole('menuitem', { name: /Server/ }))
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/new/server'))
 		expect(await screen.findByRole('heading', { level: 1, name: 'Add a server' })).toBeInTheDocument()
@@ -61,8 +61,8 @@ describe('the New menu', () => {
 	it('a greyed item says who can', async () => {
 		api('developer', [{ id: 'sv1', name: 'edge-01', status: 'online' }])
 		renderAt('/w1')
-		await userEvent.click(await screen.findByRole('button', { name: /^New/ }))
-		const menu = await screen.findByRole('menu', { name: 'New' })
+		await userEvent.click(await screen.findByRole('button', { name: /^Create/ }))
+		const menu = await screen.findByRole('menu', { name: 'Create' })
 		const server = within(menu).getByRole('menuitem', { name: /Server/ })
 		expect(server).toHaveAttribute('aria-disabled', 'true')
 		expect(within(server).getByText('Owners and admins add servers.')).toBeInTheDocument()

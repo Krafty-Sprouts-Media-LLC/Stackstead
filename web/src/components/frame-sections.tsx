@@ -59,6 +59,8 @@ const ICONS: Record<string, GlyphName> = {
 	database: 'database',
 	variables: 'braces',
 	domains: 'globe',
+	environments: 'layers',
+	way: 'list',
 	settings: 'gear',
 	activity: 'pulse',
 }

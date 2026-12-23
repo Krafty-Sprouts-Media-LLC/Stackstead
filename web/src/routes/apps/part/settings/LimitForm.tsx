@@ -2,6 +2,7 @@
 // 6.2): "Tell me when Telema's requests a minute goes above 580 for 5
 // minutes", and how loud. It opens filled in from Suggest an alert on the
 // Metrics tab, or empty from Add a limit in Notifications.
+
 import { useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { toast } from 'sonner'
@@ -9,9 +10,9 @@ import type { Project } from '@/api/apps'
 import { addLimit, changeLimit, type LimitBody, type LimitMeasure } from '@/api/limits'
 import { FormError } from '@/auth/layout'
 import { Choice } from '@/components/form'
+import { SidePanel } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { isProduction } from '@/routes/apps/env-switch'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -193,13 +194,14 @@ export function LimitSheet({
 	onClose: () => void
 }) {
 	return (
-		<Sheet open={draft !== null} onOpenChange={(o) => !o && onClose()}>
-			<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
-				<SheetHeader>
-					<SheetTitle>{draft?.id ? 'Change a limit' : 'Add a limit'}</SheetTitle>
-				</SheetHeader>
-				<div className="px-4 pb-6">{draft && <LimitForm p={p} draft={draft} onDone={onClose} />}</div>
-			</SheetContent>
-		</Sheet>
+		<SidePanel
+			open={draft !== null}
+			onOpenChange={(o) => !o && onClose()}
+			icon="sliders"
+			context={p.name}
+			title={draft?.id ? 'Change a limit' : 'Add a limit'}
+		>
+			{draft && <LimitForm p={p} draft={draft} onDone={onClose} />}
+		</SidePanel>
 	)
 }

@@ -32,7 +32,7 @@
 	   themes because the menu is dark in both: the page it leads to, an icon, a row under the pointer,
 	   the New button's edge and icon, a count of open alerts, a live deploy, the control server's health
 	   and your initials. */
-	--rail-on: #6354e7;
+	--rail-on: #6250eb;
 	--rail-bright: #ffffff;
 	--rail-icon: #a6aec7;
 	--rail-hover: #ffffff0c;
@@ -633,6 +633,12 @@
 	--leading-lost: 1.65;
 	--spacing-lost: clamp(32px, 13vh, 160px);
 	--breakpoint-door: 801px;
+	/* A panel that slides in at the right (redesign/v10-refresh drawers.css): its sides and its title. */
+	--spacing-slide: clamp(18px, 2.2vw, 27px);
+	--text-slide: 21px;
+	--text-slide--line-height: 1.28;
+	--tracking-slide: -0.038em;
+	--color-slide-veil: #12163350;
 	/* Add a server's panels (redesign/v10-refresh .joinMain10). */
 	--spacing-join: clamp(18px, 3cqw, 33px);
 	/* Updates (redesign/v10-refresh update.css): the banner's title, its room and the picture's lines. */

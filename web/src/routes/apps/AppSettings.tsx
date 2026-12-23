@@ -61,8 +61,8 @@ import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { Jump, Panel, StateBadge } from '@/components/panel'
 import { orderParts } from '@/components/part-pick'
+import { SidePanel } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { ago } from '@/lib/format'
 import { deployVersion, isBuiltTag, versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
@@ -1603,29 +1603,28 @@ export function AppSettingsPane({
 					)
 				}
 			/>
-			<Sheet open={!!sheet} onOpenChange={(o) => !o && setSheet(null)}>
-				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
-					<SheetHeader>
-						<SheetTitle>
-							{sheet?.kind === 'source'
-								? `Where ${sheet.s.name} comes from`
-								: `${(all.find((x) => x.id === sheet?.s.id) ?? sheet?.s)?.group?.name ?? sheet?.s.name}: deploy group`}
-						</SheetTitle>
-					</SheetHeader>
-					<div className="px-4 pb-6">
-						{sheet?.kind === 'source' && <SourceSection s={sheet.s} />}
-						{sheet?.kind === 'group' && (
-							<DeployBehaviour
-								// A fresh panel when the part joins or leaves a group: its fields start from the group's saved values.
-								key={`${sheet.s.id}:${all.find((x) => x.id === sheet.s.id)?.groupId ?? sheet.s.groupId ?? ''}`}
-								// The part as it is now, not as it was when the panel opened, so what it says never goes stale.
-								s={all.find((x) => x.id === sheet.s.id) ?? sheet.s}
-								onClose={() => setSheet(null)}
-							/>
-						)}
-					</div>
-				</SheetContent>
-			</Sheet>
+			<SidePanel
+				open={!!sheet}
+				onOpenChange={(o) => !o && setSheet(null)}
+				icon="sliders"
+				context="App settings"
+				title={
+					sheet?.kind === 'source'
+						? `Where ${sheet.s.name} comes from`
+						: `${(all.find((x) => x.id === sheet?.s.id) ?? sheet?.s)?.group?.name ?? sheet?.s.name}: deploy group`
+				}
+			>
+				{sheet?.kind === 'source' && <SourceSection s={sheet.s} />}
+				{sheet?.kind === 'group' && (
+					<DeployBehaviour
+						// A fresh panel when the part joins or leaves a group: its fields start from the group's saved values.
+						key={`${sheet.s.id}:${all.find((x) => x.id === sheet.s.id)?.groupId ?? sheet.s.groupId ?? ''}`}
+						// The part as it is now, not as it was when the panel opened, so what it says never goes stale.
+						s={all.find((x) => x.id === sheet.s.id) ?? sheet.s}
+						onClose={() => setSheet(null)}
+					/>
+				)}
+			</SidePanel>
 			{ci && (
 				<CiDialog
 					s={ci.s}
@@ -1823,14 +1822,15 @@ function CiDialog({
 		</div>
 	)
 	return (
-		<Sheet open={token !== null} onOpenChange={(o) => !o && setToken(null)}>
-			<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
-				<SheetHeader>
-					<SheetTitle>Deploy {s.name} from GitHub Actions</SheetTitle>
-				</SheetHeader>
-				<div className="px-4 pb-6">{body}</div>
-			</SheetContent>
-		</Sheet>
+		<SidePanel
+			open={token !== null}
+			onOpenChange={(o) => !o && setToken(null)}
+			icon="sliders"
+			context="App settings"
+			title={<>Deploy {s.name} from GitHub Actions</>}
+		>
+			{body}
+		</SidePanel>
 	)
 }
 
