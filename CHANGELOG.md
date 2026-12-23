@@ -9,6 +9,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Changes
 
+- **An app's own menu lists its parts**, on every page of the app (#2159). Each shows its state and memory; press one to see it on the Overview.
+  - **Database** opens the app's database, for those who may look inside it. **Addresses** says how many there are.
+  - **Needs attention** on the Overview is one short row for each thing. A row opens the alert, where its fix and **Ask why** are.
+
 - **The menus, side panels and assistant in a newer design** (#2046).
   - Every panel that slides in from the right looks and closes the same way. They are wider, so forms are no longer squeezed.
   - **Pinned apps:** pin or unpin an app with the pin on its own page. The **+** in the menu, or **Manage pins** on **Apps**, opens the list: find an app by name or address and press it. Each pinned app shows its state as a dot.

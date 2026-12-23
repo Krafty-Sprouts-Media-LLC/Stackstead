@@ -2,7 +2,7 @@
 // worked out from real data and shown with its fix and "Ask why"; the totals, Performance, the
 // apps, the activity and the servers come from the API; an empty workspace gets the first run; a source that cannot be read says so, and no traffic is
 // never a made-up number.
-import { screen, waitFor, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
@@ -356,70 +356,12 @@ describe('Home', () => {
 		)
 	})
 
-	it("an alert's 'Open it' goes to its link as given, with the workspace once (#1941)", async () => {
+	it('an open alert is one row to the alert itself, where its fix is (#2159)', async () => {
 		api({ [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert()] } } })
 		renderAt('/w1')
-		expect(await screen.findByRole('link', { name: 'Open it' })).toHaveAttribute(
-			'href',
-			'/w1/backups?app=p1&part=redis',
-		)
-	})
-
-	it("an open alert with a fix shows it in place of 'Open it', and applies it", async () => {
-		const MB = 1024 * 1024
-		const calls = api({
-			[`GET ${W}/alerts?state=open`]: {
-				body: {
-					alerts: [
-						alert({
-							kind: 'crashing',
-							name: 'web',
-							severity: 'outage',
-							title: 'Crashing: web',
-							what: 'web keeps stopping.',
-							link: '/w1/apps/p1',
-							cause: {
-								strength: 'known',
-								text: 'It ran out of memory.',
-								short: 'out of memory',
-								facts: [],
-								held: false,
-							},
-							fix: {
-								kind: 'memory',
-								serviceId: 's1',
-								service: 'web',
-								serverId: 'sv1',
-								server: 'edge-01',
-								currentMb: 512,
-								sizes: [
-									{ mb: 512, current: true },
-									{ mb: 1024, suggested: true },
-								],
-							},
-						} as Partial<Alert>),
-					],
-				},
-			},
-			[`PATCH ${W}/services/s1/settings`]: { body: {} },
-			[`POST ${W}/services/s1/deploy`]: { body: {} },
-			[`GET ${W}/services/s1`]: {
-				body: { id: 's1', name: 'web', status: 'running', environmentId: 'e1', projectId: 'p1' },
-			},
-		})
-		renderAt('/w1')
 		const needs = await region('Needs attention')
-		const apply = await within(needs).findByRole('button', { name: 'Apply and restart' })
-		expect(within(needs).queryByRole('link', { name: 'Open it' })).not.toBeInTheDocument()
-		await userEvent.click(apply)
-		const box = await screen.findByRole('alertdialog')
-		expect(within(box).getByText('Give web 1 GB and restart it')).toBeInTheDocument()
-		expect(calls.some((c) => c.method === 'PATCH')).toBe(false)
-		await userEvent.click(within(box).getByRole('button', { name: 'Apply and restart' }))
-		await waitFor(() => expect(calls.some((c) => c.path === `${W}/services/s1/deploy`)).toBe(true))
-		expect(calls.find((c) => c.path === `${W}/services/s1/settings`)?.body).toEqual({
-			settings: { memoryBytes: 1024 * MB },
-		})
+		const row = await within(needs).findByRole('article', { name: alert().title })
+		expect(within(row).getByRole('link')).toHaveAttribute('href', `/w1/alerts?alert=${alert().id}`)
 	})
 
 	it('counts what needs you, and the failed deploy is in the list', async () => {
