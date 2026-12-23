@@ -27,6 +27,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/icons"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/investigate"
@@ -270,6 +271,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	}
 	registerTenancyActions(d.Actions, d.Store, invitePool, publicURL, sendInvite)
 	registerWorkspaceSettingsActions(d.Actions)
+	icons.RegisterActions(d.Actions)
 	var pushServer func(context.Context, uuid.UUID)
 	if d.Engine != nil {
 		pushServer = func(ctx context.Context, server uuid.UUID) {
@@ -515,6 +517,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	s.mountDatabaseConvert(h)
 	s.mountOverview(h)
 	s.mountAppMap(h)
+	s.mountIcons(h)
 	if d.Alerts != nil {
 		s.mountAlerts(h)
 	}

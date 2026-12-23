@@ -68,6 +68,7 @@ import { deployVersion, isBuiltTag, versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { CopyNotice } from '@/routes/apps/AppTop'
 import { LastBackup, Moments } from '@/routes/apps/app-backups'
+import { LetterMark } from '@/routes/apps/app-header'
 import { WhereItBuilds } from '@/routes/apps/build-where'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { EnvSwitch, liveCommits } from '@/routes/apps/env-switch'
@@ -92,6 +93,7 @@ import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { keepWords, scheduleWords } from '@/routes/backups/shared'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { InlineValue, type Line, SettingLine, type SettingsSection } from '@/routes/settings/engine'
+import { useIconLine } from '@/routes/settings/IconEditor'
 import type { NewToken } from '@/routes/settings/queries'
 import { SettingsAside } from '@/routes/settings/settings-aside'
 import { SettingsPane } from '@/routes/settings/settings-pane'
@@ -882,6 +884,11 @@ export function AppSettingsPane({
 	const [addingCopy, setAddingCopy] = useState(false)
 	const previews = usePreviewLines(w.id, p, admin)
 	const [addingPart, setAddingPart] = useState(false)
+	const iconLine = useIconLine(
+		{ kind: 'app', id: p.id, name: p.name },
+		(cls) => <LetterMark name={p.name} className={cls} />,
+		notAdmin,
+	)
 	const notify = useAppNotify(p)
 	const backups = useBackupFacts(p, env)
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
@@ -916,7 +923,11 @@ export function AppSettingsPane({
 					method: 'PATCH',
 					body: { name: String(x) },
 				})
-				await qc.invalidateQueries({ queryKey: ['projects', w.id] })
+				await Promise.all([
+					qc.invalidateQueries({ queryKey: ['projects', w.id] }),
+					// Its chosen icon is found by its name.
+					qc.invalidateQueries({ queryKey: ['icons', w.id] }),
+				])
 			},
 		},
 		{
@@ -954,33 +965,40 @@ export function AppSettingsPane({
 		run: owner ? () => setDeletingApp(true) : undefined,
 		tip: 'One Delete for the app and all its parts, in one step. Asks you to type its name first, and whether to keep its backups for 30 days (the default) or delete them now. Volumes are kept. Activity keeps the record. To remove one part, open its own settings.',
 	}
+	generalLines.splice(1, 0, iconLine.line)
 	const envQ = env.name && p.environments.length > 1 ? `?env=${encodeURIComponent(env.name)}` : ''
 	const where0 = env.name && p.environments.length > 1 ? `env=${encodeURIComponent(env.name)}&` : ''
 	const deleteConfirm = (
-		<DeleteAppDialog
-			ws={w.id}
-			p={p}
-			open={deletingApp}
-			onOpenChange={setDeletingApp}
-			desc={deleteWords(p, everyPart)}
-			onDelete={async (deleteBackups) => {
-				// The app and all its parts go in one step on the server: a failure
-				// part way leaves everything as it was, never half an app (#1007 review).
-				// Its backups are kept for 30 days unless deleteBackups (#1031).
-				const out = await api<{ backupsKeptUntil?: string }>(`/api/v1/workspaces/${w.id}/projects/${p.id}`, {
-					method: 'DELETE',
-					body: { withParts: true, deleteBackups },
-				})
-				await navigate({ to: '/$ws/apps', params: { ws: w.id } })
-				await qc.invalidateQueries({ queryKey: ['projects', w.id] })
-				await qc.invalidateQueries({ queryKey: ['backups', w.id] })
-				toast.success(
-					out?.backupsKeptUntil
-						? `Deleted ${p.name}. Its backups are kept until ${untilDay(out.backupsKeptUntil)}, in Backups.`
-						: `Deleted ${p.name}.`,
-				)
-			}}
-		/>
+		<>
+			{iconLine.panel}
+			<DeleteAppDialog
+				ws={w.id}
+				p={p}
+				open={deletingApp}
+				onOpenChange={setDeletingApp}
+				desc={deleteWords(p, everyPart)}
+				onDelete={async (deleteBackups) => {
+					// The app and all its parts go in one step on the server: a failure
+					// part way leaves everything as it was, never half an app (#1007 review).
+					// Its backups are kept for 30 days unless deleteBackups (#1031).
+					const out = await api<{ backupsKeptUntil?: string }>(
+						`/api/v1/workspaces/${w.id}/projects/${p.id}`,
+						{
+							method: 'DELETE',
+							body: { withParts: true, deleteBackups },
+						},
+					)
+					await navigate({ to: '/$ws/apps', params: { ws: w.id } })
+					await qc.invalidateQueries({ queryKey: ['projects', w.id] })
+					await qc.invalidateQueries({ queryKey: ['backups', w.id] })
+					toast.success(
+						out?.backupsKeptUntil
+							? `Deleted ${p.name}. Its backups are kept until ${untilDay(out.backupsKeptUntil)}, in Backups.`
+							: `Deleted ${p.name}.`,
+					)
+				}}
+			/>
+		</>
 	)
 	const dangerGroup = group('danger', 'Danger zone', TriangleAlertIcon, [deleteLine], { danger: true })
 	const general = () =>

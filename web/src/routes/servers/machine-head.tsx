@@ -3,7 +3,7 @@
 // reports about itself is in System details on its Overview; its other tabs say here what is wrong.
 import type { ReactNode } from 'react'
 import { Dot, type DotTone } from '@/components/dot'
-import { Glyph } from '@/components/glyph'
+import { ServerMark } from '@/components/icon-mark'
 import { StateBadge } from '@/components/panel'
 
 /** One thing the machine reports: its name, its tone and its words. */
@@ -31,13 +31,12 @@ export function MachineHead({
 	return (
 		<header data-v7="app-head" className="flex flex-wrap items-center justify-between gap-2.75">
 			<div data-v7="app-id" className="flex min-w-0 items-center gap-3.5 max-md:items-start">
-				<span
-					aria-hidden="true"
-					data-v7="machine-mark"
-					className="grid size-12 shrink-0 place-items-center self-start rounded-13 bg-brand-soft text-brand max-md:size-9 max-md:rounded-11"
-				>
-					<Glyph name="server" className="size-6 max-md:size-5" />
-				</span>
+				<ServerMark
+					name={name}
+					v7="machine-mark"
+					className="size-12 self-start rounded-13 max-md:size-9 max-md:rounded-11"
+					glyph="size-6 max-md:size-5"
+				/>
 				<div className="min-w-0">
 					<h1
 						data-v7="h1"

@@ -7,7 +7,7 @@
 // sent in a webhook address, the old form, says so with the steps to switch.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CopyIcon, KeyRoundIcon } from 'lucide-react'
-import { type ReactNode, useId, useState } from 'react'
+import { type ReactNode, useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { type Project, projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
@@ -15,8 +15,11 @@ import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
 import { Confirm, useLast } from '@/components/confirm'
 import { copy } from '@/components/copy'
+import { Glyph, type GlyphName } from '@/components/glyph'
 import { PanelList, PanelListItem } from '@/components/panel-list'
 import { Section } from '@/components/section'
+import { Seg } from '@/components/seg'
+import { SidePanel } from '@/components/side-panel'
 import { StateWord } from '@/components/state'
 import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
@@ -29,68 +32,15 @@ import {
 	DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ago, when, whenExact } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { DeployTarget } from '@/routes/settings/deploy-target'
 import { type ApiToken, type NewToken, tokensQuery } from '@/routes/settings/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const MAX_DAYS = 3650
-
-/** Options as radio cards, each with an optional line of help. */
-function Choices({
-	label,
-	value,
-	onChange,
-	options,
-}: {
-	label: string
-	value: string
-	onChange: (v: string) => void
-	options: [value: string, label: string, help?: string][]
-}) {
-	const uid = useId()
-	return (
-		<RadioGroup
-			value={value}
-			onValueChange={(v) => onChange(String(v))}
-			aria-label={label}
-			className="flex flex-wrap gap-1.5"
-		>
-			{options.map(([v, l, help]) => (
-				<label
-					key={v}
-					htmlFor={`${uid}-${v}`}
-					className={cn(
-						'flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-line px-2.5 py-1.5 text-ui',
-						value === v && 'border-brand bg-brand-soft',
-					)}
-				>
-					<RadioGroupItem id={`${uid}-${v}`} value={v} aria-label={l} className="mt-0.5" />
-					<span className="min-w-0">
-						<span className="font-medium">{l}</span>
-						{help && <span className="block text-note text-ink-3">{help}</span>}
-					</span>
-				</label>
-			))}
-		</RadioGroup>
-	)
-}
-
-/** What a deploy token may deploy: one part or one deploy group, each by its own name. An app as a whole is not a target. */
-function deployTargets(projects: Project[] | undefined): [id: string, label: string][] {
-	const out: [string, string][] = []
-	for (const p of projects ?? [])
-		for (const e of p.environments) {
-			// A production part or group of an app on GitHub is deployed by its workflow, not a token (#1800).
-			if (p.buildWhere === 'github' && e.production) continue
-			for (const s of e.services) if (s.kind === 'app') out.push([s.id, `${s.name} (${p.name} / ${e.name})`])
-			for (const g of e.groups ?? []) out.push([g.id, `Group: ${g.name} (${p.name} / ${e.name})`])
-		}
-	return out
-}
 
 /** The short name of a deploy target, for "Can only deploy ...". */
 function targetName(projects: Project[] | undefined, id: string | null): string {
@@ -272,7 +222,7 @@ export function TokensSettings() {
 			>
 				{body}
 			</Section>
-			<NewTokenDialog
+			<NewTokenPanel
 				open={creating}
 				onOpenChange={setCreating}
 				projects={projects.data}
@@ -447,7 +397,56 @@ function WebhookSteps({
 	)
 }
 
-function NewTokenDialog({
+/** How long a token lasts, in days: "0" never ends by itself, "" is a number of one's own. */
+const LASTS: [value: string, name: string][] = [
+	['30', '30 days'],
+	['90', '90 days'],
+	['365', '1 year'],
+	['0', 'Never'],
+	['', 'Other'],
+]
+
+/** What a token is for (redesign/v10-refresh access-center.js issue10's Token type), as two cards. */
+function KindCard({
+	icon,
+	name,
+	help,
+	on,
+	onPick,
+}: {
+	icon: GlyphName
+	name: string
+	help: string
+	on: boolean
+	onPick: () => void
+}) {
+	return (
+		<button
+			type="button"
+			aria-pressed={on}
+			aria-label={name}
+			onClick={onPick}
+			className="flex min-w-0 flex-1 basis-52 items-start gap-3 rounded-11 border border-line p-3.25 text-left hover:border-line-strong hover:bg-fill aria-pressed:border-brand aria-pressed:bg-brand-soft"
+		>
+			<span
+				aria-hidden
+				className={cn(
+					'grid size-8.25 shrink-0 place-items-center rounded-10',
+					on ? 'bg-brand text-brand-ink' : 'bg-fill text-ink-2',
+				)}
+			>
+				<Glyph name={icon} size="sm" />
+			</span>
+			<span className="min-w-0">
+				<b className="block font-name">{name}</b>
+				<small className="mt-0.5 block text-note text-ink-2">{help}</small>
+			</span>
+		</button>
+	)
+}
+
+/** A new token, in a panel of its own (#2165). */
+function NewTokenPanel({
 	open,
 	onOpenChange,
 	projects,
@@ -463,20 +462,22 @@ function NewTokenDialog({
 	onCreated: (name: string, token: string) => Promise<void>
 }) {
 	const w = useCurrentWorkspace()
+	const form = useId()
 	const [kind, setKind] = useState<'personal' | 'deploy'>('personal')
 	const [name, setName] = useState('')
 	const [target, setTarget] = useState('')
-	const [expiry, setExpiry] = useState('days')
-	const [days, setDays] = useState('90')
-	const targets = deployTargets(projects)
+	const [lasts, setLasts] = useState('90')
+	const [days, setDays] = useState('')
+	const field = useRef<HTMLInputElement>(null)
 	const reset = () => {
 		setKind('personal')
 		setName('')
 		setTarget('')
-		setExpiry('days')
-		setDays('90')
+		setLasts('90')
+		setDays('')
 		create.reset()
 	}
+	const inDays = Number(lasts || days)
 	const create = useMutation({
 		mutationFn: () =>
 			api<NewToken>(`/api/v1/workspaces/${w.id}/tokens`, {
@@ -485,7 +486,7 @@ function NewTokenDialog({
 					name: name.trim(),
 					scope: kind,
 					...(kind === 'deploy' ? { targetId: target } : {}),
-					expiresInDays: expiry === 'never' ? 0 : Number(days),
+					expiresInDays: inDays,
 				},
 			}),
 		onSuccess: async (r) => {
@@ -494,122 +495,111 @@ function NewTokenDialog({
 		},
 	})
 	const dup = !!name.trim() && taken(name.trim())
-	const daysOk = expiry === 'never' || (Number(days) >= 1 && Number(days) <= MAX_DAYS)
+	const daysOk = lasts !== '' || (inDays >= 1 && inDays <= MAX_DAYS)
 	const ok = !!name.trim() && name.trim().length <= 60 && !dup && daysOk && (kind === 'personal' || !!target)
+	const close = (o: boolean) => {
+		if (!o) reset()
+		onOpenChange(o)
+	}
 
 	return (
-		<Dialog
+		<SidePanel
 			open={open}
-			onOpenChange={(o) => {
-				if (!o) reset()
-				onOpenChange(o)
-			}}
+			onOpenChange={close}
+			icon="key"
+			context="Your tokens"
+			title="New token"
+			focus={field}
+			footer={
+				<>
+					<Button type="submit" form={form} disabled={!ok || create.isPending}>
+						{create.isPending && <Spinner data-icon="inline-start" />}
+						Create token
+					</Button>
+					<Button type="button" variant="outline" onClick={() => close(false)}>
+						Cancel
+					</Button>
+				</>
+			}
 		>
-			<DialogContent className="sm:max-w-lg">
-				<DialogHeader>
-					<DialogTitle>New API token</DialogTitle>
-					<DialogDescription>
-						Give each tool or pipeline its own token, so you can revoke one without touching the others.
-					</DialogDescription>
-				</DialogHeader>
-				<form
-					className="grid min-w-0 gap-4 text-ui"
-					onSubmit={(e) => {
-						e.preventDefault()
-						if (ok) create.mutate()
-					}}
-				>
-					{canDeploy && (
-						<div className="grid gap-1.5">
-							<span className="font-medium">Kind</span>
-							<Choices
-								label="Kind"
-								value={kind}
-								onChange={(v) => setKind(v as 'personal' | 'deploy')}
-								options={[
-									[
-										'personal',
-										'Personal',
-										'For the command-line tool and coding agents such as Claude Code or Cursor.',
-									],
-									['deploy', 'Deploy', 'For CI: it can only start deploys of one deploy group or service.'],
-								]}
-							/>
-						</div>
-					)}
-					<div className="grid gap-1.5">
-						<label htmlFor="tok-name" className="font-medium">
-							Name
-						</label>
-						<Input
-							id="tok-name"
-							value={name}
-							onChange={(e) => setName(e.target.value)}
-							placeholder={kind === 'personal' ? 'Claude Code on my laptop' : 'GitHub Actions deploy'}
-							autoComplete="off"
+			<form
+				id={form}
+				className="grid min-w-0 gap-6 text-ui"
+				onSubmit={(e) => {
+					e.preventDefault()
+					if (ok) create.mutate()
+				}}
+			>
+				{canDeploy && (
+					// biome-ignore lint/a11y/useSemanticElements: two toggle buttons, not form fields.
+					<div role="group" aria-label="What it is for" className="flex flex-wrap gap-2.5">
+						<KindCard
+							icon="terminal"
+							name="Personal"
+							help="For the command line, or a coding agent such as Claude Code. It acts as you."
+							on={kind === 'personal'}
+							onPick={() => setKind('personal')}
 						/>
-						{dup ? (
-							<p className="text-note text-err-ink">
-								A token with this name already exists. Pick another name.
-							</p>
-						) : (
-							<p className="text-note text-ink-3">Name it after where it is used.</p>
-						)}
+						<KindCard
+							icon="rocket"
+							name="Deploy"
+							help="For GitHub Actions or another CI. It can only start deploys of one thing."
+							on={kind === 'deploy'}
+							onPick={() => setKind('deploy')}
+						/>
 					</div>
-					{kind === 'deploy' && (
-						<div className="grid gap-1.5">
-							<span className="font-medium">What it may deploy</span>
-							{targets.length ? (
-								<div className="max-h-48 overflow-y-auto">
-									<Choices label="What it may deploy" value={target} onChange={setTarget} options={targets} />
-								</div>
-							) : (
-								<p className="text-ink-3">This workspace has no apps to deploy yet.</p>
-							)}
-							<p className="text-note text-ink-3">
-								It can start deploys of this and nothing else: no logs, settings or other services.
-							</p>
-						</div>
+				)}
+				<div className="grid gap-1.5">
+					<label htmlFor={`${form}-name`} className="font-medium">
+						Name
+					</label>
+					<Input
+						ref={field}
+						id={`${form}-name`}
+						value={name}
+						onChange={(e) => setName(e.target.value)}
+						placeholder={kind === 'personal' ? 'Claude Code on my laptop' : 'GitHub Actions deploy'}
+						autoComplete="off"
+					/>
+					{dup ? (
+						<p className="text-note text-err-ink">
+							A token with this name already exists. Pick another name.
+						</p>
+					) : (
+						<p className="text-note text-ink-3">Name it after where it is used.</p>
 					)}
-					<div className="grid gap-1.5">
-						<span className="font-medium">Expires</span>
-						<div className="flex flex-wrap items-center gap-2">
-							<Choices
-								label="Expires"
-								value={expiry}
-								onChange={setExpiry}
-								options={[
-									['never', 'Never'],
-									['days', 'After'],
-								]}
+				</div>
+				<div className="grid justify-items-start gap-2">
+					<span className="font-medium">Expires after</span>
+					<Seg label="Expires after" value={lasts} options={LASTS} onChange={setLasts} small />
+					{lasts === '' && (
+						<span className="inline-flex items-center gap-2">
+							<Input
+								value={days}
+								onChange={(e) => setDays(e.target.value.replace(/\D/g, '').slice(0, 4))}
+								className="w-24"
+								aria-label="Days until it expires"
+								inputMode="numeric"
 							/>
-							{expiry === 'days' && (
-								<span className="inline-flex items-center gap-1.5">
-									<Input
-										value={days}
-										onChange={(e) => setDays(e.target.value.replace(/\D/g, '').slice(0, 4))}
-										className="h-8 w-20 text-ui"
-										aria-label="Days until it expires"
-										inputMode="numeric"
-									/>
-									days
-								</span>
-							)}
-						</div>
-						{!daysOk && <p className="text-note text-err-ink">Enter a number of days from 1 to 3650.</p>}
+							days
+						</span>
+					)}
+					{!daysOk && days !== '' && (
+						<p className="text-note text-err-ink">Enter a number of days from 1 to {MAX_DAYS}.</p>
+					)}
+				</div>
+				{kind === 'deploy' && (
+					<div className="grid gap-1.5">
+						<span className="font-medium">What it may deploy</span>
+						<p className="mb-1 text-note text-ink-3">
+							Only this: no logs, no settings, no other app. Choose a deploy group to deploy its parts
+							together.
+						</p>
+						<DeployTarget projects={projects} value={target} onChange={setTarget} />
 					</div>
-					<FormError>{create.error?.message}</FormError>
-					<DialogFooter>
-						<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-							Cancel
-						</Button>
-						<Button type="submit" disabled={!ok || create.isPending}>
-							{create.isPending && <Spinner data-icon="inline-start" />}
-							Create token
-						</Button>
-					</DialogFooter>
-				</form>
-			</DialogContent>
-		</Dialog>
+				)}
+				<FormError>{create.error?.message}</FormError>
+			</form>
+		</SidePanel>
 	)
 }

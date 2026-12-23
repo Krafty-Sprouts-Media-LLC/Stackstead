@@ -514,12 +514,16 @@ export function AppLogs({
 							<Glyph name="download" />
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end" className="w-56">
-							<DropdownMenuItem onClick={() => copy(asText())}>Copy the lines shown</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => copy(asText())}>
+								<Glyph name="copy" />
+								Copy the lines shown
+							</DropdownMenuItem>
 							<DropdownMenuItem
 								onClick={() =>
 									download(`${project.slug ?? project.id}-logs-${today()}.log`, asText(), 'text/plain')
 								}
 							>
+								<Glyph name="logs" />
 								Download as text (.log)
 							</DropdownMenuItem>
 							<DropdownMenuItem
@@ -531,6 +535,7 @@ export function AppLogs({
 									)
 								}
 							>
+								<Glyph name="list" />
 								Download as a table (.csv)
 							</DropdownMenuItem>
 						</DropdownMenuContent>

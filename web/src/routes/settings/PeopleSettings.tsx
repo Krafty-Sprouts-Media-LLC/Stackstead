@@ -2,6 +2,7 @@
 // installation, with how many workspaces each is in (never which), and the
 // account-level fixes: reset two-step sign-in, a password link, and instance
 // admin on or off.
+
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { CopyIcon, EllipsisIcon } from 'lucide-react'
@@ -13,6 +14,7 @@ import { FormError } from '@/auth/layout'
 import { meQuery, useMe } from '@/auth/session'
 import { Confirm, useLast } from '@/components/confirm'
 import { copy } from '@/components/copy'
+import { Glyph } from '@/components/glyph'
 import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
 import {
@@ -66,7 +68,10 @@ export function PeopleSettings() {
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="min-w-56">
 				{a.totpEnabled && (
-					<DropdownMenuItem onClick={() => setReset(a)}>Reset two-step sign-in</DropdownMenuItem>
+					<DropdownMenuItem onClick={() => setReset(a)}>
+						<Glyph name="shield" />
+						Reset two-step sign-in
+					</DropdownMenuItem>
 				)}
 				<DropdownMenuItem
 					onClick={async () => {
@@ -82,10 +87,12 @@ export function PeopleSettings() {
 						}
 					}}
 				>
+					<Glyph name="key" />
 					Password link
 				</DropdownMenuItem>
 				<DropdownMenuSeparator />
 				<DropdownMenuItem onClick={() => setAdmin(a)}>
+					<Glyph name="users" />
 					{a.instanceAdmin ? 'Remove instance admin' : 'Make instance admin'}
 				</DropdownMenuItem>
 			</DropdownMenuContent>

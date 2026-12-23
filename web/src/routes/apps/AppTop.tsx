@@ -277,50 +277,61 @@ export function AppTop({
 										<Glyph name="more" />
 									</DropdownMenuTrigger>
 									<DropdownMenuContent align="end" className="w-60">
-										{dev && current && (
-											<DropdownMenuItem onClick={() => setAdding(true)}>Add a part</DropdownMenuItem>
-										)}
-										{dev && current && (
-											<DropdownMenuItem onClick={() => setImporting(true)}>
-												{parts.length ? 'Import a Compose file again' : 'Import a Compose file'}
-											</DropdownMenuItem>
-										)}
-										{admin && (
-											<DropdownMenuItem onClick={() => setAddingEnv(true)}>
-												{envs.length > 1 ? 'Add a copy' : 'Add a copy, like staging'}
-											</DropdownMenuItem>
-										)}
 										{dev && (
 											<DropdownMenuItem
 												disabled={!current || restartAll.isPending}
 												onClick={() => restartAll.mutate()}
 											>
+												<Glyph name="refresh" />
 												Restart every part
+											</DropdownMenuItem>
+										)}
+										{admin && (
+											<DropdownMenuItem onClick={() => setAddingEnv(true)}>
+												<Glyph name="copy" />
+												{envs.length > 1 ? 'Add a copy' : 'Add a copy, like staging'}
+											</DropdownMenuItem>
+										)}
+										{dev && current && (
+											<DropdownMenuItem onClick={() => setAdding(true)}>
+												<Glyph name="plus" />
+												Add a part
+											</DropdownMenuItem>
+										)}
+										{dev && current && (
+											<DropdownMenuItem onClick={() => setImporting(true)}>
+												<Glyph name="layers" />
+												{parts.length ? 'Import a Compose file again' : 'Import a Compose file'}
 											</DropdownMenuItem>
 										)}
 										{dev && (
 											<DropdownMenuItem onClick={() => navigate({ href: `${base}/terminal${q}` })}>
+												<Glyph name="terminal" />
 												Open a terminal
 											</DropdownMenuItem>
 										)}
 										{dev && (
-											<DropdownMenuItem disabled title="Coming soon">
-												Move to another server
-												<span className="ml-auto text-tag text-ink-3">Coming soon</span>
-											</DropdownMenuItem>
-										)}
-										{dev && (
 											<DropdownMenuItem onClick={() => navigate({ href: `${base}/logs${q}` })}>
+												<Glyph name="logs" />
 												Logs
 											</DropdownMenuItem>
 										)}
 										{dev && (
 											<>
 												<DropdownMenuSeparator />
+												<DropdownMenuItem disabled>
+													<Glyph name="arrow" />
+													<span>
+														Move to another server
+														<small className="block text-xs text-ink-3">Coming soon</small>
+													</span>
+												</DropdownMenuItem>
+												<DropdownMenuSeparator />
 												<DropdownMenuItem
-													className="text-err-ink"
+													variant="destructive"
 													onClick={() => navigate({ href: `${base}/settings?sec=danger` })}
 												>
+													<Glyph name="trash" />
 													Stop or delete
 												</DropdownMenuItem>
 											</>

@@ -334,10 +334,14 @@ function OpenProblem({ a, app, explainedBy }: { a: Alert; app?: string; explaine
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="start" className="w-60">
 							{!quiet && (
-								<DropdownMenuItem onClick={() => snooze.mutate('1d')}>Quiet for a day</DropdownMenuItem>
+								<DropdownMenuItem onClick={() => snooze.mutate('1d')}>
+									<Glyph name="clock" />
+									Quiet for a day
+								</DropdownMenuItem>
 							)}
 							{!quiet && (
 								<DropdownMenuItem onClick={() => snooze.mutate('resolved')}>
+									<Glyph name="moon" />
 									Quiet until it ends
 								</DropdownMenuItem>
 							)}
@@ -345,6 +349,7 @@ function OpenProblem({ a, app, explainedBy }: { a: Alert; app?: string; explaine
 								<>
 									{!quiet && <DropdownMenuSeparator />}
 									<DropdownMenuItem onClick={() => setMuting(true)}>
+										<Glyph name="ban" />
 										Turn this rule off for {a.name}
 									</DropdownMenuItem>
 								</>

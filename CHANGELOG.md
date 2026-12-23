@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changes
+
+- **Your own icons** for apps and servers, and a logo for the workspace (#2162). Upload a PNG, SVG, WebP or ICO, choose one from the library, or set one or two letters on a colour. Everyone in the workspace sees it. Owners and admins change it: **App icon** in an app's Settings, **Server icon** in a server's, **Workspace logo** in the workspace's.
+  - Only a small copy of an image is kept, never the file itself.
+  - Renaming a server moved from its **Danger zone** to **Name & icon**.
+- **New token** is a panel of its own (#2165). For a deploy token, type to find an app or a part instead of scrolling through every part of every app. A part of a deploy group says to choose its group. Expiry is one press: 30 days, 90 days, a year, never, or your own number.
+- **Every menu in the newer design:** an icon on each line, more room, and the one you point at is coloured. An app's **More** menu starts with **Restart every part**.
+
 ## [2.17.0] - 2026-12-23
 
 Query stats no longer stop an app's deploy, and an app's own menu lists its parts. Update with the **Update** button; helpers update themselves.

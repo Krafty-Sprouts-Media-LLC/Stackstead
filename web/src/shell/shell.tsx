@@ -14,6 +14,7 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from 'react'
@@ -27,6 +28,7 @@ import { PRODUCT_NAME } from '@/brand'
 import { Dot } from '@/components/dot'
 import { FrameSectionsProvider } from '@/components/frame-sections'
 import { Glyph } from '@/components/glyph'
+import { WorkspaceLetters, WorkspaceLogo } from '@/components/icon-mark'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -48,14 +50,6 @@ import { pageLabel } from './nav'
 import { SearchDialog, shortcutLabel } from './search/SearchDialog'
 import { HrefLink } from './thing-nav'
 import { WorkspaceMenu } from './workspace-menu'
-
-const initials = (name: string) =>
-	name
-		.split(/\s+/)
-		.filter((w) => /^[\p{L}\p{N}]/u.test(w))
-		.slice(0, 2)
-		.map((w) => w[0].toUpperCase())
-		.join('') || '?'
 
 /** The workspace on screen: the one in the address, else the default (not-found pages). */
 function useShellWorkspace(): MyWorkspace | undefined {
@@ -115,12 +109,7 @@ function WorkspaceSwitcher({ current }: { current?: MyWorkspace }) {
 					/>
 				}
 			>
-				<span
-					data-v7="logo"
-					className="grid size-6.75 shrink-0 place-items-center rounded-7 bg-rail-on text-xs font-tile tracking-tile text-rail-bright"
-				>
-					{initials(current.name)}
-				</span>
+				<WorkspaceLogo name={current.name} className="size-6.75 rounded-7" />
 				<span data-v7="ws-name" className="min-w-0 truncate max-page:max-w-41" title={current.name}>
 					{current.name}
 				</span>
@@ -131,9 +120,11 @@ function WorkspaceSwitcher({ current }: { current?: MyWorkspace }) {
 					<DropdownMenuLabel>Workspaces</DropdownMenuLabel>
 					{list.map((w) => (
 						<DropdownMenuItem key={w.id} onClick={() => navigate({ to: '/$ws', params: { ws: w.id } })}>
-							<span className="grid size-5 place-items-center rounded bg-muted text-tag font-semibold">
-								{initials(w.name)}
-							</span>
+							{w.id === current.id ? (
+								<WorkspaceLogo name={w.name} className="size-5 rounded-5" />
+							) : (
+								<WorkspaceLetters name={w.name} className="size-5 rounded-5" />
+							)}
 							<span className="flex-1 truncate">{w.name}</span>
 							{w.id === current.id && <Glyph name="check" />}
 						</DropdownMenuItem>
@@ -459,7 +450,8 @@ function useRest(on: boolean) {
 		if (!on) setRested(false)
 		return () => window.clearTimeout(timer.current)
 	}, [on, setRested])
-	useEffect(() => {
+	// Before the open menu is painted, so a mouse that leaves at once is seen leaving.
+	useLayoutEffect(() => {
 		if (!rested) return
 		const look = (e: PointerEvent) => {
 			const strip = document.querySelector('[data-v7="side"]')

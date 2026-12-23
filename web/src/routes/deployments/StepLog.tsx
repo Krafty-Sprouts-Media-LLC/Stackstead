@@ -187,9 +187,15 @@ export function StepLog({
 							<Glyph name="download" />
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end" className="w-56">
-							<DropdownMenuItem onClick={download}>The whole log</DropdownMenuItem>
+							<DropdownMenuItem onClick={download}>
+								<Glyph name="logs" />
+								The whole log
+							</DropdownMenuItem>
 							{stepped && (
-								<DropdownMenuItem onClick={() => downloadStep(row.key)}>Only this step</DropdownMenuItem>
+								<DropdownMenuItem onClick={() => downloadStep(row.key)}>
+									<Glyph name="list" />
+									Only this step
+								</DropdownMenuItem>
 							)}
 						</DropdownMenuContent>
 					</DropdownMenu>
