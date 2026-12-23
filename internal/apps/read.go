@@ -585,6 +585,10 @@ var usedImage = regexp.MustCompile(`(?i)(^|/)(cp-)?(` + strings.Join(slices.Sort
 	`|postgres|postgresql|postgis|pgvector|timescaledb|mysql|mariadb|mongo|mongodb|redis|valkey|keydb|memcached|clickhouse|` +
 	`nginx|traefik|caddy|haproxy|envoy|varnish|squid)(-[a-z0-9-]+)?$|(^|/)mssql/|(^|/)azurite$|(^|/)minio/mc$|(^|/)temporalio/`)
 
+// AppImage is appImage for a deploy, which leaves the ready-made parts of a
+// group on their own tag (#2063).
+func AppImage(image string) bool { return appImage(image) }
+
 // appImage says an image could be the app's: it is not software the app
 // uses, and not an official image of Docker Hub's library (node, python),
 // which carries no app: it is on a registry of its own, or has a namespace
@@ -598,60 +602,16 @@ func appImage(image string) bool {
 	if _, ok := backing[name]; ok {
 		return false
 	}
-	host, rest := registryHost(image)
+	host, rest := services.RegistryHost(image)
 	if host != "" && !dockerHub[host] {
 		return true // a registry of its own, not Docker Hub's library
 	}
 	return strings.Contains(strings.TrimPrefix(rest, "library/"), "/")
 }
 
-// registryHost splits an image into its registry host ("" for Docker Hub
-// by default) and the rest: a first segment with a dot or a colon, or
-// localhost, is a host.
-func registryHost(image string) (string, string) {
-	first, rest, ok := strings.Cut(strings.ToLower(image), "/")
-	// A registry given by a variable (${REGISTRY:-ghcr.io}) is a host too.
-	if ok && (strings.ContainsAny(first, ".:") || first == "localhost" || strings.HasPrefix(first, "${")) {
-		return first, rest
-	}
-	return "", strings.ToLower(image)
-}
-
 // dockerHub are Docker Hub's hosts, where an image with no namespace is
 // one of its library's.
 var dockerHub = map[string]bool{"docker.io": true, "index.docker.io": true, "registry-1.docker.io": true}
-
-// publicRegistries are hosts many owners share: their name says nothing of
-// whose an image is.
-var publicRegistries = map[string]bool{
-	"docker.io": true, "index.docker.io": true, "registry-1.docker.io": true, "ghcr.io": true, "quay.io": true,
-	"gcr.io": true, "mcr.microsoft.com": true, "public.ecr.aws": true, "cgr.dev": true, "registry.gitlab.com": true,
-	"registry.k8s.io": true, "docker.elastic.co": true, "nvcr.io": true, "lscr.io": true,
-}
-
-// tenantRegistries are registry services that give each customer a host of
-// its own, named first (acme.azurecr.io): only there does a host name say
-// whose an image is.
-var tenantRegistries = map[string]bool{"azurecr.io": true, "jfrog.io": true}
-
-// ownImage says an image is the repository owner's: its namespace is the
-// owner (ghcr.io/acme/web or acme/web for acme/shop), or its registry is
-// the owner's own host at a registry service (acme.azurecr.io/web). Not its name, and not a registry many share
-// (docker.io for the owner docker).
-func ownImage(image, repo string) bool {
-	owner, _, _ := strings.Cut(strings.ToLower(repo), "/")
-	if owner == "" {
-		return false
-	}
-	host, rest := registryHost(image)
-	if label, rest, _ := strings.Cut(host, "."); label == owner && tenantRegistries[rest] && !publicRegistries[host] {
-		return true
-	}
-	// The first namespace is whose it is; a later one (ghcr.io/someone/
-	// acme/web) is the other owner's folder (#1294 low items).
-	segs := strings.Split(rest, "/")
-	return len(segs) > 1 && segs[0] == owner
-}
 
 // imagesOnly is what Add an app says when no part is built here and some
 // part runs one of the app's own images (#1294): nothing is built, unless a
@@ -669,7 +629,7 @@ func imagesOnly(parts []Part, repo string) string {
 			// Only the owner's own images: any other (phpmyadmin, an
 			// exporter) beside a Dockerfile keeps the part built here, so
 			// no list can drop the app (#1303 review).
-			if !ownImage(x.Image, repo) {
+			if !services.OwnImage(x.Image, repo) {
 				return ""
 			}
 			found = true

@@ -100,6 +100,10 @@ func Check(ctx context.Context, r Resolver, host string, ours []net.IP) Result {
 	if len(ours) > 0 {
 		want = ours[0].String()
 	}
+	if (err != nil || len(addrs) == 0) && want == "" {
+		// Nothing to point a record at, so none is named (#2127).
+		return Result{State: Missing, Records: []string{}, Fix: "No DNS record for " + host + " was found. This server's address is not known yet, so there is no record to add yet."}
+	}
 	if err != nil || len(addrs) == 0 {
 		return Result{State: Missing, Records: []string{}, Fix: "Add " + article(recordType(want)) + " record for " + host + " pointing to " + want + "."}
 	}
@@ -118,10 +122,16 @@ func Check(ctx context.Context, r Resolver, host string, ours []net.IP) Result {
 		}
 	}
 	switch {
+	case want == "" && cf < len(addrs):
+		res.State, res.Elsewhere = Elsewhere, addrs
+		res.Fix = host + " points to " + strings.Join(addrs, ", ") + ". This server's address is not known yet, so Stackstead cannot tell whether that is this server."
 	case here == len(addrs):
 		res.State = PointsHere
 	case cf == len(addrs):
 		res.State = ProxiedCloudflare
+		if want == "" {
+			want = "this server"
+		}
 		res.Fix = "Proxied through Cloudflare. If HTTPS fails, set Cloudflare's SSL/TLS mode to Full (strict), and make sure the record behind the proxy points to " + want + "."
 	case here > 0:
 		// Some records point here and some elsewhere (often an old AAAA

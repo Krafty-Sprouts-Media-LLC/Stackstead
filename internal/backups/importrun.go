@@ -146,6 +146,11 @@ func (w *importWork) do(ctx context.Context) (int, string, error) {
 	if err != nil {
 		return fail(at, "%v", err)
 	}
+	if w.det.NewVolume != "" {
+		if err := d.clearLeftover(ctx, w.det.Server, w.det.NewVolume); err != nil {
+			return fail(at, "%v", err)
+		}
+	}
 	w.det.Started = true
 	w.save(ctx, at)
 	if d.Deploy == nil {

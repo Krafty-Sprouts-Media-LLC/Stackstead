@@ -959,6 +959,13 @@ func (d *Deps) discard(ctx context.Context, id uuid.UUID) {
 	d.removeVolumes(ctx, x.WorkspaceID, x.detail.Server, vols)
 }
 
+// removeVolume asks a server to remove one volume and says whether it is gone.
+func (d *Deps) removeVolume(ctx context.Context, server uuid.UUID, volume string) bool {
+	res, err := d.Jobs.RunJob(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobVolumeRemove, Timeout: time.Minute,
+		Backup: &proto.BackupJob{Volumes: []string{volume}}}, nil)
+	return err == nil && res.OK
+}
+
 // removeVolumes removes volumes on a server once nothing uses them, trying
 // a few times while the containers go.
 func (d *Deps) removeVolumes(ctx context.Context, ws, server uuid.UUID, vols []string) {
@@ -966,9 +973,14 @@ func (d *Deps) removeVolumes(ctx context.Context, ws, server uuid.UUID, vols []s
 		return
 	}
 	for try := range 3 {
-		res, err := d.Jobs.RunJob(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobVolumeRemove, Timeout: time.Minute,
-			Backup: &proto.BackupJob{Volumes: vols}}, nil)
-		if err == nil && res.OK {
+		// One at a time: one that is refused must not hold back the others.
+		var left []string
+		for _, v := range vols {
+			if !d.removeVolume(ctx, server, v) {
+				left = append(left, v)
+			}
+		}
+		if vols = left; len(vols) == 0 {
 			return
 		}
 		if try < 2 {
@@ -990,46 +1002,108 @@ func (d *Deps) removeVolumes(ctx context.Context, ws, server uuid.UUID, vols []s
 const removalRetry = 15 * time.Minute
 
 // retryRemovals asks servers again to remove the volumes they could not
-// (#2055), each server's due volumes in one job. A removed volume, or one
-// already gone, is done; one still refused waits removalRetry again.
+// (#2055). A removed volume, or one already gone, is done; one still refused
+// waits removalRetry again. What was unwanted then may be wanted now: an import
+// uses its part's own volume, the same one on its second try, so each is
+// checked against the parts first (#2084). One a part uses comes off the list
+// for good; one whose only user is held stopped, as after a failed import,
+// waits: starting that import again removes it (clearLeftover). When it cannot
+// be checked, nothing is removed.
 func (d *Deps) retryRemovals(ctx context.Context, now time.Time) error {
-	rows, err := d.Pool.Query(ctx, `select server_id, array_agg(volume order by volume) from volume_removals
-		where next_at <= $1 group by server_id`, now)
+	rows, err := d.Pool.Query(ctx, `select server_id, workspace_id, volume from volume_removals where next_at <= $1 order by server_id, volume`, now)
 	if err != nil {
 		return err
 	}
 	type due struct {
-		server uuid.UUID
-		vols   []string
+		server, ws uuid.UUID
+		volume     string
 	}
-	var all []due
-	for rows.Next() {
+	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (due, error) {
 		var x due
-		if err := rows.Scan(&x.server, &x.vols); err != nil {
-			rows.Close()
-			return err
-		}
-		all = append(all, x)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+		return x, r.Scan(&x.server, &x.ws, &x.volume)
+	})
+	if err != nil {
 		return err
 	}
 	for _, x := range all {
-		res, err := d.Jobs.RunJob(ctx, x.server, proto.Job{ID: uuid.NewString(), Kind: proto.JobVolumeRemove, Timeout: time.Minute,
-			Backup: &proto.BackupJob{Volumes: x.vols}}, nil)
-		if err == nil && res.OK {
-			if _, err := d.Pool.Exec(ctx, `delete from volume_removals where server_id = $1 and volume = any($2)`, x.server, x.vols); err != nil {
+		use, err := d.volumeUse(ctx, x.ws, x.server, x.volume)
+		if err != nil {
+			d.logf("backups: kept volume %s for now: %v", x.volume, err)
+			use = volumeHeld
+		}
+		if use == volumeUsed {
+			d.logf("backups: volume %s is in use again, so it is not removed", x.volume)
+		}
+		if use == volumeUsed || use == volumeFree && d.removeVolume(ctx, x.server, x.volume) {
+			if _, err := d.Pool.Exec(ctx, `delete from volume_removals where server_id = $1 and volume = $2`, x.server, x.volume); err != nil {
 				return err
 			}
 			continue
 		}
-		if _, err := d.Pool.Exec(ctx, `update volume_removals set tries = tries + 1, next_at = $3 where server_id = $1 and volume = any($2)`,
-			x.server, x.vols, now.Add(removalRetry)); err != nil {
+		if _, err := d.Pool.Exec(ctx, `update volume_removals set tries = tries + 1, next_at = $3 where server_id = $1 and volume = $2`,
+			x.server, x.volume, now.Add(removalRetry)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Who uses a volume that waits to be removed.
+const (
+	volumeFree = iota // no part names it
+	volumeHeld        // only parts Stackstead holds stopped do
+	volumeUsed        // a part that runs, or that someone stopped, does
+)
+
+// volumeUse says who uses a volume on a server, by what the workspace's parts
+// save and what they run.
+func (d *Deps) volumeUse(ctx context.Context, ws, server uuid.UUID, volume string) (int, error) {
+	rows, err := d.Pool.Query(ctx, `select s.id, coalesce((s.settings->>'paused')::boolean, false) and coalesce((s.settings->>'held')::boolean, false)
+			and (s.live_settings is null or coalesce((s.live_settings->>'paused')::boolean, false))
+		from services s join environments e on e.id = s.environment_id where s.workspace_id = $1 and e.server_id = $2`, ws, server)
+	if err != nil {
+		return 0, err
+	}
+	held := map[uuid.UUID]bool{}
+	var id uuid.UUID
+	var h bool
+	if _, err := pgx.ForEachRow(rows, []any{&id, &h}, func() error { held[id] = h; return nil }); err != nil {
+		return 0, err
+	}
+	// Any mention of the full name counts, in any part of the workspace (#602).
+	named, err := d.notNamed(ctx, ws, []string{volume})
+	if err != nil {
+		return 0, err
+	}
+	if len(named) == 0 {
+		return volumeUsed, nil
+	}
+	users, err := d.volumeUsers(ctx, ws, server)
+	if err != nil {
+		return 0, err
+	}
+	use := volumeFree
+	for _, part := range users[volume] {
+		if !held[part] {
+			return volumeUsed, nil
+		}
+		use = volumeHeld
+	}
+	return use, nil
+}
+
+// clearLeftover removes a volume an earlier try left and could not remove, before
+// it is filled again; it says why when the server still refuses (#2084).
+func (d *Deps) clearLeftover(ctx context.Context, server uuid.UUID, volume string) error {
+	var waits bool
+	if err := d.Pool.QueryRow(ctx, `select exists (select 1 from volume_removals where server_id = $1 and volume = $2)`, server, volume).Scan(&waits); err != nil || !waits {
+		return err
+	}
+	if !d.removeVolume(ctx, server, volume) {
+		return errors.New("the copy the last try left is still being removed from the server. Try again in a few minutes")
+	}
+	_, err := d.Pool.Exec(ctx, `delete from volume_removals where server_id = $1 and volume = $2`, server, volume)
+	return err
 }
 
 // cleanCopies discards copies left ready or failed for over 24 hours.

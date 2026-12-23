@@ -69,6 +69,7 @@ import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { CopyNotice } from '@/routes/apps/AppTop'
 import { LastBackup, Moments } from '@/routes/apps/app-backups'
 import { LetterMark } from '@/routes/apps/app-header'
+import { frontPart } from '@/routes/apps/app-state'
 import { WhereItBuilds } from '@/routes/apps/build-where'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { EnvSwitch, liveCommits } from '@/routes/apps/env-switch'
@@ -1471,7 +1472,7 @@ export function AppSettingsPane({
 
 	// What these settings belong to, beside them (redesign/v10 context82).
 	const partMap = sel && map.data?.parts.find((x) => x.id === sel.id)
-	const address = map.data?.parts.find((x) => x.public)?.domains[0]
+	const address = frontPart(map.data?.parts ?? [])?.domains[0]
 	const live = (deps.data ?? []).find(
 		(d) => d.projectId === p.id && d.environmentId === env.id && d.status === 'succeeded',
 	)

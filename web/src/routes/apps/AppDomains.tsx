@@ -8,6 +8,7 @@
 //     network, who reaches it, and whether the internet can.
 // Beyond the drawing (#1181): an address of an app with a password has the
 // switch "No password on this address" in its menu.
+
 import { useQueries } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useState } from 'react'
 import type { MapPart } from '@/api/app-map'
@@ -23,6 +24,7 @@ import { Seg } from '@/components/seg'
 import { say } from '@/components/toast7'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { frontPart } from '@/routes/apps/app-state'
 import { type Address, type AddressRole, addressListQuery, wsPath } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -173,6 +175,17 @@ export function waitWords(a: Address | undefined): {
 			: { tone: 'wait' as const, text: WAITING }
 	if (a.managed)
 		return { intro: 'Stackstead makes this record in Cloudflare.', record: null, copy: null, line }
+	// Nothing to add once the DNS sends visitors here (#2006).
+	if (pointsHere(a))
+		return {
+			intro:
+				a.dns.state === 'proxied-cloudflare'
+					? `${a.host} already goes through Cloudflare’s proxy: nothing to add.`
+					: `${a.host}’s DNS already points to this server: nothing to add.`,
+			record: null,
+			copy: null,
+			line,
+		}
 	if (!a.record)
 		return {
 			intro:
@@ -244,7 +257,12 @@ export function AppDomains({
 		(results[i]?.data?.addresses ?? []).map((a) => ({ part: p, a })),
 	)
 	const appHasPassword = results.some((r) => r.data?.appHasPassword)
-	const main = lines.find((l) => roleOf(l.a) === 'main') ?? lines[0]
+	// Each part has a main address of its own (#2008); the page leads with the one visitors land on.
+	const mainOf = (id: string | undefined) => {
+		const own = lines.filter((l) => l.part.id === id)
+		return own.find((l) => roleOf(l.a) === 'main') ?? own[0]
+	}
+	const main = mainOf(frontPart(web)?.id) ?? lines[0]
 	const ordered = main ? [main, ...lines.filter((l) => l !== main)] : lines
 	const owns = lines.filter((l): l is Line & { a: Extract<Address, { kind: 'own' }> } => l.a.kind === 'own')
 	const limitOf = main?.a.kind === 'own' ? main.a : owns[0]?.a
@@ -882,7 +900,7 @@ export function AppDomains({
 										) : p.public ? (
 											<>
 												<Glyph name="globe" size="sm" />
-												Only through {main ? main.a.host : 'its address'}
+												Only through {mainOf(p.id)?.a.host ?? 'its address'}
 											</>
 										) : (
 											<>

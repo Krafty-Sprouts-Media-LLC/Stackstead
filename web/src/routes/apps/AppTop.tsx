@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { AppHeader, AppTabs, AppTile } from '@/routes/apps/app-header'
-import { appState } from '@/routes/apps/app-state'
+import { appState, frontPart } from '@/routes/apps/app-state'
 import { ComposeImportDialog } from '@/routes/apps/ComposeImport'
 import { changesWord, neverDeployed, tabMarks, useChanges } from '@/routes/apps/changes'
 import { EnvSwitch, isProduction, liveCommits } from '@/routes/apps/env-switch'
@@ -99,7 +99,7 @@ export function AppTop({
 	// Its server serves it, but visitors cannot reach that server (#455).
 	const cut = !!current && unreachableServers(alerts.data ?? []).has(current.serverId)
 	const st = appState(parts, trouble, cut && parts.some((x) => x.public), partBackups(alerts.data ?? []))
-	const address = parts.find((x) => x.public)?.domains[0]
+	const address = frontPart(parts)?.domains[0]
 	// The app's version is its last deploy of an app part: a database taken
 	// along, or deployed alone, does not name it (#902).
 	// A data part (a database, a cache, search) is not the app, so its version never shows as the app's.

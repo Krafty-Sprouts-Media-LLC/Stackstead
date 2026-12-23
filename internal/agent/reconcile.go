@@ -430,8 +430,15 @@ func (r *Reconciler) Apply(ctx context.Context, d proto.Desired) error {
 		return nil
 	}
 	now := r.Now()
+	wentLive := false
 	for _, s := range d.Services {
 		r.images[s.Image] = true
+		// A downloaded image that went live is kept by its part from now on,
+		// not for a day more: it can be downloaded again.
+		if _, ok := r.pulled[s.Image]; ok {
+			delete(r.made, s.Image)
+			wentLive = true
+		}
 		// The switch to the held version ends its deploy hold: it is current now.
 		if h, ok := r.holds[s.ID]; ok && h.version == proto.SpecHash(s) {
 			delete(r.holds, s.ID)
@@ -451,6 +458,9 @@ func (r *Reconciler) Apply(ctx context.Context, d proto.Desired) error {
 		return fmt.Errorf("could not save the desired state: %w", err)
 	}
 	_ = saveJSON(r.StateDir, imagesFile, imgs)
+	if wentLive {
+		_ = saveJSON(r.StateDir, madeFile, r.made)
+	}
 	r.desired = d
 	wanted := map[string]bool{}
 	for _, s := range d.Services {
@@ -1176,15 +1186,23 @@ func (r *Reconciler) pullImage(ctx context.Context, image string, auth *proto.Re
 		r.pulled = map[string]time.Time{}
 	}
 	r.pulled[image] = r.Now()
+	ours := !r.foreign[image] && !slices.Contains(toolImages, image) &&
+		!slices.ContainsFunc(r.desired.Services, func(s proto.DesiredService) bool { return s.Image == image })
 	r.mu.Unlock()
+	// Tracked from its download, not from when the deploy goes live: one of a
+	// deploy that failed is removed a day later, and is not taken for other
+	// software's when it is downloaded again (#2083).
+	if ours {
+		r.MadeImage(image)
+	}
 	return nil
 }
 
-// madeKept is how long an image built or copied here is kept although no
+// madeKept is how long an image built, copied or downloaded here is kept although no
 // deploy keeps it yet.
 const madeKept = 24 * time.Hour
 
-// MadeImage remembers an image this helper built or copied in, so the
+// MadeImage remembers an image this helper built, copied in or downloaded, so the
 // clean-up removes it once no deploy keeps it, a day after it was made: one
 // built for a deploy that never went live is not kept for ever.
 func (r *Reconciler) MadeImage(ref string) {

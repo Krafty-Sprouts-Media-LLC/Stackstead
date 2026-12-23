@@ -134,7 +134,7 @@ func TestSyncFollowsAddresses(t *testing.T) {
 		got = append(got, a+" "+p+" "+word)
 	}
 	rows.Close()
-	if strings.Join(got, ",") != "shop.example.com /health ok,www.shop.example.com / " {
+	if strings.Join(got, ",") != "shop.example.com /health ok,www.shop.example.com /health ok" {
 		t.Fatalf("checks = %v", got)
 	}
 	_, _ = w.pool.Exec(ctx, `delete from domains where host = 'shop.example.com'`)
@@ -143,6 +143,45 @@ func TestSyncFollowsAddresses(t *testing.T) {
 	_ = w.pool.QueryRow(ctx, `select count(*) from uptime_checks`).Scan(&n)
 	if n != 1 {
 		t.Fatalf("checks after a domain went = %d, want 1", n)
+	}
+}
+
+// #2007: a domain moved between parts is checked as its new part is, not at
+// / and not as the part it left.
+func TestAMovedDomainIsCheckedAsItsNewPart(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := w.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths := func() string {
+		t.Helper()
+		if err := uptime.Sync(ctx, w.pool); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := w.pool.QueryRow(ctx, `select string_agg(s.name || ' ' || c.address || ' ' || c.path || ' ' || c.word, ',' order by c.address)
+			from uptime_checks c join services s on s.id = c.service_id`).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	api := uuid.New()
+	exec(`insert into services (id, workspace_id, environment_id, kind, name, image, settings, live_settings, live_image, status)
+		select $1, workspace_id, environment_id, 'app', 'shop-api', 'api', settings, live_settings || '{"health":{"kind":"http","path":"/up"}}', 'api', 'running' from services where id = $2`, api, w.svc)
+	exec(`insert into domains (id, workspace_id, service_id, host) values ($1, $2, $3, 'shop.example.com')`, uuid.New(), w.ws, api)
+	exec(`insert into domains (id, workspace_id, service_id, host) values ($1, $2, $3, 'www.example.com')`, uuid.New(), w.ws, w.svc)
+	if got := paths(); got != "shop-api shop.example.com /up ,shop-web www.example.com / " {
+		t.Fatalf("new checks = %q, want the api's at its health check's path", got)
+	}
+	exec(`update uptime_checks set path = '/ready', word = 'ok' where service_id = $1`, api)
+	exec(`update domains set host = 'api.example.com' where service_id = $1`, api)
+	exec(`update domains set host = 'shop.example.com' where service_id = $1`, w.svc)
+	if got := paths(); got != "shop-api api.example.com /ready ok,shop-web shop.example.com / " {
+		t.Fatalf("after the move = %q, want each part's own path", got)
 	}
 }
 

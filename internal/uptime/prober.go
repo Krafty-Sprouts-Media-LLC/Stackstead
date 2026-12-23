@@ -436,6 +436,9 @@ func (p *Prober) probe(ctx context.Context, c check) result {
 		// A page that's gone is down for its visitors, as after a deploy
 		// that lost its routes (#569). 401 and 403 stay up: a protected page.
 		r.err = fmt.Sprintf("it answered %d: the page is not there", res.StatusCode)
+		if c.path == "/" {
+			r.err += ". If this is an API with no page at /, set the path it asks for, such as /health"
+		}
 	case c.word != "" && res.StatusCode >= 300 && res.StatusCode < 400:
 		r.err = fmt.Sprintf("it redirected to %s; the word is looked for on the page itself, so point the check there", res.Header.Get("Location"))
 	case c.word != "":

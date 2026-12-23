@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
 // #1294: an app whose CI builds its images names an image for every part
@@ -192,8 +194,8 @@ func TestOwnImage(t *testing.T) {
 		{"${REGISTRY}/someone/acme", "acme/shop", false},
 		{"ACME/Web", "Acme/shop", true},
 	} {
-		if got := ownImage(c.image, c.repo); got != c.own {
-			t.Errorf("ownImage(%q, %q) = %v, want %v", c.image, c.repo, got, c.own)
+		if got := services.OwnImage(c.image, c.repo); got != c.own {
+			t.Errorf("OwnImage(%q, %q) = %v, want %v", c.image, c.repo, got, c.own)
 		}
 	}
 }

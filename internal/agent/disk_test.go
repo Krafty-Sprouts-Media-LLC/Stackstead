@@ -402,3 +402,69 @@ func TestDiskClearKeepsTheNamesOfAnImageAlreadyGone(t *testing.T) {
 		t.Fatal("the name of an image already gone is no longer tracked")
 	}
 }
+
+// #2083: an app deployed by its image's digest never has a named image; it
+// is Stackstead's all the same once nothing needs it.
+func TestDiskReportOffersATrackedImageThatNeverHadAName(t *testing.T) {
+	r, d := diskFixture(t)
+	d.use.Images = append(d.use.Images, docker.DiskImage{ID: "sha256:olddigest", Refs: []string{"ghcr.io/acme/api@sha256:ccc"}, Size: gb, Unique: gb})
+	r.images["ghcr.io/acme/api@sha256:ccc"] = true
+	rep, err := r.DiskReport(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(rep.Clearable, func(i proto.DiskItem) bool { return i.ID == "sha256:olddigest" }) {
+		t.Fatalf("clearable = %+v, want the old digest among them", rep.Clearable)
+	}
+}
+
+// removingDocker also records what the hourly clean-up removes, and has
+// every image it was asked to pull.
+type removingDocker struct {
+	*diskDocker
+	had   map[string]bool
+	swept []string
+}
+
+func (d *removingDocker) HasImage(_ context.Context, ref string) bool { return d.had[ref] }
+
+func (d *removingDocker) Pull(_ context.Context, ref string, _ *proto.RegistryAuth) error {
+	d.had[ref] = true
+	return nil
+}
+
+func (d *removingDocker) RemoveImage(_ context.Context, ref string) error {
+	d.swept = append(d.swept, ref)
+	return nil
+}
+
+// #2083: a deploy that failed after its download leaves an image no part
+// runs. It is kept a day, then removed; downloading it again on a retry does
+// not make it other software's. One that was here before stays.
+func TestAnImageOfAFailedDeployIsRemovedADayLater(t *testing.T) {
+	r, base := diskFixture(t)
+	d := &removingDocker{diskDocker: base, had: map[string]bool{"redis:8": true}}
+	r.Driver = d
+	ctx := context.Background()
+	const failed = "ghcr.io/acme/web@sha256:fff"
+	for _, i := range []string{failed, failed, "redis:8", ResticImage} {
+		if err := r.pullImage(ctx, i, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r.foreign[failed] || !r.foreign["redis:8"] {
+		t.Fatalf("other software's = %v, want redis:8 and not the deploy's", r.foreign)
+	}
+	delete(r.images, ResticImage) // the fixture tracks it as a part's
+	_ = r.CollectImages(ctx)
+	if slices.Contains(d.swept, failed) {
+		t.Fatal("removed while its deploy may still be on its way")
+	}
+	r.Now = func() time.Time { return time.Now().Add(madeKept + time.Minute) }
+	if err := r.CollectImages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(d.swept, failed) || slices.Contains(d.swept, "redis:8") || slices.Contains(d.swept, ResticImage) {
+		t.Fatalf("removed %v, want the failed deploy's image and not redis:8 or a tool's", d.swept)
+	}
+}

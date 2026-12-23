@@ -25,7 +25,10 @@ const (
 
 // Sync makes one check for each own domain of every running app with a
 // port, or for its temporary address when it has none, and removes checks
-// whose address is gone. A check's path and word are kept.
+// whose address is gone. A check's path and word are kept, and a new check
+// takes them from the part, not from the address (#2007): from another check
+// of the same part, also one whose address is going now, else the path of its
+// health check, else /.
 func Sync(ctx context.Context, q db.Querier) error {
 	rows, err := q.Query(ctx, `select id, workspace_id from services
 		where kind = 'app' and status = 'running' and live_settings is not null
@@ -70,7 +73,15 @@ func Sync(ctx context.Context, q db.Querier) error {
 		}
 		keep[r.id] = addrs
 		for _, a := range addrs {
-			if _, err := q.Exec(ctx, `insert into uptime_checks (id, workspace_id, service_id, address) values ($1, $2, $3, $4)
+			if _, err := q.Exec(ctx, `insert into uptime_checks (id, workspace_id, service_id, address, path, word)
+				select $1, $2, s.id, $4, coalesce(c.path, h.path, '/'), coalesce(c.word, '')
+				from services s
+				left join lateral (select path, word from uptime_checks where service_id = s.id and (path <> '/' or word <> '')
+					order by created_at, address limit 1) c on true
+				left join lateral (select live_settings -> 'health' ->> 'path' as path
+					where live_settings -> 'health' ->> 'kind' = 'http' and live_settings -> 'health' ->> 'path' like '/%'
+					  and coalesce((live_settings -> 'health' ->> 'port')::int, 0) in (0, (live_settings ->> 'port')::int)) h on true
+				where s.id = $3
 				on conflict (service_id, address) do nothing`, uuid.Must(uuid.NewV7()), r.ws, r.id, a); err != nil {
 				return err
 			}
