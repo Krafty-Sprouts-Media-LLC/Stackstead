@@ -1,5 +1,5 @@
-// The frame every page sits in, held to v10 since #2046 step 2 (redesign/v10 navigation.js,
-// navigation.css, workspace.js top8, with ?now=1): the workspace menu folded to its strip, the
+// The frame every page sits in, held to the refreshed v10 (redesign/v10-refresh navigation.js, drawers.js,
+// drawers.css, workspace.js top8; #2046): the workspace menu folded to its strip, the
 // app's own column and the top bar, compared on an app's Deployments tab. The page inside the
 // frame (the app's header and tabs) is still v7's until step 4, and is compared there.
 
@@ -11,7 +11,7 @@ const PHONE_WORDS = 'on a phone the button shows its icon alone, and keeps its w
 
 export const frame = {
 	name: 'frame',
-	drawing: 'v10',
+	drawing: 'v10-refresh',
 	draw: '#/app/telema/deployments',
 	live: '/apps/telema/deployments',
 	// The column lists the page's own sections once the page has handed them over. The pointer
@@ -55,6 +55,12 @@ export const frame = {
 		{ name: 'ask', draw: '.top .ask8' },
 	],
 	deliberate: {
+		'add color': 'white, as every lit row of the menu',
+		'nav-on background-color':
+			'a dark run keeps the deeper violet: white words on the light one are hard to read',
+		'pins-h padding-right': 'the + lines up with the marks under it',
+		'top row-gap': 'one pixel closer, so a longer workspace name fits a phone',
+		'top column-gap': 'one pixel closer, so a longer workspace name fits a phone',
 		'pins-h @icons':
 			'a + opens the list to pin from, as v8 drew it: a pin beside the words did not read as a button (#2141)',
 		...Object.fromEntries(

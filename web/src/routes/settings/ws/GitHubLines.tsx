@@ -2,11 +2,12 @@
 // which accounts are connected, and Share more repositories. Connecting the
 // GitHub App to the installation, replacing it, and unlinking an account open
 // in a side panel.
+
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { api } from '@/api/client'
+import { SidePanel } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import type { Line } from '@/routes/settings/engine'
 import { GitHubSettings } from '@/routes/settings/GitHub'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -74,16 +75,9 @@ export function useGitHubLines(): { lines: Line[]; dialogs: ReactNode } {
 	return {
 		lines,
 		dialogs: admin && (
-			<Sheet open={open} onOpenChange={setOpen}>
-				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
-					<SheetHeader>
-						<SheetTitle>GitHub</SheetTitle>
-					</SheetHeader>
-					<div className="px-4 pb-6">
-						<GitHubSettings />
-					</div>
-				</SheetContent>
-			</Sheet>
+			<SidePanel open={open} onOpenChange={setOpen} icon="github" context="Workspace settings" title="GitHub">
+				<GitHubSettings />
+			</SidePanel>
 		),
 	}
 }

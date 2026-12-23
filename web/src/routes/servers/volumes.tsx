@@ -6,16 +6,17 @@
 // app, that the app's data goes with it. The control server and then the
 // helper check each again right before it goes, and Activity says what was
 // removed. Nothing is ever removed on a schedule.
+
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '@/api/client'
 import type { Server } from '@/api/types'
 import { Confirm7 } from '@/components/confirm7'
 import { Seg } from '@/components/seg'
+import { SidePanel } from '@/components/side-panel'
 import { say } from '@/components/toast7'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { day, gb, shortVolume, size } from '@/lib/format'
 
 /** One volume on the list. size is -1 when it could not be measured. */
@@ -113,16 +114,16 @@ export function UnusedVolumes({
 					Review
 				</button>
 			</p>
-			<Sheet open={open} onOpenChange={setOpen}>
-				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
-					<SheetHeader>
-						<SheetTitle>Volumes nothing uses on {s.name}</SheetTitle>
-					</SheetHeader>
-					<div className="px-4 pb-6">
-						<Review ws={ws} s={s} v={v} />
-					</div>
-				</SheetContent>
-			</Sheet>
+			<SidePanel
+				open={open}
+				onOpenChange={setOpen}
+				icon="database"
+				context={s.name}
+				title={<>Volumes nothing uses on {s.name}</>}
+				wide
+			>
+				<Review ws={ws} s={s} v={v} />
+			</SidePanel>
 		</>
 	)
 }

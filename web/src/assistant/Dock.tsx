@@ -1,4 +1,4 @@
-// The assistant dock, as v6 draws it (redesign/v6 .aipanel):
+// The assistant dock (redesign/v10-refresh drawers.js drawAI, drawers.css):
 // beside the page on wide screens, over it from the right on narrower
 // ones, and the whole screen on a phone. It says what it is
 // about, shows the conversation with a receipt for every tool call, and
@@ -8,7 +8,7 @@
 // month's spending for owners and admins.
 import { useQuery } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
-import { HistoryIcon, PlusIcon, SparklesIcon, XIcon } from 'lucide-react'
+import { HistoryIcon, SparklesIcon } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { projectsQuery, serviceQuery } from '@/api/apps'
 import {
@@ -20,9 +20,13 @@ import {
 	type Receipt,
 } from '@/api/assistant'
 import { lookedAt } from '@/api/mcp'
+import { Glyph } from '@/components/glyph'
 import { Markdown } from '@/components/markdown'
-import { Button } from '@/components/ui/button'
+import { Amount } from '@/components/panel'
+import { PanelHeading } from '@/components/side-panel'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { cn } from '@/lib/utils'
 import { partIdIn } from '@/routes/apps/PartChoice'
 import { serverQuery } from '@/routes/servers/queries'
 import { pageLabel } from '@/shell/nav'
@@ -104,7 +108,7 @@ function Receipts({ list, running }: { list: Receipt[]; running: boolean }) {
 
 function Answer({ item }: { item: Extract<Item, { kind: 'answer' }> }) {
 	return (
-		<div className="grid gap-1.5 justify-self-start rounded-2xl rounded-bl-sm bg-sunken px-3 py-2 max-w-11/12">
+		<div className="grid gap-1.5 rounded-2xl rounded-bl-sm border border-line bg-surface p-3.75 leading-edit">
 			{item.text && <Markdown text={item.text} />}
 			{item.stopped && (
 				<p className="text-note text-ink-3">You stopped this answer. What came before is kept.</p>
@@ -136,7 +140,11 @@ function ItemView({ it, running, conversationId }: { it: Item; running: boolean;
 }
 
 function Card({ children }: { children: React.ReactNode }) {
-	return <div className="grid gap-2 rounded-lg border px-3.5 py-3 text-ui">{children}</div>
+	return (
+		<div className="grid gap-2 rounded-13 border border-line bg-surface p-3.75 text-ui shadow-panel">
+			{children}
+		</div>
+	)
 }
 
 /** A refusal before an answer started, as the drawing's state cards say it. */
@@ -165,10 +173,7 @@ function NotReady({ ws, settings }: { ws: string; settings: AssistantSettings })
 			<Card>
 				<span>Choose your AI provider and paste a key to start. Nothing is sent anywhere until you do.</span>
 				<div>
-					<HrefLink
-						href={`/${ws}/settings/assistant`}
-						className="inline-flex h-8 items-center rounded-lg bg-primary px-3 text-ui font-medium text-primary-foreground"
-					>
+					<HrefLink href={`/${ws}/settings/assistant`} className={cn(buttonVariants(), 'w-fit')}>
 						Set up the assistant
 					</HrefLink>
 				</div>
@@ -311,18 +316,79 @@ export function Dock({ ws }: { ws: string }) {
 	}
 	const last = a.items[a.items.length - 1]
 	const tabs: ['ask' | 'waiting', string][] = [
-		['ask', 'Ask'],
-		['waiting', SUGGESTIONS.length ? `Waiting (${SUGGESTIONS.length})` : 'Waiting'],
+		['ask', 'Conversation'],
+		['waiting', 'Approvals'],
 	]
+	const where = subject?.app
+		? subject.label
+		: [pageLabel(path), subject?.label].filter(Boolean).join(' / ') || 'This workspace'
+	const chips = (
+		<div className="grid gap-2.5">
+			{chipsFor(subject).map((c) => (
+				<button
+					key={c}
+					type="button"
+					disabled={!ready || a.running}
+					onClick={() => void a.ask(c, subject)}
+					className="flex items-start gap-2.5 rounded-13 border border-line bg-surface p-3.75 text-left text-ui leading-normal font-back shadow-panel hover:border-brand hover:bg-brand-soft hover:text-brand disabled:opacity-50"
+				>
+					<Glyph name="arrow" size="sm" className="mt-0.5 shrink-0 text-brand" />
+					{c}
+				</button>
+			))}
+		</div>
+	)
 	return (
-		<aside
-			aria-label="Assistant"
-			className="fixed inset-0 z-40 flex flex-col bg-surface sm:left-auto sm:w-105 sm:border-l sm:shadow-pop xl:static xl:z-auto xl:shrink-0 xl:shadow-none"
-		>
-			<div className="flex h-13.5 shrink-0 items-center gap-2 border-b px-3.5">
-				<SparklesIcon className="size-4" />
-				<b className="text-ui font-semibold">Assistant</b>
-				<div role="tablist" aria-label="Assistant views" className="flex rounded-lg bg-sunken p-0.5">
+		<>
+			{/* Below 1280 px it lies over the page: pressing beside it closes it. */}
+			<button
+				type="button"
+				aria-label="Close the assistant, beside it"
+				tabIndex={-1}
+				onClick={() => a.setOpen(false)}
+				className="fixed inset-0 z-39 bg-slide-veil max-sm:hidden xl:hidden"
+			/>
+			<aside
+				aria-label="Assistant"
+				className="fixed inset-0 z-40 flex flex-col border-line bg-surface wrap-anywhere tracking-body sm:left-auto sm:w-105 sm:border-l sm:shadow-pop xl:static xl:z-auto xl:shrink-0 xl:shadow-none"
+			>
+				<PanelHeading
+					icon="sparkle"
+					context={where}
+					title={<h2>Ask Stackstead</h2>}
+					close={
+						<>
+							{tab === 'ask' && (
+								<>
+									<Recent ws={ws} />
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										aria-label="New conversation"
+										title="New conversation"
+										onClick={a.newConversation}
+									>
+										<Glyph name="plus" size="sm" />
+									</Button>
+								</>
+							)}
+							<Button
+								variant="outline"
+								size="icon"
+								aria-label="Close the assistant"
+								title="Close"
+								onClick={() => a.setOpen(false)}
+							>
+								<Glyph name="x" size="sm" />
+							</Button>
+						</>
+					}
+				/>
+				<div
+					role="tablist"
+					aria-label="Assistant views"
+					className="flex flex-none gap-5.5 border-b border-line px-slide"
+				>
 					{tabs.map(([v, label]) => (
 						<button
 							key={v}
@@ -330,126 +396,89 @@ export function Dock({ ws }: { ws: string }) {
 							role="tab"
 							aria-selected={tab === v}
 							onClick={() => setTab(v)}
-							className={`rounded-md px-2.5 py-1 text-tag font-medium ${tab === v ? 'bg-surface shadow-sm' : 'text-ink-3'}`}
+							className="flex items-center gap-1.75 border-b-2 border-transparent py-3.25 text-ui font-person text-ink-2 aria-selected:border-brand aria-selected:text-brand"
 						>
 							{label}
+							{v === 'waiting' && <Amount>{SUGGESTIONS.length}</Amount>}
 						</button>
 					))}
 				</div>
-				{subject && tab === 'ask' && (
-					<span className="truncate rounded-full bg-brand-soft px-2 py-0.5 text-tag" title={subject.label}>
-						About {subject.label}
-					</span>
-				)}
-				<span className="flex-1" />
-				{tab === 'ask' && (
+				{tab === 'waiting' ? (
+					<div className="scroll-thin grid flex-1 content-start gap-4 overflow-y-auto bg-bg p-slide text-ui">
+						<WaitingList items={SUGGESTIONS} />
+					</div>
+				) : (
 					<>
-						<Recent ws={ws} />
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							aria-label="New conversation"
-							title="New conversation"
-							onClick={a.newConversation}
+						<div
+							ref={body}
+							className="scroll-thin grid flex-1 content-start gap-4 overflow-y-auto overscroll-contain bg-bg p-slide text-ui"
 						>
-							<PlusIcon />
-						</Button>
+							{notReady}
+							{ready && a.items.length === 0 && !a.refusal && (
+								<div>
+									<h3 className="mt-1.25 mb-2 text-h2 font-panel tracking-panel">
+										What would you like to check?
+									</h3>
+									<p className="mb-4.75 leading-edit text-ink-2">
+										Ask why something happened, what changed, or what a chart means. It looks with your access
+										and changes nothing itself; it may suggest one change, and only your Apply makes it.
+									</p>
+									{chips}
+								</div>
+							)}
+							{a.items.map((it, i) => (
+								<ItemView
+									// biome-ignore lint/suspicious/noArrayIndexKey: the conversation only grows, in order
+									key={i}
+									it={it}
+									running={a.running && it === last}
+									conversationId={a.conversationId}
+								/>
+							))}
+							{a.running && last?.kind !== 'answer' && <p className="text-ink-3">Looking…</p>}
+							{a.refusal && <RefusalCard r={a.refusal} settings={s} />}
+						</div>
+						<form onSubmit={submit} className="grid gap-2.5 border-t border-line px-slide py-3.75">
+							{a.items.length > 0 && !a.running && (
+								<details>
+									<summary className="cursor-pointer text-more text-ink-2">Suggested questions</summary>
+									<div className="mt-3 max-h-60 overflow-y-auto">{chips}</div>
+								</details>
+							)}
+							<div className="flex items-center gap-2 rounded-12 border border-line-strong py-1.75 pr-1.75 pl-3.5 transition-edge focus-within:border-brand focus-within:shadow-focus">
+								<input
+									aria-label="Your question"
+									className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-3"
+									placeholder="Ask about your apps and servers"
+									value={question}
+									disabled={!ready}
+									onChange={(e) => setQuestion(e.target.value)}
+								/>
+								{a.running ? (
+									<Button type="button" variant="outline" size="sm" className="h-8" onClick={a.stop}>
+										Stop
+									</Button>
+								) : (
+									<Button type="submit" size="sm" className="h-8" disabled={!ready || !question.trim()}>
+										Ask
+									</Button>
+								)}
+							</div>
+							<span className="text-tag text-ink-3">
+								Looks only. Secret values are never sent; log text is cleaned of known secrets, which cannot
+								catch everything. Answers can be wrong.
+							</span>
+							{s?.canChange && s.keySet && (
+								<span className={'text-tag text-ink-3'}>
+									{MODEL_NAMES[s.model] ?? s.model} · this month {s.allKnown ? '' : 'at least '}
+									{dollars(s.spentMicros)} of {dollars(s.capCents * 10_000)}
+								</span>
+							)}
+						</form>
 					</>
 				)}
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					aria-label="Close the assistant"
-					title="Close"
-					onClick={() => a.setOpen(false)}
-				>
-					<XIcon />
-				</Button>
-			</div>
-			{tab === 'waiting' ? (
-				<div className="grid flex-1 content-start gap-3 overflow-y-auto px-3.5 py-3 text-ui">
-					<WaitingList items={SUGGESTIONS} />
-				</div>
-			) : (
-				<>
-					<div ref={body} className="grid flex-1 content-start gap-3 overflow-y-auto px-3.5 py-3 text-ui">
-						{notReady}
-						{ready && a.items.length === 0 && !a.refusal && (
-							<div className="grid gap-2 text-ink-2">
-								<p>
-									You are on{' '}
-									<b className="font-semibold text-ink">
-										{subject?.app
-											? subject.label
-											: [pageLabel(path), subject?.label].filter(Boolean).join(' / ')}
-									</b>
-									.
-								</p>
-								<p className="text-ink-3">
-									Ask why something happened, what changed, or what a chart means. It looks with your access
-									and changes nothing itself; it may suggest one change, and only your Apply makes it.
-								</p>
-							</div>
-						)}
-						{a.items.map((it, i) => (
-							<ItemView
-								// biome-ignore lint/suspicious/noArrayIndexKey: the conversation only grows, in order
-								key={i}
-								it={it}
-								running={a.running && it === last}
-								conversationId={a.conversationId}
-							/>
-						))}
-						{a.running && last?.kind !== 'answer' && <p className="text-ink-3">Looking…</p>}
-						{a.refusal && <RefusalCard r={a.refusal} settings={s} />}
-					</div>
-					<form onSubmit={submit} className="grid gap-1.5 border-t px-3.5 py-2.5">
-						<div className="flex flex-wrap gap-1.5">
-							{chipsFor(subject).map((c) => (
-								<button
-									key={c}
-									type="button"
-									disabled={!ready || a.running}
-									onClick={() => void a.ask(c, subject)}
-									className="rounded-full border px-2.5 py-1 text-tag text-ink-2 hover:bg-sunken disabled:opacity-50"
-								>
-									{c}
-								</button>
-							))}
-						</div>
-						<div className="flex gap-2">
-							<input
-								aria-label="Your question"
-								className="h-8 min-w-0 flex-1 rounded-lg border bg-surface px-2.5 text-ui outline-none focus-visible:border-ring"
-								placeholder="Ask about your apps and servers"
-								value={question}
-								disabled={!ready}
-								onChange={(e) => setQuestion(e.target.value)}
-							/>
-							{a.running ? (
-								<Button type="button" variant="outline" size="sm" className="h-8" onClick={a.stop}>
-									Stop
-								</Button>
-							) : (
-								<Button type="submit" size="sm" className="h-8" disabled={!ready || !question.trim()}>
-									Ask
-								</Button>
-							)}
-						</div>
-						<span className="text-tag text-ink-3">
-							Looks only. Secret values are never sent; log text is cleaned of known secrets, which cannot
-							catch everything. Answers can be wrong.
-						</span>
-						{s?.canChange && s.keySet && (
-							<span className={'text-tag text-ink-3'}>
-								{MODEL_NAMES[s.model] ?? s.model} · this month {s.allKnown ? '' : 'at least '}
-								{dollars(s.spentMicros)} of {dollars(s.capCents * 10_000)}
-							</span>
-						)}
-					</form>
-				</>
-			)}
-		</aside>
+			</aside>
+		</>
 	)
 }
 

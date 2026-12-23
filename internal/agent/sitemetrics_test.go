@@ -147,7 +147,21 @@ func TestSiteReaderPercentiles(t *testing.T) {
 func TestSiteReaderDropsUnknownHosts(t *testing.T) {
 	r := reader("", histogram("stranger.example", "reverse_proxy", "200", 0.05, 5))
 	_, _ = r.Read(context.Background(), map[string]string{"a.example": "svc"})
-	if got, _ := r.Read(context.Background(), map[string]string{"a.example": "svc"}); len(got) != 0 {
+	got, _ := r.Read(context.Background(), map[string]string{"a.example": "svc"})
+	if len(got) != 1 || got[0].Host != "a.example" {
 		t.Fatalf("got %+v, want hosts Stackstead does not route dropped", got)
+	}
+}
+
+// A quiet address is 0 requests, never left out: left out means not measured (#2157).
+func TestSiteReaderReportsQuietHosts(t *testing.T) {
+	hosts := map[string]string{"a.example": "svc", "never.example": "svc2"}
+	r := reader(histogram("a.example", "reverse_proxy", "200", 0.05, 10))
+	_, _ = r.Read(context.Background(), hosts)
+	got, _ := r.Read(context.Background(), hosts)
+	for _, h := range []string{"a.example", "never.example"} {
+		if x := one(t, got, h); x.Requests != 0 || x.P50Ms != 0 || x.ServiceID != hosts[h] {
+			t.Fatalf("%s = %+v, want 0 requests", h, x)
+		}
 	}
 }

@@ -51,6 +51,6 @@ describe('the Performance figures', () => {
 		expect(niceTop(3170)).toBe(5000)
 		expect(niceTop(86)).toBe(100)
 		expect(niceTop(0)).toBe(1)
-		expect(trendPath([1, null, 1], 0, 2)).toBe('M0.00 90.00M1000.00 90.00')
+		expect(trendPath([1, null, 1], 0, 2)).toBe('M0.00 90.00L0.00 90.00M1000.00 90.00L1000.00 90.00')
 	})
 })

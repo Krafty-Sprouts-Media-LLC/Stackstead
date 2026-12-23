@@ -3,6 +3,7 @@
 // default policy), and (the owner's ruling, 2026-11-23) the other policies and
 // the recovery key. Storages, policies and the key open in a side panel. Test a
 // restore is live (Phase 8 rest): every week, every month, or never.
+
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import {
@@ -15,9 +16,9 @@ import {
 	testsQuery,
 } from '@/api/backups'
 import { Confirm } from '@/components/confirm'
+import { SidePanel } from '@/components/side-panel'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Key } from '@/routes/backups/Key'
 import { Policies } from '@/routes/backups/Policies'
 import { Storage } from '@/routes/backups/Storage'
@@ -234,18 +235,18 @@ export function useBackupLines(): { lines: Line[]; dialogs: ReactNode } {
 						setLowering(null)
 					}}
 				/>
-				<Sheet open={panel !== null} onOpenChange={(o) => !o && setPanel(null)}>
-					<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-3xl">
-						<SheetHeader>
-							<SheetTitle>{panel ? TITLE[panel] : ''}</SheetTitle>
-						</SheetHeader>
-						<div className="px-4 pb-6">
-							{panel === 'storage' && <Storage />}
-							{panel === 'policies' && <Policies />}
-							{panel === 'key' && <Key />}
-						</div>
-					</SheetContent>
-				</Sheet>
+				<SidePanel
+					open={panel !== null}
+					onOpenChange={(o) => !o && setPanel(null)}
+					icon="shield"
+					context="Backups"
+					title={panel ? TITLE[panel] : ''}
+					wide
+				>
+					{panel === 'storage' && <Storage />}
+					{panel === 'policies' && <Policies />}
+					{panel === 'key' && <Key />}
+				</SidePanel>
 			</>
 		),
 	}

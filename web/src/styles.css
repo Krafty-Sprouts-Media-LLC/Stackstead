@@ -32,7 +32,7 @@
 	   themes because the menu is dark in both: the page it leads to, an icon, a row under the pointer,
 	   the New button's edge and icon, a count of open alerts, a live deploy, the control server's health
 	   and your initials. */
-	--rail-on: #6354e7;
+	--rail-on: #6250eb;
 	--rail-bright: #ffffff;
 	--rail-icon: #a6aec7;
 	--rail-hover: #ffffff0c;
@@ -633,6 +633,12 @@
 	--leading-lost: 1.65;
 	--spacing-lost: clamp(32px, 13vh, 160px);
 	--breakpoint-door: 801px;
+	/* A panel that slides in at the right (redesign/v10-refresh drawers.css): its sides and its title. */
+	--spacing-slide: clamp(18px, 2.2vw, 27px);
+	--text-slide: 21px;
+	--text-slide--line-height: 1.28;
+	--tracking-slide: -0.038em;
+	--color-slide-veil: #12163350;
 	/* Add a server's panels (redesign/v10-refresh .joinMain10). */
 	--spacing-join: clamp(18px, 3cqw, 33px);
 	/* Updates (redesign/v10-refresh update.css): the banner's title, its room and the picture's lines. */
@@ -2042,6 +2048,28 @@
 	transition-property: width, box-shadow;
 	transition-duration: 0.16s;
 }
+/* V10's app mark (redesign/v10-refresh controls.css .mark8): one white letter, 43% of the mark's
+   width, on the app's hue. The same darkness for every hue, so the letter reads on yellow too. */
+@utility mark-tile {
+	container-type: inline-size;
+	color: #fff;
+	background: oklch(0.53 0.14 var(--h));
+}
+@utility mark-letter {
+	font-size: 43cqw;
+	line-height: 1;
+	font-weight: 660;
+	letter-spacing: -0.04em;
+}
+/* V10's traffic line in a row (redesign/v10 panels.css .spark8). */
+@utility w-rate {
+	width: clamp(40px, 9cqw, 85px);
+}
+/* V10's chart height (redesign/v10 panels.css .graph8: clamp(140px, 22cqw, 208px)). */
+@utility min-h-graph {
+	min-height: clamp(140px, 22cqw, 208px);
+}
+
 /* V10's gutter beside the top bar's ends (redesign/v10 workspace.css --gutter: clamp(22px, 2.5vw, 44px);
    20px between 1001 and 1170px, 17px and 12px on narrower screens: navigation.css, design.css). */
 @utility px-gutter {

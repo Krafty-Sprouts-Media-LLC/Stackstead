@@ -11,7 +11,7 @@ import { Go } from '@/components/link'
 import { cn } from '@/lib/utils'
 import { atLeast } from '@/workspace'
 
-/** The app's tile: its initials on its hue. */
+/** The app's mark (redesign/v10-refresh identity.js drawMark82): its first letter, white on the app's own colour. */
 export function AppTile({
 	name,
 	large,
@@ -21,6 +21,7 @@ export function AppTile({
 	mark,
 	orb,
 	head,
+	pick,
 }: {
 	name: string
 	large?: boolean
@@ -35,43 +36,36 @@ export function AppTile({
 	orb?: boolean
 	/** The heading of an app's page (redesign/v10 .app-id .mark8): 40px, 11px corners. */
 	head?: boolean
+	/** A choice in a side panel (redesign/v10-refresh drawers.css .picker8 .mark8): 33px, 10px corners. */
+	pick?: boolean
 }) {
-	// Two words give their first letters (Biri Bo: BB); one word its first two (Teme: Te), as v6's tiles.
-	const words = name.split(/[\s_-]+/).filter(Boolean)
-	const initials =
-		(words.length > 1
-			? words
-					.slice(0, 2)
-					.map((w) => w[0].toUpperCase())
-					.join('')
-			: words[0]
-				? words[0][0].toUpperCase() + (words[0][1] ?? '')
-				: '') || '?'
 	return (
 		<span
 			data-v7={large ? 'tile-lg' : tiny ? 'tile-xs' : undefined}
 			className={cn(
-				'hue-tile grid shrink-0 place-items-center font-tile tracking-tile',
+				'mark-tile grid shrink-0 place-items-center',
 				large
-					? 'size-11.5 rounded-13 text-tile-lg font-tile tracking-tile'
+					? 'size-11.5 rounded-13'
 					: orb
-						? 'size-13.25 rounded-card text-lead @max-orbit-m:size-11 @max-orbit-m:text-head'
+						? 'size-13.25 rounded-card @max-orbit-m:size-11'
 						: head
-							? 'size-10 rounded-11 text-head max-md:size-9'
-							: mark
-								? 'size-7.75 rounded-9 text-sline'
-								: row
-									? 'size-5.5 rounded-chip text-chip'
-									: tiny
-										? 'size-4.5 rounded-5 text-tile-xs font-tile tracking-tile'
-										: small
-											? 'size-6.5 rounded-lg text-xs'
-											: 'size-8.5 rounded-lg text-more',
+							? 'size-10 rounded-11 max-md:size-9'
+							: pick
+								? 'size-8.25 rounded-10'
+								: mark
+									? 'size-7.75 rounded-9'
+									: row
+										? 'size-5.5 rounded-chip'
+										: tiny
+											? 'size-5 rounded-chip'
+											: small
+												? 'size-7.25 rounded-lg'
+												: 'size-8.5 rounded-lg text-more',
 			)}
 			style={hueStyle(appHue(name))}
 			aria-hidden="true"
 		>
-			{initials}
+			<span className="mark-letter">{(name.trim()[0] ?? '?').toUpperCase()}</span>
 		</span>
 	)
 }
@@ -82,6 +76,9 @@ export function AppTile({
  * way tab (Overview's last fact opens it); their pages keep their addresses. Domains is
  * named Addresses, at its old address.
  */
+/** The sections listed under Configuration in the frame's column. */
+const SETUP = new Set(['environments', 'way', 'variables', 'domains', 'settings'])
+
 export function AppTabs({
 	ws,
 	app,
@@ -112,16 +109,20 @@ export function AppTabs({
 		['logs', 'Logs', dev],
 		['terminal', 'Terminal', dev],
 		['files', 'Files', true],
+		['environments', 'Environments', true],
+		['way', 'Setup checklist', true],
 		['variables', 'Variables', dev],
 		['domains', 'Addresses', dev],
 		['settings', 'Settings', dev],
 	]
-	const tabs = all.filter(([, , may]) => may)
+	const listing = all.filter(([, , may]) => may)
+	// The row over a narrow page keeps to what is used most: these two are in the column (V7's ruling).
+	const tabs = listing.filter(([id]) => id !== 'environments' && id !== 'way')
 	const href = (id: string) => `${id === 'overview' ? project : `${project}/${id}`}${query}`
 	// The frame's column lists the same sections, the setup ones under Configuration (v10 resource82).
 	const listed = useFrameSections({
 		label: 'App sections',
-		items: tabs.map(([id, name]) => {
+		items: listing.map(([id, name]) => {
 			const changed = (id === 'variables' || id === 'settings') && !!marks?.[id]
 			return {
 				id,
@@ -129,7 +130,7 @@ export function AppTabs({
 				href: href(id),
 				current: id === current,
 				icon: sectionIcon(id),
-				setup: id === 'variables' || id === 'domains' || id === 'settings',
+				setup: SETUP.has(id),
 				...(id === 'deployments' && deploying
 					? { dot: 'run' as const, note: 'a deploy is running' }
 					: changed

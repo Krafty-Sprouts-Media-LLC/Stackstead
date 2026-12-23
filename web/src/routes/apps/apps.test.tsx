@@ -235,6 +235,24 @@ describe('Apps', () => {
 		expect(page().getByRole('link', { name: /^Company website/ })).toBeInTheDocument()
 	})
 
+	it('pins an app from its own page, and lists every app to pin from Manage pins', async () => {
+		localStorage.setItem('stackstead.pins.w1', JSON.stringify([]))
+		api('owner', [booking, website])
+		renderAt('/w1/apps/p1')
+		await userEvent.click(await screen.findByRole('button', { name: 'Pin Booking' }))
+		expect(screen.getByRole('button', { name: 'Unpin Booking' })).toHaveAttribute('aria-pressed', 'true')
+		expect(JSON.parse(localStorage.getItem('stackstead.pins.w1') ?? '')).toEqual(['p1'])
+	})
+
+	it('opens the list of pins from the Apps page', async () => {
+		api('owner', [booking, website])
+		renderAt('/w1/apps')
+		await userEvent.click(await screen.findByRole('button', { name: 'Manage pins' }))
+		const panel = await screen.findByRole('dialog', { name: 'Pinned apps' })
+		expect(within(panel).getByRole('searchbox', { name: 'Find an app' })).toHaveFocus()
+		expect(within(panel).getByText('2 of 2 pinned')).toBeInTheDocument()
+	})
+
 	it('says so when no app matches, and offers an admin Add one', async () => {
 		api('owner', [booking])
 		renderAt('/w1/apps')
@@ -455,12 +473,12 @@ describe('an app whose backups fail but whose parts run (#1637)', () => {
 		expect(rows[0].querySelector('.bg-err, .text-err-ink')).toBeNull()
 	})
 
-	it('shows the sidebar count amber', async () => {
+	it('shows the sidebar dot amber', async () => {
 		api('owner', [booking], failing)
 		renderAt('/w1/apps')
 		await main()
-		const badge = await screen.findByRole('img', { name: '2 backup problems' })
-		expect(badge).toHaveClass('bg-warn-ink')
+		const badge = await screen.findByRole('img', { name: /, backup problem$/ })
+		expect(badge.firstElementChild).toHaveClass('bg-warn')
 	})
 
 	it('says waiting, not failing, while only the key is awaited', async () => {

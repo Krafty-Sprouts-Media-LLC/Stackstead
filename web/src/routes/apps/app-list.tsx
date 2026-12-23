@@ -13,6 +13,7 @@ import { Meter } from '@/components/meter'
 import { StateBadge } from '@/components/panel'
 import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
+import { trendPath } from '@/components/trend-chart'
 import { agoTiny, mem } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
@@ -30,6 +31,8 @@ export interface AppRow {
 	servers: string[]
 	/** Requests in the newest complete minute; undefined when none were reported. */
 	rpm?: number
+	/** Its requests in each complete minute of the last hour, for its small line. */
+	line?: (number | null)[]
 	/** Its newest deployment, if the list read holds one. */
 	last?: WorkspaceDeployment
 	/** Its parts, and the memory they use now. */
@@ -263,7 +266,8 @@ export function AppsBody({
 					<span className="truncate @max-row-m:hidden" title={a.servers.join(', ') || undefined}>
 						{a.servers.join(', ') || '—'}
 					</span>
-					<span className="tabular-nums">
+					<span className="flex items-center gap-2 tabular-nums">
+						<RateLine a={a} className="h-6.75 w-rate @max-perf-s:hidden" />
 						{a.rpm == null ? (
 							<span className="text-ink-3">—</span>
 						) : (
@@ -284,6 +288,30 @@ export function AppsBody({
 				</Go>
 			))}
 		</div>
+	)
+}
+
+/** An app's requests over the last hour as a small line (redesign/v10 performance.js spark8); nothing without two readings. */
+function RateLine({ a, className }: { a: AppRow; className?: string }) {
+	const known = (a.line ?? []).filter((v): v is number => v != null)
+	if (!a.line || known.length < 2) return null
+	return (
+		<svg
+			viewBox="0 0 1000 180"
+			preserveAspectRatio="none"
+			role="img"
+			aria-label={`${a.side.p.name}: requests a minute over the last hour`}
+			className={cn('shrink-0 overflow-visible text-brand', className)}
+		>
+			<path
+				d={trendPath(a.line, 0, Math.max(1, ...known))}
+				className="fill-none stroke-current"
+				strokeWidth={1.6}
+				vectorEffect="non-scaling-stroke"
+				strokeLinejoin="round"
+				strokeLinecap="round"
+			/>
+		</svg>
 	)
 }
 

@@ -147,7 +147,7 @@ describe('The assistant dock', () => {
 		const detail = await screen.findByRole('article', { name: 'Stopped: shop-web' })
 		fireEvent.click(await within(detail).findByRole('button', { name: 'Ask why' }))
 		const dock = await screen.findByRole('complementary', { name: 'Assistant' })
-		expect(within(dock).getByText('About shop-web')).toBeInTheDocument()
+		expect(within(dock).getByText('Alerts / shop-web')).toBeInTheDocument()
 		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
 		const sent = calls.find((c) => c.method === 'POST')?.body as { context: unknown }
 		expect(sent.context).toEqual({ kind: 'investigate', alertId: 'a1' })
@@ -495,16 +495,16 @@ describe('The assistant dock', () => {
 		expect(within(detail).queryByRole('button', { name: 'Ask why' })).not.toBeInTheDocument()
 	})
 
-	it('Waiting says nothing waits yet, and a suggested question asks', async () => {
+	it('Approvals says nothing waits yet, and a suggested question asks', async () => {
 		const a = answer()
 		const calls = api({ [`POST ${W}/assistant/ask`]: a.reply })
 		renderAt('/w1/alerts')
 		const dock = await openDock()
-		fireEvent.click(within(dock).getByRole('tab', { name: 'Waiting' }))
+		fireEvent.click(within(dock).getByRole('tab', { name: /^Approvals/ }))
 		expect(within(dock).getByText('Nothing is waiting for you.')).toBeInTheDocument()
-		fireEvent.click(within(dock).getByRole('tab', { name: 'Ask' }))
+		fireEvent.click(within(dock).getByRole('tab', { name: 'Conversation' }))
 		await waitFor(() => expect(within(dock).getByRole('textbox', { name: 'Your question' })).toBeEnabled())
-		expect(within(dock).getByText(/You are on/)).toBeInTheDocument()
+		expect(within(dock).getByText('What would you like to check?')).toBeInTheDocument()
 		fireEvent.click(within(dock).getByRole('button', { name: 'What needs me today?' }))
 		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
 		a.end()

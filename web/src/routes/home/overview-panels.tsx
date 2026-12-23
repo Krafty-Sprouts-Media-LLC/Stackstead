@@ -102,7 +102,7 @@ const SYMBOL_TONE: Record<AttentionItem['tone'], 'err' | 'warn' | 'brand' | 'ok'
 	ok: 'ok',
 }
 /** How many problems show before "Show all": enough to read, never one hidden without a way to it. */
-export const NEEDS_SHOWN = 5
+export const NEEDS_SHOWN = 3
 
 /** What needs attention (redesign/v10 queue8), with each fix and "Ask why" in place. */
 export function NeedsPanel({

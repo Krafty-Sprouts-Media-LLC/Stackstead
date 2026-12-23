@@ -9,7 +9,14 @@
 // says where each of its entries went. Tokens only: src/test/drift.test.ts holds this file to it.
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import {
+	type PointerEvent as PointerEventOf,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from 'react'
 import { alertCountQuery } from '@/api/alerts'
 import { projectsQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
 import { controlInfoQuery } from '@/api/updates'
@@ -429,6 +436,58 @@ function saveFold(folded: boolean) {
 	}
 }
 
+/** How long the mouse rests on the strip before it opens (redesign/v10-refresh navigation.css .compact82:hover). */
+const REST_MS = 280
+/** Moving sideways faster than this, in pixels between two events, is crossing the strip, not resting on it. */
+const CROSSING = 3
+
+/**
+ * Whether the mouse has settled on the strip. The strip lies beside the page's own menu, so crossing
+ * it on the way there must not open it over what the person is pointing at (#2122); nor may a page
+ * that changes under a still mouse. It closes when the mouse leaves, but not while a menu opened
+ * from it is still open.
+ */
+function useRest(on: boolean) {
+	const [rested, setRestedState] = useState(false)
+	const timer = useRef<number | undefined>(undefined)
+	const setRested = useCallback((v: boolean) => {
+		window.clearTimeout(timer.current)
+		timer.current = undefined
+		setRestedState(v)
+	}, [])
+	useEffect(() => {
+		if (!on) setRested(false)
+		return () => window.clearTimeout(timer.current)
+	}, [on, setRested])
+	useEffect(() => {
+		if (!rested) return
+		const look = (e: PointerEvent) => {
+			const strip = document.querySelector('[data-v7="side"]')
+			if (strip?.contains(e.target as Node) || strip?.querySelector('[aria-expanded="true"]')) return
+			setRested(false)
+		}
+		document.addEventListener('pointermove', look)
+		return () => document.removeEventListener('pointermove', look)
+	}, [rested, setRested])
+	const rest = {
+		onPointerMove: (e: PointerEventOf<HTMLElement>) => {
+			if (!on || rested || e.pointerType === 'touch') return
+			// A menu opened from the strip is drawn elsewhere, but its events come through here too.
+			if (!e.currentTarget.contains(e.target as Node)) return
+			// The browser sends a move with no movement when the page changes under the mouse.
+			if (!e.movementX && !e.movementY) return
+			if (timer.current !== undefined && Math.abs(e.movementX) <= CROSSING) return
+			window.clearTimeout(timer.current)
+			timer.current = window.setTimeout(() => setRested(true), REST_MS)
+		},
+		onPointerLeave: (e: PointerEventOf<HTMLElement>) => {
+			if (rested && e.currentTarget.querySelector('[aria-expanded="true"]')) return
+			setRested(false)
+		},
+	}
+	return [rested, setRested, rest] as const
+}
+
 function Frame({ children }: { children: ReactNode }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	// Settings opens its groups by the address's search part (?sec=), on the same path.
@@ -444,8 +503,7 @@ function Frame({ children }: { children: ReactNode }) {
 	const [open, setOpen] = useState(false)
 	const [folded, setFolded] = useState(savedFold)
 	const [held, setHeld] = useState(false)
-	// The strip also opens while the keyboard is in it. Never for a pointer: it lies beside the page's
-	// own menu, and opening over that hid what the person was pointing at (#2122).
+	// The strip also opens while the keyboard is in it, and when the mouse settles on it.
 	const [focusIn, setFocusIn] = useState(false)
 	const side = useRef<HTMLElement>(null)
 	const me = useMe()
@@ -453,14 +511,19 @@ function Frame({ children }: { children: ReactNode }) {
 	const at = ws ? localAt(path) : undefined
 	const local = at?.kind === 'control' && !me.data?.user.instanceAdmin ? undefined : at
 	const compact = narrow ? !!local : !!local || folded
-	const wide = compact && !narrow && (held || focusIn)
+	const [rested, setRested, rest] = useRest(compact && !narrow)
+	const wide = compact && !narrow && (held || focusIn || rested)
 	const menuOpen = narrow ? open : local ? wide : !folded
-	const close = useCallback((focusButton: boolean) => {
-		setOpen(false)
-		setHeld(false)
-		setFocusIn(false)
-		if (focusButton) document.getElementById('menu-button')?.focus()
-	}, [])
+	const close = useCallback(
+		(focusButton: boolean) => {
+			setOpen(false)
+			setHeld(false)
+			setFocusIn(false)
+			setRested(false)
+			if (focusButton) document.getElementById('menu-button')?.focus()
+		},
+		[setRested],
+	)
 	const onMenu = () => {
 		if (narrow) setOpen((o) => !o)
 		else if (local) setHeld((h) => !h)
@@ -472,7 +535,7 @@ function Frame({ children }: { children: ReactNode }) {
 	// Opening the menu on a phone puts the keyboard in it; Escape closes it and gives the keyboard
 	// back to its button; Tab goes round inside it while it is open (redesign/v10 navigation.js).
 	useEffect(() => {
-		if (!open && !held && !focusIn) return
+		if (!open && !held && !focusIn && !rested) return
 		const t = open ? window.setTimeout(() => focusables(side.current)[0]?.focus(), 30) : undefined
 		const onKey = (e: globalThis.KeyboardEvent) => {
 			if (e.key === 'Escape') {
@@ -503,12 +566,13 @@ function Frame({ children }: { children: ReactNode }) {
 			window.removeEventListener('keydown', onKey, true)
 			document.removeEventListener('pointerdown', onDown)
 		}
-	}, [open, held, focusIn, close])
+	}, [open, held, focusIn, rested, close])
 	// A new page closes the menu that slid in over the last one.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: closing on every change of page is the point.
 	useEffect(() => {
 		setOpen(false)
 		setHeld(false)
+		setRested(false)
 	}, [path, search])
 	// Ctrl K (Cmd K on a Mac) opens Search anything on every page.
 	useEffect(() => {
@@ -553,7 +617,27 @@ function Frame({ children }: { children: ReactNode }) {
 					local ? 'w-71 max-side:w-84.5 max-side:max-w-phone-menu' : compact ? 'w-15.5' : 'w-58',
 				)}
 			>
-				<WorkspaceMenu current={shown} running={running.data?.length ?? 0} compact={compact} wide={wide} />
+				{/* Narrow, the menu slides over the page: this closes it, as pressing beside it does. */}
+				{open && (
+					<button
+						type="button"
+						aria-label="Close navigation"
+						onClick={() => close(true)}
+						className={cn(
+							'absolute top-3 right-3.25 z-10 hidden size-7.5 place-items-center rounded-9 max-side:grid',
+							local ? 'bg-fill text-ink-2' : 'bg-rail-hover text-rail-bright',
+						)}
+					>
+						<Glyph name="x" size="sm" />
+					</button>
+				)}
+				<WorkspaceMenu
+					current={shown}
+					running={running.data?.length ?? 0}
+					compact={compact}
+					wide={wide}
+					rest={rest}
+				/>
 				{local && ws && <LocalNav ws={ws.id} local={local} />}
 			</aside>
 			<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">

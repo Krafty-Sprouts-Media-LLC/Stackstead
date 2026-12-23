@@ -1,5 +1,6 @@
 // V7's find box (redesign/v7 .searchbox .input in a .v7-bar): a 36px field with a
 // magnifier inside its left edge, 280px at most.
+import type { Ref } from 'react'
 import { Glyph } from '@/components/glyph'
 import { cn } from '@/lib/utils'
 
@@ -11,6 +12,8 @@ export function FindBox({
 	className,
 	placeholder,
 	id,
+	tall,
+	inputRef,
 }: {
 	label: string
 	/** Its hint, when it says more than its name (Add an app's "Type to find a repository (try hap)"). */
@@ -18,6 +21,10 @@ export function FindBox({
 	id?: string
 	/** Its width: 280px at most by default (redesign/v7 width:min(280px,100%)); the settings rail's fills its column. */
 	className?: string
+	/** In a side panel (redesign/v10-refresh drawers.css #inspect8 .find82): 41px high, on the page's ground. */
+	tall?: boolean
+	/** The field itself, for a panel that opens with the keyboard in it. */
+	inputRef?: Ref<HTMLInputElement>
 	value: string
 	onChange: (v: string) => void
 }) {
@@ -29,13 +36,17 @@ export function FindBox({
 				className="pointer-events-none absolute top-1/2 left-2.75 -translate-y-1/2 text-ink-3"
 			/>
 			<input
+				ref={inputRef}
 				type="search"
 				id={id}
 				aria-label={label}
 				placeholder={placeholder ?? label}
 				value={value}
 				onChange={(e) => onChange(e.target.value)}
-				className="h-9 w-full rounded-lg bg-surface pr-2.75 pl-8.5 text-ink shadow-edge transition-edge outline-none placeholder:text-ink-3 focus:shadow-focus"
+				className={cn(
+					'w-full pr-2.75 pl-8.5 text-ink shadow-edge transition-edge outline-none placeholder:text-ink-3 focus:shadow-focus',
+					tall ? 'h-10.25 rounded-10 bg-bg' : 'h-9 rounded-lg bg-surface',
+				)}
 			/>
 		</label>
 	)

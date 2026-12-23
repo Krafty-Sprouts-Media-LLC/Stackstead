@@ -67,8 +67,9 @@ type siteTotals struct {
 
 // Read returns each known host's requests since the previous read. The first
 // read only records the starting counts. A host whose counters fell (Caddy
-// restarted) is skipped for that interval. Hosts not in hostToService are
-// dropped.
+// restarted) is skipped for that interval. A host nobody asked for is reported
+// with 0 requests, so a quiet address is told apart from a proxy that could not
+// be read (#2157). Hosts not in hostToService are dropped.
 func (s *SiteReader) Read(ctx context.Context, hostToService map[string]string) ([]proto.SiteSample, error) {
 	body, err := s.Fetch(ctx)
 	if err != nil {
@@ -86,23 +87,21 @@ func (s *SiteReader) Read(ctx context.Context, hostToService map[string]string) 
 	if !primed {
 		return nil, nil
 	}
-	hosts := make([]string, 0, len(now))
-	for h := range now {
+	hosts := make([]string, 0, len(hostToService))
+	for h := range hostToService {
 		hosts = append(hosts, h)
 	}
 	slices.Sort(hosts)
 	var out []proto.SiteSample
 	for _, h := range hosts {
-		svc, ok := hostToService[h]
-		if !ok {
-			continue
-		}
+		svc := hostToService[h]
 		cur, old := now[h], prev[h]
 		if cur.total < old.total {
 			continue // Caddy restarted: its counters started again
 		}
 		d := cur.total - old.total
 		if d == 0 {
+			out = append(out, proto.SiteSample{Host: h, ServiceID: svc})
 			continue
 		}
 		smp := proto.SiteSample{Host: h, ServiceID: svc, Requests: int64(d),

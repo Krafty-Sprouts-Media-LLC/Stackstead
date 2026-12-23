@@ -29,7 +29,7 @@ import { partLabel } from '@/routes/apps/app-state'
 import { backupNote, mainEnv, partBackups, partTrouble } from '@/routes/apps/trouble'
 import { serversQuery } from '@/routes/servers/queries'
 import { usePins } from '@/shell/pins'
-import { APPS_SHOWN, useSideApps } from '@/shell/side-lists'
+import { APPS_SHOWN, PinChooser, useSideApps } from '@/shell/side-lists'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 type Note = { kind: 'todo' | 'exception'; text: string; doneAt: string | null }
@@ -57,6 +57,7 @@ export function AppsPage() {
 	const [scope, setScope] = useState<Scope>('all')
 	const [layout, setLayout] = useState<AppsLayout>('list')
 	const [q, setQ] = useState('')
+	const [pinning, setPinning] = useState(false)
 	const list = projects.data ?? []
 	const byId = new Map(side.list.map((a) => [a.p.id, a]))
 	const use = appUse(overview.data)
@@ -70,6 +71,7 @@ export function AppsPage() {
 				href: `/${w.id}/apps/${p.slug ?? p.id}`,
 				servers: serversOf(p),
 				rpm: overview.data?.appRequests?.[p.id],
+				line: overview.data?.appLines?.[p.id],
 				last: (deps.data ?? []).find((d) => d.projectId === p.id),
 				parts: parts.length,
 				memBytes: use.get(p.id)?.mem ?? 0,
@@ -134,8 +136,17 @@ export function AppsPage() {
 	return (
 		<div className="@container/page tracking-body">
 			<PageHead title="Apps" count={projects.isSuccess ? list.length : undefined}>
-				{add}
+				<div className="flex items-center gap-2">
+					{list.length > 0 && (
+						<Button variant="outline" onClick={() => setPinning(true)} data-v7="pins-btn">
+							<Glyph name="pin" size="sm" />
+							<span className="max-sm:sr-only">Manage pins</span>
+						</Button>
+					)}
+					{add}
+				</div>
 			</PageHead>
+			<PinChooser ws={w.id} open={pinning} onOpenChange={setPinning} />
 			{projects.isPending ? (
 				<Panel label="Apps">
 					<p role="status" className="px-3.75 py-6.25 text-center text-ink-3">

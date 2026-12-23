@@ -97,7 +97,7 @@ describe('control server updates', () => {
 			within(p).getByText(/^Released Nov 22( 2026)?\. Stackstead is backed up first/),
 		).toBeInTheDocument()
 		await userEvent.click(within(p).getByRole('button', { name: 'Release notes' }))
-		const notes = await screen.findByRole('dialog', { name: 'Release notes, v0.3.0-rc.2' })
+		const notes = await screen.findByRole('dialog', { name: 'Release notes' })
 		expect(within(notes).getByText('A backup that was late is told once.')).toBeInTheDocument()
 		await userEvent.keyboard('{Escape}')
 		await waitFor(() => expect(notes).not.toBeInTheDocument())
