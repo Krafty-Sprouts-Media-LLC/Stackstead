@@ -13,8 +13,9 @@ const bundle=read(file)
       'url(data:font/woff2;base64,'+read(font+'.woff2','base64')+')')
     return '<style>\n'+css+'\n</style>'
   })
-  .replace(/<script src="([^"]+)"><\/script>/g,(_,file)=>
-    '<script>\n'+read(file).replace(/<\/script/gi,'<\\/script')+'\n</script>')
+  // Only the opening tag is replaced: the page's own closing tag ends the script put in.
+  .replace(/<script src="([^"]+)">/g,(_,file)=>
+    '<script>\n'+read(file).replace(/<\/script/gi,'<\\/script')+'\n')
   // Open on the example that shows both navigation levels. Explicit deep links win.
   .replace('<body>',()=>route?'<body>\n  <script>if(!location.hash) history.replaceState(null,"","#/'+route+'")</script>':'<body>')
   .replace('</head>',()=>`<style>/*\n${read('LICENSE-Geist.txt')}\n${read('LICENSE-Geist-Mono.txt')}\n*/</style>\n</head>`)
