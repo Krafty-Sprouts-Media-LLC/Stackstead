@@ -169,7 +169,7 @@ describe('Activity', () => {
 		api({ [`GET ${W}/activity?limit=50`]: { body: { items: [item(2, { tag: 'by hand' }), item(1)] } } })
 		renderAt('/w1/activity')
 		expect(await screen.findByText(/deployed shop-web \(2\)/)).toBeInTheDocument()
-		expect(within(await journal()).getAllByText('kingsley@example.com')).toHaveLength(2)
+		expect(within(await journal()).getAllByText('kingsley@example.com', { selector: 'b' })).toHaveLength(2)
 		expect(screen.getByText('by hand')).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Show older' })).not.toBeInTheDocument()
 	})
