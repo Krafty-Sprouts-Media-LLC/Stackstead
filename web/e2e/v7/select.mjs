@@ -84,6 +84,12 @@ export const OWNS = {
 		'web/src/routes/home/overview-layout.ts',
 	],
 	'home-empty': ['web/src/routes/home/FirstRun.tsx'],
+	servers: ['web/src/routes/servers/ServersPage.tsx'],
+	server: ['web/src/routes/servers/ServerPage.tsx', 'web/src/routes/servers/memory.tsx'],
+	'server-logs': ['web/src/routes/servers/OwnLogs.tsx'],
+	'server-terminal': [],
+	control: ['web/src/routes/settings/ws/ControlPage.tsx', 'web/src/routes/settings/ws/ControlCharts.tsx'],
+	'add-server': ['web/src/routes/servers/AddServerPage.tsx'],
 	environments: ['web/src/routes/apps/AppEnvironments.tsx', 'web/src/routes/apps/previews-list.tsx'],
 }
 

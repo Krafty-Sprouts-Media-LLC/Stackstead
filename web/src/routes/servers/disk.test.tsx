@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { say } from '@/components/toast7'
-import { ME, mockApi, renderAt } from '@/test/app'
+import { ME, mockApi, openHistory, renderAt } from '@/test/app'
 
 vi.mock('@/components/toast7', async (orig) => ({
 	...(await orig<typeof import('@/components/toast7')>()),
@@ -78,6 +78,7 @@ describe('What fills the disk', () => {
 	it('shows every group with its size, System and Free; a viewer cannot clear', async () => {
 		api('viewer')
 		renderAt('/w1/servers/sv1')
+		await openHistory()
 		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
 		const legend = await within(sec).findByRole('list')
 		const rows = within(legend)
@@ -105,6 +106,7 @@ describe('What fills the disk', () => {
 			[`GET ${W}/servers/sv1/disk`]: { body: { ...DISK, nameless: 2 * GiB, canClear: true, clearable: [] } },
 		})
 		renderAt('/w1/servers/sv1')
+		await openHistory()
 		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
 		expect(
 			await within(sec).findByText(
@@ -116,6 +118,7 @@ describe('What fills the disk', () => {
 	it('an admin sees what Clear removes and agrees first', async () => {
 		const calls = api('admin')
 		renderAt('/w1/servers/sv1')
+		await openHistory()
 		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
 		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' }))
 		const dlg = await screen.findByRole('alertdialog')
@@ -156,6 +159,7 @@ describe('What fills the disk', () => {
 			},
 		})
 		renderAt('/w1/servers/sv1')
+		await openHistory()
 		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
 		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' }))
 		const dlg = await screen.findByRole('alertdialog')
@@ -198,6 +202,7 @@ describe('What fills the disk', () => {
 			},
 		})
 		renderAt('/w1/servers/sv1')
+		await openHistory()
 		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
 		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' }))
 		const dlg = await screen.findByRole('alertdialog')

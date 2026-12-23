@@ -7,6 +7,21 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-23
+
+The server pages in the new design. Update with the **Update** button; helpers update themselves.
+
+### Changes
+
+- **Servers in the new design** (#2046, step 5 of the v10 redesign): **Servers**, one server, the control server and **Add a server**. Everything they did is still there.
+  - **Servers** shows a card for each server with its CPU, memory and disk, and **Apps by server** shows which app runs where.
+  - A server's **Overview** starts with what needs you, then **Memory allocation**: what each app, Stackstead, the system and the free room take of its memory now. **Capacity planner** says how many copies of a size would still fit; it is an estimate and reserves nothing. **Apps on this server** links to each app's logs. The charts, what fills the disk and the server's facts are at the foot, under **Resource history, storage and what it is**.
+  - When a server's disk is 80% full or more, its page says so at the top, with **Review clean-up**.
+  - **Logs** of a helper and of the control server show the newest line first, and a line opens **Log context**, the lines around it.
+  - **Terminal** uses the whole width, with its quick commands below.
+  - **Add a server** shows where you are, what you need first and what the command does.
+  - The control server's page shows the servers it looks after beside what it is.
+
 ## [2.9.0] - 2026-12-23
 
 The rest of an app's pages in the new design, from **Deployments** to **Addresses**. Update with the **Update** button; helpers update themselves.

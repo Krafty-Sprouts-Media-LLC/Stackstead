@@ -458,6 +458,15 @@
 	--container-orbit-xs: 360px;
 	--color-veil: var(--veil);
 	--color-disk-kept: var(--disk-kept);
+	/* The apps in a server's memory bar, biggest first (redesign/v10 operations.js colors81). */
+	--color-share-1: #7765ed;
+	--color-share-2: #21a77e;
+	--color-share-3: #468be7;
+	--color-share-4: #ea8869;
+	--color-share-5: #d5609a;
+	--color-share-6: #17aabd;
+	--color-share-7: #bf9030;
+	--color-share-8: #9760ce;
 	--color-fill: var(--sunken);
 	--color-fill-2: var(--fill-2);
 	--color-part: var(--part);
@@ -902,6 +911,13 @@
 @utility grid-cols-line {
 	grid-template-columns: 92px 112px 54px minmax(0, 1fr) 16px;
 }
+/* A line of Stackstead's own log (redesign/v10 ownLog10): one program writes it, so no part. */
+@utility grid-cols-line-own {
+	grid-template-columns: 92px 54px minmax(0, 1fr) 16px;
+}
+@utility grid-cols-line-own-bare {
+	grid-template-columns: 54px minmax(0, 1fr) 16px;
+}
 @utility grid-cols-line-bare {
 	grid-template-columns: 112px 54px minmax(0, 1fr) 16px;
 }
@@ -1020,6 +1036,35 @@
 @utility grid-cols-cards {
 	grid-template-columns: repeat(auto-fit, minmax(min(228px, 100%), 1fr));
 }
+/* What uses a server's memory, named (redesign/v10 .legend81), and the planner's two fields (.projection81). */
+@utility grid-cols-memory {
+	grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+}
+@utility grid-cols-planner {
+	grid-template-columns: minmax(70px, 1fr) minmax(0, 1.5fr);
+}
+/* An app on a server: its name, its CPU, its memory, its parts, its logs (redesign/v10 .usage81). */
+@utility grid-cols-hosting {
+	grid-template-columns: 1.7fr 0.8fr 1.4fr 0.6fr auto;
+}
+@utility grid-cols-hosting-s {
+	grid-template-columns: 1fr 1.6fr 0.6fr;
+}
+/* The control server's page (redesign/v10 welcome.css .ctlGrid11, .looks11>a): the servers beside what it
+   is, and one server's row: its mark, name, state, helper, answer time and apps, its arrow. */
+@utility grid-cols-control {
+	grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr);
+}
+@utility grid-cols-looks {
+	grid-template-columns: 34px minmax(110px, 1.3fr) minmax(120px, 1fr) 74px 84px 50px 16px;
+}
+@utility grid-cols-looks-s {
+	grid-template-columns: 34px minmax(0, 1fr) auto;
+}
+/* A form beside what to know before it (redesign/v10 creation.css .split10). */
+@utility grid-cols-split10 {
+	grid-template-columns: minmax(0, 1.92fr) minmax(315px, 1fr);
+}
 @utility grid-cols-fleet {
 	grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
 }
@@ -1027,7 +1072,7 @@
 	grid-template-columns: 158px 1fr;
 }
 @utility grid-cols-hosted {
-	grid-template-columns: repeat(auto-fill, minmax(134px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr));
 }
 @utility grid-cols-load {
 	grid-template-columns: 60px 1fr 34px;
@@ -1044,6 +1089,27 @@
 	background-image: radial-gradient(var(--line-strong) 0.85px, transparent 1px);
 	background-size: 14px 14px;
 	background-position: 0 0;
+}
+/* The line from a server to its apps (redesign/v10 .map8 section>div:before): across, or down when they stack. */
+@utility host-line {
+	&::before {
+		content: "";
+		position: absolute;
+		top: 50%;
+		left: -32px;
+		width: 32px;
+		border-top: 2px solid var(--line-strong);
+	}
+	@container (max-width: 570px) {
+		&::before {
+			top: -14px;
+			left: 50%;
+			width: auto;
+			height: 14px;
+			border-top: 0;
+			border-left: 2px solid var(--line-strong);
+		}
+	}
 }
 /* The timeline's thread between its symbols (redesign/v10 .timeline8 li:before). */
 @utility timeline {

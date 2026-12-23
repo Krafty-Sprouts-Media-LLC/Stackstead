@@ -173,8 +173,7 @@ describe('server software', () => {
 			},
 		})
 		renderAt('/w1/servers/s1')
-		const panel = await screen.findByRole('region', { name: 'What runs here' })
-		expect(within(panel).getByText(/29\.9\.3 is current/)).toBeInTheDocument()
+		const panel = await screen.findByRole('article', { name: 'Docker Engine is behind: 29.9.3 is current' })
 		expect(within(panel).getByText(/apt-get install --only-upgrade docker-ce/)).toBeInTheDocument()
 		// Stackstead does not claim to keep Docker Engine up to date.
 		expect(within(panel).queryByText(/keeps these up to date/)).not.toBeInTheDocument()

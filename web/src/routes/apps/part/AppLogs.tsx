@@ -12,6 +12,7 @@ import {
 	type KeptLine,
 	type LogBucket,
 	type LogCountByPart,
+	logsAround,
 	type MissingServer,
 	type StoppedCopy,
 	searchLogs,
@@ -22,9 +23,9 @@ import {
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { copy } from '@/components/copy'
 import { Glyph } from '@/components/glyph'
+import { LogLine as ConsoleLine, levelOf, QUIET } from '@/components/log-line'
 import {
 	byTime,
-	clock,
 	dayOf,
 	download,
 	hhmm,
@@ -65,10 +66,6 @@ const LEVELS: [Level, string][] = [
 	['warn', 'Warnings'],
 	['info', 'Info'],
 ]
-/** A line's level as the panel names it: the ones that say nothing are information. */
-const levelOf = (r: { level?: string }): Exclude<Level, 'all'> =>
-	r.level === 'error' || r.level === 'warn' ? r.level : 'info'
-
 /** What the page around the panel asks it to show; `n` grows with each ask. */
 export interface LogAsk {
 	n: number
@@ -755,7 +752,14 @@ export function AppLogs({
 								{bannerText(r.copy, r.part || r.copy.part)}
 							</div>
 						)}
-						<Line r={r} who={partName(r)} times={times} wrap={wrap} onOpen={() => setContext(r)} />
+						<ConsoleLine
+							r={r}
+							who={partName(r)}
+							old={!!r.copy}
+							times={times}
+							wrap={wrap}
+							onOpen={() => setContext(r)}
+						/>
 					</Fragment>
 				))}
 			</div>
@@ -775,9 +779,9 @@ export function AppLogs({
 				Secrets show as •••• here. Lines of a copy that stopped stay 7 days. Times are in {tzOffset()}.
 			</p>
 			<LogContext
-				ws={w.id}
 				part={context?.part ?? ''}
-				partId={context?.partId ?? ''}
+				aroundKey={['app-logs-around', w.id, context?.partId]}
+				around={(cursor) => logsAround(w.id, context?.partId ?? '', cursor)}
 				line={context}
 				near={context ? near(context) : []}
 				link={context ? linkOf(context) : ''}
@@ -793,84 +797,6 @@ export function AppLogs({
 				onClose={() => setContext(null)}
 			/>
 		</Panel>
-	)
-}
-
-/** A quiet line in the console, in place of the log. */
-const QUIET = 'px-5.5 py-2.5 font-sans text-console-mute @max-dash-m/page:px-4'
-
-/** One line (redesign/v10 .log81): its time, part, level and words. Pressing it opens its context, by
- * the arrow for a keyboard; choosing some of its words with the pointer does not. */
-function Line({
-	r,
-	who,
-	times,
-	wrap,
-	onOpen,
-}: {
-	r: Row
-	who: string
-	times: boolean
-	wrap: boolean
-	onOpen: () => void
-}) {
-	const level = levelOf(r)
-	return (
-		// biome-ignore lint/a11y/noStaticElementInteractions: the arrow button is the way in for a keyboard.
-		// biome-ignore lint/a11y/useKeyWithClickEvents: as above.
-		<div
-			data-v7={r.copy ? 'log-line-old' : `log-line-${level}`}
-			onClick={() => !window.getSelection()?.toString() && onOpen()}
-			className={cn(
-				'grid cursor-pointer items-baseline gap-3 px-5.5 py-1.75 hover:bg-console-hover @max-dash-m/page:px-4 @max-stage:gap-x-2.5 @max-stage:gap-y-1',
-				times
-					? 'grid-cols-line @max-stage:grid-cols-line-m @max-stage-s:grid-cols-line-s'
-					: 'grid-cols-line-bare @max-stage:grid-cols-line-s',
-				level === 'error' && 'bg-console-err-soft text-console-err',
-				level === 'warn' && 'text-console-warn',
-				r.copy && 'shadow-log-old',
-			)}
-		>
-			{times && (
-				<time
-					dateTime={r.at}
-					data-tip={`${dayOf(r.at)}, ${clock(r.at)}`}
-					className="text-console-mute tabular-nums @max-stage-s:col-span-full"
-				>
-					{clock(r.at)}
-				</time>
-			)}
-			<b className="truncate font-normal text-console-part">{who}</b>
-			<em
-				className={cn(
-					'font-sans text-tag font-medium uppercase not-italic',
-					level === 'info' && 'text-console-mute',
-				)}
-			>
-				{level}
-			</em>
-			<span
-				data-v7="log-words"
-				className={cn(
-					'min-w-0 @max-stage:col-span-full @max-stage:row-start-2',
-					times && '@max-stage-s:row-start-3',
-					wrap ? 'wrap-anywhere whitespace-pre-wrap' : 'truncate whitespace-pre',
-				)}
-			>
-				{r.text}
-			</span>
-			<button
-				type="button"
-				aria-label={`Lines around ${clock(r.at)} in ${who}`}
-				className="self-start text-console-mute hover:text-console-ink"
-				onClick={(e) => {
-					e.stopPropagation()
-					onOpen()
-				}}
-			>
-				<Glyph name="right" size="sm" />
-			</button>
-		</div>
 	)
 }
 

@@ -14,7 +14,7 @@ description: Connect a server to Stackstead with one command, then watch its CPU
 ## Steps
 
 1. In the dashboard, choose **New**, then **Server** (or open **Servers** and choose **Add a server**).
-2. Under **Name it, and what it will do**, enter a **Server name**, for example `app-02`. Use lowercase letters, numbers and hyphens. The name is shown in the dashboard; the machine's own hostname is not changed.
+2. Under **Name**, enter a **Server name**, for example `app-02`. Use lowercase letters, numbers and hyphens. The name is shown in the dashboard; the machine's own hostname is not changed.
 3. Under **Run this on it, as root**, the page shows the install command as soon as the name is valid. You get a command like this:
 
    ```sh
@@ -39,7 +39,7 @@ Connected. This server now appears in your dashboard.
 
 The installer first brings the system up to date, keeping your existing configuration files, and turns on nightly security updates (Ubuntu's and Debian's own `unattended-upgrades`, security fixes only). It never restarts the server; when an update needs a restart, it says so. To leave automatic updates as they were, add `--no-auto-updates` after `sh -s --`.
 
-In the dashboard, the page changes from *Copy the command; this page moves on by itself when the server calls in.* to *app-02 called in.*, and offers **Add its first app** and **Open app-02**. Within a minute the server page shows CPU, memory and disk use, with charts for the last hour up to the last 30 days.
+In the dashboard, the page moves on by itself: it says *app-02 called in.*, and offers **Add its first app** and **Open app-02**. Within a minute the server page shows CPU, memory and disk use, with charts for the last hour up to the last 30 days.
 
 Each server shows one of four states:
 
@@ -50,8 +50,10 @@ Each server shows one of four states:
 
 ## Read a server's page
 
-- **System** says which system the server runs, and under it when security updates install: **Security updates at 04:10 your time** (the time of the next nightly run, in your time zone), **Security updates run by themselves** (on, but the time is not known or has passed), or **Security updates are off on this server**. Stackstead only looks: it never changes the server's settings. "On" is said only when `unattended-upgrade` is installed, apt's setting turns it on, and the systemd timer that runs it is enabled. Nothing is said when the helper cannot tell (a system that is not apt-based, or has no systemd), or when the helper is older than 1.7.0.
-- The memory card says the server's **room for new apps**: its memory, less the most it really used in the last 7 days, less what is kept free for the system and builds. Under each app, **What runs here** shows its memory used / limit and its CPU. The line under the list says what is kept free and what Stackstead itself uses (its helper, its web proxy, its builds and Docker); a helper older than 1.7.0 does not say. See [Memory: limits and room](/make-your-app-ready/#memory-limits-and-room).
+- **Memory allocation** shows what uses the server's memory now: each app, Stackstead itself (its helper, its web proxy, its builds and Docker; a helper older than 1.7.0 does not say), the system, what is kept free, and **Room** for new apps: the server's memory, less the most it really used in the last 7 days, less what is kept free for the system and builds. See [Memory: limits and room](/make-your-app-ready/#memory-limits-and-room).
+- **Capacity planner** says how many copies of a size would still fit. It is an estimate, and it reserves nothing.
+- **Apps on this server** shows each app's CPU, memory used / limit and parts, with its logs one press away.
+- **Resource history, storage and what it is** opens the charts, what fills the disk and the server's facts. Under **System** it says which system the server runs, and under it when security updates install: **Security updates at 04:10 your time** (the time of the next nightly run, in your time zone), **Security updates run by themselves** (on, but the time is not known or has passed), or **Security updates are off on this server**. Stackstead only looks: it never changes the server's settings. "On" is said only when `unattended-upgrade` is installed, apt's setting turns it on, and the systemd timer that runs it is enabled. Nothing is said when the helper cannot tell (a system that is not apt-based, or has no systemd), or when the helper is older than 1.7.0.
 - To see what fills the disk, see [A server's disk](/server-disk/).
 
 ## Rename or remove a server
