@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-23
+
+The rest of an app's pages in the new design, from **Deployments** to **Addresses**. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **An app's pages in the new design** (#2046, step 4b of the v10 redesign): **Deployments**, one deployment, **Metrics**, **Logs**, **Terminal**, **Files**, **Variables** and **Addresses**. Everything they did is still there.
