@@ -11,8 +11,7 @@
 		"check": "biome check .",
 		"format": "biome check --write .",
 		"preview": "vite preview",
-		"visual": "node visual/compare.mjs",
-		"visual:v7": "node visual/compare.mjs addresses7 --v7 --strict"
+		"visual": "node visual/compare.mjs"
 	},
 	"dependencies": {
 		"@base-ui/react": "^1.9.0",

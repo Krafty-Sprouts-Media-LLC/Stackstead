@@ -7,6 +7,21 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changes
+
+- **Apps, Deployments, Alerts, Activity, Addresses and Backups in the new design** (#2046, step 7 of the v10 redesign, its first part). Every page is at the same address and does what it did.
+  - **Apps:** show them as a list, cards or a map by server, and sort the list by its columns. **Pinned** shows the apps in your menu. **Needs you** is now called **Needs attention**. The numbers that stood over the list are beside the title, on the filters and under the list.
+  - **Deployments:** one list, with **Deploying**, **Live** and **Failed** to narrow it.
+  - **Alerts:** **Open** and **Resolved** are two tabs of one list; **Resolved** is what ended in the last 7 days (it was called **Ended**). **Notifications** goes to who hears about them.
+  - **Activity:** grouped by day. Search it, choose a person or a system, or choose a date; **Inspect** opens what a line is about.
+  - **Addresses:** the ones that need you come first, each with what is wrong and its fix right under it. Find one by its name or its app.
+  - **Backups:** find an app or a database, or show only databases or file storage.
+
+### Fixes
+
+- The **+** beside **Pinned apps** in the sidebar is back: press it to choose which apps are pinned. The new design had hidden it behind a pin icon (#2141).
+- **Backups**: the reason a backup is late is no longer cut off at the edge when an app is opened, and the page no longer says every backup finished on a night when one failed.
+
 ## [2.11.1] - 2026-12-23
 
 A fix for the **Addresses** page. Update with the **Update** button; helpers update themselves.

@@ -20,7 +20,7 @@ description: Back up every service's database, files and settings to S3-compatib
 
 ## Add a storage
 
-1. Open **Backups**, then **Storage**, and choose **Add storage**.
+1. Open **Backups**, then **Schedule and storage**, and choose **Add storage**.
 2. Enter a **Name** (for example `B2 main`), the provider's **Address** (for example `s3.eu-central-003.backblazeb2.com`), the **Bucket**, and the **Region** if your provider asks for one.
 3. Paste the **Access key ID** and the **Secret key**. The secret key is stored sealed and never shown again.
 4. Optional: the **Size limit** you set with your provider. You are warned at 80% and alerted at 95%.
@@ -30,7 +30,7 @@ description: Back up every service's database, files and settings to S3-compatib
 
 - The storage shows **Working**.
 - The first time, Stackstead makes the backup key and the **Daily** policy: every day at 03:00 UTC, keeping 7 daily, 4 weekly and 6 monthly restore points. Every service follows it, and every new service does too.
-- Within a minute, each service that has been deployed has its first backup. A part never deployed has nothing to back up yet, so it is left until its first deploy. **Backups**, **Coverage** shows each service **Covered** when every part has a fresh copy in every storage of its policy.
+- Within a minute, each service that has been deployed has its first backup. A part never deployed has nothing to back up yet, so it is left until its first deploy. **Backups** lists each app under **What is backed up**, with when its last backup finished. An app that needs you says why there: a part is late, or is not in every storage of its policy.
 
 ## Read what is protected
 
@@ -46,7 +46,7 @@ description: Back up every service's database, files and settings to S3-compatib
 
 ## Policies
 
-Open **Backups**, then **Policies**, to add a policy or change one. On a service's **Backups** section, an admin chooses its policy. A database backs up its dump and settings; an app backs up its files and settings.
+Open **Backups**, then **Schedule and storage**, to add a policy or change one. On a service's **Backups** section, an admin chooses its policy. A database backs up its dump and settings; an app backs up its files and settings.
 
 A policy has a **Name**, a schedule, the **keeps**, and the **Storages** it sends to.
 
@@ -244,7 +244,7 @@ On **Runs**, or a service's **Backups**, an admin chooses **Keep for good** on a
 
 If every server that holds the key were lost, only the recovery kit could open your backups.
 
-1. An **owner** opens **Backups**, then **Recovery key**, and chooses **Show recovery key**. Showing it is kept in Activity.
+1. An **owner** opens **Backups**, then **Schedule and storage**, finds the recovery key and chooses **Show recovery key**. Showing it is kept in Activity.
 2. The browser makes a one-time lock, a server locks the key to it, and only your browser opens it. Choose **Download kit**.
 3. Keep the file somewhere other than Stackstead and its servers: a password manager, or a printed copy somewhere safe.
 

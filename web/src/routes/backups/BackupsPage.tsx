@@ -337,7 +337,10 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 						<PanelNote>No app keeps data on a server yet, so there is nothing to back up.</PanelNote>
 					) : (
 						<>
-							<div data-v7="backups-bar" className="border-t border-line px-5.5 py-3 @max-dash-m/page:px-4">
+							<div
+								data-v7="backups-bar"
+								className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5.5 py-3 @max-dash-m/page:px-4"
+							>
 								<Seg
 									label="Show"
 									value={scope}

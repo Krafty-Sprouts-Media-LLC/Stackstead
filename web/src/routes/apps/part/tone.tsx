@@ -10,6 +10,19 @@ const DOT: Record<string, DotTone> = { ok: 'ok', warn: 'warn', err: 'err', run: 
 export const dot = (t: string | undefined): DotTone => (t && DOT[t]) || 'off'
 
 /** A state word in an old tone (the services queries' words). */
-export function ToneWord({ tone, children }: { tone: string | undefined; children: ReactNode }) {
-	return <StateWord tone={dot(tone)}>{children}</StateWord>
+export function ToneWord({
+	tone,
+	children,
+	wrap,
+}: {
+	tone: string | undefined
+	children: ReactNode
+	/** A sentence, not a word: it wraps instead of running off a narrow panel. */
+	wrap?: boolean
+}) {
+	return (
+		<StateWord tone={dot(tone)} className={wrap ? 'items-start whitespace-normal' : undefined}>
+			{children}
+		</StateWord>
+	)
 }

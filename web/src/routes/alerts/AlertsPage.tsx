@@ -300,7 +300,7 @@ function OpenProblem({ a, app, explainedBy }: { a: Alert; app?: string; explaine
 					<small className="block text-note leading-small8 wrap-anywhere text-ink-3">{facts}</small>
 				</div>
 			</div>
-			<p data-v7="case-p" className="mt-1.25 max-w-180 text-more leading-relaxed text-ink-2">
+			<p data-v7="case-p" className="mt-1.25 max-w-180 text-more leading-edit text-ink-2">
 				{cause}
 				{likely} {a.todo}
 			</p>

@@ -5,11 +5,11 @@
 // and `deliberate` names a difference kept on purpose, with its reason.
 import { addApp7 } from './add-app.mjs'
 import { addresses7, deployments, files7, logs, metrics7, terminal7, variables7 } from './app-tools.mjs'
-import { appsFind7 } from './apps-find.mjs'
 import { environments } from './environments.mjs'
 import { frame } from './frame.mjs'
 import { home } from './home.mjs'
 import { homeEmpty7 } from './home-empty.mjs'
+import { activityList, addressList, alertList, appList, backupList, deploymentList } from './lists.mjs'
 import { map7, mapProxy7 } from './map.mjs'
 import { overview } from './overview.mjs'
 import { restore7 } from './restore.mjs'
@@ -31,7 +31,6 @@ export const PAGES = [
 	wsSettings,
 	serverSettings,
 	controlSettings,
-	appsFind7,
 	map7,
 	mapProxy7,
 	restore7,
@@ -44,4 +43,10 @@ export const PAGES = [
 	serverTerminal,
 	control,
 	addServer,
+	appList,
+	deploymentList,
+	alertList,
+	activityList,
+	addressList,
+	backupList,
 ]

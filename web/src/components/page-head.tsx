@@ -46,7 +46,7 @@ export function PanelBar({ children, v7 }: { children: ReactNode; v7?: string })
 	return (
 		<header
 			data-v7={v7}
-			className="flex min-h-16.25 flex-wrap items-center justify-between gap-2 px-5.5 py-3.25 max-page:min-h-14.25 @max-dash-m/page:px-4"
+			className="flex min-h-16.25 flex-wrap items-center justify-between gap-2.5 px-5.5 py-3.25 max-page:min-h-14.25 @max-dash-m/page:px-4"
 		>
 			{children}
 		</header>
