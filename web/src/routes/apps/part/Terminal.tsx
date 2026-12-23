@@ -1,9 +1,9 @@
-// An app's Terminal, v10 (redesign/v10 interiors.js tabTerminal7 over v7's tools7.js): the app's parts
-// on its server as buttons in a row with their state and what opens in each (a shell, psql or
-// redis-cli; a stopped part cannot be chosen), the terminal under them, with Copy 1, Copy 2 for a part
-// that runs several copies, then quick commands for that kind of part (one press types one at the
-// prompt, it does not run) and what is kept. The part chosen is kept in the address as ?part=. Parts
-// off the server (R2) are not listed: there is nothing to open a shell in.
+// An app's Terminal (redesign/v10-refresh refresh-tools.js termDesk10): the app's parts on its server as
+// buttons in a row with their state and what opens in each (a shell, psql or redis-cli; a stopped part
+// cannot be chosen), the terminal under them, with Copy 1, Copy 2 for a part that runs several copies, and
+// beside it quick commands for that kind of part (one press types one at the prompt, it does not run) and
+// what is kept. The part chosen is kept in the address as ?part=. Parts off the server (R2) are not
+// listed: there is nothing to open a shell in.
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
@@ -13,7 +13,7 @@ import { insideTablesQuery } from '@/api/inside'
 import { Dot } from '@/components/dot'
 import { Empty } from '@/components/empty'
 import { Glyph, type GlyphName } from '@/components/glyph'
-import { PlaceButton, Places, QuickCommands, type Try } from '@/components/places'
+import { PlaceButton, Places, TermDesk, type Try } from '@/components/places'
 import { Seg } from '@/components/seg'
 import { TerminalBox } from '@/components/terminal/Terminal'
 import type { Opened } from '@/components/terminal/useTerminal'
@@ -164,11 +164,22 @@ export function TerminalTab({
 		return `A shell inside ${chosen.name}${n > 1 ? `, copy ${o.copy ?? copy} of ${n}` : ''}. Type help.`
 	}
 	return (
-		<div data-v7="terminal" className="grid min-w-0 grid-cols-1 gap-4">
-			<Places cap="Connect to">
+		<TermDesk
+			tries={tries}
+			onTry={(c) => type.current?.(c)}
+			note={
+				<>
+					It opens inside the running part on {env.serverName}. Everything typed is in Activity. A command
+					that deletes data is stopped and asks first.
+					{shell && ' Files changed here are gone at the next deploy.'}
+				</>
+			}
+		>
+			<Places cap="Connect to" quiet>
 				{parts.map((x) => (
 					<PlaceButton
 						key={x.id}
+						large
 						on={x.id === chosen.id}
 						disabled={!canOpen(x)}
 						mark={<Dot tone={partState(x).tone} />}
@@ -203,12 +214,6 @@ export function TerminalTab({
 					</span>
 				}
 			/>
-			{tries.length > 0 && <QuickCommands tries={tries} onTry={(c) => type.current?.(c)} />}
-			<p className="px-2 text-fine leading-normal text-ink-3">
-				It opens inside the running part on {env.serverName}. Everything typed is in Activity. A command that
-				deletes data is stopped and asks first.
-				{shell && ' Files changed here are gone at the next deploy.'}
-			</p>
-		</div>
+		</TermDesk>
 	)
 }

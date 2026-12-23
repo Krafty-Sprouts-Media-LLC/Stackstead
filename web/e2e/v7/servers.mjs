@@ -185,14 +185,19 @@ export const serverTerminal = page(
 	'server-terminal',
 	'server/apps-01/terminal',
 	'/servers/apps-01/terminal',
-	't7-panel',
+	'term-desk',
 	[
+		{ name: 'term-desk', draw: '.termdesk10', skip: WIDTH },
 		{ name: 't7-panel', draw: '.t7-panel' },
-		{ name: 't7-top', draw: '.t7-top' },
-		{ name: 'commands', draw: '.commands82' },
-		{ name: 'command', draw: '.commands82 .t7-try' },
+		{ name: 'commands', draw: '.termShelf10' },
+		{ name: 'command', draw: '.termShelf10 .t7-try' },
 	],
-	{ 't7-panel min-height': MIN },
+	{
+		't7-panel min-height': MIN,
+		'command grid-template-columns':
+			'the shelf is two pixels wider in the drawing, which draws its hairline inside',
+	},
+	{ drawing: 'v10-refresh' },
 )
 
 export const control = page(

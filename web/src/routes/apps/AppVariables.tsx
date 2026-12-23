@@ -249,7 +249,7 @@ function Row({
 			data-v7="v7-row"
 			data-name={name}
 			className={cn(
-				'group/row relative grid min-h-12 grid-cols-vars items-center gap-x-4.5 gap-y-1 border-t border-line px-4.5 py-3 transition-bg first-of-type:border-t-0 hover:bg-fill @max-fold:grid-cols-fold',
+				'group/row relative grid min-h-12 grid-cols-vars items-center gap-x-3 @max-fold:gap-x-4.5 gap-y-1 border-t border-line px-4.5 py-3 transition-bg first-of-type:border-t-0 hover:bg-fill @max-fold:grid-cols-fold',
 				staged &&
 					'before:absolute before:top-2 before:bottom-2 before:left-0 before:w-0.75 before:rounded-r-xs before:bg-warn',
 			)}
@@ -344,11 +344,15 @@ function Group({
 		<section aria-label={title} data-v7="v7-groupbox">
 			<div
 				data-v7="v7-group"
-				className={cn('flex items-baseline gap-2 border-line bg-fill px-4.5 py-2.75', !first && 'border-t')}
+				className={cn(
+					'flex flex-wrap items-center gap-x-1.75 gap-y-1 border-line bg-fill px-4.5 py-2.75 text-ink-2',
+					!first && 'border-t',
+				)}
 			>
+				<Glyph name="layers" size="sm" />
 				<b className="flex-none text-ui font-semibold">{title}</b>
 				<span className="text-note text-ink-3 tabular-nums">{n}</span>
-				{note && <span className="ml-2 min-w-0 truncate text-note text-ink-3">{note}</span>}
+				{note && <span className="min-w-0 flex-1 text-note text-ink-3 @max-fold:basis-full">{note}</span>}
 			</div>
 			<ul>{children}</ul>
 		</section>
@@ -385,7 +389,7 @@ function Need({
 	return (
 		<li
 			data-v7="v7-need"
-			className="mx-5.5 grid grid-cols-vars-need items-center gap-x-3.5 gap-y-2 border-t border-line py-3.25 pl-8 @max-fold:mx-4 @max-fold:grid-cols-1 @max-fold:pl-0"
+			className="mx-5.5 grid grid-cols-1 items-center gap-2 border-t border-line py-3.25 @max-desk:grid-cols-vars-need @max-desk:pl-8 @max-fold:mx-4 @max-fold:grid-cols-1 @max-fold:pl-0"
 		>
 			<div className="min-w-0">
 				<p className="block font-mono text-more font-medium wrap-anywhere">{v.name}</p>
@@ -1178,7 +1182,7 @@ export function AppVariables({
 
 	return (
 		<div data-v7="v7v" className="@container min-h-0">
-			<div data-v7="v7-bar" className="flex flex-wrap items-center gap-2.5">
+			<div data-v7="v7-bar" className="flex flex-wrap items-center justify-between gap-1.75">
 				<PartPick
 					label="Part"
 					parts={pickParts}
@@ -1210,144 +1214,346 @@ export function AppVariables({
 						],
 					]}
 				/>
-				{!asText && (
-					<label data-v7="v7-find" className="relative ml-auto w-70 max-w-full @max-history:ml-0">
-						<Glyph
-							name="search"
-							size="sm"
-							className="pointer-events-none absolute top-1/2 left-2.75 -translate-y-1/2 text-ink-3"
-						/>
-						<input
-							{...NO_FILL}
-							value={query}
-							onChange={(e) => setQuery(e.target.value)}
-							placeholder="Find a variable"
-							aria-label="Find a variable"
-							className={cn(INPUT, 'pl-8.5')}
-						/>
-					</label>
-				)}
 			</div>
-			<p
-				data-v7="v7-say"
-				className="mt-3.25 flex items-center gap-1.75 text-note font-semibold tracking-say-s text-ink-3"
+			<div
+				className={cn(
+					'mt-4 grid items-start gap-4.5',
+					!asText && needsShown.length > 0 && 'grid-cols-desk @max-desk:grid-cols-1',
+				)}
 			>
-				<Glyph name="lock" size="sm" className="flex-none" />
-				Secrets stay hidden from the assistant. Changes take effect on the next deployment.
-			</p>
-
-			{asText ? (
-				<>
-					<section
-						data-v7="v7-env"
-						aria-label=".env file"
-						className="mt-4.5 overflow-hidden rounded-card border border-line bg-surface shadow-panel max-page:rounded-13"
-					>
-						<header
-							data-v7="v7-env-h"
-							className="flex flex-wrap items-center gap-3 border-b border-line bg-side py-2.5 pr-3 pl-4.5"
-						>
-							<span className="inline-flex items-center gap-2">
-								<Glyph name="logs" size="sm" />
-								<b className="font-semibold">{viewName}</b>
-								<span className="font-mono text-ink-3">.env</span>
-							</span>
-							<span className="text-note text-ink-3">{envLines} lines</span>
-							<span className="flex-1" />
-							<Button variant="ghost" size="sm" onClick={() => copy(draft, 'The file')}>
-								<Glyph name="copy" size="sm" />
-								Copy
-							</Button>
-							<Button variant="ghost" size="sm" onClick={download}>
-								<Glyph name="download" size="sm" />
-								Download
-							</Button>
-						</header>
-						<div data-v7="v7-ed" className="grid grid-cols-gutter bg-surface focus-within:shadow-env-focus">
-							<div
-								aria-hidden="true"
-								className="grid content-start border-r border-line bg-side py-3.5 text-right font-mono text-more leading-env text-ink-3 select-none"
+				<div className="min-w-0">
+					{asText ? (
+						<>
+							<section
+								data-v7="v7-env"
+								aria-label=".env file"
+								className="overflow-hidden rounded-card border border-line bg-surface shadow-panel max-page:rounded-13"
 							>
-								{draft.split('\n').map((_, i) => (
-									// biome-ignore lint/suspicious/noArrayIndexKey: a line's number is its place.
-									<span key={i} className="pr-3">
-										{i + 1}
+								<header
+									data-v7="v7-env-h"
+									className="flex flex-wrap items-center gap-3 border-b border-line bg-side py-2.5 pr-3 pl-4.5"
+								>
+									<span className="inline-flex items-center gap-2">
+										<Glyph name="logs" size="sm" />
+										<b className="font-semibold">{viewName}</b>
+										<span className="font-mono text-ink-3">.env</span>
 									</span>
-								))}
-							</div>
-							<textarea
-								{...NO_FILL}
-								aria-label="The .env file"
-								spellCheck={false}
-								rows={Math.max(12, draft.split('\n').length + 1)}
-								readOnly={!canChange}
-								placeholder={
-									view === EVERY_PART
-										? 'No variable goes to every part as plain text. Choose a part above to see its own, or add a line here for every part.'
-										: 'This part has no plain variable yet. Add a line for each.'
-								}
-								className="block w-full resize-none overflow-x-auto overflow-y-hidden bg-transparent px-4.5 py-3.5 font-mono text-more leading-env whitespace-pre text-ink outline-0"
-								value={draft}
-								onChange={(e) => setDraft(e.target.value)}
-							/>
-						</div>
-						<footer
-							data-v7="v7-env-f"
-							className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-t border-line bg-side px-4.5 py-3.5"
-						>
-							<div className="max-w-205 text-more text-ink-2">
-								<p>
-									<b className="font-semibold">Not in the file</b>, so a paste cannot overwrite them by
-									mistake:
-								</p>
-								<ul className="mt-1.5 grid list-disc gap-0.75 pl-4.5 text-ink-3">
-									{secretsOut.length > 0 && (
-										<li>
-											{secretsOut.length} secrets: {mono(secretsOut.map((v) => v.name))}. Change them in the
-											list.
-										</li>
-									)}
-									{emptyOut.length > 0 && (
-										<li>
-											{emptyOut.length} with no value yet: {mono(emptyOut.map((v) => v.name))}. Add a line for
-											each to set it.
-										</li>
-									)}
-									{someParts.length > 0 && (
-										<li>
-											{someParts.length} go to only some parts: {mono(someParts)}. Choose a part above to see
-											them in its file.
-										</li>
-									)}
-									{autoRows.length > 0 && (
-										<li>
-											{autoRows.length} set by Stackstead: {mono(autoRows.map(([n]) => n))}. They follow by
-											themselves.
-										</li>
-									)}
-								</ul>
-							</div>
-							{canChange && (
-								<div className="flex gap-2">
-									<Button variant="ghost" onClick={() => setAsText(false)}>
-										Cancel
+									<span className="text-note text-ink-3">{envLines} lines</span>
+									<span className="flex-1" />
+									<Button variant="ghost" size="sm" onClick={() => copy(draft, 'The file')}>
+										<Glyph name="copy" size="sm" />
+										Copy
 									</Button>
-									<Button onClick={saveText} disabled={busy}>
-										{busy ? 'Saving…' : 'Save changes'}
+									<Button variant="ghost" size="sm" onClick={download}>
+										<Glyph name="download" size="sm" />
+										Download
 									</Button>
+								</header>
+								<div
+									data-v7="v7-ed"
+									className="grid grid-cols-gutter bg-surface focus-within:shadow-env-focus"
+								>
+									<div
+										aria-hidden="true"
+										className="grid content-start border-r border-line bg-side py-3.5 text-right font-mono text-more leading-env text-ink-3 select-none"
+									>
+										{draft.split('\n').map((_, i) => (
+											// biome-ignore lint/suspicious/noArrayIndexKey: a line's number is its place.
+											<span key={i} className="pr-3">
+												{i + 1}
+											</span>
+										))}
+									</div>
+									<textarea
+										{...NO_FILL}
+										aria-label="The .env file"
+										spellCheck={false}
+										rows={Math.max(12, draft.split('\n').length + 1)}
+										readOnly={!canChange}
+										placeholder={
+											view === EVERY_PART
+												? 'No variable goes to every part as plain text. Choose a part above to see its own, or add a line here for every part.'
+												: 'This part has no plain variable yet. Add a line for each.'
+										}
+										className="block w-full resize-none overflow-x-auto overflow-y-hidden bg-transparent px-4.5 py-3.5 font-mono text-more leading-env whitespace-pre text-ink outline-0"
+										value={draft}
+										onChange={(e) => setDraft(e.target.value)}
+									/>
 								</div>
-							)}
-						</footer>
-					</section>
-					<FormError>{error}</FormError>
-					<p data-v7="v7-env-note" className="mt-2.5 text-note text-ink-3">
-						Saving stages each changed, added or removed line; nothing changes until the next deploy.
-						{view === EVERY_PART ? '' : ' A changed shared value is saved as this part’s own.'}
-					</p>
-				</>
-			) : (
-				<div data-v7="v7v-main" className="mt-4.5 grid min-w-0 gap-4.5">
-					{needsShown.length > 0 && (
+								<footer
+									data-v7="v7-env-f"
+									className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-t border-line bg-side px-4.5 py-3.5"
+								>
+									<div className="max-w-205 text-more text-ink-2">
+										<p>
+											<b className="font-semibold">Not in the file</b>, so a paste cannot overwrite them by
+											mistake:
+										</p>
+										<ul className="mt-1.5 grid list-disc gap-0.75 pl-4.5 text-ink-3">
+											{secretsOut.length > 0 && (
+												<li>
+													{secretsOut.length} secrets: {mono(secretsOut.map((v) => v.name))}. Change them in
+													the list.
+												</li>
+											)}
+											{emptyOut.length > 0 && (
+												<li>
+													{emptyOut.length} with no value yet: {mono(emptyOut.map((v) => v.name))}. Add a line
+													for each to set it.
+												</li>
+											)}
+											{someParts.length > 0 && (
+												<li>
+													{someParts.length} go to only some parts: {mono(someParts)}. Choose a part above to
+													see them in its file.
+												</li>
+											)}
+											{autoRows.length > 0 && (
+												<li>
+													{autoRows.length} set by Stackstead: {mono(autoRows.map(([n]) => n))}. They follow
+													by themselves.
+												</li>
+											)}
+										</ul>
+									</div>
+									{canChange && (
+										<div className="flex gap-2">
+											<Button variant="ghost" onClick={() => setAsText(false)}>
+												Cancel
+											</Button>
+											<Button onClick={saveText} disabled={busy}>
+												{busy ? 'Saving…' : 'Save changes'}
+											</Button>
+										</div>
+									)}
+								</footer>
+							</section>
+							<FormError>{error}</FormError>
+							<p data-v7="v7-env-note" className="mt-2.5 text-note text-ink-3">
+								Saving stages each changed, added or removed line; nothing changes until the next deploy.
+								{view === EVERY_PART ? '' : ' A changed shared value is saved as this part’s own.'}
+							</p>
+						</>
+					) : (
+						<div data-v7="v7v-main" className="grid min-w-0 gap-4.5">
+							<div
+								data-v7="v7-table"
+								className="overflow-hidden rounded-card border border-line bg-surface shadow-panel max-page:rounded-13"
+							>
+								<header
+									data-v7="v7-bar82"
+									className="flex flex-wrap items-center justify-start gap-3 px-5.5 py-3.5 @max-fold:px-4"
+								>
+									<h2 className="font-panel">Variables</h2>
+									<Seg
+										label="Show"
+										small
+										value={kind}
+										onChange={setKind}
+										options={[
+											['all', counted('All', tableRows.length)],
+											['secrets', counted('Secrets', tableRows.filter((v) => v.secret).length)],
+											[
+												'pending',
+												counted('Pending', tableRows.filter((v) => 'pending' in v && v.pending).length),
+											],
+										]}
+									/>
+									<label data-v7="v7-find" className="relative max-w-full flex-1 basis-45">
+										<Glyph
+											name="search"
+											size="sm"
+											className="pointer-events-none absolute top-1/2 left-2.75 -translate-y-1/2 text-ink-3"
+										/>
+										<input
+											{...NO_FILL}
+											value={query}
+											onChange={(e) => setQuery(e.target.value)}
+											placeholder="Find a variable"
+											aria-label="Find a variable"
+											className={cn(INPUT, 'pl-8.5')}
+										/>
+									</label>
+								</header>
+								<div
+									data-v7="v7-head"
+									aria-hidden="true"
+									className="grid h-9.5 grid-cols-vars items-center gap-x-3 gap-y-1 border-y border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-fold:hidden"
+								>
+									<span>Name</span>
+									<span>Value</span>
+									<span>Goes to</span>
+									<span />
+								</div>
+								{canChange && (
+									<form
+										data-v7="v7-addrow"
+										aria-label="Add a variable"
+										onSubmit={add}
+										className="grid grid-cols-vars align-start gap-x-3 @max-fold:gap-x-4.5 gap-y-2.5 border-b border-line px-4.5 py-3 @max-fold:grid-cols-fold @max-fold:border-t"
+									>
+										<textarea
+											{...NO_FILL}
+											aria-label="Name"
+											rows={1}
+											spellCheck={false}
+											autoComplete="off"
+											className={cn(
+												INPUT,
+												'h-8.5 min-h-8.5 resize-y pt-1.75 font-mono text-more leading-row @max-fold:col-span-full',
+											)}
+											placeholder="NEW_NAME, or paste a .env"
+											value={name}
+											onChange={(e) => setName(e.target.value)}
+											onKeyDown={(e) => {
+												// Enter adds a single name; in a pasted file it is a new line.
+												if (e.key === 'Enter' && !e.shiftKey && !looksLikeEnv(name)) {
+													e.preventDefault()
+													e.currentTarget.form?.requestSubmit()
+												}
+											}}
+										/>
+										<input
+											{...NO_FILL}
+											aria-label="Value"
+											autoComplete="off"
+											spellCheck={false}
+											className={cn(INPUT, 'h-8.5 font-mono text-more @max-fold:col-span-full')}
+											placeholder="Its value"
+											value={value}
+											disabled={looksLikeEnv(name)}
+											onChange={(e) => setValue(e.target.value)}
+										/>
+										<select
+											aria-label="Goes to"
+											className={cn(INPUT, 'h-8.5')}
+											value={applyTo}
+											onChange={(e) => setApplyTo(e.target.value)}
+										>
+											<option value={EVERY_PART}>Every part</option>
+											{codeParts.map((p) => (
+												<option key={p.id} value={p.id}>
+													{p.name} only
+												</option>
+											))}
+										</select>
+										<Button type="submit" size="sm" className="h-8.5 justify-self-end" disabled={busy}>
+											<Glyph name="plus" size="sm" />
+											{busy ? 'Adding…' : 'Add'}
+										</Button>
+										{(newWarn || notes.length > 0 || error) && (
+											<div className="col-span-full grid gap-1.5">
+												{newWarn && <WarnLine>{newWarn}</WarnLine>}
+												{notes.map((n) => (
+													<p key={n} className="text-note text-ink-3">
+														{n}
+													</p>
+												))}
+												<FormError>{error}</FormError>
+											</div>
+										)}
+									</form>
+								)}
+								<Group title="Yours" n={yoursShown.length} first>
+									{yoursShown.map(row)}
+								</Group>
+								<Group
+									title="Set by Stackstead"
+									n={autoShown.length}
+									first={yoursShown.length === 0}
+									note="Made from its parts and its address. They follow by themselves: move the database and DATABASE_URL follows. Read-only."
+								>
+									{autoShown.map(([n, { v, parts: on }]) => {
+										const src = sourceOf(n, parts)
+										const href = src?.partId ? partHref(projects.data, w.id, src.partId) : undefined
+										const next = addressAtNextDeploy(n, on, parts)
+										return (
+											<Row
+												key={n}
+												secret={v.secret}
+												name={n}
+												notes={[
+													src &&
+														(href && src.partName ? (
+															<>
+																From{' '}
+																<Go href={href} className="text-brand hover:underline">
+																	{src.partName}
+																</Go>
+															</>
+														) : (
+															src.text
+														)),
+												]}
+												later={next}
+												value={v.secret ? '••••••••••••' : (v.value ?? '')}
+												where={
+													view === EVERY_PART && on.length < codeParts.length ? (
+														on.map((p) => <One key={p}>{p} only</One>)
+													) : (
+														<span className="text-fine text-ink-3">Every part</span>
+													)
+												}
+												acts={
+													<>
+														{!v.secret && v.value && (
+															<button
+																type="button"
+																className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+																data-tip="Copy the value"
+																aria-label={`Copy ${n}`}
+																onClick={() => copy(v.value ?? '', n)}
+															>
+																<Glyph name="copy" size="sm" />
+															</button>
+														)}
+														<span
+															className="inline-grid size-7.5 place-items-center text-ink-3"
+															data-tip={`Set by Stackstead${src ? ` from ${src.follows}` : ''}. It follows by itself.`}
+														>
+															<Glyph name="lock" size="sm" label="Kept by Stackstead" />
+														</span>
+													</>
+												}
+											/>
+										)
+									})}
+								</Group>
+								<Group
+									title="Kept from .env.example"
+									n={exampleShown.length}
+									first={yoursShown.length + autoShown.length === 0}
+									note="The value the app’s example file gave. Change one if it is wrong for this server."
+								>
+									{exampleShown.map(row)}
+								</Group>
+								{!anyShown && (
+									<p data-v7="v7-empty" className="p-4.5 text-center text-ink-3">
+										{reading
+											? 'Reading what Stackstead sets…'
+											: kind !== 'all' && tableRows.length > 0
+												? 'Nothing matches. Choose All to see every variable.'
+												: find
+													? 'No variable called that.'
+													: 'No variables yet.'}
+									</p>
+								)}
+							</div>
+							<MailCard parts={mailParts} />
+						</div>
+					)}
+				</div>
+				<aside
+					aria-label="What to know"
+					data-v7="v7-shelf"
+					className={cn(
+						'grid min-w-0 gap-4',
+						!asText && needsShown.length > 0
+							? 'sticky top-3 @max-desk:static @max-desk:row-start-1'
+							: 'row-start-1',
+					)}
+				>
+					{!asText && needsShown.length > 0 && (
 						<section
 							data-v7="v7-needs"
 							aria-label="Needs a value"
@@ -1372,197 +1578,12 @@ export function AppVariables({
 							</ul>
 						</section>
 					)}
-					<div
-						data-v7="v7-table"
-						className="overflow-hidden rounded-card border border-line bg-surface shadow-panel max-page:rounded-13"
-					>
-						<header
-							data-v7="v7-bar82"
-							className="flex flex-wrap items-center justify-between gap-3 px-5.5 py-3.5 @max-fold:px-4"
-						>
-							<h2 className="font-panel">Variables</h2>
-							<Seg
-								label="Show"
-								small
-								value={kind}
-								onChange={setKind}
-								options={[
-									['all', counted('All', tableRows.length)],
-									['secrets', counted('Secrets', tableRows.filter((v) => v.secret).length)],
-									[
-										'pending',
-										counted('Pending', tableRows.filter((v) => 'pending' in v && v.pending).length),
-									],
-								]}
-							/>
-						</header>
-						<div
-							data-v7="v7-head"
-							aria-hidden="true"
-							className="grid h-9.5 grid-cols-vars items-center gap-x-4.5 gap-y-1 border-y border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-fold:hidden"
-						>
-							<span>Name</span>
-							<span>Value</span>
-							<span>Goes to</span>
-							<span />
-						</div>
-						{canChange && (
-							<form
-								data-v7="v7-addrow"
-								aria-label="Add a variable"
-								onSubmit={add}
-								className="grid grid-cols-vars align-start gap-x-4.5 gap-y-2.5 border-b border-line px-4.5 py-3 @max-fold:grid-cols-fold @max-fold:border-t"
-							>
-								<textarea
-									{...NO_FILL}
-									aria-label="Name"
-									rows={1}
-									spellCheck={false}
-									autoComplete="off"
-									className={cn(
-										INPUT,
-										'h-8.5 min-h-8.5 resize-y pt-1.75 font-mono text-more leading-row @max-fold:col-span-full',
-									)}
-									placeholder="NEW_NAME, or paste a .env"
-									value={name}
-									onChange={(e) => setName(e.target.value)}
-									onKeyDown={(e) => {
-										// Enter adds a single name; in a pasted file it is a new line.
-										if (e.key === 'Enter' && !e.shiftKey && !looksLikeEnv(name)) {
-											e.preventDefault()
-											e.currentTarget.form?.requestSubmit()
-										}
-									}}
-								/>
-								<input
-									{...NO_FILL}
-									aria-label="Value"
-									autoComplete="off"
-									spellCheck={false}
-									className={cn(INPUT, 'h-8.5 font-mono text-more @max-fold:col-span-full')}
-									placeholder="Its value"
-									value={value}
-									disabled={looksLikeEnv(name)}
-									onChange={(e) => setValue(e.target.value)}
-								/>
-								<select
-									aria-label="Goes to"
-									className={cn(INPUT, 'h-8.5')}
-									value={applyTo}
-									onChange={(e) => setApplyTo(e.target.value)}
-								>
-									<option value={EVERY_PART}>Every part</option>
-									{codeParts.map((p) => (
-										<option key={p.id} value={p.id}>
-											{p.name} only
-										</option>
-									))}
-								</select>
-								<Button type="submit" size="sm" className="h-8.5 justify-self-end" disabled={busy}>
-									<Glyph name="plus" size="sm" />
-									{busy ? 'Adding…' : 'Add'}
-								</Button>
-								{(newWarn || notes.length > 0 || error) && (
-									<div className="col-span-full grid gap-1.5">
-										{newWarn && <WarnLine>{newWarn}</WarnLine>}
-										{notes.map((n) => (
-											<p key={n} className="text-note text-ink-3">
-												{n}
-											</p>
-										))}
-										<FormError>{error}</FormError>
-									</div>
-								)}
-							</form>
-						)}
-						<Group title="Yours" n={yoursShown.length} first>
-							{yoursShown.map(row)}
-						</Group>
-						<Group
-							title="Set by Stackstead"
-							n={autoShown.length}
-							first={yoursShown.length === 0}
-							note="Made from its parts and its address. They follow by themselves: move the database and DATABASE_URL follows. Read-only."
-						>
-							{autoShown.map(([n, { v, parts: on }]) => {
-								const src = sourceOf(n, parts)
-								const href = src?.partId ? partHref(projects.data, w.id, src.partId) : undefined
-								const next = addressAtNextDeploy(n, on, parts)
-								return (
-									<Row
-										key={n}
-										secret={v.secret}
-										name={n}
-										notes={[
-											src &&
-												(href && src.partName ? (
-													<>
-														From{' '}
-														<Go href={href} className="text-brand hover:underline">
-															{src.partName}
-														</Go>
-													</>
-												) : (
-													src.text
-												)),
-										]}
-										later={next}
-										value={v.secret ? '••••••••••••' : (v.value ?? '')}
-										where={
-											view === EVERY_PART && on.length < codeParts.length ? (
-												on.map((p) => <One key={p}>{p} only</One>)
-											) : (
-												<span className="text-fine text-ink-3">Every part</span>
-											)
-										}
-										acts={
-											<>
-												{!v.secret && v.value && (
-													<button
-														type="button"
-														className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
-														data-tip="Copy the value"
-														aria-label={`Copy ${n}`}
-														onClick={() => copy(v.value ?? '', n)}
-													>
-														<Glyph name="copy" size="sm" />
-													</button>
-												)}
-												<span
-													className="inline-grid size-7.5 place-items-center text-ink-3"
-													data-tip={`Set by Stackstead${src ? ` from ${src.follows}` : ''}. It follows by itself.`}
-												>
-													<Glyph name="lock" size="sm" label="Kept by Stackstead" />
-												</span>
-											</>
-										}
-									/>
-								)
-							})}
-						</Group>
-						<Group
-							title="Kept from .env.example"
-							n={exampleShown.length}
-							first={yoursShown.length + autoShown.length === 0}
-							note="The value the app’s example file gave. Change one if it is wrong for this server."
-						>
-							{exampleShown.map(row)}
-						</Group>
-						{!anyShown && (
-							<p data-v7="v7-empty" className="p-4.5 text-center text-ink-3">
-								{reading
-									? 'Reading what Stackstead sets…'
-									: kind !== 'all' && tableRows.length > 0
-										? 'Nothing matches. Choose All to see every variable.'
-										: find
-											? 'No variable called that.'
-											: 'No variables yet.'}
-							</p>
-						)}
-					</div>
-					<MailCard parts={mailParts} />
-				</div>
-			)}
+					<p data-v7="v7-say" className="px-1.5 text-more leading-edit text-ink-2">
+						<Glyph name="lock" size="sm" className="mr-1.5 inline align-text-bottom" />
+						Secrets stay hidden from the assistant. Changes take effect on the next deployment.
+					</p>
+				</aside>
+			</div>
 
 			<Confirm
 				open={!!removing}

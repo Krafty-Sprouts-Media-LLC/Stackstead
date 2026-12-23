@@ -114,6 +114,7 @@ test('a fixture imported by several specs picks every page importing it', () => 
 		'ws-settings',
 		'server-settings',
 		'control-settings',
+		'people',
 	])
 })
 

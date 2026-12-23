@@ -645,7 +645,7 @@ describe('one app', () => {
 			},
 		})
 		renderAt('/w1/apps/p1/way')
-		expect(await screen.findByText('1 of 2 done')).toBeInTheDocument()
+		expect(await screen.findByText('1 of 2 tasks complete')).toBeInTheDocument()
 		expect(screen.getAllByRole('link', { name: 'Overview' }).map((a) => a.getAttribute('href'))).toContain(
 			'/w1/apps/p1?env=production',
 		)
@@ -779,7 +779,7 @@ describe('one app', () => {
 		api('owner', [booking])
 		renderAt('/w1/apps/p1/environments')
 		expect(await screen.findByText(/2 copies of Booking/)).toBeInTheDocument()
-		expect(screen.getByText('Guarded')).toBeInTheDocument()
+		expect(screen.getByRole('img', { name: /^Guarded/ })).toBeInTheDocument()
 		expect(screen.getByRole('button', { name: 'Add a copy' })).toBeInTheDocument()
 	})
 

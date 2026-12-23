@@ -1,18 +1,18 @@
-// An app's Stackstead way tab, v6 (redesign/v6 apps.js tabWay;
-// docs/superpowers/specs/2026-11-22-app-standard-design.md, section 6): how far
-// the app is along, its To do (what only the app can change, ticked off as it
-// is reshaped), the exceptions it keeps, and beside them what every app does
-// itself. Stackstead never changes the app's code. Adding a To do by hand is
-// shown greyed as Coming soon: there is no action for it yet.
+// An app's Setup checklist (redesign/v10-refresh refresh-tools.js tabWay2;
+// docs/superpowers/specs/2026-11-22-app-standard-design.md, section 6): how far the app is along, its
+// tasks (what only the app can change, ticked off as it is reshaped), the exceptions it keeps, what
+// Stackstead does for it, and beside them what every app does itself. Stackstead never changes the
+// app's code.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftIcon, FlagIcon, SparklesIcon } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, type ReactNode, useState } from 'react'
 import { projectNotesQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { FormError } from '@/auth/layout'
+import { Glyph } from '@/components/glyph'
+import { InfoHint } from '@/components/hint'
 import { Go } from '@/components/link'
-import { Section } from '@/components/section'
+import { Panel } from '@/components/panel'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -29,16 +29,18 @@ function Ring({ done, of }: { done: number; of: number }) {
 	return (
 		<svg viewBox="0 0 36 36" className="size-11 shrink-0 -rotate-90" aria-hidden="true">
 			<circle cx="18" cy="18" r={r} fill="none" strokeWidth="4" className="stroke-line" />
-			<circle
-				cx="18"
-				cy="18"
-				r={r}
-				fill="none"
-				strokeWidth="4"
-				strokeLinecap="round"
-				className="stroke-ok"
-				strokeDasharray={`${of ? (done / of) * c : 0} ${c}`}
-			/>
+			{done > 0 && (
+				<circle
+					cx="18"
+					cy="18"
+					r={r}
+					fill="none"
+					strokeWidth="4"
+					strokeLinecap="round"
+					className="stroke-ok"
+					strokeDasharray={`${of ? (done / of) * c : 0} ${c}`}
+				/>
+			)}
 		</svg>
 	)
 }
@@ -128,37 +130,40 @@ export function ProjectStandard({
 		void assistant.ask(q)
 	}
 	return (
-		<div className="grid gap-10">
-			<header className="grid gap-2">
-				{overviewHref && (
-					<Go
-						href={overviewHref}
-						className="inline-flex w-fit items-center gap-1.5 text-note font-medium text-brand hover:underline hover:underline-offset-3"
+		<div className="@container mx-auto max-w-282.5 tracking-body">
+			{overviewHref && (
+				<Go
+					href={overviewHref}
+					className="inline-flex w-fit items-center gap-1 font-medium text-brand hover:underline"
+				>
+					<Glyph name="left" size="sm" />
+					Back to {appName}
+				</Go>
+			)}
+			<h2 data-v7="way-title" className="mt-3 mb-5.5 text-page font-hello tracking-title8">
+				Setup checklist
+			</h2>
+			<div className="grid grid-cols-machine items-start gap-4.75 *:min-w-0 @max-desk:grid-cols-1">
+				<div className="grid min-w-0 grid-cols-1 content-start gap-4.5">
+					<Panel
+						label="How far it is"
+						v7="way-score"
+						className="flex items-center gap-4.25 p-5.5 max-page:p-4"
 					>
-						<ArrowLeftIcon className="size-3.5" aria-hidden="true" />
-						Overview
-					</Go>
-				)}
-				<h2 className="text-title-s font-semibold tracking-tight">The Stackstead way</h2>
-				<p className="max-w-160 text-ink-3">
-					How {appName} fits what Stackstead expects of an app. Each To do done is one less thing that can
-					break on a deploy.
-				</p>
-			</header>
-			<div className="grid gap-10 xl:flex xl:gap-14">
-				<div className="grid min-w-0 content-start gap-11 xl:flex-1">
-					<div className="-mb-5.5 flex items-center gap-4">
 						<Ring done={done} of={todo.length} />
-						<div>
-							<p className="text-base font-semibold tracking-h2">
-								{todo.length === 0 ? 'Nothing to do' : `${done} of ${todo.length} done`}
+						<div className="min-w-0">
+							<p className="text-h2 font-panel tracking-panel">
+								{todo.length === 0
+									? 'Nothing to do'
+									: `${done} of ${todo.length} ${todo.length === 1 ? 'task' : 'tasks'} complete`}
 							</p>
-							<p className="max-w-130 text-ink-3">
-								What only {appName} can change to run the Stackstead way. Tick each as you reshape it.
+							<p className="mt-1.5 text-more leading-edit text-ink-2">
+								What only {appName} can change to run the Stackstead way. Each one done is one less thing that
+								can break on a deploy.
 							</p>
 						</div>
-					</div>
-					<Section title="To do">
+					</Panel>
+					<Block title="Tasks">
 						{todo.length === 0 ? (
 							<p className="text-ink-3">Nothing left. {appName} already follows the Stackstead way.</p>
 						) : (
@@ -188,7 +193,7 @@ export function ProjectStandard({
 												className="text-brand"
 												onClick={() => ask(`How do I finish ${appName}'s To do: ${n.text}?`)}
 											>
-												<SparklesIcon data-icon="inline-start" />
+												<Glyph name="sparkle" size="sm" />
 												How
 											</Button>
 										)}
@@ -212,9 +217,9 @@ export function ProjectStandard({
 							</form>
 						)}
 						{add.isError && add.variables?.kind === 'todo' && <FormError>{add.error.message}</FormError>}
-					</Section>
+					</Block>
 					<MailOffers ws={ws} projectId={projectId} canChange={canTick} />
-					<Section
+					<Block
 						title="Exceptions"
 						count={exceptions.length}
 						hint="Something non-standard kept on purpose. It is marked here and counted on Home, so it is never the quiet default."
@@ -225,7 +230,7 @@ export function ProjectStandard({
 							<ul className="divide-y divide-line">
 								{exceptions.map((n) => (
 									<li key={n.id} className="flex items-start gap-3 py-3">
-										<FlagIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warn-ink" />
+										<Glyph name="warn" size="sm" className="mt-0.5 shrink-0 text-warn-ink" />
 										<span className="min-w-0 flex-1 font-medium">{n.text}</span>
 										{canTick && (
 											<Button
@@ -259,8 +264,8 @@ export function ProjectStandard({
 							</form>
 						)}
 						{add.isError && add.variables?.kind === 'exception' && <FormError>{add.error.message}</FormError>}
-					</Section>
-					<Section title={`What Stackstead does for ${appName}`}>
+					</Block>
+					<Block title={`What Stackstead does for ${appName}`}>
 						<dl className="mt-2 grid grid-cols-5 text-ui">
 							{jobs.map(([job, how], i) => (
 								<div key={job} className="contents">
@@ -271,11 +276,11 @@ export function ProjectStandard({
 								</div>
 							))}
 						</dl>
-					</Section>
+					</Block>
 				</div>
-				<aside className="grid content-start divide-y divide-line xl:w-75 xl:shrink-0">
+				<aside className="grid content-start divide-y divide-line px-5.5 @max-desk:px-0">
 					<div className="pb-3.5">
-						<p className="mb-0.75 text-note text-ink-3">What {appName} gets</p>
+						<p className="mb-1.5 text-more font-name">What {appName} gets</p>
 						<div className="mt-1 flex flex-wrap gap-1.5">
 							{gets.map((v) => (
 								<code key={v} className="rounded-md bg-fill px-1.25 py-px font-mono text-note">
@@ -293,7 +298,7 @@ export function ProjectStandard({
 						)}
 					</div>
 					<div className="py-3.5">
-						<p className="mb-0.75 text-note text-ink-3">What every app does itself</p>
+						<p className="mb-1.5 text-more font-name">What every app does itself</p>
 						<p className="text-note leading-relaxed text-ink-2">{BY_ITSELF}</p>
 					</div>
 					{assistant && (
@@ -304,7 +309,7 @@ export function ProjectStandard({
 								className="w-fit text-brand"
 								onClick={() => ask('What is the Stackstead way?')}
 							>
-								<SparklesIcon data-icon="inline-start" />
+								<Glyph name="sparkle" size="sm" />
 								Ask about the standard
 							</Button>
 						</div>
@@ -312,5 +317,34 @@ export function ProjectStandard({
 				</aside>
 			</div>
 		</div>
+	)
+}
+
+/** One panel of the page. */
+function Block({
+	title,
+	count,
+	hint,
+	children,
+}: {
+	title: string
+	count?: number
+	hint?: string
+	children: ReactNode
+}) {
+	return (
+		<Panel
+			label={title}
+			count={count}
+			v7="way-block"
+			title={
+				<>
+					{title}
+					{hint && <InfoHint text={hint} />}
+				</>
+			}
+		>
+			<div className="px-5.5 pb-5.5 max-page:px-4">{children}</div>
+		</Panel>
 	)
 }

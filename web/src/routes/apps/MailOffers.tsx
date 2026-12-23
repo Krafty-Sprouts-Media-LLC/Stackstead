@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { Confirm, useLast } from '@/components/confirm'
-import { Section } from '@/components/section'
+import { Panel } from '@/components/panel'
 import { Button } from '@/components/ui/button'
 
 /** GET …/projects/{id}/mail-offers. */
@@ -50,44 +50,49 @@ export function MailOffers({
 	const offers = q.data ?? []
 	if (offers.length === 0) return null
 	return (
-		<Section title="Mail" hint="Mail set up once for the workspace, instead of in each app.">
-			<ul className="grid gap-3" aria-label="Mail">
-				{offers.map((o) => (
-					<li key={o.serviceId} className="rounded-lg border px-4 py-3">
-						<p>{o.words}</p>
-						{canChange && (
-							<div className="mt-2.5 flex flex-wrap gap-2">
-								<Button size="sm" onClick={() => setUsing(o)}>
-									Use the workspace’s mail
-								</Button>
-								<Button size="sm" variant="outline" onClick={() => void keep(o)}>
-									Keep
-								</Button>
-							</div>
-						)}
-					</li>
-				))}
-				<Confirm
-					open={using !== null}
-					onOpenChange={(o) => !o && setUsing(null)}
-					destructive={false}
-					title="Use the workspace’s mail"
-					desc={
-						<>
-							At its next deploy this removes {shown?.remove.join(', ')} from {shown?.part} and fills the
-							workspace’s mail settings instead. Nothing else changes.
-						</>
-					}
-					action="Use the workspace’s mail"
-					onConfirm={async () => {
-						if (!using) return
-						await api(`/api/v1/workspaces/${ws}/services/${using.serviceId}/mail/use`, { method: 'POST' })
-						toast.success('The workspace’s mail is on', { description: 'Takes effect at its next deploy.' })
-						setUsing(null)
-						refresh()
-					}}
-				/>
-			</ul>
-		</Section>
+		<Panel label="Mail" title="Mail" v7="way-block">
+			<div className="px-5.5 pb-5.5 max-page:px-4">
+				<p className="mb-3 text-more text-ink-3">
+					Mail set up once for the workspace, instead of in each app.
+				</p>
+				<ul className="grid gap-3" aria-label="Mail">
+					{offers.map((o) => (
+						<li key={o.serviceId} className="rounded-lg border px-4 py-3">
+							<p>{o.words}</p>
+							{canChange && (
+								<div className="mt-2.5 flex flex-wrap gap-2">
+									<Button size="sm" onClick={() => setUsing(o)}>
+										Use the workspace’s mail
+									</Button>
+									<Button size="sm" variant="outline" onClick={() => void keep(o)}>
+										Keep
+									</Button>
+								</div>
+							)}
+						</li>
+					))}
+					<Confirm
+						open={using !== null}
+						onOpenChange={(o) => !o && setUsing(null)}
+						destructive={false}
+						title="Use the workspace’s mail"
+						desc={
+							<>
+								At its next deploy this removes {shown?.remove.join(', ')} from {shown?.part} and fills the
+								workspace’s mail settings instead. Nothing else changes.
+							</>
+						}
+						action="Use the workspace’s mail"
+						onConfirm={async () => {
+							if (!using) return
+							await api(`/api/v1/workspaces/${ws}/services/${using.serviceId}/mail/use`, { method: 'POST' })
+							toast.success('The workspace’s mail is on', { description: 'Takes effect at its next deploy.' })
+							setUsing(null)
+							refresh()
+						}}
+					/>
+				</ul>
+			</div>
+		</Panel>
 	)
 }

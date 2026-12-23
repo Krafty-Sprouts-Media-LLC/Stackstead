@@ -161,9 +161,23 @@ describe('members', () => {
 	it('an address typed on the page opens in the invite dialog', async () => {
 		api('owner', team)
 		renderAt('/w1/settings/people')
-		await userEvent.type(await screen.findByLabelText('Email to invite'), 'dee@example.com')
+		await userEvent.type(await screen.findByLabelText('Email address'), 'dee@example.com')
 		await userEvent.click(screen.getByRole('button', { name: 'Invite' }))
 		expect(await screen.findByLabelText('Email addresses')).toHaveValue('dee@example.com')
+	})
+
+	it('finds a person by email or role, and says when no one matches', async () => {
+		api('owner', team)
+		renderAt('/w1/settings/people')
+		const list = await screen.findByRole('list', { name: 'People' })
+		const all = within(list).getAllByRole('listitem').length
+		const box = screen.getByRole('searchbox', { name: 'Find a person or role' })
+		await userEvent.type(box, 'bo@')
+		expect(within(list).getAllByRole('listitem')).toHaveLength(1)
+		expect(all).toBeGreaterThan(1)
+		await userEvent.clear(box)
+		await userEvent.type(box, 'zzz')
+		expect(screen.getByText(/No one matches/)).toBeInTheDocument()
 	})
 
 	it('shows the server message when removing fails', async () => {

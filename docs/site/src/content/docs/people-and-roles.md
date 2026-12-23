@@ -26,9 +26,9 @@ Only owners can grant or remove the owner role, and a workspace always keeps at 
 
 You need to be an owner or admin.
 
-1. Open **Settings**, then **People**. Type an address in the invite field, or choose **Invite**.
-2. Enter one or more email addresses, separated by commas.
-3. Choose a role. Each role shows what it can do. Admins are not offered the owner role.
+1. Open **Settings**, then **People**. Under **Invite a teammate**, type an email address, choose a role and choose **Invite**.
+2. Add more email addresses if you like, separated by commas.
+3. Check the role. Each role shows what it can do. Admins are not offered the owner role.
 4. Choose **Create invite link** (it reads **Create invite links** for more than one address).
 
 **What you should see:** when Stackstead has a mail service (the workspace's own, else the installation's), each person gets their link by email and the dialog says **Sent to** their address. You are not shown that link: it goes to the address only. Sent by the installation's own mail service, that proves the account made from it is that person's. An account made any other way (a link you passed on, or one the workspace's own mail service sent, which the workspace's admins choose) shows **email not confirmed** under the person's name, until they confirm it: in **Settings, Your account**, **Send code** emails them a 6-digit code to type there (it works for 15 minutes). Using **Forgot your password?** confirms it too. Both need the installation's mail service. Without a mail service, or if the email could not be sent, you get one link per person to send yourself. A link works once, for 7 days, and is not shown again: links are stored scrambled. The invite waits in the list until it is used. **Send again** makes a new link (the earlier one stops working) and emails it, or shows it when there is no mail; **Revoke** stops it working.
@@ -41,10 +41,10 @@ When someone opens their link:
 
 ## Change a role, remove someone, or leave
 
-In **Settings**, **People**:
+In **Settings**, **People**, find a person by email or role. **Compare roles** says what each role can do.
 
 - **Role:** pick a new one in the person's row. It applies straight away.
-- **Remove from workspace:** in the row's menu. They lose access to this workspace; their account stays, and what they changed stays in Activity.
+- **Remove:** in the person's row. They lose access to this workspace; their account stays, and what they changed stays in Activity.
 - **Leave:** at the bottom of the page, type the workspace name to confirm. An owner can invite you again.
 
 The last owner cannot be removed, demoted or leave. Stackstead says: *A workspace needs at least one owner. Make someone else owner first.*

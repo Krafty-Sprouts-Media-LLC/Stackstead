@@ -128,3 +128,20 @@ export const controlSettings = page(
 	'/control/settings?sec=address',
 	[...HEAD, ...CARD],
 )
+
+/** People, drawn again in the refreshed v10 (redesign/v10-refresh refresh-access.js people7). */
+export const people = {
+	...page(
+		'people',
+		'settings/people',
+		'/settings/people',
+		[
+			{ name: 'invite-box', draw: '.memberInvite10', data: SEED },
+			{ name: 'invite-form', draw: '.memberForm10', data: SEED, skip: WIDTH },
+			{ name: 'member', draw: '.memberLine10', data: SEED, skip: WIDTH },
+		],
+		[],
+		{ 'invite-form align-items': 'the end, written another way' },
+	),
+	drawing: 'v10-refresh',
+}

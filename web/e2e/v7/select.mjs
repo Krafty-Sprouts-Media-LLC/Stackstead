@@ -108,6 +108,8 @@ export const OWNS = {
 	invite: ['web/src/auth/door-art.tsx', 'web/src/routes/auth/InvitePage.tsx'],
 	'github-return': ['web/src/routes/settings/GitHubLanding.tsx'],
 	lost: ['web/src/routes/misc/NotFoundPage.tsx'],
+	way: ['web/src/routes/apps/ProjectStandard.tsx', 'web/src/routes/apps/MailOffers.tsx'],
+	people: ['web/src/routes/settings/ws/People.tsx'],
 	environments: ['web/src/routes/apps/AppEnvironments.tsx', 'web/src/routes/apps/previews-list.tsx'],
 }
 

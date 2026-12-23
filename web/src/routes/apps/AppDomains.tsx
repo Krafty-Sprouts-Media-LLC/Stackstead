@@ -1,7 +1,7 @@
-// An app's Addresses in v10 (redesign/v10 interiors.js tabDomains7b over v7's tables): a switch
-// between the two, and the main address as a link at its right.
-//   - Public addresses, "From the internet": one table of the web part's addresses, the main
-//     one first and marked Main; the add row on top, with "Make it the main
+// An app's Addresses (redesign/v10-refresh refresh-tools.js routeCards10): a switch between the two,
+// and the main address as a link at its right.
+//   - Public addresses, "From the internet": the web part's addresses, the main one first and marked
+//     Main, each with its routing, its certificate and its DNS; the add row on top, with "Make it the main
 //     address"; while a new domain's DNS is not there yet, the record to add
 //     in its own row; the largest upload and the certificate words under it.
 //   - Private network, "Inside the server": each part's private address on the server's
@@ -15,6 +15,7 @@ import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm7 } from '@/components/confirm7'
 import { copy } from '@/components/copy'
+import { Cells, DataRow } from '@/components/data-row'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { InfoHint } from '@/components/hint'
 import { SecretInput } from '@/components/secret-input'
@@ -393,17 +394,6 @@ export function AppDomains({
 				note={`Reach ${web.map((p) => p.name).join(' and ')} over HTTPS`}
 			/>
 			<div data-v7="dm7-table">
-				<div
-					data-v7="dm7-head"
-					aria-hidden="true"
-					className="grid h-9.5 grid-cols-dm7 items-center gap-3 border-y border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
-				>
-					<span>Address</span>
-					<span>What it does</span>
-					<span>HTTPS</span>
-					<span>DNS</span>
-					<span />
-				</div>
 				{admin && !pending && (
 					<form
 						data-v7="dm7-add"
@@ -412,7 +402,7 @@ export function AppDomains({
 							e.preventDefault()
 							void add()
 						}}
-						className="flex flex-wrap items-center gap-x-4.5 gap-y-3 border-b border-line px-4.5 py-3 @max-dm7:border-t @max-stage-s:gap-2.5"
+						className="flex flex-wrap items-center gap-x-4.5 gap-y-3 border-t border-line px-4.5 py-3 @max-stage-s:gap-2.5"
 					>
 						<input
 							aria-label="Add a domain"
@@ -529,7 +519,7 @@ export function AppDomains({
 				{pending && checking && (
 					<div
 						data-v7="dm7-wait"
-						className="grid grid-cols-dm7-wait align-start gap-4.5 border-b border-line bg-brand-soft px-4.5 py-3.5 @max-dm7:grid-cols-1"
+						className="grid grid-cols-dm7-wait align-start gap-4.5 border-t border-line bg-brand-soft px-4.5 py-3.5 @max-dm7:grid-cols-1"
 					>
 						<div data-v7="dm7-a" className="flex min-w-0 items-start gap-2.5">
 							<span className="mt-0.75 inline-flex shrink-0 text-brand">
@@ -567,7 +557,7 @@ export function AppDomains({
 						</Button>
 					</div>
 				)}
-				{ordered.map((l, i) => {
+				{ordered.map((l) => {
 					const a = l.a
 					const role = roleOf(a)
 					const key = a.kind === 'own' ? a.id : a.host
@@ -575,112 +565,41 @@ export function AppDomains({
 					const canSwitch =
 						!!own && appHasPassword && own.password !== 'own' && (role !== 'redirect' || !!own.noPassword)
 					return (
-						<div
+						<DataRow
 							key={key}
-							data-v7="dm7-row"
-							data-host={fullName(a)}
-							className={cn(
-								'grid min-h-16.75 grid-cols-dm7 items-center gap-3 px-4.5 py-2.5 hover:bg-fill @max-dm7:grid-cols-dm7-fold @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
-								i > 0 && 'border-t border-line',
-								role === 'main' && 'main-row-tint',
-							)}
-						>
-							<div data-v7="dm7-a" className="flex min-w-0 items-start gap-2.5">
-								<Glyph
-									name={own?.noPassword ? 'globe' : 'lock'}
-									size="sm"
-									className={cn('mt-0.75 shrink-0', pointsHere(a) ? 'text-ok-ink' : 'text-warn-ink')}
-								/>
-								<span className="min-w-0">
-									<b className="block font-semibold break-all">{fullName(a)}</b>
-									<span className="block text-fine text-ink-3">
-										{/* Which part it reaches, when the app has several public ones (#1983). */}
-										{several && (
-											<>
-												<span className="font-medium text-ink-2">{l.part.name}</span>
-												{' · '}
-											</>
-										)}
-										{a.kind === 'own'
-											? 'Your domain'
-											: a.kind === 'kept'
-												? 'Kept address · before the bare address followed production'
-												: 'Stackstead address'}
-										{own?.wwwRedirect ? ` · www.${a.host} sends here` : ''}
-										{own?.noPassword ? ' · No password, on purpose' : ''}
-									</span>
+							v7="dm7-row"
+							label={fullName(a)}
+							host={fullName(a)}
+							icon={own?.noPassword ? 'globe' : pointsHere(a) ? 'globe' : 'warn'}
+							tint
+							three
+							name={<span className="break-all">{fullName(a)}</span>}
+							sub={
+								<>
+									{/* Which part it reaches, when the app has several public ones (#1983). */}
+									{several && (
+										<>
+											<span className="font-medium text-ink-2">{l.part.name}</span>
+											{' · '}
+										</>
+									)}
+									{a.kind === 'own'
+										? 'Your domain'
+										: a.kind === 'kept'
+											? 'Kept address · before the bare address followed production'
+											: 'Stackstead address'}
+									{own?.wwwRedirect ? ` · www.${a.host} sends here` : ''}
+									{own?.noPassword ? ' · No password, on purpose' : ''}
 									{dnsNote(a) && (a.kind !== 'own' || pointsHere(a)) && (
-										<span data-v7="dm7-note" className="block text-fine text-warn-ink">
+										<span data-v7="dm7-note" className="block text-warn-ink">
 											{dnsNote(a)}
 											{addBackFor(a)}
 										</span>
 									)}
-								</span>
-							</div>
-							<div
-								data-v7="dm7-do"
-								className="flex flex-wrap items-center gap-2 text-ui text-ink-2 @max-dm7:col-start-1"
-							>
-								{pathOf(a) ? (
-									`Only this path, to ${l.part.name}`
-								) : role === 'main' ? (
-									<>
-										<span className="inline-flex h-5 items-center rounded-pill bg-brand-soft px-1.75 text-tag font-medium text-brand">
-											Main
-										</span>
-										Visitors land here
-									</>
-								) : role === 'redirect' && a.redirectsTo ? (
-									<>
-										Sends visitors to <b className="font-medium break-all text-ink">{a.redirectsTo}</b>
-									</>
-								) : role === 'redirect' && a.waitingFor ? (
-									<>
-										Serves {l.part.name} until{' '}
-										<b className="font-medium break-all text-ink">{a.waitingFor}</b> works over HTTPS
-									</>
-								) : (
-									`Serves ${l.part.name} too`
-								)}
-							</div>
-							<div
-								data-v7={a.kind === 'own' ? 'dm7-https' : 'dm7-https-temp'}
-								className={cn(
-									'flex items-center gap-1.5 text-more @max-dm7:col-start-1',
-									httpsBad(a) ? 'text-warn-ink' : 'text-ink-2',
-								)}
-							>
-								{httpsBad(a) && <Glyph name="alert" size="sm" className="shrink-0" />}
-								{httpsWords(a)}
-							</div>
-							<div
-								data-v7="dm7-c"
-								className="flex min-w-0 flex-wrap items-center gap-1.5 text-more wrap-anywhere text-ink-2 @max-dm7:col-start-1"
-							>
-								{a.kind !== 'own' ? (
-									<>
-										<Glyph name="check" size="sm" className="text-ok-ink" />
-										Made by Stackstead
-									</>
-								) : pointsHere(a) ? (
-									<>
-										<Glyph name="check" size="sm" className="text-ok-ink" />
-										{a.dns.state === 'proxied-cloudflare'
-											? 'Through Cloudflare'
-											: `Points to ${server ?? 'this server'}`}
-									</>
-								) : (
-									<span className="text-warn-ink">
-										{dnsNote(a) ?? a.dns.fix ?? 'Does not point here yet'}
-										{dnsNote(a) && addBackFor(a)}
-									</span>
-								)}
-							</div>
-							<div
-								data-v7="dm7-acts"
-								className="flex items-center justify-end gap-1 @max-dm7:col-start-2 @max-dm7:row-start-1"
-							>
-								{role === 'main' || (pathOf(a) && !admin) ? (
+								</>
+							}
+							actions={
+								role === 'main' || (pathOf(a) && !admin) ? (
 									<>
 										<a
 											href={`https://${fullName(a)}`}
@@ -778,9 +697,69 @@ export function AppDomains({
 											)}
 										</span>
 									</>
-								) : null}
-							</div>
-						</div>
+								) : null
+							}
+							cells={[
+								{
+									label: 'Routing',
+									icon: 'route',
+									value: pathOf(a) ? (
+										`Only this path, to ${l.part.name}`
+									) : role === 'main' ? (
+										<>
+											<span className="inline-flex h-5 items-center rounded-pill bg-brand-soft px-1.75 text-tag font-medium text-brand">
+												Main
+											</span>
+											Visitors land here
+										</>
+									) : role === 'redirect' && a.redirectsTo ? (
+										<>
+											Sends visitors to <b className="font-medium break-all text-ink">{a.redirectsTo}</b>
+										</>
+									) : role === 'redirect' && a.waitingFor ? (
+										<>
+											Serves {l.part.name} until{' '}
+											<b className="font-medium break-all text-ink">{a.waitingFor}</b> works over HTTPS
+										</>
+									) : (
+										`Serves ${l.part.name} too`
+									),
+								},
+								{
+									label: 'Certificate',
+									icon: 'lock',
+									value: (
+										<span className={cn('flex items-center gap-1.5', httpsBad(a) && 'text-warn-ink')}>
+											{httpsBad(a) && <Glyph name="alert" size="sm" className="shrink-0" />}
+											{httpsWords(a)}
+										</span>
+									),
+								},
+								{
+									label: 'DNS',
+									icon: 'server',
+									value:
+										a.kind !== 'own' ? (
+											<>
+												<Glyph name="check" size="sm" className="text-ok-ink" />
+												Made by Stackstead
+											</>
+										) : pointsHere(a) ? (
+											<>
+												<Glyph name="check" size="sm" className="text-ok-ink" />
+												{a.dns.state === 'proxied-cloudflare'
+													? 'Through Cloudflare'
+													: `Points to ${server ?? 'this server'}`}
+											</>
+										) : (
+											<span className="text-warn-ink">
+												{dnsNote(a) ?? a.dns.fix ?? 'Does not point here yet'}
+												{dnsNote(a) && addBackFor(a)}
+											</span>
+										),
+								},
+							]}
+						/>
 					)
 				})}
 				<div
@@ -831,102 +810,90 @@ export function AppDomains({
 				note={`How ${app}’s parts reach each other, by name${server ? `, on ${server}` : ''}`}
 			/>
 			<div data-v7="dm7-table">
-				<div
-					data-v7="dm7-head"
-					aria-hidden="true"
-					className="grid h-9.5 grid-cols-dm7-in items-center gap-3 border-y border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-dm7:hidden"
-				>
-					<span>Part</span>
-					<span>Private address</span>
-					<span>Reached by</span>
-					<span>From the internet</span>
-				</div>
-				{shown.map((p, i) => {
+				{shown.map((p) => {
 					const by = shown.filter((q) => q.reaches.includes(p.id)).map((q) => q.name)
 					const addr = p.outside ? '' : p.port ? `${privateName(p.name)}:${p.port}` : ''
 					return (
-						<div
+						<article
 							key={p.id}
-							data-v7="dm7-row"
-							className={cn(
-								'grid min-h-16.75 grid-cols-dm7-in items-center gap-3 px-4.5 py-2.5 hover:bg-fill @max-dm7:grid-cols-1 @max-dm7:gap-x-3.5 @max-dm7:gap-y-1.5',
-								i > 0 && 'border-t border-line',
-							)}
+							aria-label={p.name}
+							data-v7="dm7-private"
+							className="border-t border-line px-5.5 py-4.5 max-page:px-4"
 						>
-							<div data-v7="dm7-a" className="flex min-w-0 items-start gap-2.5">
-								<Glyph name={p.outside ? 'cloud' : ICON[p.role]} size="sm" className="mt-0.75 shrink-0" />
-								<span className="min-w-0">
-									<b data-v7="dm7-part" className="block font-semibold break-all">
-										{p.name}
-									</b>
-									<span data-v7="dm7-kind" className="block text-fine text-ink-3">
-										{p.outside ? p.where : WHAT[p.role]}
-									</span>
-								</span>
-							</div>
-							<div
-								data-v7={addr ? 'dm7-priv' : 'dm7-c'}
-								className="flex min-w-0 flex-wrap items-center gap-1.5 text-more wrap-anywhere text-ink-2"
-							>
-								{p.outside ? (
-									<span className="text-ink-3">
-										Not on the server{p.where ? `: ${p.where.split(',')[0]}` : ''}
-									</span>
-								) : addr ? (
-									<>
-										<code
-											data-v7="dm7-pa"
-											className="rounded-6 bg-fill px-2 py-0.5 font-mono text-note break-all"
-										>
-											{addr}
-										</code>
-										<button
-											type="button"
-											aria-label="Copy"
-											data-tip="Copy"
-											className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
-											onClick={() => copy(addr)}
-										>
-											<Glyph name="copy" size="sm" />
-										</button>
-									</>
-								) : (
-									<span className="text-ink-3">Listens on nothing; it only reaches others</span>
-								)}
-							</div>
-							<div
-								data-v7="dm7-c"
-								className="flex min-w-0 flex-wrap items-center gap-1.5 text-more wrap-anywhere text-ink-2"
-							>
-								{p.public ? (
-									`Visitors, through Stackstead’s proxy${by.length ? `, and ${by.join(', ')}` : ''}`
-								) : by.length ? (
-									by.join(', ')
-								) : (
-									<span className="text-ink-3">
-										{addr ? 'Nothing yet' : 'No one: it reaches out, nothing reaches it'}
-									</span>
-								)}
-							</div>
-							<div
-								data-v7="dm7-c"
-								className="flex min-w-0 flex-wrap items-center gap-1.5 text-more wrap-anywhere text-ink-2"
-							>
-								{p.outside ? (
-									<span className="text-ink-3">Its own service</span>
-								) : p.public ? (
-									<>
-										<Glyph name="globe" size="sm" />
-										Only through {main ? main.a.host : 'its address'}
-									</>
-								) : (
-									<>
-										<Glyph name="lock" size="sm" className="text-ok-ink" />
-										Closed
-									</>
-								)}
-							</div>
-						</div>
+							<Cells
+								plain
+								cells={[
+									{
+										label: 'Part',
+										icon: p.outside ? 'cloud' : ICON[p.role],
+										value: (
+											<span className="min-w-0">
+												<b className="block font-panel break-all text-ink">{p.name}</b>
+												<span className="block text-fine text-ink-3">
+													{p.outside ? p.where : WHAT[p.role]}
+												</span>
+											</span>
+										),
+									},
+									{
+										label: 'Private address',
+										value: p.outside ? (
+											<span className="text-ink-3">
+												Not on the server{p.where ? `: ${p.where.split(',')[0]}` : ''}
+											</span>
+										) : addr ? (
+											<>
+												<code
+													data-v7="dm7-pa"
+													className="rounded-6 bg-fill px-2 py-0.5 font-mono text-note break-all"
+												>
+													{addr}
+												</code>
+												<button
+													type="button"
+													aria-label="Copy"
+													data-tip="Copy"
+													className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+													onClick={() => copy(addr)}
+												>
+													<Glyph name="copy" size="sm" />
+												</button>
+											</>
+										) : (
+											<span className="text-ink-3">Listens on nothing; it only reaches others</span>
+										),
+									},
+									{
+										label: 'Reached by',
+										value: p.public ? (
+											`Visitors, through Stackstead’s proxy${by.length ? `, and ${by.join(', ')}` : ''}`
+										) : by.length ? (
+											by.join(', ')
+										) : (
+											<span className="text-ink-3">
+												{addr ? 'Nothing yet' : 'No one: it reaches out, nothing reaches it'}
+											</span>
+										),
+									},
+									{
+										label: 'Public access',
+										value: p.outside ? (
+											<span className="text-ink-3">Its own service</span>
+										) : p.public ? (
+											<>
+												<Glyph name="globe" size="sm" />
+												Only through {main ? main.a.host : 'its address'}
+											</>
+										) : (
+											<>
+												<Glyph name="lock" size="sm" className="text-ok-ink" />
+												Closed
+											</>
+										),
+									},
+								]}
+							/>
+						</article>
 					)
 				})}
 			</div>
