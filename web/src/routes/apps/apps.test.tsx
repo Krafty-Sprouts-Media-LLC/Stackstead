@@ -244,6 +244,25 @@ describe('Apps', () => {
 		expect(JSON.parse(localStorage.getItem('stackstead.pins.w1') ?? '')).toEqual(['p1'])
 	})
 
+	it("lists its parts, its database and how many addresses in the app's own menu, and chooses a part there (#2159)", async () => {
+		api('owner', [booking])
+		renderAt('/w1/apps/p1/metrics')
+		const menu = await screen.findByRole('navigation', { name: 'Booking menu' })
+		const web = await within(menu).findByRole('link', { name: 'web, Running' })
+		expect(web).toHaveTextContent('300 MB')
+		expect(within(menu).getByRole('link', { name: 'Database' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1?part=v2&look=1',
+		)
+		expect(within(menu).getByRole('link', { name: /^Addresses/ })).toHaveTextContent('1')
+		expect(within(menu).getByRole('link', { name: 'Manage parts' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/settings?sec=parts',
+		)
+		await userEvent.click(within(menu).getByRole('link', { name: 'db, Running' }))
+		expect(await screen.findByRole('region', { name: 'db, the part chosen' })).toBeInTheDocument()
+	})
+
 	it('opens the list of pins from the Apps page', async () => {
 		api('owner', [booking, website])
 		renderAt('/w1/apps')

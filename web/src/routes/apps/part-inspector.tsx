@@ -5,7 +5,7 @@
 // whole part under the pair (part-panel.tsx): every link, Restart, how to connect, a database's
 // own numbers, users, updates and going back in time, and Look inside where its engine has it.
 import { useQuery } from '@tanstack/react-query'
-import { type CSSProperties, useState } from 'react'
+import { type CSSProperties, useEffect, useState } from 'react'
 import type { MapPart } from '@/api/app-map'
 import { serviceMetricsQuery } from '@/api/observe'
 import { Glyph } from '@/components/glyph'
@@ -53,6 +53,7 @@ export function PartInspector({
 	developer,
 	owner,
 	env,
+	look: looking,
 }: {
 	ws: string
 	/** The app's address name, for its tabs. */
@@ -67,9 +68,14 @@ export function PartInspector({
 	owner: boolean
 	/** The environment shown, by name, when it is not the first: every link keeps it. */
 	env?: string
+	/** Look inside is open from the start: the app's menu asked for its database. */
+	look?: boolean
 }) {
 	const [measure, setMeasure] = useState<'cpu' | 'mem'>('cpu')
 	const [inside, setInside] = useState(false)
+	useEffect(() => {
+		if (looking) setInside(true)
+	}, [looking])
 	const st = partState(part)
 	const own = !part.outside
 	const day = useQuery({ ...serviceMetricsQuery(ws, part.id, '24h'), enabled: own })

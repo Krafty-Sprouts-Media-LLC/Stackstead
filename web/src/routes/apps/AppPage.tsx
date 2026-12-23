@@ -6,7 +6,8 @@
 // the middle of Orbit until another is picked. The copy shown is in the address (?env=<name>),
 // production first.
 import { useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { useEffect, useRef, useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { type AppMap, appMapQuery } from '@/api/app-map'
 import { projectNotesQuery, projectsQuery, serviceQuery, workspaceDeploymentsQuery } from '@/api/apps'
@@ -36,10 +37,9 @@ import {
 	backupGroups,
 	groupStrips,
 	healthLine,
-	partBackups,
 	partsOnServer,
-	partTrouble,
 	serverAlerts,
+	shownParts,
 } from '@/routes/apps/trouble'
 import { WrongPortFix } from '@/routes/apps/wrong-port'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -83,7 +83,22 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	// Moves are the owner's to see; only they are shown the Dokploy strip.
 	const moves = useQuery({ ...movesQuery(w.id), enabled: w.role === 'owner' })
 	const fromDokploy = (moves.data?.length ?? 0) > 0
-	const [picked, setPicked] = useState<string | null>(null)
+	// The part chosen is in the address, so the app's own menu lists and chooses the same one (#2159).
+	const search = useRouterState({ select: (s) => s.location.search as { part?: string; look?: string } })
+	const picked = search.part
+	const navigate = useNavigate()
+	const setPicked = (part: string) =>
+		navigate({
+			to: '.',
+			search: ((s: Record<string, unknown>) => ({ ...s, part, look: undefined })) as never,
+			replace: true,
+			resetScroll: false,
+		})
+	const pair = useRef<HTMLDivElement>(null)
+	// Chosen from the menu, the part may be below what the window shows.
+	useEffect(() => {
+		if (picked) pair.current?.scrollIntoView?.({ block: 'nearest' })
+	}, [picked])
 	const [details, setDetails] = useState(false)
 	const [adding, setAdding] = useState(false)
 	const [addingEnv, setAddingEnv] = useState(false)
@@ -121,21 +136,10 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const m = map.data
 	const shown = m?.environment ? envs.find((e) => e.id === m.environment?.id) : undefined
 	// Trouble comes from alerts and failed deploys: a part's own status only says new or running.
-	const trouble = partTrouble(alerts.data ?? [], deps.data ?? [])
-	// A backup problem is a warning under the part, never its state: the part still runs (#1637).
-	const backups = partBackups(alerts.data ?? [])
 	// A silent server leaves what its parts do unknown, not running (#1712).
 	const serverId = m?.environment?.serverId
 	const onServer = partsOnServer(m?.parts ?? [], alerts.data ?? [], serverId)
-	const parts = onServer.map((x) => {
-		if (x.status === 'unknown') return x
-		const t = trouble.get(x.id)
-		const backup = backups.get(x.id)?.why
-		// The card says why: an alert's title, or how its deploy failed (#1199).
-		return t
-			? { ...x, status: t.tone === 'err' ? 'failed' : 'warning', why: t.why, backup }
-			: { ...x, backup }
-	})
+	const parts = shownParts(m?.parts ?? [], alerts.data ?? [], deps.data ?? [], serverId)
 	const main =
 		parts.find((x) => x.public && x.kind !== 'database') ?? parts.find((x) => x.kind !== 'database')
 	const address = parts.find((x) => x.public)?.domains[0]
@@ -147,7 +151,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const owner = w.role === 'owner'
 	// A part is always chosen: the one picked, else the one in the middle of Orbit.
 	const selPart =
-		parts.find((x) => x.id === picked) ??
+		parts.find((x) => x.id === picked || x.name === picked) ??
 		(parts.length ? (hubOf(parts) as (typeof parts)[number]) : undefined)
 	// What needs you in the copy shown: the open alerts of its parts, as on Home.
 	// Its server's own alerts are its trouble too (#1712).
@@ -279,6 +283,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 				{m?.environment && shown && (
 					<>
 						<div
+							ref={pair}
 							data-v7="pair"
 							className="grid min-w-0 grid-cols-pair gap-5 @max-dash-m/page:grid-cols-pair-m @max-dash-m/page:gap-3.5 @max-pair/page:grid-cols-1"
 						>
@@ -327,6 +332,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 									developer={dev}
 									owner={owner}
 									env={q ? shown.name : undefined}
+									look={search.look != null}
 								/>
 							) : (
 								<Panel title="Its parts">

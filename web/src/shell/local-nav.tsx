@@ -2,14 +2,17 @@
 // navigation.css .local82): back to all of them; its name, which switches to another one at the
 // same section; its sections, as its page lists them in its tabs (frame-sections.tsx), the setup
 // ones under Configuration; then, for a server, the apps on it, and for an app the server it
-// runs on. One deployment has its app and the app's other recent ones. The control server has its own
+// runs on, with its parts and its database above. One deployment has its app and the app's other recent ones. The control server has its own
 // sections and nothing to switch to.
 // Tokens only: src/test/drift.test.ts holds this file to it.
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
-import { type KeyboardEvent, useMemo, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useMemo, useState } from 'react'
+import { alertsQuery } from '@/api/alerts'
+import { appMapQuery } from '@/api/app-map'
 import { type Project, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { controlInfoQuery } from '@/api/updates'
+import { useMe } from '@/auth/session'
 import { Dot, type DotTone } from '@/components/dot'
 import { FindBox } from '@/components/find-box'
 import { type FrameSection, useShownSections, useShownSettings } from '@/components/frame-sections'
@@ -20,8 +23,13 @@ import { agoTiny } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
 import { AppTile } from '@/routes/apps/app-header'
+import { hubOf } from '@/routes/apps/orbit-shape'
+import { canLookInside } from '@/routes/apps/part-inspector'
+import { fmt, PartIcon, partState, type ShownPart } from '@/routes/apps/parts-map'
+import { shownParts } from '@/routes/apps/trouble'
 import { pipelineQuery, replacedIds } from '@/routes/deployments/model'
 import { serversQuery } from '@/routes/servers/queries'
+import { atLeast } from '@/workspace'
 import { useSideApps } from './side-lists'
 import { HrefLink } from './thing-nav'
 
@@ -48,11 +56,13 @@ const EDGE =
 	'flex h-16 shrink-0 items-center gap-2.5 border-b border-line px-5 text-more font-back text-ink-2 transition-colors hover:bg-fill hover:text-ink short:h-14.5 shorter:h-13.5 max-page:h-13.75 max-side:pr-12.5'
 const ITEM =
 	'group mb-0.5 flex min-h-9.5 max-side:min-h-10 w-full items-center gap-2.75 rounded-8 px-2.75 py-1.5 text-left text-ui font-item text-ink-2 transition-colors hover:bg-fill hover:text-ink short:min-h-8.5 shorter:min-h-8 current:relative current:bg-brand-soft current:font-item-on current:text-brand current:before:absolute current:before:left-0 current:before:h-4.25 current:before:w-0.75 current:before:rounded-5 current:before:bg-brand'
+const ITEM_NOTE =
+	'ml-auto shrink-0 text-tag whitespace-nowrap text-ink-3 tabular-nums group-current:text-brand'
 const ITEM_ICON = 'size-4 shrink-0 text-ink-3 group-current:text-brand'
 const HEAD =
 	'mx-1.5 mt-4.25 mb-1 flex min-h-9 items-center gap-1.75 border-t border-line px-1.25 pt-2.25 pb-1.25 text-cap-s font-semibold tracking-side-cap text-ink-3 uppercase short:mt-2.5'
 
-function Item({ s }: { s: FrameSection }) {
+function Item({ s, count }: { s: FrameSection; count?: number }) {
 	return (
 		<HrefLink href={s.href} current={s.current} data-v7={s.current ? 'item-on' : 'item'} className={ITEM}>
 			<Glyph name={s.icon} className={ITEM_ICON} />
@@ -63,6 +73,7 @@ function Item({ s }: { s: FrameSection }) {
 					{s.note && <span className="sr-only">{s.note}</span>}
 				</>
 			)}
+			{count != null && count > 0 && <small className={ITEM_NOTE}>{count}</small>}
 		</HrefLink>
 	)
 }
@@ -173,8 +184,16 @@ function Back({ href, children }: { href: string; children: string }) {
 	)
 }
 
-/** The sections, the setup ones under Configuration on an app (redesign/v10 resource82). */
-function Sections({ app }: { app: boolean }) {
+/** The sections, the setup ones under Configuration on an app (redesign/v10 resource82). `after` follows the first ones; `counts` stand beside a section, by its id. */
+function Sections({
+	app,
+	after,
+	counts,
+}: {
+	app: boolean
+	after?: ReactNode
+	counts?: Record<string, number | undefined>
+}) {
 	const shown = useShownSections()
 	const { menu, pick } = useShownSettings()
 	const items = shown?.items ?? []
@@ -186,13 +205,14 @@ function Sections({ app }: { app: boolean }) {
 			{plain.map((s) => (
 				<Item key={s.id} s={s} />
 			))}
+			{after}
 			{setup.length > 0 && (
 				<h3 data-v7="local-h" className={HEAD}>
 					Configuration
 				</h3>
 			)}
 			{setup.map((s) => (
-				<Item key={s.id} s={s} />
+				<Item key={s.id} s={s} count={counts?.[s.id]} />
 			))}
 		</>
 	)
@@ -201,6 +221,76 @@ function Sections({ app }: { app: boolean }) {
 /** The section an address names, kept when switching (Overview has none). */
 const keepSection = (section?: string) => (section ? `/${section}` : '')
 
+/**
+ * The app's parts at the foot of its menu (redesign/v10-refresh navigation.js partList82): each with
+ * its state and the memory it uses. Pressing one shows it on the Overview. Manage parts is for those
+ * who may change them.
+ */
+function PartList({
+	home,
+	q,
+	parts,
+	manage,
+	overview,
+	picked,
+}: {
+	/** The app's own address. */
+	home: string
+	/** The copy shown, as "env=staging&", when it is not the first. */
+	q: string
+	parts: ShownPart[]
+	manage: boolean
+	/** The Overview is on screen: the part it shows is lit. */
+	overview: boolean
+	picked?: string
+}) {
+	const here = overview
+		? (parts.find((p) => p.id === picked || p.name === picked) ?? hubOf(parts))?.id
+		: undefined
+	return (
+		<>
+			<h3 data-v7="parts-h" className={HEAD}>
+				Parts <span className="text-mini tracking-normal">{parts.length}</span>
+				{manage && (
+					<HrefLink
+						href={`${home}/settings?${q}sec=parts`}
+						aria-label="Manage parts"
+						data-tip="Manage parts"
+						className="-mr-1 ml-auto p-1 hover:text-brand"
+					>
+						<Glyph name="sliders" size="sm" />
+					</HrefLink>
+				)}
+			</h3>
+			{parts.map((p) => {
+				const st = partState(p)
+				const word = p.outside ? 'External' : (p.why ?? st.word)
+				// Memory while it runs and was measured; else its state in a word.
+				const note = p.outside ? 'External' : st.tone === 'ok' && p.memBytes ? fmt(p.memBytes) : st.word
+				return (
+					<HrefLink
+						key={p.id}
+						href={`${home}?${q}part=${encodeURIComponent(p.id)}`}
+						aria-label={`${p.name}, ${word}`}
+						data-tip={`${p.name} · ${word}`}
+						data-v7="part-item"
+						className={cn(
+							ITEM,
+							'min-h-8.5 gap-2.25 text-more short:min-h-7.75 shorter:min-h-7.25',
+							p.id === here && 'bg-fill font-item-on text-ink',
+						)}
+					>
+						<Dot tone={p.outside ? 'off' : st.tone} className="mx-0.75 size-1.75" />
+						<PartIcon role={p.role} className="size-3.75 shrink-0" />
+						<span className="min-w-0 flex-1 truncate">{p.name}</span>
+						<small className={cn(ITEM_NOTE, !p.outside && st.tone === 'err' && 'text-err-ink')}>{note}</small>
+					</HrefLink>
+				)
+			})}
+		</>
+	)
+}
+
 function AppColumn({ ws, id, section }: { ws: string; id: string; section?: string }) {
 	const projects = useQuery({ ...projectsQuery(ws), enabled: !!ws })
 	const settings = !!useShownSettings().menu
@@ -208,8 +298,24 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 	const app = list.find((p) => p.slug === id || p.id === id)
 	const env = app?.environments.find((e) => e.production) ?? app?.environments[0]
 	const name = app?.name ?? (projects.data ? 'Not found' : '')
-	const asked = useRouterState({ select: (r) => (r.location.search as { env?: string }).env })
-	const shownEnv = app?.environments.find((e) => e.name === asked)?.name ?? env?.name
+	const search = useRouterState({ select: (r) => r.location.search as { env?: string; part?: string } })
+	const asked = search.env
+	const copy = app?.environments.find((e) => e.name === asked) ?? env
+	const shownEnv = copy?.name
+	const role = useMe().data?.workspaces.find((x) => x.id === ws || x.uuid === ws || x.slug === ws)?.role
+	const dev = !!role && atLeast(role, 'developer')
+	const map = useQuery({ ...appMapQuery(ws, app?.id ?? '', copy?.id), enabled: !!ws && !!app && !settings })
+	const alerts = useQuery({ ...alertsQuery(ws), enabled: !!ws })
+	const deps = useQuery({ ...workspaceDeploymentsQuery(ws, 'limit=50'), enabled: !!ws })
+	const parts = shownParts(
+		map.data?.parts ?? [],
+		alerts.data ?? [],
+		deps.data ?? [],
+		map.data?.environment?.serverId,
+	)
+	const home = `/${ws}/apps/${app?.slug ?? app?.id ?? id}`
+	const q = asked && copy && copy.id !== env?.id ? `env=${encodeURIComponent(copy.name)}&` : ''
+	const db = parts.find((p) => canLookInside(p, dev, role === 'owner'))
 	return (
 		<>
 			<Back href={`/${ws}/apps`}>All apps</Back>
@@ -233,7 +339,26 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 				aria-label={`${name || 'App'} menu`}
 				className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.75 pb-5 scroll-thin"
 			>
-				<Sections app />
+				<Sections
+					app
+					// The addresses of this copy, its temporary one included, as the map has them.
+					counts={{ domains: parts.reduce((n, p) => n + p.domains.length, 0) }}
+					after={
+						db && (
+							<HrefLink
+								href={`${home}?${q}part=${encodeURIComponent(db.id)}&look=1`}
+								data-v7="item"
+								className={ITEM}
+							>
+								<Glyph name="database" className={ITEM_ICON} />
+								<span className="min-w-0 flex-1 truncate">Database</span>
+							</HrefLink>
+						)
+					}
+				/>
+				{parts.length > 0 && !settings && (
+					<PartList home={home} q={q} parts={parts} manage={dev} overview={!section} picked={search.part} />
+				)}
 			</nav>
 			{env?.serverName && !settings && (
 				<HrefLink

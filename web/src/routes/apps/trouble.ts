@@ -317,3 +317,26 @@ export function partsOnServer<T extends { status: string }>(
 ): (T & { why?: string })[] {
 	return onSilent(parts, serverSilent(alerts, serverId))
 }
+
+/**
+ * The map's parts with why each is in trouble, for the Overview and the app's own menu (#2159):
+ * on a silent server not known (#1712); else an alert's title, or how its deploy failed (#1199),
+ * and a backup problem as a warning under the part, never its state: it still runs (#1637).
+ */
+export function shownParts<T extends { id: string; status: string }>(
+	parts: T[],
+	alerts: Alert[],
+	deps: WorkspaceDeployment[],
+	serverId?: string,
+): (T & { why?: string; backup?: string })[] {
+	const trouble = partTrouble(alerts, deps)
+	const backups = partBackups(alerts)
+	return partsOnServer(parts, alerts, serverId).map((x) => {
+		if (x.status === 'unknown') return x
+		const t = trouble.get(x.id)
+		const backup = backups.get(x.id)?.why
+		return t
+			? { ...x, status: t.tone === 'err' ? 'failed' : 'warning', why: t.why, backup }
+			: { ...x, backup }
+	})
+}
