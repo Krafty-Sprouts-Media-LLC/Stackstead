@@ -58,8 +58,8 @@ export function AppTop({
 	env?: string
 	tab: string
 	/**
-	 * A page of the app that is a tool of its own (redesign/v10 .toolhead82: Environments): its name
-	 * is the heading, beside the copy shown, and the app and its Settings are at the right.
+	 * A page of the app that is a tool of its own (redesign/v10 .toolhead82): its name is the heading,
+	 * beside the copy shown, and the app and its Settings are at the right (Deploy, on Deployments).
 	 */
 	tool?: string
 	/** The Deploy dialog's state, when the page below also opens it (the Deployments tab's Deploy button). */
@@ -127,6 +127,26 @@ export function AppTop({
 	// One deploy of every app part of the environment shown; parts in a deploy group go as their group.
 	const units: DeployUnit[] = unitsOf((current?.services ?? []).filter((s) => s.kind !== 'database'))
 
+	// Deploy, with the changes waiting for it: in the app's own heading, and on its Deployments page.
+	const deployButton = dev && units.length > 0 && (
+		<Button data-v7="btn" disabled={running} onClick={() => setDeploying(true)}>
+			<Glyph name="rocket" data-icon="inline-start" />
+			{running ? 'Deploying' : 'Deploy'}
+			{/* The changes waiting for it, so a saved change is never silent (#1092). */}
+			{pending > 0 && (
+				<>
+					<span
+						aria-hidden="true"
+						className="rounded-full bg-surface px-1.5 text-tag font-semibold text-brand tabular-nums"
+					>
+						{pending}
+					</span>
+					<span className="sr-only">, {changesWord(pending)} waiting</span>
+				</>
+			)}
+		</Button>
+	)
+
 	return (
 		<>
 			{tool ? (
@@ -150,12 +170,14 @@ export function AppTop({
 					<div className="flex items-center gap-3">
 						<Go
 							href={`${base}${q}`}
-							className="inline-flex min-w-0 items-center gap-2 text-ui font-medium text-ink-2 hover:text-brand"
+							className="inline-flex min-w-0 items-center gap-2 text-ui font-medium text-ink-2 hover:text-brand @max-tool/page:hidden"
 						>
 							<AppTile name={p.name} small />
 							<span className="truncate">{p.name}</span>
 						</Go>
-						{dev && (
+						{tab === 'deployments' ? (
+							deployButton
+						) : dev ? (
 							<Go
 								href={`${base}/settings${q}`}
 								className="inline-flex h-8.5 items-center gap-1.75 rounded-9 border border-line-strong bg-surface px-3 text-ui font-medium hover:bg-sunken"
@@ -163,7 +185,7 @@ export function AppTop({
 								<Glyph name="gear" size="sm" />
 								Settings
 							</Go>
-						)}
+						) : null}
 					</div>
 				</header>
 			) : (
@@ -245,24 +267,7 @@ export function AppTop({
 									<span className="max-md:hidden">Ask</span>
 								</Button>
 							)}
-							{dev && units.length > 0 && (
-								<Button data-v7="btn" disabled={running} onClick={() => setDeploying(true)}>
-									<Glyph name="rocket" data-icon="inline-start" />
-									{running ? 'Deploying' : 'Deploy'}
-									{/* The changes waiting for it, so a saved change is never silent (#1092). */}
-									{pending > 0 && (
-										<>
-											<span
-												aria-hidden="true"
-												className="rounded-full bg-surface px-1.5 text-tag font-semibold text-brand tabular-nums"
-											>
-												{pending}
-											</span>
-											<span className="sr-only">, {changesWord(pending)} waiting</span>
-										</>
-									)}
-								</Button>
-							)}
+							{deployButton}
 							<div className="relative">
 								<DropdownMenu>
 									<DropdownMenuTrigger

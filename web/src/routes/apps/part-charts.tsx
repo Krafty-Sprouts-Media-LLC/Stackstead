@@ -1,19 +1,27 @@
 // One part's own charts on the Metrics tab, V7: the part pills, then cards in the same style as
 // the page's top half (metric-card.tsx), read over the page's one time control. A part gets
 // the charts it has: requests, failures and response time only when it is reached over HTTP,
-// else one plain line says why; CPU and memory always, memory against the same limit the
-// "What each part uses" table shows.
+// else one plain line says why; CPU and memory always, memory against the same limit
+// "Resource use by part" shows.
 import { useNavigate } from '@tanstack/react-router'
 import type { MapPart } from '@/api/app-map'
 import type { ServiceMetrics } from '@/api/observe'
 import type { MetricsRange } from '@/api/types'
-import { Glyph } from '@/components/glyph'
 import { Seg } from '@/components/seg'
-import { buttonVariants } from '@/components/ui/button'
 import { when } from '@/lib/format'
-import { cn } from '@/lib/utils'
 import type { Entry } from '@/routes/apps/deploy-entries'
-import { atOf, axisOf, Card, clock, last, marksOf, mbWords, num, SPAN_MS } from '@/routes/apps/metric-card'
+import {
+	atOf,
+	axisOf,
+	Card,
+	clock,
+	last,
+	marksOf,
+	mbWords,
+	num,
+	SPAN_MS,
+	SpikeStrip,
+} from '@/routes/apps/metric-card'
 import type { LimitDraft } from '@/routes/apps/part/settings/LimitForm'
 import { findSpike, type LimitMeasure } from '@/routes/apps/part/spike'
 
@@ -99,7 +107,9 @@ export function PartCharts({
 	return (
 		<section data-v7="m7-part-sec" aria-label={`${part.name}, its own`}>
 			<div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-				<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">{part.name}, its own</h2>
+				<h2 className="flex items-center gap-1.75 text-h2 leading-snug font-panel tracking-panel">
+					{part.name}, its own
+				</h2>
 				{parts.length > 1 && (
 					<Seg
 						label="Part"
@@ -196,39 +206,25 @@ export function PartCharts({
 				/>
 			</div>
 			{spikes.map(({ measure, found, at: when }) => (
-				<div
-					key={measure}
-					data-v7="m7-spike"
-					className="mt-3.5 flex flex-wrap items-center gap-3 rounded-12 bg-brand-soft px-4 py-3 text-ui"
-				>
-					<Glyph name="sparkle" size="sm" className="text-brand" />
-					<span className="flex-1 basis-80">
-						<b className="font-semibold">
-							{WORDS[measure][0]} more than doubled at {when}
-						</b>
-						, to {WORDS[measure][1](found.value)}
-						{found.wentBack ? ', then went back.' : ', and has not gone back yet.'}
-					</span>
-					{canSet && environmentId && (
-						<button
-							type="button"
-							data-v7="m7-spike-btn"
-							className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-							onClick={() =>
-								onSuggest({
-									environmentId,
-									serviceId: measure === 'cpu_pct' || measure === 'mem_pct' ? part.id : null,
-									measure,
-									direction: 'above',
-									value: String(found.suggested),
-									minutes: '5',
-									level: 'today',
-								})
-							}
-						>
-							Suggest an alert
-						</button>
-					)}
+				<div key={measure} className="mt-3.5">
+					<SpikeStrip
+						what={`${WORDS[measure][0]} more than doubled at ${when}`}
+						rest={`, to ${WORDS[measure][1](found.value)}${found.wentBack ? ', then went back.' : ', and has not gone back yet.'}`}
+						onSuggest={
+							canSet && environmentId
+								? () =>
+										onSuggest({
+											environmentId,
+											serviceId: measure === 'cpu_pct' || measure === 'mem_pct' ? part.id : null,
+											measure,
+											direction: 'above',
+											value: String(found.suggested),
+											minutes: '5',
+											level: 'today',
+										})
+								: undefined
+						}
+					/>
 				</div>
 			))}
 			{m && (

@@ -1,16 +1,24 @@
-// The log beside the steps, as the v6 drawing has it (redesign/v6/views/
-// deploy.js, #811): the chosen step's lines, or every step's (the whole
-// deployment log); a find box with how many lines match; failed lines marked;
-// followed while the step runs; Copy and Download underneath. Secret values
-// are already masked by the server.
+// A deploy's log (redesign/v10 operations.js .console81, .stream81): the chosen step's lines, or every
+// step's; a find box with how many lines match; failed lines marked; followed while the step runs;
+// Copy and Download beside it. One plain sentence above the lines says what the step did. Secret
+// values are already masked by the server.
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { CopyIcon, DownloadIcon, PauseIcon, PlayIcon, SearchIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { buttonVariants } from '@/components/ui/button'
-import { LOCAL_TIMES_NOTE, localLogLines } from '@/lib/format'
+import { FindBox } from '@/components/find-box'
+import { Glyph } from '@/components/glyph'
+import { Panel } from '@/components/panel'
+import { Button } from '@/components/ui/button'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { LOCAL_TIMES_NOTE, localLogLines, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { type Pipeline, type Row, stepLog } from '@/routes/deployments/model'
+import { isLive, type Pipeline, type Row, stepLog } from '@/routes/deployments/model'
+import type { Happened } from '@/routes/deployments/plain'
 
 /** Marks every match of needle in a line. */
 function marked(line: string, needle: string) {
@@ -31,7 +39,10 @@ function marked(line: string, needle: string) {
 const bad = (line: string) => /error|failed|exit code [1-9]|fatal/i.test(line)
 
 /** A quiet line in the log's box, in place of the log. */
-const QUIET = 'px-1.5 text-term-mute'
+const QUIET = 'px-5.5 py-2.5 text-console-mute @max-dash-m/page:px-4'
+
+/** A line's clock, when it starts with one: it stands in a column of its own. */
+const CLOCK = /^(\d{2}:\d{2}:\d{2}) {2}/
 
 /** The log panel. row is the chosen step; whole shows every step's lines instead. */
 export function StepLog({
@@ -42,15 +53,19 @@ export function StepLog({
 	whole,
 	onWhole,
 	automatic = false,
+	said,
 }: {
 	ws: string
 	d: Pipeline
 	row?: Row
 	title: string
 	whole: boolean
-	onWhole: (on: boolean) => void
+	/** Turns every step's lines on and off; none when the deploy kept no steps. */
+	onWhole?: (on: boolean) => void
 	/** The step was moved to by Stackstead (following the running one), not clicked. */
 	automatic?: boolean
+	/** What the chosen step did, in a sentence (deployments/plain.ts), and when. */
+	said?: Happened
 }) {
 	const [search, setSearch] = useState('')
 	const [follow, setFollow] = useState(true)
@@ -66,7 +81,7 @@ export function StepLog({
 		// after a click, the new step's title never sits over the old step's lines (#1145).
 		placeholderData: automatic && row && !row.synthetic ? keepPreviousData : undefined,
 	})
-	const box = useRef<HTMLDivElement>(null)
+	const box = useRef<HTMLElement>(null)
 	const text = whole ? d.log : (log.data ?? '')
 	useEffect(() => {
 		// Following: the newest lines stay in view while the step runs.
@@ -108,9 +123,10 @@ export function StepLog({
 		}
 	}
 
+	const none = isLive(d.status) ? 'No lines yet.' : 'It wrote no lines.'
 	const quiet = whole
 		? !d.log
-			? 'No lines yet.'
+			? none
 			: ''
 		: !row || row.state === 'idle'
 			? 'This step has not started yet.'
@@ -119,114 +135,118 @@ export function StepLog({
 				: log.isPending && !row.synthetic
 					? 'Reading the log…'
 					: !text && !failedNote
-						? 'No lines yet.'
+						? none
 						: ''
 
+	// The clock's column stands only when lines have one: a build's own output has none.
+	const clocked = shown.some((l) => CLOCK.test(l))
+	const stepped = !whole && row && !row.synthetic && row.state !== 'idle'
+
 	return (
-		<section aria-label="Step log" className="min-w-0">
-			<div className="mb-2.5 flex flex-wrap items-center gap-3">
-				<h2 className="flex min-w-0 flex-1 basis-55 flex-wrap items-center gap-x-2 text-sm font-semibold tracking-tight">
-					<span className="min-w-0 break-words">{whole ? 'Every step' : title}</span>
-					{!whole && (
-						<>
-							<span className="font-medium text-ink-3">·</span>
-							<button
-								type="button"
-								className="text-note font-normal whitespace-nowrap text-ink-2 underline decoration-line-strong underline-offset-3 hover:text-ink"
-								onClick={() => onWhole(true)}
-							>
-								Show every step
-							</button>
-						</>
+		<Panel
+			title="Deployment log"
+			v7="console"
+			className="overflow-hidden"
+			action={
+				<div className="flex flex-wrap items-center gap-2 @max-stage-s:w-full">
+					{onWhole && (
+						<Button variant="outline" size="sm" aria-pressed={whole} onClick={() => onWhole(!whole)}>
+							All steps
+						</Button>
 					)}
-				</h2>
-				<label className="flex h-8 w-60 max-w-full items-center gap-2 rounded-lg bg-surface px-2.5 ring-1 ring-line-strong ring-inset">
-					<SearchIcon className="size-3.5 text-ink-3" aria-hidden="true" />
-					<input
-						aria-label="Find in this log"
-						placeholder="Find in this log"
-						className="min-w-0 flex-1 bg-transparent text-ui text-ink outline-none placeholder:text-ink-3"
+					{going && (
+						<Button variant="outline" size="sm" onClick={() => setFollow((f) => !f)}>
+							<Glyph name={follow ? 'pause' : 'play'} size="sm" />
+							{follow ? 'Stop following' : 'Follow'}
+						</Button>
+					)}
+					<FindBox
+						label="Find in log"
 						value={search}
-						onChange={(e) => setSearch(e.target.value)}
+						onChange={setSearch}
+						className="w-40 @max-stage-s:order-last @max-stage-s:w-full"
 					/>
-					{q && <span className="text-note whitespace-nowrap text-ink-3">{shown.length} found</span>}
-				</label>
+					{q && <span className="text-fine whitespace-nowrap text-ink-3">{shown.length} found</span>}
+					<Button
+						size="icon"
+						variant="ghost"
+						aria-label="Copy these lines"
+						data-tip="Copy these lines"
+						disabled={!text}
+						onClick={async () => {
+							await navigator.clipboard?.writeText(`${LOCAL_TIMES_NOTE()}\n${shown.join('\n')}`)
+							toast.success('Log copied. Secret values are already hidden in it.')
+						}}
+					>
+						<Glyph name="copy" />
+					</Button>
+					<DropdownMenu>
+						<DropdownMenuTrigger
+							render={<Button size="icon" variant="ghost" aria-label="Download" data-tip="Download" />}
+						>
+							<Glyph name="download" />
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end" className="w-56">
+							<DropdownMenuItem onClick={download}>The whole log</DropdownMenuItem>
+							{stepped && (
+								<DropdownMenuItem onClick={() => downloadStep(row.key)}>Only this step</DropdownMenuItem>
+							)}
+						</DropdownMenuContent>
+					</DropdownMenu>
+				</div>
+			}
+		>
+			<div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-t border-line px-5.5 py-3 text-more @max-dash-m/page:px-4">
+				<h3 className="font-name wrap-anywhere">{whole ? 'Every step' : title}</h3>
+				<p className="min-w-0 text-ink-2 wrap-anywhere">
+					{whole
+						? `Times are in your time (${zoneName()}).`
+						: said && (said.state === 'ok' ? `${said.name}. ${said.said}` : said.said)}
+				</p>
+				{!whole && said?.at && <span className="ml-auto text-fine text-ink-3 tabular-nums">{said.at}</span>}
 			</div>
-			<div
+			<section
 				ref={box}
-				className="h-115 overflow-auto rounded-xl bg-term px-4 py-3 font-mono text-note leading-relaxed text-term-ink max-lg:h-95"
+				data-v7="stream"
+				// The lines scroll by themselves, so a keyboard must be able to reach them.
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region needs a tab stop.
+				tabIndex={0}
+				aria-label="Log lines"
+				className="scroll-thin max-h-console overflow-auto bg-console py-2.5 font-mono text-fine leading-relaxed text-console-ink"
 			>
 				{quiet ? (
 					<p className={QUIET}>{quiet}</p>
 				) : (
 					<>
-						{shown.map((l, i) => (
-							<div
-								// biome-ignore lint/suspicious/noArrayIndexKey: log lines have no id and never move
-								key={i}
-								className={cn(
-									'-mx-1.5 rounded-sm px-1.5 break-words whitespace-pre-wrap hover:bg-term-ink/5',
-									bad(l) && 'bg-term-err-soft text-term-err',
-								)}
-							>
-								{marked(l, q)}
-							</div>
-						))}
-						{q && shown.length === 0 && <p className={QUIET}>Nothing matches.</p>}
+						{shown.map((l, i) => {
+							const at = clocked ? CLOCK.exec(l)?.[1] : undefined
+							return (
+								<div
+									// biome-ignore lint/suspicious/noArrayIndexKey: log lines have no id and never move
+									key={i}
+									className={cn(
+										'px-5.5 py-1 @max-dash-m/page:px-4',
+										clocked && 'grid grid-cols-console gap-x-3.5 @max-stage-s:grid-cols-1',
+										bad(l) ? 'bg-console-err-soft text-console-err' : 'hover:bg-console-hover',
+									)}
+								>
+									{clocked && <span className="text-console-mute">{at}</span>}
+									<code className="font-mono wrap-anywhere whitespace-pre-wrap">
+										{marked(at ? l.slice(10) : l, q)}
+									</code>
+								</div>
+							)
+						})}
+						{q && shown.length === 0 && <p className={QUIET}>No matching lines.</p>}
 						{failedNote && (
-							<div className="-mx-1.5 rounded-sm bg-term-err-soft px-1.5 text-term-err">{failedNote}</div>
+							<div className="bg-console-err-soft px-5.5 py-1 text-console-err @max-dash-m/page:px-4">
+								{failedNote}
+							</div>
 						)}
-						{going && follow && <div className="text-term-ok">● following</div>}
+						{going && follow && <p className={QUIET}>Following: new lines appear here.</p>}
 					</>
 				)}
-			</div>
-			<div className="mt-2 flex flex-wrap items-center gap-1">
-				{going && (
-					<button
-						type="button"
-						className={buttonVariants({ size: 'sm', variant: 'ghost' })}
-						onClick={() => setFollow((f) => !f)}
-					>
-						{follow ? <PauseIcon aria-hidden="true" /> : <PlayIcon aria-hidden="true" />}
-						{follow ? 'Stop following' : 'Follow'}
-					</button>
-				)}
-				<button
-					type="button"
-					className={buttonVariants({ size: 'sm', variant: 'ghost' })}
-					disabled={!text}
-					onClick={async () => {
-						await navigator.clipboard?.writeText(`${LOCAL_TIMES_NOTE()}\n${shown.join('\n')}`)
-						toast.success('Log copied. Secret values are already hidden in it.')
-					}}
-				>
-					<CopyIcon aria-hidden="true" />
-					Copy
-				</button>
-				{!whole && row && !row.synthetic && row.state !== 'idle' && (
-					<button
-						type="button"
-						className={buttonVariants({ size: 'sm', variant: 'ghost' })}
-						onClick={() => downloadStep(row.key)}
-					>
-						<DownloadIcon aria-hidden="true" />
-						Download this step
-					</button>
-				)}
-				<button type="button" className={buttonVariants({ size: 'sm', variant: 'ghost' })} onClick={download}>
-					<DownloadIcon aria-hidden="true" />
-					Download the whole log
-				</button>
-				{whole && (
-					<button
-						type="button"
-						className="ml-auto text-note text-ink-2 underline decoration-line-strong underline-offset-3 hover:text-ink"
-						onClick={() => onWhole(false)}
-					>
-						Back to {title}
-					</button>
-				)}
-			</div>
-		</section>
+			</section>
+		</Panel>
 	)
 }

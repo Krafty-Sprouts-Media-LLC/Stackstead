@@ -51,6 +51,14 @@ export function niceTop(highest: number): number {
 	return 10 * p
 }
 
+/** A moment marked across the plot (redesign/v10 .markTime81): green, or red when something failed. */
+export interface TrendMark {
+	key: string
+	x: number
+	bad: boolean
+	tip: string
+}
+
 /** A line chart with its axis, its times and a cursor. */
 export function TrendChart({
 	name,
@@ -61,6 +69,8 @@ export function TrendChart({
 	fmt,
 	timeOf,
 	times,
+	marks = [],
+	onPick,
 }: {
 	name: string
 	values: (number | null)[]
@@ -75,6 +85,10 @@ export function TrendChart({
 	timeOf: (i: number) => string
 	/** The seven labels under the chart, the last "Now". */
 	times: string[]
+	/** Moments across the plot (a deploy, a stop), at a share of its width from 0 to 100. */
+	marks?: TrendMark[]
+	/** Pressing a point, or Enter on it, chooses its moment. */
+	onPick?: (i: number) => void
 }) {
 	const id = useId()
 	const [at, setAt] = useState<number | null>(null)
@@ -88,6 +102,7 @@ export function TrendChart({
 		setAt(Math.min(n - 1, Math.max(0, Math.round(((e.clientX - r.left) / Math.max(1, r.width)) * (n - 1)))))
 	}
 	const key = (e: KeyboardEvent<HTMLDivElement>) => {
+		if (e.key === 'Enter' && at != null) return onPick?.(at)
 		const now = at ?? n - 1
 		const next =
 			e.key === 'ArrowLeft' || e.key === 'ArrowDown'
@@ -133,6 +148,7 @@ export function TrendChart({
 				onPointerMove={pick}
 				onPointerLeave={() => setAt(null)}
 				onKeyDown={key}
+				onClick={onPick && (() => at != null && onPick(at))}
 				onBlur={() => setAt(null)}
 				className="relative flex-1 cursor-crosshair touch-pan-y rounded-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
 			>
@@ -187,10 +203,19 @@ export function TrendChart({
 						</span>
 					))}
 				</div>
+				{marks.map((m) => (
+					<i
+						key={m.key}
+						data-v7="mark"
+						data-tip={m.tip}
+						className={cn('mark-time absolute inset-y-0', m.bad ? 'text-err' : 'text-ok')}
+						style={{ left: `${m.x.toFixed(2)}%` }}
+					/>
+				))}
 				{at != null && (
 					<div
 						aria-hidden
-						className="pointer-events-none absolute inset-y-0 w-px bg-brand"
+						className="pointer-events-none absolute inset-y-0 z-2 w-px bg-brand"
 						style={{ left: `${x}%` }}
 					>
 						{v != null && (

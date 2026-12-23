@@ -2,31 +2,39 @@
 // navigation.css .local82): back to all of them; its name, which switches to another one at the
 // same section; its sections, as its page lists them in its tabs (frame-sections.tsx), the setup
 // ones under Configuration; then, for a server, the apps on it, and for an app the server it
-// runs on. The control server has its own sections and nothing to switch to.
+// runs on. One deployment has its app and the app's other recent ones. The control server has its own
+// sections and nothing to switch to.
 // Tokens only: src/test/drift.test.ts holds this file to it.
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { type KeyboardEvent, useMemo, useState } from 'react'
-import { type Project, projectsQuery } from '@/api/apps'
+import { type Project, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { controlInfoQuery } from '@/api/updates'
-import { Dot } from '@/components/dot'
+import { Dot, type DotTone } from '@/components/dot'
 import { type FrameSection, useShownSections } from '@/components/frame-sections'
 import { Glyph } from '@/components/glyph'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { agoTiny } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { deployVersion } from '@/lib/version'
 import { AppTile } from '@/routes/apps/app-header'
+import { pipelineQuery, replacedIds } from '@/routes/deployments/model'
 import { serversQuery } from '@/routes/servers/queries'
 import { useSideApps } from './side-lists'
 import { HrefLink } from './thing-nav'
 
-/** What the column is about, from the address: an app, a server or the control server. */
-export type Local = { kind: 'app' | 'server'; id: string; section?: string } | { kind: 'control' }
+/** What the column is about, from the address: an app, a server, one deployment or the control server. */
+export type Local =
+	| { kind: 'app' | 'server'; id: string; section?: string }
+	| { kind: 'deployment'; id: string }
+	| { kind: 'control' }
 
 /** The column the address asks for, if any. Lists, Add an app and Add a server have none. */
 export function localAt(path: string): Local | undefined {
 	const [, , area, id, section] = path.split('/')
 	if (area === 'apps' && id && id !== 'new') return { kind: 'app', id: decodeURIComponent(id), section }
 	if (area === 'servers' && id) return { kind: 'server', id: decodeURIComponent(id), section }
+	if (area === 'deployments' && id) return { kind: 'deployment', id: decodeURIComponent(id) }
 	if (area === 'control') return { kind: 'control' }
 	return undefined
 }
@@ -281,6 +289,93 @@ function ServerColumn({ ws, id, section }: { ws: string; id: string; section?: s
 	)
 }
 
+/** One deployment: its app, all of the app's deployments, and the recent ones to step between (redesign/v10 deployment82). */
+function DeploymentColumn({ ws, id }: { ws: string; id: string }) {
+	const dep = useQuery({ ...pipelineQuery(ws, id), enabled: !!ws })
+	const projects = useQuery({ ...projectsQuery(ws), enabled: !!ws })
+	const recent = useQuery({ ...workspaceDeploymentsQuery(ws, 'limit=50'), enabled: !!ws })
+	const app = projects.data?.find((p) => p.id === dep.data?.projectId)
+	const home = app && `/${ws}/apps/${app.slug ?? app.id}`
+	const env = dep.data?.environmentName
+	const q = env && (app?.environments.length ?? 0) > 1 ? `?env=${encodeURIComponent(env)}` : ''
+	// The same copy's only: staging's deploys are not production's history.
+	const replaced = replacedIds(recent.data ?? [])
+	const list = (recent.data ?? [])
+		.filter((d) => d.projectId === dep.data?.projectId && d.environmentId === dep.data?.environmentId)
+		.slice(0, 15)
+	return (
+		<>
+			<HrefLink href={`/${ws}/deployments`} data-v7="back" className={EDGE}>
+				<Glyph name="left" className="size-4 shrink-0" />
+				All deployments
+			</HrefLink>
+			{app && home && (
+				<>
+					<HrefLink
+						href={`${home}${q}`}
+						data-v7="switch"
+						className="mx-2.75 mt-3.25 mb-1.75 flex min-w-0 items-center gap-2.5 rounded-9 p-2.25 text-switch tracking-switch text-ink transition-colors hover:bg-fill short:mt-2 short:mb-1.5"
+					>
+						<AppTile name={app.name} small />
+						<b className="min-w-0 flex-1 truncate text-left font-switch">{app.name}</b>
+						<Glyph name="right" className="size-3.75 shrink-0 text-ink-3" />
+					</HrefLink>
+					<nav
+						aria-label={`${app.name} deployments`}
+						className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.75 pb-5 scroll-thin"
+					>
+						<HrefLink href={`${home}/deployments${q}`} data-v7="item" className={ITEM}>
+							<Glyph name="rocket" className={ITEM_ICON} />
+							<span className="min-w-0 flex-1 truncate">Deployment history</span>
+						</HrefLink>
+						{list.length > 0 && (
+							<h3 data-v7="local-h" className={HEAD}>
+								Recent releases
+							</h3>
+						)}
+						{list.map((d) => {
+							const [tone, word] = replaced.has(d.id)
+								? (['off', 'Replaced'] as const)
+								: (DEPLOYED[d.status] ?? (['off', d.status] as const))
+							return (
+								<HrefLink
+									key={d.id}
+									href={`/${ws}/deployments/${d.id}`}
+									current={d.id === id}
+									data-v7="release-item"
+									className={ITEM}
+								>
+									<Dot tone={tone} className="size-1.75" />
+									<span className="sr-only">{word}</span>
+									<span
+										className="min-w-0 flex-1 truncate font-mono text-fine"
+										title={d.commitMessage || undefined}
+									>
+										{deployVersion(d)}
+									</span>
+									<small className="shrink-0 text-tag font-normal whitespace-nowrap">
+										{agoTiny(d.createdAt)}
+									</small>
+								</HrefLink>
+							)
+						})}
+					</nav>
+				</>
+			)}
+		</>
+	)
+}
+
+/** How a deployment ended, as a dot and, for a screen reader, a word. */
+const DEPLOYED: Record<string, [DotTone, string]> = {
+	queued: ['run', 'Queued'],
+	running: ['run', 'Deploying'],
+	waiting: ['warn', 'Waiting for a choice'],
+	succeeded: ['ok', 'Live'],
+	failed: ['err', 'Failed'],
+	cancelled: ['off', 'Cancelled'],
+}
+
 function ControlColumn({ ws }: { ws: string }) {
 	const info = useQuery(controlInfoQuery)
 	const name = info.data?.name ?? 'Control server'
@@ -309,12 +404,14 @@ export function LocalNav({ ws, local }: { ws: string; local: Local }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	return (
 		<div
-			key={path.split('/').slice(0, 4).join('/')}
+			// Stepping between an app's deployments keeps the column, and where it was scrolled.
+			key={local.kind === 'deployment' ? 'deployment' : path.split('/').slice(0, 4).join('/')}
 			data-v7="local"
 			className="ml-15.5 flex h-full w-55.5 flex-col border-r border-line bg-surface tracking-body text-ink-2 max-side:w-auto max-side:flex-1"
 		>
 			{local.kind === 'app' && <AppColumn ws={ws} id={local.id} section={local.section} />}
 			{local.kind === 'server' && <ServerColumn ws={ws} id={local.id} section={local.section} />}
+			{local.kind === 'deployment' && <DeploymentColumn ws={ws} id={local.id} />}
 			{local.kind === 'control' && <ControlColumn ws={ws} />}
 		</div>
 	)

@@ -7,6 +7,21 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-23
+
+The rest of an app's pages in the new design, from **Deployments** to **Addresses**. Update with the **Update** button; helpers update themselves.
+
+### Changes
+
+- **An app's pages in the new design** (#2046, step 4b of the v10 redesign): **Deployments**, one deployment, **Metrics**, **Logs**, **Terminal**, **Files**, **Variables** and **Addresses**. Everything they did is still there.
+  - **Deployments** starts with what is live, its branch and its server, then **Release history** with counts for each filter.
+  - **Metrics** and **Logs** are one page in two orders. Deploys and stops are marks on the chart and entries in **Timeline**; choose one to read the logs around that moment. **Resource use by part** shows each part's CPU, memory and restarts today.
+  - **Logs** shows the newest line first. **Save search** keeps a search in your browser, and a line opens **Log context**: the lines around it, with a link to copy.
+  - **Terminal** and **Files** use the whole width, with the parts or folders in a row above.
+  - **Variables** can show **All**, **Secrets** or **Pending**, and a dot marks each secret.
+  - **Addresses** has a switch between **Public addresses** and **Private network**.
+- **One Mail card on Variables** (#2104): sending email through the workspace's mail is said once, with a switch for each part, instead of the same card again for every part.
+
 ## [2.8.0] - 2026-12-22
 
 The new app Overview. Update with the **Update** button; helpers update themselves.

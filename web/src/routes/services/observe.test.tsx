@@ -103,8 +103,8 @@ describe('Logs search', () => {
 		const calls = api()
 		mockSearch(calls)
 		renderAt('/w1/apps/p1/logs?part=s1')
-		fireEvent.change(await screen.findByLabelText('Find text'), { target: { value: "'; rm -rf /" } })
-		fireEvent.submit(screen.getByLabelText('Find text').closest('form') as HTMLFormElement)
+		fireEvent.change(await screen.findByLabelText('Search logs'), { target: { value: "'; rm -rf /" } })
+		fireEvent.submit(screen.getByLabelText('Search logs').closest('form') as HTMLFormElement)
 		await waitFor(() => expect(calls.some((c) => c.path.includes('q='))).toBe(true))
 		const url = new URL(
 			calls.filter((c) => c.path.startsWith(`${W}/services/s1/logs?`)).at(-1)?.path ?? '',
@@ -151,17 +151,18 @@ describe('Logs search', () => {
 		mockSearch(calls)
 		renderAt('/w1/apps/p1/logs?part=s1')
 		await screen.findByText('ERROR payment failed')
-		fireEvent.click(screen.getAllByRole('button', { name: 'Around' })[0])
-		expect(await screen.findByText(/^Lines around /)).toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: /^Lines around / }))
+		expect(await screen.findByRole('dialog', { name: 'Log context' })).toBeInTheDocument()
 		expect(await screen.findByText('before it')).toBeInTheDocument()
 		expect(screen.getByText('after it')).toBeInTheDocument()
 	})
 
-	it('the level chips count the lines shown', async () => {
+	it('the level menu counts the lines shown', async () => {
 		api()
 		mockSearch(api())
 		renderAt('/w1/apps/p1/logs?part=s1')
-		expect(await screen.findByRole('button', { name: 'Errors, 1 line' })).toBeInTheDocument()
+		await screen.findByText('ERROR payment failed')
+		expect(screen.getByLabelText('Level')).toHaveTextContent('Errors (1)')
 	})
 })
 

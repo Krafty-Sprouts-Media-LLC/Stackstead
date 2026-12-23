@@ -111,6 +111,15 @@
 	--idle-ink: #52596e;
 	--idle-soft: #f4f5f9;
 	--part: #f8f9fc;
+	/* V10's log stream (redesign/v10 tools.css .stream81, .log81): one dark ground in both themes. */
+	--console: #151925;
+	--console-ink: #e0e5f0;
+	--console-mute: #a7afc8;
+	--console-part: #b1bbff;
+	--console-warn: #ffce72;
+	--console-err: #ffacb7;
+	--console-err-soft: rgb(240 68 94 / 0.11);
+	--console-hover: rgb(255 255 255 / 0.07);
 	--term: #0f1218;
 	--term-ink: #d2d7e2;
 	/* The terminal is dark in both themes: its failed, done and quiet lines (v6 .term .e, .g, .t). */
@@ -246,6 +255,15 @@
 	--idle-soft: #222637;
 	--part: #1e2232;
 	--term: #07080c;
+	/* V10's log stream (redesign/v10 tools.css .stream81, .log81): one dark ground in both themes. */
+	--console: #151925;
+	--console-ink: #e0e5f0;
+	--console-mute: #a7afc8;
+	--console-part: #b1bbff;
+	--console-warn: #ffce72;
+	--console-err: #ffacb7;
+	--console-err-soft: rgb(240 68 94 / 0.11);
+	--console-hover: rgb(255 255 255 / 0.07);
 	--term-ink: #c6cddb;
 	--term-err: #ff8a8a;
 	--term-err-soft: rgb(255 138 138 / 0.12);
@@ -409,6 +427,13 @@
 	/* A panel's own width below which the chart keeps every other time (redesign/v10 responsive.css 570px). */
 	--container-perf-s: 570px;
 	/* A panel's own widths at which its rows and figures tighten (redesign/v10 responsive.css). */
+	/* V10's tool pages (redesign/v10 interiors.css): the heading drops its app link below 650px, and the
+	   Release history folds to two lines below 740px. */
+	--container-tool: 650px;
+	/* A deploy's steps go three to a row, then one to a line (redesign/v10 tools.css .pipeline81). */
+	--container-stage: 760px;
+	--container-stage-s: 540px;
+	--container-history: 740px;
 	--container-row-m: 680px;
 	--container-row-xs: 445px;
 	--color-compare: var(--compare);
@@ -436,6 +461,14 @@
 	--color-fill: var(--sunken);
 	--color-fill-2: var(--fill-2);
 	--color-part: var(--part);
+	--color-console: var(--console);
+	--color-console-ink: var(--console-ink);
+	--color-console-mute: var(--console-mute);
+	--color-console-part: var(--console-part);
+	--color-console-warn: var(--console-warn);
+	--color-console-err: var(--console-err);
+	--color-console-err-soft: var(--console-err-soft);
+	--color-console-hover: var(--console-hover);
 	--color-term: var(--term);
 	--color-term-ink: var(--term-ink);
 	--color-term-err: var(--term-err);
@@ -857,6 +890,82 @@
 	/* v10's previews table (.e7b-p.e7b-row). */
 	grid-template-columns: minmax(200px, 1.6fr) 130px 120px minmax(120px, 1fr) minmax(170px, 1.4fr) 140px 190px;
 }
+/* V10's log stream: as tall as half the screen, within reason (.stream81), and its line's columns. */
+@utility max-h-console {
+	max-height: clamp(320px, 50vh, 640px);
+}
+@utility grid-cols-console {
+	grid-template-columns: 72px minmax(0, 1fr);
+}
+/* A line of an app's log (redesign/v10 .log81): time, part, level, words, its arrow. Under 760px of the
+   panel the words take their own row; under 540px so does the time. */
+@utility grid-cols-line {
+	grid-template-columns: 92px 112px 54px minmax(0, 1fr) 16px;
+}
+@utility grid-cols-line-bare {
+	grid-template-columns: 112px 54px minmax(0, 1fr) 16px;
+}
+@utility grid-cols-line-m {
+	grid-template-columns: auto minmax(0, 1fr) auto 18px;
+}
+@utility grid-cols-line-s {
+	grid-template-columns: minmax(0, 1fr) auto 16px;
+}
+/* What a part uses (redesign/v10 .usage81 article), with room for its two lines. */
+@utility grid-cols-usage {
+	grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 0.5fr) auto;
+}
+/* A moment across a chart (redesign/v10 .markTime81): a dashed line with a dot on top, in its colour. */
+@utility mark-time {
+	border-left: 1.5px dashed currentColor;
+	&::before {
+		content: "";
+		position: absolute;
+		top: -3px;
+		left: -4px;
+		width: 7px;
+		height: 7px;
+		border-radius: 50%;
+		background: currentColor;
+	}
+}
+/* The line from a deploy's step to the next (redesign/v10 .step81:before). */
+@utility stage-thread {
+	&::before {
+		content: "";
+		position: absolute;
+		z-index: -1;
+		top: 25px;
+		left: calc(50% + 20px);
+		width: calc(100% - 32px);
+		height: 2px;
+		background: var(--thread, var(--line-strong));
+	}
+}
+@utility stage-thread-off {
+	&::before {
+		display: none;
+	}
+}
+@utility stage-thread-down {
+	&::before {
+		display: block;
+		top: 39px;
+		left: 22px;
+		width: 2px;
+		height: 14px;
+	}
+}
+@utility grid-cols-stage {
+	grid-template-columns: 32px minmax(0, 1fr) auto;
+}
+@utility grid-cols-history {
+	/* v10's Release history (redesign/v10 interiors.css .history82>a). */
+	grid-template-columns: 34px minmax(0, 1fr) 12% 115px 12% 16px;
+}
+@utility grid-cols-history-s {
+	grid-template-columns: 32px minmax(0, 1fr) auto;
+}
 @utility grid-cols-dl {
 	grid-template-columns: minmax(0, 1fr) auto;
 }
@@ -1076,9 +1185,6 @@
 @utility flex-deploy-words {
 	flex: 999 1 380px;
 }
-@utility flex-deploy-chips {
-	flex: 1 1 200px;
-}
 
 /* v6 (app.css, max-width 760px): page titles are 23px on a phone. */
 @layer utilities {
@@ -1091,6 +1197,10 @@
 }
 
 /* V7's terminal panel fills the height under the page's head (redesign/v7 .t7-panel). */
+/* V10's terminal on an app's page (redesign/v10 .toolbody82 .t7-panel): about half the screen. */
+@utility h-shell {
+	height: clamp(340px, 49vh, 660px);
+}
 @utility h-term {
 	height: calc(100vh - 300px);
 }
@@ -1166,6 +1276,10 @@
 	grid-template-columns: minmax(0, 1fr) 100px 120px 84px;
 	@media (width < 1101px) {
 		grid-template-columns: minmax(0, 1fr) 80px 84px;
+	}
+	@media (width < 541px) {
+		grid-template-columns: minmax(0, 1fr) 44px 68px;
+		column-gap: 8px;
 	}
 }
 @utility grid-cols-f7-open {
@@ -1414,10 +1528,6 @@
 	/* A row's figure (redesign/v7 .m7-m b): 16px. */
 	--text-h3: 16px;
 }
-/* A part's row: its name, CPU, memory, restarts. */
-@utility grid-cols-m7 {
-	grid-template-columns: minmax(180px, 230px) minmax(0, 1fr) minmax(0, 1fr) 110px;
-}
 /* A deploy across a chart (redesign/v7 .m7-marks i): a dashed line with a dot on top. */
 @utility mark-deploy {
 	border-left: 1.5px dashed color-mix(in srgb, var(--brand) 55%, transparent);
@@ -1441,12 +1551,12 @@
 	}
 }
 
-/* V7 Addresses, version b (redesign/v7 .dm7-head, .dm7-row, .dm7-in, .dm7-wait). */
+/* v10's Addresses (redesign/v10 interiors.css .network82 .dm7-head, .dm7-row, .dm7-in, .dm7-wait). */
 @utility grid-cols-dm7 {
-	grid-template-columns: minmax(220px, 1.3fr) minmax(200px, 1.4fr) 130px 170px 150px;
+	grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) 100px minmax(142px, 0.9fr) 135px;
 }
 @utility grid-cols-dm7-in {
-	grid-template-columns: minmax(220px, 1.3fr) minmax(220px, 1.4fr) minmax(160px, 1.2fr) 200px;
+	grid-template-columns: 1.15fr 1.3fr 1fr 1fr;
 }
 @utility grid-cols-dm7-wait {
 	grid-template-columns: minmax(220px, 1.3fr) minmax(0, 3fr) auto;
@@ -1472,6 +1582,7 @@
 	/* A row's notes and the add row's name box. */
 	--leading-row: 1.4;
 	--color-warn-line: color-mix(in srgb, var(--color-warn) 22%, transparent);
+	--color-warn-edge: color-mix(in srgb, var(--color-warn) 40%, var(--color-line));
 }
 /* A variable's row and the add row: Name, Value, Goes to, the buttons. */
 @utility grid-cols-vars {

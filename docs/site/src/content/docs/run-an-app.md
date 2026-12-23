@@ -112,7 +112,7 @@ Only one deploy of a part runs at a time. A second one waits, and the trigger lo
 
 ## Variables
 
-The **Variables** tab lists every variable the app gets. A part picker above it shows what one part really gets: the shared variables that reach it and its own, its own winning over a shared one with the same name. **Show as** switches between a **List** and a **.env file**, and **Find a variable** searches the list.
+The **Variables** tab lists every variable the app gets. A part picker above it shows what one part really gets: the shared variables that reach it and its own, its own winning over a shared one with the same name. Beside it, choose a **List** or a **.env file**, and **Find a variable** searches the list. **All**, **Secrets** and **Pending** (changes that wait for a deploy) narrow it; a dot marks a secret.
 
 The list is in groups:
 
@@ -123,7 +123,9 @@ The list is in groups:
 | **Set by Stackstead** | Made from the app's parts and addresses, read only: `PUBLIC_URL`, the address of each database (`DATABASE_URL`, `REDIS_URL`) and the `STACKSTEAD_*` names. They follow by themselves: move the database and `DATABASE_URL` follows. |
 | **Kept from .env.example** | Values your app's example file gave. Change one if it is wrong for this server. |
 
-To add one, fill the row at the top of the table: a **Name** (for example `SMTP_HOST`), its **Value**, **Goes to** (**Every part**, or one part only), then **Add**. Paste a whole `.env` into **Name** to add many at once. A change is staged and shows what the value was; **Change** edits it in place and **Undo** drops the change.
+To add one, fill the row at the top of the table: a **Name** (for example `SMTP_HOST`), its **Value**, **Goes to** (**Every part**, or one part only), then **Add**. Paste a whole `.env` into **Name** to add many at once. A change is staged and shows what the value was; the pencil edits it in place and **Undo** drops the change.
+
+Under the list, **Send email through the workspace's mail** has a switch for each part ([Mail](/mail/)).
 
 Passwords and keys are kept as secrets: shown only as set, hidden from logs and the assistant. An owner or admin can show one; showing it is recorded in Activity. A value holds at most 64 KB. In every deployment log and the trigger log, each secret value is replaced with `••••`. Variables the whole app shares are set with **Goes to** on **Every part**. A part's own value wins over a shared one, and a shared one over an automatic one.
 
@@ -172,16 +174,18 @@ Web traffic reaches the app through its address. For traffic that is not web, su
 
 ## Logs
 
-The **Logs** tab is one stream of the app's output, with filters on a rail beside it:
+The **Logs** page is one stream of the app's output, newest line first, with its filters above it:
 
-- **When**: **Live** (new lines as they happen), **The last hour**, **The last 24 hours**, **The last 7 days**, or **Pick a range…**.
-- The parts, with counts. All parts are shown until you choose one, so a worker's lines and the web part's read together, each line named for its part.
-- The level: errors or warnings, guessed from the words in each line.
-- **Find text**: matched as it is written, never as a pattern. Press Enter.
+- **Search logs**: matched as it is written, never as a pattern. Press Enter.
+- **When**: **Live** (new lines as they happen, with **Pause**), **The last hour**, **The last 24 hours** or **The last 7 days**. Choose a bar above the lines to see only its time; **Full range** goes back.
+- **Part**, with counts. All parts are shown until you choose one, so a worker's lines and the web part's read together, each line named for its part.
+- **Level**: **Errors**, **Warnings** or **Info**, guessed from the words in each line.
 
-Choose a line to see the lines around it. Lines from a copy that has since stopped are kept and marked. **Copy** and **Download** take what is shown. Servers keep each app's output for 14 days (up to 500 MB a day per app). A link from an alert opens the tab at the moment the problem started. **Find anything** (Ctrl K) searches the last 24 hours of every app's logs from three characters.
+**Save search** keeps a search with its part and level in your browser, up to five per app; **Clear** takes the filters off. Choose a line for **Log context**: the lines around it, with **Copy link**, **Copy lines** and **Ask why**. Lines from a copy that has since stopped are kept and marked. The download button copies or saves what is shown. Servers keep each app's output for 14 days (up to 500 MB a day per app). A link from an alert opens the page at the moment the problem started. **Search anything** (Ctrl K) searches the last 24 hours of every app's logs from three characters.
 
-Secret values are replaced with `••••` before they leave the control server. Viewers do not get this tab: output can contain personal data or secrets the app prints.
+Performance, the timeline and each part's use are under the lines: it is the same page as **Metrics**, with the logs first.
+
+Secret values are replaced with `••••` before they leave the control server. Viewers do not get this page: output can contain personal data or secrets the app prints.
 
 ## Files
 
@@ -199,7 +203,7 @@ An upload is written to a temporary file and only replaces the old file once eve
 
 ### SFTP
 
-For FileZilla or a script, an **admin or owner** can turn on **SFTP** for one volume from the card beside its folders. It stays on for 7 days, then turns itself off.
+For FileZilla or a script, an **admin or owner** can turn on **SFTP** for one volume from the card under its folders. It stays on for 7 days, then turns itself off.
 
 - **Sign-in:** turning it on makes a sign-in just for it. By default that is a private key to download; you can choose a password instead. Either one is shown once.
 - **Connecting:** the card shows the host, port, user and the server's host key.
@@ -213,9 +217,14 @@ The port is open only while SFTP is on. A firewall in front of the server, such 
 
 ## Metrics
 
-The **Metrics** tab shows the app's CPU (as a share of the server) and memory, each with the highest reading beside the average, so a short spike still shows on a long range. For an app with a site it also shows its requests, its client (4xx) and server (5xx) errors, and its response times (the median and the slowest 5%). The copies that stopped are listed under the charts with their exit code. Charts keep a point a minute for 7 days and a point an hour for 30 days.
+The **Metrics** page puts what happened beside the numbers:
 
-**Against yesterday.** On 24 hours the switch **Just today / Against yesterday** draws a dashed line on every chart: the same measure a day earlier, with a legend under each chart. On 7 days it reads **Just this week / Against the week before**. It answers "is this normal?".
+- **Performance**: requests, response time, error rate, uptime and memory over 1 hour, 24 hours, 7 days or 30 days. A deploy or a stop is a mark on the chart.
+- **Timeline**: the deploys and the copies that stopped in that time, with their exit code. Choose one, or a point on the chart, and the logs below show the five minutes either side of it.
+- **Logs**: the same lines as the **Logs** page.
+- **Resource use by part**: each part's CPU, its memory against its limit, and its restarts today. Open a part's charts for its CPU and memory with the highest reading beside the average, so a short spike still shows on a long range, and for a part with a site its client (4xx) and server (5xx) errors and its response times (the median and the slowest 5%).
+
+Charts keep a point a minute for 7 days and a point an hour for 30 days. The dashed line is the time before: the same hour yesterday, or the 24 hours, 7 days or 30 days before. It answers "is this normal?". Choose its name under the chart to hide it.
 
 **Suggest an alert.** When a chart has a spike (a point at least twice the typical value, and at least 20 requests a minute, 500 ms, 50% CPU or 80% of a memory limit), a box says so ("Requests more than doubled at 11:00, to 850 a minute, then went back") with **Suggest an alert**. It opens a limit already filled in: half-way between the usual and the spike. See [limits](/alerts-and-uptime/#your-own-limits).
 
@@ -223,7 +232,7 @@ See [Alerts and uptime](/alerts-and-uptime/) for what Stackstead tells you about
 
 ## Roll back
 
-On the **Deployments** tab, choose **Roll back to this** on a deployment that succeeded. The confirmation says:
+On the **Deployments** page, choose **Roll back…** and the deploy to go back to, or open a deployment that succeeded and choose **Roll back to this…**. The confirmation says:
 
 > Runs the image and settings of the deployment from (its date) again. Database changes are not undone, and variables keep their current values. The version running now is kept, so you can deploy it again.
 

@@ -207,7 +207,7 @@ describe('Deployments tab, Live now', () => {
 		expect(await within(now).findByText('fix(move): name the export')).toBeTruthy()
 		expect(within(now).getByText(/deployed .* by you · took/)).toBeTruthy()
 		expect(within(now).getByText('Web runs')).toBeTruthy()
-		expect(within(now).getAllByText('6045517').length).toBe(2)
+		expect(within(now).getAllByText('6045517').length).toBe(3)
 		expect(within(now).getByText('Worker runs')).toBeTruthy()
 		expect(within(now).getByText('When you push to main')).toBeTruthy()
 		expect(within(now).getByText('Web deploys by itself, once GitHub’s checks pass')).toBeTruthy()
@@ -249,12 +249,16 @@ describe('Deployments tab, Live now', () => {
 		expect(within(now).getByText('ghcr.io/a/web:1')).toBeTruthy()
 	})
 
-	it('puts Roll back and Deploy now beside it, for a developer only', async () => {
+	it('has Roll back beside it and Deploy in the heading, for a developer', async () => {
 		api('developer', [code, settings])
 		renderAt('/w1/apps/telema/deployments')
 		const now = await screen.findByRole('region', { name: 'Live now' })
 		expect(within(now).getByRole('button', { name: 'Roll back…' })).toBeTruthy()
-		expect(within(now).getByRole('button', { name: 'Deploy now' })).toBeTruthy()
+		expect(within(now).getByRole('link', { name: 'Deployment settings' }).getAttribute('href')).toBe(
+			'/w1/apps/telema/settings?sec=deploys',
+		)
+		expect(screen.getByRole('button', { name: 'Deploy' })).toBeTruthy()
+		expect(screen.getByRole('heading', { level: 1, name: 'Deployments' })).toBeTruthy()
 	})
 
 	it('offers a viewer neither', async () => {
@@ -262,16 +266,42 @@ describe('Deployments tab, Live now', () => {
 		renderAt('/w1/apps/telema/deployments')
 		await screen.findByRole('region', { name: 'Live now' })
 		expect(screen.queryByRole('button', { name: 'Roll back…' })).toBeNull()
-		expect(screen.queryByRole('button', { name: 'Deploy now' })).toBeNull()
+		expect(screen.queryByRole('button', { name: 'Deploy' })).toBeNull()
+		expect(screen.queryByRole('link', { name: 'Deployment settings' })).toBeNull()
 		expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
 	})
 
-	it('turns Deploy now off, with the drawn tooltip, while a deploy runs', async () => {
-		api('developer', [going, code])
+	it('turns Deploy off, and says Deploying, while a deploy runs', async () => {
+		api('developer', [going, code], {
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						{
+							id: 'dep-web-4',
+							projectId: 'p1',
+							environmentId: 'e1',
+							status: 'running',
+							serviceIds: ['web1'],
+							services: ['Web'],
+							tag: 'latest',
+							createdAt: '2026-11-20T10:00:00Z',
+						},
+					],
+				},
+			},
+		})
 		renderAt('/w1/apps/telema/deployments')
-		const b = await screen.findByRole('button', { name: 'Deploy now' })
-		await waitFor(() => expect(b).toBeDisabled())
-		expect(b.getAttribute('data-tip')).toBe('A deploy is running; another waits until it ends')
+		await waitFor(() => expect(screen.getByRole('button', { name: 'Deploying' })).toBeDisabled())
+	})
+
+	it('says it is looking until the deploys are read, never that there are none', async () => {
+		api('developer', [], { [`GET ${W}/environments/e1/deploys`]: () => new Promise(() => {}) as never })
+		renderAt('/w1/apps/telema/deployments')
+		const now = await screen.findByRole('region', { name: 'Live now' })
+		expect(within(now).getByText('Looking…')).toBeTruthy()
+		expect(within(now).queryByText('No live version')).toBeNull()
+		expect(screen.getByRole('radio', { name: 'All' })).toBeTruthy()
+		expect(screen.queryByText('Nothing has been deployed yet.')).toBeNull()
 	})
 
 	it('rolls back to a deploy chosen from the ones that can be, after asking', async () => {
@@ -365,35 +395,34 @@ describe('Deployments tab, Deploying now', () => {
 		expect(within(strip).getByText('Deploying now: Fix the Thing')).toBeTruthy()
 	})
 
-	it('keeps a running deploy out of the earlier ones', async () => {
+	it('lists a running deploy in the history too, under Deploying', async () => {
 		api('developer', [going, code])
 		renderAt('/w1/apps/telema/deployments')
-		const list = await screen.findByRole('region', { name: 'Earlier deploys' })
-		expect(within(list).queryByText(/Changed its memory/)).toBeNull()
+		const list = await screen.findByRole('region', { name: 'Release history' })
+		fireEvent.click(await within(list).findByRole('radio', { name: 'Deploying · 1' }))
+		expect(within(list).getByRole('link', { name: /New memory and CPU for/ })).toBeTruthy()
+		expect(within(list).queryByRole('link', { name: 'fix(move): name the export' })).toBeNull()
 	})
 })
 
-describe('Deployments tab, Earlier deploys', () => {
-	it('groups by day, with a title, what started it, its parts, how long, and its state', async () => {
+describe('Deployments tab, Release history', () => {
+	it('has a row for each deploy: a title, what started it, its parts, how long, and its state', async () => {
 		api('developer', [code, settings, pushed], {}, 'git')
 		renderAt('/w1/apps/telema/deployments')
-		const list = await screen.findByRole('region', { name: 'Earlier deploys' })
+		const list = await screen.findByRole('region', { name: 'Release history' })
 		await within(list).findByRole('link', { name: 'fix(move): name the export' })
-		const days = within(list).getAllByText(/^(Today|Yesterday|[A-Z][a-z]{2} \d+ [A-Z][a-z]{2})$/)
-		expect(days.length).toBeGreaterThan(0)
 		const title = within(list).getByRole('link', { name: 'fix(move): name the export' })
 		expect(title.getAttribute('href')).toBe('/w1/deployments/dep-web-2')
-		expect(within(list).getByText('You pressed Deploy · code 6045517')).toBeTruthy()
+		expect(within(list).getByText('You pressed Deploy · Web, Worker')).toBeTruthy()
 		expect(within(list).getByRole('link', { name: 'New memory for Web' })).toBeTruthy()
-		expect(within(list).getByText('You changed its memory')).toBeTruthy()
-		expect(within(list).getByText('A push to main, after GitHub’s checks passed · code abc1234')).toBeTruthy()
+		expect(within(list).getByText('You changed its memory · Web')).toBeTruthy()
+		expect(within(list).getByText('A push to main, after GitHub’s checks passed · Web')).toBeTruthy()
 		expect(within(list).getByText('Live now')).toBeTruthy()
 		expect(within(list).getByText('Replaced')).toBeTruthy()
 		expect(within(list).getByText('Failed')).toBeTruthy()
-		expect(within(list).getAllByText('Worker').length).toBe(1)
 	})
 
-	it('links a part-failed deploy to the part that failed, and lists rows with day headings', async () => {
+	it('links a part-failed deploy to the part that failed, and lists rows', async () => {
 		const partly = entry(
 			'd3',
 			'partial',
@@ -405,25 +434,28 @@ describe('Deployments tab, Earlier deploys', () => {
 		const list = await screen.findByRole('list', { name: 'Deploys' })
 		const link = await within(list).findByRole('link', { name: 'Partly done one' })
 		expect(link.getAttribute('href')).toBe('/w1/deployments/dep-wk-3')
-		expect(within(list).getAllByRole('heading', { level: 3 }).length).toBeGreaterThan(0)
 		expect(list.tagName).toBe('UL')
 		expect(within(list).getAllByRole('listitem').length).toBeGreaterThan(1)
 	})
 
-	it('filters by All, Code and Settings', async () => {
+	it('narrows by how a deploy stands or what it changed, with counts', async () => {
 		api('developer', [code, settings, pushed])
 		renderAt('/w1/apps/telema/deployments')
-		const list = await screen.findByRole('region', { name: 'Earlier deploys' })
+		const list = await screen.findByRole('region', { name: 'Release history' })
 		const group = within(list).getByRole('radiogroup', { name: 'Which deploys' })
+		await within(group).findByRole('radio', { name: 'All · 3' })
 		expect(
 			within(group)
 				.getAllByRole('radio')
 				.map((r) => r.textContent),
-		).toEqual(['All', 'Code', 'Settings'])
-		fireEvent.click(within(group).getByRole('radio', { name: 'Settings' }))
+		).toEqual(['All · 3', 'Deploying · 0', 'Live · 1', 'Failed · 1', 'Code · 2', 'Settings · 1'])
+		fireEvent.click(within(group).getByRole('radio', { name: 'Failed · 1' }))
+		expect(within(list).getByText('feat: a thing')).toBeTruthy()
+		expect(within(list).queryByText('fix(move): name the export')).toBeNull()
+		fireEvent.click(within(group).getByRole('radio', { name: 'Settings · 1' }))
 		expect(within(list).queryByText('feat: a thing')).toBeNull()
 		expect(within(list).getByText('New memory for Web')).toBeTruthy()
-		fireEvent.click(within(group).getByRole('radio', { name: 'Code' }))
+		fireEvent.click(within(group).getByRole('radio', { name: 'Code · 2' }))
 		expect(within(list).getByText('feat: a thing')).toBeTruthy()
 		expect(within(list).queryByText('New memory for Web')).toBeNull()
 	})
@@ -431,7 +463,7 @@ describe('Deployments tab, Earlier deploys', () => {
 	it('has one footnote on Replaced and the time zone, and the deploy requests collapsed', async () => {
 		api('developer', [code, settings])
 		renderAt('/w1/apps/telema/deployments')
-		await screen.findByRole('region', { name: 'Earlier deploys' })
+		await screen.findByRole('region', { name: 'Release history' })
 		expect(
 			screen.getByText(
 				/Replaced means a newer deploy took its place; you can roll back to it\. Times are in your time \(UTC/,
@@ -445,8 +477,8 @@ describe('Deployments tab, Earlier deploys', () => {
 	it('says so when a filter finds nothing', async () => {
 		api('developer', [code])
 		renderAt('/w1/apps/telema/deployments')
-		fireEvent.click(await screen.findByRole('radio', { name: 'Settings' }))
-		expect(await screen.findByText('No deploys of this kind yet.')).toBeTruthy()
+		fireEvent.click(await screen.findByRole('radio', { name: 'Settings · 0' }))
+		expect(await screen.findByText('No deployments match this filter.')).toBeTruthy()
 	})
 })
 

@@ -129,7 +129,7 @@ describe('Logs: Every part', () => {
 		const calls = api()
 		mockProjectSearch(calls)
 		renderAt('/w1/apps/telema/logs?part=all')
-		expect(await screen.findByRole('button', { name: 'Worker, 13 lines, 12 errors' })).toBeTruthy()
+		expect(await screen.findByRole('option', { name: 'Worker (13, 12 errors)' })).toBeTruthy()
 		expect(calls.some((c) => c.path.startsWith(`${W}/projects/p1/logs?`))).toBe(true)
 		await screen.findByRole('button', { name: '11 lines' })
 		const bars = document.querySelectorAll<HTMLElement>('[data-v7="l7-bar"]')
@@ -139,13 +139,12 @@ describe('Logs: Every part', () => {
 		expect(bars[0].style.getPropertyValue('--e')).toBe('0%')
 	})
 
-	it('clicking a part with errors chooses that part', async () => {
+	it('choosing a part shows only that part', async () => {
 		mockProjectSearch(api())
 		renderAt('/w1/apps/telema/logs?part=all')
-		fireEvent.click(await screen.findByRole('button', { name: 'Worker, 13 lines, 12 errors' }))
-		await waitFor(() =>
-			expect(screen.getByRole('button', { name: /^Worker,/ })).toHaveAttribute('aria-pressed', 'true'),
-		)
+		await screen.findByRole('option', { name: 'Worker (13, 12 errors)' })
+		fireEvent.change(screen.getByLabelText('Part'), { target: { value: 'worker1' } })
+		await waitFor(() => expect(screen.getByLabelText('Part')).toHaveValue('worker1'))
 	})
 
 	it('clicking a bar searches only its minutes', async () => {
@@ -163,28 +162,29 @@ describe('Logs: Every part', () => {
 		expect(await screen.findByText(/apps-02 is not connected; its lines are not here/)).toBeTruthy()
 	})
 
-	it('the level chips count the lines shown and filter them', async () => {
+	it('the level choice counts the lines shown and filter them', async () => {
 		mockProjectSearch(api())
 		renderAt('/w1/apps/telema/logs?part=all')
-		expect(await screen.findByRole('button', { name: 'Errors, 1 line' })).toBeTruthy()
-		fireEvent.click(screen.getByRole('button', { name: 'Warnings, 0 lines' }))
-		expect(await screen.findByText('No lines match.')).toBeTruthy()
+		expect(await screen.findByRole('option', { name: 'Errors (1)' })).toBeTruthy()
+		expect(screen.getByRole('option', { name: 'Warnings (0)' })).toBeTruthy()
+		fireEvent.change(screen.getByLabelText('Level'), { target: { value: 'warn' } })
+		await waitFor(() => expect(screen.queryByText(/timeout waiting for Redis/)).toBeNull())
 	})
 
-	it('Find text searches as it is written when Enter is pressed', async () => {
+	it('Search logs searches as it is written when Enter is pressed', async () => {
 		const calls = api()
 		mockProjectSearch(calls)
 		renderAt('/w1/apps/telema/logs?part=all')
-		fireEvent.change(await screen.findByLabelText('Find text'), { target: { value: 'timeout' } })
-		fireEvent.submit(screen.getByLabelText('Find text').closest('form') as HTMLFormElement)
+		fireEvent.change(await screen.findByLabelText('Search logs'), { target: { value: 'timeout' } })
+		fireEvent.submit(screen.getByLabelText('Search logs').closest('form') as HTMLFormElement)
 		await waitFor(() => expect(calls.some((c) => c.path.includes('q=timeout'))).toBe(true))
 	})
 
-	it('Oldest first toggles to Newest first', async () => {
+	it('Newest first toggles to Oldest first', async () => {
 		mockProjectSearch(api())
 		renderAt('/w1/apps/telema/logs?part=all')
-		fireEvent.click(await screen.findByRole('button', { name: 'Oldest first' }))
-		expect(screen.getByRole('button', { name: 'Newest first' })).toBeTruthy()
+		fireEvent.click(await screen.findByRole('button', { name: 'Newest first' }))
+		expect(screen.getByRole('button', { name: 'Oldest first' })).toBeTruthy()
 	})
 })
 
@@ -253,55 +253,81 @@ const webOnly = {
 	next: '',
 }
 
-describe('Logs: Pause, Around and the phone (#974)', () => {
+describe('Logs: Pause, line context and saved searches (#974)', () => {
 	it('Pause on Every part is dropped when another part is picked', async () => {
 		api()
 		mockSearches({ [`${W}/projects/p1/logs?`]: projectPage, [`${W}/services/web1/logs?`]: webOnly })
 		renderAt('/w1/apps/telema/logs?part=all')
 		fireEvent.change(await screen.findByLabelText('When'), { target: { value: 'live' } })
 		fireEvent.click(await screen.findByRole('button', { name: 'Pause' }))
-		expect(screen.getByRole('button', { name: /Follow/ })).toBeTruthy()
+		expect(screen.getByRole('button', { name: /Resume/ })).toBeTruthy()
 		expect(await screen.findByText(/timeout waiting for Redis/)).toBeTruthy()
-		fireEvent.click(await screen.findByRole('button', { name: /^Web,/ }))
+		fireEvent.change(screen.getByLabelText('Part'), { target: { value: 'web1' } })
 		expect(await screen.findByText('GET /health 200')).toBeTruthy()
 		expect(screen.queryByText(/timeout waiting for Redis/)).toBeNull()
 		expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy()
 	})
 
-	it('Around is dropped when the level changes', async () => {
+	it('a line opens its context: the lines around it, a link to it, and Ask', async () => {
 		api()
 		mockSearches({
 			[`${W}/projects/p1/logs?`]: projectPage,
-			[`${W}/services/worker1/logs/around`]: { lines: [] },
+			[`${W}/services/worker1/logs/around`]: {
+				lines: [
+					{ ...projectPage.lines[0] },
+					{ ...projectPage.lines[0], at: '2026-11-25T13:57:59.000Z', text: 'queue: retry 3', cursor: 'x' },
+				],
+			},
 		})
 		renderAt('/w1/apps/telema/logs?part=all')
-		fireEvent.click(await screen.findByRole('button', { name: 'Around' }))
-		expect(await screen.findByText(/Lines around/)).toBeTruthy()
-		fireEvent.click(screen.getByRole('button', { name: /Warnings/ }))
-		expect(screen.queryByText(/Lines around/)).toBeNull()
+		fireEvent.click(await screen.findByRole('button', { name: /^Lines around .* in Worker$/ }))
+		const sheet = await screen.findByRole('dialog', { name: 'Log context' })
+		expect(await within(sheet).findByText('queue: retry 3')).toBeTruthy()
+		expect(
+			within(sheet)
+				.getByText(/timeout waiting/)
+				.closest('li'),
+		).toHaveAttribute('aria-current', 'true')
+		const writeText = vi.fn(async (_: string) => {})
+		Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+		fireEvent.click(within(sheet).getByRole('button', { name: 'Copy link' }))
+		await waitFor(() => expect(writeText).toHaveBeenCalled())
+		expect(writeText.mock.calls[0][0]).toContain('/w1/apps/telema/logs?part=all&at=2026-11-25T13%3A58')
 	})
 
-	it("shows each part's error count on the rail, and keeps every part there when one is picked", async () => {
+	it('keeps a saved search in this browser, uses it again, and forgets it', async () => {
+		api()
+		mockSearches({ [`${W}/projects/p1/logs?`]: projectPage })
+		renderAt('/w1/apps/telema/logs?part=all')
+		expect(await screen.findByRole('button', { name: 'Save search' })).toBeDisabled()
+		fireEvent.change(screen.getByLabelText('Level'), { target: { value: 'error' } })
+		fireEvent.click(screen.getByRole('button', { name: 'Save search' }))
+		const list = screen.getByRole('list', { name: 'Saved searches' })
+		fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+		expect(screen.getByLabelText('Level')).toHaveValue('all')
+		fireEvent.click(within(list).getByRole('button', { name: 'Errors' }))
+		expect(screen.getByLabelText('Level')).toHaveValue('error')
+		expect(localStorage.getItem('stackstead.log-searches.p1')).toContain('error')
+		fireEvent.click(within(list).getByRole('button', { name: 'Remove the saved search Errors' }))
+		expect(screen.queryByRole('list', { name: 'Saved searches' })).toBeNull()
+	})
+
+	it("shows each part's error count in the part choice, and keeps every part there when one is picked", async () => {
 		api()
 		mockSearches({ [`${W}/projects/p1/logs?`]: projectPage, [`${W}/services/worker1/logs?`]: webOnly })
 		renderAt('/w1/apps/telema/logs?part=Worker')
-		expect(await screen.findByRole('button', { name: 'Worker, 13 lines, 12 errors' })).toHaveAttribute(
-			'aria-pressed',
-			'true',
-		)
-		expect(screen.getByRole('button', { name: 'Web, 0 lines' })).toBeTruthy()
+		expect(await screen.findByRole('option', { name: 'Worker (13, 12 errors)' })).toBeTruthy()
+		expect(screen.getByLabelText('Part')).toHaveValue('worker1')
+		expect(screen.getByRole('option', { name: 'Web (0)' })).toBeTruthy()
 	})
 
-	it('shows the part on every line and keeps Around and Link visible on a phone', async () => {
+	it('shows the part and the level on every line', async () => {
 		api()
 		mockSearches({ [`${W}/projects/p1/logs?`]: projectPage })
 		renderAt('/w1/apps/telema/logs?part=all')
 		const line = (await screen.findByText(/timeout waiting for Redis/)).closest('div') as HTMLElement
-		expect(within(line).getByText('Worker').closest('span')?.className).not.toContain('hidden')
-		// On a phone (720px or less) Around and Link show without a hover.
-		expect(within(line).getByRole('button', { name: 'Link' }).parentElement?.className).toContain(
-			'max-logs-s:opacity-100',
-		)
+		expect(within(line).getByText('Worker')).toBeTruthy()
+		expect(within(line).getByText('error')).toBeTruthy()
 	})
 
 	it('says no date on one day of lines, and never on a line', async () => {
@@ -365,7 +391,7 @@ describe('Logs: copies that stopped (#960)', () => {
 		expect(
 			screen.getByText(/^From Worker's copy 2, which stopped on its own at .* \(exit code 3\)$/),
 		).toBeTruthy()
-		const line = screen.getByText('starting').closest('[data-v7^="l7-line"]') as HTMLElement
+		const line = screen.getByText('starting').closest('[data-v7^="log-line"]') as HTMLElement
 		expect(line.className).toContain('shadow-log-old')
 	})
 
@@ -395,7 +421,8 @@ describe('Logs: copies that stopped (#960)', () => {
 		const said =
 			"Stackstead: Web's copy 1 stopped on its own: killed for using all of its memory (exit code 137)."
 		expect(await screen.findByText(said)).toBeTruthy()
-		await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Copy or download' }))
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy the lines shown' }))
 		await waitFor(() => expect(writeText).toHaveBeenCalled())
 		const copied = String((writeText.mock.calls[0] as unknown[])[0])
 		expect(copied.startsWith(`${LOCAL_TIMES_NOTE()}\n`)).toBe(true)
@@ -457,7 +484,7 @@ describe('Logs: copies that stopped (#960)', () => {
 		renderAt('/w1/apps/telema/logs?part=all')
 		await waitFor(() => expect(screen.getAllByText('retrying')).toHaveLength(2))
 		// 13 the server counted, the second 'retrying', and the line saying where the copy stopped.
-		expect(await screen.findByRole('button', { name: 'Worker, 15 lines, 13 errors' })).toBeTruthy()
+		expect(await screen.findByRole('option', { name: 'Worker (15, 13 errors)' })).toBeTruthy()
 	})
 
 	it("shows only the chosen part's stopped copies", async () => {
@@ -468,7 +495,7 @@ describe('Logs: copies that stopped (#960)', () => {
 			[`${W}/services/web1/logs?`]: { lines: [], buckets: [], next: '' },
 		})
 		renderAt('/w1/apps/telema/logs?part=Web')
-		expect(await screen.findByText('No lines match.')).toBeTruthy()
+		expect(await screen.findByText('Nothing was written in this time.')).toBeTruthy()
 		expect(screen.queryByText('migrate failed, exiting')).toBeNull()
 	})
 	// #1786: the rail counts what a search found; a stop line that does not hold the text is not one.
@@ -492,9 +519,9 @@ describe('Logs: copies that stopped (#960)', () => {
 			[`${W}/projects/p1/logs?`]: projectPage,
 		})
 		renderAt('/w1/apps/telema/logs?part=all')
-		expect(await screen.findByRole('button', { name: 'Web, 1 line, 1 error' })).toBeTruthy()
-		await userEvent.type(screen.getByLabelText('Find text'), 'timeout{Enter}')
-		expect(await screen.findByRole('button', { name: 'Web, 0 lines' })).toBeTruthy()
+		expect(await screen.findByRole('option', { name: 'Web (1, 1 error)' })).toBeTruthy()
+		await userEvent.type(screen.getByLabelText('Search logs'), 'timeout{Enter}')
+		expect(await screen.findByRole('option', { name: 'Web (0)' })).toBeTruthy()
 	})
 })
 
@@ -503,7 +530,7 @@ describe('Logs: long lines wrap (#1050)', () => {
 		mockProjectSearch(api())
 		renderAt('/w1/apps/telema/logs?part=all')
 		const text = await screen.findByText('Error: timeout waiting for Redis')
-		const row = text.closest('[data-v7="l7-m"]') as HTMLElement
+		const row = text.closest('[data-v7="log-words"]') as HTMLElement
 		expect(screen.getByRole('button', { name: 'Wrap long lines' })).toHaveAttribute('aria-pressed', 'true')
 		expect(row.classList.contains('whitespace-pre-wrap')).toBe(true)
 
@@ -546,7 +573,7 @@ describe('Logs: Live follows the output as a stream (#962)', () => {
 		Reflect.deleteProperty(globalThis, 'EventSource')
 	})
 
-	it('one part: its stream adds lines as they come, with no reading again; Pause holds them and Follow shows them', async () => {
+	it('one part: its stream adds lines as they come, with no reading again; Pause holds them and Resume shows them', async () => {
 		Object.assign(globalThis, { EventSource: FakeSource })
 		api()
 		const calls: string[] = []
@@ -582,7 +609,7 @@ describe('Logs: Live follows the output as a stream (#962)', () => {
 		live('/services/web1/logs/stream')[0].send({ at, stream: 'stderr', text: 'late line', container: 'c2' })
 		expect(await screen.findByText('1 new')).toBeTruthy()
 		expect(screen.queryByText('late line')).toBeNull()
-		fireEvent.click(screen.getByRole('button', { name: /Follow/ }))
+		fireEvent.click(screen.getByRole('button', { name: /Resume/ }))
 		expect(await screen.findByText('late line')).toBeTruthy()
 		expect(calls.length).toBe(reads)
 	})

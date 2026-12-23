@@ -17,6 +17,7 @@ import { agoShort, whenExact, zoneName } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion, updateWords } from '@/lib/version'
 import { AppTile } from '@/routes/apps/app-header'
+import { replacedIds } from '@/routes/deployments/model'
 import { RollbackTag } from '@/routes/services/rollback'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -94,14 +95,7 @@ export function DeploymentsPage() {
 		const t = setInterval(() => setNow(Date.now()), 1000)
 		return () => clearInterval(t)
 	}, [anyRunning])
-	// A succeeded deployment is Live until a newer one of the same service succeeds.
-	const seen = new Set<string>()
-	const replaced = new Set<string>()
-	for (const d of deps) {
-		if (d.status !== 'succeeded') continue
-		if (d.serviceIds.some((s) => seen.has(s))) replaced.add(d.id)
-		for (const s of d.serviceIds) seen.add(s)
-	}
+	const replaced = replacedIds(deps)
 	const running = deps.filter(isRunning).length
 	const today = deps.filter((d) => now - Date.parse(d.createdAt) < 86_400_000).length
 	const failed = deps.filter((d) => d.status === 'failed').length

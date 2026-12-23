@@ -375,7 +375,6 @@ describe('Files, rendered', () => {
 		})
 		renderAt('/w1/apps/p1/files')
 		expect(await screen.findByText('Teme keeps no files on apps-01')).toBeInTheDocument()
-		expect(screen.getByText('Nothing: Teme keeps no files on the server.')).toBeInTheDocument()
 		expect(screen.getByText('Its data is in its databases, which Backups keep.')).toBeInTheDocument()
 	})
 })

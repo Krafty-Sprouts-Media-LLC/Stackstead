@@ -25,7 +25,7 @@ Both passwords are stored sealed and never shown again.
 1. Open **Settings**, then **Mail**.
 2. Next to **For apps**, choose **Add a key**, and enter the key's login, its password, and the address apps send from (left empty: the mail service's address).
 3. Choose **Send a test**. It also says which port the control server reached: "Port 587 (STARTTLS) answers.", or "Port 465 (TLS) answers; the mail service is set to 587.", or "The server's provider may block outgoing mail on ports 587 and 465. Ask them to open it."
-4. For each app that should send through it: open the app, a part, **Settings**, **Variables**, and turn on **Use the workspace's mail**. Redeploy the app.
+4. For each app that should send through it: open the app's **Variables** and, under **Send email through the workspace's mail**, turn on the switch of each part that sends email. Redeploy the app.
 
 ## What you should see
 

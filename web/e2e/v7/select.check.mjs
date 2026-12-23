@@ -38,13 +38,15 @@ test('a release pull request runs every page', () => {
 })
 
 test("a page's own route file picks only that page", () => {
-	assert.deepEqual(pick(['web/src/routes/apps/AppMetrics.tsx']), ['metrics'])
+	assert.deepEqual(pick(['web/src/routes/apps/AppVariables.tsx']), ['variables'])
+	// Metrics and Logs are one page in two orders.
+	assert.deepEqual(pick(['web/src/routes/apps/AppDiagnostics.tsx']), ['logs', 'metrics'])
 	assert.deepEqual(pick(['web/src/routes/home/FirstRun.tsx']), ['home-empty'])
-	assert.deepEqual(pick(['web/src/routes/apps/AppFiles.tsx']), ['files', 'files-none'])
+	assert.deepEqual(pick(['web/src/routes/apps/AppFiles.tsx']), ['files'])
 })
 
 test("a page's spec file and drawing view pick that page", () => {
-	assert.deepEqual(pick(['web/e2e/v7/terminal.mjs']), ['terminal'])
+	assert.deepEqual(pick(['web/e2e/v7/environments.mjs']), ['environments'])
 	assert.deepEqual(pick(['web/e2e/v7/restore.mjs']), ['restore'])
 })
 
@@ -102,21 +104,20 @@ test('a spec whose imports cannot be read touches every page', () => {
 })
 
 test('a fixture imported by several specs picks every page importing it', () => {
-	const r = pick(['web/e2e/v7/deploys-data.mjs'])
-	for (const n of ['deployments', 'logs', 'metrics', 'variables', 'settings']) assert.ok(r.includes(n), n)
-	assert.ok(!r.includes('restore') && !r.includes('terminal'))
-	// A fixture one level further down (logs-data imports deploys-data; metrics-deploys too).
-	assert.deepEqual(pick(['web/e2e/v7/logs-data.mjs']), ['logs'])
-	assert.deepEqual(pick(['web/e2e/v7/metrics-deploys.mjs']), ['metrics'])
+	// One file with several pages counts for each of them.
+	const tools = pick(['web/e2e/v7/app-tools.mjs'])
+	for (const n of ['deployments', 'logs', 'metrics', 'terminal', 'files', 'variables', 'addresses'])
+		assert.ok(tools.includes(n), n)
+	assert.ok(!tools.includes('restore') && !tools.includes('settings'))
 	const shared = pick(['web/e2e/v7/settings-shared.mjs'])
 	for (const n of ['ws-settings', 'server-settings', 'control-settings', 'apps-find'])
 		assert.ok(shared.includes(n), n)
 })
 
 test('the pages of two changed files add up', () => {
-	assert.deepEqual(pick(['web/src/routes/apps/AppMetrics.tsx', 'web/e2e/v7/terminal.mjs']), [
-		'metrics',
-		'terminal',
+	assert.deepEqual(pick(['web/src/routes/apps/AppVariables.tsx', 'web/e2e/v7/environments.mjs']), [
+		'variables',
+		'environments',
 	])
 })
 
@@ -151,7 +152,7 @@ test('shared drawing and test files pick every page', () => {
 })
 
 test('a claimed file together with an unclaimed one picks every page', () => {
-	assert.deepEqual(pick(['web/src/routes/apps/AppMetrics.tsx', 'redesign/v7/app.css']), names)
+	assert.deepEqual(pick(['web/src/routes/apps/AppVariables.tsx', 'redesign/v7/app.css']), names)
 })
 
 test('files that no page shows pick nothing', () => {
@@ -166,7 +167,9 @@ test('files that no page shows pick nothing', () => {
 })
 
 test('the reason names the files that chose the pages', () => {
-	assert.ok(pr(['web/src/routes/apps/AppMetrics.tsx']).lines.join('\n').includes('AppMetrics.tsx -> metrics'))
+	assert.ok(
+		pr(['web/src/routes/apps/AppVariables.tsx']).lines.join('\n').includes('AppVariables.tsx -> variables'),
+	)
 	assert.ok(pr(['redesign/v7/app.css']).reason.includes('redesign/v7/app.css'))
 })
 
@@ -192,7 +195,7 @@ test('page names are unique and have no spaces', () => {
 test('cost counts every state and width', () => {
 	assert.equal(pageCost({ states: [] }), 2)
 	assert.equal(pageCost({ states: [{ widths: [1536] }, {}] }), 2 + 1 + 2)
-	assert.equal(cost.logs, 2 + 1 + 1 + 2 * 10)
+	assert.equal(cost.logs, 2 + 1)
 })
 
 test('sharding covers every page exactly once, in every shard count', () => {
