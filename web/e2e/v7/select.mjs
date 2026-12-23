@@ -31,17 +31,24 @@ const OVERVIEW = [
 	'web/src/routes/apps/orbit-shape.ts',
 	'web/src/routes/apps/part-inspector.tsx',
 ]
+const DIAGNOSTICS = [
+	'web/src/routes/apps/AppDiagnostics.tsx',
+	'web/src/routes/apps/timeline.tsx',
+	'web/src/routes/apps/resource-use.tsx',
+	'web/src/routes/apps/part/AppLogs.tsx',
+	'web/src/components/logs7.tsx',
+]
 export const OWNS = {
 	// The frame is compared on the Deployments tab (placement included), so it shares its claims.
 	frame: DEPLOYMENTS,
 	// Overview, map and map-proxy are one URL and one grid (the map checks on-screen position).
 	overview: OVERVIEW,
 	deployments: DEPLOYMENTS,
-	logs: ['web/src/routes/apps/part/AppLogs.tsx', 'web/src/components/logs7.tsx'],
-	metrics: ['web/src/routes/apps/AppMetrics.tsx'],
+	// Metrics and Logs are one page in two orders.
+	logs: DIAGNOSTICS,
+	metrics: DIAGNOSTICS,
 	terminal: ['web/src/routes/apps/part/Terminal.tsx', 'web/src/components/terminal/**'],
 	files: ['web/src/routes/apps/AppFiles.tsx', 'web/src/routes/apps/SftpCard.tsx'],
-	'files-none': ['web/src/routes/apps/AppFiles.tsx', 'web/src/routes/apps/SftpCard.tsx'],
 	variables: ['web/src/routes/apps/AppVariables.tsx'],
 	addresses: ['web/src/routes/apps/AppDomains.tsx'],
 	settings: ['web/src/routes/apps/AppSettings.tsx', 'web/src/routes/settings/settings-pane7.tsx'],

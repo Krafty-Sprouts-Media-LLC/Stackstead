@@ -214,7 +214,7 @@ A pattern stops at its major version. With `v2.*`, a `v3.0.0` image is left alon
 
 ## The trigger log
 
-Every request to deploy is listed under **Deploy requests**, below **Earlier deploys** in the app's **Deployments** tab (press **Show deploy requests**), with what happened and why, including requests that changed nothing. The last 500 are kept.
+Every request to deploy is listed under **Deploy requests**, below **Release history** on the app's **Deployments** page (press **Show deploy requests**), with what happened and why, including requests that changed nothing. The last 500 are kept.
 
 - **Source**: Dashboard, CI, Registry, Rollback or Promote.
 - **Outcome**:

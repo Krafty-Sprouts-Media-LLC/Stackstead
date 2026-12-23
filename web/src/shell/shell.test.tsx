@@ -751,3 +751,66 @@ describe('the crumbs of an app opened by its id (#1052)', () => {
 		expect(within(crumbs).queryByText('Not found')).not.toBeInTheDocument()
 	})
 })
+
+describe('the column of one deployment (#2046 step 4b)', () => {
+	const row = (id: string, status: string, over: object = {}) => ({
+		id,
+		projectId: 'p1',
+		environmentId: 'e1',
+		status,
+		serviceIds: ['s1'],
+		services: ['booking-api'],
+		source: 'git',
+		tag: id,
+		commit: `${id}00000000`,
+		commitMessage: `Message ${id}`,
+		createdAt: '2026-11-10T10:00:00Z',
+		...over,
+	})
+
+	it('names its app and lists that copy’s recent deployments, the open one marked', async () => {
+		const all = [
+			row('aaaaaaa', 'failed'),
+			row('bbbbbbb', 'succeeded'),
+			row('ccccccc', 'succeeded'),
+			row('ddddddd', 'succeeded', { environmentId: 'e2' }),
+			row('eeeeeee', 'succeeded', { projectId: 'p2' }),
+		]
+		mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false } },
+			'GET /api/v1/me': { body: ME },
+			[`GET ${W}/projects`]: { body: { projects: projects() } },
+			[`GET ${W}/servers`]: { body: { servers: [] } },
+			[`GET ${W}/deployments?limit=50`]: { body: { deployments: all } },
+			[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
+			[`GET ${W}/alerts/count`]: { body: { open: 0, outage: 0 } },
+			[`GET ${W}/deployments/bbbbbbb`]: {
+				body: {
+					...all[1],
+					environmentName: 'production',
+					services: [{ id: 's1', name: 'x' }],
+					images: {},
+					log: '',
+				},
+			},
+			[`GET ${W}/deployments/bbbbbbb/steps`]: { body: { steps: [] } },
+		})
+		renderAt('/w1/deployments/bbbbbbb')
+		const nav = await screen.findByRole('navigation', { name: 'Customer Portal deployments' })
+		expect(screen.getByRole('link', { name: 'All deployments' })).toHaveAttribute('href', '/w1/deployments')
+		expect(within(nav).getByRole('link', { name: 'Deployment history' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/deployments',
+		)
+		const links = await within(nav).findAllByRole('link', { name: /ago$/ })
+		expect(links.map((l) => l.getAttribute('href'))).toEqual([
+			'/w1/deployments/aaaaaaa',
+			'/w1/deployments/bbbbbbb',
+			'/w1/deployments/ccccccc',
+		])
+		expect(links[0]).toHaveTextContent('Failed')
+		expect(links[1]).toHaveTextContent('Live')
+		expect(links[2]).toHaveTextContent('Replaced')
+		expect(links[1]).toHaveAttribute('aria-current', 'page')
+	})
+})

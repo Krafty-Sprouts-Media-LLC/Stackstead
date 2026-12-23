@@ -1,20 +1,41 @@
 // V7's line chart (redesign/v7 app.js chart(), .chart in app.css): one series as a
 // 1.6px line over a soft fill, a part's limit as a red dashed line, three labels
 // under it, and, while the pointer is on it, a hairline with the point's value
-// and time ("Point at a line for its value"). A gap (null) is drawn as zero;
-// with no point yet it keeps its frame and axis, an empty plot.
+// and time ("Point at a line for its value"). A gap (null) breaks the
+// line and its fill: nothing is drawn where nothing was measured. With no point yet it keeps its frame and axis, an empty plot.
 import { type PointerEvent, useState } from 'react'
 import { cn } from '@/lib/utils'
 
 /** Where a value sits in a chart `h` high whose top is `max` (the drawing's Y). */
 export const yOf = (v: number, max: number, h: number) => h - (Math.min(v, max) / max) * (h - 4) - 1
 
-/** A chart's points as an SVG path in a 100-wide box. */
+/** A chart's points as an SVG path in a 100-wide box, broken where a value is missing. */
 export function pathOf(values: (number | null)[], max: number, h: number) {
 	const n = values.length
-	return `M${values
-		.map((v, i) => `${(n > 1 ? (i / (n - 1)) * 100 : 0).toFixed(2)},${yOf(v ?? 0, max, h).toFixed(2)}`)
-		.join(' L')}`
+	let open = false
+	return values
+		.map((v, i) => {
+			if (v == null) {
+				open = false
+				return ''
+			}
+			const to = `${open ? ' L' : 'M'}${(n > 1 ? (i / (n - 1)) * 100 : 0).toFixed(2)},${yOf(v, max, h).toFixed(2)}`
+			open = true
+			return to
+		})
+		.join('')
+}
+
+/** The fill under it: one closed shape for each unbroken run. */
+export function fillOf(values: (number | null)[], max: number, h: number) {
+	return pathOf(values, max, h)
+		.split('M')
+		.filter(Boolean)
+		.map((run) => {
+			const xs = run.split(' L').map((p) => p.split(',')[0])
+			return `M${run} L${xs[xs.length - 1]},${h} L${xs[0]},${h} Z`
+		})
+		.join('')
 }
 
 export function Chart7({
@@ -74,7 +95,7 @@ export function Chart7({
 			>
 				{!empty && (
 					<path
-						d={`${line} L100,${h} L0,${h} Z`}
+						d={fillOf(values, max || 1, h)}
 						className={tone === 'brand' ? 'fill-brand-soft' : tone === 'bad' ? 'fill-err-soft' : 'fill-fill'}
 					/>
 				)}

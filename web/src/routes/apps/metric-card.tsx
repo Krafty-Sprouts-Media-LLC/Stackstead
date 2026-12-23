@@ -5,6 +5,9 @@
 import type { ServiceMetrics } from '@/api/observe'
 import type { MetricsRange } from '@/api/types'
 import { Chart7, pathOf } from '@/components/chart7'
+import { Glyph } from '@/components/glyph'
+import { buttonVariants } from '@/components/ui/button'
+import { day } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { versionLabel } from '@/lib/version'
 import type { Entry } from '@/routes/apps/deploy-entries'
@@ -18,11 +21,17 @@ export const num = (v: number) => Math.round(v).toLocaleString('en-US')
 export const clock = (iso: string | number) =>
 	new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 
-export const SPAN_MS: Record<string, number> = { '1h': 3_600_000, '24h': 86_400_000, '7d': 7 * 86_400_000 }
+export const SPAN_MS: Record<string, number> = {
+	'1h': 3_600_000,
+	'24h': 86_400_000,
+	'7d': 7 * 86_400_000,
+	'30d': 30 * 86_400_000,
+}
 
 export function axisOf(range: MetricsRange): [string, string, string] {
 	if (range === '1h') return ['1 hour ago', '30 min', 'now']
 	if (range === '24h') return ['24 h ago', '12 h', 'now']
+	if (range === '30d') return ['30 days ago', '15 days', 'now']
 	return ['7 days ago', '3 days', 'now']
 }
 
@@ -30,6 +39,7 @@ export function axisOf(range: MetricsRange): [string, string, string] {
 export const atOf = (m: ServiceMetrics | undefined) => (i: number) => {
 	const t = m?.times[i]
 	if (!t) return ''
+	if (m.range === '30d') return `${day(t)}, ${clock(t)}`
 	return m.range === '7d'
 		? new Date(t).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })
 		: clock(t)
@@ -98,8 +108,8 @@ export function Card({
 		<article
 			data-v7={v7}
 			className={cn(
-				'flex min-w-0 flex-col rounded-card bg-surface px-5 pt-4.5 pb-4 shadow-line',
-				bad && 'shadow-bad-edge',
+				'flex min-w-0 flex-col rounded-card border border-line bg-surface px-5 pt-4.5 pb-4 shadow-panel',
+				bad && 'border-err',
 			)}
 		>
 			<header data-v7="m7-card-h" className="min-h-23">
@@ -139,8 +149,8 @@ export function Card({
 						className="pointer-events-none absolute top-3 left-0 w-full"
 						style={{ height: H }}
 					>
-						<polyline
-							points={pathOf(prev, max, H).slice(1).replaceAll(' L', ' ')}
+						<path
+							d={pathOf(prev, max, H)}
 							fill="none"
 							className="stroke-ink-3"
 							strokeWidth={1.4}
@@ -185,5 +195,42 @@ export function Card({
 				</p>
 			)}
 		</article>
+	)
+}
+
+/** What a chart did that is worth an alert, in one line, with the way to suggest one. */
+export function SpikeStrip({
+	what,
+	rest,
+	onSuggest,
+}: {
+	/** "Requests more than doubled at 14:03" */
+	what: string
+	/** ", to 1,200 a minute, then went back." */
+	rest: string
+	/** Absent for someone who may not add an alert. */
+	onSuggest?: () => void
+}) {
+	return (
+		<div
+			data-v7="m7-spike"
+			className="flex flex-wrap items-center gap-3 rounded-12 bg-brand-soft px-4 py-3 text-ui"
+		>
+			<Glyph name="sparkle" size="sm" className="text-brand" />
+			<span className="flex-1 basis-80">
+				<b className="font-semibold">{what}</b>
+				{rest}
+			</span>
+			{onSuggest && (
+				<button
+					type="button"
+					data-v7="m7-spike-btn"
+					className={buttonVariants({ variant: 'outline', size: 'sm' })}
+					onClick={onSuggest}
+				>
+					Suggest an alert
+				</button>
+			)}
+		</div>
 	)
 }

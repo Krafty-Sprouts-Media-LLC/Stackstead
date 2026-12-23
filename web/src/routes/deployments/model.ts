@@ -288,3 +288,15 @@ export function secs(n: number): string {
 	if (m < 60) return `${m} m ${String(s % 60).padStart(2, '0')} s`
 	return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} m`
 }
+
+/** The deployments a newer one took over, from a list with the newest first: one is live until a newer one of the same part succeeds. */
+export function replacedIds(deps: { id: string; status: string; serviceIds: string[] }[]): Set<string> {
+	const seen = new Set<string>()
+	const out = new Set<string>()
+	for (const d of deps) {
+		if (d.status !== 'succeeded') continue
+		if (d.serviceIds.some((s) => seen.has(s))) out.add(d.id)
+		for (const s of d.serviceIds) seen.add(s)
+	}
+	return out
+}

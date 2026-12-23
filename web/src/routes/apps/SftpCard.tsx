@@ -1,4 +1,4 @@
-// The Files rail's SFTP card (redesign/v7 views/tools7.js tabFiles7 .f7-sftp,
+// The SFTP card on Files (redesign/v7 views/tools7.js tabFiles7 .f7-sftp,
 // app.css): SFTP for one volume, off or on with how to connect (#815,
 // decision 0021). Turning it on makes a sign-in shown once, in a box over
 // the page: the private key to download (the default), or a password.
@@ -75,15 +75,15 @@ export function SftpCard({ ws, service, volume }: { ws: string; service: string;
 		}
 	}
 	return (
-		<div data-v7="f7-sftp" className="mx-0.5 grid gap-2 rounded-12 bg-side p-3.5">
-			<p data-v7="f7-sftp-h" className="flex flex-wrap items-center gap-1.5 text-more font-semibold">
+		<div data-v7="f7-sftp" className="grid gap-2">
+			<h2 data-v7="f7-sftp-h" className="flex flex-wrap items-center gap-1.5 text-more font-name">
 				SFTP for <span className="font-mono text-mono">{volume}</span>{' '}
 				{s.on && s.until ? (
 					<Tag className="bg-ok-soft text-ok-ink">On until {day(s.until)}</Tag>
 				) : (
 					<Tag>Off</Tag>
 				)}
-			</p>
+			</h2>
 			{s.on ? (
 				<>
 					<dl data-v7="f7-sftp-dl" className="m-0 grid gap-1 text-note">

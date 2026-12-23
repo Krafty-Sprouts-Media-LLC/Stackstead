@@ -136,11 +136,14 @@ export function SymbolTile({
 	name,
 	tone = 'brand',
 	round,
+	small,
 	className,
 }: {
 	name: GlyphName
 	tone?: 'brand' | 'ok' | 'warn' | 'err' | 'blue' | 'amber'
 	round?: boolean
+	/** 32px, in a row of a list (redesign/v10 .history82 .symbol8). */
+	small?: boolean
 	className?: string
 }) {
 	return (
@@ -149,7 +152,11 @@ export function SymbolTile({
 			data-v7="symbol"
 			className={cn(
 				'inline-grid shrink-0 place-items-center',
-				round ? 'size-7.75 rounded-pill shadow-ring-surface' : 'size-9.25 rounded-11',
+				round
+					? 'size-7.75 rounded-pill shadow-ring-surface'
+					: small
+						? 'size-8 rounded-9'
+						: 'size-9.25 rounded-11',
 				tone === 'brand' && 'bg-brand-soft text-brand',
 				tone === 'ok' && 'bg-ok-soft text-ok-ink',
 				tone === 'warn' && 'bg-warn-soft text-warn-ink',
@@ -159,7 +166,7 @@ export function SymbolTile({
 				className,
 			)}
 		>
-			<Glyph name={name} size={round ? 'sm' : undefined} />
+			<Glyph name={name} size={round || small ? 'sm' : undefined} />
 		</span>
 	)
 }

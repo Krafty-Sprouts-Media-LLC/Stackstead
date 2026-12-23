@@ -276,6 +276,48 @@ describe('Mail', () => {
 		const sec = within(await screen.findByRole('region', { name: 'Mail' }))
 		expect(await sec.findAllByRole('switch')).toHaveLength(2)
 		expect(sec.getByText('worker')).toBeInTheDocument()
+		// One card: its title and the shared sentence are said once (#2104).
+		expect(sec.getAllByText('Send email through the workspace’s mail')).toHaveLength(1)
+		expect(sec.getAllByText('Off.')).toHaveLength(1)
+	})
+	it('keeps a sentence that differs, and your own variable, under their part', async () => {
+		api('developer', {
+			[`GET ${W}/services/web/mail`]: {
+				body: { ...mail, on: true, own: ['SMTP_HOST'], line: 'web has its own.' },
+			},
+			[`GET ${W}/services/worker/mail`]: { body: mail },
+		})
+		await open()
+		const sec = within(await screen.findByRole('region', { name: 'Mail' }))
+		const web = (await sec.findByText('web has its own.')).closest('li') as HTMLElement
+		expect(web).toHaveTextContent('Your SMTP_HOST replaces the workspace’s.')
+		expect(sec.getByText('Off.').closest('li')).toHaveTextContent('worker')
+	})
+	it('says once where to add a key when there is none', async () => {
+		const none = { ...mail, ready: false, line: 'Add a key for apps in Settings, Mail' }
+		api('developer', {
+			[`GET ${W}/services/web/mail`]: { body: none },
+			[`GET ${W}/services/worker/mail`]: { body: none },
+		})
+		await open()
+		const sec = within(await screen.findByRole('region', { name: 'Mail' }))
+		expect(sec.getAllByRole('link', { name: 'Settings, Mail' })).toHaveLength(1)
+		for (const x of await sec.findAllByRole('switch')) expect(x).toHaveAttribute('aria-disabled', 'true')
+	})
+})
+
+describe('All, Secrets and Pending', () => {
+	it('counts each, and shows only those chosen', async () => {
+		api('developer')
+		await open()
+		await userEvent.click(await screen.findByRole('radio', { name: 'Pending · 3' }))
+		expect(screen.getByText('S3_BUCKET', { selector: 'p' })).toBeInTheDocument()
+		expect(screen.queryByText('LOG_LEVEL', { selector: 'p' })).toBeNull()
+		expect(screen.queryByRole('region', { name: 'Set by Stackstead' })).toBeNull()
+		await userEvent.click(screen.getByRole('radio', { name: /^Secrets/ }))
+		expect(screen.getByText('BETTER_AUTH_SECRET', { selector: 'p' })).toBeInTheDocument()
+		expect(screen.getByText('DATABASE_URL', { selector: 'p' })).toBeInTheDocument()
+		expect(screen.queryByText('S3_BUCKET', { selector: 'p' })).toBeNull()
 	})
 })
 

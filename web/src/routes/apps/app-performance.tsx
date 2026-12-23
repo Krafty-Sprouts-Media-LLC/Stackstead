@@ -17,6 +17,7 @@ import {
 	type ExtraFigure,
 	type Metric,
 	type PerfData,
+	type PerfEvent,
 	PerformancePanel,
 	type PerfRange,
 } from '@/routes/home/overview-performance'
@@ -56,16 +57,36 @@ export function AppPerformance({
 	app,
 	appName,
 	parts,
+	range: asked,
+	onRange,
+	compare: comparing,
+	onCompare,
+	events,
+	onPick,
+	onAsk,
 }: {
 	ws: string
-	/** The app's address name, for All metrics. */
-	app: string
+	/** The app's address name, for All metrics; none on the page that is all metrics. */
+	app?: string
 	appName: string
 	parts: MapPart[]
+	/** The range and the comparison, when the page around it shares them. */
+	range?: PerfRange
+	onRange?: (r: PerfRange) => void
+	compare?: boolean
+	onCompare?: (on: boolean) => void
+	/** Deploys and stops, marked on the chart. */
+	events?: PerfEvent[]
+	/** Pressing a point of the chart chooses its moment. */
+	onPick?: (at: string) => void
+	/** Asks with the page's own context, in place of the plain question. */
+	onAsk?: () => void
 }) {
-	const [range, setRange] = useState<PerfRange>('24h')
+	const [ownRange, setOwnRange] = useState<PerfRange>('24h')
+	const range = asked ?? ownRange
 	const [metric, setMetric] = useState<Metric>('requests')
-	const [compare, setCompare] = useState(true)
+	const [ownCompare, setOwnCompare] = useState(true)
+	const compare = comparing ?? ownCompare
 	const assistant = useOptionalAssistant()
 	const against: MetricsCompare | undefined = range === '30d' ? undefined : range === '7d' ? 'week' : 'day'
 	const own = parts.filter((p) => p.kind !== 'outside')
@@ -112,11 +133,11 @@ export function AppPerformance({
 	return (
 		<PerformancePanel
 			range={range}
-			onRange={setRange}
+			onRange={onRange ?? setOwnRange}
 			metric={chosen}
 			onMetric={setMetric}
 			compare={compare}
-			onCompare={setCompare}
+			onCompare={onCompare ?? setOwnCompare}
 			// With no part on the internet its traffic is not shown, but the memory line still needs its times.
 			overview={trafficOf(byId.get((web ?? own[0])?.id ?? ''))}
 			failed={failed}
@@ -124,11 +145,15 @@ export function AppPerformance({
 			ranges={RANGES}
 			extra={extra}
 			about={appName}
-			all={`/${ws}/apps/${app}/metrics`}
+			all={app && `/${ws}/apps/${app}/metrics`}
+			events={events}
+			onPick={onPick}
+			slowest={meanOf(byId.get(web?.id ?? '')?.p95Ms?.avg)}
 			noTraffic={web ? undefined : 'Nothing reaches it from the internet'}
 			onAsk={
 				assistant
 					? (q) => {
+							if (onAsk) return onAsk()
 							assistant.setOpen(true)
 							void assistant.ask(q)
 						}

@@ -14,8 +14,8 @@ description: Open a shell inside a running part of an app, or on a server itself
 
 ## Open an app's terminal
 
-1. Open the app, then its **Terminal** tab.
-2. If the app has more than one running part, choose the part in the switch, for example `web` or `orders-db`. Only running parts are offered.
+1. Open the app, then **Terminal**.
+2. It opens in the first running part. To use another, choose it beside **Connect to**, for example `web` or `orders-db`. A part that is not running cannot be chosen.
 3. The terminal connects. Its first line says where it is, for example `A shell inside web (copy 1 of 2), as root.`
 
 What you get depends on the part:

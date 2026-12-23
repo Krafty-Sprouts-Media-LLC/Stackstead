@@ -1,11 +1,10 @@
-// An app's Files tab, V7 (redesign/v7 views/tools7.js tabFiles7, .l7-*, .f7-*
-// in app.css), on the Files API (#815, internal/api/files_handlers.go): the
-// folders the app keeps on its server (its parts' volumes) in the rail, with a
-// part whose files are off the server named there; one folder fills the main
-// column with find, New folder and Upload; a file opens beside the list (a
-// text file to edit and save). Deleting asks first, and so does an upload
-// that would replace a file. The rail's SFTP card turns SFTP on for one
-// volume (SftpCard.tsx).
+// An app's Files, v10 (redesign/v10 interiors.js tabFiles7 over v7's tools7.js), on the
+// Files API (#815, internal/api/files_handlers.go): the folders the app keeps on its
+// server (its parts' volumes) as buttons in a row; the chosen one in a panel with find,
+// New folder and Upload; a file opens beside the list (a text file to edit and save).
+// Deleting asks first, and so does an upload that would replace a file. Under it, a panel
+// with SFTP for that volume (SftpCard.tsx), a part whose files are off the server, and
+// what is kept.
 //
 // Every path is built from names the listing gave, or one typed name with no
 // "/" in it, so the dashboard never asks for a path outside the volume (the
@@ -37,7 +36,7 @@ import {
 } from '@/api/files'
 import { Confirm7 } from '@/components/confirm7'
 import { Glyph } from '@/components/glyph'
-import { RailGroup, RailItem, RailNote } from '@/components/rail'
+import { PlaceButton, Places } from '@/components/places'
 import { say } from '@/components/toast7'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { clock, day, when } from '@/lib/format'
@@ -178,63 +177,53 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 	const vars = useQuery({ ...envVarsQuery(w.id, env?.id ?? ''), enabled: dev && !!env && outside.length > 0 })
 	const storageWords = storagePrefix((vars.data ?? []).map((v) => v.name))
 
-	if (!env) return <p className="mt-5.5 text-ink-2">This app has no environment yet, so it keeps no files.</p>
+	if (!env) return <p className="text-ink-2">This app has no environment yet, so it keeps no files.</p>
 	const server = env.serverName
 	const loading = vols.some((v) => v.isPending)
 	const failed = vols.find((v) => v.isError)
 
-	const rail = (
-		<aside
-			aria-label="Where files are kept"
-			data-v7="l7-rail"
-			className="sticky top-4 grid gap-4.5 max-rail:static max-rail:grid-cols-rail max-rail:items-start max-rail-s:grid-cols-1"
+	const info = (outside.length > 0 || place) && (
+		<section
+			aria-label="How its files are kept"
+			data-v7="fileinfo"
+			className="flex flex-wrap items-center gap-4 rounded-card border border-line bg-surface px-5.5 py-4 shadow-panel max-page:rounded-13 @max-dash-m/page:px-4"
 		>
-			<RailGroup cap={`On ${server}`}>
-				{places.map((x) => (
-					<RailItem
-						key={x.name}
-						on={x.name === place?.name}
-						mark={<Glyph name="files" size="sm" />}
-						name={x.name}
-						nameClass="font-mono text-mono"
-						end=""
-						onClick={() => setChosen(x.name)}
-					/>
-				))}
-				{!loading && !places.length && <RailNote>Nothing: {p.name} keeps no files on the server.</RailNote>}
-			</RailGroup>
-			{outside.length > 0 && (
-				<RailGroup cap="Off the server" v7="l7-fs-ext">
-					{outside.map((x) => (
-						<div key={x.id} data-v7="f7-ext" className="flex items-start gap-2.25 px-2.5 py-1.5 text-more">
-							<Glyph name="cloud" size="sm" className="mt-0.75 flex-none text-ink-3" />
-							<span>
-								<b className="block font-semibold">{x.name}</b>
-								<span className="block text-note text-ink-3">
-									<span data-v7="f7-ext-where">{x.where}</span>. Browse it in its own dashboard; {p.name}{' '}
-									reaches it with its{' '}
-									<Link
-										to="/$ws/apps/$id/$section"
-										params={{ ws: w.id, id: p.slug ?? p.id, section: 'variables' }}
-										className="font-medium text-brand hover:underline hover:underline-offset-3"
-									>
-										{storageWords}
-									</Link>
-									.
-								</span>
-							</span>
-						</div>
-					))}
-				</RailGroup>
-			)}
 			{place && (
-				<SftpCard key={`${place.via}/${place.name}`} ws={w.id} service={place.via} volume={place.name} />
+				<div className="min-w-0 flex-1 basis-60">
+					<SftpCard key={`${place.via}/${place.name}`} ws={w.id} service={place.via} volume={place.name} />
+				</div>
 			)}
-			<RailNote>
-				Kept through every deploy{backup.kept}. Reached by a small helper that mounts only that folder, as the
-				app’s own user, so it works while the app is stopped.
-			</RailNote>
-		</aside>
+			{outside.map((x) => (
+				<div
+					key={x.id}
+					data-v7="f7-ext"
+					className="flex min-w-0 flex-1 basis-60 items-start gap-2.25 text-more"
+				>
+					<Glyph name="cloud" size="sm" className="mt-0.75 flex-none text-ink-3" />
+					<div className="min-w-0">
+						<h2 className="font-name">{x.name}, off the server</h2>
+						<p className="mt-1 text-note text-ink-3">
+							<span data-v7="f7-ext-where">{x.where}</span>. Browse it in its own dashboard; {p.name} reaches
+							it with its{' '}
+							<Link
+								to="/$ws/apps/$id/$section"
+								params={{ ws: w.id, id: p.slug ?? p.id, section: 'variables' }}
+								className="font-medium text-brand hover:underline hover:underline-offset-3"
+							>
+								{storageWords}
+							</Link>
+							.
+						</p>
+					</div>
+				</div>
+			))}
+			{place && (
+				<p data-v7="f7-kept" className="min-w-0 flex-1 basis-60 text-note leading-normal text-ink-3">
+					Kept through every deploy{backup.kept}. Reached by a small helper that mounts only that folder, as
+					the app’s own user, so it works while the app is stopped.
+				</p>
+			)}
+		</section>
 	)
 
 	let main: ReactNode
@@ -261,12 +250,23 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 	else main = <FolderView key={place.name} ws={w.id} place={place} dev={dev} backup={backup} />
 
 	return (
-		<div
-			data-v7="l7"
-			className="mt-5.5 grid min-h-0 grid-cols-term align-start gap-x-8 gap-y-0 max-rail:grid-cols-1 max-rail:gap-3.5"
-		>
-			{rail}
+		<div data-v7="files" className="grid min-w-0 grid-cols-1 gap-4">
+			{places.length > 0 && (
+				<Places cap={`On ${server}`}>
+					{places.map((x) => (
+						<PlaceButton
+							key={x.name}
+							on={x.name === place?.name}
+							mark={<Glyph name="files" size="sm" />}
+							name={x.name}
+							mono
+							onClick={() => setChosen(x.name)}
+						/>
+					))}
+				</Places>
+			)}
 			{main}
+			{info}
 		</div>
 	)
 }
@@ -274,7 +274,10 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 /** The drawing's .f7-empty: an app with no folders on the server, or folders that could not be read. */
 function Nothing({ title, words }: { title: string; words: string }) {
 	return (
-		<section data-v7="f7-empty" className="flex items-start gap-3.5 rounded-card bg-side px-6 py-5.5">
+		<section
+			data-v7="f7-empty"
+			className="flex items-start gap-3.5 rounded-card border border-line bg-surface px-5.5 py-8.5 shadow-panel max-page:rounded-13 @max-dash-m/page:px-4"
+		>
 			<Glyph name="files" className="mt-0.5 text-ink-3" />
 			<div>
 				<p data-v7="f7-empty-t" className="font-semibold">
@@ -492,8 +495,15 @@ function FolderView({
 	)
 
 	return (
-		<section data-v7="f7-main" className="min-w-0" aria-label={`Files in ${place.name}`}>
-			<div data-v7="f7-bar" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+		<section
+			data-v7="f7-main"
+			className="min-w-0 rounded-card border border-line bg-surface shadow-panel max-page:rounded-13"
+			aria-label={`Files in ${place.name}`}
+		>
+			<div
+				data-v7="f7-bar"
+				className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5.5 py-3.75 @max-dash-m/page:px-4"
+			>
 				<nav
 					data-v7="fl-crumbs"
 					aria-label="Folder"
@@ -579,21 +589,18 @@ function FolderView({
 					</>
 				)}
 			</div>
-			<div
-				data-v7="f7-grid"
-				className={cn('grid grid-cols-1 align-start gap-4', opened && 'f7:grid-cols-f7-open')}
-			>
+			<div data-v7="f7-grid" className={cn('grid grid-cols-1 align-start', opened && 'f7:grid-cols-f7-open')}>
 				{/* biome-ignore lint/a11y/noStaticElementInteractions: dropping files is a shortcut for Upload. */}
 				<div
 					data-v7="f7-table"
-					className="overflow-hidden rounded-card bg-surface shadow-line"
+					className="min-w-0 border-t border-line"
 					onDragOver={(e) => writable && e.preventDefault()}
 					onDrop={drop}
 				>
 					<div
 						data-v7="f7-head"
 						aria-hidden="true"
-						className="grid min-h-9.5 grid-cols-f7 items-center gap-3.5 border-b border-line bg-side pr-3 pl-4 text-fine font-medium text-ink-3"
+						className="grid min-h-9.5 grid-cols-f7 items-center gap-3.5 border-b border-line bg-fill px-5.5 text-fine font-medium text-ink-3 @max-dash-m/page:px-4"
 					>
 						<span>Name</span>
 						<span>Size</span>
@@ -628,7 +635,7 @@ function FolderView({
 										<Glyph
 											name={e.kind === 'dir' ? 'files' : 'braces'}
 											size="sm"
-											className="flex-none text-ink-3"
+											className="flex-none text-brand"
 										/>
 										<span
 											className={cn(
@@ -724,7 +731,10 @@ function FolderView({
 					/>
 				)}
 			</div>
-			<p data-v7="f7-foot" className="mt-2.5 text-note text-ink-3">
+			<p
+				data-v7="f7-foot"
+				className="border-t border-line px-5.5 py-3 text-note text-ink-3 @max-dash-m/page:px-4"
+			>
 				{writable ? 'Drop files anywhere on the list to upload them here. ' : ''}
 				{place.name} is used by {place.parts.join(' and ')}
 				{place.parts.length > 1 ? ': a change is seen by each at once' : ''}.
@@ -790,7 +800,7 @@ function Row({ on, first, children }: { on: boolean; first?: boolean; children: 
 		<div
 			data-v7={on ? 'f7-row-on' : 'f7-row'}
 			className={cn(
-				'grid min-h-11.5 grid-cols-f7 items-center gap-3.5 border-t border-line pr-3 pl-4 text-more text-ink-2 hover:bg-side',
+				'grid min-h-13 grid-cols-f7 items-center gap-3.5 border-t border-line px-5.5 text-more text-ink-2 hover:bg-fill @max-dash-m/page:px-4',
 				first && 'border-t-0',
 				on && 'bg-brand-soft hover:bg-brand-soft',
 			)}
@@ -964,7 +974,7 @@ function OpenFile({
 		<aside
 			data-v7="f7-open"
 			aria-label={entry.name}
-			className="grid gap-2.5 rounded-card bg-surface px-4 py-3.5 shadow-line"
+			className="grid content-start gap-2.5 border-t border-line px-5.5 py-3.5 @max-dash-m/page:px-4 f7:border-l"
 		>
 			<div data-v7="f7-oh" className="flex flex-wrap items-center gap-2">
 				<Glyph name="braces" size="sm" />

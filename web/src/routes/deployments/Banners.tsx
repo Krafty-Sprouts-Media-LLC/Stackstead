@@ -3,13 +3,14 @@
 // snapshot to restore, with the full error behind a disclosure; a deploy
 // waiting for checks offers to go live without them (owners and admins); a
 // newer push says it replaced this one; a waiting deploy asks its question.
+// Trying again is the page's own button, beside the deploy's name.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
-import { AskButton } from '@/assistant/Dock'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
+import { Glyph } from '@/components/glyph'
 import { Button } from '@/components/ui/button'
 import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -30,7 +31,18 @@ export function useDeployAction(d: Pipeline) {
 }
 
 /** The banner for a deployment's state. */
-export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: Row[] }) {
+export function Banner({
+	d,
+	steps,
+	list,
+	first = false,
+}: {
+	d: Pipeline
+	steps: Step[]
+	list: Row[]
+	/** Nothing ran before this deploy, so nothing is still live. */
+	first?: boolean
+}) {
 	const w = useCurrentWorkspace()
 	const act = useDeployAction(d)
 	const can = atLeast(w.role, 'developer')
@@ -47,9 +59,11 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 		return (
 			<div className={cn(BOX, 'bg-err-soft')}>
 				<div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-					<div className="min-w-0 flex-1 basis-70">
+					<Glyph name="alert" className="shrink-0 text-err-ink" />
+					<div className="min-w-0 flex-1 basis-60">
 						<p className="font-semibold text-err-ink">
-							It stopped at {step.toLowerCase()}. The version before is still live.
+							It stopped at {step.toLowerCase()}.{' '}
+							{first ? 'Nothing was live before it.' : 'The version before is still live.'}
 						</p>
 						{d.reason && <p className="mt-0.5 text-ink-2 whitespace-pre-line">{d.reason}</p>}
 						{raw && (
@@ -64,19 +78,6 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 						)}
 					</div>
 					<div className="flex flex-wrap items-center gap-1.5">
-						<AskButton
-							label="Explain"
-							question={`Why did this deploy fail at the ${word} step, and how do I fix it?`}
-							subject={{
-								label: d.services.length === 1 ? d.services[0].name : d.label || 'this deploy',
-								context: { kind: 'debug', deploymentId: d.id },
-							}}
-						/>
-						{can && (
-							<Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ path: 'retry' })}>
-								Retry from the {word} step
-							</Button>
-						)}
 						{admin &&
 							snaps.map((s) => (
 								<RestoreSnapshot key={s.key} d={d} databaseId={s.key.slice('snapshot:'.length)} />
@@ -158,8 +159,8 @@ export function Banner({ d, steps, list }: { d: Pipeline; steps: Step[]; list: R
 	return null
 }
 
-/** v6's banner box (redesign/v6 .dp-banner): one at a time, above the steps. */
-const BOX = 'mt-5.5 rounded-xl px-4 py-3.5 text-ui text-ink-2'
+/** V10's strip in the deploy's panel (redesign/v10 .problem81): one at a time, above the steps. */
+const BOX = 'mx-5.5 mb-4 rounded-9 px-3.25 py-2.75 text-more text-ink-2 @max-dash-m/page:mx-4'
 
 /** Restores the snapshot taken before this deployment's release step. */
 function RestoreSnapshot({ d, databaseId }: { d: Pipeline; databaseId: string }) {

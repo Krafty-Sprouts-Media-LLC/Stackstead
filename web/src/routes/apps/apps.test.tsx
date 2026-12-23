@@ -926,7 +926,7 @@ describe('one app', () => {
 		})
 		renderAt('/w1/apps/p1/deployments')
 		expect((await screen.findAllByText('Live now')).length).toBeGreaterThan(0)
-		const list = await screen.findByRole('region', { name: 'Earlier deploys' })
+		const list = await screen.findByRole('region', { name: 'Release history' })
 		await waitFor(() => expect(list.textContent).toMatch(/Newer.*Older/))
 		expect(screen.getAllByText('Replaced').length).toBeGreaterThan(0)
 	})
@@ -1048,7 +1048,7 @@ describe('one app', () => {
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [] } },
 		})
 		renderAt('/w1/apps/p1/deployments')
-		expect(await screen.findByRole('button', { name: /Deploy now/ })).toBeInTheDocument()
+		expect(await screen.findByRole('button', { name: 'Deploy' })).toBeInTheDocument()
 		expect(screen.queryByText(/When you push to/)).toBeNull()
 		expect(screen.queryByRole('button', { name: 'Deploy main' })).toBeNull()
 	})
