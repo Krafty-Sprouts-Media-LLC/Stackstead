@@ -7,6 +7,20 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-23
+
+Query stats no longer stop an app's deploy, and an app's own menu lists its parts. Update with the **Update** button; helpers update themselves.
+
+### Changes
+
+- **An app's own menu lists its parts**, on every page of the app (#2159). Each shows its state and memory; press one to see it on the Overview.
+  - **Database** opens the app's database, for those who may look inside it. **Addresses** says how many there are.
+  - **Needs attention** on the Overview is one short row for each thing. A row opens the alert, where its fix and **Ask why** are.
+
+### Fixes
+
+- **A database's query stats no longer stop an app's deploy** (#2027). Stackstead put PostgreSQL's `pg_stat_statements` in the app's own schema, and an app that checks it owns everything there, such as TemeCMS, refused its release step. It now goes in a schema of its own, `stackstead`. One already in `public` is moved within a few minutes of its server's helper updating.
+
 ## [2.16.0] - 2026-12-23
 
 Pins, the menu, side panels and the assistant in a newer design, and graphs that keep up. Update with the **Update** button; helpers update themselves.

@@ -7,18 +7,14 @@
 // the update and the certificates.
 import { useQuery } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useId, useState } from 'react'
-import type { Alert } from '@/api/alerts'
 import type { WorkspaceDeployment } from '@/api/apps'
-import type { ActivityItem, Role, Server } from '@/api/types'
-import { useOptionalAssistant } from '@/assistant/useAssistant'
+import type { ActivityItem, Server } from '@/api/types'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { Jump, Panel, SymbolTile } from '@/components/panel'
-import { buttonVariants } from '@/components/ui/button'
 import { agoTiny } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion, isUpdatingWords } from '@/lib/version'
-import { AlertFix, fixOf } from '@/routes/alerts/alert-fix'
 import { type AppRow, AppsBody, type AppsLayout, LayoutSwitch } from '@/routes/apps/app-list'
 import { STEP_LABEL, stepsQuery } from '@/routes/deployments/model'
 import type { AttentionItem } from '@/routes/home/attention'
@@ -104,22 +100,19 @@ const SYMBOL_TONE: Record<AttentionItem['tone'], 'err' | 'warn' | 'brand' | 'ok'
 /** How many problems show before "Show all": enough to read, never one hidden without a way to it. */
 export const NEEDS_SHOWN = 3
 
-/** What needs attention (redesign/v10 queue8), with each fix and "Ask why" in place. */
+/** What needs attention (redesign/v10 queue8): the first few, each a row to its page. */
 export function NeedsPanel({
 	ws,
-	role,
 	items,
 	unread,
 	looking,
 }: {
 	ws: string
-	role: Role
 	items: AttentionItem[]
 	/** The sources that did not answer, named. */
 	unread: string[]
 	looking: boolean
 }) {
-	const assistant = useOptionalAssistant()
 	const [all, setAll] = useState(false)
 	const shown = all ? items : items.slice(0, NEEDS_SHOWN)
 	const more = items.length - shown.length
@@ -157,13 +150,7 @@ export function NeedsPanel({
 			) : (
 				<div data-v7="issues" className="mx-5.5 flex flex-1 flex-col @max-dash-m/page:mx-4">
 					{shown.map((i) => (
-						<Need
-							key={i.key}
-							ws={ws}
-							role={role}
-							item={i}
-							onAsk={assistant ? assistant.shortcut : undefined}
-						/>
+						<Need key={i.key} ws={ws} item={i} />
 					))}
 				</div>
 			)}
@@ -190,60 +177,42 @@ export function NeedsPanel({
 	)
 }
 
-/** One thing that needs you: what, why, and what to do about it. */
-function Need({
-	ws,
-	role,
-	item: i,
-	onAsk,
-}: {
-	ws: string
-	role: Role
-	item: AttentionItem
-	onAsk?: (subject: { label: string; context: NonNullable<AttentionItem['about']> }, question: string) => void
-}) {
+/** One thing that needs you, as one row to its page, where its fix and Ask why are (redesign/v10-refresh views.js alert8). */
+function Need({ ws, item: i }: { ws: string; item: AttentionItem }) {
 	const id = useId()
-	const href = i.to ?? `/${ws}${i.href}`
-	const fix = i.alert ? fixOf(i.alert, role) : null
 	return (
 		<article
 			aria-labelledby={id}
 			data-v7="issue"
 			data-tone={i.tone}
-			className="flex min-h-17.5 flex-wrap items-start gap-x-3.25 gap-y-2 py-3.5 not-first:border-t not-first:border-line @max-row-xs:gap-x-2.25"
+			className="not-first:border-t not-first:border-line"
 		>
-			<SymbolTile name={ICON[i.icon] ?? 'warn'} tone={SYMBOL_TONE[i.tone]} className="size-7.75 rounded-9" />
-			<Go href={href} className="group grid min-w-0 flex-1 basis-40">
-				<h3 id={id} className="text-ui leading-issue font-name group-hover:text-brand @max-row-xs:text-note">
-					{i.title}
-				</h3>
-				<small className="mt-0.75 block text-note leading-small8 text-ink-3 @max-row-xs:text-tag">
-					{i.body}
-					{i.alert && <> · {agoTiny(i.alert.openedAt)}</>}
-				</small>
+			<Go
+				// An alert opens itself, where its fix is; anything else, its page.
+				href={i.alert ? `/${ws}/alerts?alert=${i.alert.id}` : (i.to ?? `/${ws}${i.href}`)}
+				title={i.body}
+				className="group flex min-h-17.5 items-center gap-3.25 py-3.5 @max-row-xs:gap-2.25"
+			>
+				<SymbolTile
+					name={ICON[i.icon] ?? 'warn'}
+					tone={SYMBOL_TONE[i.tone]}
+					className="size-7.75 rounded-9"
+				/>
+				<span className="grid min-w-0 flex-1">
+					<h3
+						id={id}
+						className="truncate text-ui leading-issue font-name group-hover:text-brand @max-row-xs:text-note"
+					>
+						{i.title}
+					</h3>
+					<small className="mt-0.75 flex min-w-0 gap-1 text-note leading-small8 text-ink-3 @max-row-xs:text-tag">
+						<span className="truncate">{i.body}</span>
+						{i.alert && <span className="shrink-0">· {agoTiny(i.alert.openedAt)}</span>}
+					</small>
+				</span>
+				<span className="sr-only">{i.action}</span>
+				<Glyph name="right" size="sm" className="shrink-0 text-ink-3 group-hover:text-brand" />
 			</Go>
-			<span className="flex flex-wrap items-center gap-1.5">
-				{fix ? (
-					<AlertFix ws={ws} alert={i.alert as Alert} fix={fix} />
-				) : (
-					<Go
-						href={href}
-						className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')}
-					>
-						{i.action}
-					</Go>
-				)}
-				{i.about && onAsk && (
-					<button
-						type="button"
-						className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-brand')}
-						onClick={() => i.about && onAsk({ label: i.title, context: i.about }, `Why: ${i.title}?`)}
-					>
-						<Glyph name="sparkle" size="sm" />
-						Ask why
-					</button>
-				)}
-			</span>
 		</article>
 	)
 }

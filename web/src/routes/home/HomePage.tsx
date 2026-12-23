@@ -402,7 +402,7 @@ export function HomePage() {
 			/>
 		),
 		attention: () => (
-			<NeedsPanel ws={w.id} role={w.role} items={items} unread={unread} looking={looking && !items.length} />
+			<NeedsPanel ws={w.id} items={items} unread={unread} looking={looking && !items.length} />
 		),
 		apps: () => (
 			<AppsPanel
