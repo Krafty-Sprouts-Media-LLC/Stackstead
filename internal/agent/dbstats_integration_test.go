@@ -133,11 +133,38 @@ func TestWholeTableMarked(t *testing.T) {
 		[]string{"postgres", "-c", "shared_preload_libraries=pg_stat_statements"},
 		wait.ForLog("database system is ready to accept connections").WithOccurrence(2).WithStartupTimeout(2*time.Minute))
 	ctx := context.Background()
-	// The first read makes the extension, so it counts from here.
+	var out bytes.Buffer
+	run := func(sql string) string {
+		t.Helper()
+		out.Reset()
+		if stderr, err := d.ExecIn(ctx, name, []string{"psql", "-U", "shop", "-d", "orders", "-qtA", "-v", "ON_ERROR_STOP=1", "-c", sql}, nil, &out); err != nil {
+			t.Fatalf("%s: %v %s", sql, err, stderr)
+		}
+		return strings.TrimSpace(out.String())
+	}
+	where := "select n.nspname from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = 'pg_stat_statements'"
+	inPublic := "select count(*) from pg_class where relnamespace = 'public'::regnamespace"
+	// The first read makes the extension, so it counts from here, and in a
+	// schema of Stackstead's own: the app's stays empty (#2027).
 	if set, err := readStatements(ctx, d, name, "shop", "orders", true); err != nil || !set.On {
 		t.Fatalf("first read = %+v, %v", set, err)
 	}
-	var out bytes.Buffer
+	if at, n := run(where), run(inPublic); at != "stackstead" || n != "0" {
+		t.Fatalf("the extension is in %q with %s things in public; want stackstead and none", at, n)
+	}
+	// One an earlier helper left in public: read where it is in an app's own
+	// container, and moved out in a part Stackstead manages.
+	run("alter extension pg_stat_statements set schema public")
+	if set, err := readStatements(ctx, d, name, "shop", "orders", false); err != nil || !set.On || run(where) != "public" {
+		t.Fatalf("in an app's own container = %+v, %v, in %s; want read and left alone", set, err, run(where))
+	}
+	if set, err := readStatements(ctx, d, name, "shop", "orders", true); err != nil || !set.On {
+		t.Fatalf("moving = %+v, %v", set, err)
+	}
+	if at, n := run(where), run(inPublic); at != "stackstead" || n != "0" {
+		t.Fatalf("after moving it is in %q with %s things in public", at, n)
+	}
+	out.Reset()
 	if _, err := d.ExecIn(ctx, name, []string{"psql", "-U", "shop", "-d", "orders", "-c",
 		`create table big as select g as id, g % 7 as k from generate_series(1, 20000) g;
 		 create unique index on big (id); analyze big;
