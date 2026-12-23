@@ -5,6 +5,7 @@
 // and `deliberate` names a difference kept on purpose, with its reason.
 import { addApp7 } from './add-app.mjs'
 import { addresses7, deployments, files7, logs, metrics7, terminal7, variables7 } from './app-tools.mjs'
+import { gitReturn, invite, lost, signIn } from './door.mjs'
 import { environments } from './environments.mjs'
 import { frame } from './frame.mjs'
 import { home } from './home.mjs'
@@ -49,4 +50,8 @@ export const PAGES = [
 	activityList,
 	addressList,
 	backupList,
+	signIn,
+	invite,
+	gitReturn,
+	lost,
 ]

@@ -61,7 +61,7 @@ Open this link to create your account (it works once):
   https://49-12-188-31.sslip.io/setup?token=...
 ```
 
-Open the link in your browser. On the **Set up Stackstead** page, enter a workspace name (your team or company), your email and a password of at least 12 characters, then choose **Create and sign in**. You become the instance admin and the owner of the first workspace.
+Open the link in your browser. On the **Set up Stackstead** page, enter a workspace name (your team or company), your email and a password of at least 12 characters, then choose **Create workspace**. You become the instance admin and the owner of the first workspace.
 
 If port 80 is not reachable yet, the installer also says:
 

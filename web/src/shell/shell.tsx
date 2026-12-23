@@ -35,6 +35,7 @@ import { runningWords } from '@/lib/version'
 import { serversQuery } from '@/routes/servers/queries'
 import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
 import { ChangesBar } from './ChangesBar'
+import { OpenFind } from './find'
 import { LocalNav, localAt } from './local-nav'
 import { pageLabel } from './nav'
 import { SearchDialog, shortcutLabel } from './search/SearchDialog'
@@ -437,6 +438,7 @@ function Frame({ children }: { children: ReactNode }) {
 	const narrow = useNarrow()
 	const running = useQuery({ ...workspaceDeploymentsQuery(ws?.id ?? '', 'status=running'), enabled: !!ws })
 	const [finding, setFinding] = useState(false)
+	const find = useCallback(() => setFinding(true), [])
 	// On a phone: the menu slid in. On a wide screen: the workspace pages' menu folded to its strip,
 	// or, on an app's or server's page, the strip opened over the page by its button.
 	const [open, setOpen] = useState(false)
@@ -555,13 +557,7 @@ function Frame({ children }: { children: ReactNode }) {
 				{local && ws && <LocalNav ws={ws.id} local={local} />}
 			</aside>
 			<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-				<TopBar
-					onMenu={onMenu}
-					running={running.data}
-					menuOpen={menuOpen}
-					onFind={() => setFinding(true)}
-					current={shown}
-				/>
+				<TopBar onMenu={onMenu} running={running.data} menuOpen={menuOpen} onFind={find} current={shown} />
 				<div className="flex min-h-0 min-w-0 flex-1">
 					{/* The page area scrolls, not the window: the scroll bar sits beside the dock (v6 app.css .scroll). */}
 					<main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
@@ -569,7 +565,7 @@ function Frame({ children }: { children: ReactNode }) {
 							data-v7="page"
 							className="mx-auto w-full max-w-page px-4 pt-5.5 pb-30 page:px-page page:pt-8"
 						>
-							{children}
+							<OpenFind value={ws ? find : null}>{children}</OpenFind>
 						</div>
 					</main>
 				</div>

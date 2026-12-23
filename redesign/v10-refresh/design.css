@@ -1,0 +1,157 @@
+/* V8.1 uses the working pane's width, including when the assistant is docked. */
+.main{container:work / inline-size}
+.top>.rel{min-width:0;flex-shrink:1}
+.org8{max-width:100%}
+.org8 b{flex:none}
+.org8 span{max-width:min(34cqw,330px)}
+.top .grow{min-width:0}
+@container work (max-width:895px){
+ .top{padding:0 17px;gap:8px}
+ .top .search8{min-width:32px;background:none;box-shadow:none;padding:0}
+ .top .search8 span,.top .search8 kbd{display:none}
+ .trail8{gap:6px}
+ .org8 span{max-width:165px}
+}
+@container work (max-width:655px){
+ .trail8,.rule8,.top .ask8 span{display:none}
+ .top .ask8{width:32px;padding:0}
+ .top{gap:3px;padding:0 12px}
+ .org8 span{max-width:32cqw}
+}
+@container work (max-width:365px){.top .org8 span{display:none}}
+.page{overflow-wrap:anywhere}
+.page :is(.app-id,.app-meta,.app-head,.app-head>*,.title8>*,.panel8>header>*,.fleet8 article,.row8>*,.map8 a,.node81,.lane81,.part81,.projection81,.step81,.stream81,.dash8>*,.quick81>*,.log81>*,.cards81>a){min-width:0}
+.app-id .h1,.app-meta,.panel8>header,.title8{flex-wrap:wrap}
+.app-id .h1{gap:8px 12px}
+.app-head .h1{font-size:25px}
+.h1 :is(.state,.tag),.app-id .h1 .btn{letter-spacing:normal}
+.app-id>.mark8,.symbol8{align-self:flex-start}
+.app-id .app-meta>*{white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:left}
+.rail8 a.pin8{height:auto;min-height:36px;padding-block:6px}
+.rail8 a.pin8>span:not(.mark8),.row8 b,.facts8 a span{white-space:normal;overflow-wrap:anywhere;overflow:visible}
+.row8 b{line-height:1.35}
+.row8:not(.labels8){padding-block:9px}
+.row8>:nth-child(3){white-space:normal}
+.row8.labels8 button{width:fit-content}
+.dash8 .panel8>header{flex-wrap:wrap;padding-block:13px;gap:8px}
+.actions81,.quick81,.widget81 footer,.widget81>div,.widget81>div button:first-child,.cards81 header,.cards81 footer,.architecture81 footer,.part81 footer,.part81 dl>div,.related81,.node81 strong,.legend81,.legend81>*,.allocation81 footer,.usage81 article a,.problem81,.filters81,.saved81,.saved81 span,.saved81 button,.context81 footer,.incident81 button,.window81{display:flex;align-items:center;gap:9px}
+.actions81,.quick81,.related81,.part81 footer,.architecture81 footer,.legend81,.filters81,.saved81,.context81 footer,.window81{flex-wrap:wrap}
+.title8 .actions81{justify-content:flex-end}
+.title8 .actions81>.btn{height:36px}
+.numbers81{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding-block:16px}
+.numbers81>a{display:flex;gap:13px;padding:2px var(--space8);align-items:center;min-width:0}
+.numbers81>a+a{border-left:1px solid var(--line)}
+.numbers81>a:nth-child(2) .symbol8{color:#1986d2;background:#3697de16}
+.numbers81>a:nth-child(3) .symbol8{color:#c57d19;background:#e89b211c}
+.numbers81>a:last-child .symbol8{color:var(--ok-t);background:var(--ok-soft)}
+.numbers81 .symbol8{align-self:center}
+.numbers81>a>div{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:9px;align-items:baseline}
+.numbers81 div>span{grid-column:1/-1;font-size:12.5px;font-weight:500;color:var(--ink-2)}
+.numbers81 strong{font-size:23px;line-height:1.4;letter-spacing:-.035em;font-weight:610}
+.numbers81 small{color:var(--ink-3);font-size:12px}
+.numbers81 a>.i{margin-left:auto;color:var(--ink-3)}
+.numbers81 a:hover,.cards81 a:hover b{color:var(--brand)}
+.widget81{padding:10px 20px}
+.widget81>div{border-bottom:1px solid var(--line);padding-block:9px}
+.widget81>div button:first-child{flex:1;text-align:left;font-weight:520;min-height:36px}
+.widget81 [aria-pressed=true] svg{color:var(--brand)}
+.widget81 [aria-pressed=false]{color:var(--ink-3)}
+.widget81 button:disabled{opacity:.2;cursor:default}
+.up81{transform:rotate(180deg)}
+.widget81 footer{justify-content:space-between;padding-block:10px}
+.cards81{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(228px,100%),1fr));border-top:1px solid var(--line)}
+.cards81>a{padding:17px;box-shadow:inset -1px -1px var(--line);display:flex;flex-direction:column;gap:9px}
+.cards81>a:hover{background:var(--fill)}
+.cards81 header{flex-wrap:wrap}
+.cards81 header b{flex:1;min-width:78px;font-weight:570}
+.cards81 p{font-size:12px;color:var(--ink-3)}
+.cards81 footer{margin-top:auto;font-size:12.5px;justify-content:space-between}
+.cards81 .spark8{width:42%;height:32px}
+.pair8.reverse81{grid-template-columns:minmax(316px,1fr) minmax(0,2.06fr)}
+.dash8>.queue8 .issue8,.dash8>.timeline8 li{flex:1}
+.dash8>.queue8 .issues8,.dash8>.timeline8 ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:18px}
+.dash8>.queue8 .issue8,.dash8>.timeline8 li:before{border:0}
+.dash8>.queue8 .advice8{align-self:start}
+.dash8:not(:has(.pair8))>.perf8 .graph8{max-height:250px}
+
+/* The map uses normal grid flow. No app label is drawn inside a tiny data bar. */
+.architecture81{display:flex;flex-direction:column}
+.map81{position:relative;background:radial-gradient(var(--line-2) .9px,transparent 1px) 1px 1px/15px 15px,var(--canvas);display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:clamp(30px,7cqw,76px);padding:48px 20px 22px;flex:1;border-block:1px solid var(--line);min-height:275px}
+.map81:has(.visitor81){grid-template-columns:minmax(95px,.6fr)}
+.wires81{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.wires81 path{fill:none;stroke:var(--compare);stroke-width:1.5}
+.wires81 path.selected81{stroke:var(--brand);stroke-width:2;stroke-dasharray:6 4;animation:track81 1s linear infinite}
+.wires81 path.fail81{stroke:var(--bad)}
+@keyframes track81{to{stroke-dashoffset:-20}}
+.lane81{display:flex;flex-direction:column;gap:14px;justify-content:center;position:relative}
+.lane81 label{position:absolute;bottom:calc(100% + 13px);color:var(--ink-3);font-size:12px;font-weight:540}
+.node81,.visitor81{position:relative;background:var(--bg);border:1px solid var(--line-2);border-radius:11px;padding:12px;text-align:left;box-shadow:var(--lift)}
+.node81:hover,.node81[aria-pressed=true]{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.node81[data-failed=true]{border-color:var(--bad);box-shadow:0 0 0 3px var(--bad-soft)}
+.node81 strong,.visitor81 b{font-size:13px;font-weight:590;gap:7px}
+.node81 strong i{margin-left:auto}
+.node81 strong svg,.visitor81 svg{color:var(--brand)}
+.node81 small,.visitor81 small,.step81 small,.usage81 small,.incident81 small,.release81 small,.part81 dt{display:block;color:var(--ink-3);font-size:12px;margin-top:4px;font-weight:420;line-height:1.45}
+.visitor81{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center}
+.node81[data-failed=true] small:first-of-type{color:var(--bad-t)}
+.node81 .connections81{display:none}
+.architecture81 footer,.part81 footer,.related81,.allocation81 footer,.incident81 footer{padding:14px var(--space8);font-size:12.5px;color:var(--ink-2)}
+.architecture81 footer a:last-child{margin-left:auto}
+.part81{display:flex;flex-direction:column}
+.part81 .badge8{white-space:normal}
+.problem81{margin:0 var(--space8) 8px;padding:11px 13px;background:var(--bad-soft);color:var(--bad-t);border-radius:9px;font-size:13px;text-align:left;flex-wrap:wrap}
+.problem81 b,.problem81 button{margin-left:auto;font-size:12px;white-space:nowrap}
+.part81 dl{padding:0 var(--space8)}
+.part81 dl>div{justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.part81 dt{margin:0;font-size:13px}
+.part81 dd{font-size:13px;font-weight:550}
+.related81 button,.quick81 button{font-size:12.5px}
+.part81 footer{margin-top:auto}
+.quick81{gap:12px 24px;padding:0 6px}
+.fold81{padding:14px var(--space8)}
+.fold81 summary{font-weight:550;cursor:pointer}
+.fold81[open] summary{margin-bottom:16px}
+.map81.aslist81{display:block;padding:10px 18px}
+.aslist81 .wires81,.aslist81 .lane81:has(.visitor81){display:none}
+.aslist81 .lane81{gap:9px}
+.aslist81 .lane81 label{position:static;margin-top:7px}
+.aslist81 .connections81{display:block}
+@container(max-width:570px){
+ .map81{display:block;padding:10px 16px}
+ .map81 .wires81,.map81 .lane81:has(.visitor81){display:none}
+ .map81 .lane81{gap:9px}
+ .map81 .lane81 label{position:static;margin-top:9px}
+ .map81 .connections81{display:block}
+ .architecture81 .switch8{display:none}
+}
+@container(max-width:780px){
+ .map81:has(.lane81:nth-child(5)){gap:18px;padding-inline:10px}
+ .node81{padding:10px 8px}
+}
+@container(max-width:1020px){
+ .numbers81>a{padding-inline:13px;gap:9px}
+ .numbers81 a>.i{display:none}
+ .numbers81 small{grid-column:1/-1}
+ .pair8.reverse81{grid-template-columns:308px minmax(0,1fr)}
+}
+@container(max-width:830px){.pair8.reverse81{grid-template-columns:minmax(0,1fr)}}
+@container(max-width:700px){
+ .numbers81{grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 0}
+ .numbers81>a:nth-child(odd){border:0}
+ .numbers81 small{grid-column:auto}
+}
+@container(max-width:560px){
+ .numbers81 small{grid-column:1/-1}
+ .numbers81 .symbol8{width:30px;height:30px;border-radius:9px}
+ .numbers81 strong{font-size:20px}
+ .title8 [data-act=customize81] span,.title8 .live8{display:none}
+ .title8 .actions81>.btn{padding:0 10px}
+ .app-head .app-id{align-items:flex-start}
+ .app-head .h1{font-size:22px}
+ .row8 b{font-size:12px}
+ .inventory8 .tools8{gap:8px}
+ .inventory8 header>.tools8:has(label){flex-wrap:wrap}
+ .inventory8 header label{min-width:125px}
+ .pdetail .pgrid{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}
+@container(max-width:355px){.numbers81 .symbol8{display:none}.inventory8 .jump8 svg{display:none}}

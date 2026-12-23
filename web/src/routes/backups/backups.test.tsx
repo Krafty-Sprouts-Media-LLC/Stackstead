@@ -521,7 +521,7 @@ describe('Backups', () => {
 	it('Backups has no sections of its own', async () => {
 		api('owner')
 		renderAt('/w1/backups/storage')
-		expect(await screen.findByText('Nothing lives at this address')).toBeInTheDocument()
+		expect(await screen.findByText('This page is unavailable')).toBeInTheDocument()
 	})
 
 	it('a storage over 80% of its limit shows a warning', async () => {

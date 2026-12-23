@@ -1,0 +1,91 @@
+/* A table browser inside the app workspace. Only the result grid scrolls horizontally. */
+.db10{container-type:inline-size;font-size:13px;color:var(--ink);min-width:0}
+.dbHeader10,.dbHeader10>div,.dbSide10 h2,.dbSide10 button,.dbTop10,.dbTop10 button,.dbRead10,.dbBar10,.dbFoot10,.dbFoot10>div,.dbGrid10 button,.dbQuery10>div,.dbDetails10>div{display:flex;align-items:center;gap:9px}
+.dbHeader10,.dbTop10,.dbFoot10,.dbDetails10>div{justify-content:space-between}
+.dbHeader10,.dbHeader10>div,.dbTop10,.dbFoot10{flex-wrap:wrap}
+.dbHeader10{margin:0 0 16px;color:var(--ink-2);gap:14px}
+.dbHeader10>div{gap:12px;min-width:0}
+.dbHeader10 strong{font-size:15px;color:var(--ink);font-weight:600}
+.dbSchema10{font:12px var(--mono,monospace);overflow-wrap:anywhere}
+.dbRead10{font-weight:550;color:var(--ok-t);gap:5px}
+.dbSurface10{display:grid;grid-template-columns:clamp(195px,19%,248px) minmax(0,1fr);border:1px solid var(--line);background:var(--bg);box-shadow:var(--shadow8);border-radius:var(--radius8);overflow:hidden}
+.dbSide10{padding:20px 12px;border-right:1px solid var(--line);background:color-mix(in srgb,var(--canvas) 45%,var(--bg))}
+.dbSide10 h2{font-size:15px;margin:0 6px 15px;font-weight:600}
+.dbSide10 .dbSearch10{margin-bottom:14px}
+.dbSearch10{display:block;position:relative;min-width:0;color:var(--ink-2)}
+.dbSearch10>.i{position:absolute;top:50%;left:11px;transform:translateY(-50%);pointer-events:none}
+.db10 .dbSearch10 input.input{padding-left:33px!important;width:100%;min-width:0}
+.db10 :is(input,select).input{height:35px;min-height:35px;font-size:13px;min-width:0}
+.db10 select.input{width:auto;max-width:100%;padding-right:32px!important}
+.dbSide10 button{border-radius:8px;width:100%;min-height:38px;margin:3px 0;padding:0 10px;font-weight:500;text-align:left;color:var(--ink-2)}
+.dbSide10 button small{margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums}
+.dbSide10 button:hover,.dbGrid10 tbody tr:hover{background:var(--canvas)}
+.dbSide10 button[aria-pressed=true]{background:var(--brand-soft);color:var(--brand);font-weight:600}
+.dbBody10{min-width:0}
+.dbTop10{padding:19px 21px 15px;gap:12px}
+.dbTop10 h2{font-size:20px;font-weight:610;letter-spacing:-.5px;line-height:1.3;margin-bottom:3px}
+.dbTop10 small,.dbFoot10,.dbQuery10 small,.dbEmpty10 p,.dbDetails10 small{font-size:12.5px;color:var(--ink-2)}
+.dbTop10 .switch8 button{gap:6px;justify-content:center}
+.dbBar10{padding:0 21px 18px}
+.dbBar10 .dbSearch10{width:min(300px,60%)}
+.dbScroll10{overflow:auto;max-height:max(400px,59vh);scrollbar-width:thin;outline-offset:-2px}
+.dbGrid10{border-spacing:0;border-collapse:separate;width:100%;text-align:left;font-size:13px;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dbGrid10 :is(td,th){padding:0 16px;height:44px;border-bottom:1px solid var(--line);vertical-align:middle}
+.dbGrid10 th{height:38px;border-top:1px solid var(--line);font-weight:540;font-size:12.5px;color:var(--ink-2);background:var(--canvas);position:sticky;top:0;z-index:1}
+.dbGrid10 th button{gap:6px;min-height:35px}
+.dbGrid10 th button .i{width:13px;height:13px;opacity:.68}
+.dbGrid10 th button:hover,.dbGrid10 th[aria-sort=ascending],.dbGrid10 th[aria-sort=descending],.dbGrid10 td button{color:var(--brand)}
+#dbResults10 .dbGrid10 tbody tr{cursor:pointer}
+#dbResults10 .dbGrid10 tbody tr:hover{background:color-mix(in srgb,var(--brand-soft) 55%,var(--bg))}
+.dbGrid10 td button{gap:5px;min-height:38px}
+.dbGrid10 code,.dbDetails10 code{font-size:12px}
+.dbGrid10 td:first-child,.dbGrid10 th:first-child{border-right:1px solid var(--line)}
+.dbNull10{font-family:monospace;font-size:12px;color:var(--ink-2)}
+.dbFoot10{padding:12px 18px}
+.dbFoot10>div{gap:6px}
+.dbFoot10 select.input{height:32px;min-height:32px;font-size:12px}
+.dbFoot10 button:disabled{opacity:.45}
+.dbTop10 .switch8{max-width:100%}
+.dbEmpty10{padding:60px 20px;text-align:center}
+.dbEmpty10 h2{margin:12px 0 4px;font-size:18px}
+.dbEmpty10 p{margin-bottom:16px}
+.dbQuery10{padding:4px 20px 18px}
+.dbQuery10 label{font-weight:550}
+.dbQuery10 textarea.input{display:block;margin:8px 0 10px;min-height:90px;width:100%;font-size:13px;line-height:1.65;resize:vertical;background:var(--canvas)}
+.dbQuery10>div{justify-content:space-between;flex-wrap:wrap;margin-bottom:9px}
+.dbQuery10 [role=alert]{color:var(--bad-t);margin-top:10px}
+.dbDetails10>div{border-bottom:1px solid var(--line);padding:13px 0}
+.dbDetails10 small{display:block}
+.dbDetails10 dd{text-align:right}
+#dbMobile10{display:none}
+@container(max-width:920px){
+ .dbSurface10{grid-template-columns:minmax(0,1fr)}
+ .dbSide10{display:none}
+ #dbMobile10{display:block;width:calc(100% - 32px);margin:16px 16px 0}
+ .dbTop10{padding:15px 16px}
+ .dbBar10,.dbQuery10{padding-inline:16px}
+}
+@container(max-width:560px){
+ .dbHeader10>div{width:100%;gap:8px}
+ .dbHeader10 .btn{margin-left:auto;font-size:12px}
+ .dbHeader10 #dbSource10{max-width:calc(100% - 44px)}
+ .dbHeader10>div:nth-child(2){font-size:12px}
+ .dbTop10 .switch8{display:flex;width:100%}
+ .dbTop10 .switch8 button{flex:1;min-width:0;padding:0 7px;font-size:12px}
+ .dbBar10 .dbSearch10{width:auto;flex:1}
+ .dbBar10 select.input{max-width:43%}
+ .dbGrid10 :is(td,th){padding-inline:12px}
+ .dbFoot10{padding:12px;gap:8px}
+}
+@container(max-width:365px){
+ .dbTop10 .switch8 .i,.dbSchema10{display:none}
+ .dbHeader10 .btn{margin-left:0}
+ .dbBar10{flex-wrap:wrap}
+ .dbBar10 .dbSearch10,.dbBar10 select.input{min-width:100%}
+ .dbFoot10>div{width:100%}
+ .dbFoot10 select.input{margin-right:auto}
+ .dbHeader10>div:nth-child(2){justify-content:space-between}
+ .dbHeader10 .btn{width:100%;justify-content:center}
+}
+
+@media(max-width:700px){.toolhead82:has(~ .toolbody82 .db10) .toolacts82{display:none}}

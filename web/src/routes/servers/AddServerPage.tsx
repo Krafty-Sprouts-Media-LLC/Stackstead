@@ -11,7 +11,7 @@ import { FormError } from '@/auth/layout'
 import { copy } from '@/components/copy'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { Panel } from '@/components/panel'
+import { Panel, Titled } from '@/components/panel'
 import { StepsLine } from '@/components/steps-line'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -200,16 +200,6 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 				</Panel>
 			</div>
 		</div>
-	)
-}
-
-/** A panel's heading with its icon (redesign/v10 block10). */
-function Titled({ icon, children }: { icon: GlyphName; children: ReactNode }) {
-	return (
-		<>
-			<Glyph name={icon} className="text-brand" />
-			{children}
-		</>
 	)
 }
 

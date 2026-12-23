@@ -3,7 +3,7 @@
 // text-note, text-tag, and text-title-s, text-say, text-head, text-h2, text-more, and V7's text-figure, text-lead,
 // text-mono, text-mini, text-tile-xs, text-tile-lg, text-smaller, text-chip, Add an app's text-go, and v10's frame:
 // text-wordmark, text-cap-s, text-switch, text-kbd-s; and v10's Overview: text-page, text-total, text-metric,
-// text-amount, text-row-xs) so they are not mistaken for colours and dropped.
+// text-amount, text-row-xs; and signing in's text-door*) so they are not mistaken for colours and dropped.
 import { createCn } from 'cn/config'
 
 export const cn = createCn({
@@ -54,6 +54,10 @@ export const cn = createCn({
 						'metric',
 						'amount',
 						'row-xs',
+						'door',
+						'door-brand',
+						'door-brand-s',
+						'door-say',
 					],
 				},
 			],
@@ -80,6 +84,9 @@ export const cn = createCn({
 						'metric',
 						'none',
 						'step',
+						'door-brand',
+						'door-say',
+						'digit',
 					],
 				},
 			],
@@ -87,6 +94,7 @@ export const cn = createCn({
 				{
 					font: [
 						'row',
+						'door',
 						'tile',
 						'nav',
 						'nav-on',

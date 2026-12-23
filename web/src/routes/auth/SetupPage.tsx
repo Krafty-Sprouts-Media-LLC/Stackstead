@@ -6,13 +6,18 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError, api } from '@/api/client'
-import { AuthLayout, AuthNote, FormError, MIN_PASSWORD, Notice, PasswordHint } from '@/auth/layout'
+import {
+	AuthField,
+	AuthGo,
+	AuthLayout,
+	AuthText,
+	FormError,
+	MIN_PASSWORD,
+	Notice,
+	PasswordHint,
+} from '@/auth/layout'
 import { meQuery, setupStatusQuery } from '@/auth/session'
 import { PRODUCT_NAME } from '@/brand'
-import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
 import { Loading } from '@/routes/auth/Loading'
 
 /** Prints the setup link again (the installer's settings must be loaded first). */
@@ -46,21 +51,21 @@ export function SetupPage({ token }: { token?: string }) {
 	if (status.isPending) return <Loading />
 	if (status.data && !status.data.needed)
 		return (
-			<AuthLayout title="Setup is already done">
+			<AuthLayout icon="okc" title="Setup is already done">
 				<Notice
 					title="This setup link was already used"
 					text="First-time setup only happens once. Sign in with the account that was created."
 					action={
-						<Button nativeButton={false} render={<Link to="/signin" />}>
+						<AuthGo nativeButton={false} render={<Link to="/signin" />}>
 							Sign in
-						</Button>
+						</AuthGo>
 					}
 				/>
 			</AuthLayout>
 		)
 	if (!token)
 		return (
-			<AuthLayout title={`Set up ${PRODUCT_NAME}`}>
+			<AuthLayout icon="layers" title={`Set up ${PRODUCT_NAME}`}>
 				<Notice
 					title="Open the full setup link"
 					text="The installer printed a link that ends in ?token=…. Open that link: this page cannot finish setup without it."
@@ -71,78 +76,60 @@ export function SetupPage({ token }: { token?: string }) {
 	const ok = ws.trim() !== '' && email.includes('@') && pw.length >= MIN_PASSWORD
 	return (
 		<AuthLayout
+			icon="layers"
 			title={`Set up ${PRODUCT_NAME}`}
-			desc="You are the first person here. Create the admin account and your first workspace."
-			footer={
-				<>
-					This link works once. If you lose it, print it again on the control server:
-					<code className="mt-1 block font-mono text-tag break-all text-ink select-all">
-						{SETUP_LINK_COMMAND}
-					</code>
-				</>
-			}
+			desc="Create your account and your first workspace."
 		>
 			<form
+				className="grid gap-4.5"
 				onSubmit={(e) => {
 					e.preventDefault()
 					if (ok) setup.mutate({ token, email: email.trim(), password: pw, workspaceName: ws.trim() })
 				}}
 			>
-				<FieldGroup className="gap-3.5">
-					<AuthNote tone="info">
-						Opened from the link the installer printed. It works once; after that, this page is closed for
-						good.
-					</AuthNote>
-					<Field>
-						<FieldLabel htmlFor="ws">Workspace name</FieldLabel>
-						<Input
-							className="h-9 bg-surface"
-							id="ws"
-							value={ws}
-							onChange={(e) => setWs(e.target.value)}
-							placeholder="Harbour & Pine Studio"
-							autoFocus
-						/>
-						<FieldDescription>
-							Your team or company. You can add workspaces for clients later.
-						</FieldDescription>
-					</Field>
-					<Field>
-						<FieldLabel htmlFor="email">Your email</FieldLabel>
-						<Input
-							className="h-9 bg-surface"
-							id="email"
-							type="email"
-							autoComplete="email"
-							value={email}
-							onChange={(e) => setEmail(e.target.value)}
-							placeholder="you@example.com"
-						/>
-					</Field>
-					<Field>
-						<FieldLabel htmlFor="pw">Password</FieldLabel>
-						<Input
-							className="h-9 bg-surface"
-							id="pw"
-							type="password"
-							autoComplete="new-password"
-							value={pw}
-							onChange={(e) => setPw(e.target.value)}
-						/>
-						<FieldDescription>
-							<PasswordHint value={pw} />
-						</FieldDescription>
-					</Field>
-					<FormError>{setup.error?.message}</FormError>
-					<Button type="submit" size="lg" disabled={!ok || setup.isPending} className="h-9.5 w-full">
-						{setup.isPending && <Spinner data-icon="inline-start" />}
-						Create and sign in
-					</Button>
-					<p className="text-note text-ink-3">
-						You become the instance admin and the workspace owner. Next, Home walks you through adding a
-						server and your first app.
-					</p>
-				</FieldGroup>
+				<AuthField
+					label="Workspace name"
+					id="ws"
+					value={ws}
+					onChange={(e) => setWs(e.target.value)}
+					placeholder="Harbour & Pine Studio"
+					autoFocus
+					hint="Your team or company. You can add workspaces for clients later."
+				/>
+				<AuthField
+					label="Your email"
+					id="email"
+					type="email"
+					autoComplete="email"
+					value={email}
+					onChange={(e) => setEmail(e.target.value)}
+					placeholder="you@example.com"
+				/>
+				<AuthField
+					label="Password"
+					id="pw"
+					type="password"
+					autoComplete="new-password"
+					value={pw}
+					onChange={(e) => setPw(e.target.value)}
+					hint={<PasswordHint value={pw} />}
+				/>
+				<FormError>{setup.error?.message}</FormError>
+				<AuthGo type="submit" disabled={!ok} busy={setup.isPending}>
+					Create workspace
+				</AuthGo>
+				<AuthText>
+					You become the instance admin and the workspace owner. Next, Home walks you through adding a server
+					and your first app.
+				</AuthText>
+
+				<details className="text-more">
+					<summary className="w-fit cursor-pointer font-medium text-brand">Lost this link?</summary>
+					<p className="mt-2.25 mb-1.75 text-ink-3">It works once. Print it again on the control server:</p>
+					<code className="block rounded-8 bg-fill px-3 py-2.5 font-mono text-fine leading-relaxed select-all">
+						{SETUP_LINK_COMMAND}
+					</code>
+				</details>
 			</form>
 		</AuthLayout>
 	)

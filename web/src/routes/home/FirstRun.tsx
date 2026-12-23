@@ -7,27 +7,13 @@ import type { ReactNode } from 'react'
 import type { Role } from '@/api/types'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
+import { Layers } from '@/components/mark'
 import { StateBadge } from '@/components/panel'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { atLeast } from '@/workspace'
 
 type StepState = 'done' | 'now' | 'wait'
-
-/** The product mark's three layers, large (redesign/v10 signin.js layers11). Decoration only. */
-function Layers({ className }: { className?: string }) {
-	return (
-		<svg viewBox="0 0 320 300" aria-hidden className={cn('text-logo-1', className)}>
-			<g fill="none" stroke="currentColor" opacity="0.22">
-				<path d="M160 14 306 92l-146 78L14 92z" />
-				<path d="M14 208l146 78 146-78" />
-			</g>
-			<path fill="var(--logo-3)" d="M46 176l114 61 114-61v26l-114 61-114-61z" opacity="0.75" />
-			<path fill="var(--logo-2)" d="M46 134l114 61 114-61v26l-114 61-114-61z" opacity="0.88" />
-			<path fill="var(--layers-top)" d="m46 104 114-61 114 61-114 61z" />
-		</svg>
-	)
-}
 
 /** The first run, for workspace ws. */
 export function FirstRun({

@@ -7,6 +7,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-23
+
+Signing in and coming back from GitHub in the new design. Update with the **Update** button; helpers update themselves.
+
+### Changes
+
+- **Signing in, back from GitHub and a missing page in the new design** (#2046, step 7 of the v10 redesign, its second part).
+  - **Signing in**, the two-step code, a forgotten password, a new password, first setup and an invitation share one new page, with a picture beside the form. The eye in a password box shows what you typed. Light or dark colours can be chosen before signing in.
+  - Some buttons have new names: **Create workspace** (first setup), **Send the link** (forgotten password) and **Save password** (new password).
+  - The **two-step code** is one box: type or paste the 6 digits and it goes on by itself, as before.
+  - Coming **back from GitHub** shows what happened, what GitHub shares and the next step. When the list of repositories cannot be read, it says so and offers **Try again**.
+  - An address that does not exist says **This page is unavailable** and offers **Overview** and **Search workspace**.
+
 ## [2.12.0] - 2026-12-23
 
 The list pages in the new design, and the **+** for pinned apps is back. Update with the **Update** button; helpers update themselves.
