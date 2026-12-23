@@ -1,7 +1,7 @@
 // Add an app, the first deploy (redesign/v7/views/add-app.js addDeployView, "deploying, on
 // the same page"): the page's own heading says Deploying or is live, each step
 // of the deploy with its time, the last lines of the log, and then Open it.
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
@@ -37,6 +37,9 @@ export function useFirstDeploy(id: string) {
 		failed: status === 'failed' || status === 'cancelled',
 	}
 }
+
+/** How many of the release step's last lines are shown on their own. */
+const SAID_LINES = 12
 
 /** The steps and the log of the first deploy, and where to go next. */
 export function Deploying({
@@ -75,20 +78,48 @@ export function Deploying({
 		// The last log stays shown while the next step's loads.
 		placeholderData: keepPreviousData,
 	})
-	const text = stepText.data?.trim() ? stepText.data : (d?.log ?? '')
+	const list: Row[] = useMemo(() => (d?.services && steps ? rows(d, steps) : []), [d, steps])
+	// Once it is live, the whole deploy: every step and part under its own heading, not only the
+	// last step's few lines (#2186). One that failed keeps the log of the step that failed.
+	const whole = useQueries({
+		queries: list.map((r) => ({
+			queryKey: ['pipeline', w.id, id, 'log', r.key],
+			queryFn: () => stepLog(w.id, id, r.key),
+			enabled: done && !r.synthetic,
+			staleTime: 0,
+		})),
+		combine: (all) => all.map((q) => q.data?.trim() ?? ''),
+	})
+	const all = !done
+		? ''
+		: list
+				.flatMap((r, i) =>
+					whole[i]
+						? [`── ${r.parent ? `${STEP_LABEL[r.parent] ?? r.parent} · ` : ''}${r.label}\n${whole[i]}`]
+						: [],
+				)
+				.join('\n\n')
+	// What the app itself printed in its release step (a setup code, an address to open).
+	const said = done
+		? (whole[list.findIndex((r) => r.key === 'release')] ?? '')
+				.split('\n')
+				.filter((l) => l.trim())
+				.slice(-SAID_LINES)
+				.join('\n')
+		: ''
+	const text = all || (stepText.data?.trim() ? stepText.data : (d?.log ?? ''))
 	const lines = useMemo(() => text.trimEnd().split('\n'), [text])
 	const { box, onScroll } = useFollowBottom<HTMLDivElement>(text, focus?.key)
 	const partId = useId()
-	const list: Row[] = useMemo(() => (d?.services && steps ? rows(d, steps) : []), [d, steps])
 	// Which part the log is of: "Build · worker-graphics (3 of 5)" (#1796).
 	const part = useMemo(() => {
-		const row = list.find((r) => r.key === focus?.key && r.parent)
+		const row = !done ? list.find((r) => r.key === focus?.key && r.parent) : undefined
 		if (!row?.parent) return ''
 		const all = list.filter((r) => r.parent === row.parent)
 		const head = STEP_LABEL[row.parent] ?? row.parent
 		// One part: the drawing has no such line.
 		return all.length > 1 ? `${head} · ${row.label} (${all.indexOf(row) + 1} of ${all.length})` : ''
-	}, [list, focus?.key])
+	}, [list, focus?.key, done])
 	// Once asked, Cancel stays off: the deploy's status says the rest.
 	const [cancelling, setCancelling] = useState(false)
 	const [cancelError, setCancelError] = useState('')
@@ -175,6 +206,27 @@ export function Deploying({
 				</ul>
 			)}
 			{failed && <p className="mt-3 text-err-ink">{d?.reason}</p>}
+			{said && (
+				<section aria-label={`What ${name} said`} className="mt-4 rounded-12 bg-brand-soft px-3.5 py-3">
+					<div className="flex items-center justify-between gap-3">
+						<b className="font-semibold">What {name} said in its release step</b>
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() =>
+								navigator.clipboard.writeText(said).then(
+									() => toast('Copied'),
+									() => toast('It could not be copied. Select it instead.'),
+								)
+							}
+						>
+							<Glyph name="copy" />
+							Copy
+						</Button>
+					</div>
+					<pre className="mt-2 font-mono text-log break-words whitespace-pre-wrap text-ink">{said}</pre>
+				</section>
+			)}
 			{part && (
 				<p id={partId} data-v7="term-part" className="mt-3.5 text-more font-medium text-ink-2">
 					{part}
