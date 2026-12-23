@@ -14,6 +14,7 @@ import {
 	type ReactNode,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useRef,
 	useState,
 } from 'react'
@@ -27,7 +28,7 @@ import { PRODUCT_NAME } from '@/brand'
 import { Dot } from '@/components/dot'
 import { FrameSectionsProvider } from '@/components/frame-sections'
 import { Glyph } from '@/components/glyph'
-import { initials, WorkspaceLogo } from '@/components/icon-mark'
+import { WorkspaceLetters, WorkspaceLogo } from '@/components/icon-mark'
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -119,9 +120,11 @@ function WorkspaceSwitcher({ current }: { current?: MyWorkspace }) {
 					<DropdownMenuLabel>Workspaces</DropdownMenuLabel>
 					{list.map((w) => (
 						<DropdownMenuItem key={w.id} onClick={() => navigate({ to: '/$ws', params: { ws: w.id } })}>
-							<span className="grid size-5 place-items-center rounded bg-muted text-tag font-semibold">
-								{initials(w.name)}
-							</span>
+							{w.id === current.id ? (
+								<WorkspaceLogo name={w.name} className="size-5 rounded-5" />
+							) : (
+								<WorkspaceLetters name={w.name} className="size-5 rounded-5" />
+							)}
 							<span className="flex-1 truncate">{w.name}</span>
 							{w.id === current.id && <Glyph name="check" />}
 						</DropdownMenuItem>
@@ -447,7 +450,8 @@ function useRest(on: boolean) {
 		if (!on) setRested(false)
 		return () => window.clearTimeout(timer.current)
 	}, [on, setRested])
-	useEffect(() => {
+	// Before the open menu is painted, so a mouse that leaves at once is seen leaving.
+	useLayoutEffect(() => {
 		if (!rested) return
 		const look = (e: PointerEvent) => {
 			const strip = document.querySelector('[data-v7="side"]')
