@@ -11,7 +11,7 @@ import { Jump, Panel } from '@/components/panel'
 import { cn } from '@/lib/utils'
 import { ArchMap, type ArchPart } from '@/routes/apps/arch-map'
 import { Orbit } from '@/routes/apps/orbit'
-import { type ArchView, openingView, orbitShape } from '@/routes/apps/orbit-shape'
+import { type ArchView, ORBIT_MAX_PARTS, openingView, orbitShape } from '@/routes/apps/orbit-shape'
 
 /** The person's own view for an app, kept in this browser. Reading or writing can fail; the page still works. */
 function keptView(app: string): ArchView | null {
@@ -190,6 +190,9 @@ export function Architecture({
 								<SourceLabel {...source} />
 							</span>
 						))}
+					{!shape && parts.length > ORBIT_MAX_PARTS && (
+						<span className="text-ink-3">Orbit draws up to {ORBIT_MAX_PARTS} parts.</span>
+					)}
 					{age && <span className="flex flex-wrap items-center gap-x-2.25 text-ink-3">{age}</span>}
 					{manage && (
 						<Jump href={manage} className="ml-auto">

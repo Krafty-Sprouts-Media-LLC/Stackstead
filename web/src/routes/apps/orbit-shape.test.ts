@@ -42,7 +42,7 @@ describe('orbitShape', () => {
 		])
 	})
 
-	it('draws two rows when a worker shares the stores (Telema)', () => {
+	it('draws rows when a worker shares the stores (Telema)', () => {
 		const parts = [
 			part('web', 'web', { public: true, reaches: ['pg', 'redis', 'files'] }),
 			part('worker', 'worker', { reaches: ['pg', 'redis', 'files'] }),
@@ -52,8 +52,10 @@ describe('orbitShape', () => {
 		]
 		const s = orbitShape(parts)
 		expect(s?.radial).toBe(false)
-		expect(s?.compute.map((p) => p.id)).toEqual(['web', 'worker'])
-		expect(s?.services.map((p) => p.id)).toEqual(['pg', 'redis', 'files'])
+		expect(s?.rows.map((r) => r.map((p) => p.id))).toEqual([
+			['web', 'worker'],
+			['pg', 'redis', 'files'],
+		])
 		// A shared database is drawn once, with a line from each part that reaches it.
 		expect(s?.edges.filter(([, to]) => to === 'pg')).toEqual([
 			['web', 'pg'],
@@ -67,7 +69,7 @@ describe('orbitShape', () => {
 			part('job', 'job', { reaches: ['web'] }),
 			part('worker', 'worker'),
 		]
-		expect(orbitShape(parts)?.compute.map((p) => p.id)).toEqual(['job', 'web', 'worker'])
+		expect(orbitShape(parts)?.rows[0].map((p) => p.id)).toEqual(['job', 'web', 'worker'])
 	})
 
 	it('never links a part to itself, twice, or to a part not in the app', () => {
@@ -88,16 +90,28 @@ describe('orbitShape', () => {
 		expect(s?.radial).toBe(true)
 	})
 
-	it('has no Orbit for no parts, more than ten, or too many in a row', () => {
+	it('has no Orbit for no parts or more than ten', () => {
 		expect(orbitShape([])).toBeNull()
 		const many = Array.from({ length: ORBIT_MAX_PARTS + 1 }, (_, i) => part(`p${i}`, 'worker'))
 		expect(orbitShape(many)).toBeNull()
-		const wide = [
+	})
+
+	// #2148: it was offered only up to three parts that run code and four that keep data.
+	it('draws any app up to ten parts, in as many rows as it needs, each part once', () => {
+		const ids = (n: number, p: string) => Array.from({ length: n }, (_, i) => `${p}${i}`)
+		const parts = [
 			part('web', 'web', { public: true }),
-			...['a', 'b', 'c'].map((x) => part(x, 'worker', { reaches: ['pg'] })),
-			part('pg', 'database'),
+			...ids(4, 'w').map((x) => part(x, 'worker', { reaches: ['d0'] })),
+			...ids(5, 'd').map((x) => part(x, 'database')),
 		]
-		expect(orbitShape(wide)).toBeNull()
+		const s = orbitShape(parts)
+		expect(s?.rows.map((r) => r.map((p) => p.id))).toEqual([
+			['w0', 'web', 'w1'],
+			['w2', 'w3'],
+			['d0', 'd1', 'd2'],
+			['d3', 'd4'],
+		])
+		expect(openingView(parts, s, null)).toBe('orbit')
 	})
 
 	it('picks the middle part: public, else web, else an app part, else the first', () => {

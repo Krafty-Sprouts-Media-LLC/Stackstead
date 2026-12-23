@@ -1,5 +1,5 @@
 // An app's Orbit (redesign/v10 orbit.js, orbit-topology.js, orbit.css; IMPLEMENTATION.md section 4):
-// its parts around the one visitors reach, or in two rows when several run code, with a line for
+// its parts around the one visitors reach, or in rows when several run code, with a line for
 // each declared link. Lines are measured from the parts as drawn, again whenever the board's size
 // changes. Only the chosen part's lines move: their dots are decoration, a sign of the link, never
 // a request. Pause stops them, and Orbit starts paused for reduced motion. Each part shows what it
@@ -281,7 +281,7 @@ export function Orbit({
 				style={hue(p)}
 				className={cn(
 					'relative isolate flex min-w-0 flex-col gap-1.25 overflow-hidden rounded-14 border border-line-strong bg-surface text-left shadow-xs transition-orbit hover:border-hue hover:shadow-hue aria-pressed:border-hue aria-pressed:shadow-hue',
-					// Around the middle part (redesign/v10 .endpoint82), and in two rows (.tier82 .endpoint82).
+					// Around the middle part (redesign/v10 .endpoint82), and in rows (.tier82 .endpoint82).
 					shape.radial
 						? 'h-25.5 w-full max-w-60.5 px-3.5 pt-3 @orbit-l:h-27.5 @orbit-l:px-4.25 @orbit-l:pt-3.5 @max-orbit-m:h-23 @max-orbit-m:px-2.25 @max-orbit-m:pt-2.5 @max-orbit-s:h-21.5 @max-orbit-s:gap-0.75'
 						: 'h-23.75 w-55 max-w-full px-2.75 pt-2.5 pb-0.5 @max-orbit-m:px-2 @max-orbit-m:pt-2.25 @max-orbit-s:h-26.5 @max-orbit-s:items-center @max-orbit-s:gap-0.75 @max-orbit-s:px-0.75 @max-orbit-s:pt-2 @max-orbit-s:text-center',
@@ -451,22 +451,19 @@ export function Orbit({
 					)}
 				</div>
 			) : (
-				<>
+				shape.rows.map((row, i) => (
 					<div
-						style={{ '--n': shape.compute.length } as CSSProperties}
-						className="grid grid-cols-row-n items-center justify-items-center gap-3.5 @max-orbit-m:gap-2 @max-orbit-s:gap-1.25"
+						key={row[0].id}
+						data-v7="orbit-row"
+						style={{ '--n': row.length } as CSSProperties}
+						className={cn(
+							'grid grid-cols-row-n items-center justify-items-center gap-3.5 @max-orbit-m:gap-2 @max-orbit-s:gap-1.25',
+							i === shape.rows.length - 1 && i > 0 && 'mt-auto',
+						)}
 					>
-						{shape.compute.map((p) => (p === hub ? core(true) : endpoint(p)))}
+						{row.map((p) => (p === hub ? core(true) : endpoint(p)))}
 					</div>
-					{shape.services.length > 0 && (
-						<div
-							style={{ '--n': shape.services.length } as CSSProperties}
-							className="mt-auto grid grid-cols-row-n items-center justify-items-center gap-3.5 @max-orbit-m:gap-2 @max-orbit-s:gap-1.25"
-						>
-							{shape.services.map((p) => endpoint(p))}
-						</div>
-					)}
-				</>
+				))
 			)}
 		</div>
 	)
