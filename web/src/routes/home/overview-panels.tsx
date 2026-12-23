@@ -12,7 +12,7 @@ import type { Project, WorkspaceDeployment } from '@/api/apps'
 import type { Overview } from '@/api/overview'
 import type { ActivityItem, Role, Server } from '@/api/types'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
-import { Dot, type DotTone } from '@/components/dot'
+import type { DotTone } from '@/components/dot'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { Jump, Panel, StateBadge, SymbolTile } from '@/components/panel'
@@ -25,6 +25,7 @@ import { AlertFix, fixOf } from '@/routes/alerts/alert-fix'
 import { AppTile } from '@/routes/apps/app-header'
 import { STEP_LABEL, stepsQuery } from '@/routes/deployments/model'
 import type { AttentionItem } from '@/routes/home/attention'
+import { type ServerCard, ServerCards, ServerMap } from '@/routes/servers/fleet'
 import type { SideApp } from '@/shell/side-lists'
 
 /** A row's soft dividing line, and the panel's own sides (redesign/v10 --space8: 22px, 16px when narrow). */
@@ -447,71 +448,25 @@ export function AppsPanel({
 					))}
 				</div>
 			) : (
-				<div
-					data-v7="map"
-					className="server-dots rounded-b-card border-t border-line px-5.5 py-4.5 @max-dash-m/page:px-4"
-				>
-					{servers.map((s) => {
-						const here = sorted.filter((a) => a.side.p.environments.some((e) => e.serverId === s.id))
-						return (
-							<section
-								key={s.id}
-								aria-label={s.name}
-								className="grid grid-cols-host items-center gap-8 py-2.5 @max-perf-s:grid-cols-1 @max-perf-s:gap-3.5"
-							>
-								<Go
-									href={`/${ws}/servers/${s.name}`}
-									className="flex min-w-0 items-center gap-2 hover:text-brand"
-								>
-									<ServerTile />
-									<span className="grid min-w-0">
-										<b className="truncate font-name" title={s.name}>
-											{s.name}
-										</b>
-										<small className="text-fine text-ink-3">
-											{room.has(s.id) ? `${mem(room.get(s.id) ?? 0)} room` : s.statusSentence}
-										</small>
-									</span>
-								</Go>
-								<div className="grid grid-cols-hosted gap-2.25">
-									{here.length ? (
-										here.map((a) => (
-											<Go
-												key={a.side.p.id}
-												href={a.href}
-												className="flex min-w-0 items-center gap-2 rounded-9 border border-line-strong bg-surface p-2 text-note hover:border-brand"
-											>
-												<AppTile name={a.side.p.name} row />
-												<span className="grid min-w-0">
-													<span className="flex items-center gap-1.5">
-														<b className="truncate font-name" title={a.side.p.name}>
-															{a.side.p.name}
-														</b>
-														<Dot tone={a.side.tone} className="size-1.75" />
-														<span className="sr-only">{a.side.word}</span>
-													</span>
-													<small className="text-tag text-ink-3">
-														{a.parts} {a.parts === 1 ? 'part' : 'parts'}
-													</small>
-												</span>
-											</Go>
-										))
-									) : canAddApp ? (
-										<Go
-											href={`/${ws}/new/app`}
-											className="flex items-center gap-1.5 rounded-9 border border-dashed border-line-strong bg-surface p-2 text-note text-brand hover:border-brand"
-										>
-											<Glyph name="plus" size="sm" />
-											Add an app
-										</Go>
-									) : (
-										<span className="p-2 text-note text-ink-3">Nothing runs here yet.</span>
-									)}
-								</div>
-							</section>
-						)
-					})}
-				</div>
+				<ServerMap
+					addHref={canAddApp ? `/${ws}/new/app` : undefined}
+					hosts={servers.map((s) => ({
+						id: s.id,
+						name: s.name,
+						href: `/${ws}/servers/${s.name}`,
+						line: room.has(s.id) ? `${mem(room.get(s.id) ?? 0)} room` : s.statusSentence,
+						apps: sorted
+							.filter((a) => a.side.p.environments.some((e) => e.serverId === s.id))
+							.map((a) => ({
+								key: a.side.p.id,
+								name: a.side.p.name,
+								href: a.href,
+								tone: a.side.tone,
+								word: a.side.word,
+								parts: a.parts,
+							})),
+					}))}
+				/>
 			)}
 			{(sorted.length > n || way) && (
 				<footer
@@ -538,18 +493,6 @@ function AppsIcon({ name, label }: { name: GlyphName; label: string }) {
 			<Glyph name={name} size="sm" />
 			<span className="sr-only">{label}</span>
 		</>
-	)
-}
-
-/** A server's mark (redesign/v10 serverMark82): its icon on the brand's soft tile. */
-export function ServerTile() {
-	return (
-		<span
-			aria-hidden
-			className="grid size-5.5 shrink-0 place-items-center rounded-6 bg-brand-soft text-brand"
-		>
-			<Glyph name="server" className="size-3.5" />
-		</span>
 	)
 }
 
@@ -666,22 +609,6 @@ export function ActivityPanel({
 
 // ===================================================================== Servers
 
-/** One server's card in the Servers panel. */
-export interface ServerCard {
-	key: string
-	name: string
-	href?: string
-	tone: DotTone
-	/** "Control server · 4 GB", "8 apps · 16 GB · 4.2 GB room". */
-	line: string
-	/** Its meters, when it reports; else what it says instead. */
-	load?: { cpu: number; mem: number; disk: number }
-	instead?: ReactNode
-	/** One more line: Stackstead's version and update, or an empty server's first app. */
-	extra?: ReactNode
-	control?: boolean
-}
-
 /** The servers (redesign/v10 servers8): each with its apps, its size, its room and its meters. */
 export function ServersPanel({
 	ws,
@@ -711,79 +638,8 @@ export function ServersPanel({
 		>
 			{failed && <p className={cn(SIDES, 'pb-5 text-ink-2')}>The servers could not be read. {failed}</p>}
 			{loading && <p className={cn(SIDES, 'pb-5 text-ink-3')}>Looking…</p>}
-			<div className="grid grid-cols-fleet border-t border-line">
-				{cards.map((c) => (
-					<article
-						key={c.key}
-						data-v7="server"
-						className="min-w-0 px-5.5 py-4.75 shadow-cell-r @max-dash-m/page:px-4"
-					>
-						{c.href ? (
-							<Go href={c.href} className="group flex items-center gap-2.25 font-name hover:text-brand">
-								<CardName c={c} />
-								<Glyph name="right" size="sm" className="ml-auto text-ink-3" />
-							</Go>
-						) : (
-							<span className="flex items-center gap-2.25 font-name">
-								<CardName c={c} />
-							</span>
-						)}
-						<small className="mt-0.75 block text-note text-ink-3">{c.line}</small>
-						{c.load ? (
-							(
-								[
-									['CPU', c.load.cpu],
-									['Memory', c.load.mem],
-									['Disk', c.load.disk],
-								] as const
-							).map(([label, v]) => (
-								<span
-									key={label}
-									data-v7="load"
-									className="mt-3.25 grid grid-cols-load items-center gap-2 text-fine text-ink-2 tabular-nums"
-								>
-									{label}
-									{/* biome-ignore lint/a11y/useSemanticElements: a native <meter> cannot take v10's look in every browser; the role says the same. */}
-									<span
-										role="meter"
-										aria-label={`${c.name} ${label}`}
-										aria-valuenow={Math.round(v)}
-										aria-valuemin={0}
-										aria-valuemax={100}
-										className="h-1.5 rounded-6 bg-fill-2"
-									>
-										<i
-											className={cn(
-												'block h-full rounded-6',
-												v >= 90 ? 'bg-err' : v >= 80 ? 'bg-warn' : 'bg-brand',
-											)}
-											style={{ width: `${Math.min(100, Math.max(0, v))}%` }}
-										/>
-									</span>
-									{Math.round(v)}%
-								</span>
-							))
-						) : (
-							<p className="mt-3.25 text-note text-ink-3">{c.instead}</p>
-						)}
-						{c.extra && <p className="mt-3.5 text-note text-ink-2">{c.extra}</p>}
-					</article>
-				))}
-			</div>
+			<ServerCards cards={cards} />
 		</Panel>
-	)
-}
-
-function CardName({ c }: { c: ServerCard }) {
-	return (
-		<>
-			<ServerTile />
-			<span className="truncate" title={c.name}>
-				{c.name}
-			</span>
-			<Dot tone={c.tone} className="size-1.75" />
-			<span className="sr-only">{c.tone === 'ok' ? 'Online' : c.tone === 'err' ? 'Not reporting' : ''}</span>
-		</>
 	)
 }
 

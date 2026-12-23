@@ -1027,7 +1027,7 @@
 	grid-template-columns: 158px 1fr;
 }
 @utility grid-cols-hosted {
-	grid-template-columns: repeat(auto-fill, minmax(134px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr));
 }
 @utility grid-cols-load {
 	grid-template-columns: 60px 1fr 34px;
@@ -1044,6 +1044,27 @@
 	background-image: radial-gradient(var(--line-strong) 0.85px, transparent 1px);
 	background-size: 14px 14px;
 	background-position: 0 0;
+}
+/* The line from a server to its apps (redesign/v10 .map8 section>div:before): across, or down when they stack. */
+@utility host-line {
+	&::before {
+		content: "";
+		position: absolute;
+		top: 50%;
+		left: -32px;
+		width: 32px;
+		border-top: 2px solid var(--line-strong);
+	}
+	@container (max-width: 570px) {
+		&::before {
+			top: -14px;
+			left: 50%;
+			width: auto;
+			height: 14px;
+			border-top: 0;
+			border-left: 2px solid var(--line-strong);
+		}
+	}
 }
 /* The timeline's thread between its symbols (redesign/v10 .timeline8 li:before). */
 @utility timeline {
