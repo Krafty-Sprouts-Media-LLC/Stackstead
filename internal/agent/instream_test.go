@@ -146,6 +146,10 @@ func TestInStream_ASenderPastTheWindowEndsOnlyItsStream(t *testing.T) {
 	if _, err := io.ReadAll(r); err == nil {
 		t.Error("a stream sent past its window read to a clean end")
 	}
+	// The word goes out on its own, so a frame never waits for it.
+	for end := time.Now().Add(5 * time.Second); len(g.closed()) == 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
 	if c := g.closed(); len(c) != 1 || c[0].StreamID != id {
 		t.Errorf("closes = %+v, want the one stream told to stop", c)
 	}

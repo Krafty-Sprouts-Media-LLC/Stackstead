@@ -98,3 +98,16 @@ func TestCloudflareRangesParse(t *testing.T) {
 		t.Fatal("the embedded Cloudflare ranges are wrong")
 	}
 }
+
+// #2127: with no address of the server known, no record is half named.
+func TestCheck_WithNoServerAddressNamesNoRecord(t *testing.T) {
+	ctx := context.Background()
+	r := domains.Check(ctx, fakeDNS{}, "shop.example.com", nil)
+	if r.State != domains.Missing || !strings.Contains(r.Fix, "not known yet") || strings.Contains(r.Fix, "pointing to") {
+		t.Fatalf("missing = %+v", r)
+	}
+	r = domains.Check(ctx, fakeDNS{"shop.example.com": {"198.51.100.9"}}, "shop.example.com", nil)
+	if r.State != domains.Elsewhere || !strings.Contains(r.Fix, "not known yet") || strings.Contains(r.Fix, "change its") {
+		t.Fatalf("elsewhere = %+v", r)
+	}
+}

@@ -368,22 +368,26 @@ export function TerminalBox({
 					<div
 						role="alertdialog"
 						aria-label="Stopped before it ran"
-						className="absolute inset-x-3 bottom-3 rounded-lg border border-err/60 bg-term px-3 py-2.5 font-sans text-ui shadow-lg"
+						className="absolute inset-x-3 bottom-3 rounded-lg border border-err/60 bg-term px-3 py-2.5 font-sans text-term-ink text-ui shadow-lg"
 					>
 						<p>
-							<b className="block font-semibold text-err-ink">Stopped before it ran</b>
+							<b className="block font-semibold text-term-err">Stopped before it ran</b>
 							{t.stopped.words}
 						</p>
 						{!t.stopped.canRun && t.stopped.why && <p className="mt-1 opacity-80">{t.stopped.why}</p>}
 						<div className="mt-2 flex gap-2">
 							{t.stopped.canRun && (
-								<button type="button" className="h-7 rounded-md bg-term-ink/10 px-2.5" onClick={t.runAnyway}>
+								<button
+									type="button"
+									className="h-7 rounded-md bg-term-ink px-2.5 font-semibold text-term"
+									onClick={t.runAnyway}
+								>
 									Run it anyway
 								</button>
 							)}
 							<button
 								type="button"
-								className="h-7 rounded-md bg-term-ink/10 px-2.5"
+								className="h-7 rounded-md bg-term-ink/10 px-2.5 text-term-ink"
 								onClick={() => {
 									t.leave()
 									screen.current?.focus()

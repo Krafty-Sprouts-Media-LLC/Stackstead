@@ -15,8 +15,8 @@ description: See what fills a server's disk, clear old images with one asked-fir
 Open the server's Overview and look at **Disk space**. When the disk is 80% full or more, **Review clean-up** at the top of the page takes you there. It shows a ring for the whole disk, with what is free in the middle, and each group with its size:
 
 - **Apps' data**: your apps' volumes and databases.
-- **Images kept for rolling back**: for each part built from Git, the version before the live one, so rolling back to it is quick. Older versions, and older registry images, are downloaded or rebuilt when a rollback needs them.
-- **Old images nothing uses**: images no part runs and no rollback needs.
+- **Images kept for rolling back**: for each part built from Git, the version before the live one, so rolling back to it is quick. Older versions, and older registry images, are downloaded or rebuilt when a rollback needs them. The images running now count here too.
+- **Old images nothing uses**: images no part runs and no rollback needs. The image of a deploy that failed is removed by itself a day after its download.
 - **Volumes nothing uses**: volumes no container mounts and nothing Stackstead keeps names. Owners and admins see this group.
 - **What other software left**: Docker's other leftovers.
 - **Build cache**.

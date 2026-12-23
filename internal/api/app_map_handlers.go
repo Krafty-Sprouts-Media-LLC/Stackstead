@@ -199,7 +199,7 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 			coalesce((select n.text from project_notes n join environments e on e.project_id = n.project_id
 				where e.id = sv.environment_id and n.kind = 'exception' and n.done_at is null and n.part = sv.name
 				order by n.created_at limit 1), ''),
-			coalesce((select array_agg(d.host order by d.host) from domains d where d.service_id = sv.id), '{}'),
+			coalesce((select array_agg(d.host order by d.role <> 'main', d.host) from domains d where d.service_id = sv.id), '{}'),
 			coalesce(c.mem_bytes, 0), coalesce(c.mem_limit_bytes, 0), c.cpu_pct,
 			coalesce((select array_agg(l.database_id order by l.database_id) from database_links l
 				join services db on db.id = l.database_id

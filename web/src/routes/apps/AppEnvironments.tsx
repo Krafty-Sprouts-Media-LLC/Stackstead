@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button'
 import { ago } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
-import { appState } from '@/routes/apps/app-state'
+import { appState, frontPart } from '@/routes/apps/app-state'
 import { isProduction } from '@/routes/apps/env-switch'
 import { memWords } from '@/routes/apps/overview-how'
 import { PreviewsSection } from '@/routes/apps/previews-list'
@@ -98,7 +98,7 @@ export function AppEnvironments({
 									partBackups(alerts.data ?? []),
 								)
 							: { tone: 'off' as const, word: em?.isError ? 'Not known' : 'Looking…' }
-					const address = parts.find((x) => x.public)?.domains[0]
+					const address = frontPart(parts)?.domains[0]
 					const sampled = parts.some((x) => x.sampledAt)
 					const used = parts.reduce((t, x) => t + (x.kind === 'outside' ? 0 : x.memBytes), 0)
 					return (

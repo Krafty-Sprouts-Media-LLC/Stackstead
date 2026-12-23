@@ -4,7 +4,9 @@
 // part to every part it reaches (its variables name it). Two parts on one server are not linked
 // for that alone. Any app up to ten parts is drawn, in as many rows as it needs (#2148); above that the
 // page shows List or Map and says why.
+
 import type { MapPart } from '@/api/app-map'
+import { frontPart } from '@/routes/apps/app-state'
 
 /** Above this many parts the Overview opens on List, and Orbit is not offered (HANDOFF.md). */
 export const ORBIT_MAX_PARTS = 10
@@ -34,7 +36,7 @@ const RUNS_CODE: readonly MapPart['role'][] = ['web', 'proxy', 'worker', 'job']
 /** The part in the middle of Orbit. */
 export function hubOf(parts: MapPart[]): MapPart | undefined {
 	return (
-		parts.find((p) => p.public && p.kind !== 'database') ??
+		frontPart(parts.filter((p) => p.kind !== 'database')) ??
 		parts.find((p) => p.role === 'web' && p.kind === 'app') ??
 		parts.find((p) => p.kind === 'app') ??
 		parts[0]
