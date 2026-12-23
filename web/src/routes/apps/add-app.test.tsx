@@ -1435,11 +1435,11 @@ describe('Add an app', () => {
 	it('step 1 offers working source choices, and Dokploy opens the move', async () => {
 		api()
 		const router = renderAt('/w1/new/app')
-		expect(await screen.findByRole('radio', { name: 'GitHub' })).toBeChecked()
-		expect(screen.getByRole('radio', { name: 'An image' })).toBeEnabled()
-		expect(screen.getByRole('radio', { name: 'A Compose file' })).toBeEnabled()
+		expect(await screen.findByRole('button', { name: 'GitHub' })).toHaveAttribute('aria-pressed', 'true')
+		expect(screen.getByRole('button', { name: 'Docker image' })).toBeEnabled()
+		expect(screen.getByRole('button', { name: 'Compose' })).toBeEnabled()
 		expect(screen.queryByText(/Coming soon/)).toBeNull()
-		await userEvent.click(screen.getByRole('radio', { name: 'From Dokploy' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Dokploy' }))
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/imports'))
 	})
 
@@ -2103,11 +2103,12 @@ describe('Add an app, memory against the measured room (#2050)', () => {
 		})
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
-		const picker = await screen.findByRole('radiogroup', { name: /^Memory for / })
-		expect(within(picker).getByRole('radio', { name: '3 GB' })).toBeChecked()
-		expect(within(picker).getByRole('radio', { name: '4 GB' })).toBeInTheDocument()
-		expect(within(picker).getByRole('radio', { name: '6 GB' })).toBeInTheDocument()
-		expect(within(picker).queryByRole('radio', { name: '8 GB' })).toBeNull()
+		const picker = await screen.findByRole('combobox', { name: /^Memory for / })
+		expect(picker).toHaveTextContent('3 GB')
+		await userEvent.click(picker)
+		expect(await screen.findByRole('option', { name: '4 GB' })).toBeInTheDocument()
+		expect(screen.getByRole('option', { name: '6 GB' })).toBeInTheDocument()
+		expect(screen.queryByRole('option', { name: '8 GB' })).toBeNull()
 	})
 
 	// #1719: shared memory counts inside the memory limit, so no size at or under it is offered,
@@ -2126,10 +2127,11 @@ describe('Add an app, memory against the measured room (#2050)', () => {
 		})
 		renderAt('/w1/new/app')
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
-		const picker = await screen.findByRole('radiogroup', { name: /^Memory for / })
-		expect(within(picker).getByRole('radio', { name: '384 MB' })).toBeChecked()
-		expect(within(picker).queryByRole('radio', { name: '256 MB' })).toBeNull()
-		expect(within(picker).queryByRole('radio', { name: '128 MB' })).toBeNull()
+		const picker = await screen.findByRole('combobox', { name: /^Memory for / })
+		await userEvent.click(picker)
+		expect(await screen.findByRole('option', { name: '384 MB' })).toHaveAttribute('aria-selected', 'true')
+		expect(screen.queryByRole('option', { name: '256 MB' })).toBeNull()
+		expect(screen.queryByRole('option', { name: '128 MB' })).toBeNull()
 		expect(
 			screen.getByText(
 				'Its 256 MB of shared memory counts inside this: pick more than 256 MB, or lower CHROME_WORKER_SHM.',
