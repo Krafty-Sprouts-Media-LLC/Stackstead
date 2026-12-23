@@ -18,7 +18,8 @@ import { type Line, SettingLine, type SettingsSection } from '@/routes/settings/
 import { PeopleSettings } from '@/routes/settings/PeopleSettings'
 import { PlatformBackup } from '@/routes/settings/PlatformBackup'
 import { PlatformMcp } from '@/routes/settings/PlatformMcp'
-import { SettingsPane7 } from '@/routes/settings/settings-pane7'
+import { SettingsAside } from '@/routes/settings/settings-aside'
+import { SettingsPane } from '@/routes/settings/settings-pane'
 import { WorkspacesSettings } from '@/routes/settings/WorkspacesSettings'
 
 /** The control server's sections, as their addresses name them. */
@@ -126,7 +127,20 @@ function OwnBackup() {
 }
 
 /** The control server's Settings tab, at one section. */
-export function ControlSettingsPane({ section }: { section: ControlSection }) {
+export function ControlSettingsPane({
+	section,
+	name,
+	base,
+	runs,
+}: {
+	section: ControlSection
+	/** The control server's name. */
+	name: string
+	/** Its page's address, /<ws>/control. */
+	base: string
+	/** The version it runs, once it is read. */
+	runs?: string
+}) {
 	const sections: SettingsSection[] = [
 		{
 			id: 'updates',
@@ -159,6 +173,7 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			id: 'people',
 			name: 'People on this installation',
 			icon: UsersIcon,
+			glyph: 'users',
 			custom: <PeopleSettings />,
 			tip: 'Every account on this installation. You see how many workspaces each person is in, never which ones.',
 			bare: true,
@@ -167,6 +182,7 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			id: 'workspaces',
 			name: 'Workspaces',
 			icon: LayoutGridIcon,
+			glyph: 'layers',
 			custom: <WorkspacesSettings />,
 			tip: 'Each has its own servers, apps, members and settings.',
 			bare: true,
@@ -175,6 +191,7 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			id: 'ai',
 			name: 'AI for the installation',
 			icon: PlugZapIcon,
+			glyph: 'sparkle',
 			custom: (
 				<>
 					<PlatformMcp />
@@ -184,5 +201,37 @@ export function ControlSettingsPane({ section }: { section: ControlSection }) {
 			bare: true,
 		},
 	]
-	return <SettingsPane7 sections={sections} current={section} />
+	return (
+		<SettingsPane
+			of={{
+				title: 'Control server settings',
+				name,
+				heading: 'Server settings',
+				back: { name: `Back to ${name}`, href: base },
+			}}
+			sections={sections}
+			current={section}
+			hrefFor={(id) => `${base}/settings?sec=${id}`}
+			aside={
+				<SettingsAside
+					title={name}
+					icon="server"
+					links={[
+						{ name: 'Server overview', value: 'Control server', href: base, icon: 'dashboard' },
+						...(runs
+							? [
+									{
+										name: 'Runs',
+										value: `Stackstead ${runs}`,
+										href: `${base}/settings?sec=updates`,
+										icon: 'refresh' as const,
+									},
+								]
+							: []),
+						{ name: 'What happened', value: 'Activity', href: `${base}/activity`, icon: 'pulse' },
+					]}
+				/>
+			}
+		/>
+	)
 }

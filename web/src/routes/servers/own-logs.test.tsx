@@ -137,7 +137,7 @@ describe("a server's helper log", () => {
 
 	it('is not a tab for developers', async () => {
 		routes('developer', `${W}/servers/sv1/logs`, { body: PAGE })
-		renderAt('/w1/servers/sv1/settings')
+		renderAt('/w1/servers/sv1')
 		const tabs = await screen.findByRole('navigation', { name: 'Server sections' })
 		expect(within(tabs).queryByRole('link', { name: 'Logs' })).not.toBeInTheDocument()
 	})

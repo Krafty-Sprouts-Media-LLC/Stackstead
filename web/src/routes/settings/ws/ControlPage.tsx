@@ -94,9 +94,18 @@ export function ControlPage({
 		else if (u.last?.outcome === 'updated') checks.push(['Updates', 'ok', `Installed ${when(u.last.at)}`])
 		else if (u.checkedAt) checks.push(['Updates', 'ok', `Checked ${ago(u.checkedAt)}`])
 	}
+	// Settings has a heading of its own (redesign/v10 preferences.js).
+	if (tab === 'settings')
+		return (
+			<ControlSettingsPane
+				section={sec ?? 'updates'}
+				name={info.data?.name ?? 'The control server'}
+				base={base}
+				runs={u && version(u.running)}
+			/>
+		)
 	return (
-		// Settings keeps v7's letter spacing until its own step (#2046 step 6).
-		<div className={cn('@container/page', tab !== 'settings' && 'tracking-body')}>
+		<div className="@container/page tracking-body">
 			<MachineHead
 				name={info.data?.name ?? 'The control server'}
 				state={updating ? { tone: 'run', word: 'Updating' } : { tone: 'ok', word: 'Healthy' }}
@@ -129,7 +138,7 @@ export function ControlPage({
 					['Logs', `${base}/logs`, tab === 'logs'],
 					// The installation's own Activity (#1331), between Logs and Settings as drawn.
 					['Activity', `${base}/activity`, tab === 'activity'],
-					['Settings', `${base}/settings`, tab === 'settings'],
+					['Settings', `${base}/settings`, false],
 				]}
 			/>
 			<div className="mt-5.5">
@@ -143,7 +152,6 @@ export function ControlPage({
 				)}
 				{tab === 'logs' && <OwnLogs of={{ kind: 'control' }} who="control server" file="control-server" />}
 				{tab === 'activity' && <ControlActivity />}
-				{tab === 'settings' && <ControlSettingsPane section={sec ?? 'updates'} />}
 			</div>
 			{update.confirm}
 		</div>

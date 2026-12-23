@@ -99,7 +99,7 @@ function UpdateLines({ s }: { s: UpdatesState }) {
 		},
 	]
 	return (
-		<div className="lines text-sline">
+		<div>
 			{lines.map((l) => (
 				<SettingLine key={l.k} l={l} />
 			))}
@@ -139,7 +139,7 @@ export function ControlUpdates() {
 	const update = () => (s?.backupSet ? apply.mutate(false) : setAsking(true))
 
 	return (
-		<>
+		<div className="pt-4 pb-5.5">
 			<Section
 				title="Updates"
 				action={
@@ -179,7 +179,7 @@ export function ControlUpdates() {
 				action="Update anyway"
 				onConfirm={() => apply.mutateAsync(true)}
 			/>
-		</>
+		</div>
 	)
 }
 

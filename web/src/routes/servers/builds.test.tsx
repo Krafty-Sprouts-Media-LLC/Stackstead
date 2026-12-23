@@ -2,7 +2,7 @@
 // its size, which only owners and admins change or reset, and its build cache;
 // the owners' switch for terminals on the server; its tabs Overview,
 // Terminal (owners only) and Settings.
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Role } from '@/api/types'
@@ -66,7 +66,7 @@ describe("a server's Settings", () => {
 		api('developer')
 		renderAt('/w1/servers/sv1/settings?sec=security')
 		const said = await screen.findByText(/^Set by the helper/)
-		expect(said).toHaveClass('text-right', 'max-page:text-left')
+		expect(said).toHaveClass('text-right', '@max-tool:text-left')
 	})
 
 	it('an admin changes a limit, resets it, and clears the cache', async () => {
@@ -81,7 +81,7 @@ describe("a server's Settings", () => {
 			slots: 3,
 		})
 		const cpu = panel.querySelector('#set-bcpu') as HTMLElement
-		await userEvent.click(within(cpu).getByRole('button', { name: 'Reset' }))
+		await userEvent.click(within(cpu).getByRole('button', { name: 'Reset CPUs for a build' }))
 		expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toMatchObject({ cpu: 8 })
 		await userEvent.click(within(panel).getByRole('button', { name: 'Clear' }))
 		await userEvent.click(
@@ -101,7 +101,7 @@ describe("a server's Settings", () => {
 		renderAt('/w1/servers/sv1/settings?sec=builds')
 		const panel = await screen.findByRole('region', { name: 'Builds' })
 		const line = panel.querySelector('#set-bon') as HTMLElement
-		expect(within(line).getByRole('note', { name: /under 2 GB of memory/ })).toBeInTheDocument()
+		expect(within(line).getByText(/under 2 GB of memory/)).toBeInTheDocument()
 		await userEvent.click(within(line).getByRole('switch', { name: 'Builds run here' }))
 		expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ off: true })
 	})
@@ -150,9 +150,9 @@ describe("a server's Settings", () => {
 		expect(sw).toBeChecked()
 		const line = panel.querySelector('#set-term') as HTMLElement
 		expect(
-			within(line).getByRole('note', {
-				name: /^Off closes the server's terminal and every app's terminal on it, for everyone, owners too\./,
-			}),
+			within(line).getByText(
+				/^Off closes the server's terminal and every app's terminal on it, for everyone, owners too\./,
+			),
 		).toBeInTheDocument()
 		await userEvent.click(sw)
 		expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/terminals'))?.body).toEqual({
@@ -195,15 +195,17 @@ describe("a server's Settings", () => {
 
 	it('the tabs are Overview, Logs, Terminal and Settings; Builds is a section of Settings', async () => {
 		api('owner')
-		renderAt('/w1/servers/sv1/settings')
+		renderAt('/w1/servers/sv1')
 		const tabs = await screen.findByRole('navigation', { name: 'Server sections' })
 		expect(
 			within(tabs)
 				.getAllByRole('link')
 				.map((a) => a.textContent),
 		).toEqual(['Overview', 'Logs', 'Terminal', 'Settings'])
-		const nav = screen.getByRole('navigation', { name: 'Groups' })
-		expect(within(nav).getByRole('button', { name: /^Builds/ })).toBeInTheDocument()
+		cleanup()
+		renderAt('/w1/servers/sv1/settings')
+		const groups = await screen.findByRole('list', { name: 'Groups' })
+		expect(within(groups).getByRole('link', { name: /^Builds/ })).toBeInTheDocument()
 	})
 
 	it('the old Builds address is not a page', async () => {

@@ -64,7 +64,7 @@ describe('Settings pages', () => {
 	it('a server\'s Settings show no "Coming soon"', async () => {
 		api()
 		renderAt('/w1/servers/sv1/settings')
-		await screen.findByRole('navigation', { name: 'Groups' })
+		await screen.findByRole('list', { name: 'Groups' })
 		expect(screen.queryByText(/Coming soon/)).not.toBeInTheDocument()
 	})
 })

@@ -327,27 +327,6 @@ jobs:
           (cd redesign && python3 -m http.server 5320 > /tmp/static.log 2>&1 &)
           npx --yes wait-on http://localhost:5173 http://localhost:5320/v7/index.html
         working-directory: .
-      - name: Settings
-        run: node visual/compare.mjs settings7 --v7 --strict
-        working-directory: web
-      - name: Settings, finding a setting
-        run: node visual/compare.mjs settings7find --v7 --strict
-        working-directory: web
-      - name: Settings, only what I changed
-        run: node visual/compare.mjs settings7only --v7 --strict
-        working-directory: web
-      - name: Settings, a line changed
-        run: node visual/compare.mjs settings7changed --v7 --strict
-        working-directory: web
-      - name: Settings, only what I changed, with changes
-        run: node visual/compare.mjs settings7changedonly --v7 --strict
-        working-directory: web
-      - name: A server's Settings
-        run: node visual/compare.mjs server7settings --v7 --strict
-        working-directory: web
-      - name: The control server's Settings
-        run: node visual/compare.mjs control7settings --v7 --strict
-        working-directory: web
       - name: Addresses
         run: node visual/compare.mjs addresses7 --v7 --strict
         working-directory: web

@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changes
+
+- **Settings in the new design** (#2046, step 6 of the v10 redesign): the Settings of an app and its parts, a server, the control server and the workspace. Every setting is still there, at the same address.
+  - One group is shown at a time. The groups are in the menu beside the page, with an app's parts under them and **Danger zone** last. On a phone, press the group's name to open the menu.
+  - **Search all settings** looks through every group at once, an app's parts too, and **Open** goes to the group a setting is in. **Changed only** shows what differs from its default.
+  - What a setting does is written under its name. **Next deployment** or **Restarts part** says when a change takes effect.
+  - An app's name and description are edited together under **General**, with **Save changes**.
+  - A card beside the group links to what the settings belong to: the server, the address, the live deployment and the backups of an app, or the load of a server.
+  - **Its parts** is now called **Manage parts**.
+
 ## [2.10.0] - 2026-12-23
 
 The server pages in the new design. Update with the **Update** button; helpers update themselves.

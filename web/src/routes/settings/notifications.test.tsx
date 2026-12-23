@@ -230,7 +230,7 @@ describe('Where alerts go: who hears about which alert', () => {
 		expect(screen.getByRole('switch', { name: 'Ops chat: Just keep it' })).not.toBeChecked()
 		await userEvent.click(screen.getByRole('switch', { name: 'Ops chat: Just keep it' }))
 		await waitFor(() => expect(levels).toEqual({ levels: ['wake', 'today', 'keep'] }))
-		expect(screen.getByRole('note', { name: /^Starts at 23:00\. In Europe\/London\./ })).toBeInTheDocument()
+		expect(screen.getByText(/^Starts at 23:00\. In Europe\/London\./)).toBeInTheDocument()
 		expect(screen.getByRole('combobox', { name: 'Quiet hours' })).toHaveValue('23')
 		expect(screen.queryByText('Quiet now')).not.toBeInTheDocument()
 		expect(screen.queryByText('Quiet hours are in')).not.toBeInTheDocument()
