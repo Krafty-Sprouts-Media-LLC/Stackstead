@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.13.0] - 2026-12-23
+
+Signing in and coming back from GitHub in the new design. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **Signing in, back from GitHub and a missing page in the new design** (#2046, step 7 of the v10 redesign, its second part).
