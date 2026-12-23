@@ -9,11 +9,27 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Changes
 
-- **New token** is a panel of its own (#2165). For a deploy token, type to find an app or a part instead of scrolling through every part of every app. Expiry is one press: 30 days, 90 days, a year, never, or your own number.
+- **New token** is a panel of its own (#2165). For a deploy token, type to find an app or a part instead of scrolling through every part of every app. A part of a deploy group says to choose its group. Expiry is one press: 30 days, 90 days, a year, never, or your own number.
+
+## [2.17.0] - 2026-12-23
+
+Query stats no longer stop an app's deploy, and an app's own menu lists its parts. Update with the **Update** button; helpers update themselves.
+
+### Changes
 
 - **An app's own menu lists its parts**, on every page of the app (#2159). Each shows its state and memory; press one to see it on the Overview.
   - **Database** opens the app's database, for those who may look inside it. **Addresses** says how many there are.
   - **Needs attention** on the Overview is one short row for each thing. A row opens the alert, where its fix and **Ask why** are.
+
+### Fixes
+
+- **A database's query stats no longer stop an app's deploy** (#2027). Stackstead put PostgreSQL's `pg_stat_statements` in the app's own schema, and an app that checks it owns everything there, such as TemeCMS, refused its release step. It now goes in a schema of its own, `stackstead`. One already in `public` is moved within a few minutes of its server's helper updating.
+
+## [2.16.0] - 2026-12-23
+
+Pins, the menu, side panels and the assistant in a newer design, and graphs that keep up. Update with the **Update** button; helpers update themselves.
+
+### Changes
 
 - **The menus, side panels and assistant in a newer design** (#2046).
   - Every panel that slides in from the right looks and closes the same way. They are wider, so forms are no longer squeezed.

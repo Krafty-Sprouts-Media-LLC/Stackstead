@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -25,21 +26,38 @@ const StatementsEvery = time.Hour
 // statementsTimeout bounds one database's statement reading.
 const statementsTimeout = 30 * time.Second
 
-// statementsState is "loaded|extension made", as t or f.
-const statementsState = `/* stackstead */ select current_setting('shared_preload_libraries') ~ 'pg_stat_statements', exists (select 1 from pg_extension where extname = 'pg_stat_statements')`
+// statementsState is "loaded|the schema the extension is in", loaded as t or f;
+// the schema is empty when the extension was never made in this database.
+const statementsState = `/* stackstead */ select current_setting('shared_preload_libraries') ~ 'pg_stat_statements',
+	coalesce((select n.nspname from pg_extension e join pg_namespace n on n.oid = e.extnamespace where e.extname = 'pg_stat_statements'), '')`
+
+// statementsSchema is where Stackstead keeps the extension: a schema of its
+// own, never the app's public. An app may check that everything in its schema
+// is its own, and refuse to deploy when it is not, as TemeCMS does (#2027).
+const statementsSchema = "stackstead"
+
+// statementsMake makes the extension there. statementsMove takes one an earlier
+// helper left in public to the same place; what it has counted stays.
+const (
+	statementsMake = `/* stackstead */ create schema if not exists ` + statementsSchema + `;
+/* stackstead */ create extension if not exists pg_stat_statements schema ` + statementsSchema
+	statementsMove = `/* stackstead */ create schema if not exists ` + statementsSchema + `;
+/* stackstead */ alter extension pg_stat_statements set schema ` + statementsSchema
+)
 
 // statementsRead lists the top 50 statements of this database as one JSON
 // line. Stackstead's own reads (marked /* stackstead */) are left out. The
 // DO block plans each SELECT or WITH with EXPLAIN (GENERIC_PLAN), which never
 // runs it, and keeps the ids of those whose plan has a sequential scan of a
 // table over 10,000 rows in a setting local to the transaction, which is
-// rolled back.
+// rolled back. %[1]s is the extension's view with its schema: the search path is
+// left as it is, since the planned statements find the app's tables by it.
 const statementsRead = `/* stackstead */ begin read only;
 /* stackstead */ set local statement_timeout = '20s';
 /* stackstead */ do $$
 declare r record; p jsonb; rel text; big boolean; whole text := '';
 begin
-  for r in select queryid, query from pg_stat_statements
+  for r in select queryid, query from %[1]s
     where dbid = (select oid from pg_database where datname = current_database()) and toplevel
       and query !~ '^/\* stackstead \*/' and query ~* '^\s*(select|with)\M'
     order by total_exec_time desc limit 50 loop
@@ -58,7 +76,7 @@ end $$;
 /* stackstead */ select coalesce(json_agg(x), '[]') from (
   select s.queryid as "queryId", left(s.query, 2000) as query, s.calls, s.total_exec_time as "totalMs", s.rows,
          position(',' || s.queryid || ',' in current_setting('stackstead.whole')) > 0 as "wholeTable"
-  from pg_stat_statements s
+  from %[1]s s
   where s.dbid = (select oid from pg_database where datname = current_database()) and s.toplevel
     and s.query !~ '^/\* stackstead \*/'
   order by s.total_exec_time desc limit 50) x;
@@ -76,25 +94,33 @@ func readStatements(ctx context.Context, ex ContainerExec, name, user, db string
 	if _, err := ex.ExecIn(ctx, name, psql("-F", "|", "-c", statementsState), nil, &out); err != nil {
 		return nil, err
 	}
-	loaded, made, ok := strings.Cut(strings.TrimSpace(out.String()), "|")
+	loaded, schema, ok := strings.Cut(strings.TrimSpace(out.String()), "|")
 	if !ok {
 		return nil, errors.New("unexpected answer: " + out.String())
 	}
 	if loaded != "t" {
 		return &proto.StatementSet{On: false}, nil
 	}
-	if made != "t" {
-		// Made as the superuser only in a database part Stackstead manages,
-		// never in an app's own container (#1494 review).
-		if !managed {
-			return &proto.StatementSet{On: false}, nil
-		}
-		if stderr, err := ex.ExecIn(ctx, name, psql("-c", "/* stackstead */ create extension if not exists pg_stat_statements"), nil, &bytes.Buffer{}); err != nil {
+	// Made or moved as the superuser only in a database part Stackstead
+	// manages, never in an app's own container (#1494 review).
+	fix := ""
+	switch {
+	case schema == "" && !managed:
+		return &proto.StatementSet{On: false}, nil
+	case schema == "":
+		fix = statementsMake
+	case schema == "public" && managed:
+		fix = statementsMove
+	}
+	if fix != "" {
+		if stderr, err := ex.ExecIn(ctx, name, psql("-c", fix), nil, &bytes.Buffer{}); err != nil {
 			return nil, errors.New(strings.TrimSpace(stderr + " " + err.Error()))
 		}
+		schema = statementsSchema
 	}
+	view := `"` + strings.ReplaceAll(schema, `"`, `""`) + `".pg_stat_statements`
 	out.Reset()
-	if stderr, err := ex.ExecIn(ctx, name, psql("-f", "-"), strings.NewReader(statementsRead), &out); err != nil {
+	if stderr, err := ex.ExecIn(ctx, name, psql("-f", "-"), strings.NewReader(fmt.Sprintf(statementsRead, view)), &out); err != nil {
 		return nil, errors.New(strings.TrimSpace(stderr + " " + err.Error()))
 	}
 	set := &proto.StatementSet{On: true, Rows: []proto.StatementRow{}}
