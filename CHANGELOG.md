@@ -21,6 +21,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **Apps** and the **Overview** show each app's requests over the last hour as a small line (#2109).
 - The **Overview**'s Performance has a 30 day range (#2108). **Needs attention** shows 3 things, then **Show all**.
 
+### Fixes
+
+- **Orbit's graphs move.** They show the last 10 minutes, with a new reading every 15 seconds, instead of an hour of averages that looked frozen. A part without readings says so (#2155).
+- **Performance graphs** are whole for an app with little traffic (#2157). A quiet minute was stored as not measured, so the line fell apart and could be empty; minutes from before this update stay as they were stored. The line no longer dives at its right edge, and small numbers on its axis keep their decimals.
+- **Orbit** is there for every app up to ten parts. It was left out, without a word, for apps with more than three parts that run code or more than four that keep data. Above ten parts the page says so (#2148).
+- With the menu folded, pointing at an app or the control server shows its name again.
+
+## [2.15.0] - 2026-12-23
+
+An app's tool pages and People in a newer design. Update with the **Update** button; helpers update themselves.
+
+### Changes
+
 - **An app's tool pages and People in a newer design** (#2046). Everything they did is still there.
   - **Environments** and **Addresses** list each copy, preview and address with its facts under it, instead of in a wide table.
   - **Variables:** the find box is on the table, and variables that still need a value are beside it.
@@ -28,11 +41,23 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
   - The page behind an app's setup line is now called **Setup checklist** (it was **The Stackstead way**).
   - **People:** find someone by email or role, see what a role may do before you invite, and **Compare roles**. The page no longer says that owners must use two-step sign-in: Stackstead does not force it.
 
+## [2.14.0] - 2026-12-23
+
+The server pages, Updates and Add a server in a newer design. Update with the **Update** button; helpers update themselves.
+
+### Changes
+
 - **A server, the control server, Updates and Add a server in a newer design** (#2046). Everything they did is still there.
   - **A server's Overview** shows how it is doing first: press **CPU**, **Memory**, **Disk** or **Network** for its chart. Beside it, **Disk space** shows what fills the disk as a ring, with what is free in the middle and **Clear** for images nothing uses. **Hosted apps** has a find box and says each app's state and its share of the server's memory. **System details** says what the server is and what its helper reports; before, that stood under its name.
   - **The control server's Overview** has the same panels. One line says how its updates go and leads to **Updates**.
   - **Updates** shows the version you run and the one on offer in one banner, the steps of an update, your servers and their helpers, and the settings in short. **Release notes** opens what changed. **Edit** opens when updates install, which versions, and where they come from.
   - **Add a server** keeps the name, the command and the wait in one place, with how far you are beside it.
+
+## [2.13.0] - 2026-12-23
+
+Signing in and coming back from GitHub in the new design. Update with the **Update** button; helpers update themselves.
+
+### Changes
 
 - **Signing in, back from GitHub and a missing page in the new design** (#2046, step 7 of the v10 redesign, its second part).
   - **Signing in**, the two-step code, a forgotten password, a new password, first setup and an invitation share one new page, with a picture beside the form. The eye in a password box shows what you typed. Light or dark colours can be chosen before signing in.
@@ -40,13 +65,6 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
   - The **two-step code** is one box: type or paste the 6 digits and it goes on by itself, as before.
   - Coming **back from GitHub** shows what happened, what GitHub shares and the next step. When the list of repositories cannot be read, it says so and offers **Try again**.
   - An address that does not exist says **This page is unavailable** and offers **Overview** and **Search workspace**.
-
-### Fixes
-
-- **Orbit's graphs move.** They show the last 10 minutes, with a new reading every 15 seconds, instead of an hour of averages that looked frozen. A part without readings says so (#2155).
-- **Performance graphs** are whole for an app with little traffic (#2157). A quiet minute was stored as not measured, so the line fell apart and could be empty; minutes from before this update stay as they were stored. The line no longer dives at its right edge, and small numbers on its axis keep their decimals.
-- **Orbit** is there for every app up to ten parts. It was left out, without a word, for apps with more than three parts that run code or more than four that keep data. Above ten parts the page says so (#2148).
-- With the menu folded, pointing at an app or the control server shows its name again.
 
 ## [2.12.0] - 2026-12-23
 
