@@ -108,11 +108,11 @@ it('offers all four sources and sends From Dokploy to imports', async () => {
 		{ installationId: 1, repoId: 2, fullName: 'org/app', defaultBranch: 'main', private: false },
 	])
 	const router = renderAt('/w1/new/app')
-	const seg = within(await screen.findByRole('radiogroup', { name: 'Where its code is' }))
-	for (const name of ['GitHub', 'An image', 'A Compose file', 'From Dokploy']) {
-		expect(seg.getByRole('radio', { name })).toBeInTheDocument()
+	const seg = within(await screen.findByRole('group', { name: 'Where its code is' }))
+	for (const name of ['GitHub', 'Docker image', 'Compose', 'Dokploy']) {
+		expect(seg.getByRole('button', { name })).toBeInTheDocument()
 	}
-	await userEvent.click(seg.getByRole('radio', { name: 'From Dokploy' }))
+	await userEvent.click(seg.getByRole('button', { name: 'Dokploy' }))
 	await waitFor(() => expect(router.state.location.pathname).toBe('/w1/imports'))
 })
 
@@ -120,7 +120,7 @@ it('looks up an image while typing and opens its proposal with registry watching
 	const source = { kind: 'image', image }
 	const calls = api(proposal('Uptime Kuma', source, { watch, found: ['A ready image', volumeLine] }))
 	renderAt('/w1/new/app')
-	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+	await userEvent.click(await screen.findByRole('button', { name: 'Docker image' }))
 	const box = screen.getByRole('textbox', { name: 'Image' })
 	await userEvent.type(box, image)
 	expect(await screen.findByText('Found on Docker Hub.')).toBeInTheDocument()
@@ -152,7 +152,7 @@ it('looks up an image while typing and opens its proposal with registry watching
 it('counts lines and services, then sends all three required files with the Compose source', async () => {
 	const calls = api((body) => proposal('Plausible', (body as { source: unknown }).source, { files: true }))
 	renderAt('/w1/new/app')
-	await userEvent.click(await screen.findByRole('radio', { name: 'A Compose file' }))
+	await userEvent.click(await screen.findByRole('button', { name: 'Compose' }))
 	const box = screen.getByRole('textbox', { name: 'Compose file' })
 	await userEvent.click(screen.getByRole('button', { name: "Use Plausible's file" }))
 	const file = (box as HTMLTextAreaElement).value
@@ -187,7 +187,7 @@ it('shows the proposal error beneath the Compose file', async () => {
 	const message = 'The Compose file could not be read. Check its YAML, then try again.'
 	api(apiError(422, 'invalid', message))
 	renderAt('/w1/new/app')
-	await userEvent.click(await screen.findByRole('radio', { name: 'A Compose file' }))
+	await userEvent.click(await screen.findByRole('button', { name: 'Compose' }))
 	const box = screen.getByRole('textbox', { name: 'Compose file' })
 	await userEvent.type(box, 'broken')
 	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
@@ -198,7 +198,7 @@ it('shows the proposal error beneath the Compose file', async () => {
 it('holds Deploy until a valid port is entered and sends it with the image part', async () => {
 	const calls = api(proposal('Uptime Kuma', { kind: 'image', image }, { needPort: true }))
 	renderAt('/w1/new/app')
-	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+	await userEvent.click(await screen.findByRole('button', { name: 'Docker image' }))
 	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
 	expect(screen.getByRole('link', { name: 'registry login' })).toHaveAttribute('href', '/w1/settings/general')
 	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
@@ -221,14 +221,14 @@ it('offers images and Compose even when GitHub needs connecting', async () => {
 	api({ body: {} })
 	renderAt('/w1/new/app')
 	expect(await screen.findByRole('link', { name: 'Connect GitHub' })).toBeInTheDocument()
-	expect(screen.getByRole('radio', { name: 'An image' })).toBeEnabled()
-	expect(screen.getByRole('radio', { name: 'A Compose file' })).toBeEnabled()
+	expect(screen.getByRole('button', { name: 'Docker image' })).toBeEnabled()
+	expect(screen.getByRole('button', { name: 'Compose' })).toBeEnabled()
 })
 
 /** Reads the image, then presses Deploy; resolves to the body of the create call. */
 async function deployImage(calls: ReturnType<typeof api>, turnOff: boolean) {
 	renderAt('/w1/new/app')
-	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+	await userEvent.click(await screen.findByRole('button', { name: 'Docker image' }))
 	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
 	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
 	const toggle = await screen.findByRole('switch', {
@@ -259,7 +259,7 @@ it('sends watch: false once the switch is turned off', async () => {
 it('says a tag that names no version is not followed, and says no backup for an image with no folders', async () => {
 	api(proposal('Uptime Kuma', { kind: 'image', image }))
 	renderAt('/w1/new/app')
-	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+	await userEvent.click(await screen.findByRole('button', { name: 'Docker image' }))
 	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
 	await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
 	const line = await screen.findByText('Does not follow new versions')
@@ -279,7 +279,7 @@ it('an image that names no port is not said to have failed: it asks for the port
 		},
 	})
 	renderAt('/w1/new/app')
-	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+	await userEvent.click(await screen.findByRole('button', { name: 'Docker image' }))
 	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
 	const look = await screen.findByRole('status')
 	await waitFor(() => expect(look).toHaveTextContent('give the port it answers on'))
@@ -307,7 +307,7 @@ it('the registry could not be read: a warning is shown, there is no port box, an
 		},
 	})
 	renderAt('/w1/new/app')
-	await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+	await userEvent.click(await screen.findByRole('button', { name: 'Docker image' }))
 	await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
 	const look = await screen.findByRole('status')
 	await waitFor(() =>
@@ -338,7 +338,7 @@ it('says no backup when the workspace has no default policy, or it has no storag
 			[`GET ${workspace}/backups/storages`]: { body: { storages } },
 		})
 		renderAt('/w1/new/app')
-		await userEvent.click(await screen.findByRole('radio', { name: 'An image' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Docker image' }))
 		await userEvent.click(screen.getByRole('button', { name: 'Try louislam/uptime-kuma:1' }))
 		await userEvent.click(screen.getByRole('button', { name: 'Read it' }))
 		const line = await screen.findByText(title)
