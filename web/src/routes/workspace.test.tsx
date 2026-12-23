@@ -167,7 +167,9 @@ describe('shell', () => {
 	it("an instance admin reaches the control server's page; it is not one of the workspace's sections", async () => {
 		api('owner', [], {}, true)
 		renderAt('/w1/control/settings?sec=updates')
-		expect(await screen.findByRole('heading', { level: 1, name: /^The control server/ })).toBeInTheDocument()
+		expect(
+			await screen.findByRole('heading', { level: 1, name: 'Control server settings' }),
+		).toBeInTheDocument()
 	})
 
 	it("someone who is not an instance admin does not reach the control server's page", async () => {
@@ -179,11 +181,9 @@ describe('shell', () => {
 	it("the workspace's Settings list only its own sections", async () => {
 		api('owner', [])
 		renderAt('/w1/settings/people')
-		const nav = await screen.findByRole('navigation', { name: 'Groups' })
-		expect(within(nav).getByRole('button', { name: /^People/ })).toHaveAttribute('aria-current', 'true')
-		expect(
-			within(nav).queryByRole('button', { name: /installation|control server/i }),
-		).not.toBeInTheDocument()
+		const nav = await screen.findByRole('list', { name: 'Groups' })
+		expect(within(nav).getByRole('link', { name: /^People/ })).toHaveAttribute('aria-current', 'page')
+		expect(within(nav).queryByRole('link', { name: /installation|control server/i })).not.toBeInTheDocument()
 	})
 })
 

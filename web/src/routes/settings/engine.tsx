@@ -99,7 +99,7 @@ export interface SettingsSection {
 	form?: boolean
 }
 
-/** Whether a line differs from its default: it shows a dot and counts under Only what I changed. */
+/** Whether a line differs from its default: it shows a dot and counts under Changed only. */
 export const changed = (l: Line) =>
 	!l.soon && ['switch', 'pick', 'number', 'text'].includes(l.type) && l.def !== undefined && l.value !== l.def
 
@@ -412,7 +412,7 @@ export function LineRow({
 				className,
 			)}
 		>
-			<div className={cn('min-w-0', wrapValue ? 'flex-auto' : 'flex-1')}>
+			<div className={cn('min-w-0', wrapValue ? 'flex-1 basis-60 @max-tool:basis-auto' : 'flex-1')}>
 				<span className="flex min-w-0 items-center gap-1.5">
 					<span className={NAME}>{label}</span>
 					{tip && sub && <InfoHint text={tip} />}

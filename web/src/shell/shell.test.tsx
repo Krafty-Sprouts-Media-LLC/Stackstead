@@ -687,24 +687,28 @@ describe("a thing's sections", () => {
 		)
 	})
 
-	it("an app's Settings lists its sections beside the one shown", async () => {
+	it("an app's Settings lists its groups in the column, with the way back", async () => {
 		api('owner')
 		renderAt('/w1/apps/p1/settings')
-		const list = await screen.findByRole('group', { name: 'Groups' })
-		for (const label of [
+		const list = await screen.findByRole('list', { name: 'Groups' })
+		expect(
+			within(list)
+				.getAllByRole('link')
+				.map((a) => a.textContent),
+		).toEqual([
 			'General',
 			'Code & build',
 			'Copies & previews',
 			'Deploy behaviour',
 			'Backups',
 			'Notifications',
-			'Its parts',
-			'Danger zone',
+			'Manage parts',
 		])
-			expect(within(list).getByRole('button', { name: label })).toBeInTheDocument()
-		expect(within(list).getByRole('button', { name: 'General' })).toHaveAttribute('aria-current', 'true')
-		const tabs = screen.getByRole('navigation', { name: 'App sections' })
-		expect(within(tabs).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page')
+		expect(within(list).getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
+		// Danger zone is apart from them, and the app's own sections give way to the way back.
+		expect(screen.getByRole('link', { name: 'Danger zone' })).toBeInTheDocument()
+		expect(screen.queryByRole('navigation', { name: 'App sections' })).not.toBeInTheDocument()
+		expect(screen.getByRole('link', { name: /^Back to / })).toHaveAttribute('href', '/w1/apps/p1')
 	})
 
 	it('a viewer sees no Logs, Terminal, Variables, Addresses or Settings', async () => {

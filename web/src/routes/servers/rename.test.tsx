@@ -50,7 +50,7 @@ describe('renaming a server', () => {
 		await userEvent.clear(box)
 		await userEvent.type(box, 'biokpo')
 		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-		await screen.findByRole('heading', { level: 1, name: /^biokpo/ })
+		await screen.findByRole('link', { name: 'Back to biokpo' })
 		expect(router.state.location.pathname).toBe('/w1/servers/biokpo/settings')
 		expect(router.state.location.search).toMatchObject({ sec: 'danger' })
 		expect(screen.queryByText('Server not found')).not.toBeInTheDocument()

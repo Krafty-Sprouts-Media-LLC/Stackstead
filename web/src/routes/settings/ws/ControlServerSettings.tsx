@@ -219,7 +219,14 @@ export function ControlSettingsPane({
 					links={[
 						{ name: 'Server overview', value: 'Control server', href: base, icon: 'dashboard' },
 						...(runs
-							? [{ name: 'Runs', value: `Stackstead ${runs}`, href: `${base}/logs`, icon: 'logs' as const }]
+							? [
+									{
+										name: 'Runs',
+										value: `Stackstead ${runs}`,
+										href: `${base}/settings?sec=updates`,
+										icon: 'refresh' as const,
+									},
+								]
 							: []),
 						{ name: 'What happened', value: 'Activity', href: `${base}/activity`, icon: 'pulse' },
 					]}

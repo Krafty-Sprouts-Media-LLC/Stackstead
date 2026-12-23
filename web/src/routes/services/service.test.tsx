@@ -513,13 +513,14 @@ describe('service page', () => {
 		expect(screen.queryByRole('region', { name: 'Parts & resources' })).not.toBeInTheDocument()
 	})
 
-	it('each Setup address opens on its own group, with every group of the part on the page', async () => {
+	it('each Setup address opens its own group, and only that one', async () => {
 		api('developer')
 		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
 		const parts = await screen.findByRole('region', { name: 'Memory, CPU & copies' })
 		expect(within(parts).getByText('Copies')).toBeInTheDocument()
-		// V7 keeps every group of the open part on one page (redesign/v7 settings7.js).
-		expect(screen.getByRole('region', { name: 'Health & restarts' })).toBeInTheDocument()
+		// One group a page (redesign/v10 preferences.js); the others are in the column.
+		expect(screen.queryByRole('region', { name: 'Health & restarts' })).not.toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Health & restarts' })).toBeInTheDocument()
 	})
 
 	// #1619: a part says what it books of its server, beside its ceiling.
@@ -591,7 +592,7 @@ describe('the app tabs on a phone (#1779)', () => {
 		})
 		try {
 			api('owner')
-			renderAt('/w1/apps/p1/settings')
+			renderAt('/w1/apps/p1/domains')
 			const nav = await screen.findByRole('navigation', { name: 'App sections' })
 			const on = within(nav).getByRole('link', { current: 'page' })
 			const at = [...nav.children].indexOf(on) * 80

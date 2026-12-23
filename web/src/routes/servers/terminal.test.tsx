@@ -100,7 +100,7 @@ describe("a server's Terminal tab", () => {
 
 	it('is not offered to an admin', async () => {
 		api('admin')
-		renderAt('/w1/servers/apps-01/settings')
+		renderAt('/w1/servers/apps-01')
 		const tabs = await screen.findByRole('navigation', { name: 'Server sections' })
 		expect(within(tabs).queryByRole('link', { name: 'Terminal' })).not.toBeInTheDocument()
 		expect(FakeSocket.all).toHaveLength(0)

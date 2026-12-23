@@ -1,11 +1,12 @@
-// v6's settings engine: Find a setting, Only what I changed, the changed dot
-// and Reset, Coming soon lines, and read-only lines shown as words.
+// The settings engine and its page: one group at a time, the search over every group, Changed only,
+// the changed dot and Reset, a group drawn as a form, and read-only lines shown as words.
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { GaugeIcon, UsersIcon } from 'lucide-react'
 import { describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { type Line, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
+import { type Line, SettingLine, type SettingsSection } from '@/routes/settings/engine'
+import { SettingsPane } from '@/routes/settings/settings-pane'
 
 vi.mock('@tanstack/react-router', async (orig) => ({
 	...(await orig<typeof import('@tanstack/react-router')>()),
@@ -16,13 +17,38 @@ function pane(lines: Line[], more: SettingsSection[] = []) {
 	const sections: SettingsSection[] = [{ id: 'one', name: 'One', icon: GaugeIcon, lines }, ...more]
 	return render(
 		<TooltipProvider>
-			<SettingsPane sections={sections} current="one" hrefFor={(id) => `/s/${id}`} />
+			<SettingsPane
+				of={{
+					title: 'Test settings',
+					name: 'Test',
+					heading: 'Test settings',
+					back: { name: 'Back to Test', href: '/t' },
+				}}
+				sections={sections}
+				current="one"
+				hrefFor={(id) => `/s/${id}`}
+			/>
 		</TooltipProvider>,
 	)
 }
 
+const TWO: SettingsSection = {
+	id: 'two',
+	name: 'Two',
+	icon: UsersIcon,
+	lines: [{ k: 'b', label: 'Quiet hours', type: 'info', text: 'None' }],
+}
+const GONE: Line = {
+	k: 'gone',
+	label: 'Delete it',
+	type: 'action',
+	cta: 'Delete',
+	danger: true,
+	run: () => {},
+}
+
 describe('the settings engine', () => {
-	it('a long info text cannot squeeze its label: the value is capped and the label keeps a share (#1808)', () => {
+	it('a long info text cannot squeeze its label: the value has a width of its own and wraps (#1808)', () => {
 		pane([
 			{
 				k: 'long',
@@ -32,14 +58,12 @@ describe('the settings engine', () => {
 			},
 		])
 		const row = document.querySelector('[data-line]') as HTMLElement
-		const label = within(row).getByText('Visitors').parentElement?.parentElement as HTMLElement
-		const value = within(row).getByText(/Only the other parts/).parentElement as HTMLElement
-		// The drawing's value has no max-width (v7-match), so the label's share alone caps it.
-		expect(value.className).not.toContain('max-w')
-		expect(label.className).toContain('min-w-2/5')
-		expect(within(row).getByText(/Only the other parts/).className).toContain('text-right')
+		const text = within(row).getByText(/Only the other parts/)
+		expect(row).toHaveClass('grid', 'grid-cols-field')
+		expect(text.parentElement).toHaveClass('max-w-value', 'min-w-0')
+		expect(text).toHaveClass('text-right', 'wrap-anywhere')
 	})
-	it('a note sits close under its row and the control points at it (#1808)', () => {
+	it('a note sits under its name and the control points at it (#1808)', () => {
 		pane([
 			{
 				k: 'sw',
@@ -51,8 +75,6 @@ describe('the settings engine', () => {
 			},
 		])
 		const row = document.querySelector('[data-line]') as HTMLElement
-		expect(row.className).toContain('gap-y-1')
-		expect(row.className).not.toMatch(/(^| )gap-4\.5/)
 		const note = within(row).getByText('Why it is kept.')
 		expect(note.id).toBeTruthy()
 		expect(note.id).not.toContain(' ')
@@ -69,63 +91,93 @@ describe('the settings engine', () => {
 			'aria-describedby',
 			id('Note n.'),
 		)
-		expect(screen.getByRole('button', { name: 'Change Name' })).toHaveAttribute(
-			'aria-describedby',
-			id('Note t.'),
-		)
+		// The value first, then the note: the button's own name says only what it changes.
+		expect(screen.getByRole('button', { name: 'Change Name' })).toHaveAccessibleDescription('x Note t.')
 		expect(screen.getByRole('button', { name: 'Run it' })).toHaveAttribute('aria-describedby', id('Note a.'))
 	})
-	it('an info line keeps its value short and puts the explanation under the label, never in the label or value slot (#1808)', () => {
+	it('an info line keeps its value short and puts the explanation under the name, never where the value is (#1808)', () => {
 		const long =
 			'Stackstead keeps this much of the server free for it, so other apps cannot take it. '.repeat(3)
 		pane([{ k: 'books', label: 'Set aside on the server', type: 'info', text: 'about 128 MB', note: long }])
 		const row = document.querySelector('[data-line]') as HTMLElement
 		const note = within(row).getByText(long.trim())
-		const labelSlot = within(row).getByText('Set aside on the server').parentElement as HTMLElement
+		const name = within(row).getByText('Set aside on the server')
 		const valueSlot = within(row).getByText('about 128 MB').parentElement as HTMLElement
-		expect(labelSlot.contains(note)).toBe(false)
+		expect(name.contains(note)).toBe(false)
 		expect(valueSlot.contains(note)).toBe(false)
-		expect(note.className).toContain('basis-full')
+		expect(note).toHaveClass('max-w-help', 'wrap-anywhere')
 		expect(within(row).getByText('about 128 MB')).toBeInTheDocument()
 	})
-	it('the section list stays in its column when a changed dot shows (no sideways scrollbar)', () => {
-		// jsdom has no layout, so this pins the classes that stop the list from widening:
-		// one track as wide as the column, and a label that gives way instead of pushing the dot out.
-		pane([
-			{
-				k: 'mem',
-				label: 'Memory',
-				type: 'number',
-				value: 256,
-				def: 512,
-				save: async () => {},
-			},
-		])
-		const nav = screen.getByRole('navigation', { name: 'Sections' })
-		expect(nav.className).toContain('lg:grid-cols-1')
-		const link = within(nav).getByRole('link', { name: /One/ })
-		expect(within(link).getByText('One').className).toContain('truncate')
-		expect(within(link).getByRole('img', { name: '1 changed' })).toBeInTheDocument()
+	it('lists the groups as links, the open one current, one with a changed setting marked', () => {
+		pane(
+			[{ k: 'mem', label: 'Memory', type: 'number', value: 256, def: 512, save: async () => {} }],
+			[TWO, { id: 'danger', name: 'Danger zone', icon: UsersIcon, danger: true, lines: [GONE] }],
+		)
+		const menu = screen.getByRole('navigation', { name: 'Settings menu' })
+		const links = within(menu).getAllByRole('link')
+		expect(links.map((a) => a.getAttribute('href'))).toEqual(['/s/one', '/s/two', '/s/danger'])
+		expect(links[0]).toHaveAttribute('aria-current', 'page')
+		expect(links[1]).not.toHaveAttribute('aria-current')
+		expect(within(links[0]).getByRole('img', { name: 'changed' })).toBeInTheDocument()
+		expect(within(links[1]).queryByRole('img')).not.toBeInTheDocument()
+		// Danger zone is last and on its own, not one of the groups.
+		const groups = within(menu).getByRole('list', { name: 'Groups' })
+		expect(within(groups).queryByRole('link', { name: 'Danger zone' })).not.toBeInTheDocument()
 	})
 
-	it('finds a setting across every section, and says so when nothing matches', async () => {
+	it('shows one group at a time', () => {
+		pane([{ k: 'a', label: 'Workspace name', type: 'info', text: 'Acme' }], [TWO])
+		expect(screen.getByRole('region', { name: 'One' })).toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'Two' })).not.toBeInTheDocument()
+	})
+
+	it('Danger zone says to take care, naming what it belongs to', () => {
+		render(
+			<TooltipProvider>
+				<SettingsPane
+					of={{ title: 'T', name: 'Telema', heading: 'T', back: { name: 'Back', href: '/t' } }}
+					sections={[{ id: 'danger', name: 'Danger zone', icon: UsersIcon, danger: true, lines: [GONE] }]}
+					hrefFor={(id) => `/s/${id}`}
+				/>
+			</TooltipProvider>,
+		)
+		expect(screen.getByText(/^Review changes to Telema carefully\./)).toBeInTheDocument()
+	})
+
+	it('finds a setting across every group, each result opening its own, and says so when nothing matches', async () => {
+		pane([{ k: 'a', label: 'Workspace name', type: 'info', text: 'Acme' }], [TWO])
+		const box = screen.getByRole('searchbox', { name: 'Search all settings' })
+		await userEvent.type(box, 'quiet')
+		expect(screen.getByText('Quiet hours')).toBeInTheDocument()
+		expect(screen.queryByText('Workspace name')).not.toBeInTheDocument()
+		const hit = screen.getByRole('region', { name: 'Two' })
+		expect(within(hit).getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/s/two')
+		await userEvent.type(box, 'zzz')
+		expect(screen.getByText('No setting called that.')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Clear the search' }))
+		expect(box).toHaveValue('')
+		expect(screen.getByRole('region', { name: 'One' })).toBeInTheDocument()
+	})
+
+	it('finds a group that draws itself, by its name and by what it holds', async () => {
 		pane(
 			[{ k: 'a', label: 'Workspace name', type: 'info', text: 'Acme' }],
 			[
 				{
-					id: 'two',
-					name: 'Two',
+					id: 'people',
+					name: 'People',
 					icon: UsersIcon,
-					lines: [{ k: 'b', label: 'Quiet hours', type: 'info', text: 'None' }],
+					tip: 'Who is in this workspace.',
+					alias: ['Invitations'],
+					custom: <p>the whole list</p>,
 				},
 			],
 		)
-		expect(screen.queryByText('Quiet hours')).not.toBeInTheDocument()
-		await userEvent.type(screen.getByRole('textbox', { name: 'Find a setting' }), 'quiet')
-		expect(screen.getByText('Quiet hours')).toBeInTheDocument()
-		expect(screen.queryByText('Workspace name')).not.toBeInTheDocument()
-		await userEvent.type(screen.getByRole('textbox', { name: 'Find a setting' }), 'zzz')
-		expect(screen.getByText('No setting called that.')).toBeInTheDocument()
+		await userEvent.type(screen.getByRole('searchbox', { name: 'Search all settings' }), 'invitations')
+		const hit = screen.getByRole('region', { name: 'People' })
+		expect(within(hit).getByText('Who is in this workspace.')).toBeInTheDocument()
+		expect(within(hit).getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/s/people')
+		expect(screen.queryByText('the whole list')).not.toBeInTheDocument()
 	})
 
 	it('shows only what differs from its default, marked, with Reset putting the default back', async () => {
@@ -154,10 +206,10 @@ describe('the settings engine', () => {
 			},
 		])
 		expect(screen.getByRole('img', { name: 'Changed from the default' })).toBeInTheDocument()
-		await userEvent.click(screen.getByRole('switch'))
+		await userEvent.click(screen.getByRole('button', { name: /^Changed only/ }))
 		expect(screen.getByText('Kept for')).toBeInTheDocument()
 		expect(screen.queryByText('Every night at')).not.toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Reset Kept for' }))
 		expect(save).toHaveBeenCalledWith(7)
 	})
 
@@ -172,12 +224,27 @@ describe('the settings engine', () => {
 				opts: [['03:00', '03:00']],
 			},
 		])
-		await userEvent.click(screen.getByRole('switch'))
-		expect(screen.getByText('Everything here is still on its default.')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Changed only' }))
+		expect(screen.getByText('Everything in Test is still on its default.')).toBeInTheDocument()
 	})
 
 	it('a line the server cannot do yet is greyed, marked Coming soon, and has no control', () => {
-		pane([{ k: 'slack', label: 'Slack', type: 'switch', value: false, soon: 'sending alerts to Slack.' }])
+		const slack: Line = {
+			k: 'slack',
+			label: 'Slack',
+			type: 'switch',
+			value: false,
+			soon: 'sending alerts to Slack.',
+		}
+		// A Settings page leaves it out; the line alone says it.
+		const { unmount } = pane([slack, { k: 'a', label: 'Mail', type: 'info', text: 'On' }])
+		expect(screen.queryByText('Slack')).not.toBeInTheDocument()
+		unmount()
+		render(
+			<TooltipProvider>
+				<SettingLine l={slack} />
+			</TooltipProvider>,
+		)
 		const line = screen.getByText('Slack').closest('[id="set-slack"]') as HTMLElement
 		expect(within(line).getByText('Coming soon')).toBeInTheDocument()
 		expect(within(line).queryByRole('switch')).not.toBeInTheDocument()
@@ -210,5 +277,81 @@ describe('the settings engine', () => {
 		await userEvent.type(box, 'Krafty Sprouts')
 		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 		expect(save).toHaveBeenCalledWith('Krafty Sprouts')
+	})
+
+	it('a group drawn as a form saves what was edited, together, and Discard puts it back', async () => {
+		const name = vi.fn(async () => {})
+		const about = vi.fn(async () => {})
+		render(
+			<TooltipProvider>
+				<SettingsPane
+					of={{ title: 'T', name: 'Test', heading: 'T', back: { name: 'Back', href: '/t' } }}
+					sections={[
+						{
+							id: 'one',
+							name: 'General',
+							heading: 'App identity',
+							icon: GaugeIcon,
+							form: true,
+							lines: [
+								{ k: 'name', label: 'App name', type: 'text', value: 'Telema', required: true, save: name },
+								{ k: 'about', label: 'Description', type: 'text', value: '', save: about },
+							],
+						},
+					]}
+					hrefFor={(id) => `/s/${id}`}
+				/>
+			</TooltipProvider>,
+		)
+		expect(screen.getByRole('heading', { level: 2, name: 'App identity' })).toBeInTheDocument()
+		const box = screen.getByRole('textbox', { name: 'App name' })
+		const save = screen.getByRole('button', { name: 'Save changes' })
+		expect(save).toBeDisabled()
+		// A name cannot be empty.
+		await userEvent.clear(box)
+		expect(save).toBeDisabled()
+		await userEvent.type(box, 'Other')
+		await userEvent.click(screen.getByRole('button', { name: 'Discard' }))
+		expect(box).toHaveValue('Telema')
+		expect(save).toBeDisabled()
+		await userEvent.type(screen.getByRole('textbox', { name: 'Description' }), 'Bookings')
+		await userEvent.click(save)
+		expect(about).toHaveBeenCalledWith('Bookings')
+		expect(name).not.toHaveBeenCalled()
+	})
+
+	it('a field that was refused keeps what was typed', async () => {
+		render(
+			<TooltipProvider>
+				<SettingsPane
+					of={{ title: 'T', name: 'Test', heading: 'T', back: { name: 'Back', href: '/t' } }}
+					sections={[
+						{
+							id: 'one',
+							name: 'General',
+							icon: GaugeIcon,
+							form: true,
+							lines: [
+								{
+									k: 'name',
+									label: 'App name',
+									type: 'text',
+									value: 'Telema',
+									save: async () => {
+										throw new Error('That name is taken.')
+									},
+								},
+							],
+						},
+					]}
+					hrefFor={(id) => `/s/${id}`}
+				/>
+			</TooltipProvider>,
+		)
+		const box = screen.getByRole('textbox', { name: 'App name' })
+		await userEvent.type(box, '2')
+		await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+		expect(box).toHaveValue('Telema2')
+		expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
 	})
 })

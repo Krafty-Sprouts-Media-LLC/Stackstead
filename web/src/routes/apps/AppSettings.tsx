@@ -952,7 +952,7 @@ export function AppSettingsPane({
 		danger: true,
 		readonly: owner ? undefined : 'Only an owner deletes an app.',
 		run: owner ? () => setDeletingApp(true) : undefined,
-		tip: 'One Delete for the app and all its parts, in one step. Asks you to type its name first, and whether to keep its backups for 30 days (the default) or delete them now. Volumes are kept. Activity keeps the record. To remove one part, pick it above.',
+		tip: 'One Delete for the app and all its parts, in one step. Asks you to type its name first, and whether to keep its backups for 30 days (the default) or delete them now. Volumes are kept. Activity keeps the record. To remove one part, open its own settings.',
 	}
 	const envQ = env.name && p.environments.length > 1 ? `?env=${encodeURIComponent(env.name)}` : ''
 	const where0 = env.name && p.environments.length > 1 ? `env=${encodeURIComponent(env.name)}&` : ''

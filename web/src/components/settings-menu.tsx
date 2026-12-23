@@ -85,7 +85,7 @@ export function SettingsMenu({ menu, onPick }: { menu: FrameSettings; onPick?: (
 									onClick={onPick}
 									aria-current={p.current ? 'location' : undefined}
 									data-v7="item"
-									className={cn(ITEM, 'aria-[current=location]:bg-fill aria-[current=location]:text-ink')}
+									className={cn(ITEM, p.current && 'bg-fill text-ink')}
 								>
 									<Glyph name={p.icon} className="size-4 shrink-0 text-ink-3" />
 									<span className={cn(NAME, p.current && 'font-semibold')}>{p.name}</span>
