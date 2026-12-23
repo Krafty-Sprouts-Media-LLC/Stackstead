@@ -320,13 +320,13 @@ const alert = (over: Partial<Alert> = {}) =>
 	}) as Alert
 
 describe('Home', () => {
-	it('is the Overview: its heading, New and the six panels in the drawing’s order', async () => {
+	it('is the Overview: its heading, Create and the six panels in the drawing’s order', async () => {
 		api()
 		renderAt('/w1')
 		expect(await screen.findByRole('heading', { level: 1, name: /^Overview/ })).toBeInTheDocument()
 		// The drawing's Customize waits on #2091.
 		expect(screen.queryByRole('button', { name: /Customize/ })).not.toBeInTheDocument()
-		expect(screen.getAllByRole('button', { name: /^New/ }).length).toBeGreaterThan(0)
+		expect(screen.getAllByRole('button', { name: /^Create/ }).length).toBeGreaterThan(0)
 		const names = ['Workspace totals', 'Performance', 'Needs attention', 'Apps', 'Recent activity', 'Servers']
 		const found = await Promise.all(names.map((n) => region(n)))
 		for (let i = 1; i < found.length; i++)
