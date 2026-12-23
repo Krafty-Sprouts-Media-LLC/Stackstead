@@ -85,12 +85,13 @@ describe("a server's helper log", () => {
 		expect(
 			await within(box).findByText('Docker is not available, so this server cannot run apps.'),
 		).toBeInTheDocument()
-		// An info line carries no level tag; the error line does.
-		expect(within(box).getAllByText('Error')).toHaveLength(1)
-		expect(within(box).queryByText('Warn')).not.toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: /^Errors, 1 line/ }))
+		expect(screen.getByRole('region', { name: 'Helper log' })).toHaveTextContent(/1 error here\./)
+		// Every line says its level in words, never by its colour alone.
+		expect(within(box).getAllByText('error')).toHaveLength(1)
+		expect(within(box).getAllByText('info')).toHaveLength(1)
+		await userEvent.click(screen.getByRole('radio', { name: 'Errors' }))
 		expect(within(box).queryByText('Connected to the control server.')).not.toBeInTheDocument()
-		await userEvent.type(screen.getByRole('textbox', { name: 'Find text' }), 'docker{Enter}')
+		await userEvent.type(screen.getByRole('searchbox', { name: 'Find in log' }), 'docker{Enter}')
 		await waitFor(() => expect(asked.at(-1)?.get('q')).toBe('docker'))
 	})
 
@@ -112,7 +113,8 @@ describe("a server's helper log", () => {
 		renderAt('/w1/servers/sv1/logs')
 		const box = await screen.findByRole('log', { name: 'Lines' })
 		await within(box).findByText('Connected to the control server.')
-		await userEvent.click(screen.getByRole('button', { name: '.csv' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Copy or download' }))
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as a table (.csv)' }))
 		await waitFor(() => expect(said).toEqual({ format: 'csv', lines: 2 }))
 	})
 
@@ -123,7 +125,8 @@ describe("a server's helper log", () => {
 		renderAt('/w1/servers/sv1/logs')
 		const box = await screen.findByRole('log', { name: 'Lines' })
 		await within(box).findByText('Connected to the control server.')
-		await userEvent.click(screen.getByRole('button', { name: 'Copy' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Copy or download' }))
+		await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy the lines shown' }))
 		await waitFor(() => expect(writeText).toHaveBeenCalled())
 		const copied = String((writeText.mock.calls[0] as unknown[])[0])
 		expect(copied.startsWith(`${LOCAL_TIMES_NOTE()}\n`)).toBe(true)
@@ -180,6 +183,6 @@ describe("the control server's own log", () => {
 		renderAt('/w1/control/logs')
 		const box = await screen.findByRole('log', { name: 'Lines' })
 		expect(await within(box).findByText('Stackstead control server v1.6.1 starting')).toBeInTheDocument()
-		expect(within(box).getByText('control server')).toBeInTheDocument()
+		expect(screen.getByRole('heading', { name: /^Control server log/ })).toBeInTheDocument()
 	})
 })

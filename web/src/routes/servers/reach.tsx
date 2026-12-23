@@ -7,8 +7,8 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import type { Server } from '@/api/types'
-import { ProblemStrip } from '@/components/problem-strip'
 import { Button } from '@/components/ui/button'
+import { Warning } from '@/components/warning'
 import { closedPorts, type Reach, type Software } from '@/routes/servers/parts'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -40,7 +40,7 @@ export function ReachProblem({ s }: { s: Server & Software }) {
 	}
 	return (
 		<div className="grid gap-2.5">
-			<ProblemStrip
+			<Warning
 				tone={r.serves ? 'err' : 'warn'}
 				title={`${s.name} does not answer from outside on ${closedPorts(r)}`}
 				cause={
@@ -58,7 +58,7 @@ export function ReachProblem({ s }: { s: Server & Software }) {
 						Restart it
 					</Button>
 				)}
-			</ProblemStrip>
+			</Warning>
 			<ol className="list-decimal space-y-1 pl-9 text-ink-2">
 				<li>
 					<b className="font-medium text-ink">Your provider’s firewall.</b> In your provider’s control panel,

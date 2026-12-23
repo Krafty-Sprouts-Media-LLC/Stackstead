@@ -84,7 +84,7 @@ Stackstead's own side has a log too, in the dashboard, so you need no SSH for it
 - **The control server's log**: the control server's page, **Logs**. Instance admins only.
 - **A server's helper log**: that server's page, **Logs**. Admins and owners of the workspace. The helper keeps it on its server, so it shows only while the helper is connected; when it is not, use `journalctl -u stackstead-agent -n 50` on the server.
 
-Both work like an app's logs: **Find**, **Live**, the lines around one, and **.log** or **.csv** to download what is shown. Each keeps 14 days, and secrets are replaced with `[hidden]` before a line leaves the control server.
+Both work like an app's logs: **Find in log**, **Live**, the lines around one, and a download button to copy what is shown or save it as text or a table. Each keeps 14 days, and secrets are replaced with `[hidden]` before a line leaves the control server.
 
 ## The control server is not answering
 

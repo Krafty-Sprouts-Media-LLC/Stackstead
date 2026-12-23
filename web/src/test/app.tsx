@@ -3,7 +3,8 @@
 
 import { QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
-import { render } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ThemeProvider } from '@/lib/theme'
@@ -117,4 +118,10 @@ export function renderAt(path: string) {
 export const ME = {
 	user: { id: 'u1', email: 'ada@example.com', instanceAdmin: true, totpEnabled: false },
 	workspaces: [{ id: 'w1', name: 'Harbour & Pine', role: 'owner' }],
+}
+
+/** Opens a server's fold: its charts, what fills the disk and what it is. */
+export async function openHistory() {
+	const fold = await screen.findByText('Resource history, storage and what it is')
+	await userEvent.click(fold)
 }

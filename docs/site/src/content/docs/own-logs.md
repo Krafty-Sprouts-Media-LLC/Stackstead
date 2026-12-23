@@ -12,14 +12,14 @@ description: Read what the control server and each server's helper wrote, find a
 
 ## Open a log
 
-- **The control server:** open the control server (at the bottom of the menu) and choose its **Logs** tab.
-- **A server's helper:** open the server, and choose its **Logs** tab.
+- **The control server:** open the control server (at the bottom of the menu) and choose **Logs**.
+- **A server's helper:** open the server, and choose **Logs**.
 
 ## What you should see
 
-Lines in the order they were written. New lines appear as they are written; choose **Pause** to hold the page still, and **Follow** to go on. Use **Find** to show only lines that match. A line has its time; choose one to read the lines around it. When nothing has been written yet, the page says "Nothing written yet. New lines appear here as they are written."
+The newest line first; **Newest first** under the lines turns the order around. Each line has its time and its level; choose one to read the lines around it. **Warnings** and **Errors** show only those, and **Find in log** shows only lines that match. When nothing has been written yet, the page says "Nothing written yet. New lines appear here as they are written."
 
-You can pick a time range, switch to **Live**, and download the lines on screen as plain text or as a CSV file.
+Choose the last hour, 24 hours or 7 days, or press a bar of the chart to read its minutes. With **Live**, new lines appear as they are written; **Pause** holds the page still, and **Resume** goes on. The download button copies the lines shown, or saves them as text (.log) or a table (.csv).
 
 ## Who read it is recorded
 

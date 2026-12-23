@@ -1,20 +1,10 @@
-// The control server's page (redesign/v6 views/servers.js, ctlOverview; the
-// owner's ruling, 2026-11-23): the server Stackstead itself runs on, with the
-// tabs Overview, Logs (its own log, #880) and Settings (no Terminal until one exists), like any server. Overview: Stackstead
-// (its version, an update on offer, its address, its own backup), how its own
-// machine is doing (#827, ControlCharts.tsx) and the servers it talks to. Settings: its updates, address, what it keeps, its own
-// backup, everyone on the installation and every workspace. Instance admins.
+// The control server's page (the owner's ruling, 2026-11-23): the server Stackstead itself runs on, with
+// the tabs Overview, Logs (its own log, #880), Activity and Settings (no Terminal until one exists), like
+// any server. Overview, as v10 draws it (redesign/v10 core/views/servers7.js ctl7Overview, .ctl11): an
+// update on offer or running, how its own machine is doing (#827, ControlCharts.tsx), then the servers it
+// looks after beside what it is: its version, address, own backup and machine. Instance admins.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-	CheckIcon,
-	ChevronRightIcon,
-	ClockIcon,
-	PlusIcon,
-	RefreshCwIcon,
-	ServerIcon,
-	SparklesIcon,
-} from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import type { ServiceCoverage } from '@/api/backups'
 import { api } from '@/api/client'
@@ -25,19 +15,17 @@ import { controlInfoQuery, updatesQuery } from '@/api/updates'
 import { AskButton } from '@/assistant/Dock'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Confirm } from '@/components/confirm'
-import { Dot, type DotTone } from '@/components/dot'
-import { type Fact, FactsStrip } from '@/components/facts-strip'
-import { LinedTable } from '@/components/lined-table'
+import { Dot } from '@/components/dot'
+import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { StacksteadTile } from '@/components/mark'
-import { ProblemStrip } from '@/components/problem-strip'
-import { Section } from '@/components/section'
-import { StateWord } from '@/components/state'
+import { Panel, StateBadge } from '@/components/panel'
 import { Tabs } from '@/components/tabs'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { ago, gb, when } from '@/lib/format'
+import { WARNING_BUTTON, Warning } from '@/components/warning'
+import { ago, gb, mem, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { diskForecast, serverState } from '@/routes/servers/head'
+import { type Check, MachineHead } from '@/routes/servers/machine-head'
 import { OwnLogs } from '@/routes/servers/OwnLogs'
 import { version } from '@/routes/servers/parts'
 import { serversQuery } from '@/routes/servers/queries'
@@ -98,7 +86,7 @@ export function ControlPage({
 	const update = useUpdateNow(u?.offer?.version, u?.backupSet)
 	const base = `/${w.id}/control`
 	// What it reports about itself: the helper's version, and how updates went; a line it has not reported is left out.
-	const checks: [string, DotTone, string][] = []
+	const checks: Check[] = []
 	if (u) {
 		checks.push(['Helper', 'ok', `Stackstead ${version(u.running)}`])
 		if (!u.sourceSet) checks.push(['Updates', 'warn', 'Source needed'])
@@ -107,51 +95,33 @@ export function ControlPage({
 		else if (u.checkedAt) checks.push(['Updates', 'ok', `Checked ${ago(u.checkedAt)}`])
 	}
 	return (
-		<div>
-			<header className="flex flex-wrap items-start justify-between gap-4.5">
-				<div className="flex min-w-0 items-center gap-3.5">
-					<StacksteadTile className="size-11.5 rounded-tile" iconClassName="size-4.5" />
-					<div className="min-w-0">
-						<h1 className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight max-md:text-title-s">
-							{info.data?.name ?? 'The control server'}{' '}
-							<StateWord tone={updating ? 'run' : 'ok'} className="text-more">
-								{updating ? 'Updating' : 'Healthy'}
-							</StateWord>
-						</h1>
-						<p className="mt-1.25 flex flex-wrap gap-x-4 gap-y-1 text-ui text-ink-3">
-							<span>Control server, runs Stackstead{u ? ` ${version(u.running)}` : ''}</span>
-						</p>
-						{checks.length > 0 && (
-							<p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-note">
-								{checks.map(([n, tone, v]) => (
-									<span key={n} className="inline-flex items-center gap-1.5">
-										<Dot tone={tone} />
-										<b className="font-medium">{n}</b>
-										<span className="text-ink-3">{v}</span>
-									</span>
-								))}
-							</p>
+		// Settings keeps v7's letter spacing until its own step (#2046 step 6).
+		<div className={cn('@container/page', tab !== 'settings' && 'tracking-body')}>
+			<MachineHead
+				name={info.data?.name ?? 'The control server'}
+				state={updating ? { tone: 'run', word: 'Updating' } : { tone: 'ok', word: 'Healthy' }}
+				meta={<span>Control server, runs Stackstead{u ? ` ${version(u.running)}` : ''}</span>}
+				checks={checks}
+				actions={
+					<>
+						<AskButton
+							label="Ask"
+							question="Is the control server healthy?"
+							subject={{
+								label: 'The control server',
+								context: { kind: 'explain' },
+								chips: ['Is the control server healthy?', 'Is an update ready?'],
+							}}
+						/>
+						{u?.sourceSet && u.offer && !updating && (
+							<Button onClick={update.start} disabled={update.applying}>
+								<Glyph name="refresh" />
+								Update to {version(u.offer.version)}
+							</Button>
 						)}
-					</div>
-				</div>
-				<div className="flex flex-wrap gap-2">
-					<AskButton
-						label="Ask"
-						question="Is the control server healthy?"
-						subject={{
-							label: 'The control server',
-							context: { kind: 'explain' },
-							chips: ['Is the control server healthy?', 'Is an update ready?'],
-						}}
-					/>
-					{u?.sourceSet && u.offer && !updating && (
-						<Button onClick={update.start} disabled={update.applying}>
-							<RefreshCwIcon data-icon="inline-start" />
-							Update to {version(u.offer.version)}
-						</Button>
-					)}
-				</div>
-			</header>
+					</>
+				}
+			/>
 			<Tabs
 				label="Control server sections"
 				tabs={[
@@ -162,7 +132,7 @@ export function ControlPage({
 					['Settings', `${base}/settings`, tab === 'settings'],
 				]}
 			/>
-			<div className="mt-7">
+			<div className="mt-5.5">
 				{tab === 'overview' && (
 					<Overview
 						onUpdate={update.start}
@@ -178,6 +148,15 @@ export function ControlPage({
 			{update.confirm}
 		</div>
 	)
+}
+
+/** One thing the control server is. */
+interface Fact {
+	id: string
+	icon: GlyphName
+	label: string
+	value: ReactNode
+	note?: ReactNode
 }
 
 /** The update's four steps, in order, and which of the helper's own words puts it at each. */
@@ -236,6 +215,7 @@ function Overview({
 	const facts: Fact[] = [
 		{
 			id: 'stackstead',
+			icon: 'rocket',
 			label: 'Stackstead',
 			value: u ? version(u.running) : '—',
 			note: offer
@@ -248,6 +228,7 @@ function Overview({
 		},
 		{
 			id: 'address',
+			icon: 'globe',
 			label: 'Address',
 			value: <span className="font-mono">{control.data?.publicUrl ?? '—'}</span>,
 			note:
@@ -261,6 +242,7 @@ function Overview({
 		},
 		{
 			id: 'backup',
+			icon: 'shield',
 			label: 'Its own backup',
 			value: last
 				? when(last).replace(/^./, (c) => c.toUpperCase())
@@ -277,31 +259,33 @@ function Overview({
 			),
 		},
 		...(mc?.cpuCount
-			? [
+			? ([
 					{
 						id: 'machine',
+						icon: 'cpu',
 						label: 'Machine',
 						// The drawing's provider, plan and region are not known to the
 						// control server, so they are left out (what is not built is not drawn).
 						value: `${mc.cpuCount} vCPU, ${gb(mc.memTotalBytes)}`,
 					},
-				]
+				] satisfies Fact[])
 			: []),
 		{
 			id: 'only',
+			icon: 'box',
 			label: 'Runs only Stackstead',
 			value: 'No apps',
 			note: 'A busy app can never slow the dashboard',
 		},
 	]
 	return (
-		<div className="@container grid gap-8.5">
+		<div className="@container grid min-w-0 grid-cols-1 gap-5 max-page:gap-3.75">
 			{!u ? (
 				<p className="text-ink-2">{updates.isError ? 'Its version could not be read.' : 'Looking…'}</p>
 			) : running ? (
 				<section className="rounded-card bg-brand-soft px-5 py-4">
 					<div className="flex flex-wrap items-center gap-x-3.5 gap-y-3">
-						<RefreshCwIcon className="size-4.5 shrink-0 text-brand" aria-hidden="true" />
+						<Glyph name="refresh" className="shrink-0 text-brand" />
 						<div className="min-w-0 flex-1 basis-95">
 							<p className="font-semibold">
 								Updating Stackstead to {version(progress?.version ?? '')}{' '}
@@ -336,11 +320,11 @@ function Overview({
 									)}
 								>
 									{states[i] === 'ok' ? (
-										<CheckIcon className="size-3 text-ok-ink" aria-hidden="true" />
+										<Glyph name="check" className="size-3 text-ok-ink" />
 									) : states[i] === 'run' ? (
-										<RefreshCwIcon className="size-3 animate-spin text-brand" aria-hidden="true" />
+										<Glyph name="refresh" className="size-3 animate-spin text-brand" />
 									) : (
-										<ClockIcon className="size-3 text-ink-3" aria-hidden="true" />
+										<Glyph name="clock" className="size-3 text-ink-3" />
 									)}
 								</span>
 								{label(version(progress?.version ?? ''))}
@@ -349,29 +333,29 @@ function Overview({
 					</ol>
 				</section>
 			) : progress?.error ? (
-				<ProblemStrip
+				<Warning
 					tone="err"
 					title={`The update to ${version(progress.version)} did not finish`}
 					cause={progress.error}
 				>
-					<Go href={settings('updates')} className={buttonVariants({ size: 'sm' })}>
+					<Go href={settings('updates')} className={WARNING_BUTTON}>
 						See why
 					</Go>
-				</ProblemStrip>
+				</Warning>
 			) : !u.sourceSet ? (
-				<ProblemStrip
+				<Warning
 					tone="warn"
-					title="This installation cannot update yet."
+					title="This installation cannot update yet"
 					cause="Add the release bucket and its read-only keys in Updates."
 				>
-					<Go href={settings('updates')} className={buttonVariants({ size: 'sm' })}>
+					<Go href={settings('updates')} className={WARNING_BUTTON}>
 						Set the update source
 					</Go>
-				</ProblemStrip>
+				</Warning>
 			) : offer ? (
 				<section className="rounded-card bg-brand-soft px-5 py-4">
 					<div className="flex flex-wrap items-center gap-x-3.5 gap-y-3">
-						<RefreshCwIcon className="size-4.5 shrink-0 text-brand" aria-hidden="true" />
+						<Glyph name="refresh" className="shrink-0 text-brand" />
 						<div className="min-w-0 flex-1 basis-95">
 							<p className="font-semibold">Stackstead {version(offer.version)} is ready</p>
 							<p className="mt-0.5 max-w-190 text-more text-ink-2">
@@ -393,7 +377,7 @@ function Overview({
 								)
 							}
 						>
-							<SparklesIcon data-icon="inline-start" />
+							<Glyph name="sparkle" size="sm" />
 							What changes?
 						</Button>
 						<Button size="sm" onClick={onUpdate} disabled={applying}>
@@ -418,94 +402,108 @@ function Overview({
 
 			<ControlCharts machine={mc} range={range} />
 
-			<Section
-				title="Servers it looks after"
-				count={servers.data?.length}
-				action={
-					<Go href={`/${w.id}/new/server`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-						<PlusIcon className="size-3.5" aria-hidden="true" />
-						Add a server
-					</Go>
-				}
-			>
-				{servers.isError && <p className="text-ink-2">The servers could not be read.</p>}
-				{servers.data && (
-					<LinedTable
-						label="Servers it looks after"
-						rows={servers.data}
-						rowKey={(s) => s.id}
-						empty="No server has joined this workspace yet."
-						cols={[
-							{
-								id: 'server',
-								role: 'name',
-								h: 'Server',
-								w: 'minmax(160px, 1.2fr)',
-								cell: (s) => (
-									<Go
-										href={`/${w.id}/servers/${s.name}`}
-										className="group flex min-w-0 items-center gap-2.5 text-ink"
-									>
-										<ServerIcon className="size-4 text-ink-3" aria-hidden="true" />
-										<b className="font-semibold group-hover:text-brand">{s.name}</b>
-									</Go>
-								),
-							},
-							{
-								id: 'state',
-								h: 'State',
-								w: 'minmax(150px, 1fr)',
-								cell: (s) => {
-									const st = serverState(s, 'row', diskForecast(alerts.data, s.id))
-									return <StateWord tone={st.tone}>{st.word}</StateWord>
-								},
-							},
-							{
-								id: 'helper',
-								h: 'Helper',
-								w: '130px',
-								cell: (s) => (s.agentVersion ? version(s.agentVersion) : 'No helper yet'),
-							},
-							{
-								id: 'answers',
-								h: 'Answers in',
-								w: '110px',
-								cell: (s) => (
-									<span className="tabular-nums">{s.answersInMs != null ? `${s.answersInMs} ms` : '—'}</span>
-								),
-							},
-							{
-								id: 'apps',
-								h: 'Apps',
-								w: '90px',
-								cell: (s) => (
-									<span className="tabular-nums">
-										{ov.data?.servers.find((x) => x.id === s.id)?.apps.length ?? '—'}
-									</span>
-								),
-							},
-							{
-								id: 'open',
-								role: 'end',
-								h: '',
-								hLabel: 'Open',
-								w: '40px',
-								className: 'flex justify-end',
-								cell: (s) => (
-									<Go href={`/${w.id}/servers/${s.name}`} aria-label={`Open ${s.name}`}>
-										<ChevronRightIcon className="size-4 text-ink-3" aria-hidden="true" />
-									</Go>
-								),
-							},
-						]}
-					/>
-				)}
-			</Section>
-
-			<section>
-				<h2 className="mb-3 flex items-center gap-1.75 text-h2 font-semibold tracking-h2">What it is</h2>
-				<FactsStrip label="What the control server is" items={facts} />
-			</section>
+			<div className="grid min-w-0 grid-cols-control items-start gap-5 @max-sec:grid-cols-1 max-page:gap-3.75">
+				<Panel
+					title="Servers it looks after"
+					count={servers.data?.length}
+					v7="looks"
+					className="overflow-hidden"
+					action={
+						<Go
+							href={`/${w.id}/new/server`}
+							className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong')}
+						>
+							<Glyph name="plus" size="sm" />
+							Add a server
+						</Go>
+					}
+				>
+					{servers.isPending && <p className="px-5.5 pb-5 text-ink-3 @max-dash-m/page:px-4">Looking…</p>}
+					{servers.isError && (
+						<p className="px-5.5 pb-5 text-ink-2 @max-dash-m/page:px-4">The servers could not be read.</p>
+					)}
+					{servers.data?.length === 0 && (
+						<p className="border-t border-line px-3.75 py-6.25 text-center text-ink-3">
+							No server has joined this workspace yet.
+						</p>
+					)}
+					{servers.data?.map((s) => {
+						const st = serverState(s, 'row', diskForecast(alerts.data, s.id))
+						const apps = ov.data && (ov.data.servers.find((x) => x.id === s.id)?.apps.length ?? 0)
+						return (
+							<Go
+								key={s.id}
+								href={`/${w.id}/servers/${s.name}`}
+								aria-label={`${s.name}, ${st.word}`}
+								data-v7="looks-row"
+								className="group grid grid-cols-looks items-center gap-3.5 border-t border-line px-5.5 py-4 text-more hover:bg-sunken @max-dash-m/page:px-4 @max-tool:grid-cols-looks-s @max-tool:gap-x-3 @max-tool:gap-y-2.5"
+							>
+								<span
+									aria-hidden="true"
+									className="grid size-8 place-items-center rounded-9 bg-brand-soft text-brand"
+								>
+									<Glyph name="server" size="sm" />
+								</span>
+								<span className="min-w-0">
+									<b className="block font-name wrap-anywhere group-hover:text-brand">{s.name}</b>
+									<small className="block text-fine text-ink-3">
+										{s.cpuCount ? `${s.cpuCount} vCPU, ${mem(s.memTotalBytes)}` : 'Size not known yet'}
+										{apps != null && (
+											<span className="hidden @max-tool:inline">
+												{' '}
+												· {apps} {apps === 1 ? 'app' : 'apps'}
+											</span>
+										)}
+									</small>
+								</span>
+								<span className="min-w-0 @max-tool:justify-self-end">
+									<StateBadge tone={st.tone} wrap>
+										{st.word}
+									</StateBadge>
+								</span>
+								<Cell label="Helper" className="@max-tool:col-start-2">
+									{s.agentVersion ? version(s.agentVersion) : 'None yet'}
+								</Cell>
+								<Cell label="Answers in" className="@max-tool:col-start-3">
+									{s.answersInMs != null ? `${s.answersInMs} ms` : '—'}
+								</Cell>
+								<Cell label="Apps" className="@max-tool:hidden">
+									{apps ?? '—'}
+								</Cell>
+								<Glyph name="right" size="sm" className="@max-tool:hidden" />
+							</Go>
+						)
+					})}
+				</Panel>
+				<Panel title="What it is" v7="what" className="overflow-hidden">
+					<dl aria-label="What the control server is" className="m-0">
+						{facts.map((f) => (
+							<div
+								key={f.id}
+								data-v7="what-row"
+								className="flex items-start gap-3.5 border-t border-line px-5.5 py-3.25 text-ui @max-dash-m/page:px-4"
+							>
+								<Glyph name={f.icon} className="mt-0.5 shrink-0 text-brand" />
+								<div className="min-w-0">
+									<dt className="text-fine text-ink-3">{f.label}</dt>
+									<dd className="m-0 font-name wrap-anywhere">{f.value}</dd>
+									{f.note && <dd className="m-0 text-fine text-ink-3">{f.note}</dd>}
+								</div>
+							</div>
+						))}
+					</dl>
+				</Panel>
+			</div>
 		</div>
+	)
+}
+
+/** One figure of a server's row: its name over it. */
+function Cell({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+	return (
+		<span className={cn('min-w-0 tabular-nums wrap-anywhere', className)}>
+			<small className="block text-fine text-ink-3">{label}</small>
+			{children}
+		</span>
 	)
 }

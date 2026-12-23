@@ -1,28 +1,24 @@
-// Stackstead's own log on a server's page (#880): the control server's on
-// its Logs tab, each helper's on its server's Logs tab, so neither needs SSH.
-// Placed by the V7 rules (#1039): the Logs V7 layout an app's Logs tab uses
-// (redesign/v7/views/logs7.js), with When and Level on the rail and no parts,
-// since one program writes these lines. Find, Live, Around, copy and
-// download work as they do there. The level is chosen on the control server,
-// so Errors finds every error in the range, not only the newest page's;
-// a page holds at most 500 lines. Lines are masked on the control server.
+// Stackstead's own log on a server's page (#880): the control server's on its Logs tab, each helper's on
+// its server's Logs tab, so neither needs SSH. One panel, as v10 draws it (redesign/v10 operations.js
+// ownLog10): its level, a search and a download in the heading, the lines on the dark console; with the
+// time, Live and Pause, the lines over time and the foot an app's Logs has. A line opens its context at
+// the side. The level is chosen on the control server, so Errors finds every error in the range, not
+// only the newest page's; a page holds at most 500 lines. Lines are masked on the control server.
 import { useQuery } from '@tanstack/react-query'
 import { type FormEvent, Fragment, useMemo, useState } from 'react'
 import { type KeptLine, type OwnLogOf, ownLogAround, ownLogDownloaded, searchOwnLog } from '@/api/observe'
 import { copy } from '@/components/copy'
 import { Glyph } from '@/components/glyph'
+import { LogLine, QUIET } from '@/components/log-line'
 import {
 	byTime,
-	clock,
 	dayOf,
 	download,
-	Facet,
+	hhmm,
 	LIVE_EVERY_MS,
 	LIVE_MS,
 	LogChart,
-	LogFind,
 	LogFoot,
-	LogRow,
 	logsAsText,
 	SPAN_MS,
 	TIMES,
@@ -31,29 +27,40 @@ import {
 	today,
 	tzOffset,
 } from '@/components/logs7'
-import { buttonVariants } from '@/components/ui/button'
+import { Amount, Panel } from '@/components/panel'
+import { Seg } from '@/components/seg'
+import { Button, buttonVariants } from '@/components/ui/button'
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { when } from '@/lib/format'
+import { LogContext } from '@/routes/apps/part/LogContext'
 
 type Level = 'all' | 'error' | 'warn'
 
 /** How many lines: one page of the control server's search holds at most 500. */
 const OWN_CHOICES = [100, 500]
 
-/** Stackstead's own log: of says whose; who names the writer on each line. */
+/** Stackstead's own log: of says whose; who names its writer ("helper", "control server"). */
 export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: string }) {
 	const [time, setTime] = useState<Time>('1h')
 	const [range, setRange] = useState<{ from: string; to: string } | null>(null)
+	// The time chosen before a bar narrowed it, to go back to.
+	const [wide, setWide] = useState<Exclude<Time, 'range'>>('1h')
 	const [text, setText] = useState('')
 	const [query, setQuery] = useState('')
 	const [level, setLevel] = useState<Level>('all')
 	const [limit, setLimit] = useState(500)
-	const [newest, setNewest] = useState(false)
+	const [newest, setNewest] = useState(true)
 	const [wrap, setWrap] = useState(true)
 	const [times, setTimes] = useState(true)
 	const viewKey = [time, range?.from, range?.to, query, level].join('|')
 	const [frozenAt, setFrozen] = useState<{ key: string; rows: KeptLine[] } | null>(null)
-	const [aroundAt, setAround] = useState<{ key: string; cursor: string; at: string } | null>(null)
+	const [context, setContext] = useState<KeptLine | null>(null)
 	const frozen = frozenAt?.key === viewKey ? frozenAt.rows : null
-	const around = aroundAt?.key === viewKey ? aroundAt : null
 	const live = time === 'live'
 	const ofKey = of.kind === 'control' ? ['control'] : [of.ws, of.server]
 
@@ -79,11 +86,6 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 			return { ...r, lines: p.lines, buckets: p.buckets ?? [] }
 		},
 	})
-	const aroundQ = useQuery({
-		queryKey: ['own-logs-around', ...ofKey, around?.cursor],
-		enabled: !!around,
-		queryFn: () => ownLogAround(of, around?.cursor ?? ''),
-	})
 
 	const all = useMemo(() => [...(page.data?.lines ?? [])].sort(byTime), [page.data])
 	const source = frozen ?? all
@@ -92,16 +94,18 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 		const last = f.slice(-limit)
 		return newest ? [...last].reverse() : last
 	}, [source, level, limit, newest])
-	// The chart counts every error in the range; without it (Live), the lines read.
+	// The chart counts every error in the range; without it (Live), the lines read. Only the view of
+	// every level knows them all.
 	const buckets = page.data?.buckets ?? []
-	const levels = {
-		all: buckets.length ? buckets.reduce((n, b) => n + b.matches, 0) : source.length,
-		error: buckets.length
-			? buckets.reduce((n, b) => n + b.errors, 0)
-			: source.filter((r) => r.level === 'error').length,
-		warn: source.filter((r) => r.level === 'warn').length,
-	}
-	const rows: KeptLine[] = around && aroundQ.data ? [...aroundQ.data.lines].sort(byTime) : around ? [] : shown
+	const errors = buckets.length
+		? buckets.reduce((n, b) => n + b.errors, 0)
+		: source.filter((r) => r.level === 'error').length
+	const warnings = source.filter((r) => r.level === 'warn').length
+	const said = [
+		errors > 0 && `${errors} ${errors === 1 ? 'error' : 'errors'}`,
+		warnings > 0 && `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`,
+	].filter(Boolean)
+	const rows: KeptLine[] = shown
 	const keys = (() => {
 		const seen = new Map<string, number>()
 		return rows.map((r) => {
@@ -113,7 +117,23 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 	})()
 	const manyDays = rows.length > 1 && dayOf(rows[0].at) !== dayOf(rows[rows.length - 1].at)
 	const fresh = frozen ? Math.max(0, all.length - frozen.length) : 0
-	const asText = () => logsAsText(rows, () => who)
+	const exportRows = () => (newest ? [...rows].reverse() : rows)
+	const asText = () => logsAsText(exportRows(), () => who)
+	const save = (format: 'log' | 'csv') => {
+		if (format === 'log') download(`${file}-log-${today()}.log`, asText(), 'text/plain')
+		else
+			download(
+				`${file}-log-${today()}.csv`,
+				toCsv(exportRows().map((r) => ({ ...r, part: who }))),
+				'text/csv',
+			)
+		if (rows.length) void ownLogDownloaded(of, format, rows.length).catch(() => {})
+	}
+	const near = (r: KeptLine) => {
+		const i = all.indexOf(r)
+		return all.slice(Math.max(0, i - 5), i + 6)
+	}
+	const title = `${who.replace(/^./, (c) => c.toUpperCase())} log`
 
 	const submit = (e: FormEvent) => {
 		e.preventDefault()
@@ -121,221 +141,188 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 	}
 
 	return (
-		<div
-			data-v7="l7"
-			className="mt-5.5 grid min-h-0 grid-cols-logs align-start gap-x-8 gap-y-0 max-logs:grid-cols-1 max-logs:gap-3.5"
-		>
-			<aside
-				aria-label="Filters"
-				data-v7="l7-rail"
-				className="sticky top-4 grid gap-4.5 max-logs:static max-logs:grid-cols-logs-rail max-logs:align-start max-logs-s:grid-cols-1"
-			>
-				<select
-					aria-label="When"
-					data-v7="l7-when"
-					value={time}
-					onChange={(e) => {
-						setTime(e.target.value as Time)
-						setRange(null)
-					}}
-					className="h-8.5 w-full rounded-9 bg-surface px-2.75 text-ink shadow-edge transition-input outline-none focus:shadow-focus"
-				>
-					{TIMES.map(([v, l]) => (
-						<option key={v} value={v}>
-							{l}
-						</option>
-					))}
-				</select>
-				<div data-v7="l7-fs2" className="grid gap-px max-logs:flex max-logs:flex-wrap max-logs:gap-1">
-					<p
-						data-v7="l7-cap-level"
-						className="mx-2.5 mb-1.5 text-tag font-medium tracking-log-cap text-ink-3 max-logs:hidden"
+		<Panel
+			title={
+				<>
+					{title} {page.data && <Amount>{rows.length}</Amount>}
+				</>
+			}
+			label={title}
+			v7="own-log"
+			className="overflow-hidden"
+			action={
+				<div className="flex min-w-0 flex-wrap items-center gap-2 @max-stage-s:w-full">
+					<Seg
+						small
+						label="Level"
+						value={level}
+						onChange={setLevel}
+						options={[
+							['all', 'All'],
+							['warn', 'Warnings'],
+							['error', 'Errors'],
+						]}
+					/>
+					<form
+						onSubmit={submit}
+						className="min-w-0 @max-stage-s:order-last @max-stage-s:flex-1 @max-stage-s:basis-30"
 					>
-						Level
-					</p>
-					<Facet
-						v7="l7-level"
-						on={level === 'all'}
-						label="Every line"
-						n={levels.all}
-						onClick={() => setLevel('all')}
-					/>
-					<Facet
-						v7="l7-level"
-						on={level === 'error'}
-						label="Errors"
-						n={levels.error}
-						dot="bg-err"
-						onClick={() => setLevel('error')}
-					/>
-					<Facet
-						v7="l7-level"
-						on={level === 'warn'}
-						label="Warnings"
-						n={levels.warn}
-						dot="bg-warn"
-						onClick={() => setLevel('warn')}
-					/>
-				</div>
-				<p data-v7="l7-note" className="mx-2.5 text-log-note leading-log-note text-ink-3 max-logs:hidden">
-					What Stackstead’s {who} itself wrote, kept 14 days. Times in your time zone ({tzOffset()}). Secrets
-					are replaced with [hidden] before lines leave the control server.
-				</p>
-			</aside>
-
-			<section
-				aria-label="Lines"
-				data-v7="l7-panel"
-				className="flex h-logs min-h-130 min-w-0 flex-col overflow-hidden rounded-16 bg-surface shadow-line"
-			>
-				<div
-					data-v7="l7-top"
-					className="flex flex-wrap items-center gap-1.5 border-b border-line px-3 py-2.5"
-				>
-					<LogFind text={text} setText={setText} onSubmit={submit} />
+						<input
+							type="search"
+							aria-label="Find in log"
+							placeholder="Find in log, then Enter"
+							value={text}
+							onChange={(e) => {
+								setText(e.target.value)
+								if (!e.target.value) setQuery('')
+							}}
+							className="h-8 w-45 rounded-lg bg-surface px-2.75 text-ui text-ink shadow-edge transition-edge outline-none placeholder:text-ink-3 focus:shadow-focus @max-stage-s:w-full"
+						/>
+					</form>
+					<select
+						aria-label="When"
+						value={time}
+						onChange={(e) => {
+							setTime(e.target.value as Time)
+							setRange(null)
+						}}
+						className="h-8 min-w-0 @max-stage-s:flex-1 @max-stage-s:order-last @max-stage-s:basis-30 rounded-lg bg-surface px-2.25 text-ui text-ink shadow-edge transition-edge outline-none focus:shadow-focus"
+					>
+						{TIMES.filter(([v]) => v !== 'range').map(([v, l]) => (
+							<option key={v} value={v}>
+								{l}
+							</option>
+						))}
+						{time === 'range' && <option value="range">A chosen time</option>}
+					</select>
 					{live && (
 						<button
 							type="button"
 							data-v7="btn-pause"
-							className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+							className={buttonVariants({ variant: 'outline', size: 'sm' })}
 							onClick={() => setFrozen(frozen ? null : { key: viewKey, rows: all })}
 						>
 							<Glyph name={frozen ? 'play' : 'pause'} size="sm" />
-							{frozen ? 'Follow' : 'Pause'}
+							{frozen ? 'Resume' : 'Pause'}
 							{frozen && fresh > 0 && (
-								<span className="inline-flex h-5 items-center gap-1 rounded-pill bg-brand-soft px-1.75 text-tag font-medium text-brand">
+								<span className="inline-flex h-5 items-center rounded-pill bg-brand-soft px-1.75 text-tag font-medium text-brand">
 									{fresh} new
 								</span>
 							)}
 						</button>
 					)}
-					<span data-v7="l7-div" className="mx-1 h-5 w-px bg-line" aria-hidden="true" />
+					<DropdownMenu>
+						<DropdownMenuTrigger
+							render={
+								<Button
+									size="icon"
+									variant="ghost"
+									aria-label="Copy or download"
+									data-tip="Copy or download"
+								/>
+							}
+						>
+							<Glyph name="download" />
+						</DropdownMenuTrigger>
+						<DropdownMenuContent align="end" className="w-56">
+							<DropdownMenuItem onClick={() => copy(asText())}>Copy the lines shown</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => save('log')}>Download as text (.log)</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => save('csv')}>Download as a table (.csv)</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
+				</div>
+			}
+		>
+			{time === 'range' && range && (
+				<div className="flex flex-wrap items-center justify-between gap-2 bg-brand-soft px-5.5 py-2 text-fine @max-dash-m/page:px-4">
+					<span>
+						{when(range.from)} to {hhmm(range.to)}
+					</span>
 					<button
 						type="button"
-						data-v7="btn-copy"
-						data-tip="Copy the lines shown"
-						aria-label="Copy"
-						className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
-						onClick={() => copy(asText())}
-					>
-						<Glyph name="copy" size="sm" />
-					</button>
-					<button
-						type="button"
-						data-v7="btn-log"
-						className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+						className="font-jump text-brand hover:text-brand-2 hover:underline"
 						onClick={() => {
-							download(`${file}-log-${today()}.log`, asText(), 'text/plain')
-							if (rows.length) void ownLogDownloaded(of, 'log', rows.length).catch(() => {})
+							setTime(wide)
+							setRange(null)
 						}}
 					>
-						<Glyph name="download" size="sm" />
-						.log
-					</button>
-					<button
-						type="button"
-						data-v7="btn-csv"
-						className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-						onClick={() => {
-							download(
-								`${file}-log-${today()}.csv`,
-								toCsv(rows.map((r) => ({ ...r, part: who }))),
-								'text/csv',
-							)
-							if (rows.length) void ownLogDownloaded(of, 'csv', rows.length).catch(() => {})
-						}}
-					>
-						<Glyph name="download" size="sm" />
-						.csv
+						Full range
 					</button>
 				</div>
-
-				{!live && buckets.length > 0 && (
+			)}
+			{!live && buckets.length > 0 && (
+				<div className="px-2 @max-dash-m/page:px-0.5">
 					<LogChart
 						buckets={buckets}
 						to={page.data?.to}
 						onPick={(from, to) => {
+							if (time !== 'range') setWide(time)
 							setTime('range')
 							setRange({ from, to })
 						}}
 					/>
-				)}
-
-				<div
-					role="log"
-					aria-label="Lines"
-					data-v7="l7-box"
-					className="scroll-thin min-h-0 flex-1 overflow-auto bg-term py-1.5 font-mono text-log text-term-ink"
-				>
-					{around && (
-						<div
-							data-v7="l7-ctx"
-							className="sticky -top-1.5 z-1 flex justify-between gap-2.5 bg-log-ctx px-4 py-2 font-sans text-note leading-log-ctx"
-						>
-							<span>Lines around {clock(around.at)}</span>
-							<button type="button" className="text-log-link hover:underline" onClick={() => setAround(null)}>
-								Back to all lines
-							</button>
-						</div>
-					)}
-					{page.isError && (
-						<p role="status" className="p-4 font-sans text-log-none">
-							{page.error.message}
-						</p>
-					)}
-					{around && aroundQ.isError && (
-						<p className="p-4 font-sans text-log-none">The lines around it could not be read. Try again.</p>
-					)}
-					{around && aroundQ.isPending && (
-						<p className="p-4 font-sans text-log-none">Reading the lines around it…</p>
-					)}
-					{rows.length === 0 && !page.isError && !(around && (aroundQ.isError || aroundQ.isPending)) && (
-						<p data-v7="l7-none" className="p-4 font-sans text-log-none">
-							{page.isPending
-								? 'Reading the lines…'
-								: live
-									? 'Nothing written yet. New lines appear here as they are written.'
-									: 'No lines match.'}
-						</p>
-					)}
-					{rows.map((r, i) => {
-						const newDay = manyDays && times && (i === 0 || dayOf(rows[i - 1].at) !== dayOf(r.at))
-						return (
-							<Fragment key={keys[i]}>
-								{newDay && (
-									<div className="px-4 pt-2 pb-0.5 font-sans text-tag text-log-time">{dayOf(r.at)}</div>
-								)}
-								<LogRow
-									at={r.at}
-									level={r.level}
-									text={r.text}
-									cursor={r.cursor}
-									who={who}
-									dot="bg-ink-3"
-									times={times}
-									wrap={wrap}
-									hit={around?.cursor !== undefined && r.cursor === around.cursor}
-									aroundTip="The lines just before and after"
-									onAround={() => setAround({ key: viewKey, cursor: r.cursor ?? '', at: r.at })}
-								/>
-							</Fragment>
-						)
-					})}
 				</div>
-
-				<LogFoot
-					count={rows.length}
-					limit={limit}
-					setLimit={setLimit}
-					newest={newest}
-					setNewest={setNewest}
-					wrap={wrap}
-					setWrap={setWrap}
-					times={times}
-					setTimes={setTimes}
-					choices={OWN_CHOICES}
-				/>
-			</section>
-		</div>
+			)}
+			<div
+				role="log"
+				aria-label="Lines"
+				data-v7="own-stream"
+				// The lines scroll by themselves, so a keyboard must be able to reach them.
+				// biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region needs a tab stop.
+				tabIndex={0}
+				className="scroll-thin max-h-console overflow-auto bg-console py-2.5 font-mono text-fine leading-term text-console-ink"
+			>
+				{page.isError && (
+					<p role="status" className={QUIET}>
+						{page.error.message}
+					</p>
+				)}
+				{rows.length === 0 && !page.isError && (
+					<p className={QUIET}>
+						{page.isPending
+							? 'Reading the lines…'
+							: live
+								? 'Nothing written yet. New lines appear here as they are written.'
+								: 'No matching lines.'}
+					</p>
+				)}
+				{rows.map((r, i) => (
+					<Fragment key={keys[i]}>
+						{manyDays && times && (i === 0 || dayOf(rows[i - 1].at) !== dayOf(r.at)) && (
+							<div className="px-5.5 pt-2 pb-0.5 font-sans text-tag text-console-mute @max-dash-m/page:px-4">
+								{dayOf(r.at)}
+							</div>
+						)}
+						<LogLine r={r} times={times} wrap={wrap} onOpen={() => setContext(r)} />
+					</Fragment>
+				))}
+			</div>
+			<LogFoot
+				count={rows.length}
+				limit={limit}
+				setLimit={setLimit}
+				newest={newest}
+				setNewest={setNewest}
+				wrap={wrap}
+				setWrap={setWrap}
+				times={times}
+				setTimes={setTimes}
+				choices={OWN_CHOICES}
+				className="px-5.5 @max-dash-m/page:px-4"
+			/>
+			<p className="border-t border-line px-5.5 py-3 text-fine text-ink-3 @max-dash-m/page:px-4">
+				{level === 'all' && said.length > 0 && `${said.join(', ')} here. `}
+				What Stackstead’s {who} itself wrote, kept 14 days. Secrets show as [hidden]. Times are in{' '}
+				{tzOffset()}.
+			</p>
+			<LogContext
+				part={`the ${who} log`}
+				aroundKey={['own-logs-around', ...ofKey]}
+				around={(cursor) => ownLogAround(of, cursor)}
+				line={context}
+				near={context ? near(context) : []}
+				onClose={() => setContext(null)}
+			/>
+		</Panel>
 	)
 }

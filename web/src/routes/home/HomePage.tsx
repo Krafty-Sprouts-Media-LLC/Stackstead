@@ -32,13 +32,13 @@ import {
 	AppsPanel,
 	appUse,
 	NeedsPanel,
-	type ServerCard,
 	ServersPanel,
 	serversOf,
 	type Total,
 	TotalsPanel,
 } from '@/routes/home/overview-panels'
 import { type Metric, PerformancePanel, type PerfRange } from '@/routes/home/overview-performance'
+import type { ServerCard } from '@/routes/servers/fleet'
 import { serversQuery } from '@/routes/servers/queries'
 import { notifyQuery } from '@/routes/settings/notify'
 import { NewMenu } from '@/shell/new-menu'
@@ -303,7 +303,6 @@ export function HomePage() {
 			// The control server's page is for instance admins (#1742): to anyone else, its name alone.
 			href: admin ? `/${w.id}/control` : undefined,
 			tone: 'ok',
-			control: true,
 			line: m ? `Control server · ${mem(m.memTotalBytes)}` : 'Control server · runs Stackstead',
 			load:
 				m?.latest != null

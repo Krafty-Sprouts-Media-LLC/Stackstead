@@ -1,13 +1,12 @@
-// Tests for one server's page, v6 (redesign/v6/views/servers.js srvOverview):
-// the header with its state, the figures now, the charts over a range, what
-// runs here (the apps by memory, and the software Stackstead keeps), and the
-// tabs to Builds and Settings.
+// Tests for one server's page, as v10 draws it (redesign/v10 operations.js serverOverview81): the
+// header with its state and checks, what needs you, its memory and what still fits, its apps, and
+// the fold with the charts, what fills the disk and what it is.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Server } from '@/api/types'
 import { chartTime, clock, when } from '@/lib/format'
-import { ME, mockApi, type Reply, renderAt } from '@/test/app'
+import { ME, mockApi, openHistory, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
 
@@ -100,7 +99,12 @@ describe('one server', () => {
 		// The heading is the name alone; its state sits beside it.
 		expect(await screen.findByRole('heading', { level: 1, name: /^main-01/ })).toBeInTheDocument()
 		expect(screen.getByText('Running, disk 85% full')).toBeInTheDocument()
-		const figs = screen.getByRole('region', { name: 'How it is doing' })
+		// Its history is folded away, and the disk's own row opens it.
+		expect(screen.queryByRole('region', { name: 'How it is doing' })).not.toBeInTheDocument()
+		const row = screen.getByRole('article', { name: 'Disk 85% full' })
+		expect(within(row).getByText(/15 GB of 100 GB is free/)).toBeInTheDocument()
+		await userEvent.click(within(row).getByRole('button', { name: 'Review clean-up' }))
+		const figs = await screen.findByRole('region', { name: 'How it is doing' })
 		expect(within(figs).getByText('12%')).toBeInTheDocument()
 		expect(within(figs).getByText('85')).toBeInTheDocument()
 	})
@@ -188,6 +192,7 @@ describe('one server', () => {
 	it('words each card as drawn: CPUs, steady, room for new apps, MB/s in and out', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
+		await openHistory()
 		const figs = await screen.findByRole('region', { name: 'How it is doing' })
 		expect(within(figs).getByLabelText('CPU')).toHaveTextContent(/of \d+ CPUs?/)
 		expect(within(figs).getByText('Steady')).toBeInTheDocument()
@@ -203,6 +208,7 @@ describe('one server', () => {
 			},
 		})
 		renderAt('/w1/servers/s1')
+		await openHistory()
 		const figs = await screen.findByRole('region', { name: 'How it is doing' })
 		// 16 million bits a second in and out is 2 MB/s, not 16.
 		const net = await within(figs).findByLabelText('Network')
@@ -215,6 +221,7 @@ describe('one server', () => {
 		>)
 		renderAt('/w1/servers/s1')
 		expect(await screen.findByRole('button', { name: 'Copy the address 203.0.113.7' })).toBeInTheDocument()
+		await openHistory()
 		expect(await screen.findByText('Firewall on')).toBeInTheDocument()
 	})
 
@@ -231,6 +238,7 @@ describe('one server', () => {
 		const nextAt = new Date(Date.now() + 5 * 3_600_000).toISOString()
 		api({ ...server(), securityUpdates: { on: true, nextAt } } as ReturnType<typeof server>)
 		renderAt('/w1/servers/s1')
+		await openHistory()
 		expect(await screen.findByText(`Security updates at ${clock(nextAt)} your time`)).toBeInTheDocument()
 	})
 
@@ -238,6 +246,7 @@ describe('one server', () => {
 		const past = new Date(Date.now() - 3_600_000).toISOString()
 		api({ ...server(), securityUpdates: { on: true, nextAt: past } } as ReturnType<typeof server>)
 		renderAt('/w1/servers/s1')
+		await openHistory()
 		expect(await screen.findByText('Security updates run by themselves')).toBeInTheDocument()
 		expect(screen.queryByText(/your time/)).not.toBeInTheDocument()
 	})
@@ -245,20 +254,23 @@ describe('one server', () => {
 	it('says security updates are off (#863)', async () => {
 		api({ ...server(), securityUpdates: { on: false } } as ReturnType<typeof server>)
 		renderAt('/w1/servers/s1')
+		await openHistory()
 		expect(await screen.findByText('Security updates are off on this server')).toBeInTheDocument()
 	})
 
 	it('says nothing about security updates when its helper cannot tell (#863)', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
+		await openHistory()
 		await screen.findByText('System')
 		expect(screen.queryByText(/Security updates/)).not.toBeInTheDocument()
 	})
 
-	it('shows what fills the disk beside what runs here, and no Coming soon', async () => {
+	it('shows what fills the disk with its history, and no Coming soon', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
 		await screen.findByRole('heading', { level: 1, name: /^main-01/ })
+		await openHistory()
 		expect(screen.getByRole('heading', { name: 'What fills the disk' })).toBeInTheDocument()
 		expect(screen.queryByText(/Coming soon/)).not.toBeInTheDocument()
 	})
@@ -268,6 +280,7 @@ describe('one server', () => {
 			[`GET ${W}/servers/s1/metrics?range=24h`]: { body: { ...metrics('24h'), fullInDays: 21 } },
 		})
 		renderAt('/w1/servers/s1')
+		await openHistory()
 		const figs = await screen.findByRole('region', { name: 'How it is doing' })
 		expect(await within(figs).findByText('Full in about 21 days')).toBeInTheDocument()
 	})
@@ -277,6 +290,7 @@ describe('one server', () => {
 			[`GET ${W}/servers/s1/metrics?range=24h`]: { body: { ...metrics('24h'), fullInDays: null } },
 		})
 		renderAt('/w1/servers/s1')
+		await openHistory()
 		const figs = await screen.findByRole('region', { name: 'How it is doing' })
 		expect(await within(figs).findByText('Not filling')).toBeInTheDocument()
 	})
@@ -284,6 +298,7 @@ describe('one server', () => {
 	it('changing the range asks for that range and keeps it in the address', async () => {
 		const calls = api(server())
 		const router = renderAt('/w1/servers/s1')
+		await openHistory()
 		await userEvent.click(await screen.findByRole('radio', { name: '7 days' }))
 		await waitFor(() => expect(calls.some((c) => c.path.endsWith('metrics?range=7d'))).toBe(true))
 		expect(router.state.location.search).toEqual({ range: '7d' })
@@ -292,7 +307,7 @@ describe('one server', () => {
 	it('shows what runs here, and the software Stackstead keeps in the head', async () => {
 		api(server({ dockerVersion: '29.1', caddyVersion: '2.11.7' }))
 		renderAt('/w1/servers/s1')
-		const here = await screen.findByRole('region', { name: 'What runs here' })
+		const here = await screen.findByRole('region', { name: 'Apps on this server' })
 		expect((await within(here).findAllByRole('link', { name: /^Booking/ }))[0]).toHaveAttribute(
 			'href',
 			'/w1/apps/p1',
@@ -319,16 +334,30 @@ describe('one server', () => {
 			}),
 		)
 		renderAt('/w1/servers/s1')
-		expect(
-			await screen.findByText('1 GB kept free for the system and builds. Stackstead itself uses 300 MB.'),
-		).toBeInTheDocument()
+		const bar = await screen.findByRole('img', { name: /^main-01 memory:/ })
+		expect(bar).toHaveAccessibleName(/Stackstead 300 MB,/)
+		expect(bar).toHaveAccessibleName(/, Kept free 1 GB,/)
 	})
 
-	it('leaves Stackstead out of the sentence when an older helper does not say (#781)', async () => {
+	it('leaves Stackstead out of the bar when an older helper does not say (#781)', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
-		expect(await screen.findByText('1 GB kept free for the system and builds.')).toBeInTheDocument()
-		expect(screen.queryByText(/Stackstead itself/)).not.toBeInTheDocument()
+		const bar = await screen.findByRole('img', { name: /^main-01 memory:/ })
+		expect(bar).toHaveAccessibleName(/, Kept free 1 GB,/)
+		expect(bar).not.toHaveAccessibleName(/Stackstead/)
+	})
+
+	it('the planner says what fits, what is tight, and never refuses', async () => {
+		api(server({ roomBytes: 2 * GB }))
+		renderAt('/w1/servers/s1')
+		const plan = await screen.findByRole('region', { name: 'Capacity planner' })
+		expect(within(plan).getByText('1 GB left')).toBeInTheDocument()
+		expect(within(plan).getByText('1 GB needed · Up to 4 copies fit')).toBeInTheDocument()
+		const copies = within(plan).getByLabelText('Copies')
+		await userEvent.clear(copies)
+		await userEvent.type(copies, '5')
+		expect(plan).toHaveTextContent(/2\.5 GB needed/)
+		expect(plan).not.toHaveTextContent('GB left')
 	})
 
 	describe('its memory: room for new apps, and each app used / limit (#2050)', () => {
@@ -371,14 +400,14 @@ describe('one server', () => {
 				{ [`GET ${W}/overview?range=1h`]: { body: withApp([]) } },
 			)
 			renderAt('/w1/servers/s1')
-			expect(await screen.findByText('3.1 GB room for new apps')).toBeInTheDocument()
+			expect(await screen.findByText('3.1 GB room for new apps.')).toBeInTheDocument()
 		})
 
 		it('works the room out from the newest sample when an older control server sends none', async () => {
 			api(big, { [`GET ${W}/overview?range=1h`]: { body: withApp([]) } })
 			renderAt('/w1/servers/s1')
 			// 11.4 less 7 in use less the 1.1 kept free.
-			expect(await screen.findByText('3.3 GB room for new apps')).toBeInTheDocument()
+			expect(await screen.findByText('3.3 GB room for new apps.')).toBeInTheDocument()
 		})
 
 		it('says each app as used / limit, with its CPU, and nothing counted', async () => {
@@ -391,9 +420,10 @@ describe('one server', () => {
 				},
 			})
 			renderAt('/w1/servers/s1')
-			expect(await screen.findByRole('columnheader', { name: 'Memory used / limit' })).toBeInTheDocument()
-			expect(screen.getByText('0.8 GB / 2.0 GB')).toBeInTheDocument()
-			expect(screen.getByText('21%')).toBeInTheDocument()
+			const row = await screen.findByRole('article', { name: 'Telema' })
+			expect(within(row).getByText('Memory used / limit')).toBeInTheDocument()
+			expect(within(row).getByText('0.8 GB / 2.0 GB')).toBeInTheDocument()
+			expect(within(row).getByText('21%')).toBeInTheDocument()
 			expect(screen.queryByText(/counted/)).not.toBeInTheDocument()
 		})
 
@@ -542,6 +572,7 @@ describe('one server', () => {
 	it('the disk card draws its chart with the 90% line', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
+		await openHistory()
 		expect(await screen.findByLabelText('main-01 disk')).toBeInTheDocument()
 	})
 
@@ -549,6 +580,8 @@ describe('one server', () => {
 		api(server({ status: 'offline', latest: null, statusSentence: 'Not reporting since 09:00 (2 h).' }))
 		renderAt('/w1/servers/s1')
 		expect(await screen.findByText('Not reporting since 09:00 (2 h).')).toBeInTheDocument()
+		expect(screen.getByText('main-01 does not report now, so its memory is not known.')).toBeInTheDocument()
+		await openHistory()
 		expect(screen.getAllByText('No live data').length).toBeGreaterThan(0)
 	})
 
@@ -648,22 +681,25 @@ describe('one server', () => {
 			},
 		})
 		renderAt('/w1/servers/s1')
-		const here = await screen.findByRole('region', { name: 'What runs here' })
+		const here = await screen.findByRole('region', { name: 'Apps on this server' })
 		expect(await within(here).findByText(/could not be read/)).toBeInTheDocument()
-		expect(within(here).queryByText('No app runs here yet.')).not.toBeInTheDocument()
+		expect(within(here).queryByText('Nothing runs here yet.')).not.toBeInTheDocument()
 	})
 
 	it('an offline server draws no memory bar from stale numbers', async () => {
 		api(server({ status: 'offline', statusSentence: 'Not reporting.' }))
 		renderAt('/w1/servers/s1')
-		const here = await screen.findByRole('region', { name: 'What runs here' })
+		const here = await screen.findByRole('region', { name: 'Apps on this server' })
 		await within(here).findAllByRole('link', { name: /^Booking/ })
-		expect(here.querySelector('[data-part]')).toBeNull()
+		expect(here).toHaveTextContent('Booking')
+		expect(screen.getByText('main-01 does not report now, so its memory is not known.')).toBeInTheDocument()
+		expect(screen.queryByRole('img', { name: /^main-01 memory:/ })).not.toBeInTheDocument()
 	})
 
 	it('draws four cards, CPU, memory, disk and network, each with its chart', async () => {
 		api(server())
 		renderAt('/w1/servers/s1')
+		await openHistory()
 		expect(await screen.findByLabelText(/^main-01 CPU/)).toBeInTheDocument()
 		expect(await screen.findByLabelText('main-01 memory')).toBeInTheDocument()
 		expect(await screen.findByLabelText('main-01 network')).toBeInTheDocument()
