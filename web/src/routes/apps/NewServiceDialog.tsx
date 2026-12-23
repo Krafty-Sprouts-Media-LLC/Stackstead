@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import { projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
+import { Glyph } from '@/components/glyph'
 import { A } from '@/components/link'
 import { Button } from '@/components/ui/button'
 import {
@@ -49,7 +50,7 @@ export function NewServiceDialog({
 	return (
 		<>
 			<Dialog open={open} onOpenChange={onOpenChange}>
-				<DialogContent className="sm:max-w-xl">
+				<DialogContent icon="plus">
 					{open && (
 						<NewService
 							envId={envId}
@@ -117,7 +118,7 @@ function NewService({
 		[
 			'compose',
 			'From a Compose file',
-			'Paste or upload a Compose file and the small files it mounts. Each part becomes a service, staged until the first deploy.',
+			'Paste or upload a Compose file and the small files it mounts. Each of its services becomes a part.',
 			'ph-stack',
 		],
 		...(atLeast(w.role, 'admin')
@@ -148,10 +149,10 @@ function NewService({
 	return (
 		<>
 			<DialogHeader>
-				<DialogTitle>New service{env ? ` in ${env.name}` : ''}</DialogTitle>
-				<DialogDescription>Choose where it comes from. Nothing runs until you deploy it.</DialogDescription>
+				<DialogTitle>Add a part{env ? ` to ${env.name}` : ''}</DialogTitle>
+				<DialogDescription>Nothing runs until you deploy it.</DialogDescription>
 			</DialogHeader>
-			<div className="grid gap-2">
+			<div className="grid gap-2.5">
 				{choices.map(([k, title, desc, icon]) => (
 					<button
 						key={k}
@@ -165,13 +166,19 @@ function NewService({
 										? openCompose()
 										: openDatabase()
 						}
-						className="flex items-start gap-3 rounded-lg border p-3 text-left hover:border-foreground/40 hover:bg-sunken"
+						className="group flex items-center gap-3.25 rounded-11 border border-line p-3.25 text-left hover:border-brand-edge hover:bg-brand-soft"
 					>
-						<Icon name={icon} className="mt-0.5 size-5 text-ink-3" />
-						<span>
-							<span className="block text-ui font-semibold">{title}</span>
-							<span className="text-note text-ink-3">{desc}</span>
+						<span
+							aria-hidden
+							className="grid size-8.25 shrink-0 place-items-center rounded-10 bg-brand-soft text-brand group-hover:bg-surface"
+						>
+							<Icon name={icon} className="size-4.5" />
 						</span>
+						<span className="min-w-0 flex-1">
+							<span className="block text-ui font-name">{title}</span>
+							<span className="mt-0.5 block text-note text-ink-2">{desc}</span>
+						</span>
+						<Glyph name="right" size="sm" className="shrink-0 text-ink-3 group-hover:text-brand" />
 					</button>
 				))}
 			</div>

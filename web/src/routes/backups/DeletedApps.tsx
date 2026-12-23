@@ -79,7 +79,7 @@ function RestoreDialog({ ws, a, onClose }: { ws: string; a: DeletedApp | null; o
 				}
 			}}
 		>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent icon="undo">
 				<DialogHeader>
 					<DialogTitle>Restore {a?.name} into a new app</DialogTitle>
 					<DialogDescription>

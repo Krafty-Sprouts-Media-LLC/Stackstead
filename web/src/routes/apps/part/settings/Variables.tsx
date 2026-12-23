@@ -356,7 +356,7 @@ export function AddVariable({
 				onOpenChange(o)
 			}}
 		>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent icon="braces">
 				<DialogHeader>
 					<DialogTitle>Add or change a variable</DialogTitle>
 					<DialogDescription>
@@ -439,7 +439,7 @@ export function AddVariable({
 					<FormError>{error}</FormError>
 				</div>
 				<DialogFooter>
-					<Button variant="ghost" onClick={() => onOpenChange(false)}>
+					<Button variant="outline" onClick={() => onOpenChange(false)}>
 						Cancel
 					</Button>
 					<Button disabled={!NAME.test(name) || busy} onClick={save}>

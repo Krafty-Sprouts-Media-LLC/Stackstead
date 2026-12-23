@@ -324,6 +324,10 @@ describe("an app's Overview, v10", () => {
 			[`GET ${W}/projects/p1/map?env=e1`]: { body: map },
 		})
 		renderAt('/w1/apps/p1')
+		// Only the worst shows until the rest is asked for, so the app stays in view (#2169).
+		const more = await screen.findByRole('button', { name: '1 more thing needs you' })
+		expect(screen.queryByRole('article', { name: "main-01's disk is filling" })).not.toBeInTheDocument()
+		await userEvent.click(more)
 		await screen.findByRole('article', { name: "main-01's disk is filling" })
 		const tones = screen.getAllByRole('article').map((x) => x.getAttribute('data-tone'))
 		expect(tones.slice(0, 2)).toEqual(['err', 'warn'])

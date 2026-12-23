@@ -102,6 +102,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const [details, setDetails] = useState(false)
 	const [adding, setAdding] = useState(false)
 	const [addingEnv, setAddingEnv] = useState(false)
+	const [allTrouble, setAllTrouble] = useState(false)
 	const [copiesOpen, setCopiesOpen] = useState<boolean | null>(null)
 	const ownParts = (map.data?.parts ?? []).filter((x) => x.kind !== 'outside')
 	// The last hour of the part visitors reach: the requests a minute beside Visitors.
@@ -167,6 +168,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 			(a) => a.state === 'open' && a.serviceId && parts.some((x) => x.id === a.serviceId),
 		),
 	].sort((a, b) => Number(alertStrip(a).tone === 'warn') - Number(alertStrip(b).tone === 'warn'))
+	const strips = groupStrips(mine)
 	const todos = (notes.data ?? []).filter((n) => n.kind === 'todo')
 	const todoLeft = todos.filter((n) => !n.doneAt).length
 	const exceptions = (notes.data ?? []).filter((n) => n.kind === 'exception')
@@ -199,10 +201,11 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 			<AppTop p={p} env={env} tab="overview" />
 
 			<div data-v7="dash" className="mt-6 grid min-w-0 grid-cols-1 gap-5 max-page:mt-4.5 max-page:gap-3.75">
-				{/* One warning per cause: parts whose backups fail for one reason share it (#1637). A
+				{/* The worst one, and the rest on request: five of them pushed the app off the screen (#2169).
+				    One warning per cause: parts whose backups fail for one reason share it (#1637). A
 				    warning of one alert reads as that alert does: a disk forecast is the server's,
 				    amber until it is an outage, with its own action (#1798). */}
-				{groupStrips(mine).map((s) => {
+				{(allTrouble ? strips : strips.slice(0, 1)).map((s) => {
 					const one = s.alerts.length === 1 ? alertStrip(s.alerts[0]) : null
 					return (
 						<Warning
@@ -233,6 +236,20 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 						</Warning>
 					)
 				})}
+
+				{strips.length > 1 && (
+					<button
+						type="button"
+						aria-expanded={allTrouble}
+						onClick={() => setAllTrouble((x) => !x)}
+						className="-mt-2 inline-flex items-center gap-1.5 justify-self-start rounded-8 px-2 py-1 text-note font-jump text-brand hover:bg-brand-soft"
+					>
+						<Glyph name={allTrouble ? 'minus' : 'plus'} size="sm" />
+						{allTrouble
+							? 'Show only the first'
+							: `${strips.length - 1} more ${strips.length === 2 ? 'thing needs' : 'things need'} you`}
+					</button>
+				)}
 
 				{owner && freshData && (
 					<Warning

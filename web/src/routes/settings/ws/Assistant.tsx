@@ -152,7 +152,7 @@ function ProviderDialog({
 }) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="sparkle">
 				<DialogHeader className="pr-8">
 					<DialogTitle>The assistant's provider</DialogTitle>
 					<DialogDescription>Your own key, stored sealed on the control server.</DialogDescription>

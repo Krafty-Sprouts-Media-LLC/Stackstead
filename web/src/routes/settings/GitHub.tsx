@@ -265,7 +265,7 @@ function WhereCodeLives({
 	const [org, setOrg] = useState('')
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="github">
 				<DialogHeader>
 					<DialogTitle>Where is your code?</DialogTitle>
 					<DialogDescription>
