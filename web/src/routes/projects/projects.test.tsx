@@ -182,11 +182,11 @@ describe('project sections (backups, shared variables, settings)', () => {
 		renderAt('/w1/apps/p1/settings')
 		// Renaming is General's, not the Danger zone's (ruling 2026-11-29).
 		await screen.findByRole('region', { name: 'General' })
-		expect(screen.getByRole('button', { name: 'Change Name' })).toBeInTheDocument()
+		expect(screen.getByRole('textbox', { name: 'App name' })).toBeEnabled()
 		cleanup()
 		renderAt('/w1/apps/p1/settings?sec=danger')
 		const danger = await screen.findByRole('region', { name: 'Danger zone' })
-		expect(within(danger).queryByRole('button', { name: 'Change Name' })).not.toBeInTheDocument()
+		expect(within(danger).queryByRole('textbox', { name: 'App name' })).not.toBeInTheDocument()
 		const line = document.getElementById('set-deleteApp') as HTMLElement
 		expect(within(line).getByRole('button', { name: 'Delete' })).toBeDisabled()
 	})

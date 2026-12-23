@@ -4,18 +4,21 @@
 // the owners' switch for terminals on the server (Phase 9). Each line saves by
 // itself. Lines Stackstead does not manage on a server yet are marked Coming
 // soon; what the proxy always does is said as it is.
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { BrushCleaningIcon, HammerIcon, LockIcon, ShieldIcon, TriangleAlertIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import type { Server } from '@/api/types'
 import { useMe } from '@/auth/session'
 import { Confirm } from '@/components/confirm'
 import { gb } from '@/lib/format'
+import { LoadLine } from '@/routes/servers/fleet'
 import type { Line, SettingsSection } from '@/routes/settings/engine'
-import { SettingsPane7 } from '@/routes/settings/settings-pane7'
+import { SettingsAside } from '@/routes/settings/settings-aside'
+import { SettingsPane } from '@/routes/settings/settings-pane'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** One server's build limits (internal/servers BuildLimits). */
@@ -48,6 +51,11 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 	const [removing, setRemoving] = useState(false)
 	const [clearing, setClearing] = useState(false)
 	const path = `/api/v1/workspaces/${w.id}/servers/${s.id}`
+	const home = `/${w.id}/servers/${encodeURIComponent(s.name)}`
+	const projects = useQuery(projectsQuery(w.id))
+	const apps = projects.data?.filter((p) =>
+		p.environments.some((e) => e.serverId === s.id || e.serverName === s.name),
+	).length
 	const refresh = () => qc.invalidateQueries({ queryKey: ['servers', w.id] })
 	const notAdmin = admin ? undefined : 'Owners and admins change it.'
 	const b = s.builds
@@ -378,7 +386,47 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 
 	return (
 		<>
-			<SettingsPane7 sections={sections} current={sec} thing={s.name} />
+			<SettingsPane
+				of={{
+					title: 'Server settings',
+					name: s.name,
+					heading: 'Server settings',
+					back: { name: `Back to ${s.name}`, href: home },
+				}}
+				sections={sections}
+				current={sec}
+				hrefFor={(id) => `${home}/settings?sec=${id}`}
+				aside={
+					<SettingsAside
+						title={s.name}
+						icon="server"
+						links={[
+							{
+								name: 'Server overview',
+								value: apps === undefined ? s.name : `${apps} ${apps === 1 ? 'app' : 'apps'}`,
+								href: home,
+								icon: 'dashboard',
+							},
+						]}
+					>
+						{s.latest && (
+							<div className="border-b border-line px-5.5 pt-1.25 pb-4.5 max-page:px-4">
+								<LoadLine of={s.name} name="CPU" pct={s.latest.cpuPct} />
+								<LoadLine
+									of={s.name}
+									name="Memory"
+									pct={(100 * s.latest.memUsedBytes) / Math.max(1, s.memTotalBytes)}
+								/>
+								<LoadLine
+									of={s.name}
+									name="Disk"
+									pct={(100 * s.latest.diskUsedBytes) / Math.max(1, s.diskTotalBytes)}
+								/>
+							</div>
+						)}
+					</SettingsAside>
+				}
+			/>
 			<Confirm
 				open={clearing}
 				onOpenChange={setClearing}

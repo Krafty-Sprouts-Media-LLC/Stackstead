@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Account, Member, Role } from '@/api/types'
@@ -245,80 +245,74 @@ describe('people (instance admins)', () => {
 	})
 })
 
-describe('Settings in the redesign', () => {
+describe('Settings, one group a page, with the groups in the column', () => {
 	it("the control server's page holds everyone on the installation and every workspace", async () => {
 		api('owner', team, {}, true)
 		renderAt('/w1/control/settings?sec=people')
-		expect(await screen.findByRole('heading', { level: 1, name: /^The control server/ })).toBeInTheDocument()
+		expect(
+			await screen.findByRole('heading', { level: 1, name: 'Control server settings' }),
+		).toBeInTheDocument()
 		expect(await screen.findByRole('heading', { name: /People on this installation/ })).toBeInTheDocument()
-		const sections = screen.getByRole('navigation', { name: 'Groups' })
-		expect(within(sections).getByRole('button', { name: 'People on this installation' })).toHaveAttribute(
+		const groups = await screen.findByRole('list', { name: 'Groups' })
+		expect(within(groups).getByRole('link', { name: 'People on this installation' })).toHaveAttribute(
 			'aria-current',
-			'true',
+			'page',
 		)
-		expect(within(sections).getByRole('button', { name: 'Workspaces' })).toBeInTheDocument()
+		expect(within(groups).getByRole('link', { name: 'Workspaces' })).toBeInTheDocument()
 	})
 
 	it("the workspace's Settings are the drawing's groups, the shown one current", async () => {
 		api('owner', team)
 		renderAt('/w1/settings/account')
-		const nav = await screen.findByRole('navigation', { name: 'Groups' })
-		expect(within(nav).getByRole('button', { name: /^Your account/ })).toHaveAttribute('aria-current', 'true')
+		const groups = await screen.findByRole('list', { name: 'Groups' })
+		expect(within(groups).getByRole('link', { name: /^Your account/ })).toHaveAttribute(
+			'aria-current',
+			'page',
+		)
 		for (const name of ['General', 'People', 'GitHub', 'Where alerts go', 'Mail'])
-			expect(within(nav).getByRole('button', { name: new RegExp(`^${name}`) })).toBeInTheDocument()
-		expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
+			expect(within(groups).getByRole('link', { name: new RegExp(`^${name}`) })).toBeInTheDocument()
+		expect(screen.getByRole('heading', { level: 1, name: 'Workspace settings' })).toBeInTheDocument()
 	})
 
-	it('at the end of the page the last group is marked, though its heading never reaches the top', async () => {
+	it('a group in the column opens on its own, in place of the one before', async () => {
 		api('owner', team)
-		renderAt('/w1/settings/account')
-		const nav = await screen.findByRole('navigation', { name: 'Groups' })
-		const main = document.querySelector('main') as HTMLElement
-		Object.defineProperty(main, 'scrollHeight', { configurable: true, value: 2000 })
-		Object.defineProperty(main, 'clientHeight', { configurable: true, value: 800 })
-		Object.defineProperty(main, 'scrollTop', { configurable: true, value: 1200 })
-		// Each group 500px below the last: the last heading stays low on the screen.
-		document.querySelectorAll<HTMLElement>('.s7-sec').forEach((sec, i) => {
-			sec.getBoundingClientRect = () => ({ top: i * 500 - 1200 }) as DOMRect
-		})
-		fireEvent.scroll(main)
-		const groups = within(nav).getAllByRole('button')
-		await waitFor(() => expect(groups.at(-1)).toHaveAttribute('aria-current', 'true'))
-		expect(groups[0]).not.toHaveAttribute('aria-current')
+		const router = renderAt('/w1/settings')
+		expect(await screen.findByRole('region', { name: 'General' })).toBeInTheDocument()
+		const groups = await screen.findByRole('list', { name: 'Groups' })
+		await userEvent.click(within(groups).getByRole('link', { name: 'GitHub' }))
+		expect(await screen.findByRole('region', { name: 'GitHub' })).toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'General' })).not.toBeInTheDocument()
+		expect(router.state.location.pathname).toBe('/w1/settings/github')
 	})
 
 	it('a non-admin is not offered the control server page', async () => {
 		api('owner', team)
 		renderAt('/w1/settings/people')
-		const nav = await screen.findByRole('navigation', { name: 'Groups' })
-		expect(within(nav).getByRole('button', { name: /^People/ })).toBeInTheDocument()
-		expect(within(nav).queryByText(/control server/i)).not.toBeInTheDocument()
+		const groups = await screen.findByRole('list', { name: 'Groups' })
+		expect(within(groups).getByRole('link', { name: /^People/ })).toBeInTheDocument()
+		expect(within(groups).queryByText(/control server/i)).not.toBeInTheDocument()
 	})
 
-	it('every group is on one page, with no line that says Coming soon', async () => {
-		api('owner', team)
-		renderAt('/w1/settings')
-		const general = await screen.findByRole('region', { name: 'General' })
-		expect(general).toBeInTheDocument()
-		for (const name of ['People', 'GitHub', 'Your account'])
-			expect(screen.getByRole('region', { name })).toBeInTheDocument()
-		expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()
-	})
-
-	it('Find a setting narrows the groups to what matches', async () => {
+	it('a search looks through every group, and a group in the column ends it', async () => {
 		api('owner', team)
 		renderAt('/w1/settings')
 		await screen.findByRole('region', { name: 'General' })
-		await userEvent.type(screen.getByRole('searchbox', { name: 'Find a setting' }), 'zzzz-nothing')
+		const box = screen.getByRole('searchbox', { name: 'Search all settings' })
+		await userEvent.type(box, 'zzzz-nothing')
 		expect(await screen.findByText('No setting called that.')).toBeInTheDocument()
 		expect(screen.queryByRole('region', { name: 'General' })).not.toBeInTheDocument()
+		// The group that was open ends the search too, though its address does not change.
+		const groups = screen.getByRole('list', { name: 'Groups' })
+		await userEvent.click(within(groups).getByRole('link', { name: 'General' }))
+		expect(await screen.findByRole('region', { name: 'General' })).toBeInTheDocument()
+		expect(box).toHaveValue('')
 	})
 
-	it('Only what I changed says when everything is on its default', async () => {
+	it('Changed only says when everything is on its default', async () => {
 		api('owner', team)
 		renderAt('/w1/settings')
 		await screen.findByRole('region', { name: 'General' })
-		await userEvent.click(screen.getByRole('button', { name: 'Only what I changed' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Changed only' }))
 		expect(
 			await screen.findByText('Everything in Harbour & Pine is still on its default.'),
 		).toBeInTheDocument()

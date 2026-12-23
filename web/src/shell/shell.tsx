@@ -430,6 +430,8 @@ function saveFold(folded: boolean) {
 
 function Frame({ children }: { children: ReactNode }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
+	// Settings opens its groups by the address's search part (?sec=), on the same path.
+	const search = useRouterState({ select: (s) => s.location.searchStr })
 	const ws = useWorkspace()
 	const shown = useShellWorkspace()
 	const narrow = useNarrow()
@@ -505,7 +507,7 @@ function Frame({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		setOpen(false)
 		setHeld(false)
-	}, [path])
+	}, [path, search])
 	// Ctrl K (Cmd K on a Mac) opens Search anything on every page.
 	useEffect(() => {
 		const onKey = (e: globalThis.KeyboardEvent) => {

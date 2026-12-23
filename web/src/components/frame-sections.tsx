@@ -36,7 +36,9 @@ export function FrameSectionsProvider({ children }: { children: ReactNode }) {
 	const [sections, setSections] = useState<FrameSections | null>(null)
 	return (
 		<SetCtx.Provider value={setSections}>
-			<GetCtx.Provider value={sections}>{children}</GetCtx.Provider>
+			<GetCtx.Provider value={sections}>
+				<FrameSettingsProvider>{children}</FrameSettingsProvider>
+			</GetCtx.Provider>
 		</SetCtx.Provider>
 	)
 }
@@ -80,4 +82,81 @@ export function useFrameSections(sections: FrameSections): boolean {
 		return () => set(null)
 	}, [set, stable])
 	return set != null
+}
+
+// --- Settings (redesign/v10 preferences.js prefsMenu82) ---------------------------------------
+// On a Settings page the column lists the settings groups instead of the page's sections, and, for
+// an app, its parts. The page hands them over the same way.
+
+/** One group of settings in the column. */
+export interface SettingsGroupLink {
+	id: string
+	name: string
+	href: string
+	icon: GlyphName
+	current: boolean
+	/** Something in it differs from its default. */
+	changed?: boolean
+	danger?: boolean
+}
+
+/** One part of an app, with settings of its own. */
+export interface SettingsPartLink {
+	id: string
+	name: string
+	href: string
+	icon: GlyphName
+	tone: 'ok' | 'warn' | 'err' | 'run' | 'off'
+	word: string
+	current: boolean
+}
+
+/** What a Settings page hands the frame. */
+export interface FrameSettings {
+	/** Out of Settings: "Back to Telema". */
+	back: { name: string; href: string }
+	/** Over the groups: "App settings", or the part whose groups they are. */
+	heading: string
+	/** From a part's settings to the app's. */
+	up?: { name: string; href: string }
+	groups: SettingsGroupLink[]
+	parts?: SettingsPartLink[]
+}
+
+interface SettingsHold {
+	menu: FrameSettings | null
+	setMenu: (m: FrameSettings | null) => void
+	/** Counts the presses on the menu's links: each one ends a search (redesign/v10 ACT.prefLink82). */
+	picks: number
+	pick: () => void
+}
+
+const SettingsCtx = createContext<SettingsHold | null>(null)
+
+/** Holds the settings groups the page on screen hands the frame. */
+function FrameSettingsProvider({ children }: { children: ReactNode }) {
+	const [menu, setMenu] = useState<FrameSettings | null>(null)
+	const [picks, setPicks] = useState(0)
+	const hold = useMemo(() => ({ menu, setMenu, picks, pick: () => setPicks((n) => n + 1) }), [menu, picks])
+	return <SettingsCtx.Provider value={hold}>{children}</SettingsCtx.Provider>
+}
+
+/** The settings groups on screen, if the page is a Settings page, and what a press on one does. */
+export function useShownSettings(): { menu: FrameSettings | null; pick: () => void } {
+	const hold = useContext(SettingsCtx)
+	return { menu: hold?.menu ?? null, pick: hold?.pick ?? (() => {}) }
+}
+
+/** Hands the page's settings groups to the frame while it is shown. `listed` is false in a page drawn alone. */
+export function useFrameSettings(menu: FrameSettings): { listed: boolean; picks: number } {
+	const hold = useContext(SettingsCtx)
+	const set = hold?.setMenu
+	const key = JSON.stringify(menu)
+	const stable = useMemo(() => JSON.parse(key) as FrameSettings, [key])
+	useEffect(() => {
+		if (!set) return
+		set(stable)
+		return () => set(null)
+	}, [set, stable])
+	return { listed: hold != null, picks: hold?.picks ?? 0 }
 }

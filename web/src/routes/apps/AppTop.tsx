@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { alertsQuery } from '@/api/alerts'
 import { appMapQuery, DATA_ROLES } from '@/api/app-map'
-import { type Project, workspaceDeploymentsQuery } from '@/api/apps'
+import { type Environment, type Project, workspaceDeploymentsQuery } from '@/api/apps'
 import { restartEnvironment } from '@/api/restart'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Dot, type DotTone } from '@/components/dot'
@@ -120,7 +120,6 @@ export function AppTop({
 			['queued', 'running', 'waiting'].includes(d.status),
 	)
 	const base = `/${w.id}/apps/${p.slug ?? p.id}`
-	const production = envs.find(isProduction)
 	const live = liveCommits(deps.data ?? [], p.id)
 	const q = current && envs.length > 1 ? `?env=${encodeURIComponent(current.name)}` : ''
 
@@ -341,30 +340,12 @@ export function AppTop({
 				marks={never ? undefined : tabMarks(waiting ?? [])}
 			/>
 
-			{envs.length > 1 && current && !isProduction(current) && (
-				<div className="mt-4">
-					<Problem
-						tone="idea"
-						title={`You are looking at ${current.name}`}
-						cause={
-							<>
-								{current.gitBranch ? `Follows ${current.gitBranch}` : 'Follows no branch'}
-								{current.serverName ? ` on ${current.serverName}` : ''}. Its parts, data and variables are its
-								own: nothing you do here touches production.
-							</>
-						}
-					>
-						{production && (
-							<Go
-								href={`${base}${tab === 'overview' ? '' : `/${tab}`}?env=${encodeURIComponent(production.name)}`}
-								className="inline-flex h-7 items-center rounded-lg border border-line-strong bg-surface px-2.5 text-ui font-medium hover:bg-sunken"
-							>
-								Back to production
-							</Go>
-						)}
-					</Problem>
-				</div>
-			)}
+			<CopyNotice
+				envs={envs}
+				current={current}
+				hrefFor={(e) => `${base}${tab === 'overview' ? '' : `/${tab}`}?env=${encodeURIComponent(e.name)}`}
+				className="mt-4"
+			/>
 
 			{dev && current && (
 				<>
@@ -388,6 +369,47 @@ export function AppTop({
 				<AddEnvironmentDialog ws={w.id} p={p} from={current} open={addingEnv} onOpenChange={setAddingEnv} />
 			)}
 		</>
+	)
+}
+
+/** Says that a copy of the app is on screen, not production, with the way back. */
+export function CopyNotice({
+	envs,
+	current,
+	hrefFor,
+	className,
+}: {
+	envs: Environment[]
+	current?: Environment
+	/** The page on screen, for another copy. */
+	hrefFor: (e: Environment) => string
+	className?: string
+}) {
+	if (envs.length < 2 || !current || isProduction(current)) return null
+	const production = envs.find(isProduction)
+	return (
+		<div className={className}>
+			<Problem
+				tone="idea"
+				title={`You are looking at ${current.name}`}
+				cause={
+					<>
+						{current.gitBranch ? `Follows ${current.gitBranch}` : 'Follows no branch'}
+						{current.serverName ? ` on ${current.serverName}` : ''}. Its parts, data and variables are its
+						own: nothing you do here touches production.
+					</>
+				}
+			>
+				{production && (
+					<Go
+						href={hrefFor(production)}
+						className="inline-flex h-7 items-center rounded-lg border border-line-strong bg-surface px-2.5 text-ui font-medium hover:bg-sunken"
+					>
+						Back to production
+					</Go>
+				)}
+			</Problem>
+		</div>
 	)
 }
 

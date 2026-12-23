@@ -217,11 +217,13 @@ export function PlatformBackup() {
 					</Button>
 				</LineRow>
 			</Section>
-			<Channels
-				base="/api/v1/instance/notifications/channels"
-				title="Channels for this installation"
-				note="Where Stackstead tells the instance admins its own backup failed."
-			/>
+			<div className="-mx-5.5 border-t border-line px-5.5 pt-4.5 pb-2 max-page:-mx-4 max-page:px-4">
+				<Channels
+					base="/api/v1/instance/notifications/channels"
+					title="Channels for this installation"
+					note="Where Stackstead tells the instance admins its own backup failed."
+				/>
+			</div>
 			<Dialog open={editing} onOpenChange={setEditing}>
 				<DialogContent className="sm:max-w-lg">
 					<DialogHeader>
