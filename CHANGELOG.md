@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-23
+
+Settings in the new design. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **Settings in the new design** (#2046, step 6 of the v10 redesign): the Settings of an app and its parts, a server, the control server and the workspace. Every setting is still there, at the same address.
