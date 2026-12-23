@@ -2129,7 +2129,7 @@ describe('Add an app, memory against the measured room (#2050)', () => {
 		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
 		const picker = await screen.findByRole('combobox', { name: /^Memory for / })
 		await userEvent.click(picker)
-		expect(screen.getByRole('option', { name: '384 MB' })).toHaveAttribute('aria-selected', 'true')
+		expect(await screen.findByRole('option', { name: '384 MB' })).toHaveAttribute('aria-selected', 'true')
 		expect(screen.queryByRole('option', { name: '256 MB' })).toBeNull()
 		expect(screen.queryByRole('option', { name: '128 MB' })).toBeNull()
 		expect(
