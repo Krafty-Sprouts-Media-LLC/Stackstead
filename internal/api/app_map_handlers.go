@@ -18,6 +18,7 @@ import (
 	"github.com/robfig/cron/v3"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
@@ -81,6 +82,11 @@ type mapPart struct {
 	// SampledAt is when its newest sample (the figures above) was taken on the
 	// server, so the page can say how old they are; left out with none (#1795).
 	SampledAt *time.Time `json:"sampledAt,omitempty"`
+	// CPULine and MemLine are its last ten minutes, one point every 15 seconds,
+	// oldest first, for its small graph (#2155); null where nothing was measured,
+	// left out when nothing was in those minutes.
+	CPULine []*float64 `json:"cpuLine,omitempty"`
+	MemLine []*float64 `json:"memLine,omitempty"`
 	// LastRun is a scheduled job's newest run and NextRun when it runs next,
 	// by its schedule in UTC as the helper runs it: between runs it waits (#1712).
 	LastRun *mapRun    `json:"lastRun,omitempty"`
@@ -293,6 +299,18 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 			parts[i].Domains = append(parts[i].Domains, t)
 			parts[i].Public = true
 		}
+	}
+	ids := make([]uuid.UUID, len(parts))
+	for i := range parts {
+		ids[i] = parts[i].ID
+	}
+	lines, err := metrics.Recent(ctx, s.Pool, ids, s.Now())
+	if err != nil {
+		return nil, err
+	}
+	for i := range parts {
+		l := lines[parts[i].ID]
+		parts[i].CPULine, parts[i].MemLine = l.CPU, l.Mem
 	}
 	// A proxy in front of nothing is the app itself, serving its own pages.
 	others := 0

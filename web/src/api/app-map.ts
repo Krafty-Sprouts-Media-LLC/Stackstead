@@ -42,6 +42,12 @@ export interface MapPart {
 	/** When its newest sample was taken on the server (#1795); absent with none in the last 5 minutes. */
 	sampledAt?: string
 	cpuPct: number | null
+	/**
+	 * Its last ten minutes for its small graph, one point every 15 seconds, oldest first (#2155):
+	 * null where nothing was measured, absent with no readings at all then.
+	 */
+	cpuLine?: (number | null)[]
+	memLine?: (number | null)[]
 	reaches: string[]
 	/** How its new copies show they are ready; `stays-up` is no check: only running is known. */
 	healthKind?: string

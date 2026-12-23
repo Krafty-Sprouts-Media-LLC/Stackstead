@@ -20,7 +20,7 @@ export interface OverviewPart {
 
 /** GET /api/v1/workspaces/{ws}/overview. */
 export interface Overview {
-	range: '1h' | '24h' | '7d'
+	range: '1h' | '24h' | '7d' | '30d'
 	stepSeconds: number
 	times: string[]
 	traffic: { requests: Values; r5xx: Values; p50Ms: Values }
@@ -29,6 +29,8 @@ export interface Overview {
 	lastMinute: { requests: number; failedPct: number; p50Ms: number | null }
 	/** Each app's requests in the newest complete minute, by project id; an app with none reported is left out. */
 	appRequests?: Record<string, number>
+	/** The same for each complete minute of the last hour, oldest first (#2109); null where nothing was measured. */
+	appLines?: Record<string, Values>
 	/** The proxies' certificates for the addresses the person sees (Home's Certificates). Absent from an older server. */
 	certificates?: { count: number; notValid: number; nextRenewAt: string | null }
 	servers: { id: string; apps: { projectId: string; name: string; parts: OverviewPart[] }[] }[]

@@ -2,9 +2,9 @@
 // menu lists only what is built, counts what is open and running, pins apps and folds; the top bar
 // says where you are; an app's and a server's own column lists the sections its page lists, kept to
 // what the person's role may open.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
@@ -125,6 +125,13 @@ const deploying = (): Record<string, Reply> => ({
 })
 
 /** Sets the screen's width for the frame's own check (matchMedia max-width 1000px). */
+/** Moves the mouse on an element: jsdom does not carry how far it moved. */
+function move(el: Element, movementX: number, movementY: number) {
+	const e = createEvent.pointerMove(el)
+	Object.defineProperties(e, { movementX: { value: movementX }, movementY: { value: movementY } })
+	fireEvent(el, e)
+}
+
 function phone(on: boolean) {
 	window.matchMedia = (query: string) =>
 		({
@@ -246,14 +253,14 @@ describe('the workspace menu, v10 (redesign/v10 navigation.js global82)', () => 
 		renderAt('/w1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
 		const first = await within(nav).findByRole('link', { name: /^Delta/ })
-		expect(first).toHaveTextContent('1')
+		expect(within(first).getByRole('img', { name: /needs you/ })).toBeInTheDocument()
 		const pinned = () =>
 			within(nav)
 				.getAllByRole('link')
 				.filter((a) => a.getAttribute('href')?.match(/^\/w1\/apps\/p\d$/))
 				.map((a) => a.textContent?.match(/Alpha|Bravo|Charlie|Delta|Echo|Foxtrot|Golf/)?.[0])
 		expect(pinned()).toEqual(['Delta', 'Alpha', 'Bravo', 'Charlie', 'Echo'])
-		await userEvent.click(within(nav).getByRole('button', { name: 'Choose the pinned apps' }))
+		await userEvent.click(within(nav).getByRole('button', { name: 'Manage pinned apps' }))
 		const dialog = await screen.findByRole('dialog', { name: 'Pinned apps' })
 		await userEvent.click(within(dialog).getByRole('button', { name: /Golf/ }))
 		await userEvent.click(within(dialog).getByRole('button', { name: /Alpha/ }))
@@ -437,26 +444,38 @@ describe('the workspace menu, v10 (redesign/v10 navigation.js global82)', () => 
 		localStorage.removeItem('stackstead.menu.folded')
 	})
 
-	it("stays folded while the pointer is on it or on the page's own menu, and names its icons (#2122)", async () => {
-		vi.stubGlobal('matchMedia', (q: string) => ({
-			matches: q.includes('hover'),
-			addEventListener: () => {},
-			removeEventListener: () => {},
-		}))
+	it('opens when the mouse settles on the strip, and closes when it leaves (#2156)', async () => {
 		api('owner')
 		renderAt('/w1/apps/p1')
 		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
-		const side = screen.getByRole('complementary', { name: 'Sidebar' })
 		const apps = within(nav).getByRole('link', { name: 'Apps' })
 		expect(apps).toHaveAttribute('data-tip', 'Apps')
-		for (const el of [apps, side]) {
-			fireEvent.pointerMove(el, { movementX: 4, movementY: 4 })
-			await new Promise((r) => setTimeout(r, 350))
-			expect(nav).not.toHaveAttribute('data-wide')
-		}
-		await userEvent.click(screen.getByRole('button', { name: 'Menu' }))
-		expect(nav).toHaveAttribute('data-wide', 'true')
-		vi.unstubAllGlobals()
+		move(apps, 0, 2)
+		expect(nav).not.toHaveAttribute('data-wide')
+		await waitFor(() => expect(nav).toHaveAttribute('data-wide', 'true'))
+		move(screen.getByRole('main'), 9, 0)
+		await waitFor(() => expect(nav).not.toHaveAttribute('data-wide'))
+	})
+
+	it("stays closed when the mouse only crosses it, is on the page's own menu, or does not move (#2122)", async () => {
+		api('owner')
+		renderAt('/w1/apps/p1')
+		const nav = await screen.findByRole('navigation', { name: 'Stackstead' })
+		const apps = within(nav).getByRole('link', { name: 'Apps' })
+		const wait = () => new Promise((r) => setTimeout(r, 350))
+		// Crossing: fast sideways, then out.
+		move(apps, 20, 1)
+		fireEvent.pointerLeave(nav)
+		await wait()
+		expect(nav).not.toHaveAttribute('data-wide')
+		// On the app's own menu.
+		move(screen.getByRole('complementary', { name: 'Sidebar' }), 1, 1)
+		await wait()
+		expect(nav).not.toHaveAttribute('data-wide')
+		// The page changed under a still mouse.
+		move(apps, 0, 0)
+		await wait()
+		expect(nav).not.toHaveAttribute('data-wide')
 	})
 
 	it('Escape closes the strip the keyboard opened, and gives the keyboard to the Menu button', async () => {

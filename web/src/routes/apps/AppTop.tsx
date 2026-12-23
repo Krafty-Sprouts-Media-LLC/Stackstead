@@ -35,6 +35,7 @@ import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
 import { partBackups, partsOnServer, partTrouble, unreachableServers } from '@/routes/apps/trouble'
 import { type DeployUnit, unitsOf } from '@/routes/services/queries'
+import { PinButton } from '@/shell/side-lists'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const ago = (iso: string) => {
@@ -266,6 +267,7 @@ export function AppTop({
 									<span className="max-md:hidden">Ask</span>
 								</Button>
 							)}
+							<PinButton ws={w.id} id={p.id} name={p.name} />
 							{deployButton}
 							<div className="relative">
 								<DropdownMenu>

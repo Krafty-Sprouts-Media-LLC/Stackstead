@@ -11,6 +11,12 @@ describe('TrendChart shapes', () => {
 		)
 	})
 
+	it('draws a reading alone as a dot, and carries the line across quiet steps only (#2157)', () => {
+		expect(trendPath([1, null, 1], 0, 2)).toBe('M0.00 90.00L0.00 90.00M1000.00 90.00L1000.00 90.00')
+		expect(trendArea([1, null, 1], 0, 2)).toBe('')
+		expect(trendPath([1, null, 1], 0, 2, [false, true, false])).toBe('M0.00 90.00L1000.00 90.00')
+	})
+
 	it('draws nothing where nothing was measured', () => {
 		expect(trendArea([null, null], 0, 1)).toBe('')
 	})

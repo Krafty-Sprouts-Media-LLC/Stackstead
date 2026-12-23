@@ -1,7 +1,7 @@
 // The chosen part beside an app's Architecture (redesign/v10 overview.js inspector81, orbit.js
 // orbitHistory82; IMPLEMENTATION.md section 4): its name and state, what it uses now (memory as
 // used of its limit), how many times it stopped in the last 24 hours, its copies, its CPU or
-// memory over the last hour, the parts it is linked to, and its own actions. Details opens the
+// memory over the last ten minutes, the parts it is linked to, and its own actions. Details opens the
 // whole part under the pair (part-panel.tsx): every link, Restart, how to connect, a database's
 // own numbers, users, updates and going back in time, and Look inside where its engine has it.
 import { useQuery } from '@tanstack/react-query'
@@ -10,9 +10,9 @@ import type { MapPart } from '@/api/app-map'
 import { serviceMetricsQuery } from '@/api/observe'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
+import { MiniLine } from '@/components/mini-line'
 import { Jump, Panel, StateBadge } from '@/components/panel'
 import { Seg } from '@/components/seg'
-import { trendArea, trendPath } from '@/components/trend-chart'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { hueOf, type OrbitPart } from '@/routes/apps/orbit'
@@ -28,46 +28,6 @@ export function canLookInside(p: MapPart, developer: boolean, owner: boolean): '
 	if (mysqlLike(p.engine)) return owner ? 'my' : null
 	if (p.engine === 'clickhouse') return null
 	return developer ? 'pg' : null
-}
-
-/** The last hour of one measure, broken where nothing was measured. */
-function Hour({
-	values,
-	label,
-	failed,
-}: {
-	values: (number | null)[] | undefined
-	label: string
-	failed: boolean
-}) {
-	const known = (values ?? []).filter((v): v is number => v != null)
-	if (!values || known.length < 2)
-		return (
-			<p className="mt-2.25 grid h-11.5 place-items-center text-fine text-ink-3">
-				{failed ? 'Could not be read' : 'No figures in the last hour'}
-			</p>
-		)
-	const low = Math.min(...known)
-	const high = Math.max(...known)
-	const span = Math.max(high - low, 0.01)
-	return (
-		<svg
-			viewBox="0 0 1000 180"
-			preserveAspectRatio="none"
-			role="img"
-			aria-label={label}
-			className="mt-2.25 block h-11.5 w-full overflow-visible text-hue"
-		>
-			<path d={trendArea(values, low - span * 0.2, high)} className="fill-current opacity-15" />
-			<path
-				d={trendPath(values, low - span * 0.2, high)}
-				className="fill-none stroke-current"
-				strokeWidth={1.6}
-				vectorEffect="non-scaling-stroke"
-				strokeLinejoin="round"
-			/>
-		</svg>
-	)
 }
 
 /** One line of the part's figures. */
@@ -112,7 +72,6 @@ export function PartInspector({
 	const [inside, setInside] = useState(false)
 	const st = partState(part)
 	const own = !part.outside
-	const hour = useQuery({ ...serviceMetricsQuery(ws, part.id, '1h'), enabled: own })
 	const day = useQuery({ ...serviceMetricsQuery(ws, part.id, '24h'), enabled: own })
 	const db = part.kind === 'database'
 	const look = canLookInside(part, developer, owner)
@@ -182,7 +141,7 @@ export function PartInspector({
 					className="mx-5.5 mt-3 mb-0.5 @max-dash-m/page:mx-4"
 				>
 					<div className="flex flex-wrap items-center justify-between gap-1">
-						<small className="text-fine text-ink-3">Last hour</small>
+						<small className="text-fine text-ink-3">Last 10 minutes</small>
 						<Seg
 							label="Measure"
 							small
@@ -194,15 +153,11 @@ export function PartInspector({
 							]}
 						/>
 					</div>
-					{hour.isPending ? (
-						<p className="mt-2.25 grid h-11.5 place-items-center text-fine text-ink-3">Looking…</p>
-					) : (
-						<Hour
-							failed={hour.isError && !hour.data}
-							values={measure === 'cpu' ? hour.data?.cpu.avg : hour.data?.mem.avg}
-							label={`${part.name}: ${measure === 'cpu' ? 'CPU' : 'memory'} over the last hour`}
-						/>
-					)}
+					<MiniLine
+						values={measure === 'cpu' ? part.cpuLine : part.memLine}
+						label={`${part.name}: ${measure === 'cpu' ? 'CPU' : 'memory'} over the last 10 minutes`}
+						className="mt-2.25 h-11.5 justify-center"
+					/>
 				</div>
 			)}
 

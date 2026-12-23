@@ -4,8 +4,10 @@
 // you. On an app's or a server's page it folds to a strip of icons beside that page's own column,
 // and opens over the page while the keyboard is in it, or when its button in the top bar says so;
 // the page never moves. A pointer on an icon only names it (#2122). Tokens only: src/test/drift.test.ts holds this file.
+
 import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useRouterState } from '@tanstack/react-router'
+import type { ComponentProps } from 'react'
 import { alertCountQuery } from '@/api/alerts'
 import { Glyph } from '@/components/glyph'
 import { BrandMark } from '@/components/mark'
@@ -105,6 +107,7 @@ export function WorkspaceMenu({
 	running,
 	compact,
 	wide,
+	rest,
 }: {
 	current?: MyWorkspace
 	running: number
@@ -112,6 +115,8 @@ export function WorkspaceMenu({
 	compact: boolean
 	/** The strip stands open over the page. */
 	wide: boolean
+	/** Tells the frame when the mouse settles on the strip, and when it leaves. */
+	rest?: Pick<ComponentProps<'nav'>, 'onPointerMove' | 'onPointerLeave'>
 }) {
 	const ws = current?.id ?? ''
 	const alerts = useQuery({ ...alertCountQuery(ws), enabled: !!current })
@@ -121,6 +126,7 @@ export function WorkspaceMenu({
 		<nav
 			aria-label="Stackstead"
 			data-v7="side"
+			{...rest}
 			data-compact={compact || undefined}
 			data-wide={wide || undefined}
 			className={cn(

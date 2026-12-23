@@ -2048,6 +2048,28 @@
 	transition-property: width, box-shadow;
 	transition-duration: 0.16s;
 }
+/* V10's app mark (redesign/v10-refresh controls.css .mark8): one white letter, 43% of the mark's
+   width, on the app's hue. The same darkness for every hue, so the letter reads on yellow too. */
+@utility mark-tile {
+	container-type: inline-size;
+	color: #fff;
+	background: oklch(0.53 0.14 var(--h));
+}
+@utility mark-letter {
+	font-size: 43cqw;
+	line-height: 1;
+	font-weight: 660;
+	letter-spacing: -0.04em;
+}
+/* V10's traffic line in a row (redesign/v10 panels.css .spark8). */
+@utility w-rate {
+	width: clamp(40px, 9cqw, 85px);
+}
+/* V10's chart height (redesign/v10 panels.css .graph8: clamp(140px, 22cqw, 208px)). */
+@utility min-h-graph {
+	min-height: clamp(140px, 22cqw, 208px);
+}
+
 /* V10's gutter beside the top bar's ends (redesign/v10 workspace.css --gutter: clamp(22px, 2.5vw, 44px);
    20px between 1001 and 1170px, 17px and 12px on narrower screens: navigation.css, design.css). */
 @utility px-gutter {

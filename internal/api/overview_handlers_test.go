@@ -113,6 +113,14 @@ func TestOverviewAppRequests(t *testing.T) {
 	if got[project] != 50.0 {
 		t.Fatalf("appRequests = %v, want %s: 50", out["appRequests"], project)
 	}
+	// Its line: each complete minute of the hour, the running one left out (#2109).
+	lines, _ := out["appLines"].(map[string]any)
+	if l, _ := lines[project].([]any); len(l) != 59 || l[58] != 50.0 || l[0] != nil {
+		t.Fatalf("appLines = %v, want 59 minutes ending in 50", out["appLines"])
+	}
+	if code, _ := e.do(c, "GET", base+"/overview?range=30d", nil); code != 200 {
+		t.Fatalf("30 days = %d", code)
+	}
 }
 
 func TestOverviewGroupsPartsByServer(t *testing.T) {
@@ -171,7 +179,7 @@ func TestOverviewBadRange(t *testing.T) {
 	c, ws := e.admin()
 	base, _, _ := overviewSetup(t, e, c, ws)
 	code, out := e.do(c, "GET", base+"/overview?range=2h", nil)
-	if errMsg, _ := out["error"].(map[string]any); code != 422 || errMsg["message"] != "Choose a time range: 1h, 24h or 7d." {
+	if errMsg, _ := out["error"].(map[string]any); code != 422 || errMsg["message"] != "Choose a time range: 1h, 24h, 7d or 30d." {
 		t.Fatalf("bad range = %d %v", code, out)
 	}
 }

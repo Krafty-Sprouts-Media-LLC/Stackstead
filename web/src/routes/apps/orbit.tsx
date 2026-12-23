@@ -3,12 +3,12 @@
 // each declared link. Lines are measured from the parts as drawn, again whenever the board's size
 // changes. Only the chosen part's lines move: their dots are decoration, a sign of the link, never
 // a request. Pause stops them, and Orbit starts paused for reduced motion. Each part shows what it
-// uses now and its CPU over the last hour, with a gap wherever nothing was measured.
+// uses now and its CPU over the last ten minutes, with a gap wherever nothing was measured.
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react'
 import type { MapPart } from '@/api/app-map'
 import { Dot } from '@/components/dot'
 import { Glyph } from '@/components/glyph'
-import { trendArea, trendPath } from '@/components/trend-chart'
+import { MiniLine } from '@/components/mini-line'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import type { OrbitShape } from '@/routes/apps/orbit-shape'
@@ -52,33 +52,6 @@ export function orbitMeta(p: OrbitPart): string {
 const labelOf = (p: MapPart, parts: MapPart[]) =>
 	parts.some((x) => x !== p && x.name === p.name) ? `${p.name} · ${p.id.slice(0, 6)}` : p.name
 
-/** A small CPU line, broken where nothing was measured; nothing at all with fewer than two points. */
-export function Spark({ values, label }: { values?: (number | null)[]; label: string }) {
-	const known = (values ?? []).filter((v): v is number => v != null)
-	if (known.length < 2 || !values) return <span className="block h-7 @orbit-l:h-8" aria-hidden />
-	const low = Math.min(...known)
-	const high = Math.max(...known)
-	const span = Math.max(high - low, 0.01)
-	return (
-		<svg
-			viewBox="0 0 1000 180"
-			preserveAspectRatio="none"
-			role="img"
-			aria-label={label}
-			className="block h-7 w-full overflow-visible text-hue @orbit-l:h-8"
-		>
-			<path d={trendArea(values, low - span * 0.15, high)} className="fill-current opacity-15" />
-			<path
-				d={trendPath(values, low - span * 0.15, high)}
-				className="fill-none stroke-current"
-				strokeWidth={1.6}
-				vectorEffect="non-scaling-stroke"
-				strokeLinejoin="round"
-			/>
-		</svg>
-	)
-}
-
 /** One line on the board, between two measured boxes. */
 interface Route {
 	key: string
@@ -88,7 +61,7 @@ interface Route {
 	active: boolean
 }
 
-/** Orbit. `spark` gives a part's CPU over the last hour; `rpm` the requests a minute now, when known. */
+/** Orbit. `rpm` is the requests a minute now, when known. */
 export function Orbit({
 	shape,
 	parts,
@@ -96,7 +69,6 @@ export function Orbit({
 	selected,
 	onSelect,
 	paused,
-	spark,
 	rpm,
 }: {
 	shape: OrbitShape
@@ -105,7 +77,6 @@ export function Orbit({
 	selected: string | null
 	onSelect: (id: string) => void
 	paused: boolean
-	spark: (id: string) => (number | null)[] | undefined
 	rpm?: number
 }) {
 	const board = useRef<HTMLDivElement>(null)
@@ -312,7 +283,11 @@ export function Orbit({
 					</span>
 				) : (
 					<span className="mt-auto w-full">
-						<Spark values={spark(p.id)} label={`${p.name}: CPU over the last hour`} />
+						<MiniLine
+							values={p.cpuLine}
+							label={`${p.name}: CPU over the last 10 minutes`}
+							className="h-7 @orbit-l:h-8"
+						/>
 					</span>
 				)}
 			</button>

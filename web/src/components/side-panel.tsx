@@ -1,7 +1,7 @@
 // A panel that slides in at the right (redesign/v10-refresh drawers.css): an icon, where you are and what
 // this is, a body that scrolls on its own, and what to do at the foot. Every side panel is this one, so
 // they open, read and close the same way.
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { Button } from '@/components/ui/button'
 import {
@@ -59,6 +59,7 @@ export function SidePanel({
 	wide,
 	beside,
 	footer,
+	focus,
 	children,
 }: {
 	open: boolean
@@ -76,6 +77,8 @@ export function SidePanel({
 	/** The page stays readable beside it (#986). */
 	beside?: boolean
 	footer?: ReactNode
+	/** Where the keyboard starts; else the first control. */
+	focus?: RefObject<HTMLElement | null>
 	children: ReactNode
 }) {
 	return (
@@ -84,6 +87,7 @@ export function SidePanel({
 				side="right"
 				showCloseButton={false}
 				aria-label={label}
+				initialFocus={focus}
 				overlayClassName={
 					beside ? 'bg-transparent supports-backdrop-filter:backdrop-blur-none' : 'bg-slide-veil'
 				}

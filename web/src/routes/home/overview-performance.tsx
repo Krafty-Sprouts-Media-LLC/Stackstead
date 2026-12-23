@@ -3,7 +3,6 @@
 // share that failed, and the share of time the checked addresses were up) and one chart of the
 // figure chosen, with the same hours before it dashed. Every figure comes from the workspace
 // overview or the uptime checks; with no traffic yet the figures say so and no line is drawn.
-// The drawing's 30 day range is left out: the overview answers 1h, 24h and 7d (#2046 step 3 issue).
 import type { CSSProperties, ReactNode } from 'react'
 import type { Overview } from '@/api/overview'
 import type { UptimeCheck } from '@/api/uptime'
@@ -15,8 +14,8 @@ import { TrendChart, type TrendMark } from '@/components/trend-chart'
 import { clock, day } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
-/** The ranges a Performance panel answers: the workspace overview 1h, 24h and 7d; one app also 30d. */
-export type PerfRange = Overview['range'] | '30d'
+/** The ranges a Performance panel answers. */
+export type PerfRange = Overview['range']
 /** The four figures, in the drawing's order; an app's panel adds its memory. */
 export type Metric = 'requests' | 'time' | 'errors' | 'uptime' | 'memory'
 
@@ -25,6 +24,7 @@ export const OVERVIEW_RANGES: [PerfRange, string][] = [
 	['1h', '1h'],
 	['24h', '24h'],
 	['7d', '7d'],
+	['30d', '30d'],
 ]
 
 /** What the dashed line is, for each range: a day earlier (a week for 7d); 30 days have none. */
@@ -71,19 +71,28 @@ export interface PerfEvent {
 	tip: string
 }
 
-/** Where the moments inside the chart's time fall across it. */
-export function marksIn(events: PerfEvent[], times: string[]): TrendMark[] {
+/** Where the moments inside the chart's time fall across it; one from the step still running is at its end. */
+export function marksIn(events: PerfEvent[], times: string[], until?: number): TrendMark[] {
 	if (times.length < 2) return []
 	const from = Date.parse(times[0])
 	const to = Date.parse(times[times.length - 1])
 	return events
-		.filter((e) => e.at >= from && e.at <= to)
-		.map(({ at, ...e }) => ({ ...e, x: ((at - from) / (to - from)) * 100 }))
+		.filter((e) => e.at >= from && e.at <= (until ?? to))
+		.map(({ at, ...e }) => ({ ...e, x: Math.min(100, ((at - from) / (to - from)) * 100) }))
 }
+
+/** A series without its newest step: that one is still being counted, so it reads low (#2157). */
+const done = <T,>(v: T[]): T[] => (v.length > 2 ? v.slice(0, -1) : v)
+const doneTraffic = (t: PerfData['traffic']): PerfData['traffic'] => ({
+	requests: done(t.requests),
+	r5xx: done(t.r5xx),
+	p50Ms: done(t.p50Ms),
+})
 
 const compact = (n: number) =>
 	Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(n)
-const whole = (n: number) => Math.round(n).toLocaleString('en-US')
+/** A count, with its decimals while it is small: a quiet app has under one request a minute. */
+const count = (n: number) => (n < 10 ? String(+n.toFixed(2)) : Math.round(n).toLocaleString('en-US'))
 const share = (v: number) => `${+v.toFixed(2)}%`
 const sum = (v: (number | null)[] | undefined) => (v ?? []).reduce<number>((t, x) => t + (x ?? 0), 0)
 
@@ -244,8 +253,17 @@ export function PerformancePanel({
 				? `Down on ${worst.c.address}, ${day(new Date(worst.d.day).toISOString())}`
 				: 'Not once down'
 
+	// The lines, and what moved, read whole steps only; the figures count up to now.
+	const line = ov && doneTraffic(ov.traffic)
+	const lineBefore = ov?.before && doneTraffic(ov.before)
+	const lineTimes = done(ov?.times ?? [])
+	const until = ov?.times.length
+		? Date.parse(ov.times[ov.times.length - 1]) + ov.stepSeconds * 1000
+		: undefined
+
 	const reqNow = hasTraffic ? sum(ov?.traffic.requests) : undefined
-	const reqBefore = ov?.before ? sum(ov.before.requests) : undefined
+	const reqWhole = hasTraffic ? sum(line?.requests) : undefined
+	const reqBefore = lineBefore ? sum(lineBefore.requests) : undefined
 	const timeNow = hasTraffic ? meanOf(ov?.traffic.p50Ms) : undefined
 	const timeBefore = meanOf(ov?.before?.p50Ms)
 	const errNow = hasTraffic ? failedShare(ov?.traffic.r5xx, ov?.traffic.requests) : undefined
@@ -263,7 +281,7 @@ export function PerformancePanel({
 			id: 'requests',
 			name: 'Requests',
 			value: reqNow == null ? '—' : compact(reqNow),
-			moved: change(reqNow, reqBefore),
+			moved: change(reqWhole, reqBefore),
 			goodWhenUp: true,
 		},
 		{
@@ -302,24 +320,26 @@ export function PerformancePanel({
 		Metric,
 		{ now: (number | null)[]; before?: (number | null)[]; fmt: (v: number) => string; max?: number }
 	> = {
-		requests: { now: per(ov?.traffic.requests) ?? [], before: per(ov?.before?.requests), fmt: whole },
-		time: { now: ov?.traffic.p50Ms ?? [], before: ov?.before?.p50Ms, fmt: (v) => `${Math.round(v)} ms` },
+		requests: { now: per(line?.requests) ?? [], before: per(lineBefore?.requests), fmt: count },
+		time: { now: line?.p50Ms ?? [], before: lineBefore?.p50Ms, fmt: (v) => `${Math.round(v)} ms` },
 		errors: {
-			now: failedLine(ov?.traffic),
-			before: ov?.before ? failedLine(ov.before) : undefined,
+			now: failedLine(line),
+			before: lineBefore ? failedLine(lineBefore) : undefined,
 			fmt: share,
 		},
 		uptime: { now: days.map((d) => d.up), fmt: share },
-		memory: { now: [], fmt: whole },
+		memory: { now: [], fmt: count },
 	}
-	for (const x of extra) series[x.id] = { now: x.now, before: x.before, fmt: x.fmt, max: x.max }
+	for (const x of extra)
+		series[x.id] = { now: done(x.now), before: x.before && done(x.before), fmt: x.fmt, max: x.max }
 	const own = extra.find((x) => x.id === metric)
 	const s = series[metric]
 	const isUp = metric === 'uptime'
+	const asks = metric === 'time' || metric === 'errors'
 	const drawn = own ? own.now.some((v) => v != null) : isUp ? days.length > 1 : hasTraffic
 	const times = isUp
 		? days.map((d) => day(new Date(d.day).toISOString()))
-		: (ov?.times ?? []).map((t) => (range === '7d' || range === '30d' ? `${day(t)} ${clock(t)}` : clock(t)))
+		: lineTimes.map((t) => (range === '7d' || range === '30d' ? `${day(t)} ${clock(t)}` : clock(t)))
 	const labels = Array.from({ length: 7 }, (_, i) =>
 		i === 6 ? (isUp ? 'Today' : 'Now') : (times[Math.round(((times.length - 1) * i) / 6)] ?? ''),
 	)
@@ -337,7 +357,8 @@ export function PerformancePanel({
 		<Panel
 			title="Performance"
 			v7="perf"
-			className="flex flex-col"
+			// Beside a longer panel it stops growing: a chart stretched to a page's height reads wrong (#2157).
+			className="flex flex-col @pair/page:max-h-140"
 			action={<Seg label="Time range" value={range} options={ranges} onChange={onRange} small />}
 		>
 			<div
@@ -368,10 +389,13 @@ export function PerformancePanel({
 					min={isUp ? Math.min(98, Math.floor(Math.min(...days.map((d) => d.up)))) : 0}
 					max={isUp ? 100 : s.max}
 					fmt={s.fmt}
+					// No request, so no answer time and nothing that failed: not a gap in the measuring.
+					quiet={asks ? line?.requests.map((n) => n === 0) : undefined}
+					beforeQuiet={asks ? lineBefore?.requests.map((n) => n === 0) : undefined}
 					timeOf={(i) => times[i] ?? ''}
 					times={labels}
-					marks={isUp ? undefined : marksIn(events, ov?.times ?? [])}
-					onPick={isUp || !onPick ? undefined : (i) => ov?.times[i] && onPick(ov.times[i])}
+					marks={isUp ? undefined : marksIn(events, lineTimes, until)}
+					onPick={isUp || !onPick ? undefined : (i) => lineTimes[i] && onPick(lineTimes[i])}
 				/>
 			) : (
 				<p

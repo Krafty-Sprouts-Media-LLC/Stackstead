@@ -80,7 +80,9 @@ export function HomePage() {
 	const coverage = useQuery(coverageQuery(w.id))
 	const open = useQuery(alertsQuery(w.id))
 	const count = useQuery(alertCountQuery(w.id))
-	const overview = useQuery(overviewQuery(w.id, range, range === '7d' ? 'week' : 'day'))
+	const overview = useQuery(
+		overviewQuery(w.id, range, range === '30d' ? undefined : range === '7d' ? 'week' : 'day'),
+	)
 	const activity = useQuery(recentActivity(w.id))
 	const uptime = useQuery(uptimeQuery(w.id))
 	const runs = useQuery(runsQuery(w.id, { limit: 300 }))
@@ -275,6 +277,7 @@ export function HomePage() {
 				href: `/${w.id}/apps/${p.slug ?? p.id}`,
 				servers: serversOf(p),
 				rpm: ov?.appRequests?.[p.id],
+				line: ov?.appLines?.[p.id],
 				last: all.find((d) => d.projectId === p.id),
 				parts: use.get(p.id)?.parts ?? mainEnv(p)?.services.length ?? 0,
 				memBytes: use.get(p.id)?.mem ?? 0,
@@ -380,7 +383,7 @@ export function HomePage() {
 		performance: () => (
 			<PerformancePanel
 				range={range}
-				onRange={(r: PerfRange) => r !== '30d' && setRange(r)}
+				onRange={(r: PerfRange) => setRange(r)}
 				metric={metric}
 				onMetric={setMetric}
 				compare={compare}

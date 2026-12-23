@@ -495,6 +495,14 @@ func TestSamplesOnlyForTheServersWorkspace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A quiet address is 0 requests with no answer time, never 0 ms (#2157).
+	if err := metrics.InsertSites(ctx, pool, second, at.Add(time.Second), []proto.SiteSample{{ServiceID: mine.String(), Host: "a.example.com"}}); err != nil {
+		t.Fatal(err)
+	}
+	var quiet bool
+	if err := pool.QueryRow(ctx, `delete from site_samples where at = $1 returning requests = 0 and p50_ms is null and p95_ms is null`, at.Add(time.Second)).Scan(&quiet); err != nil || !quiet {
+		t.Fatalf("quiet = %v, %v; want 0 requests and no times", quiet, err)
+	}
 	for _, table := range []string{"container_samples", "copy_memory", "site_samples", "log_counts", "database_samples"} {
 		var n, foreign int
 		if err := pool.QueryRow(ctx, `select count(*), count(*) filter (where service_id = $1) from `+table, theirs).Scan(&n, &foreign); err != nil {

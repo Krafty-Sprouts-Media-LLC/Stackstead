@@ -15,13 +15,24 @@ export function TipLayer() {
 	const target = useRef<Element | null>(null)
 
 	useEffect(() => {
+		// What it names may change while it shows: a pressed pin says Unpin, a menu that opened needs no label.
+		const watch = new MutationObserver(() => {
+			const t = target.current
+			if (t?.getAttribute('data-tip')) show(t)
+			else hide()
+		})
 		const show = (t: Element) => {
 			const text = t.getAttribute('data-tip')
 			if (!text) return
+			if (t !== target.current) {
+				watch.disconnect()
+				watch.observe(t, { attributes: true, attributeFilter: ['data-tip'] })
+			}
 			target.current = t
 			setTip({ lines: text.split('\n'), x: 0, y: 0, on: false })
 		}
 		const hide = () => {
+			watch.disconnect()
 			target.current = null
 			setTip((s) => ({ ...s, on: false }))
 		}
@@ -40,6 +51,7 @@ export function TipLayer() {
 		document.addEventListener('focusout', hide)
 		document.addEventListener('scroll', hide, true)
 		return () => {
+			watch.disconnect()
 			document.removeEventListener('mouseover', over)
 			document.removeEventListener('focusin', focus)
 			document.removeEventListener('focusout', hide)

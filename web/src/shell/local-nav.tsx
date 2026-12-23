@@ -136,7 +136,7 @@ function Switcher({
 				{/* Enter opens the first one found. */}
 				{/* biome-ignore lint/a11y/noStaticElementInteractions: the key is the find box's own, caught as it bubbles. */}
 				<div onKeyDown={onKey}>
-					<FindBox label={`Find ${kind}`} value={q} onChange={setQ} className="w-full" />
+					<FindBox label={`Find ${kind}`} value={q} onChange={setQ} className="w-full" tall />
 				</div>
 				<nav aria-label={`${kind === 'app' ? 'Apps' : 'Servers'}`} className="mt-4">
 					{shown.map((o) => (
@@ -147,7 +147,7 @@ function Switcher({
 							onPick={() => setOpen(false)}
 							className="mb-1 flex min-h-13.25 items-center gap-3.25 rounded-11 border border-transparent px-3 py-2 font-name text-ink hover:bg-fill current:border-brand-edge current:bg-brand-soft"
 						>
-							{kind === 'app' ? <AppTile name={o.name} small /> : <ServerMark big />}
+							{kind === 'app' ? <AppTile name={o.name} pick /> : <ServerMark big />}
 							<span className="min-w-0 flex-1 wrap-anywhere">
 								{o.name}
 								{o.line && <small className="mt-0.75 block text-note font-normal text-ink-3">{o.line}</small>}

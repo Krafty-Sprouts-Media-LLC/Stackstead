@@ -54,7 +54,6 @@ export function Architecture({
 	parts,
 	selected,
 	onSelect,
-	spark,
 	rpm,
 	source,
 	manage,
@@ -66,7 +65,6 @@ export function Architecture({
 	parts: ArchPart[]
 	selected: string | null
 	onSelect: (id: string) => void
-	spark: (id: string) => (number | null)[] | undefined
 	rpm?: number
 	source?: { label: string; href?: string; git: boolean }
 	/** Manage parts: the app's parts in its settings, for those who may change them. */
@@ -173,7 +171,6 @@ export function Architecture({
 						selected={selected}
 						onSelect={onSelect}
 						paused={paused}
-						spark={spark}
 						rpm={rpm}
 					/>
 				) : (
