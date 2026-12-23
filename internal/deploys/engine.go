@@ -151,6 +151,10 @@ type EngineDeps struct {
 	// app built on GitHub (#1800) is refused unless every image it names is
 	// there with the digest the run built. Nil does not check.
 	ImageDigest func(ctx context.Context, wsID uuid.UUID, image string) (digest string, found bool, err error)
+	// AppImage says an image could be an app's own, not ready-made software
+	// such as ClickHouse (apps.AppImage). It tells the parts of a deploy group
+	// apart when nothing else does (#2063). Nil gives the tag to every part.
+	AppImage func(image string) bool
 	// Routes, Certs and Dashboard fill in a server's web proxy.
 	Routes    func(ctx context.Context, q db.Querier, serverID uuid.UUID, svcs []proto.DesiredService) ([]proto.Route, error)
 	Certs     func(ctx context.Context, q db.Querier, serverID uuid.UUID) ([]proto.CertBundle, error)
@@ -1379,6 +1383,13 @@ func keepsSharedStaged(req Request, s services.Service) bool {
 // images built from Git, which run instead of a registry image.
 func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []services.Service, tag string, built map[uuid.UUID]BuiltImage) ([]Plan, error) {
 	var out []Plan
+	takes := func(uuid.UUID, string) bool { return true }
+	if tag != "" {
+		var err error
+		if takes, err = e.takesTag(ctx, q, svcs); err != nil {
+			return nil, err
+		}
+	}
 	for _, s := range svcs {
 		var serverID uuid.UUID
 		var preview bool
@@ -1418,7 +1429,7 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		if req.ownImage && req.tags[s.ID] != "" && s.Image != "" {
 			snap.Image = s.Image
 		}
-		if tag != "" && !req.along[s.ID] {
+		if tag != "" && !req.along[s.ID] && takes(s.ID, snap.Image) {
 			snap.Tag = tag
 		}
 		if t := req.tags[s.ID]; t != "" {

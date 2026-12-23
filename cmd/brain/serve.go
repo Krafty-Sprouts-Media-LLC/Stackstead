@@ -24,6 +24,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/apps"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/assistant"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
@@ -450,6 +451,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			}
 			return registry.ClientFromEnv().Digest(ctx, image, auth)
 		},
+		AppImage: apps.AppImage,
 		ImageDigest: func(ctx context.Context, ws uuid.UUID, image string) (string, bool, error) {
 			auth, err := logins.For(ctx, pool, ws, image)
 			if err != nil {
