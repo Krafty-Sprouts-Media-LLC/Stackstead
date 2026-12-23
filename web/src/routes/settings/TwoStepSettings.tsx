@@ -137,7 +137,7 @@ export function TwoStepSettings() {
 			</Section>
 
 			<Dialog open={offOpen} onOpenChange={(o) => !o && closeOff()}>
-				<DialogContent className="sm:max-w-md">
+				<DialogContent icon="shield">
 					<DialogHeader>
 						<DialogTitle>Turn off two-step sign-in?</DialogTitle>
 						<DialogDescription>
@@ -205,7 +205,7 @@ export function TwoStepSettings() {
 			</Dialog>
 
 			<Dialog open={Boolean(begin.data)} onOpenChange={(o) => !o && close()}>
-				<DialogContent className="sm:max-w-md">
+				<DialogContent icon="shield">
 					<DialogHeader>
 						<DialogTitle>Set up an authenticator app</DialogTitle>
 						<DialogDescription>

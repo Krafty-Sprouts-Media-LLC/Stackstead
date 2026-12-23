@@ -113,7 +113,7 @@ function AddCheckin({ open, onOpenChange }: { open: boolean; onOpenChange: (o: b
 	}
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="pulse">
 				<DialogHeader>
 					<DialogTitle>{made ? 'Give the job this URL' : 'Add a check-in'}</DialogTitle>
 					<DialogDescription>

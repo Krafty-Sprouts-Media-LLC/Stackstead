@@ -11,6 +11,7 @@ import type { Environment, StagedChange } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm, Pick } from '@/components/confirm'
+import { Glyph } from '@/components/glyph'
 import { Button } from '@/components/ui/button'
 import {
 	Dialog,
@@ -24,6 +25,7 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { cn } from '@/lib/utils'
 import { ToneWord } from '@/routes/apps/part/tone'
 import {
 	type DeployUnit,
@@ -36,36 +38,77 @@ import {
 } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
 
+/** Problems that say the same but for the part named first ("web: …") are one, with its parts together. */
+export function joinProblems(problems: Problem[]): Problem[] {
+	const out: (Problem & { parts: string[]; rest: string })[] = []
+	for (const p of problems) {
+		const m = /^([\w.-]+(?:, [\w.-]+)*): (.+)$/s.exec(p.what)
+		const rest = m ? m[2] : p.what
+		const same =
+			m &&
+			out.find(
+				(x) =>
+					x.parts.length > 0 &&
+					x.rest === rest &&
+					x.todo === p.todo &&
+					x.matters === p.matters &&
+					!!x.warning === !!p.warning,
+			)
+		if (same) {
+			same.parts.push(m[1])
+			same.what = `${same.parts.join(', ')}: ${rest}`
+		} else out.push({ ...p, parts: m ? [m[1]] : [], rest })
+	}
+	return out
+}
+
 /** The pre-deploy problems, blocking ones first: what, does it matter, what to do. */
 export function ProblemRows({ problems }: { problems: Problem[] }) {
 	if (problems.length === 0)
 		return (
-			<p className="text-ui">
-				<ToneWord tone="ok">All checks passed</ToneWord>{' '}
-				<span className="text-ink-3">Required variables are set and nothing stops the deploy.</span>
+			<p className="flex items-center gap-2.5 rounded-11 bg-ok-soft px-3.25 py-3 text-ui text-ok-ink">
+				<Glyph name="okc" size="sm" className="shrink-0" />
+				<span>
+					<b className="font-name">All checks passed</b>{' '}
+					<span className="text-ink-2">Required variables are set and nothing stops the deploy.</span>
+				</span>
 			</p>
 		)
-	const sorted = [...problems].sort((a, b) => Number(!!a.warning) - Number(!!b.warning))
+	const sorted = joinProblems(problems).sort((a, b) => Number(!!a.warning) - Number(!!b.warning))
 	return (
-		<ul className="space-y-2">
-			{sorted.map((p) => (
-				<li key={p.what} className="rounded-lg border px-3 py-2.5 text-ui">
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<span className="font-medium">{p.what}</span>
-						{p.warning ? (
-							<ToneWord tone="warn">Warning</ToneWord>
-						) : (
-							<ToneWord tone={p.code === 'first_deploy_on_github' ? 'warn' : 'err'}>
-								{p.code === 'first_deploy_on_github' ? 'Comes from GitHub' : 'Blocks the deploy'}
-							</ToneWord>
+		<ul className="grid gap-2.5">
+			{sorted.map((p) => {
+				const amber = p.warning || p.code === 'first_deploy_on_github'
+				return (
+					<li
+						key={p.what}
+						className={cn(
+							'flex gap-2.75 rounded-11 px-3.25 py-3 text-ui',
+							amber ? 'bg-warn-soft' : 'bg-err-soft',
 						)}
-					</div>
-					<p className="mt-1 text-ink-3">{p.matters}</p>
-					<p className="mt-1">
-						<span className="font-medium">What to do:</span> {p.todo}
-					</p>
-				</li>
-			))}
+					>
+						<Glyph
+							name={amber ? 'warn' : 'alert'}
+							size="sm"
+							className={cn('mt-0.75 shrink-0', amber ? 'text-warn-ink' : 'text-err-ink')}
+						/>
+						<div className="min-w-0 wrap-anywhere">
+							<b className={cn('block text-note font-name', amber ? 'text-warn-ink' : 'text-err-ink')}>
+								{p.warning
+									? 'Warning'
+									: p.code === 'first_deploy_on_github'
+										? 'Comes from GitHub'
+										: 'Blocks the deploy'}
+							</b>
+							<p className="font-medium">{p.what}</p>
+							<p className="mt-1 text-note text-ink-2">{p.matters}</p>
+							<p className="mt-1 text-note text-ink-2">
+								<b className="font-name text-ink">What to do:</b> {p.todo}
+							</p>
+						</div>
+					</li>
+				)
+			})}
 		</ul>
 	)
 }
@@ -161,7 +204,7 @@ export function DeployDialog({
 			toast.success(
 				units.length === 1
 					? `Deploying ${units[0].name}.${first ? '' : ' If anything fails, the version running now keeps serving.'}`
-					: `Deploying ${count} services.`,
+					: `Deploying ${count} parts.`,
 			)
 			onOpenChange(false)
 			onDeployed?.(ids)
@@ -175,9 +218,9 @@ export function DeployDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
-			<DialogContent className="sm:max-w-xl">
+			<DialogContent icon="rocket">
 				<DialogHeader>
-					<DialogTitle>{one ? `Deploy ${one.name}` : `Deploy ${count} services`}</DialogTitle>
+					<DialogTitle>{one ? `Deploy ${one.name}` : `Deploy ${count} parts`}</DialogTitle>
 					<DialogDescription>
 						{staged.length
 							? `Takes ${staged.length} staged change${staged.length === 1 ? '' : 's'} live. `
@@ -187,7 +230,7 @@ export function DeployDialog({
 							: 'If anything fails, the version that is running now keeps serving.'}
 					</DialogDescription>
 				</DialogHeader>
-				<div className="max-h-150 space-y-4 overflow-y-auto">
+				<div className="space-y-5">
 					{one && (
 						<div className="space-y-2">
 							<p className="text-ui font-medium">What to deploy</p>
@@ -277,14 +320,14 @@ export function DeployDialog({
 					<FormError>{error}</FormError>
 				</div>
 				<DialogFooter>
-					{blocked && (
+					{blocked && !loading && (
 						<span className="mr-auto self-center text-note text-ink-3">
 							{waitsOnGitHub(problems)
 								? 'The first deploy comes from GitHub, not from this button.'
 								: 'Fix what blocks the deploy first.'}
 						</span>
 					)}
-					<Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
+					<Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
 						Cancel
 					</Button>
 					<Button disabled={blocked || loading || busy || (useTag && !tag.trim())} onClick={deploy}>

@@ -245,7 +245,7 @@ export function KeyChangeDialog({
 		(!rotate || list.every((s) => access[s.id]?.accessKeyId && access[s.id]?.secretKey))
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent className="sm:max-w-2xl">
+			<DialogContent icon="key" wide>
 				<DialogHeader>
 					<DialogTitle>Change the key</DialogTitle>
 					<DialogDescription>

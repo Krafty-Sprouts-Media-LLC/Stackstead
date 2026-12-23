@@ -883,7 +883,7 @@ function ReachFromComputer({ c }: { c: DatabaseCtx }) {
 				Show the steps
 			</Button>
 			<Dialog open={open} onOpenChange={setOpen}>
-				<DialogContent className="sm:max-w-170">
+				<DialogContent icon="database" wide>
 					{/* The steps carry their own heading; the dialog's name is for screen readers. */}
 					<DialogTitle className="sr-only">Reach {c.s.name} from your computer</DialogTitle>
 					<DialogDescription className="sr-only">
@@ -923,7 +923,7 @@ function LinkDialog({
 	}
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent icon="database">
 				<DialogHeader>
 					<DialogTitle>Link a part to {c.s.name}</DialogTitle>
 					<DialogDescription>

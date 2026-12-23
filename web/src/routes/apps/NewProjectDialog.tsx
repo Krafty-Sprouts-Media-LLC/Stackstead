@@ -46,7 +46,7 @@ export function NewProjectDialog({
 }) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent icon="box">
 				{open && <NewProject ws={ws} close={() => onOpenChange(false)} />}
 			</DialogContent>
 		</Dialog>
@@ -182,7 +182,7 @@ function NewProject({ ws, close }: { ws: string; close: () => void }) {
 				<FormError>{create.error?.message}</FormError>
 			</form>
 			<DialogFooter>
-				<Button variant="ghost" onClick={close}>
+				<Button variant="outline" onClick={close}>
 					Cancel
 				</Button>
 				<Button type="submit" form="new-project" disabled={!name.trim() || create.isPending}>

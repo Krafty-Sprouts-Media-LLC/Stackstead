@@ -403,7 +403,7 @@ function ShownOnce({
 	const last = useLast(shown)
 	return (
 		<Dialog open={!!shown} onOpenChange={(o) => !o && onClose()}>
-			<DialogContent className="sm:max-w-xl">
+			<DialogContent icon="link">
 				<DialogHeader>
 					<DialogTitle>Key made</DialogTitle>
 					<DialogDescription>Shown once. Add it to Claude Code with:</DialogDescription>

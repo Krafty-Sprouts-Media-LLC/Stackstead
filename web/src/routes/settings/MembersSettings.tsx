@@ -339,7 +339,7 @@ export function InviteDialog({
 }) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="users">
 				{open && (
 					<Invite w={w} close={() => onOpenChange(false)} initial={initial} initialRole={initialRole} />
 				)}

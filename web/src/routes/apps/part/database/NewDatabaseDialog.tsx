@@ -88,8 +88,10 @@ export function Choices({
 					key={v}
 					htmlFor={`${uid}-${v}`}
 					className={cn(
-						'flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-1.5 text-ui',
-						value === v && 'border-foreground',
+						'flex min-w-0 cursor-pointer items-start gap-2.75 rounded-11 border border-line px-3.25 py-2.5 text-ui hover:bg-fill',
+						// A choice with its reason is a row of its own; short ones sit side by side.
+						help && 'w-full',
+						value === v && 'border-brand bg-brand-soft hover:bg-brand-soft',
 					)}
 				>
 					<RadioGroupItem id={`${uid}-${v}`} value={v} aria-label={l} className="mt-0.5" />
@@ -186,12 +188,12 @@ export function NewDatabaseDialog({
 				onOpenChange(o)
 			}}
 		>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="database">
 				<DialogHeader>
 					<DialogTitle>New database</DialogTitle>
 					<DialogDescription>
-						A real, full database on the environment's server, reachable only by the apps in that environment.
-						It starts new and empty with the next deploy.
+						A real, full database beside the app, reachable only by its own parts. It starts new and empty
+						with the next deploy.
 					</DialogDescription>
 				</DialogHeader>
 				{!admin ? (
@@ -239,7 +241,7 @@ export function NewDatabaseDialog({
 								className="font-mono"
 							/>
 							<p className="text-note text-ink-3">
-								Apps in the environment reach it by this name. Lowercase letters, digits and hyphens.
+								The app's parts reach it by this name. Lowercase letters, digits and hyphens.
 							</p>
 						</div>
 						<div className="grid gap-1.5">

@@ -93,7 +93,7 @@ export function KeyGiveDialog({
 	}
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="key">
 				<DialogHeader>
 					<DialogTitle>Give {server.name} the key from your recovery kit</DialogTitle>
 					<DialogDescription>
@@ -151,7 +151,7 @@ export function KeyGiveDialog({
 						</div>
 					)}
 					<DialogFooter className="mt-4">
-						<Button type="button" variant="ghost" onClick={() => close(false)}>
+						<Button type="button" variant="outline" onClick={() => close(false)}>
 							Cancel
 						</Button>
 						<Button type="submit" disabled={!can}>

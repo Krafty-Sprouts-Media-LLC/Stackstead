@@ -296,7 +296,7 @@ export function People() {
 			</p>
 			<LeavePanel w={w} />
 			<Dialog open={resent != null} onOpenChange={(o) => !o && setResent(null)}>
-				<DialogContent className="sm:max-w-lg">
+				<DialogContent icon="users">
 					{resent && <SentLinks sent={resent} close={() => setResent(null)} />}
 				</DialogContent>
 			</Dialog>

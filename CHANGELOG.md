@@ -7,6 +7,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changes
+
+- **Every box that asks for something is a side panel in the newer design** (#2169): deploying, adding a part, a copy or a database, inviting people, backup storage and keys, connections, and the rest. The heading and the buttons stay in place while the middle scrolls. Short questions, such as "Revoke this?", stay small.
+  - **Deploy** says a problem several parts share once, with their names.
+  - An app's **Overview** shows its worst problem and how many more there are, so the app stays in view. Press to see them all.
+
 ## [2.18.0] - 2026-12-23
 
 Your own icons for apps and servers, a workspace logo, a new token you can search, and menus in the newer design. Update with the **Update** button; helpers update themselves.

@@ -635,7 +635,7 @@ describe('one app', () => {
 		)
 		expect(within(menu).queryByRole('menuitem', { name: /All copies/ })).toBeNull()
 		await userEvent.click(within(menu).getByRole('menuitem', { name: 'Add a copy' }))
-		expect(await screen.findByRole('dialog', { name: 'Add environment' })).toBeInTheDocument()
+		expect(await screen.findByRole('dialog', { name: 'Add a copy' })).toBeInTheDocument()
 	})
 
 	it('says which copy it shows when it is not production, with a way back', async () => {

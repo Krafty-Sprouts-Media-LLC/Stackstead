@@ -88,7 +88,7 @@ function StorageForm({ storage, onDone }: { storage: Storage | null; onDone: () 
 			<Field label="Secret key" secret value={f.secretKey} onChange={set('secretKey')} required={!storage} />
 			{error && <FormError>{error}</FormError>}
 			<DialogFooter>
-				<Button type="button" variant="ghost" onClick={onDone}>
+				<Button type="button" variant="outline" onClick={onDone}>
 					Cancel
 				</Button>
 				<Button type="submit" disabled={save.isPending}>
@@ -125,7 +125,7 @@ function KitDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: bo
 	}
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent className="sm:max-w-2xl">
+			<DialogContent icon="shield" wide>
 				<DialogHeader>
 					<DialogTitle>Platform recovery kit</DialogTitle>
 					<DialogDescription>
@@ -225,7 +225,7 @@ export function PlatformBackup() {
 				/>
 			</div>
 			<Dialog open={editing} onOpenChange={setEditing}>
-				<DialogContent className="sm:max-w-lg">
+				<DialogContent icon="shield">
 					<DialogHeader>
 						<DialogTitle>Storage for Stackstead's own backup</DialogTitle>
 						<DialogDescription>

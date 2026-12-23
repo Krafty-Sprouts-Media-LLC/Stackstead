@@ -217,7 +217,7 @@ export function ConnectCloudflare({
 	}
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="link">
 				<DialogHeader>
 					<DialogTitle>Connect Cloudflare</DialogTitle>
 					<DialogDescription>
@@ -534,7 +534,7 @@ function AddRegistry({
 	}
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent icon="link">
 				<DialogHeader>
 					<DialogTitle>Add a registry login</DialogTitle>
 					<DialogDescription>

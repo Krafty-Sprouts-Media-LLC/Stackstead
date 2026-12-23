@@ -132,7 +132,7 @@ function StorageDialog({
 				onOpenChange(o)
 			}}
 		>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent icon="database">
 				<DialogHeader>
 					<DialogTitle>{editing ? `Edit ${editing.name}` : 'Add storage'}</DialogTitle>
 					<DialogDescription>
@@ -207,7 +207,7 @@ function StorageDialog({
 						{!warning && (
 							<Button
 								type="button"
-								variant="ghost"
+								variant="outline"
 								onClick={() => {
 									setSeeded(null)
 									onOpenChange(false)
