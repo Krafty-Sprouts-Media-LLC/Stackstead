@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.16.0] - 2026-12-23
+
+Pins, the menu, side panels and the assistant in a newer design, and graphs that keep up. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **The menus, side panels and assistant in a newer design** (#2046).
