@@ -1,22 +1,24 @@
-// Add a server, as v10 draws it (redesign/v10 core/views/servers.js VIEWS.joinServer): where you are, its
-// name, the command to run on it as root, which shows at once (single use, for an hour; a new one when
-// the name changes), what is needed first and what the command does. The page waits for it to call in,
+// Add a server (redesign/v10-refresh refresh.js VIEWS.joinServer): its name, the command to run on it as
+// root, which shows at once (single use, for an hour; a new one when the name changes), and beside it
+// how far you are, what is needed first and what the command does. The page waits for it to call in,
 // then opens the way on: Add its first app, and Open it. ?name= pre-fills the name, for a new command
-// for a server that never called in.
+// for a server that never called in. What a server will do (apps, builds) is chosen in its Settings:
+// the drawing's roles are not part of joining.
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { type ReactNode, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '@/api/client'
 import type { JoinCode, Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { copy } from '@/components/copy'
-import { Glyph, type GlyphName } from '@/components/glyph'
+import { FactRows } from '@/components/fact-rows'
+import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { Panel, Titled } from '@/components/panel'
-import { StepsLine } from '@/components/steps-line'
+import { Panel } from '@/components/panel'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { when } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { size } from '@/routes/servers/parts'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -24,6 +26,10 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 export const SUPPORTED = 'Ubuntu 26.04 or 24.04, Debian 13 or 12'
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,30}$/
+
+const STEPS = ['Name it', 'Run the command', 'Connected']
+const H2 = 'text-lg font-panel tracking-total'
+const FOOT = 'mt-6 flex flex-wrap items-center justify-end gap-2.75 border-t border-line pt-5'
 
 /** The Add a server page. */
 export function AddServerPage({ name: initial = '' }: { name?: string }) {
@@ -52,6 +58,7 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 	const made = create.data
 	const joined = made ? servers.data?.find((s) => s.name === made.name && !made.before.has(s.id)) : undefined
 	const admin = atLeast(w.role, 'admin')
+	const at = joined ? STEPS.length : made && valid ? 1 : 0
 
 	// v6 shows the command at once: one is made for the name shown, and a new one when
 	// the name changes (after a pause in typing). Each is single use, for an hour.
@@ -72,93 +79,93 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 
 	return (
 		<div className="@container/page tracking-body">
-			<header
-				data-v7="title"
-				className="mb-6.5 flex items-center justify-between gap-3 max-page:mb-5 max-page:grid max-page:flex-wrap max-page:gap-4.5"
+			<Go
+				href={`/${w.id}/servers`}
+				className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
 			>
-				<div className="min-w-0">
-					<h1 className="text-page font-title8 tracking-title8 max-page:text-page-s">Add a server</h1>
-					<p className="mt-1.5 text-ink-2">
-						Any machine with Ubuntu or Debian and a public address. One command joins it.
-					</p>
-				</div>
-				<StepsLine steps={['Name', 'Run the command', 'Connected']} at={joined ? 3 : made && valid ? 1 : 0} />
-			</header>
-
-			<div className="grid min-w-0 grid-cols-split10 items-start gap-5.5 @max-sec/page:grid-cols-1 max-page:gap-3.75">
-				<div className="grid min-w-0 grid-cols-1 gap-5 max-page:gap-3.75">
-					{joined && (
-						<section
-							role="status"
-							className="grid justify-items-center rounded-card border border-line bg-surface px-5.5 py-8 text-center shadow-panel"
-						>
-							<Glyph name="okc" className="size-7 text-ok-ink" />
-							<h2 className="mt-3 text-h2 font-panel tracking-panel">{joined.name} called in.</h2>
-							<p className="mt-1 text-ink-2">It is ready for its first app.</p>
-							<div className="mt-4 flex flex-wrap justify-center gap-2">
-								<Go href={`/${w.id}/new/app?server=${joined.id}`} className={buttonVariants()}>
-									<Glyph name="plus" />
-									Add its first app
-								</Go>
+				<Glyph name="left" size="sm" />
+				All servers
+			</Go>
+			<h1 data-v7="join-title" className="mt-4 mb-6 text-page font-hello tracking-title8">
+				Add a server
+			</h1>
+			<div className="grid min-w-0 grid-cols-machine items-start gap-4.75 @max-host-m/page:grid-cols-1">
+				<Panel label="Add a server" v7="join-main" className="p-join wrap-anywhere">
+					{joined ? (
+						<div role="status">
+							<h2 className={H2}>{joined.name} called in.</h2>
+							<p className="mt-2 mb-5 leading-start text-ink-2">It is ready for its first app.</p>
+							<FactRows
+								strong
+								rows={[
+									['Machine', joined.cpuCount ? size(joined) : 'Its helper says in a moment'],
+									...(joined.os
+										? ([['System', `${joined.os} ${joined.osVersion}`]] as [string, string][])
+										: []),
+								]}
+							/>
+							<footer className={FOOT}>
 								<Go
 									href={`/${w.id}/servers/${joined.name}`}
 									className={buttonVariants({ variant: 'outline' })}
 								>
 									Open {joined.name}
 								</Go>
-							</div>
-						</section>
-					)}
-					<Panel title={<Titled icon="server">Name</Titled>} label="Name" v7="join-name">
-						<div className="px-5.5 pb-5 @max-dash-m/page:px-4">
-							<label htmlFor="server-name" className="grid max-w-105 gap-1.5 text-more font-medium">
+								<Go href={`/${w.id}/new/app?server=${joined.id}`} className={buttonVariants()}>
+									<Glyph name="plus" />
+									Add its first app
+								</Go>
+							</footer>
+						</div>
+					) : (
+						<>
+							<h2 className={H2}>Server details</h2>
+							<p className="mt-2 mb-5 leading-start text-ink-2">
+								Any machine with Ubuntu or Debian and a public address. One command joins it.
+							</p>
+							<label htmlFor="server-name" className="grid max-w-115 gap-2 font-badge-s">
 								Server name
 								<Input
 									id="server-name"
 									value={name}
-									disabled={!!joined}
 									aria-invalid={!!name && !valid}
 									aria-describedby="server-name-note"
 									onChange={(e) => setTyped(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
 									placeholder="apps-03"
-									className="font-mono font-normal"
+									className="h-9.5 font-row"
 									autoComplete="off"
 								/>
 							</label>
 							<p
 								id="server-name-note"
-								className={cn('mt-2 max-w-105 text-fine', name && !valid ? 'text-err-ink' : 'text-ink-3')}
+								className={cn('mt-2 max-w-115 text-fine', name && !valid ? 'text-err-ink' : 'text-ink-3')}
 							>
 								Lowercase letters, numbers and hyphens, up to 31. The machine’s own hostname is not changed.
 							</p>
 							<FormError>{create.error?.message}</FormError>
-						</div>
-					</Panel>
-
-					{made && !joined && (
-						<Panel
-							title={<Titled icon="terminal">Run this on it, as root</Titled>}
-							label="Run this on it, as root"
-							v7="join-run"
-						>
-							<div className="px-5.5 pb-5 @max-dash-m/page:px-4">
-								<div className="flex h-12.5 min-w-0 items-center gap-3 rounded-xl bg-term pr-2 pl-3.5 text-term-ink">
-									<code className="min-w-0 flex-1 truncate font-mono text-more" title={made.command}>
-										{made.command}
-									</code>
-									<Button
-										size="xs"
-										variant="ghost"
-										className="text-term-ink hover:bg-term-ink/10 hover:text-term-ink"
-										onClick={() => copy(made.command)}
-									>
-										<Glyph name="copy" size="sm" />
-										Copy
-									</Button>
-								</div>
-								<p className="mt-2.5 text-fine text-ink-3">
-									The code in it works once, until {when(made.expiresAt)}.
-								</p>
+							{made && (
+								<section aria-label="Run this on it, as root">
+									<h3 className="mt-4.75 mb-2.75 text-sec font-panel">Run this on it, as root</h3>
+									<div className="flex items-start gap-3 rounded-10 bg-term p-3.75 text-term-ink">
+										<code className="min-w-0 flex-1 font-mono text-more leading-term wrap-anywhere">
+											{made.command}
+										</code>
+										<Button
+											size="xs"
+											variant="ghost"
+											className="text-term-ink hover:bg-term-ink/10 hover:text-term-ink"
+											onClick={() => copy(made.command)}
+										>
+											<Glyph name="copy" size="sm" />
+											Copy
+										</Button>
+									</div>
+									<p className="mt-2.5 text-fine text-ink-3">
+										The code in it works once, until {when(made.expiresAt)}.
+									</p>
+								</section>
+							)}
+							{made && (
 								<div
 									role="status"
 									className="mt-4 flex items-center gap-3.5 rounded-10 bg-fill px-3.5 py-3 text-more"
@@ -174,44 +181,51 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 										</span>
 									</span>
 								</div>
-							</div>
-						</Panel>
+							)}
+						</>
 					)}
-				</div>
-
-				<Panel title="Before you start" v7="join-need">
-					<div className="px-5.5 pb-5 @max-dash-m/page:px-4">
-						<Need icon="server" title="System">
-							{SUPPORTED}
-						</Need>
-						<Need icon="globe" title="Public address">
-							So visitors and Stackstead can reach it
-						</Need>
-						<Need icon="key" title="Root">
-							To run the command once
-						</Need>
-						<h2 className="mt-6 text-h2 font-panel tracking-panel">What the command does</h2>
-						<ol className="mt-3 grid list-decimal gap-1.75 pl-5 text-more text-ink-2">
-							<li>Checks the system</li>
-							<li>Installs Stackstead’s helper</li>
-							<li>Calls in here by itself</li>
-						</ol>
-					</div>
 				</Panel>
+				<aside className="min-w-0">
+					<Panel label="Connection progress" v7="join-steps" className="p-join">
+						<h2 className="mb-4.5 text-h2 font-panel tracking-panel">Connection progress</h2>
+						<ol aria-label="Progress" className="m-0 list-none p-0">
+							{STEPS.map((t, i) => (
+								<li
+									key={t}
+									aria-current={i === at ? 'step' : undefined}
+									data-v7="join-step"
+									className={cn('flex items-center gap-2.75 py-2.5', i === at ? 'text-brand' : 'text-ink-2')}
+								>
+									<b
+										className={cn(
+											'grid size-7 shrink-0 place-items-center rounded-half text-more font-semibold',
+											i < at ? 'bg-ok-soft text-ok-ink' : i === at ? 'bg-brand text-brand-ink' : 'bg-fill',
+										)}
+									>
+										{i < at ? <Glyph name="check" size="sm" /> : i + 1}
+									</b>
+									{t}
+									{i < at && <span className="sr-only"> (done)</span>}
+								</li>
+							))}
+						</ol>
+					</Panel>
+					<div data-v7="join-hint" className="min-w-0 p-join">
+						<Glyph name="shield" className="text-brand" />
+						<h3 className="mt-4.75 mb-2.75 text-sec font-panel">Before you start</h3>
+						<ul className="m-0 grid list-none gap-1.75 p-0 leading-start text-ink-2">
+							<li>{SUPPORTED}.</li>
+							<li>A public address, so visitors and Stackstead can reach it.</li>
+							<li>Root on it, to run the command once.</li>
+						</ul>
+						<h3 className="mt-4.75 mb-2.75 text-sec font-panel">What gets installed</h3>
+						<p className="leading-start text-ink-2">
+							Stackstead’s helper and web proxy, and Docker if it is missing. The command checks the system
+							first, and the server calls in by itself.
+						</p>
+					</div>
+				</aside>
 			</div>
-		</div>
-	)
-}
-
-/** One thing needed first (redesign/v10 .need11). */
-function Need({ icon, title, children }: { icon: GlyphName; title: string; children: ReactNode }) {
-	return (
-		<div className="flex items-start gap-3 border-b border-line py-3.5 text-more first:pt-0">
-			<Glyph name={icon} className="mt-0.5 shrink-0 text-brand" />
-			<span className="min-w-0">
-				<b className="block font-name">{title}</b>
-				<span className="text-fine text-ink-3">{children}</span>
-			</span>
 		</div>
 	)
 }

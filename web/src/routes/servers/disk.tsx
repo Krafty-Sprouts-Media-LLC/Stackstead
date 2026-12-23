@@ -38,7 +38,7 @@ export function diskGroups(d: ServerDisk, usedBytes: number, vols?: VolumesView)
 		{
 			name: d.otherName ? `What ${d.otherName} left` : 'What other software left',
 			bytes: d.other - loose,
-			colour: 'text-line-strong',
+			colour: 'text-share-6',
 		},
 		{ name: 'Build cache', bytes: d.buildCache, colour: 'text-idle' },
 		{ name: 'Backups waiting to upload', bytes: d.backups, colour: 'text-ok' },
@@ -67,13 +67,13 @@ export function DiskRing({
 	return (
 		<div
 			data-v7="disk-in"
-			className="flex flex-1 items-center justify-center flex-col gap-3.75 px-5 py-3.5 @max-host-l/page:flex-row @max-host-l/page:gap-3 @max-host-m/page:gap-7.5 @max-host-s/page:gap-4.5 @max-host-s/page:px-3.5 @max-host-xs/page:flex-col"
+			className="flex flex-1 items-center justify-center flex-col gap-3.75 px-5 py-3.5 @max-host-l:flex-row @max-host-l:gap-3 @max-host-m:gap-7.5 @max-host-s:gap-4.5 @max-host-s:px-3.5 @max-host-xs:flex-col"
 		>
 			<div
 				role="img"
 				aria-label={`${name} disk: ${groups.map((g) => `${g.name} ${gb(g.bytes)}`).join(', ')}, ${gb(free)} free`}
 				data-v7="disk-ring"
-				className="relative flex size-32 shrink-0 flex-col items-center justify-center @max-host-l/page:size-27"
+				className="relative flex size-32 shrink-0 flex-col items-center justify-center @max-host-l:size-27"
 			>
 				<svg viewBox="0 0 120 120" aria-hidden className="absolute inset-0 -rotate-90 fill-none">
 					<circle cx="60" cy="60" r="51" strokeWidth="11" className="stroke-fill-2" />
@@ -103,7 +103,7 @@ export function DiskRing({
 			</div>
 			<ul
 				data-v7="disk-legend"
-				className="m-0 grid w-full min-w-0 list-none grid-cols-2 gap-x-4.5 gap-y-2.25 p-0 @max-host-l/page:grid-cols-1 @max-host-l/page:gap-y-1.5 @max-host-m/page:grid-cols-2 @max-host-m/page:gap-x-7 @max-host-m/page:gap-y-3 @max-host-s/page:grid-cols-1"
+				className="m-0 grid w-full min-w-0 list-none grid-cols-2 gap-x-4.5 gap-y-2.25 p-0 @max-host-l:grid-cols-1 @max-host-l:gap-y-1.5 @max-host-m:grid-cols-2 @max-host-m:gap-x-7 @max-host-m:gap-y-3 @max-host-s:grid-cols-1"
 			>
 				{groups.map((g) => (
 					<li key={g.name} className="flex min-w-0 items-center justify-between gap-1.25 text-fine">

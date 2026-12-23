@@ -1,27 +1,38 @@
-// Settings, Control server, Updates (redesign/v3/control-updates.html,
-// design 2026-11-20): the version running, a newer one on offer with its
-// changelog and Update, the steps while it updates, how the last one ended,
-// updating by itself in a window, and where updates come from. Updating
-// backs Stackstead up first and puts this version back by itself if the new
-// one does not start.
+// Updates (redesign/v10-refresh update.js, update.css): what is running and on offer in one banner, with
+// Update and the release notes; the update's steps, or how the last one ended; the servers and their
+// helpers; and the settings: updating by itself in a window, on a channel, and where updates come from.
+// Updating backs Stackstead up first and puts this version back by itself if the new one does not start.
+// The drawing's percentage and seconds are not known to the control server, so its step is shown.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { alertsQuery } from '@/api/alerts'
 import { api } from '@/api/client'
 import { type UpdatesState, updatesQuery } from '@/api/updates'
+import { AskButton } from '@/assistant/Dock'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
+import type { DotTone } from '@/components/dot'
+import { Glyph } from '@/components/glyph'
+import { Go } from '@/components/link'
 import { Markdown } from '@/components/markdown'
+import { Panel, StateBadge } from '@/components/panel'
 import { noAutofill, SecretInput } from '@/components/secret-input'
-import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ago, day } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { diskForecast, serverState } from '@/routes/servers/head'
+import { version } from '@/routes/servers/parts'
+import { serversQuery } from '@/routes/servers/queries'
 import { type Line, SettingLine } from '@/routes/settings/engine'
+import { UpdateArt } from '@/routes/settings/update-art'
+import { UPDATE_STEPS, updateSteps } from '@/routes/settings/ws/update-steps'
+import { useCurrentWorkspace } from '@/workspace'
 
 const DAYS: [number, string][] = [
 	[1, 'Mon'],
@@ -41,13 +52,6 @@ function timeZones(current: string): string[] {
 	return [...new Set(['UTC', current, ...all])]
 }
 
-const STEPS: [string, string][] = [
-	['downloading', 'Download and check the signature'],
-	['backing up', 'Back up Stackstead'],
-	['updating', 'Switch to the new version'],
-]
-
-/** The Updates panel. */
 /** Saves the automatic settings, keeping the others as the server has them now. */
 function useSaveUpdates(s: UpdatesState) {
 	const qc = useQueryClient()
@@ -107,11 +111,13 @@ function UpdateLines({ s }: { s: UpdatesState }) {
 	)
 }
 
+/** The page. */
 export function ControlUpdates() {
 	const qc = useQueryClient()
 	const [polling, setPolling] = useState(false)
 	const state = useQuery({ ...updatesQuery, refetchInterval: polling ? 3000 : false })
 	const [asking, setAsking] = useState(false)
+	const [sheet, setSheet] = useState<'notes' | 'settings' | null>(null)
 	const first = useRef<string | null>(null)
 	// After Update, keep asking for a while even before the first step shows,
 	// and through the minute the dashboard is gone.
@@ -138,156 +144,324 @@ export function ControlUpdates() {
 	})
 	const update = () => (s?.backupSet ? apply.mutate(false) : setAsking(true))
 
+	if (state.isPending) return <Skeleton className="h-64 w-full rounded-card" />
+	if (!s) return <FormError>{state.error?.message}</FormError>
 	return (
-		<div className="pt-4 pb-5.5">
-			<Section
-				title="Updates"
-				action={
-					s ? (
-						<span className="min-w-0 text-note break-all text-ink-3">{`Running ${s.running}`}</span>
-					) : undefined
-				}
-			>
-				{state.isPending ? (
-					<Skeleton className="h-16 w-full" />
-				) : !state.data ? (
-					<FormError>{state.error?.message}</FormError>
-				) : (
-					<div className="grid gap-4 text-ui">
-						{!state.data.sourceSet && (
-							<Alert>
-								<AlertTitle>This installation cannot update yet.</AlertTitle>
-								<AlertDescription>
-									Enter the release bucket and its read-only keys below, under Where updates come from.
-								</AlertDescription>
-							</Alert>
-						)}
-						<LastResult s={state.data} />
-						<Status s={state.data} busy={busy} onUpdate={update} applying={apply.isPending} />
-						<UpdateLines s={state.data} />
-						<FormError>{apply.error?.message}</FormError>
-						<AutoForm s={state.data} />
-						<SourceForm s={state.data} />
-					</div>
-				)}
-			</Section>
+		<section aria-label="Updates" className="grid min-w-0 grid-cols-1 gap-5">
+			<Banner
+				s={s}
+				busy={busy}
+				applying={apply.isPending}
+				onUpdate={update}
+				onNotes={() => setSheet('notes')}
+				onSettings={() => setSheet('settings')}
+			/>
+			<FormError>{apply.error?.message}</FormError>
+			<div className="grid min-w-0 grid-cols-updates gap-5 @max-host-m/page:grid-cols-1">
+				<Steps s={s} busy={busy} onNotes={s.offer ? () => setSheet('notes') : undefined} />
+				<div className="grid min-w-0 content-start gap-4.5 @max-host-m/page:grid-cols-2 @max-host-s/page:grid-cols-1">
+					<Helpers />
+					<Summary s={s} onEdit={() => setSheet('settings')} />
+				</div>
+			</div>
+			<Sheet open={sheet !== null} onOpenChange={(o) => !o && setSheet(null)}>
+				<SheetContent side="right" className="w-full gap-0 overflow-y-auto p-5.5 sm:max-w-2xl">
+					<SheetHeader className="p-0 pb-4">
+						<SheetTitle>
+							{sheet === 'notes' ? `Release notes, ${s.offer?.version ?? ''}` : 'Update settings'}
+						</SheetTitle>
+					</SheetHeader>
+					{sheet === 'notes' ? (
+						<Markdown text={s.offer?.changelog.trim() || 'This release came without notes.'} />
+					) : (
+						<div className="grid gap-4 text-ui">
+							<UpdateLines s={s} />
+							<AutoForm s={s} />
+							<SourceForm s={s} />
+						</div>
+					)}
+				</SheetContent>
+			</Sheet>
 			<Confirm
 				open={asking}
 				onOpenChange={setAsking}
 				title="Update without a backup?"
-				desc="There is no backup of Stackstead to go back to. Set it up under This installation first, or update without one. The old version still comes back by itself if the new one does not start."
+				desc="There is no backup of Stackstead to go back to. Set it up under Its own backup first, or update without one. The old version still comes back by itself if the new one does not start."
 				action="Update anyway"
 				onConfirm={() => apply.mutateAsync(true)}
 			/>
-		</div>
+		</section>
 	)
 }
 
-/** What is running, on offer, happening, or how the last update ended. */
-function Status({
+/** What to say at the top, from the update's real state. */
+function bannerOf(
+	s: UpdatesState,
+	busy: boolean,
+): { tone: DotTone; state: string; title: string; text: ReactNode } {
+	if (busy)
+		return {
+			tone: 'run',
+			state: 'In progress',
+			title: 'Updating Stackstead',
+			text: 'Your apps keep running. The dashboard is gone for about a minute, then this page comes back by itself.',
+		}
+	if (!s.sourceSet)
+		return {
+			tone: 'warn',
+			state: 'Not set up',
+			title: 'This installation cannot update yet',
+			text: 'Enter the release bucket and its read-only keys. No update is offered until they are saved.',
+		}
+	if (s.progress?.error)
+		return { tone: 'warn', state: 'Stopped', title: 'The update did not start', text: s.progress.error }
+	if (s.offer) {
+		const o = s.offer
+		const undone = s.undone === o.version
+		return {
+			tone: undone || !s.backupSet ? 'warn' : 'run',
+			state: undone ? 'Recovered' : s.backupSet ? 'Update available' : 'No backup',
+			title: undone
+				? 'Previous version restored'
+				: s.backupSet
+					? 'A new version is ready'
+					: 'Review before updating',
+			text: (
+				<>
+					{undone
+						? `${o.version} did not start, so ${s.running} came back by itself. Nothing was lost. It will not be tried again by itself.`
+						: s.backupSet
+							? `Released ${releasedOn(o.date)}. Stackstead is backed up first, and ${s.running} comes back by itself if the new version does not start.`
+							: `Released ${releasedOn(o.date)}. Stackstead has no backup to go back to: set one up first.`}
+					{s.needsFirst && (
+						<span className="mt-1.5 block">
+							{s.newest} needs {s.needsFirst} first. This update goes to {o.version}; {s.newest} is offered
+							after it.
+						</span>
+					)}
+					{s.checkError && <span className="mt-1.5 block text-err-ink">{s.checkError}</span>}
+				</>
+			),
+		}
+	}
+	if (s.checkError)
+		return {
+			tone: 'err',
+			state: 'Stopped',
+			title: 'Release check failed',
+			text: `${s.checkError}${s.checkedAt ? ` ${ago(s.checkedAt).replace(/^./, (c) => c.toUpperCase())}.` : ''} Nothing was offered or changed.`,
+		}
+	return {
+		tone: 'ok',
+		state: 'Up to date',
+		title: 'Stackstead is up to date',
+		text: `${s.running} is the newest on your channel. New versions are looked for by themselves${s.checkedAt ? `; last checked ${ago(s.checkedAt)}` : ''}.`,
+	}
+}
+
+/** The banner: the state, the versions, what it means, and Update or how far it is. */
+function Banner({
 	s,
 	busy,
-	onUpdate,
 	applying,
+	onUpdate,
+	onNotes,
+	onSettings,
 }: {
 	s: UpdatesState
 	busy: boolean
-	onUpdate: () => void
 	applying: boolean
+	onUpdate: () => void
+	onNotes: () => void
+	onSettings: () => void
 }) {
-	const p = s.progress
-	if (busy && p) {
-		const at = STEPS.findIndex(([k]) => k === p.step)
-		return (
-			<div className="grid gap-2">
-				<b>Updating to {p.version}</b>
-				<ol className="grid gap-1.5">
-					{STEPS.map(([k, label], i) => (
-						<li key={k} className="flex max-w-full min-w-0 items-center gap-2">
-							<StateWord tone={i < at ? 'ok' : i === at ? 'run' : 'off'}>
-								{i < at ? 'Done' : i === at ? 'Now' : 'Next'}
-							</StateWord>
-							{label}
-						</li>
-					))}
-				</ol>
-				<p className="text-ink-3">
-					The dashboard is gone for about a minute. This page comes back by itself.
-				</p>
-			</div>
-		)
-	}
-	if (!s.sourceSet) return null
+	const w = useCurrentWorkspace()
+	const b = bannerOf(s, busy)
+	const to = busy ? s.progress?.version : s.sourceSet ? s.offer?.version : undefined
+	const steps = updateSteps(s.progress?.step ?? '')
+	const at = Math.max(0, steps.indexOf('run'))
 	return (
-		<div className="grid gap-3">
-			{s.checkError && (
-				<p>
-					<StateWord tone="err" className="whitespace-normal">
-						{s.checkError}
-					</StateWord>
-					{s.checkedAt && (
-						<span className="ml-2 text-ink-3">{ago(s.checkedAt)}. Nothing was offered or changed.</span>
-					)}
-				</p>
-			)}
-			{p?.error && (
-				<p>
-					<StateWord tone="warn" className="whitespace-normal">
-						The update did not start
-					</StateWord>{' '}
-					<span className="ml-1 break-words">{p.error}</span>
-				</p>
-			)}
-			{s.offer ? (
-				<div className="grid gap-2">
-					<b>
-						{s.offer.version}, released {releasedOn(s.offer.date)}
-					</b>
-					{s.needsFirst && (
-						<p>
-							{s.newest} needs {s.needsFirst} first. This update goes to {s.offer.version}; {s.newest} is
-							offered after it.
-						</p>
-					)}
-					{s.undone === s.offer.version && (
-						<p>
-							<StateWord tone="warn" className="whitespace-normal">
-								{s.undone} did not start, so {s.running} came back by itself
-							</StateWord>{' '}
-							Nothing was lost. It will not be tried again by itself.
-						</p>
-					)}
-					<Changelog text={s.offer.changelog} />
-					<p className="text-ink-3">
-						Before it starts, Stackstead is backed up. The dashboard is gone for about a minute while it
-						switches, and {s.running} comes back by itself if the new version does not start.
-					</p>
-					<div>
-						<Button size="sm" disabled={applying} onClick={onUpdate}>
-							{applying && <Spinner data-icon="inline-start" />}
-							{s.undone === s.offer.version ? 'Update again' : `Update to ${s.offer.version}`}
-						</Button>
-					</div>
+		<section
+			data-v7="up-hero"
+			className="up-ground relative isolate flex min-w-0 items-center justify-between gap-2.75 overflow-hidden rounded-card border border-line p-up shadow-panel max-page:rounded-13 @max-host-s/page:p-5 @max-up-xs/page:p-4.25"
+		>
+			<div
+				data-v7="up-text"
+				className="relative z-2 w-27/50 max-w-152.5 @max-host-m/page:w-31/50 @max-host-s/page:w-full"
+			>
+				<div className="flex items-center gap-3.5">
+					<StateBadge tone={b.tone}>{b.state}</StateBadge>
 				</div>
-			) : (
-				!s.checkError && (
-					<p>
-						<StateWord tone="ok">Up to date</StateWord>{' '}
-						<span className="ml-1">
-							{s.running} is the newest on your channel{s.checkedAt ? `. Checked ${ago(s.checkedAt)}.` : '.'}
-						</span>
-					</p>
-				)
-			)}
-		</div>
+				<h2
+					data-v7="up-title"
+					className="mt-3.75 mb-3 text-up font-door tracking-up @max-host-s/page:max-w-13/20 @max-host-s/page:text-up-s @max-up-xs/page:my-3 @max-up-xs/page:max-w-16/25 @max-up-xs/page:text-lead"
+				>
+					{b.title}
+				</h2>
+				<p data-v7="up-versions" className="flex flex-wrap items-center gap-2 text-ink-2">
+					<span className="sr-only">Running </span>
+					<code className={cn(VERSION, 'bg-fill')}>{s.running}</code>
+					{to && (
+						<>
+							<Glyph name="arrow" size="sm" label="to" />
+							<code className={cn(VERSION, 'bg-brand-soft text-brand')}>{to}</code>
+						</>
+					)}
+				</p>
+				<div
+					data-v7="up-say"
+					role={b.tone === 'err' ? 'alert' : undefined}
+					className="mt-3.5 max-w-123.75 leading-start wrap-anywhere text-ink-2 @max-host-s/page:text-more"
+				>
+					{b.text}
+				</div>
+				{busy ? (
+					<div className="mt-5.75">
+						<div className="mb-2.25 flex items-center justify-between gap-2.75 text-more">
+							<strong className="font-badge-s">{UPDATE_STEPS[at].name}</strong>
+							<b className="text-sec text-brand tabular-nums">
+								Step {at + 1} of {UPDATE_STEPS.length}
+							</b>
+						</div>
+						<div
+							role="progressbar"
+							aria-label="Installation progress"
+							aria-valuemin={0}
+							aria-valuemax={UPDATE_STEPS.length}
+							aria-valuenow={at}
+							aria-valuetext={`Step ${at + 1} of ${UPDATE_STEPS.length}: ${UPDATE_STEPS[at].name}`}
+							className="h-2 overflow-hidden rounded-20 bg-fill-2"
+						>
+							<i
+								className="block h-full rounded-20 bg-brand transition-all duration-700"
+								style={{ width: `${((at + 0.5) / UPDATE_STEPS.length) * 100}%` }}
+							/>
+						</div>
+					</div>
+				) : (
+					<div className="mt-5.75 flex flex-wrap items-center gap-2 empty:hidden">
+						{!s.sourceSet && <Button onClick={onSettings}>Set where updates come from</Button>}
+						{s.sourceSet && s.offer && (
+							<>
+								<Button disabled={applying} onClick={onUpdate}>
+									{applying ? <Spinner data-icon="inline-start" /> : <Glyph name="refresh" />}
+									{s.undone === s.offer.version ? 'Update again' : `Update to ${s.offer.version}`}
+								</Button>
+								{!s.backupSet && (
+									<Go
+										href={`/${w.id}/control/settings?sec=backup`}
+										className={buttonVariants({ variant: 'outline' })}
+									>
+										<Glyph name="shield" />
+										Set up a backup
+									</Go>
+								)}
+								<Button variant="outline" onClick={onNotes}>
+									<Glyph name="logs" />
+									Release notes
+								</Button>
+								<AskButton
+									label="What changes?"
+									question="Should I update Stackstead now?"
+									subject={{
+										label: 'Stackstead update',
+										context: { kind: 'explain' },
+										chips: ['What changes in this version?', 'Is anything stopping me from updating?'],
+									}}
+								/>
+							</>
+						)}
+					</div>
+				)}
+			</div>
+			<UpdateArt moving={busy} />
+		</section>
 	)
 }
+
+const VERSION = 'rounded-6 px-2 py-1 font-mono text-more font-medium wrap-anywhere'
 
 const ENDED: Record<string, (l: NonNullable<UpdatesState['last']>) => string> = {
 	updated: (l) => `Updated to ${l.version} from ${l.from}`,
 	undone: (l) => `${l.version} did not start, so ${l.from} came back by itself`,
 	failed: (l) => `The update to ${l.version} did not finish; ${l.from} is still running`,
 	refused: (l) => `The update to ${l.version} was refused`,
+}
+
+/** The steps while it updates; else how the last update ended (until dismissed) over what an update does. */
+function Steps({ s, busy, onNotes }: { s: UpdatesState; busy: boolean; onNotes?: () => void }) {
+	const w = useCurrentWorkspace()
+	const states = updateSteps(busy ? (s.progress?.step ?? '') : '')
+	return (
+		<Panel
+			title={busy ? 'Update progress' : 'What an update does'}
+			v7="up-steps"
+			className="flex flex-col"
+			action={!busy && <span className="text-note text-ink-2">About a minute</span>}
+		>
+			{!busy && <LastResult s={s} />}
+			<ol
+				aria-label="The update's steps"
+				data-v7="up-timeline"
+				className="m-0 grid flex-1 list-none border-t border-line px-5.75 py-2 @max-host-s/page:px-4"
+			>
+				{UPDATE_STEPS.map((x, i) => {
+					// Without a backup of its own there is nothing to save first.
+					const skipped = x.at === 'backing up' && !s.backupSet
+					const st = states[i]
+					return (
+						<li
+							key={x.name}
+							data-state={st}
+							data-v7="up-step"
+							className={cn(
+								'relative grid grid-cols-upstep items-center gap-3.75 py-3.25 @max-host-m/page:py-2.75 @max-host-s/page:gap-2.5 @max-up-xs/page:grid-cols-upstep-s text-ink-2 not-last:after:absolute not-last:after:top-1/2 not-last:after:left-3.5 not-last:after:mt-4.25 not-last:after:h-3/5 not-last:after:w-px not-last:after:bg-line-strong',
+								st === 'run' && 'text-brand',
+							)}
+						>
+							<span
+								className={cn(
+									'grid size-7.25 place-items-center rounded-half border',
+									st === 'ok' && 'border-transparent bg-ok-soft text-ok-ink',
+									st === 'run' && 'border-transparent bg-brand text-brand-ink ring-4 ring-brand-soft',
+									st === 'wait' && 'border-line bg-bg',
+								)}
+							>
+								<Glyph
+									name={st === 'ok' ? 'check' : st === 'run' ? 'spin' : skipped ? 'minus' : 'clock'}
+									size="sm"
+									className={cn(st === 'run' && 'animate-spin')}
+								/>
+							</span>
+							<span className="min-w-0">
+								<strong className={cn('font-badge-s', st === 'ok' && 'text-ink')}>{x.name}</strong>
+								<small className="mt-0.75 block text-note text-ink-2">
+									{skipped ? 'Skipped: no backup of its own is set up.' : x.what}
+								</small>
+							</span>
+							{busy && (
+								<span className="text-fine @max-up-xs/page:hidden">
+									{st === 'ok' ? 'Done' : st === 'run' ? 'Now' : 'Waiting'}
+								</span>
+							)}
+						</li>
+					)
+				})}
+			</ol>
+			<footer className="flex flex-wrap items-center gap-0.75 border-t border-line px-3.5 py-2.75">
+				{busy && onNotes && (
+					<Button size="sm" variant="ghost" onClick={onNotes}>
+						<Glyph name="logs" size="sm" />
+						Release notes
+					</Button>
+				)}
+				<Go href={`/${w.id}/control/activity`} className={buttonVariants({ size: 'sm', variant: 'ghost' })}>
+					<Glyph name="clock" size="sm" />
+					Past updates, in Activity
+				</Go>
+			</footer>
+		</Panel>
+	)
 }
 
 /** How the last update ended, until an admin dismisses it. */
@@ -301,34 +475,109 @@ function LastResult({ s }: { s: UpdatesState }) {
 	if (!l) return null
 	const tone = l.outcome === 'updated' ? 'ok' : l.outcome === 'undone' ? 'warn' : 'err'
 	return (
-		<div className="grid gap-1.5 rounded-xl bg-surface p-3 ring-1 ring-line">
-			<p>
-				<StateWord tone={tone} className="whitespace-normal">
-					{(ENDED[l.outcome] ?? ENDED.failed)(l)}
-				</StateWord>
-				<span className="ml-2 text-ink-3">{ago(l.at)}. It is in Activity.</span>
-			</p>
+		<div className="grid gap-2 border-t border-line px-5.5 py-4 @max-host-s/page:px-4">
+			<div className="flex flex-wrap items-center justify-between gap-2.5">
+				<p className="min-w-0">
+					<StateWord tone={tone} className="whitespace-normal">
+						{(ENDED[l.outcome] ?? ENDED.failed)(l)}
+					</StateWord>
+					<span className="ml-2 text-note text-ink-3">{ago(l.at)}</span>
+				</p>
+				<Button size="sm" variant="outline" disabled={dismiss.isPending} onClick={() => dismiss.mutate()}>
+					Dismiss
+				</Button>
+			</div>
 			{l.output && l.outcome !== 'updated' && (
 				<pre className="max-h-40 overflow-auto rounded-lg bg-sunken p-2 font-mono text-note break-words whitespace-pre-wrap">
 					{l.output}
 				</pre>
 			)}
-			<div>
-				<Button size="sm" variant="outline" disabled={dismiss.isPending} onClick={() => dismiss.mutate()}>
-					Dismiss
-				</Button>
-			</div>
 		</div>
 	)
 }
 
-/** A release's changelog, as Markdown: headings, lists and links. */
-function Changelog({ text }: { text: string }) {
-	if (!text.trim()) return null
+/** This workspace's servers and their helpers, which update themselves after Stackstead does. */
+function Helpers() {
+	const w = useCurrentWorkspace()
+	const servers = useQuery(serversQuery(w.id))
+	const alerts = useQuery(alertsQuery(w.id))
 	return (
-		<div className="max-h-56 overflow-auto rounded-xl bg-surface p-3 ring-1 ring-line">
-			<Markdown text={text} />
-		</div>
+		<Panel title="App servers" count={servers.data?.length} v7="up-servers" className="overflow-hidden">
+			{servers.isError && <p className="px-5.5 pb-5 text-ink-2">The servers could not be read.</p>}
+			{servers.data?.length === 0 && (
+				<p className="border-t border-line px-5.5 py-5 text-ink-3">
+					No server has joined this workspace yet.
+				</p>
+			)}
+			{servers.data?.map((x) => {
+				const st = serverState(x, 'row', diskForecast(alerts.data, x.id))
+				return (
+					<Go
+						key={x.id}
+						href={`/${w.id}/servers/${x.name}`}
+						data-v7="up-host"
+						className="flex items-center gap-3 border-t border-line px-5.25 py-3.25 hover:bg-bg @max-host-s/page:px-4 @max-up-xs/page:gap-1.75 @max-up-xs/page:p-3"
+					>
+						<span
+							aria-hidden
+							className="grid size-8 shrink-0 place-items-center rounded-9 bg-brand-soft text-brand"
+						>
+							<Glyph name="server" size="sm" />
+						</span>
+						<span className="min-w-0 wrap-anywhere">
+							<strong className="block font-badge-s">{x.name}</strong>
+							<small className="block text-note text-ink-2">
+								{x.agentVersion ? `Helper ${version(x.agentVersion)}` : 'No helper yet'}
+							</small>
+						</span>
+						<StateBadge tone={st.tone} wrap className="ml-auto shrink-0">
+							{st.word}
+						</StateBadge>
+					</Go>
+				)
+			})}
+		</Panel>
+	)
+}
+
+/** The settings in short, with Edit. */
+function Summary({ s, onEdit }: { s: UpdatesState; onEdit: () => void }) {
+	const days = DAYS.filter(([d]) => s.days.includes(d)).map(([, n]) => n)
+	const rows: [string, string][] = [
+		['Installation', s.auto ? 'By itself' : 'When you choose'],
+		...(s.auto
+			? [
+					[
+						'At',
+						`${String(s.hour).padStart(2, '0')}:00, ${days.length === 7 ? 'every day' : days.join(', ') || 'no day chosen'} · ${s.timeZone || 'UTC'}`,
+					] as [string, string],
+				]
+			: []),
+		['Channel', s.channel === 'rc' ? 'Includes pre-releases' : 'Releases only'],
+		['Backup', s.backupSet ? 'Before updating' : 'Not set up'],
+		['Source', s.sourceSet ? s.bucket : 'Not set yet'],
+	]
+	return (
+		<Panel
+			title="Update settings"
+			v7="up-summary"
+			action={
+				<Button size="sm" variant="ghost" onClick={onEdit}>
+					<Glyph name="sliders" size="sm" />
+					Edit
+				</Button>
+			}
+		>
+			<dl className="m-0 border-t border-line px-5.5 pt-2.75 pb-3.25 text-more">
+				{rows.map(([k, v]) => (
+					<div key={k} className="flex items-start justify-between gap-2.75 py-1.5">
+						<dt className="text-note text-ink-2">{k}</dt>
+						<dd className="m-0 min-w-0 text-right font-badge-s wrap-anywhere">{v}</dd>
+					</div>
+				))}
+			</dl>
+			{s.autoWaiting && <p className="px-5.5 pb-4 text-note text-warn-ink">{s.autoWaiting}</p>}
+		</Panel>
 	)
 }
 

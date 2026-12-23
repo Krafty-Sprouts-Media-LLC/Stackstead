@@ -130,7 +130,7 @@ export function SettingsPane({
 			>
 				<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
 					<h1 data-v7="h1" className="min-w-0 text-page font-hello tracking-title8 wrap-anywhere">
-						{of.title}
+						{!wide && active?.page ? active.name : of.title}
 					</h1>
 					{switcher}
 				</div>
@@ -197,11 +197,12 @@ export function SettingsPane({
 				data-v7="prefgrid"
 				className={cn(
 					'grid min-w-0 grid-cols-1 items-start gap-5 max-page:gap-3.75',
-					aside && !wide && !active?.danger && '@min-charts-4/page:grid-cols-pref',
+					aside && !wide && !active?.danger && !active?.page && '@min-charts-4/page:grid-cols-pref',
 				)}
 			>
 				<div className="grid min-w-0 grid-cols-1 content-start gap-5 max-page:gap-3.75">
-					{!wide && active && (
+					{!wide && active?.page && active.custom}
+					{!wide && active && !active.page && (
 						<GroupCard sec={active} of={of}>
 							{active.custom ? (
 								<GroupNames.Provider value={[active.name, ...(active.alias ?? [])]}>
@@ -253,7 +254,7 @@ export function SettingsPane({
 						</div>
 					)}
 				</div>
-				{!wide && !active?.danger && aside}
+				{!wide && !active?.danger && !active?.page && aside}
 			</div>
 		</div>
 	)

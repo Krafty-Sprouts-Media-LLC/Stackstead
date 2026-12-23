@@ -30,7 +30,7 @@ export function SystemDetails({
 		<Panel title="System details" v7="details" action={<Jump href={settings}>Settings</Jump>}>
 			<dl
 				aria-label={`What ${name} is`}
-				className="m-0 grid grid-cols-3 gap-4.5 px-5.5 py-5 @max-host-m/page:grid-cols-2 @max-host-s/page:p-4 @max-host-xs/page:grid-cols-1"
+				className="m-0 grid grid-cols-3 gap-4.5 px-5.5 py-5 @max-host-m:grid-cols-2 @max-host-s:p-4 @max-host-xs:grid-cols-1"
 			>
 				{details.map((d) => (
 					<div key={d.id} data-v7="detail" className="min-w-0">

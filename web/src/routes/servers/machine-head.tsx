@@ -29,7 +29,7 @@ export function MachineHead({
 	actions?: ReactNode
 }) {
 	return (
-		<header data-v7="app-head" className="flex flex-wrap items-center justify-between gap-x-2.75 gap-y-3">
+		<header data-v7="app-head" className="flex flex-wrap items-center justify-between gap-2.75">
 			<div data-v7="app-id" className="flex min-w-0 items-center gap-3.5 max-md:items-start">
 				<span
 					aria-hidden="true"
@@ -41,7 +41,7 @@ export function MachineHead({
 				<div className="min-w-0">
 					<h1
 						data-v7="h1"
-						className="flex min-w-0 flex-wrap items-center gap-2.25 text-page font-hello tracking-title8 break-words max-page:text-page-s"
+						className="flex min-w-0 flex-wrap items-center gap-2.25 text-page font-hello tracking-title8 break-words"
 					>
 						<span className="min-w-0 wrap-anywhere">{name}</span>{' '}
 						<StateBadge tone={state.tone} wrap className="tracking-none">

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Role, Server } from '@/api/types'
-import { ME, mockApi, openHistory, type Reply, renderAt } from '@/test/app'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
 
@@ -104,7 +104,6 @@ describe('servers', () => {
 			'GET /api/v1/workspaces/w1/servers/s1/metrics?range=7d': { body: metrics('7d') },
 		})
 		const router = renderAt('/w1/servers/s1')
-		await openHistory()
 		await userEvent.click(await screen.findByRole('radio', { name: '7 days' }))
 		await waitFor(() => expect(calls.some((c) => c.path.endsWith('metrics?range=7d'))).toBe(true))
 		expect(router.state.location.search).toEqual({ range: '7d' })
@@ -167,9 +166,7 @@ describe('shell', () => {
 	it("an instance admin reaches the control server's page; it is not one of the workspace's sections", async () => {
 		api('owner', [], {}, true)
 		renderAt('/w1/control/settings?sec=updates')
-		expect(
-			await screen.findByRole('heading', { level: 1, name: 'Control server settings' }),
-		).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 1, name: 'Updates' })).toBeInTheDocument()
 	})
 
 	it("someone who is not an instance admin does not reach the control server's page", async () => {

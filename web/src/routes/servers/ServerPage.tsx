@@ -39,7 +39,7 @@ const OUTLINE = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-l
 
 /** A row of Hosted apps, and its headings: name, state, CPU, memory, its share of the server, its logs. */
 const ROW =
-	'grid grid-cols-hostrow items-center gap-3.5 border-t border-line px-5.25 py-3.25 text-more @max-host-m/page:grid-cols-hostrow-m @max-host-s/page:grid-cols-2 @max-host-s/page:gap-3 @max-host-s/page:px-3.5'
+	'grid grid-cols-hostrow items-center gap-3.5 border-t border-line px-5.25 py-3.25 text-more @max-host-m:grid-cols-hostrow-m @max-host-s:grid-cols-2 @max-host-s:gap-3 @max-host-s:px-3.5 @max-host-xs:gap-2'
 
 /** One server's Overview. */
 export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
@@ -267,7 +267,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 								label="Find an app"
 								value={find}
 								onChange={setFind}
-								className="w-57.5 @max-host-s/page:w-full"
+								className="w-57.5 @max-host-s:w-full"
 							/>
 						)
 					}
@@ -292,16 +292,13 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						<div
 							aria-hidden
 							data-v7="usage-labels"
-							className={cn(
-								ROW,
-								'border-t-0 bg-bg py-2.5 text-fine font-back text-ink-2 @max-host-s/page:hidden',
-							)}
+							className={cn(ROW, 'border-t-0 bg-bg py-2.5 text-fine font-back text-ink-2 @max-host-s:hidden')}
 						>
 							<span>App</span>
 							<span>Status</span>
-							<span className="@max-host-m/page:hidden">CPU</span>
+							<span className="@max-host-m:hidden">CPU</span>
 							<span>Memory used / limit</span>
-							<span className="@max-host-m/page:hidden">Of the server</span>
+							<span className="@max-host-m:hidden">Of the server</span>
 							<span />
 						</div>
 					)}
@@ -328,12 +325,12 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 										</small>
 									</span>
 								</Go>
-								<span className="min-w-0 @max-host-s/page:justify-self-end">
+								<span className="min-w-0 @max-host-s:justify-self-end">
 									<StateBadge tone={st.tone} wrap>
 										{st.word}
 									</StateBadge>
 								</span>
-								<span className="tabular-nums @max-host-m/page:hidden">
+								<span className="tabular-nums @max-host-m:hidden">
 									<span className="sr-only">CPU </span>
 									{a.parts.some((p) => p.cpuPct != null) ? cpuWords(cpu) : '—'}
 								</span>
@@ -349,13 +346,13 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 										</span>
 									)}
 								</span>
-								<span className="tabular-nums @max-host-m/page:hidden">
+								<span className="tabular-nums @max-host-m:hidden">
 									<span className="sr-only">Of the server's memory </span>
 									{bytes && s.memTotalBytes > 0 ? `${Math.round((bytes / s.memTotalBytes) * 100)}%` : '—'}
 								</span>
 								<Jump
 									href={`/${w.id}/apps/${appKey(a.projectId)}/logs`}
-									className="justify-self-end @max-host-s/page:self-center"
+									className="justify-self-end @max-host-s:self-center"
 								>
 									Logs<span className="sr-only"> of {a.name}</span>
 								</Jump>

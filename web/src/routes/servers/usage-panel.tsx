@@ -162,7 +162,7 @@ export function UsagePanel({
 		>
 			<div
 				data-v7="meters"
-				className="grid grid-cols-4 gap-1.25 px-4 pt-3.5 pb-1.5 @max-host-l/page:gap-0.5 @max-host-l/page:px-2.25 @max-host-s/page:grid-cols-2 @max-host-s/page:px-3 @max-host-s/page:pt-2.5 @max-host-s/page:pb-0"
+				className="grid grid-cols-4 gap-1.25 px-4 pt-3.5 pb-1.5 @max-host-l:gap-0.5 @max-host-l:px-2.25 @max-host-s:grid-cols-2 @max-host-s:px-3 @max-host-s:pt-2.5 @max-host-s:pb-0"
 			>
 				{figures.map((x) => (
 					<button
@@ -172,7 +172,7 @@ export function UsagePanel({
 						aria-pressed={x.id === chosen}
 						data-v7={x.id === chosen ? 'meter-on' : 'meter'}
 						onClick={() => choose(x.id)}
-						className="min-w-0 rounded-10 border border-transparent px-3.25 py-2.75 text-left @max-host-l/page:px-1.75 @max-host-l/page:py-2.5 text-note text-ink-2 hover:bg-bg aria-pressed:border-brand/20 aria-pressed:bg-brand-soft aria-pressed:text-brand"
+						className="min-w-0 rounded-10 border border-transparent px-3.25 py-2.75 text-left @max-host-l:px-1.75 @max-host-l:py-2.5 text-note text-ink-2 hover:bg-bg aria-pressed:border-brand-edge aria-pressed:bg-brand-soft aria-pressed:text-brand"
 					>
 						<span className="flex items-center gap-1.5">
 							<Glyph name={x.icon} size="sm" />

@@ -12,7 +12,7 @@ description: See what fills a server's disk, clear old images with one asked-fir
 
 ## What fills the disk
 
-Open the server's Overview, then **Resource history, storage and what it is** at its foot, and look for **What fills the disk**. When the disk is 80% full or more, **Review clean-up** at the top of the page takes you there. It shows one bar for the whole disk and a line for each group, with its size and how much is **Free**:
+Open the server's Overview and look at **Disk space**. When the disk is 80% full or more, **Review clean-up** at the top of the page takes you there. It shows a ring for the whole disk, with what is free in the middle, and each group with its size:
 
 - **Apps' data**: your apps' volumes and databases.
 - **Images kept for rolling back**: for each part built from Git, the version before the live one, so rolling back to it is quick. Older versions, and older registry images, are downloaded or rebuilt when a rollback needs them.
@@ -27,7 +27,7 @@ While it measures, the page says "Measuring the disk…". It looks again every f
 
 ## Clear
 
-When something can be cleared, the page shows **Clear** and how much it frees (for example **Clear 4.2 GB**).
+When something can be cleared, **Disk space** shows **Clear** and how much it frees (for example **Clear 4.2 GB of unused images**).
 
 1. Choose **Clear**. A dialog lists exactly what will be removed and asks first.
 2. Confirm. The button reads **Clearing…** while it works.

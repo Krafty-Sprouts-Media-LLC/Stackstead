@@ -5,7 +5,7 @@
 // looks after; and what it is: its address, own backup and machine. Instance admins.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { type ReactNode, useState } from 'react'
+import { useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import type { ServiceCoverage } from '@/api/backups'
 import { api } from '@/api/client'
@@ -37,6 +37,7 @@ import { UsagePanel } from '@/routes/servers/usage-panel'
 import { controlQuery } from '@/routes/settings/ControlSettings'
 import { ControlActivity } from '@/routes/settings/ws/ControlActivity'
 import { type ControlSection, ControlSettingsPane } from '@/routes/settings/ws/ControlServerSettings'
+import { UPDATE_STEPS, updateSteps } from '@/routes/settings/ws/update-steps'
 import { useCurrentWorkspace } from '@/workspace'
 
 /** The control server's tabs: it has no Terminal until one exists. */
@@ -162,20 +163,6 @@ export function ControlPage({
 	)
 }
 
-/** The update's four steps, in order, and which of the helper's own words puts it at each. */
-const STEPS: [label: (v: string) => string, at: string][] = [
-	[(v) => `Download ${v}`, 'downloading'],
-	[() => 'Back up its own database', 'backing up'],
-	[() => 'Restart the control server', 'updating'],
-	[() => 'Check every server’s helper', ''],
-]
-
-/** Each step as done, running or waiting, from the update's own step (the real status). */
-export function updateSteps(step: string, finished = false): ('ok' | 'run' | 'wait')[] {
-	const at = STEPS.findIndex(([, s]) => s !== '' && s === step)
-	return STEPS.map((_, i) => (finished || (at >= 0 && i < at) ? 'ok' : i === at ? 'run' : 'wait'))
-}
-
 function Overview({ checks, error, range }: { checks: Check[]; error?: string; range: MetricsRange }) {
 	const w = useCurrentWorkspace()
 	const navigate = useNavigate()
@@ -210,7 +197,10 @@ function Overview({ checks, error, range }: { checks: Check[]; error?: string; r
 	const [tone, word]: [DotTone, string] = !u
 		? ['off', updates.isError ? 'Its version could not be read' : 'Looking…']
 		: running
-			? ['run', `Updating to ${version(progress?.version ?? '')} · step ${steps + 1} of ${STEPS.length}`]
+			? [
+					'run',
+					`Updating to ${version(progress?.version ?? '')} · step ${steps + 1} of ${UPDATE_STEPS.length}`,
+				]
 			: progress?.error
 				? ['err', `The update to ${version(progress.version)} did not finish`]
 				: !u.sourceSet
@@ -268,7 +258,7 @@ function Overview({ checks, error, range }: { checks: Check[]; error?: string; r
 			<Go
 				href={settings('updates')}
 				data-v7="up-link"
-				className="flex flex-wrap items-center gap-x-2.75 gap-y-1 rounded-card border border-line bg-surface px-6 py-4.5 text-brand shadow-panel hover:bg-bg max-page:rounded-13 max-page:px-4"
+				className="flex flex-wrap items-center gap-2.75 rounded-card border border-line bg-surface px-6 py-4.5 text-brand shadow-panel hover:bg-bg max-page:rounded-13"
 			>
 				<Glyph name="layers" />
 				<strong className="mr-auto font-jump text-ink">Stackstead{u ? ` ${version(u.running)}` : ''}</strong>
@@ -382,56 +372,41 @@ function Overview({ checks, error, range }: { checks: Check[]; error?: string; r
 							href={`/${w.id}/servers/${s.name}`}
 							aria-label={`${s.name}, ${st.word}`}
 							data-v7="looks-row"
-							className="group grid grid-cols-looks items-center gap-3.5 border-t border-line px-5.5 py-4 text-more hover:bg-sunken @max-dash-m/page:px-4 @max-tool:grid-cols-looks-s @max-tool:gap-x-3 @max-tool:gap-y-2.5"
+							className="group flex items-center gap-2.75 border-t border-line px-5.25 py-3.25 text-more hover:bg-sunken @max-host-s:flex-wrap @max-host-s:px-3.5"
 						>
 							<span
 								aria-hidden="true"
-								className="grid size-8 place-items-center rounded-9 bg-brand-soft text-brand"
+								className="grid size-8 shrink-0 place-items-center rounded-9 bg-brand-soft text-brand"
 							>
 								<Glyph name="server" size="sm" />
 							</span>
-							<span className="min-w-0">
-								<b className="block font-name wrap-anywhere group-hover:text-brand">{s.name}</b>
-								<small className="block text-fine text-ink-3">
+							<span className="min-w-0 flex-1 wrap-anywhere @max-host-s:min-w-2/5">
+								<b className="block text-sline font-item-on group-hover:text-brand">{s.name}</b>
+								<small className="block text-fine text-ink-2">
 									{s.cpuCount ? `${s.cpuCount} vCPU, ${mem(s.memTotalBytes)}` : 'Size not known yet'}
-									{apps != null && (
-										<span className="hidden @max-tool:inline">
-											{' '}
-											· {apps} {apps === 1 ? 'app' : 'apps'}
-										</span>
-									)}
+									{apps != null && ` · ${apps} ${apps === 1 ? 'app' : 'apps'}`}
 								</small>
 							</span>
-							<span className="min-w-0 @max-tool:justify-self-end">
+							<span className="min-w-25 @max-host-s:min-w-0">
 								<StateBadge tone={st.tone} wrap>
 									{st.word}
 								</StateBadge>
 							</span>
-							<Cell label="Helper" className="@max-tool:col-start-2">
-								{s.agentVersion ? version(s.agentVersion) : 'None yet'}
-							</Cell>
-							<Cell label="Answers in" className="@max-tool:col-start-3">
+							<span className="min-w-25 text-ink-2 @max-host-s:min-w-0">
+								{s.agentVersion ? `Helper ${version(s.agentVersion)}` : 'No helper yet'}
+							</span>
+							<span
+								data-tip="How fast its helper answers"
+								className="min-w-25 text-ink-2 tabular-nums @max-host-s:min-w-0"
+							>
 								{s.answersInMs != null ? `${s.answersInMs} ms` : '—'}
-							</Cell>
-							<Cell label="Apps" className="@max-tool:hidden">
-								{apps ?? '—'}
-							</Cell>
-							<Glyph name="right" size="sm" className="@max-tool:hidden" />
+							</span>
+							<Glyph name="right" size="sm" />
 						</Go>
 					)
 				})}
 			</Panel>
 			<SystemDetails name="the control server" details={details} settings={`/${w.id}/control/settings`} />
 		</div>
-	)
-}
-
-/** One figure of a server's row: its name over it. */
-function Cell({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
-	return (
-		<span className={cn('min-w-0 tabular-nums wrap-anywhere', className)}>
-			<small className="block text-fine text-ink-3">{label}</small>
-			{children}
-		</span>
 	)
 }

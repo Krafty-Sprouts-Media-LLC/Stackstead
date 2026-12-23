@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { isIPAddress } from '@/routes/settings/ControlSettings'
-import { updateSteps } from '@/routes/settings/ws/ControlPage'
+import { updateSteps } from '@/routes/settings/ws/update-steps'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -57,8 +57,8 @@ describe('control server', () => {
 				.map((a) => a.textContent),
 		).toEqual(['Overview', 'Logs', 'Activity', 'Settings'])
 		expect(await screen.findByText('This installation cannot update yet')).toBeInTheDocument()
-		expect(screen.queryByText('Stackstead is up to date.')).not.toBeInTheDocument()
-		const talks = await screen.findByRole('region', { name: 'Servers it looks after' })
+		expect(screen.queryByText(/^Up to date/)).not.toBeInTheDocument()
+		const talks = await screen.findByRole('region', { name: 'Managed servers' })
 		expect(await within(talks).findByRole('link', { name: 'edge-01, Healthy' })).toHaveAttribute(
 			'href',
 			'/w1/servers/edge-01',
@@ -83,7 +83,7 @@ describe('control server', () => {
 		expect(screen.queryByText('Coming soon')).not.toBeInTheDocument()
 	})
 
-	it('the Overview says an update is running, with its step, and that apps keep running', async () => {
+	it('the Overview says an update is running, with its step, and leads to Updates', async () => {
 		api(SSLIP, {
 			'GET /api/v1/admin/updates': {
 				body: {
@@ -111,20 +111,14 @@ describe('control server', () => {
 			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
 		})
 		renderAt('/w1/control')
-		expect(await screen.findByText(/Updating Stackstead to v0\.9\.0/)).toBeInTheDocument()
-		expect(screen.getByText(/Your apps keep running/)).toBeInTheDocument()
-		// Its four steps, from the update's own step: the download runs, the rest wait.
-		const steps = within(screen.getByRole('list', { name: "The update's steps" })).getAllByRole('listitem')
-		expect(steps.map((li) => li.textContent)).toEqual([
-			'Download v0.9.0',
-			'Back up its own database',
-			'Restart the control server',
-			'Check every server’s helper',
-		])
-		expect(steps.map((li) => li.dataset.state)).toEqual(['run', 'wait', 'wait', 'wait'])
+		// One line, which leads to Updates, where its steps are.
+		expect(await screen.findByRole('link', { name: /Updating to v0\.9\.0 · step 1 of 4/ })).toHaveAttribute(
+			'href',
+			'/w1/control/settings?sec=updates',
+		)
 	})
 
-	it('says Updating in its header while an update runs, and Update now really starts it', async () => {
+	it('offers a new version in its header, and Update really starts it', async () => {
 		let applied: unknown = null
 		const offer = {
 			version: 'v1.3.2',
@@ -152,14 +146,12 @@ describe('control server', () => {
 			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: { name: 'R2' } } },
 		})
 		renderAt('/w1/control')
-		const strip = await screen.findByText('Stackstead v1.3.2 is ready')
+		const strip = await screen.findByText('v1.3.2 is ready')
 		expect(strip).toBeInTheDocument()
 		// The header says what it reports, and offers the update as a button.
 		expect(screen.getByText('Helper')).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'Update to v1.3.2' }))
 		await waitFor(() => expect(applied).toEqual({ version: 'v1.3.2', confirmNoBackup: false }))
-		await userEvent.click(screen.getAllByRole('button', { name: 'Update now' })[0])
-		await waitFor(() => expect(applied).not.toBeNull())
 	})
 
 	it("has no Terminal tab and no Coming soon, and each server's row says how fast its helper answers", async () => {
@@ -181,9 +173,9 @@ describe('control server', () => {
 			'GET /api/v1/instance/backup': { body: { coverage: { lastOk: null }, storage: null } },
 		})
 		renderAt('/w1/control')
-		const talks = await screen.findByRole('region', { name: 'Servers it looks after' })
+		const talks = await screen.findByRole('region', { name: 'Managed servers' })
 		const row = await within(talks).findByRole('link', { name: 'edge-01, Healthy' })
-		for (const h of ['Helper', 'Answers in', 'Apps']) expect(within(row).getByText(h)).toBeInTheDocument()
+		expect(within(row).getByText('Helper v0.3.0')).toBeInTheDocument()
 		expect(await within(talks).findByText('42 ms')).toBeInTheDocument()
 		expect(screen.queryByRole('link', { name: 'Terminal' })).not.toBeInTheDocument()
 		expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()
@@ -220,7 +212,7 @@ describe('control server', () => {
 			},
 		})
 		renderAt('/w1/control')
-		const talks = await screen.findByRole('region', { name: 'Servers it looks after' })
+		const talks = await screen.findByRole('region', { name: 'Managed servers' })
 		expect(await within(talks).findByText('Healthy · disk filling')).toHaveClass('text-warn-ink')
 	})
 
@@ -264,13 +256,16 @@ describe('control server', () => {
 			'GET /api/v1/admin/control/metrics?range=7d': { body: { ...chart, range: '7d' } },
 		})
 		renderAt('/w1/control')
-		const how = await screen.findByRole('region', { name: 'How it is doing' })
+		const how = await screen.findByRole('region', { name: 'Resource usage' })
 		expect(await within(how).findByText('12%')).toBeInTheDocument()
 		expect(within(how).getByText('of 2 CPUs')).toBeInTheDocument()
+		expect(within(how).getByText('25%')).toBeInTheDocument()
+		expect(within(how).getByText('1.5 MB/s')).toBeInTheDocument()
+		// One chart at a time, with a line on how it moves.
+		await userEvent.click(within(how).getByRole('button', { name: /^Memory/ }))
 		expect(within(how).getByText('3.0 GB free')).toBeInTheDocument()
-		expect(within(how).getByText('25')).toBeInTheDocument()
-		expect(await within(how).findByText('Not filling')).toBeInTheDocument()
-		expect(within(how).getByText('1.5')).toBeInTheDocument()
+		await userEvent.click(within(how).getByRole('button', { name: /^Disk/ }))
+		expect(within(how).getByText('Not filling')).toBeInTheDocument()
 		expect(screen.getByText('2 vCPU, 4.0 GB')).toBeInTheDocument()
 		// As drawn: no disk or arch; no provider, plan or region, which it does not know.
 		expect(screen.queryByText(/GB disk/)).toBeNull()
@@ -298,7 +293,7 @@ describe('control server', () => {
 			},
 		})
 		renderAt('/w1/control')
-		const how = await screen.findByRole('region', { name: 'How it is doing' })
+		const how = await screen.findByRole('region', { name: 'Resource usage' })
 		expect((await within(how).findAllByText('No live data')).length).toBe(4)
 		expect(within(how).queryByText('0%')).not.toBeInTheDocument()
 	})
