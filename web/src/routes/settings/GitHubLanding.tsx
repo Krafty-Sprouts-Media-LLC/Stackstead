@@ -1,4 +1,4 @@
-// Back from GitHub, v10 (redesign/v10 core/views/github.js, welcome.css .end11): where GitHub sends
+// Back from GitHub, v10 (redesign/v10-refresh refresh-access.js VIEWS.github, refresh.css .gitScreen10): where GitHub sends
 // people back to (/github?step=...) after the app was made, an account was
 // added or asked for, or it did not finish. Each ending says what happened in
 // the control server's own words, what it means, and leads on; what comes next is under it. Words are
@@ -14,11 +14,11 @@ import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
 import { FactRows } from '@/components/fact-rows'
-import { Glyph, type GlyphName } from '@/components/glyph'
+import { Glyph } from '@/components/glyph'
+import { Go } from '@/components/link'
 import { BrandMark } from '@/components/mark'
-import { Panel, Titled } from '@/components/panel'
+import { Panel, StateBadge } from '@/components/panel'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 import type { GitHubStatus } from '@/routes/settings/GitHub'
 
 /** What GitHub's return says. */
@@ -38,77 +38,32 @@ const STOPS: [string, string][] = [
 	['GitHub could not reach this server', `It needs HTTPS at ${window.location.host}`],
 ]
 
-const TONE = {
-	ok: ['bg-ok-soft text-ok-ink', 'okc'],
-	bad: ['bg-err-soft text-err-ink', 'alert'],
-	wait: ['bg-brand-soft text-brand', 'clock'],
-} as const satisfies Record<string, [string, GlyphName]>
-
-const TILE = 'grid size-14 place-items-center rounded-card border border-line-strong bg-surface shadow-panel'
-const DASH = 'w-6.5 border-t-2 border-dashed border-current opacity-45'
-
-/** The ending: Stackstead and GitHub with what became of the line between them, what it means, and what to do. */
-function Ending({
-	tone,
-	title,
-	children,
-	actions,
-}: {
-	tone: keyof typeof TONE
-	title: string
-	children: ReactNode
-	actions: ReactNode
-}) {
-	const [colour, icon] = TONE[tone]
-	const ink = colour.split(' ')[1]
+/** What happened and what it means, under Stackstead's mark joined to GitHub's. A failure's line is broken. */
+function Ending({ bad, title, children }: { bad?: boolean; title: string; children: ReactNode }) {
 	return (
-		<Panel v7="ending" label={title} className="px-5.5 py-8.5 text-center max-page:px-4">
-			<div role={tone === 'bad' ? 'alert' : 'status'}>
-				<div aria-hidden className={cn('mb-5 flex items-center justify-center', ink)}>
-					<span data-v7="end-tile" className={TILE}>
-						<BrandMark className="size-7.25" />
-					</span>
-					<span className={DASH} />
-					<span
-						data-v7="end-tone"
-						className={cn('grid size-8 shrink-0 place-items-center rounded-half', colour)}
-					>
-						<Glyph name={icon} />
-					</span>
-					<span className={DASH} />
-					<span className={cn(TILE, 'text-ink')}>
-						<Glyph name="github" className="size-7.25" />
-					</span>
-				</div>
-				<h2 data-v7="end-title" className="text-end font-switch tracking-end">
-					{title}
-				</h2>
-				<p data-v7="end-text" className="mx-auto mt-1.5 max-w-130 text-ink-2">
-					{children}
-				</p>
+		<header role={bad ? 'alert' : 'status'}>
+			<div aria-hidden data-v7="git-link" className="mt-9.5 flex items-center gap-3.5">
+				<BrandMark className="size-10.5" />
+				{bad ? (
+					<Glyph name="alert" className="mx-5 text-err-ink" />
+				) : (
+					<span className="w-16.5 border-t-2 border-dotted border-line-strong" />
+				)}
+				<Glyph name="github" size="lg" />
 			</div>
-			<div className="mt-5.5 flex flex-wrap justify-center gap-2.5">{actions}</div>
-		</Panel>
+			<h1 data-v7="git-title" className="mt-4.75 mb-2 text-page font-hello tracking-title8">
+				{title}
+			</h1>
+			<p data-v7="git-text" className="mb-6 leading-start text-ink-2">
+				{children}
+			</p>
+		</header>
 	)
 }
 
-/** One panel under the ending. */
-function Block({
-	icon,
-	title,
-	count,
-	children,
-}: {
-	icon: GlyphName
-	title: string
-	count?: number
-	children: ReactNode
-}) {
-	return (
-		<Panel title={<Titled icon={icon}>{title}</Titled>} count={count} label={title} v7="end-block">
-			<div className="px-5.5 pb-5.5 text-ink-2 max-page:px-4">{children}</div>
-		</Panel>
-	)
+/** The way on, at the right under the panel. */
+function Ways({ children }: { children: ReactNode }) {
+	return <div className="my-5 flex flex-wrap items-center justify-end gap-2.75">{children}</div>
 }
 
 /** The page GitHub returns to. */
@@ -175,161 +130,128 @@ export function GitHubLanding({ step, ws, ref }: GitHubReturn) {
 			</Button>
 		)
 
-	let lead: string
 	let body: ReactNode
-	if (step === 'created') {
-		lead = 'From connecting GitHub to this control server.'
+	if (step === 'created')
 		body = (
 			<>
-				<Ending
-					tone="ok"
-					title="GitHub is connected"
-					actions={
-						<>
-							{addAccount('Add an account on GitHub', true)}
-							{settings('Later')}
-						</>
-					}
-				>
-					{slug ? (
-						<>
-							The GitHub app <span className="font-mono text-mono text-ink">{slug}</span> was made for this
-							control server.
-						</>
-					) : (
-						'The GitHub app was made for this control server.'
-					)}
+				<Ending title="GitHub app created">
+					Now add your account and the organisations whose code your apps build. On GitHub you choose which
+					repositories it may read.
 				</Ending>
-				<Block icon="users" title="Next: whose code">
-					<p>
-						Add your account and the organisations whose code your apps build. On GitHub you choose which
-						repositories it may read.
-					</p>
-				</Block>
-				<Block icon="shield" title="What it asks GitHub for">
-					<FactRows rows={ASKS} strong />
-				</Block>
+				<Panel title="Connection details" v7="git-panel">
+					<div className="px-5.5 pb-5.5">
+						<FactRows rows={slug ? [['GitHub app', slug], ...ASKS] : ASKS} strong />
+					</div>
+				</Panel>
+				<Ways>
+					{settings('Later')}
+					{addAccount('Add an account', true)}
+				</Ways>
 			</>
 		)
-	} else if (step === 'installed') {
+	else if (step === 'installed') {
 		const list = repos.data ?? []
-		lead = 'From adding an account on GitHub.'
 		body = (
 			<>
-				<Ending
-					tone="ok"
-					title="The account was added"
-					actions={
-						<>
-							{addApp(true)}
-							{settings('Settings, GitHub')}
-						</>
-					}
-				>
-					{repos.data && (
-						<>
-							GitHub shares {list.length} {list.length === 1 ? 'repository' : 'repositories'} with this
-							workspace.{' '}
-						</>
-					)}
-					Pushes to {repos.data ? 'them' : 'its repositories'} can now deploy by themselves.
+				<Ending title="GitHub connected">
+					Pushes to the repositories below can now deploy by themselves.
 				</Ending>
-				<Block icon="github" title="The repositories it shares" count={repos.data && list.length}>
+				<Panel
+					title="Repository access"
+					count={repos.data && list.length}
+					v7="git-panel"
+					action={addAccount('Change access', false)}
+				>
 					{repos.isError && (
-						<div className="mb-3 flex flex-wrap items-center gap-3">
+						<div className="flex flex-wrap items-center gap-3 border-t border-line px-5 py-4">
 							<FormError>{repos.error.message}</FormError>
 							<Button variant="outline" size="sm" onClick={() => repos.refetch()}>
 								Try again
 							</Button>
 						</div>
 					)}
-					{list.length > 0 && (
-						<ul>
-							{list.map((r) => (
-								<li
-									key={r.repoId}
-									data-v7="end-repo"
-									className="flex items-center gap-3 border-b border-line py-3.25"
-								>
-									<Glyph name="box" className="shrink-0 text-ink-3" />
-									<div className="min-w-0">
-										<p className="font-mono text-ui font-medium text-ink">{r.fullName}</p>
-										<p className="mt-0.75 text-note text-ink-3">
-											{r.defaultBranch}
-											{r.private ? ', private' : ', public'}
-										</p>
-									</div>
-								</li>
-							))}
-						</ul>
-					)}
-					<p className="mt-3.5 text-more text-ink-3">
+					<ul>
+						{list.map((r) => (
+							<li
+								key={r.repoId}
+								data-v7="git-repo"
+								className="flex items-center gap-2.75 border-t border-line p-4 px-5"
+							>
+								<Glyph name="github" size="sm" className="shrink-0" />
+								<span className="min-w-0 wrap-anywhere">
+									<strong className="block font-name">{r.fullName}</strong>
+									<span className="text-fine text-ink-2">
+										{r.defaultBranch}
+										{r.private ? ', private' : ', public'}
+									</span>
+								</span>
+								<StateBadge tone="ok" className="ml-auto shrink-0">
+									Connected
+								</StateBadge>
+							</li>
+						))}
+					</ul>
+					<p className="border-t border-line px-5 py-3.5 text-more text-ink-2">
 						Missing one? Add it to the app’s access on GitHub; it shows here within a minute.
 					</p>
-				</Block>
+				</Panel>
+				<Ways>
+					{settings('GitHub settings')}
+					{addApp(true)}
+				</Ways>
 			</>
 		)
-	} else if (step === 'requested') {
-		lead = 'From adding an organisation on GitHub.'
+	} else if (step === 'requested')
 		body = (
 			<>
-				<Ending
-					tone="wait"
-					title="Waiting for an owner of the organisation"
-					actions={
-						<>
-							{settings('Settings, GitHub', true)}
-							{addAccount('Add my own account', false)}
-						</>
-					}
-				>
-					GitHub asked the organisation’s owners to approve the app. Once one does, it shows in Settings,
+				<Ending title="Approval pending">
+					An owner of the organisation needs to approve the request. Once one does, it shows in Settings,
 					GitHub by itself; you can leave this page.
 				</Ending>
-				<Block icon="users" title="While you wait">
-					<p>
+				<Panel title="While you wait" v7="git-panel">
+					<p className="px-5.5 pb-5.5 leading-start text-ink-2">
 						Ask an owner to open GitHub, Settings, GitHub Apps, Pending requests, and approve{' '}
 						{slug ? <span className="font-mono text-mono text-ink">{slug}</span> : 'the app'}. Your own
 						account’s repositories can be added now.
 					</p>
-				</Block>
+				</Panel>
+				<Ways>
+					{addAccount('Add my own account', false)}
+					{settings('GitHub settings', true)}
+				</Ways>
 			</>
 		)
-	} else {
-		lead = 'From connecting GitHub.'
+	else
 		body = (
 			<>
-				<Ending
-					tone="bad"
-					title="Connecting GitHub did not finish"
-					actions={
-						<>
-							{settings('Try again from Settings, GitHub', true)}
-							{addApp(false)}
-						</>
-					}
-				>
+				<Ending bad title="Connection incomplete">
 					{reason.data?.message ?? 'Nothing was saved, and nothing changed on GitHub.'}
 				</Ending>
-				<Block icon="info" title="Other reasons it stops">
-					<FactRows rows={STOPS} strong />
-				</Block>
+				<Panel title="Other reasons it stops" v7="git-panel">
+					<div className="px-5.5 pb-5.5">
+						<FactRows rows={STOPS} strong />
+					</div>
+				</Panel>
+				<Ways>
+					{addApp(false)}
+					{settings('Try again from GitHub settings', true)}
+				</Ways>
 			</>
 		)
-	}
 
 	return (
 		<div className="mx-auto max-w-190 tracking-body">
-			<header className="mb-6.5">
-				<h1 data-v7="land-title" className="text-page font-title8 tracking-title8 max-page:text-page-s">
-					Back from GitHub
-				</h1>
-				<p className="mt-1.5 text-ink-2">{lead}</p>
-			</header>
-			<div className="grid gap-4">
-				{body}
-				<FormError>{install.error?.message}</FormError>
-			</div>
+			{target && (
+				<Go
+					href={`/${target}/settings/github`}
+					className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
+				>
+					<Glyph name="left" size="sm" />
+					Settings
+				</Go>
+			)}
+			{body}
+			<FormError>{install.error?.message}</FormError>
 		</div>
 	)
 }

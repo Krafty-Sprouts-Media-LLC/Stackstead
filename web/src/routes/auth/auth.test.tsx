@@ -57,7 +57,7 @@ describe('setup', () => {
 		await userEvent.type(await screen.findByLabelText('Workspace name'), 'Harbour & Pine')
 		await userEvent.type(screen.getByLabelText('Your email'), 'ada@example.com')
 		await userEvent.type(screen.getByLabelText('Password'), 'a long enough password')
-		await userEvent.click(screen.getByRole('button', { name: 'Create and sign in' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1'))
 		expect(calls.find((c) => c.path === '/api/v1/setup')?.body).toEqual({
 			token: 'tok-123',
@@ -119,7 +119,7 @@ describe('two-step code', () => {
 		const msg = "That code didn't match. Check the time on your phone and try the newest code."
 		const calls = mockApi({ 'POST /api/v1/auth/2fa': apiError(422, 'invalid', msg) })
 		renderAt('/signin/code')
-		await userEvent.type(await screen.findByLabelText('Six-digit code'), '123456')
+		await userEvent.type(await screen.findByLabelText('Verification code'), '123456')
 		expect(await screen.findByRole('alert')).toHaveTextContent(msg)
 		expect(calls.find((c) => c.path === '/api/v1/auth/2fa')?.body).toEqual({ code: '123456' })
 	})
@@ -190,7 +190,7 @@ describe('invite', () => {
 		await userEvent.type(await screen.findByLabelText('Choose a password'), 'chidi long password')
 		await userEvent.click(screen.getByRole('button', { name: 'Join Okafor Bakeries' }))
 		await waitFor(() => expect(router.state.location.pathname).toBe('/okafor-bakeries'))
-		expect(screen.queryByText(/Nothing lives at this address/)).not.toBeInTheDocument()
+		expect(screen.queryByText(/This page is unavailable/)).not.toBeInTheDocument()
 	})
 
 	it('someone already signed in lands on the workspace they joined, by its short name', async () => {
@@ -208,7 +208,7 @@ describe('invite', () => {
 		const router = renderAt('/invite/tok')
 		await userEvent.click(await screen.findByRole('button', { name: 'Join Okafor Bakeries' }))
 		await waitFor(() => expect(router.state.location.pathname).toBe('/okafor-bakeries'))
-		expect(screen.queryByText(/Nothing lives at this address/)).not.toBeInTheDocument()
+		expect(screen.queryByText(/This page is unavailable/)).not.toBeInTheDocument()
 	})
 
 	it('explains a used or expired link', async () => {
@@ -237,7 +237,7 @@ describe('password link', () => {
 		renderAt('/reset/tok')
 		await userEvent.type(await screen.findByLabelText('New password'), 'a long enough password')
 		await userEvent.type(screen.getByLabelText('Type it again'), 'a long enough password')
-		await userEvent.click(screen.getByRole('button', { name: 'Set password' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Save password' }))
 		expect(await screen.findByText('This password link was already used or has expired')).toBeInTheDocument()
 	})
 
@@ -247,7 +247,7 @@ describe('password link', () => {
 		await userEvent.type(await screen.findByLabelText('New password'), 'a long enough password')
 		await userEvent.type(screen.getByLabelText('Type it again'), 'a different password!')
 		expect(screen.getByText('The two passwords are different.')).toBeInTheDocument()
-		expect(screen.getByRole('button', { name: 'Set password' })).toBeDisabled()
+		expect(screen.getByRole('button', { name: 'Save password' })).toBeDisabled()
 	})
 })
 
@@ -312,9 +312,9 @@ describe('forgot your password', () => {
 		renderAt('/signin')
 		await userEvent.type(await screen.findByLabelText('Email'), 'bea@example.com')
 		await userEvent.click(await screen.findByRole('link', { name: 'Forgot your password?' }))
-		expect(await screen.findByRole('heading', { name: 'Forgot your password?' })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { name: 'Reset your password' })).toBeInTheDocument()
 		expect(screen.getByLabelText('Email')).toHaveValue('bea@example.com')
-		await userEvent.click(screen.getByRole('button', { name: 'Email me a link' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Send the link' }))
 		expect(
 			await screen.findByText('If that address has an account, a link is on its way.'),
 		).toBeInTheDocument()
@@ -333,7 +333,7 @@ describe('forgot your password', () => {
 		renderAt('/reset/tok')
 		await userEvent.type(await screen.findByLabelText('New password'), 'a long enough password')
 		await userEvent.type(screen.getByLabelText('Type it again'), 'a long enough password')
-		await userEvent.click(screen.getByRole('button', { name: 'Set password' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Save password' }))
 		expect(await screen.findByText(/30 minutes when you asked for one by email/)).toBeInTheDocument()
 	})
 })

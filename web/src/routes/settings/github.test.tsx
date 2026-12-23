@@ -142,16 +142,16 @@ describe('coming back from GitHub', () => {
 			await screen.findByText('Your GitHub account does not manage every repository.'),
 		).toBeInTheDocument()
 		expect(screen.queryByText(/555-0100/)).not.toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Try again from Settings, GitHub' })).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'Try again from GitHub settings' })).toBeInTheDocument()
 	})
 
 	it('an installed account goes back to its workspace', async () => {
 		api(false, true)
 		renderAt('/github?step=installed&ws=w1')
 		expect(
-			await screen.findByText(/Pushes to its repositories can now deploy by themselves/),
+			await screen.findByText(/Pushes to the repositories below can now deploy by themselves/),
 		).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Settings, GitHub' })).toHaveAttribute(
+		expect(screen.getByRole('link', { name: 'GitHub settings' })).toHaveAttribute(
 			'href',
 			'/w1/settings/github',
 		)
@@ -160,7 +160,7 @@ describe('coming back from GitHub', () => {
 	it('a workspace in the address that is not yours is never used', async () => {
 		api(false, true)
 		renderAt('/github?step=installed&ws=..%2F..%2Fadmin')
-		expect(await screen.findByRole('link', { name: 'Settings, GitHub' })).toHaveAttribute(
+		expect(await screen.findByRole('link', { name: 'GitHub settings' })).toHaveAttribute(
 			'href',
 			'/w1/settings/github',
 		)

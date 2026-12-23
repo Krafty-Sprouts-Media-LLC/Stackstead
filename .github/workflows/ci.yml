@@ -70,6 +70,7 @@ jobs:
               - "web/**"
               - "redesign/v7/**"
               - "redesign/v10/**"
+              - "redesign/v10-refresh/**"
             # What can change a V7 page: the dashboard, the drawing, and the dev stack
             # and Go code its seed and API come from. select.mjs then picks the pages.
             v7:
@@ -77,6 +78,7 @@ jobs:
               - "web/**"
               - "redesign/v7/**"
               - "redesign/v10/**"
+              - "redesign/v10-refresh/**"
               - "**/*.go"
               - go.mod
               - go.sum

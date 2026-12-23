@@ -21,7 +21,7 @@ export function ForgotPage({ email: initialEmail = '' }: { email?: string }) {
 	)
 	if (ask.isSuccess)
 		return (
-			<AuthLayout icon="okc" title="Check your email" footer={back}>
+			<AuthLayout icon="mail" title="Check your inbox" footer={back}>
 				<AuthNote tone="ok">{ask.data.message}</AuthNote>
 				<AuthText>
 					It works once, for 30 minutes. Nothing arrived? Check the address, or ask an instance admin to set a
@@ -32,12 +32,12 @@ export function ForgotPage({ email: initialEmail = '' }: { email?: string }) {
 	return (
 		<AuthLayout
 			icon="key"
-			title="Forgot your password?"
-			desc="We email you a link to set a new one."
+			title="Reset your password"
+			desc="We email you a link that works once."
 			footer={back}
 		>
 			<form
-				className="grid gap-4"
+				className="grid gap-4.5"
 				onSubmit={(e) => {
 					e.preventDefault()
 					ask.mutate(email.trim())
@@ -55,7 +55,7 @@ export function ForgotPage({ email: initialEmail = '' }: { email?: string }) {
 					required
 				/>
 				<AuthGo type="submit" busy={ask.isPending}>
-					Email me a link
+					Send the link
 				</AuthGo>
 			</form>
 		</AuthLayout>

@@ -252,6 +252,11 @@ test('a change to v10 picks the pages rebuilt to it, and only those', () => {
 	const run = (files) => choose({ event: 'pull_request', files }, ['old', 'fresh'], own)
 	assert.deepEqual(run(['redesign/v10/orbit.js']).pages, ['fresh'])
 	assert.equal(run(['redesign/v7/app.css']).all, true)
+	own.fresher = { ...owners.logs, drawing: 'v10-refresh' }
+	const three = (f) => choose({ event: 'pull_request', files: [f] }, ['old', 'fresh', 'fresher'], own).pages
+	assert.deepEqual(three('redesign/v10/orbit.js'), ['fresh'])
+	assert.deepEqual(three('redesign/v10-refresh/refresh.js'), ['fresher'])
+	delete own.fresher
 	delete own.fresh
 	assert.deepEqual(
 		choose({ event: 'pull_request', files: ['redesign/v10/orbit.js'] }, ['old'], own).pages,

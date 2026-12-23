@@ -5,7 +5,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { ApiError, api } from '@/api/client'
 import type { LoginResult } from '@/api/types'
-import { AUTH_LINK, AuthField, AuthGo, AuthLayout, AuthNote, FormError } from '@/auth/layout'
+import { AUTH_LINK, AuthField, AuthGo, AuthLayout, AuthNote, AuthText, FormError } from '@/auth/layout'
 import { meQuery, setupStatusQuery } from '@/auth/session'
 
 /** The sign-in screen. redirect is where to go afterwards; email prefills the field. */
@@ -43,19 +43,19 @@ export function SignInPage({ redirect, email: initialEmail = '' }: { redirect: s
 		<AuthLayout
 			icon="lock"
 			title="Sign in"
-			desc={err ? undefined : 'With your email and password.'}
+			desc={err ? undefined : 'Continue to your workspace.'}
 			footer={
 				status.data?.forgot ? (
 					<Link to="/forgot" search={{ email: email.trim() || undefined }} className={AUTH_LINK}>
 						Forgot your password?
 					</Link>
 				) : (
-					<>Forgot your password? Ask an instance admin to set a new password.</>
+					<AuthText>Forgot your password? Ask an instance admin to set a new password.</AuthText>
 				)
 			}
 		>
 			<form
-				className="grid gap-4"
+				className="grid gap-4.5"
 				onSubmit={(e) => {
 					e.preventDefault()
 					login.mutate({ email: email.trim(), password: pw })

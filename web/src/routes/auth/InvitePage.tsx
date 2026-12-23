@@ -94,7 +94,8 @@ export function InvitePage({ token }: { token: string }) {
 	return (
 		<AuthLayout
 			icon="users"
-			title="You’re invited"
+			title={`Join ${info.workspace}`}
+			say="One workspace for your team."
 			desc={
 				<>
 					You are invited to <b className="font-name text-ink">{info.workspace}</b> on this control server.
@@ -107,7 +108,7 @@ export function InvitePage({ token }: { token: string }) {
 
 			{!info.hasAccount && (
 				<form
-					className="grid gap-4"
+					className="grid gap-4.5"
 					onSubmit={(e) => {
 						e.preventDefault()
 						if (pw.length >= MIN_PASSWORD) accept.mutate(pw)

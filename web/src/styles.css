@@ -38,7 +38,6 @@
 	--rail-hover: #ffffff0c;
 	--rail-hover-2: #ffffff1c;
 	--rail-edge: #ffffff20;
-	--rail-dot: #ffffff17;
 	--rail-add: #bcb4ff;
 	--rail-count: #ff9ba6;
 	--rail-count-bg: #fb718524;
@@ -54,6 +53,25 @@
 	--logo-3: #5848ed;
 	/* The large layers' top on the first run (redesign/v10 signin.js layers11). */
 	--layers-top: #a99fff;
+	/* Signing in's dark side and its picture (redesign/v10-refresh refresh-access.js gatePoster10): the same in both themes. */
+	--field-shadow: 0 1px 2px #171a2905;
+	--door: #14162a;
+	--door-glow: #393079aa;
+	--door-dot: #8889d22c;
+	--door-ink: #d2d1ef;
+	--door-ink-2: #bbb9df;
+	--door-art-1: #dad3ff;
+	--door-art-2: #9684ff;
+	--door-art-3: #6240ed;
+	--door-art-glow: #9b8bff;
+	--door-art-line: #9e91ef;
+	--door-art-spark: #ded7ff;
+	--door-art-side: #5b4cca;
+	--door-art-top: #9586ff;
+	--door-art-edge: #aea4ff;
+	--door-art-dot: #eeeaff;
+	--door-art-deep: #5535b7;
+	--door-art-deeper: #4224be;
 	/* V10's earlier period on a chart (redesign/v10 --compare). */
 	--compare: #acb2c6;
 	/* V10's Overview totals' tiles (redesign/v10 design.css .numbers81 .symbol8): Servers blue, Deployments
@@ -192,7 +210,6 @@
 	--rail-hover: #ffffff0c;
 	--rail-hover-2: #ffffff1c;
 	--rail-edge: #ffffff20;
-	--rail-dot: #ffffff17;
 	--rail-add: #bcb4ff;
 	--rail-count: #ff9ba6;
 	--rail-count-bg: #fb718524;
@@ -207,6 +224,25 @@
 	--logo-3: #5848ed;
 	--compare: #656e8a;
 	--layers-top: #a99fff;
+	/* Signing in's dark side and its picture (redesign/v10-refresh refresh-access.js gatePoster10): the same in both themes. */
+	--field-shadow: 0 1px 2px #171a2905;
+	--door: #14162a;
+	--door-glow: #393079aa;
+	--door-dot: #8889d22c;
+	--door-ink: #d2d1ef;
+	--door-ink-2: #bbb9df;
+	--door-art-1: #dad3ff;
+	--door-art-2: #9684ff;
+	--door-art-3: #6240ed;
+	--door-art-glow: #9b8bff;
+	--door-art-line: #9e91ef;
+	--door-art-spark: #ded7ff;
+	--door-art-side: #5b4cca;
+	--door-art-top: #9586ff;
+	--door-art-edge: #aea4ff;
+	--door-art-dot: #eeeaff;
+	--door-art-deep: #5535b7;
+	--door-art-deeper: #4224be;
 	--blue: #1986d2;
 	--blue-soft: #3697de16;
 	--amber: #c57d19;
@@ -530,18 +566,27 @@
 	--radius-seg: 10px;
 	/* Type: v10's page heading (28 / 35) and section heading (16 / 22) (redesign/v10/HANDOFF.md); v6's
 	   UI text, notes and tags (redesign/v6/app.css). */
-	/* Signing in (redesign/v10 welcome.css .door11): the page's title, the code's digits, and the dark
-	   side, which shows from 801px. */
-	--text-door: 27px;
+	/* Signing in (redesign/v10-refresh refresh.css .gate10): the page's title, the words beside it, and
+	   the dark side, which shows from 801px. */
+	--text-door: clamp(27px, 3.1vw, 38px);
 	--text-door--line-height: 1.25;
 	--font-weight-door: 640;
-	--text-digit: 21px;
-	/* How coming back from GitHub ended (redesign/v10 .end11 h2). */
-	--text-end: 21px;
-	--text-end--line-height: 1.4;
-	--tracking-end: -0.027em;
-	--text-door-brand: 18px;
+	--text-door-brand: 22px;
+	--text-door-brand-s: 19px;
+	--tracking-door-brand: -0.045em;
+	--text-door-say: clamp(25px, 2.25vw, 38px);
+	--text-door-say--line-height: 1.14;
+	--tracking-door-say: -0.047em;
+	--tracking-digit: 0.42em;
+	--spacing-door-side: clamp(24px, 3vw, 54px);
+	--spacing-door-form: clamp(20px, 4vw, 60px);
+	--spacing-door-art: 50vh;
+	/* How far down the page that is not there starts (redesign/v10-refresh .lostLink10). */
+	--leading-lost: 1.65;
+	--spacing-lost: clamp(32px, 13vh, 160px);
 	--breakpoint-door: 801px;
+	--color-door-ink: var(--door-ink);
+	--color-door-ink-2: var(--door-ink-2);
 	--text-title: 28px;
 	--text-title--line-height: 35px;
 	/* v6 .h1 on a phone (max-width 760px). */
@@ -1159,13 +1204,33 @@
 @utility shadow-cell-r {
 	box-shadow: inset -1px 0 var(--line);
 }
-/* Signing in: the dark side beside the form, and its dotted ground (redesign/v10 .doorBody11). */
-@utility grid-cols-door {
-	grid-template-columns: minmax(340px, 42%) minmax(0, 1fr);
+/* A box to type in (redesign/v10-refresh .input). */
+@utility shadow-field {
+	box-shadow: var(--field-shadow);
 }
-@utility door-dots {
-	background-image: radial-gradient(circle, var(--rail-dot) 0.9px, transparent 1.1px);
-	background-size: 20px 20px;
+/* Signing in: the dark side beside the form, and its ground (redesign/v10-refresh .gate10). */
+@utility grid-cols-door {
+	grid-template-columns: minmax(350px, 45%) minmax(0, 1fr);
+}
+@utility door-ground {
+	background-color: var(--door);
+	background-image:
+		radial-gradient(circle at 47% 41%, var(--door-glow), transparent 60%),
+		radial-gradient(var(--door-dot) 1px, transparent 1px);
+	background-size:
+		auto,
+		23px 23px;
+}
+/* The light that runs along the picture's lines. */
+@utility door-pulse {
+	@media (prefers-reduced-motion: no-preference) {
+		animation: door-pulse 4s linear infinite;
+	}
+}
+@keyframes door-pulse {
+	to {
+		stroke-dashoffset: -227;
+	}
 }
 /* The server map's dotted ground (redesign/v10 .map8): finer than the parts map's map-dots. */
 @utility server-dots {

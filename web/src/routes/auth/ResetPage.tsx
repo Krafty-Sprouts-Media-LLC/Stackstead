@@ -59,9 +59,13 @@ export function ResetPage({ token }: { token: string }) {
 	const mismatch = again.length > 0 && again !== pw
 	const ok = pw.length >= MIN_PASSWORD && pw === again
 	return (
-		<AuthLayout icon="key" title="Set a new password" desc="Choose a new password for your account.">
+		<AuthLayout
+			icon="key"
+			title="Choose a new password"
+			desc="Every other place you are signed in is signed out."
+		>
 			<form
-				className="grid gap-4"
+				className="grid gap-4.5"
 				onSubmit={(e) => {
 					e.preventDefault()
 					if (ok) reset.mutate(pw)
@@ -89,9 +93,9 @@ export function ResetPage({ token }: { token: string }) {
 				/>
 				<FormError>{reset.error?.message}</FormError>
 				<AuthGo type="submit" disabled={!ok} busy={reset.isPending}>
-					Set password
+					Save password
 				</AuthGo>
-				<AuthText>Every other place you are signed in is signed out. This link works once.</AuthText>
+				<AuthText>This link works once.</AuthText>
 			</form>
 		</AuthLayout>
 	)

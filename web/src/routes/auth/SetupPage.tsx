@@ -65,7 +65,7 @@ export function SetupPage({ token }: { token?: string }) {
 		)
 	if (!token)
 		return (
-			<AuthLayout icon="rocket" title={`Set up ${PRODUCT_NAME}`}>
+			<AuthLayout icon="layers" title={`Set up ${PRODUCT_NAME}`}>
 				<Notice
 					title="Open the full setup link"
 					text="The installer printed a link that ends in ?token=…. Open that link: this page cannot finish setup without it."
@@ -76,12 +76,12 @@ export function SetupPage({ token }: { token?: string }) {
 	const ok = ws.trim() !== '' && email.includes('@') && pw.length >= MIN_PASSWORD
 	return (
 		<AuthLayout
-			icon="rocket"
+			icon="layers"
 			title={`Set up ${PRODUCT_NAME}`}
-			desc="You are the first person here. Create the admin account and your first workspace."
+			desc="Create your account and your first workspace."
 		>
 			<form
-				className="grid gap-4"
+				className="grid gap-4.5"
 				onSubmit={(e) => {
 					e.preventDefault()
 					if (ok) setup.mutate({ token, email: email.trim(), password: pw, workspaceName: ws.trim() })
@@ -116,7 +116,7 @@ export function SetupPage({ token }: { token?: string }) {
 				/>
 				<FormError>{setup.error?.message}</FormError>
 				<AuthGo type="submit" disabled={!ok} busy={setup.isPending}>
-					Create and sign in
+					Create workspace
 				</AuthGo>
 				<AuthText>
 					You become the instance admin and the workspace owner. Next, Home walks you through adding a server

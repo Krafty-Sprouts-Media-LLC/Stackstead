@@ -2,12 +2,10 @@
 // code from their authenticator app. It submits by itself once complete.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { Fragment, useState } from 'react'
+import { useState } from 'react'
 import { api } from '@/api/client'
-import { AUTH_LINK, AuthLayout, AuthNote, AuthText } from '@/auth/layout'
+import { AUTH_LINK, AuthField, AuthGo, AuthLayout, AuthNote, AuthText } from '@/auth/layout'
 import { meQuery } from '@/auth/session'
-import { InputOTP, InputOTPSlot } from '@/components/ui/input-otp'
-import { Spinner } from '@/components/ui/spinner'
 
 /** The code screen. redirect is where to go afterwards. */
 export function CodePage({ redirect }: { redirect: string }) {
@@ -39,46 +37,34 @@ export function CodePage({ redirect }: { redirect: string }) {
 					e.preventDefault()
 					if (code.length === 6) verify.mutate(code)
 				}}
-				className="grid gap-4"
+				className="grid gap-4.5"
 			>
 				{verify.error && <AuthNote tone="bad">{verify.error.message}</AuthNote>}
 
-				<InputOTP
-					maxLength={6}
-					pattern="^[0-9]*$"
+				<AuthField
+					id="code"
+					label="Verification code"
 					inputMode="numeric"
 					autoComplete="one-time-code"
+					maxLength={6}
+					placeholder="000000"
 					value={code}
-					onChange={(v: string) => {
+					onChange={(e) => {
+						const v = e.target.value.replace(/\D/g, '')
 						setCode(v)
 						if (v.length === 6 && !verify.isPending) verify.mutate(v)
 					}}
 					autoFocus
-					aria-label="Six-digit code"
-					containerClassName="gap-1.75"
 					aria-invalid={verify.isError || undefined}
-				>
-					{[0, 1, 2, 3, 4, 5].map((i) => (
-						<Fragment key={i}>
-							{i === 3 && <i aria-hidden className="h-0.5 w-2.25 shrink-0 bg-line-strong" />}
-							<InputOTPSlot
-								index={i}
-								data-v7="digit"
-								aria-invalid={verify.isError || undefined}
-								className="h-13.5 w-auto min-w-0 flex-1 rounded-10 border border-line-strong bg-surface font-mono text-digit font-medium first:rounded-10 last:rounded-10"
-							/>
-						</Fragment>
-					))}
-				</InputOTP>
-				{verify.isPending && (
-					<p className="flex items-center justify-center gap-2 text-more text-ink-3">
-						<Spinner /> Checking the code
-					</p>
-				)}
+					className="font-mono text-lg tracking-digit md:text-lg"
+				/>
 				<AuthText>You stay signed in on this device for 14 days, or until you sign out.</AuthText>
 				<AuthText>
 					Lost your phone? An instance admin can reset two-step sign-in for you from Settings, People.
 				</AuthText>
+				<AuthGo type="submit" disabled={code.length !== 6} busy={verify.isPending}>
+					Verify and continue
+				</AuthGo>
 			</form>
 		</AuthLayout>
 	)
