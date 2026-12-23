@@ -1,3 +1,5 @@
+/** The words of a line that has markup in it. */
+const plain10=html=>new DOMParser().parseFromString(html,'text/html').body.textContent
 // App review, live validation and simulated deployment for the V10 workspace.
 
 function checklist10(lines,n){
@@ -136,7 +138,7 @@ function completeDeployment10(){
   id,name,set:{zero:a.gate,auto:a.auto,release:a.release10||'',checks:a.checks10!==false,buildOn:buildServer10(a),newer:a.watch10?'same':'tell'},nightly10:!!a.backup,what:repo?.what||rd.what,fw:repo?(repo.id==='plantnimals'?'Next.js':'Express'):'Image',mono:name.slice(0,2),hue:262,
   repo:repo?.full||'',branch:repo?'main':'',server:a.server,address:a.addr==='none'?'':address10(),rps:a.addr==='none'?0:.4,
   ...(image?{source:'image',image:image.replace(/:[^/:]+$/,''),tag:image.match(/:([^/:]+)$/)?.[1]||'latest'}:{}),
-  parts:addParts().map(p=>part(p.id,p.name,p.kind,{tech:p.image||p.line.replace(/<[^>]+>/g,'').split(',')[0],diskGb:rd.data&&(p.managed||p.kind==='search'||p.kind==='db'||p.public&&!rd.parts.some(x=>x.managed||x.kind==='db')) ? 0.25 : 0,memLimit:p.mem,mem:Math.round(p.mem*.4),port:p.id===targetPart10()?.id?+appPort10():p.port||null,public:p.id===targetPart10()?.id&&a.addr!=='none',managed:!!p.managed,cpu:1})),
+  parts:addParts().map(p=>part(p.id,p.name,p.kind,{tech:p.image||plain10(p.line).split(',')[0],diskGb:rd.data&&(p.managed||p.kind==='search'||p.kind==='db'||p.public&&!rd.parts.some(x=>x.managed||x.kind==='db')) ? 0.25 : 0,memLimit:p.mem,mem:Math.round(p.mem*.4),port:p.id===targetPart10()?.id?+appPort10():p.port||null,public:p.id===targetPart10()?.id&&a.addr!=='none',managed:!!p.managed,cpu:1})),
   todo:[{t:'Start all services',done:true},...(a.gate?[{t:'Pass health checks',done:true}]:[]),
    ...(a.addr==='own'?[{t:'Point '+address10()+' to '+srvOf(a.server).ip+' in DNS',done:false}]:[]),
    ...rd.leftOut.filter(lo=>lo.todo&&!a.keep[lo.id]).map(lo=>({t:lo.todo,done:false}))],
