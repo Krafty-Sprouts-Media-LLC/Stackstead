@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-23
+
+The server pages in the new design. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **Servers in the new design** (#2046, step 5 of the v10 redesign): **Servers**, one server, the control server and **Add a server**. Everything they did is still there.
