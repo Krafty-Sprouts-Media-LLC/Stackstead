@@ -5,6 +5,7 @@
 // through a moving address) and waits for "Move production", which carries
 // the list's hash back: when anything changed since, the server refuses it
 // and the list is read again.
+
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
@@ -12,8 +13,8 @@ import type { Project } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Choice } from '@/components/form'
+import { SidePanel } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useCurrentWorkspace } from '@/workspace'
 
 export type ProductionMove = {
@@ -53,14 +54,15 @@ export function MoveProductionSheet({
 }) {
 	const others = copies.filter((c) => c.id !== current)
 	return (
-		<Sheet open={open} onOpenChange={(o) => !o && onClose()}>
-			<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
-				<SheetHeader>
-					<SheetTitle>Move production</SheetTitle>
-				</SheetHeader>
-				<div className="px-4 pb-6">{open && <MoveForm p={p} others={others} onDone={onClose} />}</div>
-			</SheetContent>
-		</Sheet>
+		<SidePanel
+			open={open}
+			onOpenChange={(o) => !o && onClose()}
+			icon="layers"
+			context={p.name}
+			title="Move production"
+		>
+			{open && <MoveForm p={p} others={others} onDone={onClose} />}
+		</SidePanel>
 	)
 }
 

@@ -13,8 +13,8 @@ description: Add a managed PostgreSQL, Redis, Valkey, MariaDB, MySQL or ClickHou
 
 ## Steps
 
-1. Open the app, open **More** (the `⋯` button) and choose **Add a part**, then **Database**. You can also choose **New**, then **Database for an app**, while you are in the app.
-2. Choosing **New** from a page that is not an app asks for the **Project and environment** first, for example `Booking / production`.
+1. Open the app, open **More** (the `⋯` button) and choose **Add a part**, then **Database**. You can also choose **Create**, then **Database for an app**, while you are in the app.
+2. Choosing **Create** from a page that is not an app asks for the **Project and environment** first, for example `Booking / production`.
 3. Enter a **Name**, for example `booking-db`. Apps in the environment reach it by this name.
 4. Choose the **Engine**:
    - **PostgreSQL**, with **Version** 16, 17 or 18. Tick **With pgvector** for the pgvector extension (see [pgvector](#pgvector)).

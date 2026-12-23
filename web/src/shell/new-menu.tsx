@@ -74,7 +74,7 @@ export function newItems(ctx: {
 }
 
 /**
- * The New button and its menu. In the v10 workspace menu (variant rail) it is a full row, "New",
+ * The New button and its menu. In the v10 workspace menu (variant rail) it is a full row, "Create",
  * above the links (redesign/v10 global82 .add82); folded, its plus alone.
  */
 export function NewMenu({ variant, folded = false }: { variant?: 'rail' | 'page'; folded?: boolean } = {}) {
@@ -112,20 +112,20 @@ export function NewMenu({ variant, folded = false }: { variant?: 'rail' | 'page'
 						render={
 							<button
 								type="button"
-								aria-label="New"
-								title={folded ? undefined : 'New: an app, a server, a database'}
-								data-tip={folded ? 'New' : undefined}
+								aria-label="Create"
+								title={folded ? undefined : 'Create an app, a server or a database'}
+								data-tip={folded ? 'Create' : undefined}
 								data-tip-side="right"
 								data-v7="add"
 								className={cn(
-									'relative mt-1.5 mb-3.5 flex min-h-9.5 shrink-0 items-center gap-4.25 whitespace-nowrap rounded-9 border border-rail-edge bg-rail-hover px-2.5 text-ui font-nav text-rail-bright transition-colors hover:bg-rail-hover-2 short:min-h-8.5 short:mb-2.5',
+									'relative mt-1.25 mb-3 flex min-h-9.5 shrink-0 items-center gap-4.25 whitespace-nowrap rounded-9 border border-rail-edge bg-rail-hover px-2.5 text-ui font-nav-on text-rail-bright transition-colors hover:bg-rail-hover-2 short:min-h-8.5 short:mb-2.5',
 									folded ? 'w-10 overflow-hidden' : 'w-full',
 								)}
 							/>
 						}
 					>
 						<Glyph name="plus" className="size-4.5 shrink-0 text-rail-add" />
-						{!folded && <span>New</span>}
+						{!folded && <span>Create</span>}
 					</DropdownMenuTrigger>
 				) : variant === 'page' ? (
 					// The Overview's own New (redesign/v10 new8 .create8): a primary button with its words.
@@ -134,13 +134,13 @@ export function NewMenu({ variant, folded = false }: { variant?: 'rail' | 'page'
 							<button
 								type="button"
 								data-v7="create"
-								title="New: an app, a server, a database"
+								title="Create an app, a server or a database"
 								className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-8 bg-brand px-3 text-ui font-nav-on whitespace-nowrap text-brand-ink shadow-primary transition-colors hover:bg-brand-2"
 							/>
 						}
 					>
 						<Glyph name="plus" />
-						New
+						Create
 						<Glyph name="down" size="sm" />
 					</DropdownMenuTrigger>
 				) : (
@@ -148,8 +148,8 @@ export function NewMenu({ variant, folded = false }: { variant?: 'rail' | 'page'
 						render={
 							<button
 								type="button"
-								aria-label="New"
-								title="New: an app, a server, a database"
+								aria-label="Create"
+								title="Create an app, a server or a database"
 								className="grid size-8.5 shrink-0 place-items-center rounded-lg bg-brand text-brand-ink shadow-primary transition-colors hover:bg-brand-2"
 							/>
 						}
@@ -157,7 +157,11 @@ export function NewMenu({ variant, folded = false }: { variant?: 'rail' | 'page'
 						<Glyph name="plus" className="size-4.5" />
 					</DropdownMenuTrigger>
 				)}
-				<DropdownMenuContent align={variant === 'rail' ? 'start' : 'end'} className="w-80" aria-label="New">
+				<DropdownMenuContent
+					align={variant === 'rail' ? 'start' : 'end'}
+					className="w-80"
+					aria-label="Create"
+				>
 					{items.map((it) => (
 						<DropdownMenuItem
 							key={it.id}

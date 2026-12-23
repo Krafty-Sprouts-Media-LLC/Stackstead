@@ -9,38 +9,51 @@ import { cn } from '@/lib/utils'
 const W = 1000
 const H = 180
 
-/** The path of a series in the chart's box, broken where a value is missing. */
-export function trendPath(values: (number | null)[], min: number, max: number): string {
-	const n = values.length
-	const span = max - min || 1
-	let out = ''
+/**
+ * The unbroken runs of a series, as the points in each. A point not measured ends a run, except
+ * where `quiet` says there was nothing to measure (no request, so no answer time): the line carries on.
+ */
+function runs(values: (number | null)[], quiet?: boolean[]): number[][] {
+	const out: number[][] = []
 	let open = false
 	values.forEach((v, i) => {
 		if (v == null) {
-			open = false
+			if (!quiet?.[i]) open = false
 			return
 		}
-		const x = n > 1 ? (i * W) / (n - 1) : 0
-		const y = H * (1 - (Math.min(Math.max(v, min), max) - min) / span)
-		out += `${open ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`
+		if (open) out[out.length - 1].push(i)
+		else out.push([i])
 		open = true
 	})
 	return out
 }
 
+const across = (i: number, n: number) => (n > 1 ? (i * W) / (n - 1) : 0).toFixed(2)
+
+/** A series as an SVG path, broken where nothing was measured. A point alone is a dot (its caps are round). */
+export function trendPath(values: (number | null)[], min: number, max: number, quiet?: boolean[]): string {
+	const span = max - min || 1
+	return runs(values, quiet)
+		.map((run) => {
+			const at = run.map((i) => {
+				const y = H * (1 - (Math.min(Math.max(values[i] ?? 0, min), max) - min) / span)
+				return `${across(i, values.length)} ${y.toFixed(2)}`
+			})
+			return `M${(at.length > 1 ? at : [at[0], at[0]]).join('L')}`
+		})
+		.join('')
+}
+
 /** The fill under a series: one closed shape per unbroken run, so a gap stays empty. */
-export function trendArea(values: (number | null)[], min: number, max: number): string {
+export function trendArea(values: (number | null)[], min: number, max: number, quiet?: boolean[]): string {
 	const n = values.length
-	const x = (i: number) => (n > 1 ? (i * W) / (n - 1) : 0).toFixed(2)
-	let out = ''
-	for (let i = 0; i < n; i++) {
-		if (values[i] == null) continue
-		const from = i
-		while (i + 1 < n && values[i + 1] != null) i++
-		const run = values.map((v, k) => (k >= from && k <= i ? v : null))
-		out += `${trendPath(run, min, max)}L${x(i)} ${H}L${x(from)} ${H}Z`
-	}
-	return out
+	return runs(values, quiet)
+		.filter((run) => run.length > 1)
+		.map((run) => {
+			const only = values.map((v, i) => (i >= run[0] && i <= run[run.length - 1] ? v : null))
+			return `${trendPath(only, min, max, quiet)}L${across(run[run.length - 1], n)} ${H}L${across(run[0], n)} ${H}Z`
+		})
+		.join('')
 }
 
 /** A round top for the axis: the next step above the highest value (1, 2 or 5 times a power of ten). */
@@ -71,6 +84,8 @@ export function TrendChart({
 	times,
 	marks = [],
 	onPick,
+	quiet,
+	beforeQuiet,
 }: {
 	name: string
 	values: (number | null)[]
@@ -89,13 +104,16 @@ export function TrendChart({
 	marks?: TrendMark[]
 	/** Pressing a point, or Enter on it, chooses its moment. */
 	onPick?: (i: number) => void
+	/** Where nothing could be measured because nothing happened: the line carries across. */
+	quiet?: boolean[]
+	beforeQuiet?: boolean[]
 }) {
 	const id = useId()
 	const [at, setAt] = useState<number | null>(null)
 	const n = values.length
 	const known = [...values, ...(before ?? [])].filter((v): v is number => v != null)
 	const top = max ?? niceTop(Math.max(0, ...known))
-	const line = trendPath(values, min, top)
+	const line = trendPath(values, min, top, quiet)
 	const ticks = [4, 3, 2, 1, 0].map((i) => min + ((top - min) * i) / 4)
 	const pick = (e: PointerEvent<HTMLDivElement>) => {
 		const r = e.currentTarget.getBoundingClientRect()
@@ -124,7 +142,7 @@ export function TrendChart({
 	return (
 		<div
 			data-v7="graph"
-			className="mx-5.5 mt-7 mb-8.5 flex min-h-35 flex-1 gap-2.75 text-mini text-ink-3 tabular-nums @max-dash-m/page:mx-4"
+			className="mx-5.5 mt-7 mb-8.5 flex min-h-graph flex-1 gap-2.75 text-mini text-ink-3 tabular-nums @max-dash-m/page:mx-4"
 		>
 			<div data-v7="axis" aria-hidden className="-my-2 flex flex-col justify-between text-right">
 				{ticks.map((t) => (
@@ -173,11 +191,11 @@ export function TrendChart({
 							vectorEffect="non-scaling-stroke"
 						/>
 					))}
-					{line && <path data-v7="under" d={trendArea(values, min, top)} fill={`url(#${id}-under)`} />}
+					{line && <path data-v7="under" d={trendArea(values, min, top, quiet)} fill={`url(#${id}-under)`} />}
 					{before && (
 						<path
 							data-v7="compare"
-							d={trendPath(before, min, top)}
+							d={trendPath(before, min, top, beforeQuiet)}
 							fill="none"
 							className="stroke-compare"
 							strokeWidth="1.6"

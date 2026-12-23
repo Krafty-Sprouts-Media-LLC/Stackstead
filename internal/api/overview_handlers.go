@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -75,8 +76,8 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = "1h"
 	}
-	if name != "1h" && name != "24h" && name != "7d" {
-		WriteError(w, invalid("Choose a time range: 1h, 24h or 7d."), s.Logf)
+	if name != "1h" && name != "24h" && name != "7d" && name != "30d" {
+		WriteError(w, invalid("Choose a time range: 1h, 24h, 7d or 30d."), s.Logf)
 		return
 	}
 	shift, ok := compareShift(r.URL.Query().Get("compare"))
@@ -116,14 +117,14 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request) {
 		}
 		lm.P50Ms = mt.P50Ms[n-2]
 	}
-	appReq, err := s.appRequests(ctx, svcs, minute, now)
+	appReq, appLines, err := s.appRequests(ctx, svcs, minute, now)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return
 	}
 	out := map[string]any{
 		"range": rng.Name, "stepSeconds": int(rng.Step.Seconds()), "times": times,
-		"traffic": traffic, "lastMinute": lm, "appRequests": appReq, "servers": groupByServer(svcs),
+		"traffic": traffic, "lastMinute": lm, "appRequests": appReq, "appLines": appLines, "servers": groupByServer(svcs),
 		"certificates": s.certSummary(ctx, svcs, now),
 	}
 	if shift > 0 {
@@ -272,24 +273,33 @@ func (s *server) certSummary(ctx context.Context, svcs []overviewService, now ti
 
 // appRequests is each app's requests in the newest complete minute, by project
 // id: what the Apps list says in its Requests column. An app with no site, or
-// no report in that minute, is left out.
-func (s *server) appRequests(ctx context.Context, svcs []overviewService, rng metrics.Range, now time.Time) (map[string]float64, error) {
+// no report in that minute, is left out. Beside it, the same for each complete
+// minute of the last hour, for the line in that column (#2109); null where
+// nothing was measured, and no line for an app with nothing measured at all.
+func (s *server) appRequests(ctx context.Context, svcs []overviewService, rng metrics.Range, now time.Time) (map[string]float64, map[string][]*float64, error) {
 	by := map[uuid.UUID][]overviewService{}
 	for _, x := range svcs {
 		by[x.project] = append(by[x.project], x)
 	}
-	out := map[string]float64{}
+	out, lines := map[string]float64{}, map[string][]*float64{}
 	for p, list := range by {
 		t, _, err := s.sumTraffic(ctx, list, rng, now)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		// The newest bucket is the minute still running; the one before is complete.
-		if n := len(t.Requests); n >= 2 && t.Requests[n-2] != nil {
+		n := len(t.Requests)
+		if n < 2 {
+			continue
+		}
+		if t.Requests[n-2] != nil {
 			out[p.String()] = *t.Requests[n-2]
 		}
+		if slices.ContainsFunc(t.Requests[:n-1], func(v *float64) bool { return v != nil }) {
+			lines[p.String()] = t.Requests[:n-1]
+		}
 	}
-	return out, nil
+	return out, lines, nil
 }
 
 // groupByServer turns the services, sorted by server and project, into

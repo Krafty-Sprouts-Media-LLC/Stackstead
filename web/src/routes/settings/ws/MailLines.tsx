@@ -4,15 +4,16 @@
 // for apps, the sending domain's records (only looked up: Stackstead never
 // adds or changes one), the apps that send through it, and a test. No button
 // adds a record.
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Field } from '@/components/form'
+import { SidePanel } from '@/components/side-panel'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { ago } from '@/lib/format'
 import type { Line } from '@/routes/settings/engine'
 import { CHANNEL_STATE, type MailRecords, type NotifySettings, notifyQuery } from '@/routes/settings/notify'
@@ -331,20 +332,17 @@ export function useMailLines(): { lines: Line[]; dialogs: ReactNode } {
 			qc.invalidateQueries({ queryKey: ['notifications', w.id] })
 		}
 		return (
-			<Sheet open={panel !== null} onOpenChange={(o) => !o && done()}>
-				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
-					<SheetHeader>
-						<SheetTitle>
-							{panel === 'apps' ? 'Mail for apps' : panel === 'records' ? 'Its records' : 'Mail service'}
-						</SheetTitle>
-					</SheetHeader>
-					<div className="px-4 pb-6">
-						{panel === 'service' && <MailForm ws={w.id} s={s} onDone={done} />}
-						{panel === 'apps' && <AppsKeyForm ws={w.id} s={s} onDone={done} />}
-						{panel === 'records' && <RecordsForm ws={w.id} s={s} onDone={done} />}
-					</div>
-				</SheetContent>
-			</Sheet>
+			<SidePanel
+				open={panel !== null}
+				onOpenChange={(o) => !o && done()}
+				icon="mail"
+				context="Mail"
+				title={panel === 'apps' ? 'Mail for apps' : panel === 'records' ? 'Its records' : 'Mail service'}
+			>
+				{panel === 'service' && <MailForm ws={w.id} s={s} onDone={done} />}
+				{panel === 'apps' && <AppsKeyForm ws={w.id} s={s} onDone={done} />}
+				{panel === 'records' && <RecordsForm ws={w.id} s={s} onDone={done} />}
+			</SidePanel>
 		)
 	}
 }

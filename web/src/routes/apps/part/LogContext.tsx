@@ -2,13 +2,14 @@
 // inspect81 "Log context"): from the same part, just before and after, the chosen one marked; a link
 // to it, and Ask why. A line the server gives a cursor reads its neighbours there; a line only
 // Stackstead kept (a stopped copy's) shows the ones already on the page.
+
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { copy } from '@/components/copy'
 import { Glyph } from '@/components/glyph'
 import { clock, dayOf } from '@/components/logs7'
+import { SidePanel } from '@/components/side-panel'
 import { buttonVariants } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 
 /** What the panel needs of a line. */
@@ -60,42 +61,16 @@ export function LogContext({
 		if (ready) chosen.current?.scrollIntoView?.({ block: 'center' })
 	}, [ready])
 	return (
-		<Sheet open={!!line} onOpenChange={(o) => !o && onClose()}>
-			<SheetContent className="w-full! max-w-xl! gap-0">
-				<SheetHeader className="border-b border-line">
-					<SheetTitle>Log context</SheetTitle>
-					<SheetDescription>
-						{line && `Lines around ${dayOf(line.at)}, ${clock(line.at)} in ${part}`}
-					</SheetDescription>
-				</SheetHeader>
-				<div className="scroll-thin min-h-0 flex-1 overflow-auto p-4">
-					{line?.cursor && q.isPending && <p className="text-ink-3">Reading the lines around it…</p>}
-					{line?.cursor && q.isError && (
-						<p className="text-err-ink">The lines around it could not be read. Try again.</p>
-					)}
-					<ol className="grid gap-0.5">
-						{lines.map((l, i) => (
-							<li
-								// biome-ignore lint/suspicious/noArrayIndexKey: two lines can be identical, and they keep their order.
-								key={i}
-								ref={is(l) ? chosen : undefined}
-								aria-current={is(l) ? 'true' : undefined}
-								className={cn(
-									'rounded-9 px-3 py-2 font-mono text-fine leading-relaxed whitespace-pre-wrap wrap-anywhere',
-									l.level === 'error' && 'text-err-ink',
-									l.level === 'warn' && 'text-warn-ink',
-									is(l) && 'bg-brand-soft',
-								)}
-							>
-								<time dateTime={l.at} className="block text-tag text-ink-3">
-									{clock(l.at)}
-								</time>
-								{l.text}
-							</li>
-						))}
-					</ol>
-				</div>
-				<footer className="flex flex-wrap gap-2 border-t border-line p-4">
+		<SidePanel
+			open={!!line}
+			onOpenChange={(o) => !o && onClose()}
+			icon="logs"
+			context="Diagnostics"
+			title="Log context"
+			description={line && `Lines around ${dayOf(line.at)}, ${clock(line.at)} in ${part}`}
+			footer={
+				<>
+					{' '}
 					{link && (
 						<button
 							type="button"
@@ -125,8 +100,34 @@ export function LogContext({
 							Ask why
 						</button>
 					)}
-				</footer>
-			</SheetContent>
-		</Sheet>
+				</>
+			}
+		>
+			{line?.cursor && q.isPending && <p className="text-ink-3">Reading the lines around it…</p>}
+			{line?.cursor && q.isError && (
+				<p className="text-err-ink">The lines around it could not be read. Try again.</p>
+			)}
+			<ol className="grid gap-0.5">
+				{lines.map((l, i) => (
+					<li
+						// biome-ignore lint/suspicious/noArrayIndexKey: two lines can be identical, and they keep their order.
+						key={i}
+						ref={is(l) ? chosen : undefined}
+						aria-current={is(l) ? 'true' : undefined}
+						className={cn(
+							'rounded-9 px-3 py-2 font-mono text-fine leading-relaxed whitespace-pre-wrap wrap-anywhere',
+							l.level === 'error' && 'text-err-ink',
+							l.level === 'warn' && 'text-warn-ink',
+							is(l) && 'bg-brand-soft',
+						)}
+					>
+						<time dateTime={l.at} className="block text-tag text-ink-3">
+							{clock(l.at)}
+						</time>
+						{l.text}
+					</li>
+				))}
+			</ol>
+		</SidePanel>
 	)
 }

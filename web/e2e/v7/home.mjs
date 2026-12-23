@@ -61,6 +61,8 @@ export const home = {
 		'title @left': SIDES,
 		'title @text': CUSTOMIZE,
 		'title @icons': CUSTOMIZE,
+		'create @text':
+			'the refreshed v10 names it Create, as the bar does; this page is held to the older drawing',
 		'create transition-duration':
 			"the dashboard's shared colour fade (transition-colors, 0.15s) in place of the drawing's per-piece timings",
 		'create transition-property':

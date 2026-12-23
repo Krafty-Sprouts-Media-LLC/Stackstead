@@ -11,10 +11,11 @@ import { type KeyboardEvent, useMemo, useState } from 'react'
 import { type Project, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { controlInfoQuery } from '@/api/updates'
 import { Dot, type DotTone } from '@/components/dot'
+import { FindBox } from '@/components/find-box'
 import { type FrameSection, useShownSections, useShownSettings } from '@/components/frame-sections'
 import { Glyph } from '@/components/glyph'
 import { SettingsMenu } from '@/components/settings-menu'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { SidePanel } from '@/components/side-panel'
 import { agoTiny } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
@@ -44,9 +45,9 @@ export function localAt(path: string): Local | undefined {
 
 // redesign/v10 .back82, .switch82, .item82, .local82 h3, .host82.
 const EDGE =
-	'flex h-16 shrink-0 items-center gap-2.5 border-b border-line px-5 text-more font-back text-ink-2 transition-colors hover:bg-fill hover:text-ink short:h-14.5 shorter:h-13.5 max-page:h-13.75'
+	'flex h-16 shrink-0 items-center gap-2.5 border-b border-line px-5 text-more font-back text-ink-2 transition-colors hover:bg-fill hover:text-ink short:h-14.5 shorter:h-13.5 max-page:h-13.75 max-side:pr-12.5'
 const ITEM =
-	'group mb-0.5 flex min-h-9.5 max-side:min-h-10 w-full items-center gap-2.75 rounded-8 px-2.75 py-1.5 text-left text-ui font-item text-ink-2 transition-colors hover:bg-fill hover:text-ink short:min-h-8.5 shorter:min-h-8 current:bg-brand-soft current:font-item-on current:text-brand'
+	'group mb-0.5 flex min-h-9.5 max-side:min-h-10 w-full items-center gap-2.75 rounded-8 px-2.75 py-1.5 text-left text-ui font-item text-ink-2 transition-colors hover:bg-fill hover:text-ink short:min-h-8.5 shorter:min-h-8 current:relative current:bg-brand-soft current:font-item-on current:text-brand current:before:absolute current:before:left-0 current:before:h-4.25 current:before:w-0.75 current:before:rounded-5 current:before:bg-brand'
 const ITEM_ICON = 'size-4 shrink-0 text-ink-3 group-current:text-brand'
 const HEAD =
 	'mx-1.5 mt-4.25 mb-1 flex min-h-9 items-center gap-1.75 border-t border-line px-1.25 pt-2.25 pb-1.25 text-cap-s font-semibold tracking-side-cap text-ink-3 uppercase short:mt-2.5'
@@ -85,10 +86,13 @@ function ServerMark({ big = false }: { big?: boolean }) {
 function Switcher({
 	kind,
 	name,
+	line,
 	options,
 }: {
 	kind: 'app' | 'server'
 	name: string
+	/** Which copy is shown, or the server's address. */
+	line?: string
 	options: { key: string; name: string; line?: string; href: string; here: boolean }[]
 }) {
 	const [open, setOpen] = useState(false)
@@ -113,48 +117,47 @@ function Switcher({
 				aria-haspopup="dialog"
 				aria-label={`Switch ${kind}, currently ${name}`}
 				data-v7="switch"
-				className="mx-2.75 mt-3.25 mb-1.75 flex min-w-0 items-center gap-2.5 rounded-9 p-2.25 text-switch tracking-switch text-ink transition-colors hover:bg-fill short:mt-2 short:mb-1.5"
+				className="mx-2.75 mt-3.5 mb-3.25 flex min-w-0 items-center gap-2.5 rounded-9 border border-line p-2.5 text-switch tracking-switch text-ink shadow-panel transition-colors hover:bg-fill short:my-2.5 short:py-2"
 			>
 				{kind === 'app' ? <AppTile name={name} small /> : <ServerMark big />}
-				<b className="min-w-0 flex-1 truncate text-left font-switch">{name}</b>
+				<span className="grid min-w-0 flex-1 gap-0.5 text-left">
+					<b className="truncate text-sline leading-normal font-item-on">{name}</b>
+					{line && <small className="truncate text-fine text-ink-3">{line}</small>}
+				</span>
 				<Glyph name="expand" className="size-3.75 shrink-0 text-ink-3" />
 			</button>
-			<Dialog open={open} onOpenChange={setOpen}>
-				<DialogContent showCloseButton={false} className="gap-0 overflow-hidden p-0 sm:max-w-md">
-					<DialogTitle className="sr-only">Switch {kind}</DialogTitle>
-					<div className="flex items-center gap-2.5 border-b border-line px-5.5 py-3 text-ink-3">
-						<Glyph name="search" className="size-4" />
-						<input
-							type="search"
-							autoFocus
-							value={q}
-							onChange={(e) => setQ(e.target.value)}
-							onKeyDown={onKey}
-							aria-label={`Find ${kind}`}
-							placeholder={`Find ${kind}`}
-							className="w-full bg-transparent text-ui text-ink outline-none placeholder:text-ink-3"
-						/>
-					</div>
-					<nav aria-label={`${kind === 'app' ? 'Apps' : 'Servers'}`} className="max-h-96 overflow-y-auto p-2">
-						{shown.map((o) => (
-							<HrefLink
-								key={o.key}
-								href={o.href}
-								current={o.here}
-								className="flex min-h-11.5 items-center gap-3 rounded-8 px-3 text-ui font-medium text-ink hover:bg-fill current:bg-brand-soft"
-							>
-								{kind === 'app' ? <AppTile name={o.name} small /> : <ServerMark big />}
-								<span className="grid min-w-0 flex-1 gap-0.5">
-									<span className="truncate">{o.name}</span>
-									{o.line && <small className="truncate text-note font-normal text-ink-3">{o.line}</small>}
-								</span>
-								{o.here && <Glyph name="check" className="size-4 text-brand" />}
-							</HrefLink>
-						))}
-						{shown.length === 0 && <p className="p-4 text-ui text-ink-3">No match. Try a shorter name.</p>}
-					</nav>
-				</DialogContent>
-			</Dialog>
+			<SidePanel
+				open={open}
+				onOpenChange={setOpen}
+				icon={kind === 'app' ? 'box' : 'server'}
+				context={name}
+				title={`Switch ${kind}`}
+			>
+				{/* Enter opens the first one found. */}
+				{/* biome-ignore lint/a11y/noStaticElementInteractions: the key is the find box's own, caught as it bubbles. */}
+				<div onKeyDown={onKey}>
+					<FindBox label={`Find ${kind}`} value={q} onChange={setQ} className="w-full" tall />
+				</div>
+				<nav aria-label={`${kind === 'app' ? 'Apps' : 'Servers'}`} className="mt-4">
+					{shown.map((o) => (
+						<HrefLink
+							key={o.key}
+							href={o.href}
+							current={o.here}
+							onPick={() => setOpen(false)}
+							className="mb-1 flex min-h-13.25 items-center gap-3.25 rounded-11 border border-transparent px-3 py-2 font-name text-ink hover:bg-fill current:border-brand-edge current:bg-brand-soft"
+						>
+							{kind === 'app' ? <AppTile name={o.name} pick /> : <ServerMark big />}
+							<span className="min-w-0 flex-1 wrap-anywhere">
+								{o.name}
+								{o.line && <small className="mt-0.75 block text-note font-normal text-ink-3">{o.line}</small>}
+							</span>
+							{o.here && <Glyph name="check" className="size-4 text-brand" />}
+						</HrefLink>
+					))}
+					{shown.length === 0 && <p className="py-4 text-ink-3">No match. Try a shorter name.</p>}
+				</nav>
+			</SidePanel>
 		</>
 	)
 }
@@ -205,12 +208,15 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 	const app = list.find((p) => p.slug === id || p.id === id)
 	const env = app?.environments.find((e) => e.production) ?? app?.environments[0]
 	const name = app?.name ?? (projects.data ? 'Not found' : '')
+	const asked = useRouterState({ select: (r) => (r.location.search as { env?: string }).env })
+	const shownEnv = app?.environments.find((e) => e.name === asked)?.name ?? env?.name
 	return (
 		<>
 			<Back href={`/${ws}/apps`}>All apps</Back>
 			<Switcher
 				kind="app"
 				name={name}
+				line={shownEnv}
 				options={list.map((p: Project) => {
 					const slug = p.slug ?? p.id
 					const main = p.environments.find((e) => e.production) ?? p.environments[0]
@@ -234,7 +240,10 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 					href={`/${ws}/servers/${encodeURIComponent(env.serverName)}`}
 					aria-label={`Runs on ${env.serverName}`}
 					data-v7="host"
-					className={cn(EDGE, 'h-13.5 border-t border-b-0 short:h-13.5 shorter:h-11')}
+					className={cn(
+						EDGE,
+						'h-13.5 border-t border-b-0 bg-surface max-side:pr-5 short:h-13.5 shorter:h-11',
+					)}
 				>
 					<ServerMark big />
 					<span className="min-w-0 flex-1 truncate">{env.serverName}</span>
@@ -267,6 +276,7 @@ function ServerColumn({ ws, id, section }: { ws: string; id: string; section?: s
 			<Switcher
 				kind="server"
 				name={name}
+				line={server?.ip || undefined}
 				options={list.map((s) => ({
 					key: s.id,
 					name: s.name,

@@ -68,6 +68,16 @@ func TestAppMapParts(t *testing.T) {
 	if w["public"] != true || w["port"] != 3000.0 || w["memBytes"] != 300.0 || w["limitBytes"] != 512.0 || w["cpuPct"] != 7.0 {
 		t.Fatalf("web = %v", w)
 	}
+	// Its last ten minutes for the small graph, and none for a part without readings (#2155).
+	if l, _ := w["cpuLine"].([]any); len(l) != 40 || l[39] != 7.0 || l[0] != nil {
+		t.Fatalf("cpuLine = %v, want 40 points ending in 7", w["cpuLine"])
+	}
+	if l, _ := w["memLine"].([]any); len(l) != 40 || l[39] != 300.0 {
+		t.Fatalf("memLine = %v, want 40 points ending in 300", w["memLine"])
+	}
+	if d["cpuLine"] != nil {
+		t.Fatalf("pg cpuLine = %v, want none", d["cpuLine"])
+	}
 	// No health check set: only running is known (#905).
 	if w["healthKind"] != "stays-up" {
 		t.Fatalf("healthKind = %v, want stays-up", w["healthKind"])

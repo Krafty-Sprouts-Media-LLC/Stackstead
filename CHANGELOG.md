@@ -7,6 +7,27 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changes
+
+- **The menus, side panels and assistant in a newer design** (#2046).
+  - Every panel that slides in from the right looks and closes the same way. They are wider, so forms are no longer squeezed.
+  - **Pinned apps:** pin or unpin an app with the pin on its own page. The **+** in the menu, or **Manage pins** on **Apps**, opens the list: find an app by name or address and press it. Each pinned app shows its state as a dot.
+  - **App icons** are one white letter on the app's own colour.
+  - The narrow menu opens when the mouse rests on it and closes when the mouse leaves. Passing over it does not open it (#2156).
+  - An app's menu lists **Environments** and **Setup checklist** under **Configuration**. The name at its top says which copy you are on.
+  - **New** is now called **Create**.
+  - **Ask AI:** the questions it suggests are easier to press, and **Approvals** is where changes will wait for you.
+  - On a phone, the menu has a button to close it.
+- **Apps** and the **Overview** show each app's requests over the last hour as a small line (#2109).
+- The **Overview**'s Performance has a 30 day range (#2108). **Needs attention** shows 3 things, then **Show all**.
+
+### Fixes
+
+- **Orbit's graphs move.** They show the last 10 minutes, with a new reading every 15 seconds, instead of an hour of averages that looked frozen. A part without readings says so (#2155).
+- **Performance graphs** are whole for an app with little traffic (#2157). A quiet minute was stored as not measured, so the line fell apart and could be empty; minutes from before this update stay as they were stored. The line no longer dives at its right edge, and small numbers on its axis keep their decimals.
+- **Orbit** is there for every app up to ten parts. It was left out, without a word, for apps with more than three parts that run code or more than four that keep data. Above ten parts the page says so (#2148).
+- With the menu folded, pointing at an app or the control server shows its name again.
+
 ## [2.15.0] - 2026-12-23
 
 An app's tool pages and People in a newer design. Update with the **Update** button; helpers update themselves.

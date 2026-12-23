@@ -4,6 +4,7 @@
 // with its limits said; and for owners, changes for 15 minutes after a
 // snapshot, each statement tried first so the button says how many rows it
 // changes. Answers stay in this panel and are never recorded.
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
@@ -20,9 +21,9 @@ import {
 	startChanges,
 	tryChange,
 } from '@/api/inside'
+import { SidePanel } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { clock, size } from '@/lib/format'
 
@@ -364,29 +365,27 @@ export function InsidePanel({
 	const state = useQuery({ ...changesQuery(ws, id), enabled: open })
 	const changing = !!state.data?.window?.mine
 	return (
-		<Sheet open={open} onOpenChange={onOpenChange}>
-			<SheetContent side="right" className="w-full sm:max-w-xl">
-				<SheetHeader>
-					<SheetTitle>Inside {title}</SheetTitle>
-					<SheetDescription>
-						{changing ? 'Changes allowed' : mysql ? 'Change data' : 'Reading only'}
-					</SheetDescription>
-				</SheetHeader>
-				{open && (
-					<div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
-						{!mysql && (
-							<>
-								<p className="text-note font-medium text-ink-2">Tables, largest first</p>
-								<div className="mt-1">
-									<Tables ws={ws} id={id} />
-								</div>
-								<Ask ws={ws} id={id} />
-							</>
-						)}
-						<ChangeData ws={ws} id={id} owner={owner} mysql={mysql} />
-					</div>
-				)}
-			</SheetContent>
-		</Sheet>
+		<SidePanel
+			open={open}
+			onOpenChange={onOpenChange}
+			icon="database"
+			context={changing ? 'Changes allowed' : mysql ? 'Change data' : 'Reading only'}
+			title={`Inside ${title}`}
+		>
+			{open && (
+				<div>
+					{!mysql && (
+						<>
+							<p className="text-note font-medium text-ink-2">Tables, largest first</p>
+							<div className="mt-1">
+								<Tables ws={ws} id={id} />
+							</div>
+							<Ask ws={ws} id={id} />
+						</>
+					)}
+					<ChangeData ws={ws} id={id} owner={owner} mysql={mysql} />
+				</div>
+			)}
+		</SidePanel>
 	)
 }

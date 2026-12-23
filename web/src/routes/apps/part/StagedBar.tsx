@@ -6,6 +6,7 @@
 // check first. Deploy hands the changes to that deploy, and the bar follows it
 // to "live", then goes. Hidden for viewers. On a phone the bar carries the
 // count and Review; Deploy is inside Review.
+
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangleIcon, InfoIcon, RocketIcon, Undo2Icon, XIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -21,15 +22,8 @@ import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Dot } from '@/components/dot'
 import { Go } from '@/components/link'
+import { SidePanel } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
-import {
-	Sheet,
-	SheetContent,
-	SheetDescription,
-	SheetFooter,
-	SheetHeader,
-	SheetTitle,
-} from '@/components/ui/sheet'
 import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 import {
@@ -509,113 +503,22 @@ function Review(p: ReviewProps) {
 	const variables = `${p.appHref}/variables${p.q}`
 
 	return (
-		<Sheet open={p.open} onOpenChange={p.onOpenChange}>
-			<SheetContent
-				side="right"
-				className="w-full sm:max-w-115"
-				// The page stays readable beside Review, as in the drawing (#986).
-				overlayClassName="bg-transparent supports-backdrop-filter:backdrop-blur-none"
-				aria-label={p.first ? 'Before the first deploy' : 'Changes waiting'}
-			>
-				<SheetHeader>
-					<SheetTitle className="text-h2 font-semibold">
-						{p.first
-							? `${p.appName}'s first deploy`
-							: `${changesWord(p.rows.length)} waiting in ${p.appName}`}
-					</SheetTitle>
-					<SheetDescription>
-						{p.first
-							? 'Add an app set these up. Nothing runs until this deploy; none of it is a change to undo.'
-							: 'Saved, not live. Kept until you deploy or undo them, on any device.'}
-					</SheetDescription>
-				</SheetHeader>
-				<div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-					{fresh.length > 0 && (
-						<div className="mb-3 flex gap-2 rounded-lg bg-brand-soft px-3 py-2.5 text-note">
-							<InfoIcon className="mt-0.5 size-3.5 shrink-0 text-brand" aria-hidden />
-							<span>
-								Something changed since you opened this: {andList(fresh.map(changeName))}. The list below is
-								up to date.
-							</span>
-						</div>
-					)}
-
-					{!p.first &&
-						order.map((sid) => (
-							<section key={sid || 'shared'} className="mt-4 first:mt-0">
-								<h3 className="mb-0.5 text-note font-medium text-ink-3">{nameOf(sid)}</h3>
-								<ul>
-									{(groups.get(sid) ?? []).map((r) => (
-										<Change
-											key={r.id}
-											r={r}
-											busy={p.busy}
-											onUndo={() => p.onDiscard([r.id], `Undone. ${changeName(r)} is back to what is live.`)}
-										/>
-									))}
-								</ul>
-							</section>
-						))}
-
-					{p.first && p.everything.some((r) => r.tried) && (
-						<div className="mb-3 flex gap-2 rounded-lg bg-warn-soft px-3 py-2.5 text-note">
-							<AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warn-ink" aria-hidden />
-							<span>
-								A first deploy was tried and failed, so nothing runs yet. Fix what the deploy log says, then
-								deploy again.
-							</span>
-						</div>
-					)}
-
-					<h3 className="mt-5 mb-1 text-note font-medium text-ink-2">
-						{p.first ? 'What the first deploy does' : 'What deploying does'}
-					</h3>
-					<dl className="divide-y divide-line rounded-xl border px-3.5 text-ui">
-						{p.first ? (
-							<FirstDoes parts={parts} />
-						) : (
-							<>
-								{doing.map((d) => (
-									<div key={d.part.id} className="flex gap-3 py-2.5">
-										<dt className="w-28 shrink-0 font-medium">{d.part.name}</dt>
-										<dd className={cn(!d.touched && 'text-ink-3')}>{d.text}</dd>
-									</div>
-								))}
-								<div className="flex gap-3 py-2.5">
-									<dt className="w-28 shrink-0 font-medium">Building</dt>
-									<dd className="text-ink-3">
-										{builds.size > 0
-											? `${andList(parts.filter((s) => builds.has(s.id)).map((s) => s.name))} ${builds.size === 1 ? 'builds' : 'build'} from code first`
-											: 'Nothing is built: the image stays the same'}
-									</dd>
-								</div>
-							</>
-						)}
-					</dl>
-
-					<h3 className="mt-5 mb-1.5 text-note font-medium text-ink-2">Before you deploy</h3>
-					{loading ? (
-						<Spinner />
-					) : problems.length > 0 ? (
-						<>
-							<ProblemRows problems={problems} />
-							{blocked && (
-								<p className="mt-2 flex items-center gap-2 text-ui">
-									<AlertTriangleIcon className="size-3.5 text-warn-ink" aria-hidden />
-									<Go href={variables} className="text-brand underline">
-										Set the variables
-									</Go>
-								</p>
-							)}
-						</>
-					) : (
-						<ProblemRows problems={[]} />
-					)}
-
-					{!p.first && <p className="mt-4 text-note text-ink-3">{HINT}</p>}
-					<FormError>{p.error}</FormError>
-				</div>
-				<SheetFooter className="flex-row items-center justify-start gap-2">
+		<SidePanel
+			open={p.open}
+			onOpenChange={p.onOpenChange}
+			icon="rocket"
+			context={p.appName}
+			title={p.first ? 'First deploy' : `${changesWord(p.rows.length)} waiting`}
+			label={p.first ? 'Before the first deploy' : 'Changes waiting'}
+			description={
+				p.first
+					? 'Add an app set these up. Nothing runs until this deploy; none of it is a change to undo.'
+					: 'Saved, not live. Kept until you deploy or undo them, on any device.'
+			}
+			// The page stays readable beside Review, as in the drawing (#986).
+			beside
+			footer={
+				<>
 					<Button
 						className={DEPLOY_BRAND}
 						disabled={p.running || blocked || loading || !!p.busy || p.targets.length === 0}
@@ -653,9 +556,94 @@ function Review(p: ReviewProps) {
 								: 'Fix what blocks it first.'}
 						</span>
 					) : null}
-				</SheetFooter>
-			</SheetContent>
-		</Sheet>
+				</>
+			}
+		>
+			{fresh.length > 0 && (
+				<div className="mb-3 flex gap-2 rounded-lg bg-brand-soft px-3 py-2.5 text-note">
+					<InfoIcon className="mt-0.5 size-3.5 shrink-0 text-brand" aria-hidden />
+					<span>
+						Something changed since you opened this: {andList(fresh.map(changeName))}. The list below is up to
+						date.
+					</span>
+				</div>
+			)}
+
+			{!p.first &&
+				order.map((sid) => (
+					<section key={sid || 'shared'} className="mt-4 first:mt-0">
+						<h3 className="mb-0.5 text-note font-medium text-ink-3">{nameOf(sid)}</h3>
+						<ul>
+							{(groups.get(sid) ?? []).map((r) => (
+								<Change
+									key={r.id}
+									r={r}
+									busy={p.busy}
+									onUndo={() => p.onDiscard([r.id], `Undone. ${changeName(r)} is back to what is live.`)}
+								/>
+							))}
+						</ul>
+					</section>
+				))}
+
+			{p.first && p.everything.some((r) => r.tried) && (
+				<div className="mb-3 flex gap-2 rounded-lg bg-warn-soft px-3 py-2.5 text-note">
+					<AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-warn-ink" aria-hidden />
+					<span>
+						A first deploy was tried and failed, so nothing runs yet. Fix what the deploy log says, then
+						deploy again.
+					</span>
+				</div>
+			)}
+
+			<h3 className="mt-5 mb-1 text-note font-medium text-ink-2">
+				{p.first ? 'What the first deploy does' : 'What deploying does'}
+			</h3>
+			<dl className="divide-y divide-line rounded-xl border px-3.5 text-ui">
+				{p.first ? (
+					<FirstDoes parts={parts} />
+				) : (
+					<>
+						{doing.map((d) => (
+							<div key={d.part.id} className="flex gap-3 py-2.5">
+								<dt className="w-28 shrink-0 font-medium">{d.part.name}</dt>
+								<dd className={cn(!d.touched && 'text-ink-3')}>{d.text}</dd>
+							</div>
+						))}
+						<div className="flex gap-3 py-2.5">
+							<dt className="w-28 shrink-0 font-medium">Building</dt>
+							<dd className="text-ink-3">
+								{builds.size > 0
+									? `${andList(parts.filter((s) => builds.has(s.id)).map((s) => s.name))} ${builds.size === 1 ? 'builds' : 'build'} from code first`
+									: 'Nothing is built: the image stays the same'}
+							</dd>
+						</div>
+					</>
+				)}
+			</dl>
+
+			<h3 className="mt-5 mb-1.5 text-note font-medium text-ink-2">Before you deploy</h3>
+			{loading ? (
+				<Spinner />
+			) : problems.length > 0 ? (
+				<>
+					<ProblemRows problems={problems} />
+					{blocked && (
+						<p className="mt-2 flex items-center gap-2 text-ui">
+							<AlertTriangleIcon className="size-3.5 text-warn-ink" aria-hidden />
+							<Go href={variables} className="text-brand underline">
+								Set the variables
+							</Go>
+						</p>
+					)}
+				</>
+			) : (
+				<ProblemRows problems={[]} />
+			)}
+
+			{!p.first && <p className="mt-4 text-note text-ink-3">{HINT}</p>}
+			<FormError>{p.error}</FormError>
+		</SidePanel>
 	)
 }
 

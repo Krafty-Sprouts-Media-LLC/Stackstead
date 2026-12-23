@@ -5,7 +5,7 @@
 // and previews, folded; and Performance beside What happened. A part is always chosen: the one in
 // the middle of Orbit until another is picked. The copy shown is in the address (?env=<name>),
 // production first.
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { type AppMap, appMapQuery } from '@/api/app-map'
@@ -89,8 +89,9 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const [addingEnv, setAddingEnv] = useState(false)
 	const [copiesOpen, setCopiesOpen] = useState<boolean | null>(null)
 	const ownParts = (map.data?.parts ?? []).filter((x) => x.kind !== 'outside')
-	// Each part's last hour: its CPU line on Orbit, the requests a minute beside Visitors.
-	const hours = useQueries({ queries: ownParts.map((x) => serviceMetricsQuery(w.id, x.id, '1h')) })
+	// The last hour of the part visitors reach: the requests a minute beside Visitors.
+	const pub = ownParts.find((x) => x.public)
+	const pubHour = useQuery({ ...serviceMetricsQuery(w.id, pub?.id ?? '', '1h'), enabled: !!pub }).data
 	const source = useQuery({
 		...serviceQuery(w.id, ownParts.find((x) => x.public)?.id ?? ownParts[0]?.id ?? ''),
 		enabled: ownParts.length > 0,
@@ -169,9 +170,6 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	// Dokploy move (any state, read from Imports; #1908). A new app from GitHub has nothing to bring.
 	const freshData = fromDokploy && parts.some((x) => x.kind === 'database' && x.status === 'new')
 	const base = `/${w.id}/apps/${p.slug ?? p.id}`
-	const hourOf = new Map(ownParts.map((x, i) => [x.id, hours[i]?.data]))
-	const pub = parts.find((x) => x.public && x.kind !== 'outside')
-	const pubHour = pub ? hourOf.get(pub.id) : undefined
 	const lastReq = newestWhole(pubHour?.requests?.sum)
 	const rpm = lastReq != null && pubHour ? lastReq / ((pubHour.stepSeconds || 60) / 60) : undefined
 	// What runs is the part's own status, as Metrics says it: an open alert or a failed deploy
@@ -290,7 +288,6 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								parts={parts}
 								selected={selPart?.id ?? null}
 								onSelect={(x) => setPicked(x)}
-								spark={(x) => hourOf.get(x)?.cpu.avg}
 								rpm={rpm}
 								source={code}
 								manage={dev ? `${base}/settings?${envQ}sec=parts` : undefined}

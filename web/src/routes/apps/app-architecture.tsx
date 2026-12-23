@@ -11,7 +11,7 @@ import { Jump, Panel } from '@/components/panel'
 import { cn } from '@/lib/utils'
 import { ArchMap, type ArchPart } from '@/routes/apps/arch-map'
 import { Orbit } from '@/routes/apps/orbit'
-import { type ArchView, openingView, orbitShape } from '@/routes/apps/orbit-shape'
+import { type ArchView, ORBIT_MAX_PARTS, openingView, orbitShape } from '@/routes/apps/orbit-shape'
 
 /** The person's own view for an app, kept in this browser. Reading or writing can fail; the page still works. */
 function keptView(app: string): ArchView | null {
@@ -54,7 +54,6 @@ export function Architecture({
 	parts,
 	selected,
 	onSelect,
-	spark,
 	rpm,
 	source,
 	manage,
@@ -66,7 +65,6 @@ export function Architecture({
 	parts: ArchPart[]
 	selected: string | null
 	onSelect: (id: string) => void
-	spark: (id: string) => (number | null)[] | undefined
 	rpm?: number
 	source?: { label: string; href?: string; git: boolean }
 	/** Manage parts: the app's parts in its settings, for those who may change them. */
@@ -173,7 +171,6 @@ export function Architecture({
 						selected={selected}
 						onSelect={onSelect}
 						paused={paused}
-						spark={spark}
 						rpm={rpm}
 					/>
 				) : (
@@ -190,6 +187,9 @@ export function Architecture({
 								<SourceLabel {...source} />
 							</span>
 						))}
+					{!shape && parts.length > ORBIT_MAX_PARTS && (
+						<span className="text-ink-3">Orbit draws up to {ORBIT_MAX_PARTS} parts.</span>
+					)}
 					{age && <span className="flex flex-wrap items-center gap-x-2.25 text-ink-3">{age}</span>}
 					{manage && (
 						<Jump href={manage} className="ml-auto">

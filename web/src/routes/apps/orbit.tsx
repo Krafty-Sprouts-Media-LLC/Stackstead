@@ -1,14 +1,14 @@
 // An app's Orbit (redesign/v10 orbit.js, orbit-topology.js, orbit.css; IMPLEMENTATION.md section 4):
-// its parts around the one visitors reach, or in two rows when several run code, with a line for
+// its parts around the one visitors reach, or in rows when several run code, with a line for
 // each declared link. Lines are measured from the parts as drawn, again whenever the board's size
 // changes. Only the chosen part's lines move: their dots are decoration, a sign of the link, never
 // a request. Pause stops them, and Orbit starts paused for reduced motion. Each part shows what it
-// uses now and its CPU over the last hour, with a gap wherever nothing was measured.
+// uses now and its CPU over the last ten minutes, with a gap wherever nothing was measured.
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react'
 import type { MapPart } from '@/api/app-map'
 import { Dot } from '@/components/dot'
 import { Glyph } from '@/components/glyph'
-import { trendArea, trendPath } from '@/components/trend-chart'
+import { MiniLine } from '@/components/mini-line'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
 import type { OrbitShape } from '@/routes/apps/orbit-shape'
@@ -52,33 +52,6 @@ export function orbitMeta(p: OrbitPart): string {
 const labelOf = (p: MapPart, parts: MapPart[]) =>
 	parts.some((x) => x !== p && x.name === p.name) ? `${p.name} · ${p.id.slice(0, 6)}` : p.name
 
-/** A small CPU line, broken where nothing was measured; nothing at all with fewer than two points. */
-export function Spark({ values, label }: { values?: (number | null)[]; label: string }) {
-	const known = (values ?? []).filter((v): v is number => v != null)
-	if (known.length < 2 || !values) return <span className="block h-7 @orbit-l:h-8" aria-hidden />
-	const low = Math.min(...known)
-	const high = Math.max(...known)
-	const span = Math.max(high - low, 0.01)
-	return (
-		<svg
-			viewBox="0 0 1000 180"
-			preserveAspectRatio="none"
-			role="img"
-			aria-label={label}
-			className="block h-7 w-full overflow-visible text-hue @orbit-l:h-8"
-		>
-			<path d={trendArea(values, low - span * 0.15, high)} className="fill-current opacity-15" />
-			<path
-				d={trendPath(values, low - span * 0.15, high)}
-				className="fill-none stroke-current"
-				strokeWidth={1.6}
-				vectorEffect="non-scaling-stroke"
-				strokeLinejoin="round"
-			/>
-		</svg>
-	)
-}
-
 /** One line on the board, between two measured boxes. */
 interface Route {
 	key: string
@@ -88,7 +61,7 @@ interface Route {
 	active: boolean
 }
 
-/** Orbit. `spark` gives a part's CPU over the last hour; `rpm` the requests a minute now, when known. */
+/** Orbit. `rpm` is the requests a minute now, when known. */
 export function Orbit({
 	shape,
 	parts,
@@ -96,7 +69,6 @@ export function Orbit({
 	selected,
 	onSelect,
 	paused,
-	spark,
 	rpm,
 }: {
 	shape: OrbitShape
@@ -105,7 +77,6 @@ export function Orbit({
 	selected: string | null
 	onSelect: (id: string) => void
 	paused: boolean
-	spark: (id: string) => (number | null)[] | undefined
 	rpm?: number
 }) {
 	const board = useRef<HTMLDivElement>(null)
@@ -281,7 +252,7 @@ export function Orbit({
 				style={hue(p)}
 				className={cn(
 					'relative isolate flex min-w-0 flex-col gap-1.25 overflow-hidden rounded-14 border border-line-strong bg-surface text-left shadow-xs transition-orbit hover:border-hue hover:shadow-hue aria-pressed:border-hue aria-pressed:shadow-hue',
-					// Around the middle part (redesign/v10 .endpoint82), and in two rows (.tier82 .endpoint82).
+					// Around the middle part (redesign/v10 .endpoint82), and in rows (.tier82 .endpoint82).
 					shape.radial
 						? 'h-25.5 w-full max-w-60.5 px-3.5 pt-3 @orbit-l:h-27.5 @orbit-l:px-4.25 @orbit-l:pt-3.5 @max-orbit-m:h-23 @max-orbit-m:px-2.25 @max-orbit-m:pt-2.5 @max-orbit-s:h-21.5 @max-orbit-s:gap-0.75'
 						: 'h-23.75 w-55 max-w-full px-2.75 pt-2.5 pb-0.5 @max-orbit-m:px-2 @max-orbit-m:pt-2.25 @max-orbit-s:h-26.5 @max-orbit-s:items-center @max-orbit-s:gap-0.75 @max-orbit-s:px-0.75 @max-orbit-s:pt-2 @max-orbit-s:text-center',
@@ -312,7 +283,11 @@ export function Orbit({
 					</span>
 				) : (
 					<span className="mt-auto w-full">
-						<Spark values={spark(p.id)} label={`${p.name}: CPU over the last hour`} />
+						<MiniLine
+							values={p.cpuLine}
+							label={`${p.name}: CPU over the last 10 minutes`}
+							className="h-7 @orbit-l:h-8"
+						/>
 					</span>
 				)}
 			</button>
@@ -451,22 +426,19 @@ export function Orbit({
 					)}
 				</div>
 			) : (
-				<>
+				shape.rows.map((row, i) => (
 					<div
-						style={{ '--n': shape.compute.length } as CSSProperties}
-						className="grid grid-cols-row-n items-center justify-items-center gap-3.5 @max-orbit-m:gap-2 @max-orbit-s:gap-1.25"
+						key={row[0].id}
+						data-v7="orbit-row"
+						style={{ '--n': row.length } as CSSProperties}
+						className={cn(
+							'grid grid-cols-row-n items-center justify-items-center gap-3.5 @max-orbit-m:gap-2 @max-orbit-s:gap-1.25',
+							i === shape.rows.length - 1 && i > 0 && 'mt-auto',
+						)}
 					>
-						{shape.compute.map((p) => (p === hub ? core(true) : endpoint(p)))}
+						{row.map((p) => (p === hub ? core(true) : endpoint(p)))}
 					</div>
-					{shape.services.length > 0 && (
-						<div
-							style={{ '--n': shape.services.length } as CSSProperties}
-							className="mt-auto grid grid-cols-row-n items-center justify-items-center gap-3.5 @max-orbit-m:gap-2 @max-orbit-s:gap-1.25"
-						>
-							{shape.services.map((p) => endpoint(p))}
-						</div>
-					)}
-				</>
+				))
 			)}
 		</div>
 	)

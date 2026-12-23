@@ -320,13 +320,13 @@ const alert = (over: Partial<Alert> = {}) =>
 	}) as Alert
 
 describe('Home', () => {
-	it('is the Overview: its heading, New and the six panels in the drawing’s order', async () => {
+	it('is the Overview: its heading, Create and the six panels in the drawing’s order', async () => {
 		api()
 		renderAt('/w1')
 		expect(await screen.findByRole('heading', { level: 1, name: /^Overview/ })).toBeInTheDocument()
 		// The drawing's Customize waits on #2091.
 		expect(screen.queryByRole('button', { name: /Customize/ })).not.toBeInTheDocument()
-		expect(screen.getAllByRole('button', { name: /^New/ }).length).toBeGreaterThan(0)
+		expect(screen.getAllByRole('button', { name: /^Create/ }).length).toBeGreaterThan(0)
 		const names = ['Workspace totals', 'Performance', 'Needs attention', 'Apps', 'Recent activity', 'Servers']
 		const found = await Promise.all(names.map((n) => region(n)))
 		for (let i = 1; i < found.length; i++)
@@ -504,13 +504,40 @@ describe('Home', () => {
 		const plot = within(perf).getByRole('slider')
 		plot.focus()
 		await userEvent.keyboard('{ArrowLeft}')
-		expect(plot).toHaveAttribute('aria-valuenow', '142')
+		expect(plot).toHaveAttribute('aria-valuenow', '141')
 		expect(plot.getAttribute('aria-valuetext')).toMatch(/: 2$/)
 		await userEvent.click(within(perf).getByRole('button', { name: 'Previous 24h' }))
 		expect(within(perf).getByRole('button', { name: 'Previous 24h' })).toHaveAttribute(
 			'aria-pressed',
 			'false',
 		)
+	})
+
+	it('leaves the step still being counted out of the line, and draws a quiet app whole (#2157)', async () => {
+		const n = 144
+		const some = (v: number) => Array.from({ length: n }, (_, i) => (i % 3 ? 0 : v))
+		api({
+			[OV]: {
+				body: overview({
+					traffic: {
+						requests: some(6),
+						r5xx: Array(n).fill(0),
+						p50Ms: Array.from({ length: n }, (_, i) => (i % 3 ? null : 84)),
+					},
+				}),
+			},
+		})
+		renderAt('/w1')
+		const perf = await region('Performance')
+		const plot = await within(perf).findByRole('slider')
+		expect(plot).toHaveAttribute('aria-valuemax', '142')
+		// Under one request a minute, each mark of the axis says its own number.
+		const axis = perf.querySelector('[data-v7="axis"]')?.textContent
+		expect(axis).toBe('10.750.50.250')
+		await userEvent.click(within(perf).getByRole('button', { name: /^Response time/ }))
+		const line = plot.querySelector('path.stroke-brand')?.getAttribute('d') ?? ''
+		expect(line.match(/M/g)).toHaveLength(1)
+		expect(line.match(/L/g)?.length).toBeGreaterThan(40)
 	})
 
 	it('lists the apps with their state, server and last deploy, and lays them out as a map by server', async () => {

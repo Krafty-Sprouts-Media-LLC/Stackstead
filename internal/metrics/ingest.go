@@ -259,7 +259,8 @@ func InsertStoppedCopiesLogged(ctx context.Context, q db.Querier, serverID uuid.
 	return nil
 }
 
-// InsertSites stores each address's requests since the previous sample.
+// InsertSites stores each address's requests since the previous sample. With no
+// request there is no answer time: it is stored as unknown, never as 0 ms.
 func InsertSites(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.Time, ss []proto.SiteSample) error {
 	ours, err := ownParts(ctx, q, serverID, ids(ss, func(x proto.SiteSample) string { return x.ServiceID }))
 	if err != nil {
@@ -270,9 +271,13 @@ func InsertSites(ctx context.Context, q db.Querier, serverID uuid.UUID, at time.
 		if err != nil || x.Host == "" || !ours[svc] {
 			continue
 		}
+		var p50, p95 *float64
+		if x.Requests > 0 {
+			p50, p95 = &x.P50Ms, &x.P95Ms
+		}
 		if _, err := q.Exec(ctx, `insert into site_samples (host, service_id, server_id, at, requests, r2xx, r3xx, r4xx, r5xx, p50_ms, p95_ms)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict do nothing`,
-			x.Host, svc, serverID, at, x.Requests, x.R2xx, x.R3xx, x.R4xx, x.R5xx, x.P50Ms, x.P95Ms); err != nil {
+			x.Host, svc, serverID, at, x.Requests, x.R2xx, x.R3xx, x.R4xx, x.R5xx, p50, p95); err != nil {
 			return err
 		}
 	}
