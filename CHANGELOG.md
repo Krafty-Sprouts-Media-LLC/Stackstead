@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.19.0] - 2026-12-23
+
+Every box that asks for something is a side panel in the newer design. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **Every box that asks for something is a side panel in the newer design** (#2169): deploying, adding a part, a copy or a database, inviting people, backup storage and keys, connections, and the rest. The heading and the buttons stay in place while the middle scrolls. Short questions, such as "Revoke this?", stay small.
