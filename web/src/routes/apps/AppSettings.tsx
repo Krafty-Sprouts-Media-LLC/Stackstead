@@ -1,25 +1,22 @@
-// An app's Settings, second version (redesign/v6 views/settings2.js; the owner
-// chose it on 2026-11-29: "some of the options/settings/configurations were not
-// properly built/organised ... Yes, use the picker"). One page of the v6
-// settings engine with the same part picker as Variables, Deployments and Logs,
-// The app first; the address carries the part and the group
-// (?part=<name>&sec=<group>).
-// - The app keeps only what every part shares: General, Code & build (one build
-//   for every part), Deploy behaviour, Backups (the plan it follows, with a link
-//   to change it), Notifications, Its parts, and one Delete in the Danger zone.
-// - A part has only its own groups. One that runs code: How it runs, Health &
-//   restarts, Memory/CPU/copies, Visitors, Danger zone. A database: Engine &
-//   version, Who reaches it, Backups (a link), Danger zone. Plain data: Image,
-//   Backups, Danger zone.
-// - One home per setting: addresses on Addresses, branch on Environments, backups
-//   on Backups, the registry login in the workspace; here a line links there.
+// An app's Settings (redesign/v10 preferences.js; the split between the app and its parts is the
+// owner's, 2026-11-29). One group a page, on the shared Settings page (settings-pane.tsx); the
+// address carries the part and the group (?part=<name>&sec=<group>), and the frame's column lists
+// the groups and the parts.
+// - The app keeps only what every part shares: General, Code & build (one build for every part),
+//   Copies & previews, Deploy behaviour, Backups (the plan it follows, with a link to change it),
+//   Notifications, Manage parts, and one Delete in the Danger zone.
+// - A part has only its own groups. One that runs code: How it runs, Health & restarts, Memory, CPU
+//   & copies, Visitors, Danger zone. A database: Engine & version, Memory & CPU, Who reaches it,
+//   Backups (a link), Danger zone. Plain data: Image, Backups, Danger zone.
+// - One home per setting: addresses on Addresses, branch on Environments, backups on Backups, the
+//   registry login in the workspace; here a line links there.
 // - A line the server cannot do yet is not drawn (no "Coming soon").
-// - Find a setting and Only what I changed look at the app and every part at
-//   once, each hit named "Web · Health & restarts"; a part's change that waits
-//   for a deploy is named for its part ("Web · Start command").
-// Each line saves by itself: lines that wait for a deploy are staged, and the
-// bar over the page says how many wait and deploys them (issue 457). Each
-// part's lines come from partLines (databaseLines for a database).
+// - The search and Changed only look at the app and every part at once, each hit named "Web /
+//   Health & restarts"; a part's change that waits for a deploy is named for its part
+//   ("Web · Start command").
+// Each line saves by itself: lines that wait for a deploy are staged, and the bar over the page says
+// how many wait and deploys them (issue 457). Each part's lines come from partLines (databaseLines
+// for a database).
 
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -42,7 +39,7 @@ import {
 } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
-import type { MapPart } from '@/api/app-map'
+import { appMapQuery, type MapPart } from '@/api/app-map'
 import {
 	type Environment,
 	type GitSource,
@@ -51,6 +48,7 @@ import {
 	type Service,
 	type ServiceSettings,
 	serviceQuery,
+	workspaceDeploymentsQuery,
 } from '@/api/apps'
 import { coverageQuery, policiesQuery, type ServiceCoverage } from '@/api/backups'
 import { api } from '@/api/client'
@@ -58,21 +56,21 @@ import { pitrQuery, windowLine } from '@/api/pitr'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
-import { Dot } from '@/components/dot'
 import { Empty } from '@/components/empty'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
+import { Jump, Panel, StateBadge } from '@/components/panel'
 import { orderParts } from '@/components/part-pick'
-import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
-import { cn } from '@/lib/utils'
-import { isBuiltTag, versionLabel } from '@/lib/version'
+import { ago } from '@/lib/format'
+import { deployVersion, isBuiltTag, versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
+import { CopyNotice } from '@/routes/apps/AppTop'
 import { LastBackup, Moments } from '@/routes/apps/app-backups'
-import { AppTile } from '@/routes/apps/app-header'
 import { WhereItBuilds } from '@/routes/apps/build-where'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
+import { EnvSwitch, liveCommits } from '@/routes/apps/env-switch'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
 import { dangerLines, sizeLines, useStopDatabase } from '@/routes/apps/part/database/Control'
@@ -93,9 +91,10 @@ import { usePreviewLines } from '@/routes/apps/preview-rules'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { keepWords, scheduleWords } from '@/routes/backups/shared'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
-import { changed, type Line, SettingLine, SettingsPane, type SettingsSection } from '@/routes/settings/engine'
+import { InlineValue, type Line, SettingLine, type SettingsSection } from '@/routes/settings/engine'
 import type { NewToken } from '@/routes/settings/queries'
-import { type RailThing, SettingsPane7 } from '@/routes/settings/settings-pane7'
+import { SettingsAside } from '@/routes/settings/settings-aside'
+import { SettingsPane } from '@/routes/settings/settings-pane'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
 
 /** "5m0s", "300s", "1h" → seconds. */
@@ -268,7 +267,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 		type: 'custom',
 		tip: 'Its own code, built by Stackstead from GitHub; or an image someone else publishes, such as nginx or Uptime Kuma, run as it is.',
 		render: () => (
-			<ValueChange
+			<InlineValue
 				text={image ? 'A ready-made image' : onGitHub ? 'Built on GitHub' : 'Its GitHub repository'}
 				label="Comes from"
 				onChange={dev ? () => setSheet('source') : undefined}
@@ -323,7 +322,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			type: 'custom',
 			tip: 'The GitHub repository Stackstead builds it from. Change also sets how it is built (Dockerfile or none), the build folder, watch paths and build arguments.',
 			render: () => (
-				<ValueChange
+				<InlineValue
 					mono
 					text={s.source?.git.fullName ?? ''}
 					label="Repository"
@@ -337,7 +336,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			type: 'custom',
 			tip: 'Pushes to this branch are what get deployed. Branches and previews live on Environments, one per environment.',
 			render: () => (
-				<ValueChange
+				<InlineValue
 					mono
 					text={c.branch ?? 'main'}
 					label="Branch"
@@ -432,7 +431,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 							type: 'custom',
 							tip: 'Runs once per deploy, before visitors move over. The place for database changes (migrations). It belongs to the deploy group, so Change puts this part in one first.',
 							render: () => (
-								<ValueChange
+								<InlineValue
 									mono
 									text=""
 									empty="None"
@@ -743,7 +742,27 @@ function group(
 	extra: Partial<SettingsSection> = {},
 ): SettingsSection[] {
 	const ls = lines.filter((l) => !l.soon)
-	return ls.length > 0 || extra.custom ? [{ id, name, icon, lines: ls, ...extra }] : []
+	return ls.length > 0 || extra.custom ? [{ id, name, icon, glyph: GLYPH[id], lines: ls, ...extra }] : []
+}
+
+/** Each group's icon (redesign/v10 preferences.js icons82). */
+const GLYPH: Record<string, GlyphName> = {
+	general: 'sliders',
+	code: 'branch',
+	copies: 'copy',
+	deploys: 'rocket',
+	backups: 'shield',
+	notify: 'bell',
+	parts: 'layers',
+	danger: 'alert',
+	run: 'play',
+	manage: 'database',
+	health: 'pulse',
+	size: 'cpu',
+	visitors: 'globe',
+	engine: 'database',
+	users: 'users',
+	image: 'box',
 }
 
 /** The group ids an older address used, mapped to where each setting lives now. */
@@ -794,11 +813,7 @@ function planWords(c: ServiceCoverage | undefined, policies: ReturnType<typeof u
 	return pol ? `${pol.name}: ${scheduleWords(pol)}, keeps ${keepWords(pol)}` : c.policy
 }
 
-/**
- * An app's Settings: the part picker (The app first), then the groups of the one
- * chosen. Find a setting and Only what I changed look at the app and every part.
- */
-/** Each group's one line under its heading (redesign/v7 settings7.js S7_SAYS), by whose groups they are. */
+/** Each group in one line, said of a group a search finds by its name. */
 const SAYS: Record<'app' | PartKind, Record<string, string>> = {
 	app: {
 		general: 'What everyone sees, and where it runs.',
@@ -837,6 +852,7 @@ const SAYS: Record<'app' | PartKind, Record<string, string>> = {
 const said = (kind: 'app' | PartKind, secs: SettingsSection[]): SettingsSection[] =>
 	secs.map((x) => (SAYS[kind][x.id] ? { ...x, tip: SAYS[kind][x.id] } : x))
 
+/** An app's Settings, on the app or on one of its parts. */
 export function AppSettingsPane({
 	p,
 	env,
@@ -868,6 +884,8 @@ export function AppSettingsPane({
 	const [addingPart, setAddingPart] = useState(false)
 	const notify = useAppNotify(p)
 	const backups = useBackupFacts(p, env)
+	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
+	const map = useQuery(appMapQuery(w.id, p.id, env.id))
 	const qs = useQueries({ queries: env.services.map((x) => serviceQuery(w.id, x.id)) })
 	// Make it a managed database (#1567): each MariaDB or MySQL app part's latest conversion.
 	const sqlParts = env.services.filter((x) => x.kind !== 'database' && sqlImage(x.image))
@@ -886,8 +904,9 @@ export function AppSettingsPane({
 	const generalLines: Line[] = [
 		{
 			k: 'appName',
-			label: 'Name',
+			label: 'App name',
 			type: 'text',
+			required: true,
 			value: p.name,
 			readonly: notAdmin,
 			apply: 'now',
@@ -902,7 +921,7 @@ export function AppSettingsPane({
 		},
 		{
 			k: 'what',
-			label: 'What it is',
+			label: 'Description',
 			type: 'text',
 			value: p.description ?? '',
 			empty: 'Not said',
@@ -935,6 +954,7 @@ export function AppSettingsPane({
 		run: owner ? () => setDeletingApp(true) : undefined,
 		tip: 'One Delete for the app and all its parts, in one step. Asks you to type its name first, and whether to keep its backups for 30 days (the default) or delete them now. Volumes are kept. Activity keeps the record. To remove one part, pick it above.',
 	}
+	const envQ = env.name && p.environments.length > 1 ? `?env=${encodeURIComponent(env.name)}` : ''
 	const where0 = env.name && p.environments.length > 1 ? `env=${encodeURIComponent(env.name)}&` : ''
 	const deleteConfirm = (
 		<DeleteAppDialog
@@ -963,16 +983,54 @@ export function AppSettingsPane({
 		/>
 	)
 	const dangerGroup = group('danger', 'Danger zone', TriangleAlertIcon, [deleteLine], { danger: true })
+	const general = () =>
+		group('general', 'General', SettingsIcon, generalLines, { form: true, heading: 'App identity' })
+	const sectionHref = (id: string, s?: { name: string }) =>
+		`${base}/settings?${where0}${s ? `part=${encodeURIComponent(s.name)}&` : ''}sec=${id}`
+	const of = {
+		title: 'App settings',
+		name: p.name,
+		heading: 'App settings',
+		back: { name: `Back to ${p.name}`, href: `${base}${envQ}` },
+	}
+	const switcher = p.environments.length > 1 && (
+		<EnvSwitch
+			envs={p.environments}
+			current={env}
+			appName={p.name}
+			onPick={(e) => navigate({ href: `${base}/settings?env=${encodeURIComponent(e.name)}` })}
+			live={liveCommits(deps.data ?? [], p.id)}
+			onAdd={admin ? () => setAddingCopy(true) : undefined}
+		/>
+	)
+	const copyNotice = (
+		<CopyNotice
+			envs={p.environments}
+			current={env}
+			hrefFor={(e) => `${base}/settings?env=${encodeURIComponent(e.name)}`}
+			className="mb-5"
+		/>
+	)
 	/** Only the app's own Settings: its name and Delete, whatever its parts are. */
 	const ownOnly = (head: ReactNode) => (
 		<>
-			{head}
 			<SettingsPane
-				sections={[...group('general', 'General', SettingsIcon, generalLines), ...dangerGroup]}
-				current={sec === 'danger' ? 'danger' : 'general'}
-				hrefFor={(id) => `${base}/settings?${where0}sec=${id}`}
+				of={of}
+				sections={[...general(), ...dangerGroup]}
+				current={sec}
+				hrefFor={(id) => sectionHref(id)}
+				switcher={switcher}
+				notice={
+					<>
+						{copyNotice}
+						<div className="mb-5">{head}</div>
+					</>
+				}
 			/>
 			{deleteConfirm}
+			{admin && (
+				<AddEnvironmentDialog ws={w.id} p={p} from={env} open={addingCopy} onOpenChange={setAddingCopy} />
+			)}
 		</>
 	)
 	if (env.services.length === 0)
@@ -1095,44 +1153,51 @@ export function AppSettingsPane({
 				: []
 		}),
 	]
-	// The app's parts, each opening its own settings (redesign/v7 settings7.js s7Parts).
+	// The app's parts, each opening its own settings (redesign/v10 inventoryPrefs82, .paths82).
+	const partRows = orderParts(
+		all.map((x) => ({ id: x.id, name: x.name, runsCode: x.kind !== 'database' })),
+	).map((o) => {
+		const s = all.find((x) => x.id === o.id) as Service
+		const st = partState({ status: s.status } as MapPart)
+		const limit = Math.round((s.settings.memoryBytes ?? 0) / MB)
+		return (
+			<Go
+				key={s.id}
+				href={partHref(s)}
+				data-v7="paths-row"
+				className="grid min-h-14 grid-cols-paths items-center gap-3 px-5.5 py-3.5 text-more transition-colors not-first:border-t not-first:border-line hover:bg-fill hover:text-brand @max-tool:grid-cols-paths-s @max-tool:gap-2 max-page:px-4"
+			>
+				<Glyph name={partGlyph(s)} className="size-4.5 text-brand" />
+				<span className="grid min-w-0 gap-0.5">
+					<b className="font-medium wrap-anywhere">{s.name}</b>
+					<small className="text-fine text-ink-3">{PART_WHAT[partKindOf(s)]}</small>
+				</span>
+				<span className="text-fine text-ink-3 tabular-nums @max-tool:hidden">
+					{limit > 0 ? `${fmtMb(limit)} limit` : 'No limit'}
+				</span>
+				<StateBadge tone={st.tone}>{st.word}</StateBadge>
+				<Glyph name="right" size="sm" className="text-ink-3" />
+			</Go>
+		)
+	})
 	const partsList = (
-		<div>
-			{orderParts(all.map((x) => ({ id: x.id, name: x.name, runsCode: x.kind !== 'database' }))).map((o) => {
-				const s = all.find((x) => x.id === o.id) as Service
-				const k = partKindOf(s)
-				const st = partState({ status: s.status } as MapPart)
-				const mem = Math.round((s.settings.memoryBytes ?? 0) / MB)
-				return (
-					<Go
-						key={s.id}
-						href={partHref(s)}
-						data-v7="s7-part"
-						className="group flex min-h-13 items-center justify-between gap-4.5 border-line py-2 not-first:border-t"
-					>
-						<span className="min-w-0 flex-1">
-							<span className="inline-flex items-center gap-1.5 font-medium group-hover:text-brand">
-								<Glyph name={partGlyph(s)} size="sm" />
-								{s.name}
-							</span>
-							<span className="block text-note leading-sh text-ink-3">{PART_WHAT[k]}</span>
-						</span>
-						<span className="flex min-w-0 flex-wrap items-center justify-end gap-2.5">
-							{mem > 0 && <span className="text-more text-ink-3 tabular-nums">{fmtMb(mem)}</span>}
-							<StateWord tone={st.tone}>{st.word}</StateWord>
-							<Glyph name="right" size="sm" className="text-ink-3" />
-						</span>
-					</Go>
-				)
-			})}
+		<div className="-mx-5.5 max-page:-mx-4">
 			{dev && (
-				<div data-v7="s7-add" className="border-t border-line pt-3.5 pb-4">
-					<Button variant="outline" size="sm" onClick={() => setAddingPart(true)}>
+				<div
+					data-v7="parts-add"
+					className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-sunken px-5.5 py-4 max-page:px-4"
+				>
+					<span className="grid gap-0.5 text-more">
+						<b className="font-medium">{env.serverName}</b>
+						<small className="text-fine text-ink-3">{env.name}</small>
+					</span>
+					<Button size="sm" onClick={() => setAddingPart(true)}>
 						<Glyph name="plus" size="sm" />
 						Add a part
 					</Button>
 				</div>
 			)}
+			{partRows}
 		</div>
 	)
 	// Other copies of the app, like staging, then the preview rules (redesign/v7 envs7.js
@@ -1149,13 +1214,13 @@ export function AppSettingsPane({
 		run: admin ? () => setAddingCopy(true) : undefined,
 	}
 	const appSections: SettingsSection[] = [
-		...group('general', 'General', SettingsIcon, generalLines),
+		...general(),
 		...group('code', 'Code & build', GitBranchIcon, buildLines?.code ?? []),
 		...group('copies', 'Copies & previews', CopyIcon, [copiesLine, ...previews.lines]),
 		...group('deploys', 'Deploy behaviour', RocketIcon, buildLines?.deploys ?? []),
 		...group('backups', 'Backups', ShieldIcon, backupLines),
 		...group('notify', 'Notifications', BellIcon, notify),
-		...group('parts', 'Its parts', LayersIcon, [], { custom: partsList }),
+		...group('parts', 'Manage parts', LayersIcon, [], { custom: partsList }),
 		...dangerGroup,
 	]
 
@@ -1206,7 +1271,7 @@ export function AppSettingsPane({
 			type: 'custom',
 			tip: 'Copied with the rest of the app, as its plan says. Plans and restores are on Backups.',
 			render: () => (
-				<ValueChange
+				<InlineValue
 					text={`In ${p.name}’s plan. ${plan}${pitrLine ? `. ${pitrLine.text}` : ''}`}
 					label="Backed up"
 					cta="Open Backups"
@@ -1348,104 +1413,191 @@ export function AppSettingsPane({
 	const wanted = ownGroups ? sec : ((sel ? LEGACY.part : LEGACY.app)[sec ?? ''] ?? sec)
 	const current = shown.some((x) => x.id === wanted) ? (wanted as string) : (shown[0]?.id ?? 'general')
 
-	// Search and Only what I changed look at the app and every part, each hit named for whose it is.
-	const named = (owner: string, secs: SettingsSection[], id: string): SettingsSection[] =>
-		secs.map((x) => ({
+	// The search and Changed only look at the app and every part, each hit named for whose it is.
+	const named = (owner: Service | undefined, secs: SettingsSection[]) =>
+		said(owner ? partKindOf(owner) : 'app', secs).map((x) => ({
 			...x,
-			id: `${id}:${x.id}`,
-			whose: owner || p.name,
-			lines: (x.lines ?? []).map((l) => (owner ? { ...l, scope: owner } : l)),
+			id: `${owner?.id ?? 'app'}:${x.id}`,
+			whose: owner?.name ?? p.name,
+			lines: (x.lines ?? []).map((l) => (owner ? { ...l, scope: owner.name } : l)),
+			href: sectionHref(x.id, owner),
 		}))
-	const partSecs = all.map((s) => ({ s, secs: partSections(s) }))
-	const everywhere: SettingsSection[] = [
-		...named('', appSections, 'app'),
-		...partSecs.flatMap(({ s, secs }) => named(s.name, secs, s.id)),
-	]
-	const counts = Object.fromEntries(
-		partSecs.map(({ s, secs }) => [
-			s.id,
-			secs.reduce((n, x) => n + (x.lines ?? []).filter(changed).length, 0),
-		]),
-	)
-	const order = orderParts(
+	const everywhere = [...named(undefined, appSections), ...all.flatMap((s) => named(s, partSections(s)))]
+	const parts = orderParts(
 		env.services.map((x) => ({ id: x.id, name: x.name, runsCode: x.kind !== 'database' })),
-	)
-	const settingsHref = (x?: { name: string }) =>
-		`${base}/settings?${where0}${x ? `part=${encodeURIComponent(x.name)}` : ''}`.replace(/[?&]$/, '')
-	const appChanged = appSections.reduce((n, x) => n + (x.lines ?? []).filter(changed).length, 0)
-	const things: RailThing[] = [
-		{
-			id: 'app',
-			label: 'The app',
-			mark: <AppTile name={p.name} tiny />,
-			href: settingsHref(),
-			changed: appChanged,
-		},
-		...order.flatMap((o) => {
-			const x = env.services.find((y) => y.id === o.id)
-			return x
-				? [
-						{
-							id: x.id,
-							label: x.name,
-							mark: <Dot tone={partState({ status: x.status } as MapPart).tone} className="mx-1" />,
-							href: settingsHref(x),
-							changed: counts[x.id] ?? 0,
-						},
-					]
-				: []
-		}),
-	]
-	const st = sel ? partState({ status: sel.status } as MapPart) : undefined
-	const top = (
-		<header data-v7="s7-top" className="mb-2 border-b border-line pb-5.5">
-			<h2 data-v7="s7-title" className="flex items-center gap-2.5 text-s7 font-semibold tracking-lead">
-				{sel && <Glyph name={partGlyph(sel)} size="lg" className="text-ink-3" />}
-				{sel ? sel.name : 'The app'}
-				{st && (
-					<StateWord tone={st.tone} className="tracking-normal">
-						{st.word}
-					</StateWord>
-				)}
-			</h2>
-			<p data-v7="s7-sub" className="mt-1.25 max-w-180 text-ink-2">
-				{sel ? (
-					<>
-						{partWords(sel)}. Only its own settings; what the whole app shares is under{' '}
-						<Go href={settingsHref()} className="font-medium text-brand hover:underline">
-							The app
-						</Go>
-						.
-					</>
-				) : (
-					`What every part of ${p.name} shares. Each part’s own settings are under its name.`
-				)}
-			</p>
-		</header>
-	)
+	).flatMap((o) => {
+		const x = env.services.find((y) => y.id === o.id)
+		const read = all.find((y) => y.id === o.id)
+		if (!x) return []
+		const st = partState({ status: x.status } as MapPart)
+		return [
+			{
+				id: x.id,
+				name: x.name,
+				href: `${base}/settings?${where0}part=${encodeURIComponent(x.name)}`,
+				icon: read ? partGlyph(read) : ('box' as const),
+				tone: st.tone,
+				word: st.word,
+				current: x.id === sel?.id,
+			},
+		]
+	})
 	// A part's lines are named for it, so a change says "Web · Start command".
-	const sections = said(
-		sel ? partKindOf(sel) : 'app',
-		sel
-			? shown.map((x) => ({ ...x, lines: (x.lines ?? []).map((l) => ({ ...l, scope: sel.name })) }))
-			: shown,
+	const sections = sel
+		? shown.map((x) => ({ ...x, lines: (x.lines ?? []).map((l) => ({ ...l, scope: sel.name })) }))
+		: shown
+
+	// What these settings belong to, beside them (redesign/v10 context82).
+	const partMap = sel && map.data?.parts.find((x) => x.id === sel.id)
+	const address = map.data?.parts.find((x) => x.public)?.domains[0]
+	const live = (deps.data ?? []).find(
+		(d) => d.projectId === p.id && d.environmentId === env.id && d.status === 'succeeded',
+	)
+	const repo = build && fromGit(build, onGH) ? build.source?.git.fullName : undefined
+	const aside = sel ? (
+		<SettingsAside
+			title={sel.name}
+			icon={partGlyph(sel)}
+			links={[
+				...(partKindOf(sel) === 'database'
+					? [
+							{
+								name: 'Look inside',
+								value: 'Browse its data',
+								href: `${base}/database?${where0}part=${encodeURIComponent(sel.name)}`,
+								icon: 'database' as const,
+							},
+						]
+					: []),
+				{
+					value: 'View logs',
+					href: `${base}/logs?${where0}part=${encodeURIComponent(sel.name)}`,
+					icon: 'logs',
+				},
+				{ name: 'App', value: p.name, href: `${base}/settings${envQ}`, icon: 'gear' },
+			]}
+		>
+			<div className="grid gap-2 border-b border-line px-5.5 py-4.5 text-fine text-ink-3 max-page:px-4">
+				<StateBadge tone={partState({ status: sel.status } as MapPart).tone}>
+					{partState({ status: sel.status } as MapPart).word}
+				</StateBadge>
+				<p className="wrap-anywhere">{partWords(sel)}</p>
+				{!!partMap?.memBytes && !!sel.settings.memoryBytes && (
+					<p>
+						{memWords(partMap.memBytes)} of {memWords(sel.settings.memoryBytes)} memory
+					</p>
+				)}
+			</div>
+		</SettingsAside>
+	) : (
+		<SettingsAside
+			title="Environment"
+			icon="layers"
+			links={[
+				{
+					name: 'Server',
+					value: env.serverName ?? 'Not chosen',
+					href: env.serverName
+						? `/${w.id}/servers/${encodeURIComponent(env.serverName)}`
+						: `/${w.id}/servers`,
+					icon: 'server',
+				},
+				// Until its parts are read, no address is said to be missing.
+				...(map.data
+					? [
+							{
+								name: 'Primary address',
+								value: address ?? 'Private',
+								href: `${base}/domains${envQ}`,
+								icon: 'globe' as const,
+							},
+						]
+					: []),
+				...(build
+					? [
+							{
+								name: repo ? 'Repository' : 'Image',
+								value: repo ?? build.image,
+								href: sectionHref('code'),
+								icon: repo ? ('github' as const) : ('box' as const),
+							},
+						]
+					: []),
+				...(live
+					? [
+							{
+								name: 'Live deployment',
+								value: `${deployVersion(live)} · ${ago(live.createdAt)}`,
+								href: `/${w.id}/deployments/${live.id}`,
+								icon: 'rocket' as const,
+							},
+						]
+					: []),
+				...(backups.loading || backups.failed
+					? []
+					: [
+							{
+								name: 'Backups',
+								value: kept.length
+									? `${kept.length} ${kept.length === 1 ? 'part' : 'parts'} protected`
+									: 'No plan yet',
+								href: sectionHref('backups'),
+								icon: 'database' as const,
+							},
+						]),
+			]}
+		/>
 	)
 
 	return (
 		<>
-			{failed.length > 0 && (
-				<div className="mb-4">
-					<FormError>{failed.join(' ')}</FormError>
-				</div>
-			)}
-			<SettingsPane7
+			<SettingsPane
+				of={
+					sel
+						? {
+								title: `${sel.name} settings`,
+								name: sel.name,
+								heading: sel.name,
+								back: of.back,
+								up: { name: 'App settings', href: `${base}/settings${envQ}` },
+							}
+						: of
+				}
 				sections={sections}
 				current={sec ? current : undefined}
-				things={things}
-				open={sel?.id ?? 'app'}
+				hrefFor={(id) => sectionHref(id, sel)}
+				parts={parts}
 				everywhere={everywhere}
-				intro={top}
-				thing={p.name}
+				switcher={switcher}
+				notice={
+					<>
+						{copyNotice}
+						{failed.length > 0 && (
+							<div className="mb-5">
+								<FormError>{failed.join(' ')}</FormError>
+							</div>
+						)}
+					</>
+				}
+				aside={aside}
+				more={
+					!sel && (
+						<Panel
+							v7="paths"
+							label="App parts"
+							count={all.length}
+							title={
+								<>
+									<Glyph name="layers" className="size-4.5 shrink-0 text-brand" />
+									App parts
+								</>
+							}
+							action={<Jump href={sectionHref('parts')}>Manage parts</Jump>}
+						>
+							<div className="border-t border-line">{partRows}</div>
+						</Panel>
+					)
+				}
 			/>
 			<Sheet open={!!sheet} onOpenChange={(o) => !o && setSheet(null)}>
 				<SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
@@ -1582,6 +1734,12 @@ export function volumesLine(vols: { name: string; path: string; readOnly?: boole
 		: { text: `${vols.length} volumes`, note: where }
 }
 
+/** Bytes in use or allowed: "410 MB", "1.5 GB". */
+const memWords = (bytes: number) => {
+	const m = Math.round(bytes / MB)
+	return m >= 1024 ? `${Math.round((m / 1024) * 10) / 10} GB` : `${m} MB`
+}
+
 function fmtMb(m: number) {
 	return m >= 1024 ? `${m / 1024} GB` : `${m} MB`
 }
@@ -1686,48 +1844,6 @@ function CopyField({ label, value }: { label: string; value: string }) {
 				{value}
 			</pre>
 		</div>
-	)
-}
-
-/** A value with Change beside it, as v6 draws a setting changed elsewhere (a sheet, another tab). */
-function ValueChange({
-	text,
-	label,
-	mono,
-	empty = 'Empty',
-	cta = 'Change',
-	onChange,
-}: {
-	text: string
-	label: string
-	mono?: boolean
-	empty?: string
-	/** The button's word, when it is not Change. */
-	cta?: string
-	onChange?: () => void
-}) {
-	return (
-		<span className="flex min-w-0 items-center gap-3">
-			<span
-				className={cn(
-					'min-w-0 max-w-85 truncate font-medium',
-					mono && 'font-mono text-mono',
-					!text && 'text-ink-3',
-				)}
-			>
-				{text || empty}
-			</span>
-			{onChange && (
-				<button
-					type="button"
-					className="shrink-0 text-note font-medium text-brand underline-offset-3 hover:underline"
-					aria-label={cta === 'Change' ? `Change ${label}` : `${cta}: ${label}`}
-					onClick={onChange}
-				>
-					{cta}
-				</button>
-			)}
-		</span>
 	)
 }
 

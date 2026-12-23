@@ -1,16 +1,13 @@
-// v6's settings engine (redesign/v6 settings.js, settingsPane): every setting
-// is a line of data, drawn the same way on every Settings page (the
-// workspace's, an app's, a server's, the control server's). A line is a label,
-// an ⓘ (its tip, its default and when it applies), a dot and Reset when it
-// differs from its default, and its control. Above the sections: Find a
-// setting and Only what I changed. A line the server cannot do yet is shown
-// greyed and marked Coming soon (the owner's ruling, 2026-11-23).
-import { SearchIcon } from 'lucide-react'
-import { type ComponentType, type ReactNode, useId, useState } from 'react'
+// The settings engine: every setting is a line of data, drawn the same way on every Settings page
+// (the workspace's, an app's, a server's, the control server's; settings-pane.tsx). A line, as v10
+// draws it (redesign/v10 preferences.js field82, interiors.css .field82): its name, an ⓘ with its
+// default and when it applies, a chip when a change waits, one or two plain sentences under it, and
+// its control, with Reset when it differs from its default. A line the server cannot do yet is
+// marked Coming soon, and the Settings pages leave it out.
+import { type ComponentType, createContext, type ReactNode, useContext, useId, useState } from 'react'
 import { toast } from 'sonner'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { InfoHint } from '@/components/hint'
-import { Go } from '@/components/link'
 import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
 import { Button } from '@/components/ui/button'
@@ -28,7 +25,7 @@ export interface Line {
 	/** Unique in its page. */
 	k: string
 	label: string
-	/** One or two plain sentences for the ⓘ. */
+	/** One or two plain sentences under its name; in the ⓘ when the line has a `hint`. */
 	tip?: string
 	type: 'switch' | 'pick' | 'number' | 'text' | 'action' | 'info' | 'custom'
 	/** The value now (switch, pick, number, text). */
@@ -39,6 +36,8 @@ export interface Line {
 	opts?: [Value, string][]
 	apply?: Apply
 	mono?: boolean
+	/** A text that cannot be left empty, in a group drawn as a form. */
+	required?: boolean
 	/** How a text value reads in the line, when it is long; the whole value stays in its title and in the editor. */
 	shown?: (v: string) => string
 	/** Shown for an empty text value. */
@@ -52,7 +51,7 @@ export interface Line {
 	text?: ReactNode
 	/** An explanation, drawn under the label at the row's full width, so it never shares the label's line or the value's (#1808). */
 	note?: ReactNode
-	/** A second line under its name (V7 .sline .sh), such as where a value comes from. */
+	/** Said under its name in place of `tip`, such as where a value comes from. */
 	hint?: ReactNode
 	/** Move the value down when it needs more room than the label can spare. */
 	wrapValue?: boolean
@@ -78,7 +77,7 @@ export interface SettingsSection {
 	id: string
 	name: string
 	icon: ComponentType<{ className?: string }>
-	/** The drawing's glyph for it on V7's flat group list (redesign/v7 settings.js SETTINGS icon). */
+	/** The drawing's glyph for it on V7's flat group list (redesign/v10 SETTINGS icon). */
 	glyph?: GlyphName
 	lines?: Line[]
 	/** Context shown below the lines when the group is unfiltered. */
@@ -94,6 +93,10 @@ export interface SettingsSection {
 	/** Other headings a custom section's own parts carry; the group's heading already says them. */
 	alias?: string[]
 	danger?: boolean
+	/** The card's heading, when it says more than the group's name (redesign/v10: General is "App identity"). */
+	heading?: string
+	/** Its text lines are one form with one Save (redesign/v10 edit82). */
+	form?: boolean
 }
 
 /** Whether a line differs from its default: it shows a dot and counts under Only what I changed. */
@@ -113,31 +116,32 @@ const APPLY: Record<Apply, string> = {
 	deploy: 'Waits for the next deploy, with the other changes',
 }
 
+/** What the ⓘ says: what a `hint` took the place of, the default, and when a change applies. */
 function tipOf(l: Line): string | undefined {
-	// As drawn (redesign/v7 settings.js sLine): a line without words of its own has no ⓘ,
-	// unless it says why it cannot be changed or is coming.
-	if (!l.tip && !l.readonly && !l.soon) return undefined
-	const parts = [l.tip]
-	if (l.def !== undefined && l.type !== 'action' && l.type !== 'info')
-		parts.push(`Default: ${labelOf(l, l.def)}.`)
-	if (l.apply) parts.push(`${APPLY[l.apply]}.`)
+	const parts = [l.hint ? l.tip : undefined]
+	const set = !['action', 'info', 'custom'].includes(l.type)
+	if (set && l.def !== undefined) parts.push(`Default: ${labelOf(l, l.def)}.`)
+	if (l.apply && !l.readonly) parts.push(`${APPLY[l.apply]}.`)
 	if (l.soon) parts.push(`Coming soon: ${l.soon}`)
 	if (l.readonly) parts.push(l.readonly)
 	const text = parts.filter(Boolean).join(' ')
 	return text || undefined
 }
 
-async function put(l: Line, v: Value) {
-	if (!l.save || v === l.value) return
+/** Saves a line's new value and says so; false when it was refused. */
+export async function putLine(l: Line, v: Value): Promise<boolean> {
+	if (!l.save || v === l.value) return true
 	try {
 		await l.save(v)
 		toast.success(`${l.scope ? `${l.scope} · ` : ''}${l.label}: ${labelOf(l, v)}`, {
 			description: l.apply === 'deploy' ? 'Waits for the next deploy.' : 'Saved. Applies at once.',
 		})
+		return true
 	} catch (e) {
 		toast.error(`${l.scope ? `${l.scope} · ` : ''}${l.label} was not saved`, {
 			description: e instanceof Error ? e.message : String(e),
 		})
+		return false
 	}
 }
 
@@ -152,7 +156,7 @@ function TextControl({ l, describedBy }: { l: Line; describedBy?: string }) {
 				onSubmit={async (e) => {
 					e.preventDefault()
 					setBusy(true)
-					await put(l, draft.trim())
+					await putLine(l, draft.trim())
 					setBusy(false)
 					setEditing(false)
 				}}
@@ -176,32 +180,77 @@ function TextControl({ l, describedBy }: { l: Line; describedBy?: string }) {
 		)
 	const v = String(l.value ?? '')
 	return (
-		<span className="flex min-w-0 items-center gap-3">
-			<span
-				className={cn(
-					'min-w-0 max-w-85 truncate font-medium',
-					l.mono && 'font-mono text-mono',
-					!v && 'text-ink-3',
-				)}
-				title={v && l.shown && l.shown(v) !== v ? v : undefined}
-			>
-				{v ? (l.shown?.(v) ?? v) : l.empty || 'Empty'}
-			</span>
-			{l.save && !l.readonly && (
-				<button
-					type="button"
-					className="shrink-0 text-note font-medium text-brand underline-offset-3 hover:underline"
-					aria-label={`Change ${l.label}`}
-					aria-describedby={describedBy}
-					onClick={() => {
-						setDraft(v)
-						setEditing(true)
-					}}
-				>
-					Change
-				</button>
-			)}
+		<InlineValue
+			text={v ? (l.shown?.(v) ?? v) : ''}
+			title={v && l.shown && l.shown(v) !== v ? v : undefined}
+			label={l.label}
+			empty={l.empty || 'Empty'}
+			mono={l.mono}
+			describedBy={describedBy}
+			onChange={
+				l.save && !l.readonly
+					? () => {
+							setDraft(v)
+							setEditing(true)
+						}
+					: undefined
+			}
+		/>
+	)
+}
+
+/**
+ * A value that opens its own change (redesign/v10 .inline82): the value on a quiet fill with a
+ * pencil, or a word when the change is made elsewhere. Without onChange it is only the value.
+ */
+export function InlineValue({
+	text,
+	title,
+	label,
+	mono,
+	empty = 'Empty',
+	cta = 'Change',
+	describedBy,
+	onChange,
+}: {
+	text: string
+	/** The whole value, when `text` is short for it. */
+	title?: string
+	label: string
+	mono?: boolean
+	empty?: string
+	/** The button's word, when it is not Change. */
+	cta?: string
+	describedBy?: string
+	onChange?: () => void
+}) {
+	const id = useId()
+	const value = (
+		<span
+			id={id}
+			title={title}
+			className={cn('min-w-0 wrap-anywhere', mono && 'font-mono text-mono', !text && 'text-ink-3')}
+		>
+			{text || empty}
 		</span>
+	)
+	if (!onChange) return <span className="min-w-0 text-more font-medium">{value}</span>
+	return (
+		<button
+			type="button"
+			data-v7="inline"
+			aria-label={cta === 'Change' ? `Change ${label}` : `${cta}: ${label}`}
+			aria-describedby={describedBy ? `${id} ${describedBy}` : id}
+			onClick={onChange}
+			className="group/inline inline-flex min-h-8 max-w-full min-w-0 items-center gap-2 rounded-7 bg-fill px-2.5 py-1.75 text-left text-more hover:text-brand"
+		>
+			{value}
+			{cta === 'Change' ? (
+				<Glyph name="pencil" size="sm" className="shrink-0 text-brand" />
+			) : (
+				<span className="shrink-0 font-medium text-brand">{cta}</span>
+			)}
+		</button>
 	)
 }
 
@@ -223,7 +272,7 @@ function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 					aria-describedby={describedBy}
 					checked={!!l.value}
 					disabled={off}
-					onCheckedChange={(on: boolean) => void put(l, on)}
+					onCheckedChange={(on: boolean) => void putLine(l, on)}
 				/>
 			)
 		case 'pick': {
@@ -239,7 +288,7 @@ function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 						options={opts.map((o) => [String(o[0]), o[1]] as [string, string])}
 						onChange={(s) => {
 							const o = opts.find((x) => String(x[0]) === s)
-							if (o) void put(l, o[0])
+							if (o) void putLine(l, o[0])
 						}}
 					/>
 				)
@@ -250,7 +299,7 @@ function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 					value={String(l.value)}
 					onChange={(e) => {
 						const o = opts.find((x) => String(x[0]) === e.target.value)
-						if (o) void put(l, o[0])
+						if (o) void putLine(l, o[0])
 					}}
 					className="h-8 max-w-full rounded-lg border border-line bg-surface px-2 text-ui"
 				>
@@ -275,7 +324,7 @@ function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 						aria-label={`Fewer: ${l.label}`}
 						aria-describedby={describedBy}
 						disabled={n <= min}
-						onClick={() => void put(l, n - 1)}
+						onClick={() => void putLine(l, n - 1)}
 					>
 						<Glyph name="minus" />
 					</Button>
@@ -286,7 +335,7 @@ function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 						aria-label={`More: ${l.label}`}
 						aria-describedby={describedBy}
 						disabled={n >= max}
-						onClick={() => void put(l, n + 1)}
+						onClick={() => void putLine(l, n + 1)}
 					>
 						<Glyph name="plus" />
 					</Button>
@@ -309,13 +358,29 @@ function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 				</Button>
 			)
 		case 'info':
-			return <span className="text-right max-page:text-left">{l.text}</span>
+			return <span className="text-right wrap-anywhere @max-tool:text-left">{l.text}</span>
 		case 'custom':
 			return <>{l.render?.()}</>
 	}
 }
 
-/** A row in a line's shape that is not a setting (V7 .sline): a name and ⓘ with an optional second line on the left, what the row holds on the right. */
+/** Whether rows reach the edges of the card they are in, as the lines between a Settings group's rows do. */
+export const RowBleed = createContext(false)
+
+const useRow = (first = false) =>
+	cn(
+		'border-line py-4.5 text-ui',
+		!first && 'not-first:border-t',
+		first && 'border-t-0',
+		useContext(RowBleed) && '-mx-5.5 px-5.5 max-page:-mx-4 max-page:px-4',
+	)
+
+/** The name at a row's left. */
+const NAME = 'min-w-0 wrap-anywhere text-more leading-4.5 font-medium'
+/** The sentence under it. */
+const HELP = 'mt-1 block max-w-help text-fine leading-4.5 text-ink-3'
+
+/** A row in a line's shape that is not a setting: a name and ⓘ with an optional second line on the left, what the row holds on the right. */
 export function LineRow({
 	label,
 	tip,
@@ -334,257 +399,119 @@ export function LineRow({
 	/** Keep the value beside the label on a phone too: for a small control such as a row's menu (#1779). */
 	beside?: boolean
 }) {
+	const row = useRow()
 	return (
 		<div
 			data-line=""
+			data-v7="field"
 			className={cn(
-				'flex min-h-13 items-center justify-between gap-4.5 border-line py-2 not-first:border-t',
-				!beside && 'max-page:flex-wrap',
+				'flex items-center justify-between gap-4',
+				!beside && '@max-tool:flex-col @max-tool:items-start @max-tool:gap-2.5',
 				wrapValue && 'flex-wrap',
+				row,
 				className,
 			)}
 		>
-			<span className={cn('min-w-0', wrapValue ? 'flex-auto' : 'flex-1')}>
-				<span className="inline-flex items-center gap-1.5">
-					<span className="min-w-0 break-words">{label}</span>
-					{tip && <InfoHint text={tip} />}
+			<div className={cn('min-w-0', wrapValue ? 'flex-auto' : 'flex-1')}>
+				<span className="flex min-w-0 items-center gap-1.5">
+					<span className={NAME}>{label}</span>
+					{tip && sub && <InfoHint text={tip} />}
 				</span>
-				{sub && (
-					<span data-v7="s7-sh" className="block text-note leading-sh text-ink-3">
-						{sub}
+				{(sub || tip) && (
+					<span data-v7="field-help" className={HELP}>
+						{sub ?? tip}
 					</span>
 				)}
-			</span>
+			</div>
 			{children && (
-				<span
+				<div
 					className={cn(
-						'flex min-w-0 flex-wrap items-center justify-end gap-2.5',
-						beside ? 'shrink-0' : 'max-page:w-full max-page:justify-start',
+						'flex min-w-0 flex-wrap items-center justify-end gap-2',
+						beside ? 'shrink-0' : '@max-tool:w-full @max-tool:justify-start',
 					)}
 				>
 					{children}
-				</span>
+				</div>
 			)}
 		</div>
 	)
 }
 
-/** One line of a section. */
-export function SettingLine({ l }: { l: Line }) {
+/** When a change is not at once, said beside the name (redesign/v10 .field82 small). */
+const WAITS: Partial<Record<Apply, string>> = { deploy: 'Next deployment', restart: 'Restarts part' }
+
+/** One line of a group. */
+export function SettingLine({ l, first }: { l: Line; first?: boolean }) {
 	const tip = tipOf(l)
 	const dirty = changed(l)
 	const noteId = useId()
+	const row = useRow(first)
+	const help = l.hint ?? l.tip
+	const small = l.type === 'switch' && !l.soon
+	const waits = l.apply && !l.readonly ? WAITS[l.apply] : undefined
 	return (
 		<div
 			id={`set-${l.k}`}
 			data-line=""
+			data-v7="field"
 			className={cn(
-				'flex min-h-13 items-center justify-between max-page:gap-y-1.5 border-line py-2 not-first:border-t max-page:flex-wrap',
-				// A note sits close under its row (#1808); the row's own gap stays 18 px sideways.
-				l.note ? 'gap-x-4.5 gap-y-1' : 'gap-4.5',
-				(l.wrapValue || l.note) && 'flex-wrap',
+				'grid grid-cols-field items-center gap-4',
+				small ? '@max-tool:grid-cols-field-sw' : '@max-tool:grid-cols-1 @max-tool:gap-2.5',
 				l.soon && 'opacity-60',
+				row,
 			)}
 		>
-			<span
-				className={cn(
-					'min-w-0',
-					l.wrapValue ? 'flex-auto' : 'flex-1',
-					// A long info text must not squeeze its label to nothing (#1808).
-					l.type === 'info' && 'min-w-2/5 max-page:min-w-0',
-				)}
-			>
-				<span className="inline-flex items-center gap-1.5">
-					<span className="min-w-0 break-words">{l.label}</span>
+			<div className="min-w-0">
+				<span className="flex min-w-0 flex-wrap items-center gap-x-1.75 gap-y-1">
+					<span className={NAME}>{l.label}</span>
 					{tip && <InfoHint text={tip} />}
+					{waits && (
+						<small
+							data-v7="field-waits"
+							className="rounded-5 bg-fill px-1.25 py-0.5 text-kbd-s leading-snug text-ink-2"
+						>
+							{waits}
+						</small>
+					)}
 					{dirty && (
 						<span
 							role="img"
 							aria-label="Changed from the default"
 							title="Changed from the default"
-							className="size-1.5 shrink-0 rounded-dot bg-brand"
+							className="size-1.75 shrink-0 rounded-dot bg-brand"
 						/>
 					)}
 				</span>
-				{l.hint && (
-					<span data-v7="s7-sh" className="block text-note leading-sh text-ink-3">
-						{l.hint}
+				{help && (
+					<span data-v7="field-help" className={HELP}>
+						{help}
 					</span>
 				)}
-			</span>
-			<span
+				{l.note && (
+					<span id={noteId} data-v7="field-note" className={cn(HELP, 'wrap-anywhere')}>
+						{l.note}
+					</span>
+				)}
+			</div>
+			<div
+				data-v7="field-value"
 				className={cn(
-					'flex min-w-0 flex-wrap items-center justify-end gap-2.5 max-page:w-full max-page:justify-start',
+					'flex max-w-value min-w-0 flex-wrap items-center justify-end gap-2',
+					!small && '@max-tool:max-w-full @max-tool:justify-start',
 				)}
 			>
 				{dirty && l.save && !l.readonly && l.def !== undefined && (
 					<button
 						type="button"
-						className="text-note text-ink-2 underline-offset-2 hover:underline"
-						onClick={() => void put(l, l.def as Value)}
+						aria-label={`Reset ${l.label}`}
+						className="text-fine font-medium text-brand hover:underline"
+						onClick={() => void putLine(l, l.def as Value)}
 					>
 						Reset
 					</button>
 				)}
 				<Control l={l} describedBy={l.note ? noteId : undefined} />
 				{l.after?.()}
-			</span>
-			{l.note && (
-				<span
-					id={noteId}
-					data-v7="s7-note"
-					className="block w-full basis-full text-note leading-sh text-ink-3"
-				>
-					{l.note}
-				</span>
-			)}
-		</div>
-	)
-}
-
-/** A Settings page: Find a setting, Only what I changed, the sections beside the lines. */
-export function SettingsPane({
-	sections,
-	current,
-	hrefFor,
-	top,
-	intro,
-	everywhere,
-}: {
-	sections: SettingsSection[]
-	current: string
-	hrefFor: (id: string) => string
-	/** A control before Find a setting, such as an app's part picker. */
-	top?: ReactNode
-	/** A line under the controls, shown when one section is open (not while searching). */
-	intro?: ReactNode
-	/** Every section of everything this page covers, each already named for whose it is
-	 * ("Web · Health & restarts"): what Find a setting and Only what I changed look through. */
-	everywhere?: SettingsSection[]
-}) {
-	const [q, setQ] = useState('')
-	const [only, setOnly] = useState(false)
-	const onlyId = useId()
-	const find = q.trim().toLowerCase()
-	const wide = !!find || only
-	const cur = sections.find((s) => s.id === current) ?? sections[0]
-	const reach = everywhere ?? sections
-	const total = reach.reduce((n, s) => n + (s.lines ?? []).filter(changed).length, 0)
-	const shown = wide ? reach : [cur]
-
-	const body = shown
-		.map((sec) => {
-			if (sec.custom && !wide) return { sec, lines: null }
-			let ls = sec.lines ?? []
-			if (find) ls = ls.filter((l) => `${l.label} ${l.tip ?? ''} ${sec.name}`.toLowerCase().includes(find))
-			if (only) ls = ls.filter(changed)
-			return { sec, lines: ls }
-		})
-		.filter((x) => x.lines === null || x.lines.length > 0)
-
-	return (
-		<div>
-			<div className="flex flex-wrap items-center gap-x-5.5 gap-y-3.5">
-				{top}
-				<div className="relative w-full sm:w-75">
-					<SearchIcon
-						className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-3"
-						aria-hidden="true"
-					/>
-					<Input
-						value={q}
-						onChange={(e) => setQ(e.target.value)}
-						placeholder="Find a setting"
-						aria-label="Find a setting"
-						className="h-9 pl-8.5"
-					/>
-				</div>
-				<span className="flex items-center gap-2.5 text-ui text-ink-2">
-					<Switch id={onlyId} checked={only} onCheckedChange={(on: boolean) => setOnly(on)} />
-					<label htmlFor={onlyId}>Only what I changed</label>
-					{total > 0 && <Tag className="bg-brand-soft text-brand">{total}</Tag>}
-				</span>
-			</div>
-			{!wide && intro}
-			<div className="mt-5.5 flex flex-col gap-4 lg:flex-row lg:gap-10">
-				<nav
-					aria-label="Sections"
-					className={cn(
-						'flex shrink-0 gap-0.5 overflow-x-auto max-lg:border-b max-lg:border-line max-lg:pb-2 lg:sticky lg:top-3 lg:grid lg:w-50 lg:grid-cols-1 lg:content-start lg:self-start',
-						wide && 'opacity-45',
-					)}
-				>
-					{sections.map((s) => {
-						const Icon = s.icon
-						const n = (s.lines ?? []).filter(changed).length
-						return (
-							<Go
-								key={s.id}
-								href={hrefFor(s.id)}
-								aria-current={!wide && s.id === cur.id ? 'page' : undefined}
-								onClick={() => {
-									setQ('')
-									setOnly(false)
-								}}
-								className={cn(
-									'group flex h-8 shrink-0 items-center gap-2.25 rounded-lg px-2.5 text-ui whitespace-nowrap text-ink-2 transition-colors hover:bg-fill hover:text-ink current:bg-fill current:font-medium current:text-ink',
-									s.danger && 'text-err-ink current:text-err-ink',
-								)}
-							>
-								<Icon
-									className={cn(
-										'size-4 text-ink-3 group-current:text-brand',
-										s.danger && 'text-err-ink group-current:text-err-ink',
-									)}
-								/>
-								<span className="min-w-0 truncate">{s.name}</span>
-								{n > 0 && (
-									<span
-										role="img"
-										aria-label={`${n} changed`}
-										className="ml-auto size-1.5 shrink-0 rounded-full bg-brand"
-									/>
-								)}
-							</Go>
-						)
-					})}
-				</nav>
-				<div className="min-w-0 flex-1 lg:max-w-175">
-					{body.length === 0 ? (
-						<p className="text-ink-2">
-							{only && !find ? 'Everything here is still on its default.' : 'No setting called that.'}
-						</p>
-					) : (
-						body.map(({ sec, lines }) => (
-							<section
-								key={sec.id}
-								// A bare section's own component names its region.
-								aria-label={sec.bare && lines === null ? undefined : sec.name}
-								className="mb-8.5 last:mb-0"
-							>
-								{!(sec.bare && lines === null) && (
-									<h2
-										className={cn(
-											'mb-1 flex items-center gap-1.75 text-h2 font-semibold tracking-h2',
-											sec.danger && 'text-err-ink',
-										)}
-									>
-										{sec.name}
-									</h2>
-								)}
-								{lines === null ? (
-									sec.custom
-								) : (
-									<div>
-										{lines.map((l) => (
-											<SettingLine key={l.k} l={l} />
-										))}
-									</div>
-								)}
-							</section>
-						))
-					)}
-				</div>
 			</div>
 		</div>
 	)

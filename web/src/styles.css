@@ -1074,6 +1074,35 @@
 @utility grid-cols-hosted {
 	grid-template-columns: repeat(auto-fill, minmax(min(148px, 100%), 1fr));
 }
+/* Settings (redesign/v10 interiors.css .prefgrid82.with82, .field82, .query82, management.css): the
+   group beside what it belongs to; a line's words beside its control; the search box. */
+@utility grid-cols-pref {
+	grid-template-columns: minmax(0, 2.1fr) minmax(290px, 1fr);
+}
+@utility grid-cols-field {
+	grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+}
+@utility grid-cols-field-sw {
+	grid-template-columns: minmax(0, 1fr) auto;
+}
+@utility grid-cols-paths {
+	grid-template-columns: 18px minmax(0, 1.4fr) minmax(0, 1fr) auto 14px;
+}
+@utility grid-cols-paths-s {
+	grid-template-columns: 18px minmax(0, 1fr) auto 14px;
+}
+@utility max-w-help {
+	max-width: 67ch;
+}
+@utility max-w-value {
+	max-width: 46cqw;
+}
+@utility w-query {
+	width: clamp(215px, 21vw, 340px);
+}
+@utility border-err-line {
+	border-color: color-mix(in srgb, var(--err) 34%, var(--line));
+}
 @utility grid-cols-load {
 	grid-template-columns: 60px 1fr 34px;
 }

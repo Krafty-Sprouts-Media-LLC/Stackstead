@@ -1,7 +1,5 @@
-// The workspace's Settings, v6 (redesign/v6 more.js VIEWS.settings and
-// settings.js, workspace): Settings, its sentence, then the settings engine
-// with nine sections: General, People, GitHub, Where alerts go, Mail,
-// Assistant, Backups, Your account.
+// The workspace's Settings (redesign/v10 #/settings): General, People, GitHub, Where alerts go, Mail,
+// Assistant, Backups and Your account, one group a page (settings-pane.tsx).
 import {
 	BellIcon,
 	GitBranchIcon,
@@ -12,9 +10,8 @@ import {
 	UserIcon,
 	UsersIcon,
 } from 'lucide-react'
-import { ListHead } from '@/components/list-head'
 import type { SettingsSection } from '@/routes/settings/engine'
-import { SettingsPane7 } from '@/routes/settings/settings-pane7'
+import { SettingsPane } from '@/routes/settings/settings-pane'
 import { useAccount } from '@/routes/settings/ws/Account'
 import { useAlertsGo } from '@/routes/settings/ws/AlertsGo'
 import { useAssistantLines } from '@/routes/settings/ws/Assistant'
@@ -48,13 +45,13 @@ export function WorkspaceSettings({ section }: { section: WorkspaceSection }) {
 	const backups = useBackupLines()
 	const github = useGitHubLines()
 	const account = useAccount()
-	// What each group says under its name (redesign/v7 views/wsettings7.js WS7_SAYS).
+	// `tip` is what a search says of a group.
 	const sections: SettingsSection[] = [
 		{
 			id: 'general',
 			name: 'General',
 			icon: SettingsIcon,
-			glyph: 'gear',
+			glyph: 'sliders',
 			lines: general.lines,
 			tip: 'Its name, the address new apps get, and how times are shown.',
 		},
@@ -118,11 +115,17 @@ export function WorkspaceSettings({ section }: { section: WorkspaceSection }) {
 	]
 	return (
 		<div>
-			<ListHead
-				title="Settings"
-				lead="The workspace, its people, and where alerts go. Each app, server and the control server has its own Settings."
+			<SettingsPane
+				of={{
+					title: 'Workspace settings',
+					name: w.name,
+					heading: 'Settings',
+					back: { name: 'Overview', href: `/${w.id}` },
+				}}
+				sections={sections}
+				current={section}
+				hrefFor={(id) => `/${w.id}/settings/${id}`}
 			/>
-			<SettingsPane7 sections={sections} current={section} thing={w.name} />
 			{general.dialogs}
 			{alerts.dialogs}
 			{mail.dialogs}

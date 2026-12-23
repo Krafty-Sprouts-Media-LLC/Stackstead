@@ -66,33 +66,7 @@ export function ServerCards({ cards }: { cards: ServerCard[] }) {
 								['Memory', c.load.mem],
 								['Disk', c.load.disk],
 							] as const
-						).map(([label, v]) => (
-							<span
-								key={label}
-								data-v7="load"
-								className="mt-3.25 grid grid-cols-load items-center gap-2 text-fine text-ink-2 tabular-nums"
-							>
-								{label}
-								{/* biome-ignore lint/a11y/useSemanticElements: a native <meter> cannot take v10's look in every browser; the role says the same. */}
-								<span
-									role="meter"
-									aria-label={`${c.name} ${label}`}
-									aria-valuenow={Math.round(v)}
-									aria-valuemin={0}
-									aria-valuemax={100}
-									className="h-1.5 rounded-6 bg-fill-2"
-								>
-									<i
-										className={cn(
-											'block h-full rounded-6',
-											v >= 90 ? 'bg-err' : v >= 80 ? 'bg-warn' : 'bg-brand',
-										)}
-										style={{ width: `${Math.min(100, Math.max(0, v))}%` }}
-									/>
-								</span>
-								{Math.round(v)}%
-							</span>
-						))
+						).map(([label, v]) => <LoadLine key={label} of={c.name} name={label} pct={v} />)
 					) : (
 						<p className="mt-3.25 text-note text-ink-3">{c.instead}</p>
 					)}
@@ -100,6 +74,33 @@ export function ServerCards({ cards }: { cards: ServerCard[] }) {
 				</article>
 			))}
 		</div>
+	)
+}
+
+/** A share of a machine as a line: its name, the bar, the figure (redesign/v10 .load8). */
+export function LoadLine({ of, name, pct }: { of: string; name: string; pct: number }) {
+	return (
+		<span
+			data-v7="load"
+			className="mt-3.25 grid grid-cols-load items-center gap-2 text-fine text-ink-2 tabular-nums"
+		>
+			{name}
+			{/* biome-ignore lint/a11y/useSemanticElements: a native <meter> cannot take v10's look in every browser; the role says the same. */}
+			<span
+				role="meter"
+				aria-label={`${of} ${name}`}
+				aria-valuenow={Math.round(pct)}
+				aria-valuemin={0}
+				aria-valuemax={100}
+				className="h-1.5 rounded-6 bg-fill-2"
+			>
+				<i
+					className={cn('block h-full rounded-6', pct >= 90 ? 'bg-err' : pct >= 80 ? 'bg-warn' : 'bg-brand')}
+					style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+				/>
+			</span>
+			{Math.round(pct)}%
+		</span>
 	)
 }
 

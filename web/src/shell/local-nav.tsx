@@ -11,8 +11,9 @@ import { type KeyboardEvent, useMemo, useState } from 'react'
 import { type Project, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { controlInfoQuery } from '@/api/updates'
 import { Dot, type DotTone } from '@/components/dot'
-import { type FrameSection, useShownSections } from '@/components/frame-sections'
+import { type FrameSection, useShownSections, useShownSettings } from '@/components/frame-sections'
 import { Glyph } from '@/components/glyph'
+import { SettingsMenu } from '@/components/settings-menu'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { agoTiny } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -28,6 +29,7 @@ export type Local =
 	| { kind: 'app' | 'server'; id: string; section?: string }
 	| { kind: 'deployment'; id: string }
 	| { kind: 'control' }
+	| { kind: 'workspace' }
 
 /** The column the address asks for, if any. Lists, Add an app and Add a server have none. */
 export function localAt(path: string): Local | undefined {
@@ -36,6 +38,7 @@ export function localAt(path: string): Local | undefined {
 	if (area === 'servers' && id) return { kind: 'server', id: decodeURIComponent(id), section }
 	if (area === 'deployments' && id) return { kind: 'deployment', id: decodeURIComponent(id) }
 	if (area === 'control') return { kind: 'control' }
+	if (area === 'settings') return { kind: 'workspace' }
 	return undefined
 }
 
@@ -156,12 +159,25 @@ function Switcher({
 	)
 }
 
+/** Out of this page: every app or server, or from Settings back to the thing they are for (redesign/v10 .back82). */
+function Back({ href, children }: { href: string; children: string }) {
+	const { menu } = useShownSettings()
+	return (
+		<HrefLink href={menu?.back.href ?? href} data-v7="back" className={EDGE}>
+			<Glyph name="left" className="size-4 shrink-0" />
+			<span className="min-w-0 truncate">{menu?.back.name ?? children}</span>
+		</HrefLink>
+	)
+}
+
 /** The sections, the setup ones under Configuration on an app (redesign/v10 resource82). */
 function Sections({ app }: { app: boolean }) {
 	const shown = useShownSections()
+	const { menu, pick } = useShownSettings()
 	const items = shown?.items ?? []
 	const plain = app ? items.filter((s) => !s.setup) : items
 	const setup = app ? items.filter((s) => s.setup) : []
+	if (menu) return <SettingsMenu menu={menu} onPick={pick} />
 	return (
 		<>
 			{plain.map((s) => (
@@ -184,16 +200,14 @@ const keepSection = (section?: string) => (section ? `/${section}` : '')
 
 function AppColumn({ ws, id, section }: { ws: string; id: string; section?: string }) {
 	const projects = useQuery({ ...projectsQuery(ws), enabled: !!ws })
+	const settings = !!useShownSettings().menu
 	const list = projects.data ?? []
 	const app = list.find((p) => p.slug === id || p.id === id)
 	const env = app?.environments.find((e) => e.production) ?? app?.environments[0]
 	const name = app?.name ?? (projects.data ? 'Not found' : '')
 	return (
 		<>
-			<HrefLink href={`/${ws}/apps`} data-v7="back" className={EDGE}>
-				<Glyph name="left" className="size-4 shrink-0" />
-				All apps
-			</HrefLink>
+			<Back href={`/${ws}/apps`}>All apps</Back>
 			<Switcher
 				kind="app"
 				name={name}
@@ -215,7 +229,7 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 			>
 				<Sections app />
 			</nav>
-			{env?.serverName && (
+			{env?.serverName && !settings && (
 				<HrefLink
 					href={`/${ws}/servers/${encodeURIComponent(env.serverName)}`}
 					aria-label={`Runs on ${env.serverName}`}
@@ -234,6 +248,7 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 function ServerColumn({ ws, id, section }: { ws: string; id: string; section?: string }) {
 	const servers = useQuery({ ...serversQuery(ws), enabled: !!ws })
 	const { list: apps } = useSideApps(ws)
+	const settings = !!useShownSettings().menu
 	const list = servers.data ?? []
 	const server = list.find((s) => s.name === id || s.id === id)
 	const name = server?.name ?? (servers.data ? id : '')
@@ -248,10 +263,7 @@ function ServerColumn({ ws, id, section }: { ws: string; id: string; section?: s
 	)
 	return (
 		<>
-			<HrefLink href={`/${ws}/servers`} data-v7="back" className={EDGE}>
-				<Glyph name="left" className="size-4 shrink-0" />
-				All servers
-			</HrefLink>
+			<Back href={`/${ws}/servers`}>All servers</Back>
 			<Switcher
 				kind="server"
 				name={name}
@@ -267,7 +279,7 @@ function ServerColumn({ ws, id, section }: { ws: string; id: string; section?: s
 				className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.75 pb-5 scroll-thin"
 			>
 				<Sections app={false} />
-				{server && (
+				{server && !settings && (
 					<>
 						<h3 data-v7="local-h" className={HEAD}>
 							Hosted apps <span className="text-mini tracking-normal">{here.length}</span>
@@ -381,10 +393,7 @@ function ControlColumn({ ws }: { ws: string }) {
 	const name = info.data?.name ?? 'Control server'
 	return (
 		<>
-			<HrefLink href={`/${ws}/servers`} data-v7="back" className={EDGE}>
-				<Glyph name="left" className="size-4 shrink-0" />
-				All servers
-			</HrefLink>
+			<Back href={`/${ws}/servers`}>All servers</Back>
 			<div className="mx-2.75 mt-3.25 mb-1.75 flex min-w-0 items-center gap-2.5 p-2.25 text-switch font-switch tracking-switch text-ink short:mt-2">
 				<ServerMark big />
 				<b className="min-w-0 flex-1 truncate font-switch">{name}</b>
@@ -399,13 +408,36 @@ function ControlColumn({ ws }: { ws: string }) {
 	)
 }
 
+/** The workspace's settings, which have nothing to switch to (the workspace is switched in the top bar). */
+function WorkspaceColumn({ ws }: { ws: string }) {
+	return (
+		<>
+			<Back href={`/${ws}`}>Overview</Back>
+			<div className="mx-2.75 mt-3.25 mb-1.75 flex min-w-0 items-center gap-2.5 p-2.25 text-switch font-switch tracking-switch text-ink short:mt-2">
+				<Glyph name="gear" className="size-4.5 shrink-0" />
+				<b className="min-w-0 flex-1 truncate font-switch">Workspace</b>
+			</div>
+			<nav
+				aria-label="Workspace menu"
+				className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.75 pb-5 scroll-thin"
+			>
+				<Sections app={false} />
+			</nav>
+		</>
+	)
+}
+
 /** The column beside the folded menu, for the app, server or control server on screen. */
 export function LocalNav({ ws, local }: { ws: string; local: Local }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	return (
 		<div
 			// Stepping between an app's deployments keeps the column, and where it was scrolled.
-			key={local.kind === 'deployment' ? 'deployment' : path.split('/').slice(0, 4).join('/')}
+			key={
+				local.kind === 'deployment' || local.kind === 'workspace'
+					? local.kind
+					: path.split('/').slice(0, 4).join('/')
+			}
 			data-v7="local"
 			className="ml-15.5 flex h-full w-55.5 flex-col border-r border-line bg-surface tracking-body text-ink-2 max-side:w-auto max-side:flex-1"
 		>
@@ -413,6 +445,7 @@ export function LocalNav({ ws, local }: { ws: string; local: Local }) {
 			{local.kind === 'server' && <ServerColumn ws={ws} id={local.id} section={local.section} />}
 			{local.kind === 'deployment' && <DeploymentColumn ws={ws} id={local.id} />}
 			{local.kind === 'control' && <ControlColumn ws={ws} />}
+			{local.kind === 'workspace' && <WorkspaceColumn ws={ws} />}
 		</div>
 	)
 }

@@ -13,7 +13,6 @@ import { QuickCommands } from '@/components/places'
 import { TerminalBox } from '@/components/terminal/Terminal'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { cn } from '@/lib/utils'
 import { ServerHead, type ServerTab } from '@/routes/servers/head'
 import { OwnLogs } from '@/routes/servers/OwnLogs'
 import { useServer } from '@/routes/servers/queries'
@@ -68,9 +67,10 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 	}
 
 	const s = server.data
+	// Settings has a heading of its own (redesign/v10 preferences.js).
+	if (tab === 'settings') return <ServerSettings s={s} sec={sec} />
 	return (
-		// Settings keeps v7's letter spacing until its own step (#2046 step 6).
-		<div className={cn('@container/page', tab !== 'settings' && 'tracking-body')}>
+		<div className="@container/page tracking-body">
 			<ServerHead
 				s={s}
 				tab={tab}
@@ -79,10 +79,8 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 			<div className="mt-5.5">
 				{tab === 'logs' ? (
 					<OwnLogs of={{ kind: 'helper', ws: w.id, server: s.id }} who="helper" file={s.name} />
-				) : tab === 'terminal' ? (
-					<ServerTerminal ws={w.id} id={s.id} name={s.name} />
 				) : (
-					<ServerSettings s={s} sec={sec} />
+					<ServerTerminal ws={w.id} id={s.id} name={s.name} />
 				)}
 			</div>
 		</div>

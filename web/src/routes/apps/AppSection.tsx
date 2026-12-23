@@ -200,6 +200,9 @@ function AppSectionView({
 	const base = `${base0}/${section}`
 	const here = current && p.environments.length > 1 ? `${base}?env=${encodeURIComponent(current.name)}` : base
 
+	// Settings has a heading of its own (redesign/v10 preferences.js).
+	if (section === 'settings' && current) return <AppSettingsPane p={p} env={current} sec={sec} part={part} />
+
 	return (
 		// The app's header spans V7's page width; a tab keeps v6's width until its V7 page is built.
 		<div className={cn('pb-3', TOOLS[section] && '@container/page tracking-body')}>
@@ -212,13 +215,7 @@ function AppSectionView({
 				onDeployOpen={setDeployingApp}
 			/>
 
-			{/* Settings' own top margin adds to this one, as the drawing's .tab-body padding does. */}
-			<div
-				className={cn(
-					section === 'settings' ? 'pt-7' : TOOLS[section] ? 'max-page:mt-4.5' : 'mt-7',
-					!V7_TABS.has(section) && 'max-w-270',
-				)}
-			>
+			<div className={cn(TOOLS[section] ? 'max-page:mt-4.5' : 'mt-7', !V7_TABS.has(section) && 'max-w-270')}>
 				{section === 'deployments' && (
 					<div className="grid grid-cols-1 gap-5">
 						<AppDeployments
@@ -322,7 +319,6 @@ function AppSectionView({
 						hasCache={!!current?.services.some((x) => x.kind === 'database' && /redis|valkey/i.test(x.image))}
 					/>
 				)}
-				{section === 'settings' && current && <AppSettingsPane p={p} env={current} sec={sec} part={part} />}
 			</div>
 		</div>
 	)
