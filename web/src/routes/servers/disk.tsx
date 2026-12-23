@@ -237,7 +237,10 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 						{d.canClear && <UnusedVolumes ws={ws} s={s} v={vols.data} error={vols.error} />}
 						<p>
 							The clean-up never touches data, volumes or the images kept for rolling back.
-							{d.other > 0 && ` What ${d.otherName ?? 'other software'} left is removed only from Review.`}
+							{d.kept > 0 && ' Those images include the ones running now.'}
+							{unusedBytes(vols.data) > 0 && ' Volumes nothing uses are removed only from Review.'}
+							{d.other > 0 &&
+								` What ${d.otherName ?? 'other software'} left is not Stackstead’s, so the clean-up leaves it.`}
 							{!!d.nameless &&
 								` ${gb(d.nameless)} of it is images with neither a name nor a digest: nothing says whose they are, so Stackstead never removes them.`}
 							{d.partial && ` ${d.partial}`}

@@ -170,7 +170,7 @@ func (r *Reconciler) diskView() diskView {
 	for i, at := range r.made {
 		if now.Sub(at) < madeKept {
 			if _, ok := v.keep[normRef(i)]; !ok {
-				v.keep[normRef(i)] = "it was built or copied here in the last day, for a deploy that may still be on its way"
+				v.keep[normRef(i)] = "it was built, copied or downloaded here in the last day, for a deploy that may still be on its way"
 			}
 		}
 	}
@@ -235,6 +235,13 @@ func (v diskView) classify(img docker.DiskImage, used map[string]bool) (imageCla
 	// software's, which may use the same repository (#845 review).
 	if len(digests) == 0 {
 		return imageOther, ""
+	}
+	// Deployed by its digest, it never had a name, and its digest is what
+	// Stackstead tracks (#2083).
+	for _, n := range digests {
+		if v.tracked[n] {
+			return imageUnused, ""
+		}
 	}
 	for _, n := range digests {
 		if !v.ownDigests[n] || v.foreignRepos[repoOf(n)] {

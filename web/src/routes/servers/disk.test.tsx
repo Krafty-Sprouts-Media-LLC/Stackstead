@@ -94,7 +94,9 @@ describe('Disk space', () => {
 		// What is free is in the middle of the ring.
 		expect(within(sec).getByText('30 GB')).toBeInTheDocument()
 		expect(within(sec).getByText('free of 160 GB')).toBeInTheDocument()
-		expect(within(sec).getByText(/What Dokploy left is removed only from Review\./)).toBeInTheDocument()
+		expect(
+			within(sec).getByText(/What Dokploy left is not Stackstead’s, so the clean-up leaves it\./),
+		).toBeInTheDocument()
 		expect(within(sec).queryByRole('button', { name: /Clear/ })).not.toBeInTheDocument()
 	})
 
