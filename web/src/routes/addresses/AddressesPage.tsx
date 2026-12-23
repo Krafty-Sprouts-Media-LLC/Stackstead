@@ -424,7 +424,7 @@ function Opened({
 			type: 'text',
 			mono: true,
 			value: c.path,
-			tip: 'A GET to this path. An answer below 500 counts as up.',
+			tip: 'A GET to this path. Any answer below 500 except 404 and 410 counts as up.',
 			readonly: notAdmin,
 			apply: 'now',
 			save: (v) => save.mutateAsync({ path: String(v) || '/', word: c.word }),

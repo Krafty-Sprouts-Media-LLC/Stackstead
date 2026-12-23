@@ -140,9 +140,9 @@ Not every alert is worth waking someone. Each one has a **level**:
 
 ## Uptime
 
-**Addresses** lists every public address of every app, made for you: each domain, or the app's temporary address when it has none. Each is checked every minute from the control server, with a 10-second limit and without following redirects. Any answer below 500 counts as up.
+**Addresses** lists every public address of every app, made for you: each domain, or the app's temporary address when it has none. Each is checked every minute from the control server, with a 10-second limit and without following redirects. Any answer below 500 counts as up, except 404 and 410, which say the page is not there.
 
-Each address shows its state now, a bar a day for the last 90 days (grey days were not checked), its share of time up and its last answer. The ones that need you come first, and **Needs attention** shows only those. Press an address to open its incidents and its last day of checks under it. **Owners and admins** can set the **path** it asks for (such as `/health`) and **a word the page must hold**.
+Each address shows its state now, a bar a day for the last 90 days (grey days were not checked), its share of time up and its last answer. The ones that need you come first, and **Needs attention** shows only those. Press an address to open its incidents and its last day of checks under it. **Owners and admins** can set the **path** it asks for (such as `/health`) and **a word the page must hold**. A new address of a part starts with the path and word another address of the part has, or else with the path of the part's health check.
 
 Addresses on a private or local network are not visited.
 
