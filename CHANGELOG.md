@@ -9,6 +9,8 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Changes
 
+- **New token** is a panel of its own (#2165). For a deploy token, type to find an app or a part instead of scrolling through every part of every app. Expiry is one press: 30 days, 90 days, a year, never, or your own number.
+
 - **An app's own menu lists its parts**, on every page of the app (#2159). Each shows its state and memory; press one to see it on the Overview.
   - **Database** opens the app's database, for those who may look inside it. **Addresses** says how many there are.
   - **Needs attention** on the Overview is one short row for each thing. A row opens the alert, where its fix and **Ask why** are.
