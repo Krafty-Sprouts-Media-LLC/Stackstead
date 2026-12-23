@@ -1,6 +1,6 @@
 // The head of one server's page, the same on each of its tabs: its name and
-// state, its facts in a line (apps, size), what its helper reports (Helper,
-// Docker, Proxy, Firewall), Show install command while it waits for its helper, and the
+// state, its facts in a line (apps, address), its Terminal and Add app on the Overview, Show install
+// command while it waits for its helper, what its helper says is wrong on the other tabs, and the
 // tabs Overview, Logs (the helper's own log, #880), Terminal and Settings (redesign/v6 views/servers.js).
 import { useQuery } from '@tanstack/react-query'
 import { type Alert, alertsQuery } from '@/api/alerts'
@@ -10,8 +10,9 @@ import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { copy } from '@/components/copy'
 import type { DotTone } from '@/components/dot'
 import { Glyph } from '@/components/glyph'
+import { Go } from '@/components/link'
 import { Tabs } from '@/components/tabs'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { ago, chartTime, when } from '@/lib/format'
 import { type Check, MachineHead } from '@/routes/servers/machine-head'
 import { CONN, closedPorts, type Software, unreachable, usage, version } from '@/routes/servers/parts'
@@ -58,16 +59,9 @@ const daysLeft = (days: number) =>
 export const diskForecast = (alerts: Alert[] | undefined, serverId: string): Alert | undefined =>
 	alerts?.find((a) => a.state === 'open' && a.kind === 'disk-filling' && a.subjectId === serverId)
 
-/** The header and tabs. onInstall opens the install command. */
-export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; onInstall: () => void }) {
-	const w = useCurrentWorkspace()
-	const assistant = useOptionalAssistant()
-	const alerts = useQuery(alertsQuery(w.id))
-	const st = serverState(s, 'head', diskForecast(alerts.data, s.id))
-	const ov = useQuery(overviewQuery(w.id, '1h'))
-	const apps = ov.data?.servers.find((x) => x.id === s.id)?.apps.length
+/** What the helper reports about the machine; a line it has not reported is left out. */
+export function serverChecks(s: Server): Check[] {
 	const sw = s as Server & Software
-	// What the helper reports about the machine; a line it has not reported is left out.
 	const checks: Check[] = []
 	const lastReported = ago(s.lastSeenAt) === 'just now' ? 'a moment ago' : ago(s.lastSeenAt)
 	if (s.status === 'online')
@@ -108,6 +102,17 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 		for (let i = from; i < checks.length; i++)
 			checks[i] = [checks[i][0], 'off', `${checks[i][2]}, as of ${at}`]
 	}
+	return checks
+}
+
+/** The header and tabs. onInstall opens the install command. */
+export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; onInstall: () => void }) {
+	const w = useCurrentWorkspace()
+	const assistant = useOptionalAssistant()
+	const alerts = useQuery(alertsQuery(w.id))
+	const st = serverState(s, 'head', diskForecast(alerts.data, s.id))
+	const ov = useQuery(overviewQuery(w.id, '1h'))
+	const apps = ov.data?.servers.find((x) => x.id === s.id)?.apps.length
 	const base = `/${w.id}/servers/${s.name}`
 	return (
 		<>
@@ -116,15 +121,11 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 				state={st}
 				meta={
 					<>
-						{apps != null && (
-							<span>
-								{apps} {apps === 1 ? 'app' : 'apps'}
-							</span>
-						)}
+						<span>App server{apps != null && ` · ${apps} ${apps === 1 ? 'app' : 'apps'}`}</span>
 						{s.ip && (
 							<button
 								type="button"
-								className="inline-flex items-center gap-1.5 font-mono hover:text-ink"
+								className="inline-flex items-center gap-1.5 font-medium text-brand hover:underline"
 								aria-label={`Copy the address ${s.ip}`}
 								onClick={() => copy(s.ip ?? '')}
 							>
@@ -144,14 +145,28 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 						)}
 					</>
 				}
-				checks={checks}
+				checks={
+					tab === 'overview' ? [] : serverChecks(s).filter(([, tone]) => tone !== 'ok' && tone !== 'off')
+				}
 				actions={
 					<>
 						{assistant && (
 							<Button variant="ghost" className="text-brand" onClick={() => assistant.setOpen(true)}>
 								<Glyph name="sparkle" />
-								Ask
+								Ask AI
 							</Button>
+						)}
+						{tab === 'overview' && s.status !== 'waiting' && atLeast(w.role, 'owner') && (
+							<Go href={`${base}/terminal`} className={buttonVariants({ variant: 'outline' })}>
+								<Glyph name="terminal" />
+								Terminal
+							</Go>
+						)}
+						{tab === 'overview' && s.status !== 'waiting' && atLeast(w.role, 'admin') && (
+							<Go href={`/${w.id}/new/app?server=${s.id}`} className={buttonVariants()}>
+								<Glyph name="plus" />
+								Add app
+							</Go>
 						)}
 						{s.status === 'waiting' && atLeast(w.role, 'admin') && (
 							<Button size="sm" onClick={onInstall}>

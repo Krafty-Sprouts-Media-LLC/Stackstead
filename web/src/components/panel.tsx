@@ -58,16 +58,6 @@ export function Panel({
 	)
 }
 
-/** A panel's heading with its icon (redesign/v10 block10). */
-export function Titled({ icon, children }: { icon: GlyphName; children: ReactNode }) {
-	return (
-		<>
-			<Glyph name={icon} className="text-brand" />
-			{children}
-		</>
-	)
-}
-
 /** The count chip beside a panel's heading (redesign/v10 .amount8). */
 export function Amount({ children, tone }: { children: ReactNode; tone?: 'err' }) {
 	return (

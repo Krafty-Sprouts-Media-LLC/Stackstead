@@ -122,7 +122,9 @@ export const serverSettings = page(
 	},
 )
 
-export const controlSettings = page('control-settings', 'server/control-01/settings', '/control/settings', [
-	...HEAD,
-	...CARD,
-])
+export const controlSettings = page(
+	'control-settings',
+	'server/control-01/settings/address',
+	'/control/settings?sec=address',
+	[...HEAD, ...CARD],
+)

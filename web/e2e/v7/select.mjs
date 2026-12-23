@@ -57,7 +57,6 @@ export const OWNS = {
 	'control-settings': [
 		'web/src/routes/settings/ws/ControlServerSettings.tsx',
 		'web/src/routes/settings/ControlSettings.tsx',
-		'web/src/routes/settings/ControlUpdates.tsx',
 	],
 	map: OVERVIEW,
 	'map-proxy': OVERVIEW,
@@ -76,10 +75,15 @@ export const OWNS = {
 	],
 	'home-empty': ['web/src/routes/home/FirstRun.tsx'],
 	servers: ['web/src/routes/servers/ServersPage.tsx'],
-	server: ['web/src/routes/servers/ServerPage.tsx', 'web/src/routes/servers/memory.tsx'],
+	server: [
+		'web/src/routes/servers/ServerPage.tsx',
+		'web/src/routes/servers/memory.tsx',
+		'web/src/routes/servers/volumes.tsx',
+	],
 	'server-logs': ['web/src/routes/servers/OwnLogs.tsx'],
 	'server-terminal': [],
-	control: ['web/src/routes/settings/ws/ControlPage.tsx', 'web/src/routes/settings/ws/ControlCharts.tsx'],
+	control: ['web/src/routes/settings/ws/ControlPage.tsx'],
+	updates: ['web/src/routes/settings/ControlUpdates.tsx', 'web/src/routes/settings/update-art.tsx'],
 	'add-server': ['web/src/routes/servers/AddServerPage.tsx'],
 	// app-list.tsx draws Home's panel too, so it is nobody's.
 	apps: ['web/src/routes/apps/AppsPage.tsx'],

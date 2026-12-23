@@ -15,13 +15,12 @@ const PANEL =
 	"the dashboard's one panel (components/panel.tsx): its heading and its body hold the sides, on its hairline"
 const each = (n, props, why) => Object.fromEntries(props.map((k) => [`${n} ${k}`, why]))
 const SIDES = ['padding-top', 'padding-right', 'padding-bottom', 'padding-left']
-/** The differences of a panel that clips its rows, of a heading, and of a whole panel drawn with its own sides. */
+/** The differences of a panel that clips its rows, and of a heading. */
 const clips = (n) => each(n, ['overflow-x', 'overflow-y'], CLIP)
 const heading = (n) => each(n, ['padding-top', 'padding-bottom', 'row-gap', 'column-gap'], HEADING)
-const surface = (n) => each(n, [...SIDES, 'border-top-color', 'border-bottom-color'], PANEL)
 
 /** Every server reports, with a share of its size in use; apps-01's disk is as full as the drawing's. */
-const reporting = async (p) => {
+export const reporting = async (p) => {
 	const up = (s) => {
 		if (!s?.memTotalBytes) return
 		const at = new Date().toISOString()
@@ -49,6 +48,27 @@ const reporting = async (p) => {
 	await p.route(/\/api\/v1\/workspaces\/[^/]+\/servers(\/[^/?]+)?(\?.*)?$/, (r) =>
 		answer(r, (b) => (b.servers ? b.servers.forEach(up) : up(b))),
 	)
+	const GB = 1024 ** 3
+	await p.route(/\/servers\/[^/]+\/disk$/, (r) =>
+		r.fulfill({
+			json: {
+				at: new Date().toISOString(),
+				appsData: 61 * GB,
+				kept: 22 * GB,
+				logs: 6 * GB,
+				unused: 9.4 * GB,
+				other: 11.6 * GB,
+				otherName: 'Dokploy',
+				buildCache: 0,
+				backups: 0,
+				canClear: true,
+				clearable: [{ id: 'a', name: 'old', bytes: 9.4 * GB }],
+			},
+		}),
+	)
+	await p.route(/\/servers\/[^/]+\/volumes$/, (r) =>
+		r.fulfill({ json: { at: new Date().toISOString(), unused: [], held: [], kept: [] } }),
+	)
 	await p.route(/\/overview\?/, (r) =>
 		answer(r, (b) => {
 			for (const s of b.servers ?? [])
@@ -71,13 +91,6 @@ const page = (name, drawn, live, first, elements, deliberate = {}, more = {}) =>
 	...more,
 })
 
-const HEAD = [
-	{ name: 'app-head', draw: '.app-head' },
-	{ name: 'h1', draw: '.app-head .h1' },
-	{ name: 'app-meta', draw: '.app-meta' },
-	{ name: 'checks', draw: '.sv7-parts' },
-]
-
 export const servers = page(
 	'servers',
 	'servers',
@@ -95,23 +108,63 @@ export const servers = page(
 	{ ...clips('fleet'), 'title position': 'nothing inside it is placed from it' },
 )
 
+/** The refreshed drawing gives these pages a slightly smaller panel heading than every other page has. */
+const oneHeading = (n) => each(n, [...SIDES, 'row-gap', 'column-gap', 'min-height'], HEADING)
+const MACHINE = {
+	'app-head margin-bottom': 'the page spaces what is under it, tabs on a phone included',
+	...each(
+		'app-meta',
+		['display', 'row-gap', 'column-gap', 'flex-wrap'],
+		'a line of facts that wraps between them, as on every tab',
+	),
+	...oneHeading('use-head'),
+	...oneHeading('disk-head'),
+	...oneHeading('details-head'),
+}
+const HOST = [
+	{ name: 'app-head', draw: '.hostTitle10' },
+	{ name: 'h1', draw: '.hostTitle10 h1' },
+	{ name: 'app-meta', draw: '.hostTitle10 p' },
+	{ name: 'use', draw: '.hostGraph10' },
+	{ name: 'use-head', draw: '.hostGraph10 > header' },
+	{ name: 'meters', draw: '.hostMeters10', skip: WIDTH },
+	{ name: 'meter-on', draw: '.hostMeters10 [aria-pressed=true]' },
+	{ name: 'meter', draw: '.hostMeters10 [aria-pressed=false]' },
+	{ name: 'disk', draw: '.hostDisk10' },
+	{ name: 'disk-head', draw: '.hostDisk10 > header' },
+	{ name: 'disk-in', draw: '.hostDiskInner10' },
+	{ name: 'disk-ring', draw: '.diskArc10' },
+	{ name: 'disk-legend', draw: '.hostDiskInner10 dl', skip: WIDTH },
+	{ name: 'details', draw: '.hostInfo10' },
+	{ name: 'details-head', draw: '.hostInfo10 > header' },
+	{ name: 'detail', draw: '.hostInfo10 dl > div' },
+]
+
 export const server = page(
 	'server',
 	'server/apps-01',
 	'/servers/apps-01',
-	'allocation',
+	'disk-ring',
 	[
-		...HEAD,
+		...HOST,
+		{ name: 'usage', draw: '.hostApps10' },
+		{ name: 'usage-head', draw: '.hostApps10 > header' },
+		{ name: 'usage-labels', draw: '.hostHead10', skip: WIDTH, optional: 'a phone has no headings, in both' },
+		{ name: 'usage-row', draw: '.hostRow10:not(.hostHead10)', skip: WIDTH },
 		{ name: 'allocation', draw: '.allocation81' },
 		{ name: 'allocation-head', draw: '.allocation81 > header' },
 		{ name: 'planner', draw: '.projection81' },
 		{ name: 'estimate', draw: '#estimate81', skip: WIDTH },
-		{ name: 'usage', draw: '.usage81' },
-		{ name: 'usage-head', draw: '.usage81 > header' },
-		{ name: 'usage-row', draw: '.usage81 article', skip: WIDTH },
-		{ name: 'fold', draw: '.fold81' },
 	],
-	each('estimate', ['margin-right', 'margin-left'], PANEL),
+	{
+		...MACHINE,
+		...each('estimate', ['margin-right', 'margin-left'], PANEL),
+		...clips('usage'),
+		...oneHeading('usage-head'),
+		'usage-head justify-content': 'the find box is at the right in both',
+		...oneHeading('allocation-head'),
+	},
+	{ drawing: 'v10-refresh' },
 )
 
 export const serverLogs = page(
@@ -120,7 +173,7 @@ export const serverLogs = page(
 	'/control/logs',
 	'own-log',
 	[
-		...HEAD,
+		// Its heading is the one the Overview compares.
 		{ name: 'own-log', draw: '.console81' },
 		{ name: 'own-log-head', draw: '.console81 > header' },
 		{ name: 'own-stream', draw: '.stream81' },
@@ -146,29 +199,95 @@ export const control = page(
 	'control',
 	'server/control-01',
 	'/control',
-	'looks',
+	'disk-ring',
 	[
-		...HEAD,
-		{ name: 'looks', draw: '.looks11' },
-		{ name: 'looks-head', draw: '.looks11 > header' },
-		{ name: 'looks-row', draw: '.looks11 > a', skip: WIDTH },
-		{ name: 'what', draw: '.is11' },
-		{ name: 'what-head', draw: '.is11 > header' },
-		{ name: 'what-row', draw: '.is11 .flex10' },
+		...HOST,
+		{ name: 'up-link', draw: '.upLink10' },
+		{ name: 'looks', draw: '.helperList10' },
+		{ name: 'looks-head', draw: '.helperList10 > header' },
+		{ name: 'looks-row', draw: '.helperList10 > a', skip: WIDTH },
 	],
-	{ ...clips('looks'), ...clips('what'), ...heading('looks-head'), ...heading('what-head') },
+	{
+		...MACHINE,
+		...clips('looks'),
+		...oneHeading('looks-head'),
+		'up-link box-shadow': "every panel's own faint lift",
+	},
+	{ drawing: 'v10-refresh' },
 )
 
 export const addServer = page(
 	'add-server',
 	'new/server',
 	'/new/server',
-	'join-run',
+	'join-main',
 	[
-		{ name: 'title', draw: '.head10', skip: WIDTH },
-		{ name: 'steps', draw: '.steps10' },
-		{ name: 'join-name', draw: '.sections10 > .surface10' },
-		{ name: 'join-need', draw: '.need11' },
+		{ name: 'join-title', draw: '.joinView10 > h1' },
+		{ name: 'join-main', draw: '.joinMain10' },
+		{ name: 'join-steps', draw: '.joinSteps10' },
+		{ name: 'join-step', draw: '.joinSteps10 > div:nth-of-type(2)' },
+		{ name: 'join-hint', draw: '.joinHint10' },
 	],
-	{ ...surface('join-name'), ...surface('join-need') },
+	{},
+	{ drawing: 'v10-refresh' },
+)
+
+/** The control server part way through an update, as the drawing opens. */
+const updating = async (p) => {
+	await reporting(p)
+	await p.route(/\/api\/v1\/admin\/updates$/, async (r) => {
+		const res = await r.fetch()
+		await r.fulfill({
+			json: {
+				...(await res.json()),
+				running: 'v0.6.0-rc.3',
+				channel: 'rc',
+				sourceSet: true,
+				bucket: 'stackstead-releases',
+				backupSet: true,
+				offer: { version: 'v0.6.0-rc.4', channel: 'rc', date: '2026-12-23', changelog: 'Notes.' },
+				progress: { version: 'v0.6.0-rc.4', step: 'updating', error: '' },
+			},
+		})
+	})
+}
+const FLUID = "it follows the page's width, a few pixels apart on the shell's sides"
+export const updates = page(
+	'updates',
+	'server/control-01/settings/updates',
+	'/control/settings?sec=updates',
+	'up-hero',
+	[
+		{ name: 'up-hero', draw: '.upHero10' },
+		{ name: 'up-text', draw: '.upText10' },
+		{ name: 'up-title', draw: '.upHero10 h2' },
+		{ name: 'up-versions', draw: '.upVersions10' },
+		{ name: 'up-say', draw: '.upHero10 p' },
+		{ name: 'up-art', draw: '.upArt10' },
+		{ name: 'up-steps', draw: '.upProgressPanel10' },
+		{ name: 'up-timeline', draw: '#upTimeline10', skip: WIDTH },
+		{ name: 'up-step', draw: '.upStep10' },
+		{ name: 'up-servers', draw: '.upSide10 > .upPanel10:first-child' },
+		{ name: 'up-host', draw: '.upHost10:nth-of-type(2)' },
+		{ name: 'up-summary', draw: '.upSummary10' },
+	],
+	{
+		...each('up-hero', ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'], FLUID),
+		...each('up-title', ['font-size', 'letter-spacing', 'line-height'], FLUID),
+		'up-art top': 'half of the banner, which is as tall as its words',
+		'up-hero min-height': MIN,
+		'up-versions flex-wrap': 'a long version goes to the next line',
+		'up-timeline border-top-width':
+			"the line under the heading is the list's, so a last result can stand between",
+		'up-step grid-template-columns':
+			'the last column says Done, Now or Waiting: how long each took is not known',
+		...clips('up-servers'),
+		...Object.fromEntries(
+			['up-hero', 'up-steps', 'up-servers', 'up-summary'].map((n) => [
+				`${n} box-shadow`,
+				"every panel's own faint lift",
+			]),
+		),
+	},
+	{ drawing: 'v10-refresh', routes: updating },
 )

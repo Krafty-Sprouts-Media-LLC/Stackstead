@@ -57,10 +57,12 @@ function api(state: object | (() => Reply), extra: Record<string, Reply | ((b: u
 	})
 }
 
-// The panel once its state has loaded (it says what is running).
-const panel = async () => {
-	await screen.findByText(/^Running v/)
-	return screen.getByRole('region', { name: 'Updates' }) as HTMLElement
+// The page once its state has loaded.
+const panel = async () => (await screen.findByRole('region', { name: 'Updates' })) as HTMLElement
+/** Update settings, opened with Edit. */
+const settings = async (button = 'Edit') => {
+	await userEvent.click(within(await panel()).getByRole('button', { name: button }))
+	return (await screen.findByRole('dialog', { name: 'Update settings' })) as HTMLElement
 }
 
 describe('control server updates', () => {
@@ -68,17 +70,16 @@ describe('control server updates', () => {
 		api({ ...BASE, sourceSet: false })
 		renderAt('/w1/control/settings?sec=updates')
 		const p = within(await panel())
-		const warning = p.getByText('This installation cannot update yet.')
-		const source = p.getByText('Where updates come from: not set yet')
-		expect(warning.compareDocumentPosition(source) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-		expect(p.getByText(/Enter the release bucket and its read-only keys below/)).toBeInTheDocument()
+		expect(p.getByText('This installation cannot update yet')).toBeInTheDocument()
+		const d = within(await settings('Set where updates come from'))
+		expect(d.getByText('Where updates come from: not set yet')).toBeInTheDocument()
 	})
 
 	it('up to date, with no Check now button (the check runs by itself)', async () => {
 		const calls = api(BASE)
 		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
-		expect(within(p).getByText(/Up to date/)).toBeInTheDocument()
+		expect(within(p).getByText('Stackstead is up to date')).toBeInTheDocument()
 		expect(within(p).getByText(/v0\.3\.0-rc\.1 is the newest on your channel/)).toBeInTheDocument()
 		expect(within(p).queryByRole('button', { name: 'Check now' })).toBeNull()
 		expect(calls.some((c) => c.path === '/api/v1/admin/updates/check')).toBe(false)
@@ -91,9 +92,15 @@ describe('control server updates', () => {
 		)
 		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
-		expect(within(p).getByText('A backup that was late is told once.')).toBeInTheDocument()
 		// The day it came out, as a day, not the manifest's raw text (#1779).
-		expect(within(p).getByText(/^v0\.3\.0-rc\.2, released Nov 22( 2026)?$/)).toBeInTheDocument()
+		expect(
+			within(p).getByText(/^Released Nov 22( 2026)?\. Stackstead is backed up first/),
+		).toBeInTheDocument()
+		await userEvent.click(within(p).getByRole('button', { name: 'Release notes' }))
+		const notes = await screen.findByRole('dialog', { name: 'Release notes, v0.3.0-rc.2' })
+		expect(within(notes).getByText('A backup that was late is told once.')).toBeInTheDocument()
+		await userEvent.keyboard('{Escape}')
+		await waitFor(() => expect(notes).not.toBeInTheDocument())
 		await userEvent.click(within(p).getByRole('button', { name: 'Update to v0.3.0-rc.2' }))
 		await waitFor(() =>
 			expect(
@@ -156,7 +163,7 @@ describe('control server updates', () => {
 	it('new versions and which versions save at once, and the window keeps its own Save', async () => {
 		const calls = api(BASE, { 'PUT /api/v1/admin/updates/settings': { body: { ok: true } } })
 		renderAt('/w1/control/settings?sec=updates')
-		const p = await panel()
+		const p = await settings()
 		const puts = () => calls.filter((c) => c.method === 'PUT' && c.path === '/api/v1/admin/updates/settings')
 		await userEvent.selectOptions(within(p).getByLabelText('New versions'), 'Install by themselves at night')
 		await waitFor(() =>
@@ -183,7 +190,7 @@ describe('control server updates', () => {
 			},
 		)
 		renderAt('/w1/control/settings?sec=updates')
-		const p = await panel()
+		const p = await settings('Set where updates come from')
 		expect(within(p).getByText(/Where updates come from: not set yet/)).toBeInTheDocument()
 		// Cloudflare's own words, with where each is found, and the example marked as one.
 		expect(within(p).getByText(/R2, your bucket, Settings, S3 API/)).toBeInTheDocument()
@@ -224,7 +231,7 @@ describe('control server updates', () => {
 			{ 'PUT /api/v1/admin/updates/settings': { body: { ok: true } } },
 		)
 		renderAt('/w1/control/settings?sec=updates')
-		const p = await panel()
+		const p = await settings()
 		expect(within(p).getByLabelText('Time zone')).toHaveValue('Europe/Helsinki')
 		await userEvent.selectOptions(within(p).getByLabelText('Time zone'), 'UTC')
 		await userEvent.click(within(p).getByRole('button', { name: 'Save' }))
@@ -277,9 +284,20 @@ describe('control server updates', () => {
 		})
 		renderAt('/w1/control/settings?sec=updates')
 		const p = await panel()
-		expect(within(p).getByText('Updating to v0.3.0-rc.2')).toBeInTheDocument()
+		expect(within(p).getByText('Updating Stackstead')).toBeInTheDocument()
+		// Its steps, from the update's own step.
+		const steps = within(p).getByRole('list', { name: "The update's steps" })
+		expect(
+			within(steps)
+				.getAllByRole('listitem')
+				.map((li) => li.dataset.state),
+		).toEqual(['ok', 'ok', 'run', 'wait'])
+		expect(within(p).getByRole('progressbar')).toHaveAttribute(
+			'aria-valuetext',
+			'Step 3 of 4: Install the update',
+		)
 		await waitFor(() => expect(n).toBeGreaterThan(1), { timeout: 6000 })
-		expect(within(p).getByText('Updating to v0.3.0-rc.2')).toBeInTheDocument()
+		expect(within(p).getByText('Updating Stackstead')).toBeInTheDocument()
 		expect(within(p).queryByText('Bad gateway')).not.toBeInTheDocument()
 	}, 10000)
 })

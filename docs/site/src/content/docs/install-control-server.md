@@ -75,7 +75,7 @@ The dashboard works in the meantime; your browser shows a warning once. As soon 
 
 ## How the control server itself is doing
 
-Stackstead measures the machine it runs on. Instance admins open the control server (at the bottom of the menu) and see, under **What it is**, a **Machine** fact with its vCPU and memory, and **How it is doing**: charts of **CPU**, **Memory in use**, **Disk** and **Network** over a range you choose, the same as any server's. It measures every 15 seconds with the code a server's helper uses, keeps a reading for each minute, and shows no number rather than a zero while it has no fresh reading. Only instance admins can read these. Its logs are in [Stackstead's own logs](/own-logs/).
+Stackstead measures the machine it runs on. Instance admins open the control server (at the bottom of the menu) and see its vCPU and memory under **System details**, and **Resource usage**: its **CPU**, **Memory**, **Disk** and **Network** now. Press one for its chart over a range you choose, the same as any server's. It measures every 15 seconds with the code a server's helper uses, keeps a reading for each minute, and shows no number rather than a zero while it has no fresh reading. Only instance admins can read these. Its logs are in [Stackstead's own logs](/own-logs/).
 
 ## Update a control server
 
@@ -94,13 +94,13 @@ Releases are published, signed, to a private storage bucket that only your contr
    It prints a private half and a public half. Paste the private half into GitHub as the repository secret `STACKSTEAD_SIGNING_KEY`, and keep it nowhere else. The public half is a line for `internal/update/keys.go`; it goes into the next release, so control servers can check what the key signed.
 2. **Make the bucket**, in Cloudflare R2 (any S3-compatible storage works): a bucket for releases, a key that can write to it, and a key that can only read it.
 3. **Give GitHub the write key**, as repository secrets: `RELEASE_BUCKET` (the bucket's name), `RELEASE_ENDPOINT` (its S3 address), `RELEASE_KEY_ID` and `RELEASE_KEY_SECRET`. Every version tag then signs the release and uploads it, after the tests pass.
-4. **Give Stackstead the read-only key.** First make it in Cloudflare: **R2**, **Manage API tokens**, **Create API token**, permission **Object Read only**, applied to the releases bucket only. Copy the **Access Key ID**, the **Secret Access Key** (Cloudflare shows it once) and the **S3 API** address (the bucket's endpoint). Then open **Settings**, **Control server**, **Where updates come from** and fill in the same four things: **S3 API**, **Bucket name**, **Access Key ID** and **Secret Access Key**. The secret is written once and never shown again. No update is offered until this is saved, and the page says so.
+4. **Give Stackstead the read-only key.** First make it in Cloudflare: **R2**, **Manage API tokens**, **Create API token**, permission **Object Read only**, applied to the releases bucket only. Copy the **Access Key ID**, the **Secret Access Key** (Cloudflare shows it once) and the **S3 API** address (the bucket's endpoint). Then open the control server's **Settings**, **Updates**, choose **Set where updates come from**, and fill in the same four things: **S3 API**, **Bucket name**, **Access Key ID** and **Secret Access Key**. The secret is written once and never shown again. No update is offered until this is saved, and the page says so.
 
-**What you should see:** within an hour, or after **Check now**, the panel says what is running and whether a newer version is waiting.
+**What you should see:** within an hour, the page says what is running and whether a newer version is waiting.
 
 ### Update
 
-When a newer version is waiting, the panel shows it with what changed. Choose **Update to** that version. In order:
+When a newer version is waiting, **Updates** shows it, and **Release notes** says what changed. Choose **Update to** that version. In order:
 
 1. Every file is downloaded and checked against the release's signature. Anything that does not match stops here.
 2. Stackstead is backed up (its own backup, under **This installation**). If the backup fails, the update stops. Without a backup set up, Stackstead asks first.
@@ -115,7 +115,7 @@ A release that cannot be reached straight from older versions says so in its cha
 
 ### Update by itself
 
-On the control server's page, under **Settings**, **Updates**, set **New versions** to **Install by themselves at night**, and **Which versions** to **Releases only** or **Releases and pre-releases**. A waiting version is installed in that window, as if you had pressed Update. It needs Stackstead's own backup.
+On the control server's page, under **Settings**, **Updates**, choose **Edit** beside **Update settings**. Set **New versions** to **Install by themselves at night**, and **Which versions** to **Releases only** or **Releases and pre-releases**. A waiting version is installed in that window, as if you had pressed Update. It needs Stackstead's own backup.
 
 ### With the command
 

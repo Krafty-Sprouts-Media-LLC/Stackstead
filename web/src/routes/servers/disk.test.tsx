@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Role } from '@/api/types'
 import { say } from '@/components/toast7'
-import { ME, mockApi, openHistory, renderAt } from '@/test/app'
+import { ME, mockApi, renderAt } from '@/test/app'
 
 vi.mock('@/components/toast7', async (orig) => ({
 	...(await orig<typeof import('@/components/toast7')>()),
@@ -74,12 +74,11 @@ function api(role: Role) {
 	})
 }
 
-describe('What fills the disk', () => {
-	it('shows every group with its size, System and Free; a viewer cannot clear', async () => {
+describe('Disk space', () => {
+	it('shows every group with its size, with System and what is free; a viewer cannot clear', async () => {
 		api('viewer')
 		renderAt('/w1/servers/sv1')
-		await openHistory()
-		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
+		const sec = await screen.findByRole('region', { name: 'Disk space' })
 		const legend = await within(sec).findByRole('list')
 		const rows = within(legend)
 			.getAllByRole('listitem')
@@ -91,8 +90,10 @@ describe('What fills the disk', () => {
 			'Old images nothing uses9.4 GB',
 			'What Dokploy left12 GB',
 			'System20 GB',
-			'Free30 GB',
 		])
+		// What is free is in the middle of the ring.
+		expect(within(sec).getByText('30 GB')).toBeInTheDocument()
+		expect(within(sec).getByText('free of 160 GB')).toBeInTheDocument()
 		expect(within(sec).getByText(/What Dokploy left is removed only from Review\./)).toBeInTheDocument()
 		expect(within(sec).queryByRole('button', { name: /Clear/ })).not.toBeInTheDocument()
 	})
@@ -106,8 +107,7 @@ describe('What fills the disk', () => {
 			[`GET ${W}/servers/sv1/disk`]: { body: { ...DISK, nameless: 2 * GiB, canClear: true, clearable: [] } },
 		})
 		renderAt('/w1/servers/sv1')
-		await openHistory()
-		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
+		const sec = await screen.findByRole('region', { name: 'Disk space' })
 		expect(
 			await within(sec).findByText(
 				/2\.0 GB of it is images with neither a name nor a digest: nothing says whose they are, so Stackstead never removes them\./,
@@ -118,9 +118,8 @@ describe('What fills the disk', () => {
 	it('an admin sees what Clear removes and agrees first', async () => {
 		const calls = api('admin')
 		renderAt('/w1/servers/sv1')
-		await openHistory()
-		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
-		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' }))
+		const sec = await screen.findByRole('region', { name: 'Disk space' })
+		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB of unused images' }))
 		const dlg = await screen.findByRole('alertdialog')
 		expect(within(dlg).getByText('ghcr.io/acme/web:v0')).toBeInTheDocument()
 		expect(calls.some((c) => c.method === 'POST')).toBe(false)
@@ -159,9 +158,8 @@ describe('What fills the disk', () => {
 			},
 		})
 		renderAt('/w1/servers/sv1')
-		await openHistory()
-		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
-		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' }))
+		const sec = await screen.findByRole('region', { name: 'Disk space' })
+		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB of unused images' }))
 		const dlg = await screen.findByRole('alertdialog')
 		await userEvent.click(within(dlg).getByRole('button', { name: 'Clear 9.4 GB' }))
 		await waitFor(() => expect(after).toBe(1))
@@ -176,7 +174,7 @@ describe('What fills the disk', () => {
 				),
 			{ timeout: 8000 },
 		)
-		expect(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' })).toBeEnabled()
+		expect(await within(sec).findByRole('button', { name: 'Clear 9.4 GB of unused images' })).toBeEnabled()
 	}, 15_000)
 
 	it('a clear stops waiting when the disk cannot be looked at any more', async () => {
@@ -202,9 +200,8 @@ describe('What fills the disk', () => {
 			},
 		})
 		renderAt('/w1/servers/sv1')
-		await openHistory()
-		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
-		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB' }))
+		const sec = await screen.findByRole('region', { name: 'Disk space' })
+		await userEvent.click(await within(sec).findByRole('button', { name: 'Clear 9.4 GB of unused images' }))
 		const dlg = await screen.findByRole('alertdialog')
 		await userEvent.click(within(dlg).getByRole('button', { name: 'Clear 9.4 GB' }))
 		await waitFor(() =>

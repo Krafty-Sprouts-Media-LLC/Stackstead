@@ -18,7 +18,7 @@ describe('Add a server', () => {
 			[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
 		})
 		renderAt('/w1/new/server')
-		expect(await screen.findByRole('heading', { level: 2, name: 'Name' })).toBeInTheDocument()
+		expect(await screen.findByRole('heading', { level: 2, name: 'Server details' })).toBeInTheDocument()
 		expect(await screen.findByLabelText('Server name')).toHaveValue('apps-02')
 		expect(screen.queryByRole('radiogroup', { name: 'What it will do' })).not.toBeInTheDocument()
 		expect(screen.queryByText('Coming soon')).not.toBeInTheDocument()

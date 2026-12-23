@@ -2,8 +2,9 @@
 // a short spike still shows on a long range.
 
 import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ME, mockApi, openHistory, renderAt } from '@/test/app'
+import { ME, mockApi, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
 
@@ -54,8 +55,8 @@ describe('server charts', () => {
 			},
 		})
 		renderAt('/w1/servers/s1')
-		await openHistory()
 		expect(await screen.findByLabelText('web-01 CPU: average and peak')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: /^Memory: / }))
 		expect(await screen.findByLabelText('web-01 memory: average and peak')).toBeInTheDocument()
 	})
 })
