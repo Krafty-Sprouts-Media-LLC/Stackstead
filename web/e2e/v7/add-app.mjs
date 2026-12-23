@@ -148,10 +148,15 @@ export const addApp = {
 	prepareLive: (p) => p.waitForSelector('#repo-search'),
 	elements: [
 		{ name: 'h1', draw: '.head10 h1' },
-		{ name: 'add-steps', draw: '.steps10', data: SEED },
+		{ name: 'add-step', draw: '.steps10 li[aria-current]', data: SEED },
 		{ name: 'code', draw: '.source10', data: SEED },
 	],
-	deliberate: {},
+	deliberate: Object.fromEntries(
+		['font-size', 'line-height', 'letter-spacing'].map((k) => [
+			`h1 ${k}`,
+			'on a phone every page has one heading size',
+		]),
+	),
 	states: [
 		{
 			name: 'Happy read',

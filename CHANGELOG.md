@@ -7,6 +7,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Changes
+
+- **Add an app in the newer design** (#2046), in three steps: **Source**, **Configure** and **Deploy**, with where you are at the top. Everything it did is still there.
+  - Each thing to check is a block of its own, and the **Summary** with its **Deploy** button stays beside them.
+  - A part's memory is one drop-down instead of a row of sizes.
+
 ## [2.19.0] - 2026-12-23
 
 Every box that asks for something is a side panel in the newer design. Update with the **Update** button; helpers update themselves.

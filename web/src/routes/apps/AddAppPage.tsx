@@ -481,11 +481,12 @@ const STEPS = ['Source', 'Configure', 'Deploy']
 /** Where you are of the three (redesign/v10-refresh .steps10). */
 function Steps({ at }: { at: number }) {
 	return (
-		<ol aria-label="Steps" data-v7="add-steps" className="flex items-center text-more font-item text-ink-3">
+		<ol aria-label="Steps" className="flex items-center text-more font-item text-ink-3">
 			{STEPS.map((name, i) => (
 				<li
 					key={name}
 					aria-current={i === at ? 'step' : undefined}
+					data-v7={i === at ? 'add-step' : undefined}
 					className={cn(
 						'flex items-center gap-2 not-first:before:mr-2 not-first:before:ml-3 not-first:before:h-px not-first:before:w-7 not-first:before:bg-line-strong @max-row-xs/page:not-first:before:w-3',
 						i <= at && 'text-brand',
@@ -574,7 +575,10 @@ function Page({
 				<div className="min-w-0">
 					<h1
 						data-v7="h1"
-						className="flex flex-wrap items-center gap-3 text-page font-title8 tracking-title8 max-page:text-page-s"
+						className={cn(
+							'text-page font-hello tracking-title8 max-page:text-page-s',
+							typeof title !== 'string' && 'flex flex-wrap items-center gap-3',
+						)}
 					>
 						{title}
 					</h1>
