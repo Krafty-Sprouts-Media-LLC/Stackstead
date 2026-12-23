@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.15.0] - 2026-12-23
+
+An app's tool pages and People in a newer design. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **An app's tool pages and People in a newer design** (#2046). Everything they did is still there.
