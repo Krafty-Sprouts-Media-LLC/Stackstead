@@ -127,6 +127,24 @@ export function dayLabel(iso: string): string {
 		.replace(',', '')
 }
 
+/** The day of a time in the viewer's zone, as a date field writes it: "2026-12-23". */
+export function dayKey(at: string): string {
+	const d = new Date(at)
+	const two = (n: number) => String(n).padStart(2, '0')
+	return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
+}
+
+/** A day's heading: "Wednesday 23 December", with the year when it is not this one. */
+export function dayHead(at: string): string {
+	const d = new Date(at)
+	return d.toLocaleDateString('en-GB', {
+		weekday: 'long',
+		day: 'numeric',
+		month: 'long',
+		...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }),
+	})
+}
+
 /** The exact time, for a title on a relative one: "Thu 28 Nov 2026, 10:34:12 UTC+1". */
 export function whenExact(iso: string): string {
 	const d = new Date(iso)

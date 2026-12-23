@@ -8,25 +8,21 @@
 import { useQuery } from '@tanstack/react-query'
 import { type ReactNode, useEffect, useId, useState } from 'react'
 import type { Alert } from '@/api/alerts'
-import type { Project, WorkspaceDeployment } from '@/api/apps'
-import type { Overview } from '@/api/overview'
+import type { WorkspaceDeployment } from '@/api/apps'
 import type { ActivityItem, Role, Server } from '@/api/types'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
-import type { DotTone } from '@/components/dot'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { Jump, Panel, StateBadge, SymbolTile } from '@/components/panel'
-import { Seg } from '@/components/seg'
+import { Jump, Panel, SymbolTile } from '@/components/panel'
 import { buttonVariants } from '@/components/ui/button'
-import { agoTiny, mem } from '@/lib/format'
+import { agoTiny } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion, isUpdatingWords } from '@/lib/version'
 import { AlertFix, fixOf } from '@/routes/alerts/alert-fix'
-import { AppTile } from '@/routes/apps/app-header'
+import { type AppRow, AppsBody, type AppsLayout, LayoutSwitch } from '@/routes/apps/app-list'
 import { STEP_LABEL, stepsQuery } from '@/routes/deployments/model'
 import type { AttentionItem } from '@/routes/home/attention'
-import { type ServerCard, ServerCards, ServerMap } from '@/routes/servers/fleet'
-import type { SideApp } from '@/shell/side-lists'
+import { type ServerCard, ServerCards } from '@/routes/servers/fleet'
 
 /** A row's soft dividing line, and the panel's own sides (redesign/v10 --space8: 22px, 16px when narrow). */
 const SIDES = 'px-5.5 @max-dash-m/page:px-4'
@@ -254,27 +250,6 @@ function Need({
 
 // ===================================================================== Apps
 
-/** How the Apps panel lays its apps out (redesign/v10 W.layout). */
-export type AppsLayout = 'list' | 'cards' | 'map'
-type Sort = 'default' | 'name' | 'server' | 'rate' | 'deploy'
-
-/** One app as the panel shows it. */
-export interface AppRow {
-	side: SideApp
-	href: string
-	servers: string[]
-	/** Requests in the newest complete minute; undefined when none were reported. */
-	rpm?: number
-	/** Its newest deployment, if the list read holds one. */
-	last?: WorkspaceDeployment
-	/** Its parts, and the memory they use now. */
-	parts: number
-	memBytes: number
-}
-
-/** The tone of a state's badge: Deploying is brand, a part that needs you red or amber. */
-const badgeTone = (t: DotTone) => (t === 'run' ? 'run' : t)
-
 /** The apps (redesign/v10 inventory8): a list, cards or a map by server; six at most, then a link to every one. */
 export function AppsPanel({
 	ws,
@@ -304,28 +279,8 @@ export function AppsPanel({
 	canAddApp: boolean
 }) {
 	const [layout, setLayout] = useState<AppsLayout>('list')
-	const [sort, setSort] = useState<Sort>('default')
-	const time = (a: AppRow) => (a.last ? Date.parse(a.last.createdAt) : 0)
-	const order: Record<Sort, (a: AppRow, b: AppRow) => number> = {
-		default: () => 0,
-		name: (a, b) => a.side.p.name.localeCompare(b.side.p.name),
-		server: (a, b) => (a.servers[0] ?? '').localeCompare(b.servers[0] ?? ''),
-		rate: (a, b) => (b.rpm ?? 0) - (a.rpm ?? 0),
-		deploy: (a, b) => time(b) - time(a),
-	}
-	const sorted = [...apps].sort(order[sort])
-	const n = layout === 'map' ? sorted.length : 6
-	const col = (label: string, key: Sort) => (
-		<button
-			type="button"
-			aria-pressed={sort === key}
-			onClick={() => setSort(sort === key ? 'default' : key)}
-			className="inline-flex items-center gap-1 whitespace-nowrap hover:text-brand aria-pressed:text-brand"
-		>
-			{label}
-			<Glyph name={sort === key ? 'down' : 'expand'} className="size-3" />
-		</button>
-	)
+	const most = layout === 'map' ? undefined : 6
+	const more = most != null && apps.length > most
 	return (
 		<Panel
 			title="Apps"
@@ -334,17 +289,7 @@ export function AppsPanel({
 			className="self-start overflow-hidden"
 			action={
 				<div className="flex min-w-0 items-center gap-3.75 @max-perf-s:gap-2">
-					<Seg
-						label="Show the apps as"
-						value={layout}
-						onChange={setLayout}
-						small
-						options={[
-							['list', <AppsIcon key="list" name="list" label="List" />],
-							['cards', <AppsIcon key="cards" name="dashboard" label="Cards" />],
-							['map', <AppsIcon key="map" name="map" label="Server map" />],
-						]}
-					/>
+					<LayoutSwitch value={layout} onChange={setLayout} />
 					<Jump href={`/${ws}/apps`} />
 				</div>
 			}
@@ -362,113 +307,19 @@ export function AppsPanel({
 						</Go>
 					)}
 				</p>
-			) : layout === 'list' ? (
-				<div>
-					<div
-						data-v7="row-labels"
-						className={cn(ROW, 'min-h-9.25 bg-bg text-tag font-medium text-ink-3 @max-row-xs:text-row-xs')}
-					>
-						<span>{col('App', 'name')}</span>
-						<span>Status</span>
-						<span className="@max-row-m:hidden">{col('Server', 'server')}</span>
-						<span>{col('Req/min', 'rate')}</span>
-						<span className="@max-perf-s:hidden">{col('Last deploy', 'deploy')}</span>
-						<span />
-					</div>
-					{sorted.slice(0, n).map((a) => (
-						<Go
-							key={a.side.p.id}
-							href={a.href}
-							data-v7="row"
-							className={cn(ROW, 'group min-h-15 py-2.25 text-note text-ink-2 @max-row-xs:text-tag')}
-						>
-							<span className="flex min-w-0 items-center gap-2.5 @max-perf-s:gap-1.75">
-								<AppTile name={a.side.p.name} mark />
-								<b
-									className="truncate text-ui leading-issue font-name text-ink group-hover:text-brand"
-									title={a.side.p.name}
-								>
-									{a.side.p.name}
-								</b>
-							</span>
-							<span className="min-w-0">
-								<StateBadge tone={badgeTone(a.side.tone)} wrap>
-									{a.side.word}
-								</StateBadge>
-							</span>
-							<span className="truncate @max-row-m:hidden" title={a.servers.join(', ') || undefined}>
-								{a.servers.join(', ') || '—'}
-							</span>
-							<span className="tabular-nums">
-								{a.rpm == null ? (
-									<span className="text-ink-3">—</span>
-								) : (
-									Math.round(a.rpm).toLocaleString('en-US')
-								)}
-							</span>
-							<span className="@max-perf-s:hidden">
-								{a.last ? agoTiny(a.last.createdAt) : saturated ? '—' : 'Never'}
-							</span>
-							<span className="text-ink-3">
-								<Glyph name="right" size="sm" />
-							</span>
-						</Go>
-					))}
-				</div>
-			) : layout === 'cards' ? (
-				<div data-v7="cards" className="grid grid-cols-cards border-t border-line">
-					{sorted.slice(0, n).map((a) => (
-						<Go
-							key={a.side.p.id}
-							href={a.href}
-							className="group flex flex-col gap-2.25 p-4.25 shadow-cell hover:bg-fill"
-						>
-							<span className="flex flex-wrap items-center gap-2.25">
-								<AppTile name={a.side.p.name} mark />
-								<b
-									className="min-w-19.5 flex-1 truncate font-name group-hover:text-brand"
-									title={a.side.p.name}
-								>
-									{a.side.p.name}
-								</b>
-								<StateBadge tone={badgeTone(a.side.tone)}>{a.side.word}</StateBadge>
-							</span>
-							<span className="mt-auto flex items-center justify-between text-note">
-								<span className="text-fine text-ink-3">
-									{a.parts} {a.parts === 1 ? 'part' : 'parts'}
-									{a.memBytes > 0 && `, ${mem(a.memBytes)} in use`}
-								</span>
-								<span className="tabular-nums">{a.rpm == null ? '—' : Math.round(a.rpm)} req/min</span>
-							</span>
-							<span className="flex items-center gap-1.5 text-fine text-ink-3">
-								<Glyph name="server" size="sm" />
-								{a.servers.join(', ') || 'No server'}
-							</span>
-						</Go>
-					))}
-				</div>
 			) : (
-				<ServerMap
-					addHref={canAddApp ? `/${ws}/new/app` : undefined}
-					hosts={servers.map((s) => ({
-						id: s.id,
-						name: s.name,
-						href: `/${ws}/servers/${s.name}`,
-						line: room.has(s.id) ? `${mem(room.get(s.id) ?? 0)} room` : s.statusSentence,
-						apps: sorted
-							.filter((a) => a.side.p.environments.some((e) => e.serverId === s.id))
-							.map((a) => ({
-								key: a.side.p.id,
-								name: a.side.p.name,
-								href: a.href,
-								tone: a.side.tone,
-								word: a.side.word,
-								parts: a.parts,
-							})),
-					}))}
+				<AppsBody
+					ws={ws}
+					apps={apps}
+					layout={layout}
+					most={most}
+					servers={servers}
+					room={room}
+					saturated={saturated}
+					canAddApp={canAddApp}
 				/>
 			)}
-			{(sorted.length > n || way) && (
+			{(more || way) && (
 				<footer
 					className={cn(
 						SIDES,
@@ -476,23 +327,10 @@ export function AppsPanel({
 					)}
 				>
 					<span data-v7="way">{way}</span>
-					{sorted.length > n && <Jump href={`/${ws}/apps`}>{`All ${sorted.length} apps`}</Jump>}
+					{more && <Jump href={`/${ws}/apps`}>{`All ${apps.length} apps`}</Jump>}
 				</footer>
 			)}
 		</Panel>
-	)
-}
-
-/** The row's columns (redesign/v10 .row8), narrowing as the panel does. */
-const ROW =
-	'grid items-center gap-2.5 border-t border-line px-5.5 grid-cols-apps @max-dash-m/page:px-4 @max-row-m:grid-cols-apps-m @max-row-m:gap-1.5 @max-perf-s:grid-cols-apps-s @max-row-xs:grid-cols-apps-xs'
-
-function AppsIcon({ name, label }: { name: GlyphName; label: string }) {
-	return (
-		<>
-			<Glyph name={name} size="sm" />
-			<span className="sr-only">{label}</span>
-		</>
 	)
 }
 
@@ -641,22 +479,4 @@ export function ServersPanel({
 			<ServerCards cards={cards} />
 		</Panel>
 	)
-}
-
-/** The apps of a project, by the servers its copies run on. */
-export function serversOf(p: Project): string[] {
-	return [...new Set(p.environments.map((e) => e.serverName).filter(Boolean))]
-}
-
-/** An app's parts and the memory they use now, from the overview. */
-export function appUse(ov: Overview | undefined): Map<string, { parts: number; mem: number }> {
-	const out = new Map<string, { parts: number; mem: number }>()
-	for (const sv of ov?.servers ?? [])
-		for (const a of sv.apps) {
-			const t = out.get(a.projectId) ?? { parts: 0, mem: 0 }
-			t.parts += a.parts.length
-			t.mem += a.parts.reduce((x, p) => x + p.memBytes, 0)
-			out.set(a.projectId, t)
-		}
-	return out
 }

@@ -1,4 +1,4 @@
-// Check-ins, v6 (redesign/v6 addresses drawing, "Jobs that check in"): a job
+// Check-ins, v10 (redesign/v10 core/views/addresses.js checkinsSection): a job
 // that runs inside an app calls its URL when it finishes, or the URL with
 // /fail when it fails. Admins make them, see their URL (a URL secret, not a
 // password), renew and remove them.
@@ -18,10 +18,11 @@ import {
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
-import { Dot, type DotTone } from '@/components/dot'
+import type { DotTone } from '@/components/dot'
 import { Choice, Field } from '@/components/form'
-import { Section } from '@/components/section'
-import { Tag } from '@/components/tag'
+import { InfoHint } from '@/components/hint'
+import { PanelNote } from '@/components/page-head'
+import { Amount, Panel, StateBadge } from '@/components/panel'
 import { buttonVariants } from '@/components/ui/button'
 import {
 	Dialog,
@@ -35,11 +36,11 @@ import { ago } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
-const STATE: Record<CheckinState, { tone: DotTone; label: string; text: string }> = {
-	ok: { tone: 'ok', label: 'On time', text: 'text-ok-ink' },
-	missed: { tone: 'err', label: 'Missed', text: 'text-err-ink' },
-	failed: { tone: 'err', label: 'Failed', text: 'text-err-ink' },
-	waiting: { tone: 'off', label: 'Waiting for its first call', text: 'text-ink-3' },
+const STATE: Record<CheckinState, { tone: DotTone; label: string }> = {
+	ok: { tone: 'ok', label: 'On time' },
+	missed: { tone: 'err', label: 'Missed' },
+	failed: { tone: 'err', label: 'Failed' },
+	waiting: { tone: 'off', label: 'Waiting for its first call' },
 }
 const OUTLINE = cn(buttonVariants({ size: 'sm', variant: 'outline' }), 'gap-1.75 border-line-strong')
 const GHOST = buttonVariants({ size: 'sm', variant: 'ghost' })
@@ -216,10 +217,16 @@ export function Checkins() {
 	const list = q.data ?? []
 	const late = list.filter((c) => c.state !== 'ok' && c.state !== 'waiting').length
 	return (
-		<Section
-			title="Jobs that check in"
-			hint="For jobs inside an app: Stackstead runs scheduled services itself and knows when they run."
-			badge={late > 0 && <Tag className="bg-err-soft text-err-ink tabular-nums">{late}</Tag>}
+		<Panel
+			title={
+				<>
+					Jobs that check in
+					<InfoHint text="For jobs inside an app: Stackstead runs scheduled services itself and knows when they run." />
+					{late > 0 && <Amount tone="err">{late}</Amount>}
+				</>
+			}
+			label="Jobs that check in"
+			v7="checkins"
 			action={
 				admin && (
 					<button type="button" className={OUTLINE} onClick={() => setAdding(true)}>
@@ -229,37 +236,39 @@ export function Checkins() {
 				)
 			}
 		>
-			{q.isError && <p className="text-ink-2">The check-ins could not be read. {q.error.message}</p>}
+			{q.isPending && <PanelNote status>Looking at the check-ins…</PanelNote>}
+			{q.isError && <PanelNote>The check-ins could not be read. {q.error.message}</PanelNote>}
 			{q.data && list.length === 0 && (
-				<div className="py-9 text-center text-ink-3">
-					<p className="font-semibold">No check-ins yet</p>
-					<p className="mx-auto mt-1 max-w-110 text-ink-2">
+				<PanelNote>
+					<p className="font-name text-ink-2">No check-ins yet</p>
+					<p className="mx-auto mt-1 max-w-110">
 						A job that runs inside an app can call a URL when it finishes, and you hear when it does not.
 					</p>
-				</div>
+				</PanelNote>
 			)}
-			<ul className="divide-y divide-line">
+			<ul className="m-0 list-none p-0">
 				{list.map((c) => {
 					const st = STATE[c.state]
-					// v6: a clock tile; the name with its state; how often, its grace and the last call;
-					// what is wrong in its tone; Its URL and the bin at the right.
+					// A clock tile; the name with its state; how often, its grace and the last call; what is
+					// wrong in its tone; its URL and the bin at the right.
 					return (
-						<li key={c.id} className="flex items-start gap-3.5 py-3">
+						<li
+							key={c.id}
+							data-v7="checkin"
+							className="flex flex-wrap items-start gap-3.5 border-t border-line px-5.5 py-3.75 @max-dash-m/page:px-4"
+						>
 							<span
-								className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-soft text-brand"
+								className="grid size-8 shrink-0 place-items-center rounded-9 bg-brand-soft text-brand"
 								aria-hidden="true"
 							>
 								<ClockIcon className="size-4" />
 							</span>
-							<div className="min-w-0 flex-1">
-								<p className="flex flex-wrap items-center gap-x-2.5">
-									<b className="font-medium">{c.name}</b>
-									<span className={cn('inline-flex items-center gap-1.5 text-ui font-medium', st.text)}>
-										<Dot tone={st.tone} />
-										{st.label}
-									</span>
+							<div className="min-w-0 flex-1 basis-52">
+								<p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+									<b className="text-sline font-name wrap-anywhere">{c.name}</b>
+									<StateBadge tone={st.tone}>{st.label}</StateBadge>
 								</p>
-								<p className="mt-0.5 flex flex-wrap gap-x-3 text-note text-ink-3">
+								<p className="mt-1 flex flex-wrap gap-x-3 text-fine text-ink-3">
 									<span>
 										{rhythm(c)}, {c.graceMinutes} min of grace
 									</span>
@@ -329,6 +338,6 @@ export function Checkins() {
 					await refresh()
 				}}
 			/>
-		</Section>
+		</Panel>
 	)
 }

@@ -105,33 +105,46 @@ function api(role = 'owner', extra: Record<string, Reply | ((b: unknown) => Repl
 }
 
 describe('Addresses', () => {
-	it('lists each address under its app, with its state and 90 bars', async () => {
+	it('lists each address with its app, its state and 90 bars, those that need you first', async () => {
 		api()
 		renderAt('/w1/addresses')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Addresses' })).toBeInTheDocument()
-		const table = await screen.findByRole('table', { name: 'The addresses' })
-		expect(within(table).getByRole('link', { name: 'Shop' })).toBeInTheDocument()
-		const row = within(table).getByRole('row', { name: /shop\.example\.com/ })
+		const list = await screen.findByRole('region', { name: 'The addresses' })
+		const row = await within(list).findByRole('article', { name: 'shop.example.com' })
 		expect(
 			within(row)
 				.getByRole('img', { name: /^90 days,/ })
 				.querySelectorAll('[title]'),
 		).toHaveLength(90)
 		expect(within(row).getByText('Answering')).toBeInTheDocument()
-		expect(within(row).getByText('Your domain')).toBeInTheDocument()
-		expect(within(table).getByRole('row', { name: /api\.example\.com/ })).toHaveTextContent('Not answering')
-		const sum = screen.getByLabelText('The addresses in numbers')
-		expect(sum).toHaveTextContent('Addresses2')
-		expect(sum).toHaveTextContent('Answering1')
+		await waitFor(() => expect(row).toHaveTextContent('Shop · Your domain'))
+		expect(within(list).getByRole('article', { name: 'api.example.com' })).toHaveTextContent('Not answering')
+		expect(
+			within(list)
+				.getAllByRole('article')
+				.map((a) => a.getAttribute('aria-label')),
+		).toEqual(['api.example.com', 'shop.example.com'])
+		expect(within(list).getByText(/^1 of 2 answering · /)).toBeInTheDocument()
 	})
 
-	it('Needs you shows only what needs you', async () => {
+	it('Needs attention shows only what needs you', async () => {
 		api()
 		const router = renderAt('/w1/addresses')
-		await userEvent.click(await screen.findByRole('radio', { name: /Needs you/ }))
+		await userEvent.click(await screen.findByRole('radio', { name: 'Needs attention · 1' }))
 		await waitFor(() => expect(router.state.location.search).toEqual({ needs: '1' }))
 		expect(screen.queryByRole('button', { name: /shop\.example\.com/ })).not.toBeInTheDocument()
 		expect(screen.getByRole('button', { name: /api\.example\.com/ })).toBeInTheDocument()
+	})
+
+	it('finds an address by its name or its app', async () => {
+		api()
+		renderAt('/w1/addresses')
+		const find = await screen.findByRole('searchbox', { name: 'Find an address or app' })
+		await userEvent.type(find, 'api.')
+		expect(screen.queryByRole('article', { name: 'shop.example.com' })).not.toBeInTheDocument()
+		await userEvent.clear(find)
+		await userEvent.type(find, 'zzz')
+		expect(screen.getByText(/^No matches\./)).toBeInTheDocument()
 	})
 
 	it('an address opens in place, with when it was not simply up', async () => {
@@ -151,14 +164,18 @@ describe('Addresses', () => {
 			},
 		})
 		renderAt('/w1/addresses?open=c1')
-		const opened = await screen.findByRole('region', { name: 'shop.example.com' })
-		expect(within(opened).getByText(/Its certificate ends in \d+ days/)).toBeInTheDocument()
+		const opened = await screen.findByRole('article', { name: 'shop.example.com' })
+		expect(
+			within(opened).getByRole('heading', {
+				name: /^The certificate for shop\.example\.com ends in \d+ days$/,
+			}),
+		).toBeInTheDocument()
 		expect(within(opened).getByText(/Renewal is failing/)).toBeInTheDocument()
 		expect(within(opened).queryByRole('button', { name: /proxy answer it/ })).not.toBeInTheDocument()
 		expect(within(opened).queryByText(/coming soon/i)).not.toBeInTheDocument()
 	})
 
-	it('an address off its DNS gets a strip with the record to copy; Needs you counts 0 too', async () => {
+	it('an address off its DNS gets a strip with the record to copy', async () => {
 		const copied = vi.fn()
 		Object.defineProperty(navigator, 'clipboard', {
 			value: { writeText: copied.mockResolvedValue(undefined) },
@@ -188,7 +205,8 @@ describe('Addresses', () => {
 			},
 		})
 		renderAt('/w1/addresses')
-		const strip = await screen.findByRole('article', { name: 'shop.example.com does not point here yet' })
+		await screen.findByRole('heading', { name: 'shop.example.com does not point here yet' })
+		const strip = screen.getByRole('article', { name: 'shop.example.com' })
 		await userEvent.click(within(strip).getByRole('button', { name: 'Copy the record' }))
 		expect(copied).toHaveBeenCalledWith('shop.example.com CNAME control.example.com')
 	})

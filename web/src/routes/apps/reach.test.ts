@@ -2,7 +2,7 @@
 // cannot reach it" (#455), from the server's open "unreachable" outage.
 import { describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
-import { appState } from '@/routes/apps/AppsPage'
+import { appState } from '@/routes/apps/app-state'
 import {
 	healthLine,
 	partBackups,

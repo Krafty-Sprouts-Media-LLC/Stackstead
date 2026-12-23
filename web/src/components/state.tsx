@@ -40,7 +40,10 @@ export function StateWord({
 				className,
 			)}
 		>
-			<Dot tone={tone} />
+			{/* On the first line when the words wrap. */}
+			<span className="flex h-lh shrink-0 items-center">
+				<Dot tone={tone} />
+			</span>
 			{children}
 		</span>
 	)

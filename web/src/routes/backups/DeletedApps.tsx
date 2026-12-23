@@ -12,7 +12,7 @@ import { type DeletedApp, deletedAppsQuery } from '@/api/backups'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Go } from '@/components/link'
-import { Section } from '@/components/section'
+import { Panel } from '@/components/panel'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
 import {
@@ -181,21 +181,14 @@ export function DeletedApps({ ws, admin }: { ws: string; admin: boolean }) {
 	const apps = q.data ?? []
 	if (apps.length === 0) return null
 	return (
-		<div className="mt-9">
-			<Section
-				title="Deleted apps"
-				badge={
-					<span className="text-ui font-normal text-ink-3 tabular-nums">
-						{apps.length} app{apps.length === 1 ? '' : 's'}
-					</span>
-				}
-			>
-				<ul className="divide-y divide-line">
+		<>
+			<Panel title="Deleted apps" count={apps.length} v7="deleted">
+				<ul className="m-0 list-none p-0">
 					{apps.map((a) => (
-						<li key={a.id} className="py-3">
+						<li key={a.id} className="border-t border-line px-5.5 py-3.75 @max-dash-m/page:px-4">
 							<div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
 								<div className="min-w-50 flex-1">
-									<p className="font-semibold">{a.name}</p>
+									<p className="text-sline font-name wrap-anywhere">{a.name}</p>
 									<p className="text-note text-ink-3">
 										Deleted {untilDay(a.deletedAt)}
 										{a.deletedBy ? ` by ${a.deletedBy}` : ''}. {a.parts.map((p) => p.name).join(', ')}:{' '}
@@ -216,7 +209,7 @@ export function DeletedApps({ ws, admin }: { ws: string; admin: boolean }) {
 								{admin && a.state === 'kept' && (
 									<Button
 										size="sm"
-										variant="ghost"
+										variant="outline"
 										disabled={a.restore?.state === 'preparing'}
 										onClick={() => setRestoring(a)}
 									>
@@ -227,11 +220,11 @@ export function DeletedApps({ ws, admin }: { ws: string; admin: boolean }) {
 						</li>
 					))}
 				</ul>
-				<p className="mt-3 text-note text-ink-3">
+				<p className="border-t border-line px-5.5 py-3 text-note text-ink-3 @max-dash-m/page:px-4">
 					A deleted app's backups are kept for 30 days, then deleted; Activity says when.
 				</p>
-			</Section>
+			</Panel>
 			<RestoreDialog ws={ws} a={restoring} onClose={() => setRestoring(null)} />
-		</div>
+		</>
 	)
 }

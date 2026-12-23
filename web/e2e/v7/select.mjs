@@ -59,7 +59,6 @@ export const OWNS = {
 		'web/src/routes/settings/ControlSettings.tsx',
 		'web/src/routes/settings/ControlUpdates.tsx',
 	],
-	'apps-find': [],
 	map: OVERVIEW,
 	'map-proxy': OVERVIEW,
 	restore: ['web/src/routes/backups/RestorePage.tsx', 'web/src/routes/backups/restore-settings.ts'],
@@ -82,6 +81,17 @@ export const OWNS = {
 	'server-terminal': [],
 	control: ['web/src/routes/settings/ws/ControlPage.tsx', 'web/src/routes/settings/ws/ControlCharts.tsx'],
 	'add-server': ['web/src/routes/servers/AddServerPage.tsx'],
+	// app-list.tsx draws Home's panel too, so it is nobody's.
+	apps: ['web/src/routes/apps/AppsPage.tsx'],
+	'deployment-list': ['web/src/routes/deployments/DeploymentsPage.tsx'],
+	alerts: ['web/src/routes/alerts/AlertsPage.tsx'],
+	activity: ['web/src/routes/activity/ActivityPage.tsx'],
+	'address-list': ['web/src/routes/addresses/AddressesPage.tsx', 'web/src/routes/addresses/Checkins.tsx'],
+	backups: [
+		'web/src/routes/backups/BackupsPage.tsx',
+		'web/src/routes/backups/RestoreTestBox.tsx',
+		'web/src/routes/backups/DeletedApps.tsx',
+	],
 	environments: ['web/src/routes/apps/AppEnvironments.tsx', 'web/src/routes/apps/previews-list.tsx'],
 }
 

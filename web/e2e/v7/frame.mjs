@@ -55,6 +55,8 @@ export const frame = {
 		{ name: 'ask', draw: '.top .ask8' },
 	],
 	deliberate: {
+		'pins-h @icons':
+			'a + opens the list to pin from, as v8 drew it: a pin beside the words did not read as a button (#2141)',
 		...Object.fromEntries(
 			[
 				'side',
