@@ -13,8 +13,6 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
   - **Deploy** says a problem several parts share once, with their names.
   - An app's **Overview** shows its worst problem and how many more there are, so the app stays in view. Press to see them all.
 
-### Changes
-
 ## [2.18.0] - 2026-12-23
 
 Your own icons for apps and servers, a workspace logo, a new token you can search, and menus in the newer design. Update with the **Update** button; helpers update themselves.
