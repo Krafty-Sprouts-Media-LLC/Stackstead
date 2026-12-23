@@ -1,21 +1,26 @@
-// Activity, V7 (redesign/v7 views/lists7.js VIEWS.activity): who did what, as
-// lined-up rows, newest first, with a switch by person. People, the assistant, MCP clients, GitHub and
-// Stackstead itself are listed the same way, so nothing happens behind anyone's
-// back. V7 adds a switch by person; Show older pages back.
-import { infiniteQueryOptions, useInfiniteQuery } from '@tanstack/react-query'
+// Activity, v10 (redesign/v10 events.js VIEWS.activity, opened with ?now=1): who did what, a day at
+// a time, newest first, found by words, by who did it or by date, each line with the way to what it
+// is about. People, the assistant, MCP clients, GitHub and Stackstead itself are listed the same way,
+// so nothing happens behind anyone's back. The control server gives a page of lines at a time, so
+// the filters look through what has been read, and Show older reads on.
+import { infiniteQueryOptions, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { PlugZapIcon, SparklesIcon } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
+import { projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import type { ActivityItem, ActorKind } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { useMe } from '@/auth/session'
-import { Glyph } from '@/components/glyph'
-import { LinedTable } from '@/components/lined-table'
-import { ListHead } from '@/components/list-head'
+import { FindBox } from '@/components/find-box'
+import { Glyph, type GlyphName } from '@/components/glyph'
 import { StacksteadTile } from '@/components/mark'
-import { Seg } from '@/components/seg'
+import { PageHead, PanelBar, PanelNote } from '@/components/page-head'
+import { Jump, Panel, SymbolTile } from '@/components/panel'
 import { Button } from '@/components/ui/button'
-import { when, whenExact, zoneName } from '@/lib/format'
+import { clock, dayHead, dayKey, whenExact, zoneName } from '@/lib/format'
+import { cn } from '@/lib/utils'
+import { AppTile } from '@/routes/apps/app-header'
+import { serversQuery } from '@/routes/servers/queries'
 import { useCurrentWorkspace } from '@/workspace'
 
 const PAGE = 50
@@ -94,110 +99,213 @@ function wordAt(text: string, name: string): number {
 	return -1
 }
 
+/** What stands for who did it, when it is not about an app or a server (redesign/v10 VIEWS.activity). */
+const GLYPH: Record<ActorKind, GlyphName> = {
+	person: 'users',
+	assistant: 'sparkle',
+	mcp: 'link',
+	github: 'github',
+	system: 'layers',
+}
+
+/** Where a line's thing lives now: its mark, and the page that shows it. */
+type Place = { app?: string; server?: boolean; href?: string }
+
+/** Finds each line's app or server by the id it names; a thing that is gone has no page. */
+function usePlaces(ws: string): (a: ActivityItem) => Place {
+	const projects = useQuery(projectsQuery(ws))
+	const servers = useQuery(serversQuery(ws))
+	const apps = new Map<string, { name: string; href: string }>()
+	for (const p of projects.data ?? []) {
+		const at = { name: p.name, href: `/${ws}/apps/${p.slug ?? p.id}` }
+		apps.set(p.id, at)
+		for (const e of p.environments) {
+			apps.set(e.id, at)
+			for (const s of e.services) apps.set(s.id, at)
+		}
+	}
+	const byServer = new Map((servers.data ?? []).map((s) => [s.id, s.name]))
+	return (a) => {
+		if (a.targetKind === 'deployment') return { href: `/${ws}/deployments/${a.targetId}` }
+		const app = apps.get(a.targetId)
+		if (app)
+			return { app: app.name, href: a.action.startsWith('deploy') ? `${app.href}/deployments` : app.href }
+		const server = byServer.get(a.targetId)
+		if (server) return { server: true, href: `/${ws}/servers/${server}` }
+		if (['domain', 'uptime-check', 'check', 'checkin'].includes(a.targetKind))
+			return { href: `/${ws}/addresses` }
+		if (a.targetKind.startsWith('backup-')) return { href: `/${ws}/backups` }
+		return {}
+	}
+}
+
 /** The Activity page. */
 export function ActivityPage() {
 	const w = useCurrentWorkspace()
 	const me = useMe()
 	const q = useInfiniteQuery(activityQuery(w.id))
-	const [who, setWho] = useState('all')
+	const placeOf = usePlaces(w.id)
+	const [find, setFind] = useState('')
+	const [who, setWho] = useState('')
+	const [day, setDay] = useState('')
 	const rows = q.data?.pages.flat() ?? []
 	const mine = me.data?.user.email
 	const nameOf = (a: ActivityItem) =>
 		a.actorKind === 'person' && a.actorLabel === mine ? 'You' : a.actorLabel
-	// The people (and others) who did something on the pages read so far, at most five, as the drawing's Seg.
-	const people = [...new Set(rows.map((a) => a.actorLabel))].slice(0, 5)
-	const shown = who === 'all' ? rows : rows.filter((a) => a.actorLabel === who)
+	// Everyone (and everything) that did something on the pages read so far.
+	const people = [...new Set(rows.map((a) => a.actorLabel))]
+	const query = find.trim().toLowerCase()
+	const shown = rows.filter(
+		(a) =>
+			(!who || a.actorLabel === who) &&
+			(!day || dayKey(a.at) === day) &&
+			(!query ||
+				[nameOf(a), a.actorLabel, a.summary, a.thing, a.tag].join(' ').toLowerCase().includes(query)),
+	)
+	const narrowed = !!(query || who || day)
+	const oldest = rows.at(-1)
+	// A day older than the pages read so far: read on until it is reached.
+	const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = q
+	const behind = !!day && !!oldest && dayKey(oldest.at) >= day && hasNextPage && !isFetchNextPageError
+	useEffect(() => {
+		if (behind && !isFetchingNextPage) void fetchNextPage()
+	}, [behind, isFetchingNextPage, fetchNextPage])
+	const days: { head: string; items: ActivityItem[] }[] = []
+	for (const a of shown) {
+		const head = dayHead(a.at)
+		if (days.at(-1)?.head === head) days.at(-1)?.items.push(a)
+		else days.push({ head, items: [a] })
+	}
 	return (
-		<div>
-			<ListHead title="Activity" lead={`Who did what. Times in your time zone (${zoneName()}).`} />
-			{rows.length > 0 && (
-				<div className="mt-5.5 flex flex-wrap items-center gap-2.5">
-					<Seg
-						small
-						label="Who"
-						value={who}
-						onChange={setWho}
-						options={[
-							['all', 'Everyone'],
-							...people.map((p): [string, string] => [p, p === mine ? 'You' : p]),
-						]}
-					/>
-				</div>
-			)}
-			<div>
-				{q.isPending ? (
-					<p role="status" className="text-ink-2">
-						Looking at what happened…
-					</p>
-				) : q.isError ? (
-					<div className="grid justify-items-start gap-3">
-						<FormError>{q.error.message}</FormError>
-						<Button size="sm" variant="outline" onClick={() => q.refetch()}>
-							Try again
-						</Button>
+		<div className="@container/page tracking-body">
+			<PageHead title="Activity" />
+			<Panel label="Activity" v7="journal" className="overflow-hidden">
+				<PanelBar v7="journal-head">
+					<div className="flex min-w-0 flex-wrap items-center gap-2 @max-perf-s:w-full">
+						<FindBox
+							label="Search activity"
+							value={find}
+							onChange={setFind}
+							className="w-49 @max-perf-s:w-full"
+						/>
+						<select
+							aria-label="Filter by person or system"
+							value={who}
+							onChange={(e) => setWho(e.target.value)}
+							className={cn(FIELD, 'max-w-50 truncate @max-perf-s:flex-1')}
+						>
+							<option value="">Everyone</option>
+							{people.map((p) => (
+								<option key={p} value={p}>
+									{p === mine ? 'You' : p}
+								</option>
+							))}
+						</select>
+						<span className="flex items-center gap-1.5 @max-perf-s:flex-1">
+							<input
+								type="date"
+								aria-label="Activity date"
+								value={day}
+								max={dayKey(new Date().toISOString())}
+								onChange={(e) => setDay(e.target.value)}
+								className={cn(FIELD, '@max-perf-s:w-full')}
+							/>
+							{day && (
+								<Button size="icon-sm" variant="ghost" aria-label="Clear the date" onClick={() => setDay('')}>
+									<Glyph name="x" size="sm" />
+								</Button>
+							)}
+						</span>
 					</div>
+					<span className="text-note text-ink-3">Times in your time zone ({zoneName()})</span>
+				</PanelBar>
+				{q.isPending ? (
+					<PanelNote status>Looking at what happened…</PanelNote>
+				) : q.isError && rows.length === 0 ? (
+					<PanelNote>
+						<div className="grid justify-items-center gap-3">
+							<FormError>{q.error.message}</FormError>
+							<Button size="sm" variant="outline" onClick={() => q.refetch()}>
+								Try again
+							</Button>
+						</div>
+					</PanelNote>
 				) : rows.length === 0 ? (
-					<p className="text-ink-2">Nothing has happened in this workspace yet.</p>
+					<PanelNote>Nothing has happened in this workspace yet.</PanelNote>
+				) : shown.length === 0 ? (
+					<PanelNote status>
+						{behind
+							? 'Looking further back…'
+							: hasNextPage
+								? `Nothing in the newest ${rows.length} matches. Show older to look further back.`
+								: 'No matching activity. Try another date or clear your filters.'}
+					</PanelNote>
 				) : (
-					<LinedTable
-						label="Activity"
-						className="mt-3.5"
-						hideHead
-						narrowCols="34px minmax(0, 1fr)"
-						rows={shown}
-						rowKey={(a) => String(a.id)}
-						empty="Nothing here from them yet."
-						cols={[
-							{
-								id: 'who',
-								h: 'Who',
-								w: '34px',
-								// On a phone the face stays beside what happened, the time under it (#1779).
-								className: '@max-row:col-1 @max-row:row-span-2 @max-row:self-start',
-								cell: (a) => <Who a={a} />,
-							},
-							{
-								id: 'what',
-								h: 'What',
-								w: 'minmax(0, 1fr)',
-								className: '@max-row:col-2',
-								cell: (a) => (
-									<span className="grid min-w-0 gap-0.5 text-ink-2">
-										<span>
-											<b className="font-medium text-ink">{nameOf(a)}</b>{' '}
-											<Said summary={a.summary} thing={a.thing} />
-										</span>
-										{a.tag && <small className="text-note text-ink-3">{a.tag}</small>}
-									</span>
-								),
-							},
-							{
-								id: 'when',
-								h: 'When',
-								w: '150px',
-								className:
-									'text-right tabular-nums @max-row:col-2 @max-row:text-left @max-row:text-note @max-row:text-ink-3',
-								cell: (a) => (
-									<time dateTime={a.at} title={whenExact(a.at)}>
-										{when(a.at)}
-									</time>
-								),
-							},
-						]}
-					/>
+					days.map((d) => (
+						<section key={d.head} aria-label={d.head}>
+							<h2
+								data-v7="journal-day"
+								className="border-t border-line bg-fill px-5.5 py-2.5 text-fine font-name text-ink-2 @max-dash-m/page:px-4"
+							>
+								{d.head}
+							</h2>
+							<ul className="m-0 list-none p-0">
+								{d.items.map((a) => (
+									<Line key={a.id} a={a} name={nameOf(a)} at={placeOf(a)} />
+								))}
+							</ul>
+						</section>
+					))
 				)}
-				{q.hasNextPage && (
-					<Button
-						variant="ghost"
-						size="sm"
-						className="mt-3 -ml-2"
-						disabled={q.isFetchingNextPage}
-						onClick={() => q.fetchNextPage()}
-					>
-						Show older
-					</Button>
+				{hasNextPage && (
+					<footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5.5 py-3 text-note text-ink-3 @max-dash-m/page:px-4">
+						<span>{narrowed && `Searched the newest ${rows.length}.`}</span>
+						<Button variant="outline" size="sm" disabled={isFetchingNextPage} onClick={() => fetchNextPage()}>
+							Show older
+						</Button>
+					</footer>
 				)}
-			</div>
+			</Panel>
 		</div>
+	)
+}
+
+/** A field in the bar: as tall as the find box beside it. */
+const FIELD =
+	'h-9 min-w-0 rounded-lg bg-surface px-2.75 text-more text-ink shadow-edge transition-edge outline-none focus:shadow-focus'
+
+/** One line: when, what it is about, who did what, and the way to it (redesign/v10 .journal8 article). */
+function Line({ a, name, at }: { a: ActivityItem; name: string; at: Place }) {
+	return (
+		<li
+			data-v7="journal-row"
+			className="grid grid-cols-journal items-center gap-3 border-t border-line px-5.5 py-4.25 text-ui wrap-anywhere @max-dash-m/page:px-4 @max-perf-s:grid-cols-journal-s @max-perf-s:gap-x-2.5 @max-perf-s:gap-y-1.5"
+		>
+			<time
+				dateTime={a.at}
+				title={whenExact(a.at)}
+				className="text-fine text-ink-3 tabular-nums @max-perf-s:col-start-2 @max-perf-s:row-start-2"
+			>
+				{clock(a.at)}
+			</time>
+			<span className="grid justify-items-start @max-perf-s:col-start-1 @max-perf-s:row-start-1">
+				{at.app ? (
+					<AppTile name={at.app} mark />
+				) : (
+					<SymbolTile name={at.server ? 'server' : GLYPH[a.actorKind]} className="@max-perf-s:size-7.5" />
+				)}
+			</span>
+			<div className="min-w-0 text-ink-2 @max-perf-s:col-span-2 @max-perf-s:col-start-2 @max-perf-s:row-start-1">
+				<b className="font-name text-ink">{name}</b> <Said summary={a.summary} thing={a.thing} />
+				{a.tag && <p className="mt-0.5 text-note text-ink-2">{a.tag}</p>}
+			</div>
+			{at.href ? (
+				<Jump href={at.href} className="@max-perf-s:col-start-3 @max-perf-s:row-start-2">
+					Inspect
+				</Jump>
+			) : (
+				<span className="@max-perf-s:hidden" />
+			)}
+		</li>
 	)
 }

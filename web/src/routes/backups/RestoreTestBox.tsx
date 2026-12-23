@@ -1,7 +1,9 @@
 // The Backups page restore-test box (v6 / Phase 8 rest): last result, counts,
 // and when the next run is due. Tone follows pass / fail / skip.
-import { CheckCircle2Icon, CircleAlertIcon, CircleMinusIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import type { RestoreTestLast } from '@/api/backups'
+import { Glyph } from '@/components/glyph'
+import { Panel } from '@/components/panel'
 import { cn } from '@/lib/utils'
 
 const DAY = 86_400_000
@@ -71,10 +73,24 @@ export function restoreTestCopy(last: RestoreTestLast, next: string | null, now 
 }
 
 const TONE = {
-	passed: { box: 'bg-ok-soft', Icon: CheckCircle2Icon, ink: 'text-ok-ink' },
-	failed: { box: 'bg-err-soft', Icon: CircleAlertIcon, ink: 'text-err-ink' },
-	skipped: { box: 'bg-idle-soft', Icon: CircleMinusIcon, ink: 'text-ink-2' },
+	passed: { glyph: 'okc', ink: 'text-ok-ink' },
+	failed: { glyph: 'alert', ink: 'text-err-ink' },
+	skipped: { glyph: 'minus', ink: 'text-ink-2' },
 } as const
+
+/** The panel both states share (redesign/v10 .nightly81). */
+function Box({ title, state, children }: { title: ReactNode; state: string; children: ReactNode }) {
+	return (
+		<Panel title={title} label="Restore test" v7="restore-test">
+			<p
+				data-state={state}
+				className="px-5.5 pb-4.25 text-more leading-relaxed text-ink-3 @max-dash-m/page:px-4"
+			>
+				{children}
+			</p>
+		</Panel>
+	)
+}
 
 /** The restore-test result on the Backups page. */
 export function RestoreTestBox({
@@ -88,37 +104,33 @@ export function RestoreTestBox({
 }) {
 	const tone = TONE[last.state] ?? TONE.skipped
 	const { title, body } = restoreTestCopy(last, next, now)
-	const Icon = tone.Icon
 	return (
-		<div className={cn('flex items-start gap-3 rounded-card px-5 py-4', tone.box)}>
-			<Icon className={cn('size-4.5 shrink-0', tone.ink)} aria-hidden="true" />
-			<div className="min-w-0 flex-1">
-				<p className="font-semibold text-ink">{title}</p>
-				<p className="mt-0.5 text-more text-ink-2">{body}</p>
-			</div>
-		</div>
+		<Box
+			state={last.state}
+			title={
+				<>
+					<Glyph name={tone.glyph} className={cn('shrink-0', tone.ink)} />
+					{title}
+				</>
+			}
+		>
+			{body}
+		</Box>
 	)
 }
 
 /** Empty / never-run: still explain what restore tests are, without Coming soon. */
 export function RestoreTestPending({ setting }: { setting: string }) {
-	if (setting === 'never') {
+	if (setting === 'never')
 		return (
-			<div className="flex flex-wrap items-center gap-3 rounded-card bg-sunken px-5 py-4">
-				<p className="min-w-60 flex-1 text-ink-2">
-					<b className="font-medium text-ink">Restore tests</b> Off. Turn them on in Settings, Backups, so a
-					backup is checked before you need it.
-				</p>
-			</div>
+			<Box title="Restore tests" state="off">
+				Off. Turn them on in Settings, Backups, so a backup is checked before you need it.
+			</Box>
 		)
-	}
-	const when = setting === 'month' ? 'Every month' : 'Every week'
 	return (
-		<div className="flex flex-wrap items-center gap-3 rounded-card bg-sunken px-5 py-4">
-			<p className="min-w-60 flex-1 text-ink-2">
-				<b className="font-medium text-ink">Restore tests</b> {when}, a backup restored into a throwaway copy,
-				opened and counted, so you know it works before you need it. None has run yet.
-			</p>
-		</div>
+		<Box title="Restore tests" state="pending">
+			{setting === 'month' ? 'Every month' : 'Every week'}, a backup restored into a throwaway copy, opened
+			and counted, so you know it works before you need it. None has run yet.
+		</Box>
 	)
 }

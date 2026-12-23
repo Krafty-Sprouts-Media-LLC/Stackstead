@@ -434,6 +434,7 @@
 	--container-stage: 760px;
 	--container-stage-s: 540px;
 	--container-history: 740px;
+	--container-host: 865px;
 	--container-row-m: 680px;
 	--container-row-xs: 445px;
 	--color-compare: var(--compare);
@@ -982,6 +983,33 @@
 @utility grid-cols-history-s {
 	grid-template-columns: 32px minmax(0, 1fr) auto;
 }
+/* An address (redesign/v10 management.css .host81): its app, its name, its state, its 90 days, its answer time. */
+@utility grid-cols-address {
+	grid-template-columns: auto minmax(0, 1.45fr) minmax(130px, 0.75fr) minmax(0, 1fr) 76px auto;
+}
+@utility grid-cols-address-m {
+	grid-template-columns: auto minmax(0, 1fr) minmax(0, 0.6fr) auto;
+}
+@utility grid-cols-address-s {
+	grid-template-columns: auto minmax(0, 1fr) auto;
+}
+/* An app's backups (redesign/v10 management.css .backup81), with room for its state in words. */
+@utility grid-cols-backup {
+	grid-template-columns: minmax(0, 1fr) 170px auto;
+}
+@utility grid-cols-backup-m {
+	grid-template-columns: minmax(0, 1fr) 150px;
+}
+@utility grid-cols-backup-s {
+	grid-template-columns: minmax(0, 1fr) 104px;
+}
+/* A line of Activity (redesign/v10 .journal8 article): when, its mark, what, and the way to it. */
+@utility grid-cols-journal {
+	grid-template-columns: 48px 40px minmax(0, 1fr) auto;
+}
+@utility grid-cols-journal-s {
+	grid-template-columns: 33px minmax(0, 1fr) auto;
+}
 @utility grid-cols-dl {
 	grid-template-columns: minmax(0, 1fr) auto;
 }
@@ -993,6 +1021,10 @@
    server's meter (.load8). */
 @utility grid-cols-apps {
 	grid-template-columns: minmax(112px, 1.3fr) minmax(95px, 1fr) 0.8fr 1.1fr 0.9fr 14px;
+}
+/* The Apps page's row: the same, with the memory an app uses. */
+@utility grid-cols-apps-full {
+	grid-template-columns: minmax(150px, 1.5fr) minmax(120px, 1.1fr) 0.8fr 0.7fr minmax(120px, 0.9fr) 0.8fr 14px;
 }
 @utility grid-cols-apps-m {
 	grid-template-columns: minmax(108px, 1.2fr) 1fr minmax(89px, 1fr) 88px 12px;

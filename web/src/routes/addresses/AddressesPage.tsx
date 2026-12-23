@@ -1,20 +1,12 @@
-// Addresses, v6 (redesign/v6 views/addresses.js, gap 2, approved 2026-11-24):
-// every address across the apps on one line (its state, its 90 days, the share
-// up, its last answer time, a certificate that needs you), grouped by app, with
-// All and Needs you. An address opens in place (?open=<check>): its figures,
-// the last day of answer times, when it was not simply up, and what the check
-// asks. Then the jobs that check in. In place of Uptime.
+// Addresses, v10 (redesign/v10 management.js VIEWS.addresses and host81, opened with ?now=1): every
+// address across the apps on one line (its app, its state, its 90 days, the share up, its last
+// answer time), what needs you first with its cause and its fix right under it, found by address or
+// app. An address opens in place (?open=<check>): its figures, the last day of answer times, when it
+// was not simply up, and what the check asks. Then the jobs that check in.
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import {
-	ChevronDownIcon,
-	ChevronRightIcon,
-	CopyIcon,
-	ExternalLinkIcon,
-	LockIcon,
-	SparklesIcon,
-	XIcon,
-} from 'lucide-react'
+import { ExternalLinkIcon, XIcon } from 'lucide-react'
+import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { projectsQuery } from '@/api/apps'
 import { controlInfoQuery } from '@/api/updates'
@@ -30,13 +22,12 @@ import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { FormError } from '@/auth/layout'
 import { copy } from '@/components/copy'
 import type { DotTone } from '@/components/dot'
+import { FindBox } from '@/components/find-box'
+import { Glyph } from '@/components/glyph'
 import { InfoHint } from '@/components/hint'
 import { LineChart } from '@/components/line-chart'
-import { LinedTable } from '@/components/lined-table'
-import { Go } from '@/components/link'
-import { ListHead } from '@/components/list-head'
-import { PageSum } from '@/components/page-sum'
-import { ProblemStrip } from '@/components/problem-strip'
+import { PageHead, PanelBar, PanelNote } from '@/components/page-head'
+import { Jump, Panel, StateBadge } from '@/components/panel'
 import { Seg } from '@/components/seg'
 import { StateWord } from '@/components/state'
 import { Button } from '@/components/ui/button'
@@ -91,9 +82,9 @@ export function Bars({ days }: { days: UptimeDay[] }) {
 			aria-label={
 				days.some((d) => d.upShare != null) ? `90 days, ${upShare(days)} up` : '90 days, not checked yet'
 			}
-			className="flex h-5.5 min-w-0 items-stretch gap-px"
+			className="flex h-4.5 w-full min-w-0 items-stretch"
 		>
-			{cells.map((c) => {
+			{cells.map((c, i) => {
 				const pct = c.upShare == null ? null : Math.round(c.upShare * 1000) / 10
 				const tone =
 					c.upShare == null
@@ -104,7 +95,9 @@ export function Bars({ days }: { days: UptimeDay[] }) {
 								? 'bg-warn'
 								: 'bg-err'
 				const text = pct == null ? `${c.day}: not checked` : `${c.day}: up ${pct}%`
-				return <span key={c.day} title={text} className={cn('min-w-px flex-1 rounded-tick', tone)} />
+				return (
+					<span key={c.day} title={text} className={cn('min-w-0 flex-1', i % 7 === 6 && 'mr-0.5', tone)} />
+				)
 			})}
 		</div>
 	)
@@ -131,7 +124,6 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 	const projects = useQuery(projectsQuery(w.id))
 	const settings = useQuery(workspaceSettingsQuery(w.id))
 	const info = useQuery(controlInfoQuery)
-	const assistant = useOptionalAssistant()
 	const all = q.data ?? []
 	// What each own address's DNS says, for the services whose checks are not simply answering.
 	const dnsServices = [...new Set(all.filter((c) => c.state !== 'up').map((c) => c.serviceId))]
@@ -151,249 +143,263 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 		navigate({ href: `/${w.id}/addresses${s ? `?${s}` : ''}` })
 	}
 
-	// Group by app: a check is for a part, and the part is in an app. Rows of one app run together.
+	// A check is for a part, and the part is in an app.
 	const appOf = new Map<string, { id: string; name: string; slug?: string }>()
 	for (const p of projects.data ?? [])
 		for (const e of p.environments)
 			for (const s of e.services) appOf.set(s.id, { id: p.id, name: p.name, slug: p.slug })
-	type Row = { c: UptimeCheck; app: { id: string; name: string; slug?: string } }
-	const byApp = new Map<string, Row[]>()
-	for (const c of needs ? bad : all) {
-		const app = appOf.get(c.serviceId) ?? { id: '', name: c.serviceName }
-		byApp.set(app.id || app.name, [...(byApp.get(app.id || app.name) ?? []), { c, app }])
-	}
-	const rows = [...byApp.values()].flat()
-
-	let lead = q.isError ? 'The addresses could not be read.' : 'Looking at the addresses…'
-	// One strip for each address that needs you, in the list's order: a certificate, else its DNS.
-	const strips = bad.flatMap((c): { c: UptimeCheck; off?: (typeof dnsOff)[number] }[] => {
-		const off = dnsOff.find((a) => a.host === c.address)
-		return certWarn(c) ? [{ c }] : off ? [{ c, off }] : []
-	})
+	const [find, setFind] = useState('')
+	const query = find.trim().toLowerCase()
+	const nameOf = (c: UptimeCheck) => appOf.get(c.serviceId)?.name ?? c.serviceName
+	// What needs you first, then every other, each in the server's order.
+	const rows = (needs ? bad : [...bad, ...all.filter((c) => !needsYou(c))]).filter(
+		(c) => !query || `${c.address} ${nameOf(c)}`.toLowerCase().includes(query),
+	)
 	const control = info.data?.name ?? 'the control server'
-	if (q.data) lead = `Every address your apps answer on, checked every minute from ${control}.`
 	const kind = (host: string) =>
 		settings.data?.appDomain && host.endsWith(settings.data.appDomain)
 			? 'Its Stackstead address'
 			: 'Your domain'
-	const known = all.flatMap((c) => c.days)
 
 	return (
-		<div>
-			<ListHead
-				title="Addresses"
-				lead={
-					<>
-						{lead}{' '}
-						<InfoHint
-							text={`An address is down only after two failed checks, 30 seconds apart. Grey days were not checked and count neither way.\nNothing outside your servers checks them yet, so if ${control} itself stops, nothing here can tell you.`}
-						/>
-					</>
-				}
-			/>
-			{q.data && (
-				<PageSum
-					label="The addresses in numbers"
-					className="mt-5.5"
-					items={[
-						{ label: 'Addresses', value: all.length },
-						{ label: 'Answering', value: answering, tone: 'text-ok-ink' },
-						{ label: 'Needs you', value: bad.length, tone: bad.length > 0 ? 'text-warn-ink' : undefined },
-						{ label: 'Up, 90 days', value: upShare(known) },
-					]}
-				/>
-			)}
-
-			{strips.length > 0 && (
-				<div className="@container mt-5.5 grid gap-2.5">
-					{strips.map(({ c, off }) =>
-						off ? (
-							<ProblemStrip
-								key={`dns-${c.id}`}
-								tone="warn"
-								title={`${off.host} does not point here yet`}
-								cause={[
-									off.dns.records.length > 0 && `It points to ${off.dns.records.join(', ')}.`,
-									off.dns.fix ??
-										'Where its DNS is kept, change it to point here; the certificate follows by itself.',
-								]
-									.filter(Boolean)
-									.join(' ')}
-							>
-								{recordOf(off.dns.fix) && (
-									<Button size="sm" onClick={() => copy(recordOf(off.dns.fix) ?? '')}>
-										<CopyIcon aria-hidden="true" />
-										Copy the record
-									</Button>
-								)}
-							</ProblemStrip>
-						) : (
-							<ProblemStrip
-								key={`cert-${c.id}`}
-								tone="warn"
-								title={`The certificate for ${c.address} ends in ${certDays(c)} days`}
-								cause="Stackstead renews it by itself at 30 days, so it should have renewed by now. Renewal is failing."
-							>
-								{assistant && (
-									<Button
-										size="sm"
-										variant="ghost"
-										className="text-brand"
-										onClick={() =>
-											assistant.shortcut(
-												{ label: c.address, context: { kind: 'investigate', serviceId: c.serviceId } },
-												`Why does the certificate for ${c.address} not renew?`,
-											)
-										}
-									>
-										<SparklesIcon aria-hidden="true" />
-										Ask why
-									</Button>
-								)}
-							</ProblemStrip>
-						),
-					)}
-				</div>
-			)}
-
-			{all.length > 0 && (
-				<div className="mt-5.5 flex flex-wrap items-center gap-2.5">
-					<Seg
-						label="Show"
-						value={needs ? 'needs' : 'all'}
-						options={[
-							['all', 'All'],
-							[
-								'needs',
-								<>
-									Needs you
-									<span className="ml-1 inline-flex h-4.25 items-center rounded-md bg-warn-soft px-1.5 text-tag font-medium text-warn-ink tabular-nums">
-										{bad.length}
-									</span>
-								</>,
-							],
-						]}
-						onChange={(v) => go({ needs: v === 'needs', open })}
+		<div className="@container/page tracking-body">
+			<PageHead title="Addresses" count={q.data ? all.length : undefined}>
+				{all.length > 0 && (
+					<FindBox
+						label="Find an address or app"
+						value={find}
+						onChange={setFind}
+						className="w-55 @max-perf-s/page:w-full"
 					/>
-					<span className="flex-1" />
-					<span className="text-note text-ink-3">90 days, newest on the right. Times in {zoneName()}.</span>
-				</div>
-			)}
-
-			{all.length > 0 && (
-				<LinedTable<Row>
-					label="The addresses"
-					className="mt-3.5"
-					rows={rows}
-					rowKey={(r) => r.c.id}
-					emptyInside
-					empty="Every address is answering, with its certificate in order."
-					group={{
-						of: (r) => r.app.id || r.app.name,
-						head: (r) => (
-							<span className="inline-flex items-center gap-2 text-ink">
-								<AppTile name={r.app.name} row />
-								{r.app.id ? (
-									<Go
-										href={`/${w.id}/apps/${r.app.slug ?? r.app.id}/domains`}
-										className="text-ui font-semibold hover:text-brand"
-									>
-										{r.app.name}
-									</Go>
-								) : (
-									<b className="text-ui font-semibold">{r.app.name}</b>
-								)}
-							</span>
-						),
-					}}
-					rowClass={(r) => (open === r.c.id ? 'bg-brand-soft' : undefined)}
-					detail={(r) =>
-						open === r.c.id ? <Opened c={r.c} kind={kind(r.c.address)} close={() => go({ needs })} /> : null
-					}
-					cols={[
-						{
-							id: 'address',
-							role: 'name',
-							h: 'Address',
-							w: 'minmax(220px, 1.4fr)',
-							cell: ({ c }) => (
-								<button
-									type="button"
-									aria-expanded={open === c.id}
-									aria-label={c.address}
-									onClick={() => go({ needs, open: open === c.id ? undefined : c.id })}
-									className="flex w-full min-w-0 text-left text-ink after:absolute after:inset-0 after:content-['']"
-								>
-									<span className="block min-w-0">
-										<b className="block truncate font-mono text-mono font-semibold">{c.address}</b>
-										<small className="block text-fine text-ink-3">{kind(c.address)}</small>
-									</span>
-								</button>
-							),
-						},
-						{
-							id: 'state',
-							h: 'State',
-							w: 'minmax(150px, 1fr)',
-							cell: ({ c }) => (
-								<span>
-									<StateWord tone={STATE[c.state].tone}>{STATE[c.state].word}</StateWord>
-									{certWarn(c) && (
-										<span className="ml-1 inline-flex items-center gap-1 text-note text-warn-ink">
-											<LockIcon className="size-3" aria-hidden="true" />
-											{certDays(c)} d
-										</span>
-									)}
-								</span>
-							),
-						},
-						{ id: 'days', h: '90 days', w: 'minmax(180px, 1.3fr)', cell: ({ c }) => <Bars days={c.days} /> },
-						{
-							id: 'up',
-							h: 'Up',
-							w: '76px',
-							cell: ({ c }) => <span className="tabular-nums">{upShare(c.days)}</span>,
-						},
-						{
-							id: 'ms',
-							h: 'Answers',
-							w: '80px',
-							cell: ({ c }) =>
-								c.lastMs != null ? (
-									<span className="tabular-nums">{c.lastMs} ms</span>
-								) : (
-									<span className="text-ink-3">—</span>
-								),
-						},
-						{
-							id: 'open',
-							role: 'end',
-							h: '',
-							hLabel: 'Open',
-							w: '24px',
-							cell: ({ c }) =>
-								open === c.id ? (
-									<ChevronDownIcon className="size-3.75 text-ink-3" aria-hidden="true" />
-								) : (
-									<ChevronRightIcon className="size-3.75 text-ink-3" aria-hidden="true" />
-								),
-						},
-					]}
-				/>
-			)}
-			{q.data && all.length === 0 && (
-				<p className="mt-6 text-ink-2">No app has a public address yet, so there is nothing to check.</p>
-			)}
-
-			<div className="mt-10">
+				)}
+			</PageHead>
+			<div className="grid min-w-0 grid-cols-1 gap-5 max-page:gap-3.75">
+				<Panel label="The addresses" v7="hosts" className="overflow-hidden">
+					<PanelBar v7="hosts-head">
+						<Seg
+							label="Show"
+							value={needs ? 'needs' : 'all'}
+							small
+							options={[
+								['all', 'All addresses'],
+								['needs', `Needs attention${q.data ? ` · ${bad.length}` : ''}`],
+							]}
+							onChange={(v) => go({ needs: v === 'needs', open })}
+						/>
+						<p className="text-fine text-ink-3">
+							Checked every minute from {control}{' '}
+							<InfoHint
+								text={`An address is down only after two failed checks, 30 seconds apart. Grey days were not checked and count neither way.\nNothing outside your servers checks them yet, so if ${control} itself stops, nothing here can tell you.`}
+							/>
+						</p>
+					</PanelBar>
+					{q.isPending && <PanelNote status>Looking at the addresses…</PanelNote>}
+					{q.isError && (
+						<PanelNote>
+							<p className="mb-3 text-ink-2">The addresses could not be read. {q.error.message}</p>
+							<Button size="sm" variant="outline" onClick={() => q.refetch()}>
+								Try again
+							</Button>
+						</PanelNote>
+					)}
+					{q.data && rows.length === 0 && (
+						<PanelNote>
+							{all.length === 0
+								? 'No app has a public address yet, so there is nothing to check.'
+								: query
+									? 'No matches. Try a different app or address.'
+									: 'Every address is answering, with its certificate in order.'}
+						</PanelNote>
+					)}
+					{rows.map((c) => (
+						<Host
+							key={c.id}
+							c={c}
+							app={appOf.get(c.serviceId)}
+							name={nameOf(c)}
+							kind={kind(c.address)}
+							off={dnsOff.find((a) => a.host === c.address)}
+							open={open === c.id}
+							onOpen={() => go({ needs, open: open === c.id ? undefined : c.id })}
+						/>
+					))}
+					{all.length > 0 && (
+						<footer
+							data-v7="sum"
+							className="border-t border-line px-5.5 py-3 text-note text-ink-3 @max-dash-m/page:px-4"
+						>
+							{answering} of {all.length} answering · {upShare(all.flatMap((c) => c.days))} up over 90 days,
+							newest on the right. Times in {zoneName()}.
+						</footer>
+					)}
+				</Panel>
 				<Checkins />
 			</div>
 		</div>
 	)
 }
 
+/** One address (redesign/v10 management.js host81): its app, its state, its 90 days and its answer time; what is wrong with it under it, and everything about it when opened. */
+function Host({
+	c,
+	app,
+	name,
+	kind,
+	off,
+	open,
+	onOpen,
+}: {
+	c: UptimeCheck
+	app?: { id: string; name: string; slug?: string }
+	name: string
+	kind: string
+	/** Its DNS, when that does not point here. */
+	off?: { host: string; dns: { records: string[]; fix?: string } }
+	open: boolean
+	onOpen: () => void
+}) {
+	const w = useCurrentWorkspace()
+	const assistant = useOptionalAssistant()
+	const checked = c.days.some((d) => d.upShare != null)
+	const cert = certWarn(c)
+	const badge = cert
+		? ({
+				tone: 'warn',
+				word: c.state === 'up' ? `Renew in ${certDays(c)} days` : STATE[c.state].word,
+			} as const)
+		: off && c.state === 'unknown'
+			? ({ tone: 'warn', word: 'Check DNS' } as const)
+			: STATE[c.state]
+	const record = recordOf(off?.dns.fix)
+	return (
+		<article aria-label={c.address} data-v7="host" className="border-t border-line">
+			<div
+				data-v7="host-row"
+				className={cn(
+					'relative grid grid-cols-address items-center gap-3.75 px-5.5 py-3.75 text-more transition-bg hover:bg-fill @max-dash-m/page:px-4 @max-host:grid-cols-address-m @max-perf-s:grid-cols-address-s @max-perf-s:gap-2.5',
+					open && 'bg-fill',
+				)}
+			>
+				<AppTile name={name} mark />
+				<button
+					type="button"
+					aria-expanded={open}
+					aria-label={c.address}
+					onClick={onOpen}
+					className="min-w-0 text-left after:absolute after:inset-0"
+				>
+					<b className="block font-name wrap-anywhere text-ink">{c.address}</b>
+					<small className="mt-1 block text-fine wrap-anywhere text-ink-3">
+						{name} · {kind}
+					</small>
+				</button>
+				<StateBadge
+					tone={badge.tone}
+					wrap
+					className="justify-self-start @max-perf-s:col-span-2 @max-perf-s:col-start-2 @max-perf-s:row-start-2"
+				>
+					{badge.word}
+				</StateBadge>
+				<span className="min-w-0 @max-host:col-start-2">
+					<Bars days={c.days} />
+					<small className="mt-1 block text-fine text-ink-3">
+						{checked ? `${upShare(c.days)} over 90 days` : off ? 'Waiting for DNS' : 'Not checked yet'}
+					</small>
+				</span>
+				<span className="text-ink-2 tabular-nums">
+					{c.lastMs != null ? `${c.lastMs} ms` : <span className="text-ink-3">No answer yet</span>}
+				</span>
+				<Glyph
+					name={open ? 'down' : 'right'}
+					size="sm"
+					className="text-ink-3 @max-host:col-start-4 @max-host:row-start-1 @max-perf-s:col-start-3"
+				/>
+			</div>
+			{cert && (
+				<Fix
+					title={`The certificate for ${c.address} ends in ${certDays(c)} days`}
+					cause="Stackstead renews it by itself at 30 days, so it should have renewed by now. Renewal is failing."
+				>
+					{assistant && (
+						<Button
+							size="sm"
+							variant="ghost"
+							className="text-brand"
+							onClick={() =>
+								assistant.shortcut(
+									{ label: c.address, context: { kind: 'investigate', serviceId: c.serviceId } },
+									`Why does the certificate for ${c.address} not renew?`,
+								)
+							}
+						>
+							<Glyph name="sparkle" size="sm" />
+							Ask why
+						</Button>
+					)}
+				</Fix>
+			)}
+			{!cert && off && (
+				<Fix
+					title={`${off.host} does not point here yet`}
+					cause={[
+						off.dns.records.length > 0 && `It points to ${off.dns.records.join(', ')}.`,
+						off.dns.fix ??
+							'Where its DNS is kept, change it to point here; the certificate follows by itself.',
+					]
+						.filter(Boolean)
+						.join(' ')}
+				>
+					{record && (
+						<Button size="sm" variant="outline" onClick={() => copy(record)}>
+							<Glyph name="copy" size="sm" />
+							Copy the record
+						</Button>
+					)}
+				</Fix>
+			)}
+			{open && (
+				<Opened
+					c={c}
+					kind={kind}
+					manage={app ? `/${w.id}/apps/${app.slug ?? app.id}/domains` : undefined}
+					close={onOpen}
+				/>
+			)}
+		</article>
+	)
+}
+
+/** What is wrong with an address and what to do about it, right under it. */
+function Fix({ title, cause, children }: { title: string; cause: string; children?: ReactNode }) {
+	return (
+		<div
+			data-tone="warn"
+			data-v7="host-fix"
+			className="mx-5.5 mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-9 bg-warn-soft px-3.5 py-3 @max-dash-m/page:mx-4"
+		>
+			<Glyph name="warn" className="shrink-0 text-warn-ink" />
+			<div className="min-w-0 flex-1 basis-60">
+				<h3 className="text-more font-name wrap-anywhere">{title}</h3>
+				<p className="mt-0.5 text-note wrap-anywhere text-ink-2">{cause}</p>
+			</div>
+			{children}
+		</div>
+	)
+}
+
 /** One address, opened in place. */
-function Opened({ c, kind, close }: { c: UptimeCheck; kind: string; close: () => void }) {
+function Opened({
+	c,
+	kind,
+	manage,
+	close,
+}: {
+	c: UptimeCheck
+	kind: string
+	/** The app's own addresses, where one is changed. */
+	manage?: string
+	close: () => void
+}) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const d = useQuery(checkQuery(w.id, c.id))
@@ -443,7 +449,11 @@ function Opened({ c, kind, close }: { c: UptimeCheck; kind: string; close: () =>
 		},
 	]
 	return (
-		<section aria-label={c.address} className="mb-4 mt-1 rounded-2xl px-5 py-4.5 ring-1 ring-line">
+		<section
+			aria-label={c.address}
+			data-v7="host-open"
+			className="border-t border-line bg-fill px-5.5 py-5 @max-dash-m/page:px-4"
+		>
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-2">
 				<b className="font-mono font-semibold break-all">{c.address}</b>
 				<StateWord tone={st.tone}>{st.word}</StateWord>
@@ -492,18 +502,6 @@ function Opened({ c, kind, close }: { c: UptimeCheck; kind: string; close: () =>
 				</div>
 			</dl>
 
-			{certWarn(c) && (
-				<div className="mt-5 flex flex-wrap items-start gap-3 rounded-xl bg-warn-soft p-3.5">
-					<LockIcon className="mt-0.5 size-4 shrink-0 text-warn-ink" aria-hidden="true" />
-					<div className="min-w-0 flex-1">
-						<p className="font-medium">Its certificate ends in {days} days</p>
-						<p className="text-note text-ink-2">
-							Stackstead renews it by itself at 30 days, so it should have renewed by now. Renewal is failing.
-						</p>
-					</div>
-				</div>
-			)}
-
 			<h3 className="mt-5 text-note font-semibold text-ink-3">Answer time, the last day</h3>
 			{d.isError ? (
 				<FormError>{d.error.message}</FormError>
@@ -541,6 +539,11 @@ function Opened({ c, kind, close }: { c: UptimeCheck; kind: string; close: () =>
 					<SettingLine key={l.k} l={l} />
 				))}
 			</div>
+			{manage && (
+				<Jump href={manage} className="mt-4">
+					Manage app addresses
+				</Jump>
+			)}
 		</section>
 	)
 }

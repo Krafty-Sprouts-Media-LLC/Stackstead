@@ -22,18 +22,16 @@ import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { ago, agoTiny, clock, mem } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { type AppRow, appUse, serversOf } from '@/routes/apps/app-list'
 import { mainEnv } from '@/routes/apps/trouble'
 import { attention, type Waiting } from '@/routes/home/attention'
 import { FirstRun } from '@/routes/home/FirstRun'
 import { type PanelKey, rowsOf } from '@/routes/home/overview-layout'
 import {
 	ActivityPanel,
-	type AppRow,
 	AppsPanel,
-	appUse,
 	NeedsPanel,
 	ServersPanel,
-	serversOf,
 	type Total,
 	TotalsPanel,
 } from '@/routes/home/overview-panels'

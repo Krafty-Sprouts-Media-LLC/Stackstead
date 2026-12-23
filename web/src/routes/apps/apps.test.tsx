@@ -1,5 +1,5 @@
-// Tests for Apps and one app's Overview, v6 (redesign/v6/views/apps.js): the
-// list with its sentence, filters and lines; one app with its header, tabs,
+// Tests for Apps (redesign/v10 views.js inventory8) and one app's Overview: the
+// list with its count, filters, layouts and rows; one app with its header, tabs,
 // parts map and a part in place; environments; what the page keeps from the
 // old project page (adding a part, changes waiting, the Stackstead way).
 import { screen, waitFor, within } from '@testing-library/react'
@@ -19,9 +19,8 @@ const W = '/api/v1/workspaces/w1'
 
 /** The page itself, not the sidebar (which lists apps and servers too). */
 const page = () => within(screen.getByRole('main'))
-/** An app's row of the Apps table (the sidebar lists the apps too). */
-const rowOf = (m: ReturnType<typeof within>, name: RegExp) =>
-	m.getByRole('link', { name }).closest('tr') as HTMLElement
+/** An app's row of the Apps list, which is one link (the sidebar lists the apps too). */
+const rowOf = (m: ReturnType<typeof within>, name: RegExp) => m.getByRole('link', { name })
 /** The page, once it is on screen. */
 const main = async () => within(await screen.findByRole('main'))
 
@@ -179,42 +178,76 @@ function api(role: Role, projects: Project[], extra: Record<string, Reply | ((b:
 }
 
 describe('Apps', () => {
-	it('opens with a number line, then one row per app (V7)', async () => {
+	it('opens with how many there are, then one row per app', async () => {
 		api('owner', [booking, website])
 		renderAt('/w1/apps')
 		expect(await screen.findByRole('heading', { level: 1, name: 'Apps' })).toBeInTheDocument()
-		expect(
-			await screen.findByText('Each app is everything it needs to run: its code, its databases, its files.'),
-		).toBeInTheDocument()
-		const sum = await screen.findByLabelText('The apps in numbers')
-		await waitFor(() =>
-			expect(Array.from(sum.querySelectorAll('div')).map((d) => d.textContent)).toEqual([
-				'Apps2',
-				'Parts3',
-				'Requests a minute—',
-				'Needs you0',
-			]),
-		)
-		const table = await page().findByRole('table', { name: 'Apps' })
-		expect(
-			within(table)
-				.getAllByRole('columnheader')
-				.map((h) => h.textContent),
-		).toEqual(['App', 'State', 'Server', 'Requests', 'Memory', 'Deployed', ''])
-		const line = page().getByRole('link', { name: /^Booking/ })
-		expect(line).toHaveAttribute('href', '/w1/apps/p1')
+		await (await main()).findByRole('link', { name: /^Booking/ })
+		// The columns the list can be sorted by; the state is not one.
+		for (const name of ['App', 'Server', 'Req/min', 'Memory', 'Last deploy'])
+			expect(page().getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false')
 		const row = rowOf(page(), /^Booking/)
+		expect(row).toHaveAttribute('href', '/w1/apps/p1')
 		expect(within(row).getByText('web')).toBeInTheDocument()
-		expect(within(row).getByText('main-01')).toBeInTheDocument()
+		expect(within(row).getByTitle('main-01')).toBeInTheDocument()
 		expect(within(row).getByText('Never')).toBeInTheDocument()
 		expect(rowOf(page(), /^Company website/)).toHaveTextContent('Nothing in it yet')
+		// No request count was reported, so none is said.
+		expect(page().getByText('3 parts')).toBeInTheDocument()
 	})
 
-	it('Needs you shows only apps with a part in trouble', async () => {
+	it('sorts by a column, and goes back to its own order when it is chosen again', async () => {
+		api('owner', [website, booking])
+		renderAt('/w1/apps')
+		await (await main()).findByRole('link', { name: /^Booking/ })
+		const names = () =>
+			page()
+				.getAllByRole('link', { name: /^(Booking|Company website)/ })
+				.map((l) => l.getAttribute('href'))
+		expect(names()).toEqual(['/w1/apps/p2', '/w1/apps/p1'])
+		const col = page().getByRole('button', { name: 'App' })
+		await userEvent.click(col)
+		expect(col).toHaveAttribute('aria-pressed', 'true')
+		expect(names()).toEqual(['/w1/apps/p1', '/w1/apps/p2'])
+		await userEvent.click(col)
+		expect(names()).toEqual(['/w1/apps/p2', '/w1/apps/p1'])
+	})
+
+	it('shows the same apps as cards', async () => {
+		api('owner', [booking, website])
+		renderAt('/w1/apps')
+		await (await main()).findByRole('link', { name: /^Booking/ })
+		await userEvent.click(screen.getByRole('radio', { name: 'Cards' }))
+		const card = rowOf(page(), /^Booking/)
+		expect(card).toHaveAttribute('href', '/w1/apps/p1')
+		expect(card).toHaveTextContent('2 parts')
+		expect(card).toHaveTextContent('main-01')
+		expect(page().getByRole('link', { name: /^Company website/ })).toBeInTheDocument()
+	})
+
+	it('Pinned shows only the apps the menu pins', async () => {
+		localStorage.setItem('stackstead.pins.w1', JSON.stringify(['p2']))
+		api('owner', [booking, website])
+		renderAt('/w1/apps')
+		await (await main()).findByRole('link', { name: /^Booking/ })
+		await userEvent.click(screen.getByRole('radio', { name: 'Pinned' }))
+		expect(page().queryByRole('link', { name: /^Booking/ })).not.toBeInTheDocument()
+		expect(page().getByRole('link', { name: /^Company website/ })).toBeInTheDocument()
+	})
+
+	it('says so when no app matches, and offers an admin Add one', async () => {
+		api('owner', [booking])
+		renderAt('/w1/apps')
+		await userEvent.type(await screen.findByRole('searchbox', { name: /^Find an app/ }), 'zzz')
+		expect(page().getByText(/No apps match these filters\./)).toBeInTheDocument()
+		expect(page().getByRole('link', { name: 'Add one' })).toHaveAttribute('href', '/w1/new/app')
+	})
+
+	it('Needs attention shows only apps with a part in trouble', async () => {
 		api('owner', [booking, broken])
 		renderAt('/w1/apps')
 		await (await main()).findByRole('link', { name: /^Booking/ })
-		await userEvent.click(screen.getByRole('radio', { name: /Needs you/ }))
+		await userEvent.click(screen.getByRole('radio', { name: /Needs attention/ }))
 		expect(page().queryByRole('link', { name: /^Booking/ })).not.toBeInTheDocument()
 		expect(page().getByRole('link', { name: /^Shop/ })).toBeInTheDocument()
 	})
@@ -289,14 +322,14 @@ describe('Apps', () => {
 		await (await main()).findByRole('link', { name: /^Booking/ })
 		const row = rowOf(page(), /^Booking/)
 		expect(await within(row).findByText(/^500 MB/)).toBeInTheDocument()
-		expect(row).toHaveTextContent('of 1 GB')
+		expect(row).toHaveTextContent('500 MB of 1 GB')
 		expect(within(row).getByRole('meter', { name: "Booking's memory" })).toHaveAttribute(
 			'aria-valuenow',
 			'49',
 		)
 	})
 
-	it('says each app’s requests in the last minute, and the workspace’s on the number line', async () => {
+	it('says each app’s requests in the last minute, and the workspace’s under the list', async () => {
 		api('owner', [booking], {
 			[`GET ${W}/overview?range=1h`]: {
 				body: {
@@ -312,18 +345,21 @@ describe('Apps', () => {
 		})
 		renderAt('/w1/apps')
 		await (await main()).findByRole('link', { name: /^Booking/ })
-		await waitFor(() => expect(rowOf(page(), /^Booking/)).toHaveTextContent('42 a min'))
-		expect(screen.getByLabelText('The apps in numbers')).toHaveTextContent('Requests a minute42')
+		await waitFor(() => expect(rowOf(page(), /^Booking/)).toHaveTextContent('42'))
+		expect(page().getByText('3 parts · 42 requests in the last minute')).toBeInTheDocument()
 	})
 
 	it('finds an app by its name or a part', async () => {
 		api('owner', [booking, website])
 		renderAt('/w1/apps')
-		await userEvent.type(await screen.findByRole('searchbox', { name: 'Find an app or a part' }), 'web')
+		await userEvent.type(
+			await screen.findByRole('searchbox', { name: 'Find an app, a part or a server' }),
+			'web',
+		)
 		expect(page().getByRole('link', { name: /^Booking/ })).toBeInTheDocument()
 		expect(page().getByRole('link', { name: /^Company website/ })).toBeInTheDocument()
-		await userEvent.clear(screen.getByRole('searchbox', { name: 'Find an app or a part' }))
-		await userEvent.type(screen.getByRole('searchbox', { name: 'Find an app or a part' }), 'db')
+		await userEvent.clear(screen.getByRole('searchbox', { name: 'Find an app, a part or a server' }))
+		await userEvent.type(screen.getByRole('searchbox', { name: 'Find an app, a part or a server' }), 'db')
 		expect(page().queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
 	})
 
@@ -1313,10 +1349,10 @@ describe('review fixes', () => {
 		})
 	})
 
-	it('an open alert on a part puts its app in Needs you, from real data', async () => {
+	it('an open alert on a part puts its app in Needs attention, from real data', async () => {
 		api('owner', [booking, website], { [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert('v1')] } } })
 		renderAt('/w1/apps')
-		await userEvent.click(await screen.findByRole('radio', { name: /Needs you 1/ }))
+		await userEvent.click(await screen.findByRole('radio', { name: /Needs attention 1/ }))
 		expect(rowOf(page(), /^Booking/)).toHaveTextContent('Running, 1 part needs you')
 		expect(page().queryByRole('link', { name: /^Company website/ })).not.toBeInTheDocument()
 	})

@@ -126,19 +126,13 @@ describe('Backups', () => {
 		expect(within(list).getByText(/not in every storage/)).toBeInTheDocument()
 	})
 
-	it('V7: a number line, the 14 nights beside the restore test, one table, nothing Coming soon', async () => {
+	it('the 14 nights with where backups go beside the restore test, then one row per app', async () => {
 		api('owner')
 		renderAt('/w1/backups')
-		const sum = await screen.findByLabelText('The backups in numbers')
-		expect(sum).toHaveTextContent('Apps backed up')
-		expect(sum).toHaveTextContent('Their data')
+		const list = await screen.findByRole('region', { name: 'What is backed up' })
+		expect(await within(list).findAllByRole('article')).toHaveLength(1)
 		expect(screen.getByRole('list', { name: 'The last 14 nights' }).children).toHaveLength(14)
-		const table = await screen.findByRole('table', { name: 'What is backed up' })
-		expect(
-			within(table)
-				.getAllByRole('columnheader')
-				.map((h) => h.textContent),
-		).toEqual(['App', 'What', 'Last night', 'Size', ''])
+		expect(await screen.findByText(/^85 GB in B2 main/)).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: /Schedule and storage/ })).toHaveAttribute(
 			'href',
 			'/w1/settings/backups',
@@ -147,10 +141,31 @@ describe('Backups', () => {
 		expect(screen.queryByLabelText(/Download a dump/)).not.toBeInTheDocument()
 	})
 
+	it('narrows to databases or files, and finds an app or a database by name', async () => {
+		const services = [
+			...COVERAGE.services,
+			{ ...COVERAGE.services[0], serviceId: 'a2', name: 'blog-web', projectId: 'p2', project: 'Blog' },
+		]
+		api('owner', { [`GET ${W}/backups/coverage`]: { body: { services } } })
+		renderAt('/w1/backups')
+		const list = await screen.findByRole('region', { name: 'What is backed up' })
+		await within(list).findByRole('article', { name: 'Blog' })
+		await userEvent.click(within(list).getByRole('radio', { name: 'Databases' }))
+		expect(within(list).queryByRole('article', { name: 'Blog' })).not.toBeInTheDocument()
+		expect(within(list).getByRole('article', { name: 'Shop' })).toBeInTheDocument()
+		await userEvent.click(within(list).getByRole('radio', { name: 'File storage' }))
+		expect(within(list).getAllByRole('article')).toHaveLength(2)
+		const find = screen.getByRole('searchbox', { name: 'Find an app or database' })
+		await userEvent.type(find, 'shop-db')
+		expect(within(list).queryByRole('article', { name: 'Blog' })).not.toBeInTheDocument()
+		await userEvent.type(find, 'zzz')
+		expect(within(list).getByText(/^No matching backups\./)).toBeInTheDocument()
+	})
+
 	it('the lead is the schedule alone; the nights carry the last-night line and a dashboard tooltip', async () => {
 		api('owner')
 		renderAt('/w1/backups')
-		await screen.findByLabelText('The backups in numbers')
+		await screen.findByRole('list', { name: 'The last 14 nights' })
 		expect(screen.getByRole('heading', { level: 1, name: 'Backups' }).parentElement).not.toHaveTextContent(
 			/Last night every one finished/,
 		)
@@ -171,7 +186,7 @@ describe('Backups', () => {
 			},
 		})
 		renderAt('/w1/backups')
-		const table = await screen.findByRole('table', { name: 'What is backed up' })
+		const table = await screen.findByRole('region', { name: 'What is backed up' })
 		expect(await within(table).findByText('50%')).toBeInTheDocument()
 		expect(within(table).getByRole('meter', { name: 'Shop backup' })).toHaveAttribute('aria-valuenow', '50')
 	})
@@ -475,13 +490,11 @@ describe('Backups', () => {
 		}
 		api('owner', { [`GET ${W}/backups/coverage`]: { body: sized } })
 		renderAt('/w1/backups')
-		const table = await screen.findByRole('table', { name: 'What is backed up' })
-		expect(await within(table).findByText('412 MB')).toBeInTheDocument()
-		expect(within(table).getByText('5.0 KB new')).toBeInTheDocument()
-		expect(within(table).getByText('1 part not measured yet')).toBeInTheDocument()
-		const sum = screen.getByLabelText('The backups in numbers')
-		expect(sum).toHaveTextContent('412 MB')
-		expect(sum).toHaveTextContent('1 part not measured yet')
+		const table = await screen.findByRole('region', { name: 'What is backed up' })
+		expect(
+			await within(table).findByText('412 MB saved, 5.0 KB new, 1 part not measured yet'),
+		).toBeInTheDocument()
+		expect(screen.getByText(/ · 412 MB of app data \(1 part not measured yet\)$/)).toBeInTheDocument()
 	})
 
 	it('Test a restore is no longer Coming soon in Settings, Backups', async () => {

@@ -1,14 +1,12 @@
-// Alerts, V7 (redesign/v7 views/lists7.js VIEWS.alerts): a number line, then each
-// open problem as a flat strip with its cause and its fix as buttons (the same
-// strip as Home's), or "All clear."; then what ended in the last 7 days as a
-// lined-up table beside What raises an alert, with a link to where alerts go.
-// Quieting a problem and turning its rule off are buttons on the problem itself
-// (the owner's default, 2026-11-23). The assistant's proposed fixes (Waiting for
-// your OK) are not built, so they are not drawn.
+// Alerts, v10 (redesign/v10 events.js VIEWS.alerts, opened with ?now=1): what is open, worst first,
+// each with how loud it is, its cause and its fix as buttons; or what ended in the last 7 days.
+// Beside it, what raises an alert, and a button to where alerts go. Quieting a problem and turning
+// its rule off are buttons on the problem itself (the owner's default, 2026-11-23). The assistant's
+// suggestions and quiet hours are not built, so they are not drawn.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
-import { ArrowRightIcon, CircleCheckIcon, EllipsisIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { EllipsisIcon } from 'lucide-react'
+import { useEffect, useId, useState } from 'react'
 import { toast } from 'sonner'
 import {
 	type Alert,
@@ -20,14 +18,14 @@ import {
 	snoozeAlert,
 	USUAL_NOTE,
 } from '@/api/alerts'
+import { projectsQuery } from '@/api/apps'
 import { AskButton } from '@/assistant/Dock'
 import { Confirm } from '@/components/confirm'
-import { LinedTable } from '@/components/lined-table'
+import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { ListHead } from '@/components/list-head'
-import { PageSum } from '@/components/page-sum'
-import { ProblemStrip } from '@/components/problem-strip'
-import { MORE, Section } from '@/components/section'
+import { PageHead, PanelBar, PanelNote } from '@/components/page-head'
+import { Jump, Panel, StateBadge, SymbolTile } from '@/components/panel'
+import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
@@ -37,9 +35,10 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { when } from '@/lib/format'
+import { agoTiny, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AlertFix, fixOf } from '@/routes/alerts/alert-fix'
+import { AppTile } from '@/routes/apps/app-header'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const ORDER: Severity[] = ['outage', 'action', 'advisory']
@@ -58,107 +57,128 @@ export function lasted(from: string, to?: string | null): string {
 const quietNow = (a: Alert) =>
 	a.snoozedTillResolved || (a.snoozedUntil != null && Date.parse(a.snoozedUntil) > Date.now())
 
+/** The apps by each of their parts' ids, for an alert's mark. */
+function useAppOfPart(ws: string): Map<string, string> {
+	const projects = useQuery(projectsQuery(ws))
+	return new Map(
+		(projects.data ?? []).flatMap((p) =>
+			p.environments.flatMap((e) => e.services.map((s) => [s.id, p.name] as const)),
+		),
+	)
+}
+
 /** The Alerts page. */
 export function AlertsPage() {
 	const w = useCurrentWorkspace()
 	const open = useQuery(alertsQuery(w.id, 'open'))
 	const ended = useQuery(alertsQuery(w.id, 'resolved'))
+	const apps = useAppOfPart(w.id)
+	const [tab, setTab] = useState<'open' | 'resolved'>('open')
 	const list = [...(open.data ?? [])].sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity))
-	const n = list.length
-	// What ended in the last 7 days, newest first (the drawing's "Ended, 7 days").
+	// What ended in the last 7 days, newest first.
 	const week = (ended.data ?? []).filter(
 		(a) => Date.now() - Date.parse(a.resolvedAt ?? a.openedAt) < 7 * 86_400_000,
 	)
-	const lead = open.isError
-		? 'Alerts could not be read.'
-		: !open.data
-			? 'Looking at what is open…'
-			: n
-				? `${n} thing${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} you, each with its cause and its fix.`
-				: 'Nothing needs you.'
-	const wake = list.filter((a) => (a.level ?? (a.severity === 'outage' ? 'wake' : 'x')) === 'wake').length
+	const q = tab === 'open' ? open : ended
 	return (
-		<div>
-			<ListHead title="Alerts" lead={lead} />
-			<PageSum
-				label="The alerts in numbers"
-				className="mt-5.5"
-				items={[
-					{ label: 'Open', value: n, tone: n > 0 ? 'text-err-ink' : undefined },
-					{ label: 'Wake me', value: wake },
-					{ label: 'Ended, 7 days', value: ended.data ? week.length : '—' },
-				]}
-			/>
-			<div className="@container mt-6 grid gap-6">
-				{open.data && n === 0 ? (
-					<p className="flex flex-wrap items-baseline gap-x-2.5 text-head">
-						<CircleCheckIcon className="size-4.5 self-center text-ok-ink" aria-hidden="true" />
-						<b className="font-semibold">All clear.</b>
-						<span className="text-ink-2">Stackstead is watching every app and server.</span>
-					</p>
-				) : (
-					<div className="grid gap-2.5">
-						{list.map((a) => (
-							<OpenProblem
-								key={a.id}
-								a={a}
-								explainedBy={list.find((x) => x.id === a.cause?.causedBy)?.name}
-							/>
-						))}
-					</div>
-				)}
-				<div className="grid grid-cols-1 gap-x-12 gap-y-9 @split:grid-cols-map">
-					<Section title="Ended" count={ended.data ? week.length : undefined} className="min-w-0">
-						{ended.data && (
-							<LinedTable
-								label="Ended"
-								rows={week}
-								rowKey={(a) => a.id}
-								empty="Nothing ended in the last 7 days."
-								cols={[
-									{
-										id: 'what',
-										role: 'name',
-										h: 'What',
-										w: 'minmax(0, 1fr)',
-										cell: (a) => (
-											<span className="flex min-w-0 items-center gap-2.5">
-												<CircleCheckIcon className="size-4.5 shrink-0 text-ink-3" aria-hidden="true" />
-												<span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-													<b className="font-semibold text-ink">{a.title}</b>
-													<small className="block w-full text-xs leading-normal text-ink-3">
-														{a.what} Lasted {lasted(a.openedAt, a.resolvedAt)}.
-													</small>
-												</span>
-											</span>
-										),
-									},
-									{
-										id: 'loud',
-										h: 'How loud',
-										w: '130px',
-										cell: (a) => <LevelTag severity={a.severity} level={a.level} />,
-									},
-									{ id: 'when', h: 'When', w: '120px', cell: (a) => when(a.resolvedAt ?? a.openedAt) },
-								]}
-							/>
-						)}
-					</Section>
-					<Section
-						title="What raises an alert"
-						className="min-w-0"
-						action={
-							<Go href={`/${w.id}/settings/alerts`} className={MORE}>
-								Where they go
-								<ArrowRightIcon className="size-3.5" aria-hidden="true" />
-							</Go>
-						}
-					>
-						<RuleList />
-					</Section>
-				</div>
+		<div className="@container/page tracking-body">
+			<PageHead title="Alerts">
+				<Go
+					href={`/${w.id}/settings/alerts`}
+					data-v7="notify"
+					className={buttonVariants({ variant: 'outline' })}
+				>
+					<Glyph name="sliders" size="sm" />
+					Notifications
+				</Go>
+			</PageHead>
+			<div className="grid min-w-0 grid-cols-pair items-start gap-5 @max-dash-m/page:grid-cols-pair-m @max-dash-m/page:gap-3.5 @max-pair/page:grid-cols-1 max-page:gap-3.75">
+				<Panel label={tab === 'open' ? 'Open alerts' : 'Resolved alerts'} v7="cases">
+					<PanelBar v7="cases-head">
+						<Seg
+							label="Show"
+							value={tab}
+							onChange={setTab}
+							small
+							options={[
+								['open', `Open${open.data ? ` · ${list.length}` : ''}`],
+								['resolved', `Resolved${ended.data ? ` · ${week.length}` : ''}`],
+							]}
+						/>
+						<Jump href={`/${w.id}/activity`}>Activity</Jump>
+					</PanelBar>
+					{q.isPending ? (
+						<PanelNote status>
+							{tab === 'open' ? 'Looking at what is open…' : 'Looking at what ended…'}
+						</PanelNote>
+					) : q.isError ? (
+						<PanelNote>
+							<p className="mb-3 text-ink-2">Alerts could not be read. {q.error.message}</p>
+							<Button size="sm" variant="outline" onClick={() => q.refetch()}>
+								Try again
+							</Button>
+						</PanelNote>
+					) : tab === 'open' ? (
+						list.length === 0 ? (
+							<PanelNote>
+								<Glyph name="okc" className="mr-1.5 inline-block align-text-bottom text-ok-ink" />
+								<b className="font-name text-ink">All clear.</b> Stackstead is watching every app and server.
+							</PanelNote>
+						) : (
+							list.map((a) => (
+								<OpenProblem
+									key={a.id}
+									a={a}
+									app={a.serviceId ? apps.get(a.serviceId) : undefined}
+									explainedBy={list.find((x) => x.id === a.cause?.causedBy)?.name}
+								/>
+							))
+						)
+					) : week.length === 0 ? (
+						<PanelNote>Nothing ended in the last 7 days.</PanelNote>
+					) : (
+						<>
+							{week.map((a) => (
+								<EndedProblem key={a.id} a={a} />
+							))}
+							<p className="border-t border-line px-5.5 py-3 text-note text-ink-3 @max-dash-m/page:px-4">
+								What ended in the last 7 days.
+							</p>
+						</>
+					)}
+				</Panel>
+				<Panel title="When alerts fire" v7="rules">
+					<RuleList />
+				</Panel>
 			</div>
 		</div>
+	)
+}
+
+/** One alert's block in the list (redesign/v10 .cases8 article). */
+const CASE = 'border-t border-line px-5.5 py-4.25 @max-dash-m/page:px-4'
+
+/** One alert that ended: how loud it was, when it ended, what it was and how long it lasted. */
+function EndedProblem({ a }: { a: Alert }) {
+	const id = useId()
+	return (
+		<article aria-labelledby={id} data-v7="case" className={CASE}>
+			<div data-v7="severity" className="mb-2.5 flex items-center justify-between gap-2.5">
+				<span className="flex flex-wrap items-center gap-2">
+					<StateBadge tone="ok">Resolved</StateBadge>
+					<LevelTag severity={a.severity} level={a.level} />
+				</span>
+				<time dateTime={a.resolvedAt ?? a.openedAt} className="text-tag text-ink-3 tabular-nums">
+					{when(a.resolvedAt ?? a.openedAt)}
+				</time>
+			</div>
+			<h3 id={id} className="text-sline font-name wrap-anywhere">
+				{a.title}
+			</h3>
+			<p className="mt-1.25 text-more leading-relaxed text-ink-2">
+				{a.what} Lasted {lasted(a.openedAt, a.resolvedAt)}.
+			</p>
+		</article>
 	)
 }
 
@@ -176,24 +196,27 @@ const FIRST = [
 function RuleList() {
 	return (
 		<>
-			<ul className="m-0 grid list-none p-0">
+			<ul className="m-0 list-none p-0">
 				{FIRST.map((k) => {
 					const [name, ...rest] = RULES[k].split('. ')
 					return (
-						<li key={k} className="grid gap-0.5 border-t border-line py-2.5 text-more first:border-t-0">
-							<b className="font-medium">{name}</b>
-							<span className="text-note text-ink-3">{rest.join('. ')}</span>
+						<li key={k} data-v7="rule" className="border-t border-line px-5.5 py-2.5 @max-dash-m/page:px-4">
+							<b className="block text-more font-name">{name}</b>
+							<span className="mt-0.25 block text-note text-ink-2">{rest.join('. ')}</span>
 						</li>
 					)
 				})}
 			</ul>
-			<p className="mt-2.5 text-ink-3">{USUAL_NOTE}</p>
+			<p className="border-t border-line px-5.5 py-3.5 text-tag text-ink-2 @max-dash-m/page:px-4">
+				{USUAL_NOTE}
+			</p>
 		</>
 	)
 }
 
 /** One open problem: what is wrong, its cause, and its fix as buttons; quiet and the rule in More. */
-function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
+function OpenProblem({ a, app, explainedBy }: { a: Alert; app?: string; explainedBy?: string }) {
+	const titleId = useId()
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
 	const asked = useRouterState({ select: (s) => (s.location.search as { alert?: string }).alert })
@@ -233,38 +256,60 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 		.filter(Boolean)
 		.join(' ')
 	return (
-		<div
+		<article
 			id={`alert-${a.id}`}
-			className={cn(
-				'scroll-mt-20 border-line not-first:border-t',
-				asked === a.id && '-mx-3 rounded-xl px-3 ring-2 ring-brand/30',
-			)}
+			aria-labelledby={titleId}
+			data-tone={a.severity === 'outage' ? 'err' : 'warn'}
+			data-v7="case"
+			className={cn(CASE, 'scroll-mt-20', asked === a.id && 'bg-brand-soft')}
 		>
-			<ProblemStrip
-				tone={a.severity === 'outage' ? 'err' : 'warn'}
-				title={
-					a.link ? (
-						<Go href={a.link} className="hover:underline">
-							{a.title}
-						</Go>
+			<div data-v7="severity" className="mb-2.5 flex items-center justify-between gap-2.5">
+				<LevelTag severity={a.severity} level={a.level} />
+				<time dateTime={a.openedAt} title={when(a.openedAt)} className="text-tag text-ink-3 tabular-nums">
+					{agoTiny(a.openedAt)}
+				</time>
+			</div>
+			<div data-v7="case-top" className="flex items-center gap-2.75">
+				<span aria-hidden="true" className="relative inline-grid shrink-0">
+					{app ? (
+						<AppTile name={app} mark />
 					) : (
-						a.title
-					)
-				}
-				tag={<LevelTag severity={a.severity} level={a.level} />}
-				cause={
-					<>
-						{cause}
-						{likely} {a.todo}
-						<span className="mt-0.5 block text-note text-ink-3">{facts}</span>
-					</>
-				}
-			>
+						<SymbolTile
+							name={a.subjectKind === 'server' ? 'server' : 'alert'}
+							tone={a.severity === 'outage' ? 'err' : 'warn'}
+							className="size-7.75 rounded-9"
+						/>
+					)}
+					<i
+						className={cn(
+							'absolute -right-px -bottom-px size-2.5 rounded-pill ring-2 ring-surface',
+							a.severity === 'outage' ? 'bg-err' : 'bg-warn',
+						)}
+					/>
+				</span>
+				<div className="min-w-0">
+					<h3 id={titleId} data-v7="case-t" className="text-sec leading-issue font-name wrap-anywhere">
+						{a.link ? (
+							<Go href={a.link} className="hover:text-brand">
+								{a.title}
+							</Go>
+						) : (
+							a.title
+						)}
+					</h3>
+					<small className="block text-note leading-small8 wrap-anywhere text-ink-3">{facts}</small>
+				</div>
+			</div>
+			<p data-v7="case-p" className="mt-1.25 max-w-180 text-more leading-relaxed text-ink-2">
+				{cause}
+				{likely} {a.todo}
+			</p>
+			<footer data-v7="case-foot" className="mt-3.75 flex flex-wrap items-center gap-2.5">
 				{fix ? (
 					<AlertFix ws={w.id} alert={a} fix={fix} />
 				) : (
 					a.cause?.action && (
-						<Go href={a.cause.action.link} className={buttonVariants({ size: 'sm' })}>
+						<Go href={a.cause.action.link} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
 							{/* A database's memory is an admin's to change: anyone else is only taken to it (#1992). */}
 							{a.fix?.database ? 'Open it' : a.cause.action.label}
 						</Go>
@@ -307,7 +352,7 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 						</DropdownMenuContent>
 					</DropdownMenu>
 				)}
-			</ProblemStrip>
+			</footer>
 			<Confirm
 				open={muting}
 				onOpenChange={setMuting}
@@ -316,7 +361,7 @@ function OpenProblem({ a, explainedBy }: { a: Alert; explainedBy?: string }) {
 				action="Turn it off"
 				onConfirm={() => mute.mutateAsync()}
 			/>
-		</div>
+		</article>
 	)
 }
 

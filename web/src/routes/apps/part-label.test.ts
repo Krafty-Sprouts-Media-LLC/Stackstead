@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { partLabel } from '@/routes/apps/AppsPage'
+import { partLabel } from '@/routes/apps/app-state'
 
 describe('partLabel', () => {
 	it('names a database by its engine and major version', () => {

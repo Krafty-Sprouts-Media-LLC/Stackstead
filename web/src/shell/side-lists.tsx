@@ -16,8 +16,8 @@ import { Dot, type DotTone } from '@/components/dot'
 import { Glyph } from '@/components/glyph'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
-import { appState } from '@/routes/apps/AppsPage'
 import { AppTile } from '@/routes/apps/app-header'
+import { appState } from '@/routes/apps/app-state'
 import {
 	type BackupNote,
 	mainEnv,
