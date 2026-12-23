@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- **Addresses** opens again when one of your domains has no DNS record, or its name could not be looked up for a moment. The whole page showed "Something went wrong on this page" instead of saying which domain to fix (#2137).
+
 ## [2.11.0] - 2026-12-23
 
 Settings in the new design. Update with the **Update** button; helpers update themselves.

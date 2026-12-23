@@ -4,6 +4,7 @@ package domains_test
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"strings"
 	"testing"
@@ -49,6 +50,19 @@ func TestCheck_RecognisesCloudflareProxy(t *testing.T) {
 	}
 	if r := domains.Check(context.Background(), dns, "away.example.com", ours); r.State != domains.Elsewhere || !strings.Contains(r.Fix, "198.51.100.9") {
 		t.Fatalf("elsewhere = %+v", r)
+	}
+}
+
+// The dashboard's Addresses page reads the list's length: a name with no record is an empty list,
+// never null, which stopped the whole page.
+func TestCheck_MissingRecordIsAnEmptyList(t *testing.T) {
+	r := domains.Check(context.Background(), fakeDNS{}, "shop.example.com", []net.IP{net.ParseIP("203.0.113.7")})
+	b, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"records":[]`) {
+		t.Fatalf("records is not an empty list: %s", b)
 	}
 }
 
