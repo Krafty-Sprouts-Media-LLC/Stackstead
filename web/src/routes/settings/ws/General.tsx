@@ -5,9 +5,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '@/api/client'
+import { WorkspaceLetters } from '@/components/icon-mark'
 import { SidePanel } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
 import type { Line } from '@/routes/settings/engine'
+import { useIconLine } from '@/routes/settings/IconEditor'
 import { ConnectCloudflare, domainsOf, IntegrationsSettings } from '@/routes/settings/IntegrationsSettings'
 import { integrationsQuery } from '@/routes/settings/queries'
 import { workspaceSettingsQuery } from '@/routes/settings/ws/queries'
@@ -27,6 +29,11 @@ export function useGeneral(): { lines: Line[]; dialogs: React.ReactNode } {
 	const zones = cf.flatMap(domainsOf)
 	const refresh = () => qc.invalidateQueries({ queryKey: ['workspace-settings', w.id] })
 	const notAdmin = admin ? undefined : 'Owners and admins change it.'
+	const logo = useIconLine(
+		{ kind: 'workspace', name: w.name },
+		(cls) => <WorkspaceLetters name={w.name} className={cls} />,
+		notAdmin,
+	)
 
 	const lines: Line[] = [
 		{
@@ -101,6 +108,7 @@ export function useGeneral(): { lines: Line[]; dialogs: React.ReactNode } {
 				</span>
 			),
 		})
+	lines.splice(1, 0, logo.line)
 	lines.push({
 		k: 'tz',
 		label: 'Times are shown in',
@@ -119,6 +127,7 @@ export function useGeneral(): { lines: Line[]; dialogs: React.ReactNode } {
 		lines,
 		dialogs: admin && (
 			<>
+				{logo.panel}
 				<ConnectCloudflare w={w} open={connecting} onOpenChange={setConnecting} />
 				<SidePanel
 					open={connections}

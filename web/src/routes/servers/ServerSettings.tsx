@@ -4,9 +4,17 @@
 // the owners' switch for terminals on the server (Phase 9). Each line saves by
 // itself. Lines Stackstead does not manage on a server yet are marked Coming
 // soon; what the proxy always does is said as it is.
+
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { BrushCleaningIcon, HammerIcon, LockIcon, ShieldIcon, TriangleAlertIcon } from 'lucide-react'
+import {
+	BrushCleaningIcon,
+	HammerIcon,
+	LockIcon,
+	PencilIcon,
+	ShieldIcon,
+	TriangleAlertIcon,
+} from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { projectsQuery } from '@/api/apps'
@@ -14,9 +22,11 @@ import { api } from '@/api/client'
 import type { Server } from '@/api/types'
 import { useMe } from '@/auth/session'
 import { Confirm } from '@/components/confirm'
+import { ServerSymbol } from '@/components/icon-mark'
 import { gb } from '@/lib/format'
 import { LoadLine } from '@/routes/servers/fleet'
 import type { Line, SettingsSection } from '@/routes/settings/engine'
+import { useIconLine } from '@/routes/settings/IconEditor'
 import { SettingsAside } from '@/routes/settings/settings-aside'
 import { SettingsPane } from '@/routes/settings/settings-pane'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
@@ -58,6 +68,11 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 	).length
 	const refresh = () => qc.invalidateQueries({ queryKey: ['servers', w.id] })
 	const notAdmin = admin ? undefined : 'Owners and admins change it.'
+	const iconLine = useIconLine(
+		{ kind: 'server', id: s.id, name: s.name },
+		(cls) => <ServerSymbol className={cls} />,
+		notAdmin,
+	)
 	const b = s.builds
 	const SOON = 'Stackstead does not manage this on a server yet.'
 
@@ -330,7 +345,8 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 					},
 				]
 
-	const danger: Line[] = [
+	const naming: Line[] = [
+		iconLine.line,
 		{
 			k: 'name',
 			label: 'Rename the server',
@@ -344,7 +360,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 				const n = String(v).toLowerCase()
 				if (!NAME.test(n)) throw new Error('Lowercase letters, numbers and dashes, up to 31.')
 				await api(path, { method: 'PATCH', body: { name: n } })
-				await refresh()
+				await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ['icons', w.id] })])
 				// The address carries the name (#1920): move to the new one, replacing the dead
 				// address so Back does not return to it, on the section that was open.
 				if (n !== s.name)
@@ -356,6 +372,9 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 					})
 			},
 		},
+	]
+
+	const danger: Line[] = [
 		{ k: 'reboot', label: 'Restart the server', type: 'action', cta: 'Restart', soon: SOON },
 		{
 			k: 'remove',
@@ -374,6 +393,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 		{ id: 'proxy', name: 'Proxy & certificates', icon: LockIcon, glyph: 'lock', lines: proxy },
 		{ id: 'security', name: 'Security', icon: ShieldIcon, glyph: 'shield', lines: security },
 		{ id: 'builds', name: 'Builds', icon: HammerIcon, glyph: 'hammer', lines: builds },
+		{ id: 'name', name: 'Name & icon', icon: PencilIcon, glyph: 'pencil', lines: naming },
 		{
 			id: 'danger',
 			name: 'Danger zone',
@@ -386,6 +406,7 @@ export function ServerSettings({ s, sec }: { s: Server & { builds?: ServerBuilds
 
 	return (
 		<>
+			{iconLine.panel}
 			<SettingsPane
 				of={{
 					title: 'Server settings',

@@ -88,9 +88,10 @@ describe('API tokens', () => {
 		api('owner', () => [], { [`GET ${W}/projects`]: ON_GITHUB })
 		await openPanel()
 		await userEvent.click((await screen.findAllByRole('button', { name: 'New token' }))[0])
-		const dialog = await screen.findByRole('dialog')
-		await userEvent.click(within(dialog).getByRole('radio', { name: /Deploy/ }))
-		expect(within(dialog).queryByRole('radio', { name: /web/ })).not.toBeInTheDocument()
+		const dialog = await screen.findByRole('dialog', { name: 'New token' })
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Deploy' }))
+		expect(within(dialog).queryByRole('button', { name: /Shop/ })).not.toBeInTheDocument()
+		expect(within(dialog).getByText('Nothing here for a token to deploy yet.')).toBeInTheDocument()
 	})
 
 	it('a deploy token of an app built on its server has no such note, and the picker never offers the app as a whole (#1800)', async () => {
@@ -99,10 +100,13 @@ describe('API tokens', () => {
 		await screen.findByText('github-actions')
 		expect(screen.queryByText(/builds on GitHub/)).not.toBeInTheDocument()
 		await userEvent.click((await screen.findAllByRole('button', { name: 'New token' }))[0])
-		const dialog = await screen.findByRole('dialog')
-		await userEvent.click(within(dialog).getByRole('radio', { name: /Deploy/ }))
-		expect(within(dialog).getByRole('radio', { name: /web/ })).toBeInTheDocument()
-		expect(within(dialog).queryByRole('radio', { name: /^Shop$|whole app|The app/i })).not.toBeInTheDocument()
+		const dialog = await screen.findByRole('dialog', { name: 'New token' })
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Deploy' }))
+		await userEvent.click(within(dialog).getByRole('button', { name: /^Shop/ }))
+		const list = within(dialog).getByRole('list', { name: 'What it may deploy' })
+		// The app opens to its one part; the app itself is only the way in.
+		expect(within(list).getByRole('button', { name: 'web, part of Shop' })).toBeInTheDocument()
+		expect(within(list).getAllByRole('button')).toHaveLength(2)
 	})
 
 	it('token shown once', async () => {
@@ -118,7 +122,7 @@ describe('API tokens', () => {
 		await openPanel()
 		expect(await screen.findByText('No tokens yet')).toBeInTheDocument()
 		await userEvent.click(screen.getAllByRole('button', { name: 'New token' })[0])
-		const dialog = await screen.findByRole('dialog')
+		const dialog = await screen.findByRole('dialog', { name: 'New token' })
 		await userEvent.type(within(dialog).getByLabelText('Name'), 'laptop')
 		await userEvent.click(within(dialog).getByRole('radio', { name: /Never/ }))
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Create token' }))
@@ -142,10 +146,16 @@ describe('API tokens', () => {
 		})
 		await openPanel()
 		await userEvent.click((await screen.findAllByRole('button', { name: 'New token' }))[0])
-		const dialog = await screen.findByRole('dialog')
-		await userEvent.click(within(dialog).getByRole('radio', { name: /Deploy/ }))
+		const dialog = await screen.findByRole('dialog', { name: 'New token' })
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Deploy' }))
 		await userEvent.type(within(dialog).getByLabelText('Name'), 'ci')
-		await userEvent.click(within(dialog).getByRole('radio', { name: /web/ }))
+		expect(within(dialog).getByRole('button', { name: 'Create token' })).toBeDisabled()
+		// Found by typing, without opening the app first.
+		await userEvent.type(within(dialog).getByRole('searchbox', { name: 'Find an app or a part' }), 'shop we')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'web, part of Shop' }))
+		// The list folds to the one chosen, with the keyboard on Change.
+		expect(within(dialog).queryByRole('searchbox')).not.toBeInTheDocument()
+		expect(within(dialog).getByRole('button', { name: 'Change' })).toHaveFocus()
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Create token' }))
 		await screen.findByText('ss_d_x')
 		expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
@@ -188,6 +198,7 @@ describe('API tokens', () => {
 		}
 		const projects = structuredClone(PROJECTS)
 		Object.assign(projects.body.projects[0].environments[0], { groups: [{ id: 'g1', name: 'storefront' }] })
+		Object.assign(projects.body.projects[0].environments[0].services[0], { groupId: 'g1' })
 		api('owner', () => [{ ...MINE, ownerEmail: 'k@example.com' }, GROUP], { [`GET ${W}/projects`]: projects })
 		await openPanel()
 		const row = (await screen.findByText('release-ci')).closest('li') as HTMLElement
@@ -196,10 +207,16 @@ describe('API tokens', () => {
 		const mine = screen.getByText('laptop').closest('li') as HTMLElement
 		expect(within(mine).getByText('You')).toBeInTheDocument()
 		await userEvent.click(screen.getAllByRole('button', { name: 'New token' })[0])
-		const dialog = await screen.findByRole('dialog')
-		await userEvent.click(within(dialog).getByRole('radio', { name: /Deploy/ }))
+		const dialog = await screen.findByRole('dialog', { name: 'New token' })
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Deploy' }))
+		await userEvent.click(within(dialog).getByRole('button', { name: /^Shop/ }))
 		expect(
-			within(dialog).getByRole('radio', { name: 'Group: storefront (Shop / production)' }),
+			within(dialog).getByRole('button', { name: 'storefront, deploy group of Shop' }),
+		).toBeInTheDocument()
+		// Its part deploys with it: a token for the part alone would be refused.
+		expect(within(dialog).getByRole('button', { name: 'web, part of Shop' })).toBeDisabled()
+		expect(
+			within(dialog).getByText('Deploys with its group, storefront: choose the group'),
 		).toBeInTheDocument()
 	})
 

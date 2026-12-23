@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react'
 import { Dot, type DotTone } from '@/components/dot'
 import { Glyph } from '@/components/glyph'
+import { ServerMark } from '@/components/icon-mark'
 import { Go } from '@/components/link'
 import { cn } from '@/lib/utils'
 import { AppTile } from '@/routes/apps/app-header'
@@ -108,7 +109,7 @@ function CardName({ c }: { c: ServerCard }) {
 	const word = c.word ?? (c.tone === 'ok' ? 'Online' : c.tone === 'err' ? 'Not reporting' : '')
 	return (
 		<>
-			<ServerTile />
+			<ServerTile name={c.name} />
 			<span className="truncate" title={c.name}>
 				{c.name}
 			</span>
@@ -119,15 +120,8 @@ function CardName({ c }: { c: ServerCard }) {
 }
 
 /** A server's mark (redesign/v10 serverMark82): its icon on the brand's soft tile. */
-export function ServerTile() {
-	return (
-		<span
-			aria-hidden
-			className="grid size-5.5 shrink-0 place-items-center rounded-6 bg-brand-soft text-brand"
-		>
-			<Glyph name="server" className="size-3.5" />
-		</span>
-	)
+export function ServerTile({ name }: { name?: string }) {
+	return <ServerMark name={name} className="size-5.5 rounded-6" glyph="size-3.5" />
 }
 
 /** One server on the map, with the apps that run on it. */
@@ -157,7 +151,7 @@ export function ServerMap({ hosts, addHref }: { hosts: MapHost[]; addHref?: stri
 					className="grid grid-cols-host items-center gap-8 py-2.5 @max-perf-s:grid-cols-1 @max-perf-s:gap-3.5"
 				>
 					<Go href={s.href} data-v7="map-host" className={cn(CELL, 'flex-wrap bg-brand-soft text-brand')}>
-						<ServerTile />
+						<ServerTile name={s.name} />
 						<b className="min-w-0 flex-1 truncate font-name" title={s.name}>
 							{s.name}
 						</b>

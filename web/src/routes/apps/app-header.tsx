@@ -6,12 +6,27 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { Role } from '@/api/types'
 import { Dot } from '@/components/dot'
 import { sectionIcon, useFrameSections } from '@/components/frame-sections'
+import { IconMark, useIcon } from '@/components/icon-mark'
 import { appHue, hueStyle } from '@/components/lane'
 import { Go } from '@/components/link'
 import { cn } from '@/lib/utils'
 import { atLeast } from '@/workspace'
 
-/** The app's mark (redesign/v10-refresh identity.js drawMark82): its first letter, white on the app's own colour. */
+/** An app's own mark while none is chosen: its first letter, white on a colour of its own. */
+export function LetterMark({ name, className, v7 }: { name: string; className?: string; v7?: string }) {
+	return (
+		<span
+			data-v7={v7}
+			className={cn('mark-tile grid shrink-0 place-items-center', className)}
+			style={hueStyle(appHue(name))}
+			aria-hidden="true"
+		>
+			<span className="mark-letter">{(name.trim()[0] ?? '?').toUpperCase()}</span>
+		</span>
+	)
+}
+
+/** The app's mark (redesign/v10-refresh identity.js drawMark82): the icon chosen for it (#2162), else its first letter, white on a colour of its own. */
 export function AppTile({
 	name,
 	large,
@@ -39,35 +54,30 @@ export function AppTile({
 	/** A choice in a side panel (redesign/v10-refresh drawers.css .picker8 .mark8): 33px, 10px corners. */
 	pick?: boolean
 }) {
-	return (
-		<span
-			data-v7={large ? 'tile-lg' : tiny ? 'tile-xs' : undefined}
-			className={cn(
-				'mark-tile grid shrink-0 place-items-center',
-				large
-					? 'size-11.5 rounded-13'
-					: orb
-						? 'size-13.25 rounded-card @max-orbit-m:size-11'
-						: head
-							? 'size-10 rounded-11 max-md:size-9'
-							: pick
-								? 'size-8.25 rounded-10'
-								: mark
-									? 'size-7.75 rounded-9'
-									: row
-										? 'size-5.5 rounded-chip'
-										: tiny
-											? 'size-5 rounded-chip'
-											: small
-												? 'size-7.25 rounded-lg'
-												: 'size-8.5 rounded-lg text-more',
-			)}
-			style={hueStyle(appHue(name))}
-			aria-hidden="true"
-		>
-			<span className="mark-letter">{(name.trim()[0] ?? '?').toUpperCase()}</span>
-		</span>
+	const icon = useIcon('app', name)
+	const size = cn(
+		large
+			? 'size-11.5 rounded-13'
+			: orb
+				? 'size-13.25 rounded-card @max-orbit-m:size-11'
+				: head
+					? 'size-10 rounded-11 max-md:size-9'
+					: pick
+						? 'size-8.25 rounded-10'
+						: mark
+							? 'size-7.75 rounded-9'
+							: row
+								? 'size-5.5 rounded-chip'
+								: tiny
+									? 'size-5 rounded-chip'
+									: small
+										? 'size-7.25 rounded-lg'
+										: 'size-8.5 rounded-lg text-more',
 	)
+	const own = (
+		<LetterMark name={name} className={size} v7={large ? 'tile-lg' : tiny ? 'tile-xs' : undefined} />
+	)
+	return icon ? <IconMark icon={icon} className={size} fallback={own} /> : own
 }
 
 /**

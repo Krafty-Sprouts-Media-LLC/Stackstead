@@ -16,11 +16,11 @@ description: Deploy a new image tag from GitHub Actions or any CI with a deploy 
 
 ### Make a deploy token
 
-1. In the dashboard, open **Settings, API tokens** and choose **New token**.
-2. Under **Kind**, choose **Deploy** (*For CI: it can only start deploys of one deploy group or service.*).
+1. In the dashboard, open **Settings, Your account**, then **Manage** beside **Your tokens**, and choose **New token**.
+2. Choose **Deploy** (*For GitHub Actions or another CI. It can only start deploys of one thing.*).
 3. Give it a **Name** after where it is used, for example `GitHub Actions deploy`.
-4. Under **What it may deploy**, choose the service, for example `booking-api (Booking / production)`, or a deploy group (`Group: booking-api, booking-worker (Booking / production)`). It can start deploys of this and nothing else: no logs, settings or other services.
-5. Choose when it **Expires** (**Never**, or **After** a number of days from 1 to 3650), then **Create token**.
+4. Choose after how long it **expires**: 30 days, 90 days, a year, **Never**, or **Other** for a number of days up to 3650.
+5. Under **What it may deploy**, find your app: type part of its name or a part's, or press the app to see its parts and deploy groups. Choose one part, or a deploy group to deploy its parts together. The token can start deploys of this and nothing else: no logs, settings or other apps. Then **Create token**.
 6. Copy the token (it starts with `ss_d_`). It is shown once: *Copy it now: it is not shown again.*
 
 If the service is in a deploy group, make the token for the **group**. The group's services deploy together, with its release step, so they never run different versions. A token made for one service of a group is refused, because it would deploy more than it was made for.

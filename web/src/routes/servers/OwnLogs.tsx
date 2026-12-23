@@ -225,9 +225,18 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 							<Glyph name="download" />
 						</DropdownMenuTrigger>
 						<DropdownMenuContent align="end" className="w-56">
-							<DropdownMenuItem onClick={() => copy(asText())}>Copy the lines shown</DropdownMenuItem>
-							<DropdownMenuItem onClick={() => save('log')}>Download as text (.log)</DropdownMenuItem>
-							<DropdownMenuItem onClick={() => save('csv')}>Download as a table (.csv)</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => copy(asText())}>
+								<Glyph name="copy" />
+								Copy the lines shown
+							</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => save('log')}>
+								<Glyph name="logs" />
+								Download as text (.log)
+							</DropdownMenuItem>
+							<DropdownMenuItem onClick={() => save('csv')}>
+								<Glyph name="list" />
+								Download as a table (.csv)
+							</DropdownMenuItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
 				</div>

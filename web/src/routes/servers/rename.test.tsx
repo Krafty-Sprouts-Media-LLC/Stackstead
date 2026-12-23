@@ -44,7 +44,7 @@ describe('renaming a server', () => {
 				return { body: { ok: true } }
 			},
 		})
-		const router = renderAt('/w1/servers/biokposerver/settings?sec=danger')
+		const router = renderAt('/w1/servers/biokposerver/settings?sec=name')
 		await userEvent.click(await screen.findByRole('button', { name: 'Change Rename the server' }))
 		const box = await screen.findByRole('textbox', { name: 'Rename the server' })
 		await userEvent.clear(box)
@@ -52,7 +52,7 @@ describe('renaming a server', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 		await screen.findByRole('link', { name: 'Back to biokpo' })
 		expect(router.state.location.pathname).toBe('/w1/servers/biokpo/settings')
-		expect(router.state.location.search).toMatchObject({ sec: 'danger' })
+		expect(router.state.location.search).toMatchObject({ sec: 'name' })
 		expect(screen.queryByText('Server not found')).not.toBeInTheDocument()
 	})
 })
