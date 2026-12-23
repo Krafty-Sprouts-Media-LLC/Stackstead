@@ -142,6 +142,12 @@ describe('the terminal box', () => {
 		expect(stop).toHaveTextContent(
 			'This deletes the files in the volume data (/app/storage), and nothing undoes it from here.',
 		)
+		// The terminal is dark in both themes, so the box sets its own ink (#2004).
+		expect(stop).toHaveClass('bg-term', 'text-term-ink')
+		expect(within(stop).getByRole('button', { name: 'Run it anyway' })).toHaveClass(
+			'bg-term-ink',
+			'text-term',
+		)
 		await userEvent.click(within(stop).getByRole('button', { name: 'Run it anyway' }))
 		expect(s.sent).toContainEqual({ type: 'runAnyway' })
 		expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
