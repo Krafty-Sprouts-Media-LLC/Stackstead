@@ -839,17 +839,33 @@ func refuseConverting(ctx context.Context, q db.Querier, ids ...uuid.UUID) error
 
 // unusedVolumes are those of vols that no part on server still uses.
 func (d *Deps) unusedVolumes(ctx context.Context, ws, server uuid.UUID, vols []string) ([]string, error) {
-	rows, err := d.Pool.Query(ctx, `select s.environment_id, coalesce(s.settings->'volumes', '[]') || coalesce(s.live_settings->'volumes', '[]') from services s
+	used, err := d.volumeUsers(ctx, ws, server)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, v := range vols {
+		if len(used[v]) == 0 {
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+
+// volumeUsers are the parts on server that use each volume, by what they save
+// and what they run.
+func (d *Deps) volumeUsers(ctx context.Context, ws, server uuid.UUID) (map[string][]uuid.UUID, error) {
+	rows, err := d.Pool.Query(ctx, `select s.id, s.environment_id, coalesce(s.settings->'volumes', '[]') || coalesce(s.live_settings->'volumes', '[]') from services s
 		join environments e on e.id = s.environment_id where s.workspace_id = $1 and e.server_id = $2`, ws, server)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	used := map[string]bool{}
+	used := map[string][]uuid.UUID{}
 	for rows.Next() {
-		var env uuid.UUID
+		var id, env uuid.UUID
 		var raw []byte
-		if err := rows.Scan(&env, &raw); err != nil {
+		if err := rows.Scan(&id, &env, &raw); err != nil {
 			return nil, err
 		}
 		var list []services.Volume
@@ -859,17 +875,9 @@ func (d *Deps) unusedVolumes(ctx context.Context, ws, server uuid.UUID, vols []s
 			return nil, fmt.Errorf("the volumes of a part on the server could not be read, so nothing was removed: %w", err)
 		}
 		for _, v := range list {
-			used[deploys.PartVolume(env, v)] = true
+			name := deploys.PartVolume(env, v)
+			used[name] = append(used[name], id)
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, v := range vols {
-		if !used[v] {
-			out = append(out, v)
-		}
-	}
-	return out, nil
+	return used, rows.Err()
 }

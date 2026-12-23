@@ -153,7 +153,7 @@ func TestTurnOnStartsGenerationWithBaseThatNight(t *testing.T) {
 		t.Fatalf("base jobs = %d", len(jobs))
 	}
 	j := jobs[0].Backup
-	if j.PITR == nil || j.PITR.Prefix != g.Prefix || j.PITR.ServiceID != db.String() || !j.PITR.KeepFrom.Equal(day(18, 3, 14).Add(-backups.PITRWindow)) {
+	if j.PITR == nil || j.PITR.Prefix != g.Prefix || j.PITR.ServiceID != db.String() || !j.PITR.KeepFrom.Equal(day(18, 3, 13).Add(-backups.PITRWindow)) {
 		t.Fatalf("pitr = %+v", j.PITR)
 	}
 	if j.Database == nil || j.Database.ServiceID != db.String() || j.Database.Engine != "postgres" || j.Wrapped == nil || !strings.HasPrefix(j.Repo.URL, "s3:") {

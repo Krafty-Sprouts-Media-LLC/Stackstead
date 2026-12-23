@@ -347,8 +347,10 @@ func (s *Scheduler) queueDue(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// skipStale skips runs queued for over 2 hours, saying why: what held their
-// server when something did (#1950), else that it was busy or offline.
+// skipStale skips runs that waited too long, saying why: what held their
+// server when something did (#1950), else that it was busy or offline. Too
+// long is busyWait on a server that is online, whose next run starts as soon
+// as its slot is free, and staleAfter on one away that long (#2082).
 //
 // The runs are locked in id order first (a server at a time), as an app's
 // delete locks its open runs (keepDeleted), so the two can never deadlock
@@ -371,27 +373,36 @@ func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 	seen := map[uuid.UUID]bool{}
 	for _, server := range servers {
 		cutoff := now.Add(-staleAfter)
+		// Without the key it cannot start however long it waits: said after 2 hours.
+		keyless := cutoff
 		busy := "Skipped: the server was busy or offline for over 2 hours, so this backup did not start."
 		if server != nil && s.d.online(*server) {
-			// A job this control server runs holds the slot, within its own
-			// time limit: the runs behind it wait for it (#2009), up to
-			// busyWait, instead of losing the day's backup.
-			if _, running := s.d.slots.oldest(*server); running {
-				cutoff = now.Add(-busyWait)
-			}
+			// It takes the next run as soon as its slot is free: the ones behind
+			// wait up to busyWait, whether a job holds the slot at this moment
+			// (#2009) or the last one just ended (#2082).
+			cutoff = now.Add(-busyWait)
+			busy = "Skipped: the server was busy with other backups for over 12 hours, so this backup could not start."
 			if held := s.d.heldBy(ctx, *server); held != "" {
-				busy = "Skipped: " + held + ", so this backup could not start."
-				if cutoff.Before(now.Add(-staleAfter)) {
-					busy = "Skipped: " + held + " and kept the server busy for over 12 hours, so this backup could not start."
-				}
+				busy = "Skipped: " + held + " and kept the server busy for over 12 hours, so this backup could not start."
+			}
+		} else if server != nil {
+			// A helper that reconnects, or a control server that restarted a
+			// moment ago, is no server that was away for 2 hours (#2082).
+			away, err := s.awaySince(ctx, *server)
+			if err != nil {
+				return err
+			}
+			if away.After(cutoff) {
+				cutoff = now.Add(-busyWait)
 			}
 		}
 		rows, err := s.d.Pool.Query(ctx, `update backup_runs r set status = 'skipped', finished_at = $1,
 				reason = case when `+hasCurrentWrap("r.workspace_id", "r.server_id")+`
 					then $2 else $4 end
-			from services s where s.id = r.service_id and r.status = 'queued' and r.queued_at < $3 and r.server_id is not distinct from $5
-				and r.id in (select id from backup_runs where status = 'queued' and queued_at < $3 and server_id is not distinct from $5 order by id for update)
-			returning r.workspace_id, r.service_id, s.name, r.reason`, now, busy, cutoff, noKey, server)
+			from services s where s.id = r.service_id and r.status = 'queued' and r.server_id is not distinct from $5
+				and (r.queued_at < $3 or r.queued_at < $6 and not `+hasCurrentWrap("r.workspace_id", "r.server_id")+`)
+				and r.id in (select id from backup_runs where status = 'queued' and queued_at < $6 and server_id is not distinct from $5 order by id for update)
+			returning r.workspace_id, r.service_id, s.name, r.reason`, now, busy, cutoff, noKey, server, keyless)
 		if err != nil {
 			return err
 		}
@@ -415,6 +426,20 @@ func (s *Scheduler) skipStale(ctx context.Context, now time.Time) error {
 		s.d.failingOnServer(ctx, h.ws, h.svc, h.name, h.reason)
 	}
 	return nil
+}
+
+// awaySince is when a server that is not online was last heard from; the zero
+// time when it never was.
+func (s *Scheduler) awaySince(ctx context.Context, server uuid.UUID) (time.Time, error) {
+	var at *time.Time
+	err := s.d.Pool.QueryRow(ctx, `select last_seen_at from servers where id = $1`, server).Scan(&at)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, err
+	}
+	if at == nil {
+		return time.Time{}, nil
+	}
+	return *at, nil
 }
 
 // droppedAfter is how long a run on a server that went offline keeps its
@@ -502,6 +527,8 @@ func (s *Scheduler) startRuns(ctx context.Context, now time.Time) error {
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
+			// The next one starts now, not at the next minute (#2082).
+			defer s.Kick()
 			s.runOne(context.WithoutCancel(ctx), r)
 		}()
 	}

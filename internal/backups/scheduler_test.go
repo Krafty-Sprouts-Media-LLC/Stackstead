@@ -268,6 +268,55 @@ func TestQueuedOverTwoHoursIsSkipped(t *testing.T) {
 	}
 }
 
+// #2082: an online server's queue is worked through, however slow: a run is not
+// skipped because no other holds the slot at that instant.
+func TestAnOnlineServersQueueIsNotSkipped(t *testing.T) {
+	x := newSched(t)
+	x.service(t, "shop-worker")
+	x.service(t, "shop-jobs")
+	x.tick(t, at(2, 0))
+	x.tick(t, at(4, 15))
+	x.tick(t, at(4, 16))
+	var n, skipped int
+	if err := x.pool.QueryRow(context.Background(), `select count(*) filter (where status = 'succeeded'), count(*) filter (where status = 'skipped') from backup_runs
+		where queued_at < $1`, at(2, 30)).Scan(&n, &skipped); err != nil {
+		t.Fatal(err)
+	}
+	if skipped != 0 || n != 3 {
+		t.Fatalf("%d done and %d skipped of the three queued at 02:00", n, skipped)
+	}
+}
+
+// #2082: a helper that reconnects, or a control server that restarted a moment
+// ago, is no server that was away for 2 hours.
+func TestAShortReconnectSkipsNothing(t *testing.T) {
+	x := newSched(t)
+	seen := func(at time.Time) {
+		if _, err := x.pool.Exec(context.Background(), `update servers set last_seen_at = $2 where id = $1`, x.server, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	x.f.online[x.server] = false
+	seen(at(2, 0))
+	x.tick(t, at(2, 0))
+	seen(at(4, 14))
+	x.tick(t, at(4, 15))
+	for _, r := range x.runs(t, x.app) {
+		if r.Status == backups.RunSkipped {
+			t.Fatalf("skipped a minute after the server was heard from: %q", r.Reason)
+		}
+	}
+	// Really away for over 2 hours: skipped, saying so.
+	x.tick(t, at(6, 20))
+	var said bool
+	for _, r := range x.runs(t, x.app) {
+		said = said || r.Status == backups.RunSkipped && strings.Contains(r.Reason, "offline for over 2 hours")
+	}
+	if !said {
+		t.Fatalf("runs = %+v", x.runs(t, x.app))
+	}
+}
+
 func TestReturningServerRunsOnlyFreshRuns(t *testing.T) {
 	x := newSched(t)
 	x.f.online[x.server] = false

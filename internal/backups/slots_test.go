@@ -213,14 +213,21 @@ func TestSkippedRunNamesTheBaseBackupThatHeldTheServer(t *testing.T) {
 	if _, err := x.pool.Exec(ctx, `update backup_runs set queued_at = $2 where id = $1`, r.ID, at(3, 5)); err != nil {
 		t.Fatal(err)
 	}
+	// Online, it waits its turn for 12 hours, not 2 (#2082).
 	x.tick(t, at(5, 30))
+	for _, run := range x.runs(t, x.app) {
+		if run.ID == r.ID && run.Status == backups.RunSkipped {
+			t.Fatalf("skipped after 2 hours on an online server: %q", run.Reason)
+		}
+	}
+	x.tick(t, at(15, 30))
 	var got string
 	for _, run := range x.runs(t, x.app) {
 		if run.ID == r.ID {
 			got = run.Reason
 		}
 	}
-	want := "Skipped: ingenuary's database base backup had been running on main-01 since 03:00 UTC, so this backup could not start."
+	want := "Skipped: ingenuary's database base backup had been running on main-01 since 03:00 UTC and kept the server busy for over 12 hours, so this backup could not start."
 	if got != want {
 		t.Fatalf("reason = %q\nwant     %q", got, want)
 	}
@@ -261,11 +268,11 @@ func TestSkippedRunAndBaseNameTheBackupThatHeldTheServer(t *testing.T) {
 		values ($1, $2, $3, $4, $5, 'nightly', 'queued', $6)`, uuid.New(), x.ws, db, g.ID, x.server, at(3, 6)); err != nil {
 		t.Fatal(err)
 	}
-	// 05:30 is under 10 minutes after the holder's start plus its slot: the
-	// server is online, so the run is not freed as dropped.
-	x.tick(t, at(5, 30))
+	// The server is online, so the run is not freed as dropped; the queued one
+	// waits 12 hours for it (#2082), the base backup 2.
+	x.tick(t, at(15, 30))
 	for _, run := range x.runs(t, x.app) {
-		if run.ID == queued.ID && run.Reason != "Skipped: ingenuary's database backup had been running on main-01 since 03:00 UTC, so this backup could not start." {
+		if run.ID == queued.ID && run.Reason != "Skipped: ingenuary's database backup had been running on main-01 since 03:00 UTC and kept the server busy for over 12 hours, so this backup could not start." {
 			t.Fatalf("run reason = %q", run.Reason)
 		}
 	}
