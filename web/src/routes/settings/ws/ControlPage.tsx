@@ -95,7 +95,8 @@ export function ControlPage({
 		else if (u.checkedAt) checks.push(['Updates', 'ok', `Checked ${ago(u.checkedAt)}`])
 	}
 	return (
-		<div className="@container/page tracking-body">
+		// Settings keeps v7's letter spacing until its own step (#2046 step 6).
+		<div className={cn('@container/page', tab !== 'settings' && 'tracking-body')}>
 			<MachineHead
 				name={info.data?.name ?? 'The control server'}
 				state={updating ? { tone: 'run', word: 'Updating' } : { tone: 'ok', word: 'Healthy' }}
@@ -435,7 +436,7 @@ function Overview({
 								href={`/${w.id}/servers/${s.name}`}
 								aria-label={`${s.name}, ${st.word}`}
 								data-v7="looks-row"
-								className="group grid grid-cols-looks items-center gap-3.5 border-t border-line px-5.5 py-4 text-more hover:bg-canvas @max-dash-m/page:px-4 @max-tool:grid-cols-looks-s @max-tool:gap-x-3 @max-tool:gap-y-2.5"
+								className="group grid grid-cols-looks items-center gap-3.5 border-t border-line px-5.5 py-4 text-more hover:bg-sunken @max-dash-m/page:px-4 @max-tool:grid-cols-looks-s @max-tool:gap-x-3 @max-tool:gap-y-2.5"
 							>
 								<span
 									aria-hidden="true"

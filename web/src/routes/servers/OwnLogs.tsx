@@ -163,7 +163,10 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 							['error', 'Errors'],
 						]}
 					/>
-					<form onSubmit={submit} className="min-w-0 @max-stage-s:order-last @max-stage-s:w-full">
+					<form
+						onSubmit={submit}
+						className="min-w-0 @max-stage-s:order-last @max-stage-s:flex-1 @max-stage-s:basis-30"
+					>
 						<input
 							type="search"
 							aria-label="Find in log"
@@ -183,7 +186,7 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 							setTime(e.target.value as Time)
 							setRange(null)
 						}}
-						className="h-8 min-w-0 @max-stage-s:flex-1 @max-stage-s:basis-16 rounded-lg bg-surface px-2.25 text-ui text-ink shadow-edge transition-edge outline-none focus:shadow-focus"
+						className="h-8 min-w-0 @max-stage-s:flex-1 @max-stage-s:order-last @max-stage-s:basis-30 rounded-lg bg-surface px-2.25 text-ui text-ink shadow-edge transition-edge outline-none focus:shadow-focus"
 					>
 						{TIMES.filter(([v]) => v !== 'range').map(([v, l]) => (
 							<option key={v} value={v}>

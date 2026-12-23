@@ -121,7 +121,7 @@ describe('Add server', () => {
 				true,
 			),
 		)
-		expect(await screen.findByText(/this page moves on by itself/)).toBeInTheDocument()
+		expect(await screen.findByText(/This page moves on by itself/)).toBeInTheDocument()
 		expect(screen.queryByText(/called in\./)).not.toBeInTheDocument()
 		joined = true
 		expect(await screen.findByText('app-02 called in.', {}, { timeout: 5000 })).toBeInTheDocument()

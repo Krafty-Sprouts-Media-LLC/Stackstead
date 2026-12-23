@@ -13,6 +13,7 @@ import { QuickCommands } from '@/components/places'
 import { TerminalBox } from '@/components/terminal/Terminal'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { cn } from '@/lib/utils'
 import { ServerHead, type ServerTab } from '@/routes/servers/head'
 import { OwnLogs } from '@/routes/servers/OwnLogs'
 import { useServer } from '@/routes/servers/queries'
@@ -68,7 +69,8 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 
 	const s = server.data
 	return (
-		<div className="@container/page tracking-body">
+		// Settings keeps v7's letter spacing until its own step (#2046 step 6).
+		<div className={cn('@container/page', tab !== 'settings' && 'tracking-body')}>
 			<ServerHead
 				s={s}
 				tab={tab}
