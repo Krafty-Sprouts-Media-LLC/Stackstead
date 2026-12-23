@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.17.0] - 2026-12-23
+
+Query stats no longer stop an app's deploy, and an app's own menu lists its parts. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **An app's own menu lists its parts**, on every page of the app (#2159). Each shows its state and memory; press one to see it on the Overview.
