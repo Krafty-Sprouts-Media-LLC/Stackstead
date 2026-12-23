@@ -88,7 +88,7 @@ function StorageForm({ storage, onDone }: { storage: Storage | null; onDone: () 
 			<Field label="Secret key" secret value={f.secretKey} onChange={set('secretKey')} required={!storage} />
 			{error && <FormError>{error}</FormError>}
 			<DialogFooter>
-				<Button type="button" variant="ghost" onClick={onDone}>
+				<Button type="button" variant="outline" onClick={onDone}>
 					Cancel
 				</Button>
 				<Button type="submit" disabled={save.isPending}>

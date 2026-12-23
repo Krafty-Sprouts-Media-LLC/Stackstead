@@ -151,7 +151,7 @@ export function KeyGiveDialog({
 						</div>
 					)}
 					<DialogFooter className="mt-4">
-						<Button type="button" variant="ghost" onClick={() => close(false)}>
+						<Button type="button" variant="outline" onClick={() => close(false)}>
 							Cancel
 						</Button>
 						<Button type="submit" disabled={!can}>

@@ -327,7 +327,7 @@ export function DeployDialog({
 								: 'Fix what blocks the deploy first.'}
 						</span>
 					)}
-					<Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
+					<Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>
 						Cancel
 					</Button>
 					<Button disabled={blocked || loading || busy || (useTag && !tag.trim())} onClick={deploy}>

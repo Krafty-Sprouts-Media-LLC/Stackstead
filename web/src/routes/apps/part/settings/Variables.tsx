@@ -439,7 +439,7 @@ export function AddVariable({
 					<FormError>{error}</FormError>
 				</div>
 				<DialogFooter>
-					<Button variant="ghost" onClick={() => onOpenChange(false)}>
+					<Button variant="outline" onClick={() => onOpenChange(false)}>
 						Cancel
 					</Button>
 					<Button disabled={!NAME.test(name) || busy} onClick={save}>

@@ -189,7 +189,7 @@ function ChannelDialog({
 					<DialogFooter>
 						<Button
 							type="button"
-							variant="ghost"
+							variant="outline"
 							onClick={() => {
 								setSeeded(null)
 								onClose()

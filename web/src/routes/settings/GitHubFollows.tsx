@@ -130,7 +130,7 @@ function AskAgain({
 						</div>
 					)}
 					<DialogFooter className="mt-4">
-						<Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+						<Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
 							Cancel
 						</Button>
 						<Button type="submit" disabled={!can}>

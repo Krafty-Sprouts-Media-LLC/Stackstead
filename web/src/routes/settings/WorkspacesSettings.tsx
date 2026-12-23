@@ -187,7 +187,7 @@ function NewWorkspace({ close }: { close: () => void }) {
 				</div>
 				<FormError>{create.error?.message}</FormError>
 				<DialogFooter>
-					<Button type="button" variant="ghost" onClick={close}>
+					<Button type="button" variant="outline" onClick={close}>
 						Cancel
 					</Button>
 					<Button type="submit" disabled={!ok || create.isPending}>

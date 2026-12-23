@@ -207,7 +207,7 @@ function StorageDialog({
 						{!warning && (
 							<Button
 								type="button"
-								variant="ghost"
+								variant="outline"
 								onClick={() => {
 									setSeeded(null)
 									onOpenChange(false)

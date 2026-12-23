@@ -262,7 +262,7 @@ function AddEnvironment({
 				<FormError>{add.error?.message}</FormError>
 			</form>
 			<Foot>
-				<Button variant="ghost" onClick={close}>
+				<Button variant="outline" onClick={close}>
 					Cancel
 				</Button>
 				<Button type="submit" form="add-env" disabled={!slug || taken || !chosen || add.isPending}>
