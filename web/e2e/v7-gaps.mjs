@@ -64,7 +64,8 @@ for (const side of ['d', 'l']) {
 				: `http://localhost:5173/krafty-sprouts-media${l}`,
 		)
 		await p.waitForTimeout(side === 'd' ? 900 : 2000)
-		;(out[n] ??= {})[side] = await p.evaluate(words)
+		out[n] ??= {}
+		out[n][side] = await p.evaluate(words)
 	}
 }
 const norm = (s) =>
