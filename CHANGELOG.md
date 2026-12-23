@@ -15,6 +15,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
   - **Updates** shows the version you run and the one on offer in one banner, the steps of an update, your servers and their helpers, and the settings in short. **Release notes** opens what changed. **Edit** opens when updates install, which versions, and where they come from.
   - **Add a server** keeps the name, the command and the wait in one place, with how far you are beside it.
 
+## [2.13.0] - 2026-12-23
+
+Signing in and coming back from GitHub in the new design. Update with the **Update** button; helpers update themselves.
+
+### Changes
+
 - **Signing in, back from GitHub and a missing page in the new design** (#2046, step 7 of the v10 redesign, its second part).
   - **Signing in**, the two-step code, a forgotten password, a new password, first setup and an invitation share one new page, with a picture beside the form. The eye in a password box shows what you typed. Light or dark colours can be chosen before signing in.
   - Some buttons have new names: **Create workspace** (first setup), **Send the link** (forgotten password) and **Save password** (new password).
