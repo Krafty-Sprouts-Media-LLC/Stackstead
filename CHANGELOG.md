@@ -9,6 +9,13 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Changes
 
+- **An app's tool pages and People in a newer design** (#2046). Everything they did is still there.
+  - **Environments** and **Addresses** list each copy, preview and address with its facts under it, instead of in a wide table.
+  - **Variables:** the find box is on the table, and variables that still need a value are beside it.
+  - **Terminal**, an app's and a server's: the terminal is taller, with its quick commands beside it.
+  - The page behind an app's setup line is now called **Setup checklist** (it was **The Stackstead way**).
+  - **People:** find someone by email or role, see what a role may do before you invite, and **Compare roles**. The page no longer says that owners must use two-step sign-in: Stackstead does not force it.
+
 - **A server, the control server, Updates and Add a server in a newer design** (#2046). Everything they did is still there.
   - **A server's Overview** shows how it is doing first: press **CPU**, **Memory**, **Disk** or **Network** for its chart. Beside it, **Disk space** shows what fills the disk as a ring, with what is free in the middle and **Clear** for images nothing uses. **Hosted apps** has a find box and says each app's state and its share of the server's memory. **System details** says what the server is and what its helper reports; before, that stood under its name.
   - **The control server's Overview** has the same panels. One line says how its updates go and leads to **Updates**.

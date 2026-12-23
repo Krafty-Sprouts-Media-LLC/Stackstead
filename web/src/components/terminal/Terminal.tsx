@@ -198,7 +198,7 @@ export function TerminalBox({
 	const bar = 'h-6.5 rounded-7 px-2.5 text-note text-term-btn hover:bg-term-hover disabled:opacity-50'
 	const box = cn(
 		'min-h-0 flex-1 overflow-hidden font-mono text-more leading-term text-term-ink cursor-text',
-		short ? 'p-5' : 'px-4.5 py-3.5',
+		short ? 'p-5 @max-cells-s:p-3.5' : 'px-4.5 py-3.5',
 	)
 	return (
 		<section
@@ -206,7 +206,7 @@ export function TerminalBox({
 			data-v7="t7-panel"
 			className={cn(
 				'flex min-w-0 flex-col overflow-hidden rounded-panel bg-term shadow-term',
-				short ? 'h-shell' : 'h-term min-h-term',
+				short ? 'h-shell rounded-card! max-page:rounded-13!' : 'h-term min-h-term',
 			)}
 			onKeyDown={(e) => {
 				// As drawn, Enter after the end opens a new session.

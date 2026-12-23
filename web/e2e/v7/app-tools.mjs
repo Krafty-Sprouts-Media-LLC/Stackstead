@@ -28,6 +28,9 @@ const tool = (name, path, first, elements, deliberate = {}, more = {}) => ({
 	...more,
 })
 
+/** Terminal, Variables and Addresses are drawn again in the refreshed v10 (redesign/v10-refresh refresh-tools.js). */
+const REFRESH = { drawing: 'v10-refresh' }
+
 /** What lays out a row, and what makes a panel. */
 const ROW = [
 	'display',
@@ -118,18 +121,24 @@ const SCROLLS = 'the real terminal scrolls its own lines inside the box; the dra
 export const terminal7 = tool(
 	'terminal',
 	'terminal',
-	'places',
+	'term-desk',
 	[
-		{ name: 'places', draw: '.places82' },
-		{ name: 'place-on', draw: '.places82 .l7-f.on' },
-		{ name: 'place', draw: '.places82 .l7-f:not(.on)' },
+		{ name: 'term-desk', draw: '.termdesk10', skip: WIDTH },
+		{ name: 'place-on', draw: '.termTargets10 .l7-f.on' },
+		{ name: 'place', draw: '.termTargets10 .l7-f:not(.on)' },
 		{ name: 't7-panel', draw: '.t7-panel' },
-		{ name: 't7-top', draw: '.t7-top' },
 		{ name: 't7-box', draw: '.t7-box' },
-		{ name: 'commands', draw: '.commands82' },
-		{ name: 'command', draw: '.commands82 .t7-try' },
+		{ name: 'commands', draw: '.termShelf10' },
+		{ name: 'command', draw: '.termShelf10 .t7-try' },
 	],
-	{ 't7-panel min-height': MIN, 't7-box overflow-x': SCROLLS, 't7-box overflow-y': SCROLLS },
+	{
+		't7-box overflow-x': SCROLLS,
+		't7-box overflow-y': SCROLLS,
+		't7-panel min-height': MIN,
+		'command grid-template-columns':
+			'the shelf is two pixels wider in the drawing, which draws its hairline inside',
+	},
+	REFRESH,
 )
 
 /** The drawing's Telema keeps its files off the server, so the app that keeps none is the one compared. */
@@ -166,10 +175,7 @@ export const variables7 = tool(
 	'variables',
 	'v7-table',
 	[
-		{ name: 'v7-bar', draw: '.v7-bar', skip: ['justify-content'] },
-		// Its left margin is what is left of the row.
-		{ name: 'v7-find', draw: '.v7-find', skip: ['margin-left', 'max-width'] },
-		{ name: 'v7-say', draw: '.v7-say' },
+		{ name: 'v7-bar', draw: '.variableTools10' },
 		{ name: 'v7-needs', draw: '.v7-needs', skip: ['overflow-x', 'overflow-y'] },
 		{ name: 'v7-need', draw: '.v7-need', skip: WIDTH },
 		{ name: 'v7-table', draw: '.v7-table' },
@@ -182,7 +188,14 @@ export const variables7 = tool(
 		{ name: 'v7-v', draw: '.v7-row .v7-v' },
 	],
 	{
+		'v7-bar margin-bottom': GAP,
 		'v7-needs margin-bottom': GAP,
+		'v7-needs min-height': MIN,
+		'v7-group flex-wrap': 'its note goes under it where the table is narrow',
+		'v7-group row-gap': 'its note goes under it where the table is narrow',
+		'v7-need padding-left': 'in the shelf a name starts where the words over it do',
+		'v7-need display': 'a name over its box, in both',
+		'v7-need flex-wrap': 'a name over its box, in both',
 		'v7-head background-color': GROUND,
 		'v7-head border-top-width': RULE,
 		'v7-addrow background-color': CLEAR,
@@ -190,11 +203,9 @@ export const variables7 = tool(
 		'v7-nm line-height': MONO,
 		'v7-v line-height': MONO,
 	},
-	{ routes: unset },
+	{ ...REFRESH, routes: unset },
 )
 
-const FOLDS =
-	'on a phone a row keeps its buttons beside the address at its top right, as it does at every narrow width; the drawing drops them to a line of their own'
 export const addresses7 = tool(
 	'addresses',
 	'domains',
@@ -203,25 +214,21 @@ export const addresses7 = tool(
 		{ name: 'dm7-bar', draw: '.network82 > .bar82' },
 		{ name: 'dm7-sec', draw: '.dm7-sec' },
 		{ name: 'sec-h', draw: '.dm7-sec > .sec-h' },
-		{ name: 'dm7-head', draw: '.dm7-head', skip: WIDTH, optional: FOLDED },
 		{ name: 'dm7-add', draw: '.dm7-add' },
-		{ name: 'dm7-row', draw: '.dm7-row.is-main', skip: WIDTH },
-		{ name: 'dm7-a', draw: '.dm7-row .dm7-a' },
-		{ name: 'dm7-do', draw: '.dm7-row .dm7-do' },
+		{ name: 'dm7-row', draw: '.domainLine10' },
+		{ name: 'dm7-row-top', draw: '.domainTitle10' },
+		{ name: 'cells', draw: '.domainData10', skip: WIDTH },
+		{ name: 'cell', draw: '.domainData10 > div' },
 		{ name: 'dm7-foot', draw: '.dm7-foot' },
 	],
 	{
 		'dm7-bar margin-bottom': GAP,
 		'dm7-bar min-height': MIN,
-		'dm7-head background-color': GROUND,
-		'dm7-head border-top-width': RULE,
-		'dm7-head border-top-left-radius': 'it sits under the panel heading, not at the top of a box',
 		'dm7-add background-color': CLEAR,
 		'dm7-add border-top-width': RULE,
+		'dm7-add border-bottom-width': RULE,
+		'dm7-add border-bottom-color': RULE,
 		'dm7-foot background-color': GROUND,
-		'dm7-row display': FOLDS,
-		'dm7-row align-items': FOLDS,
-		'dm7-row row-gap': FOLDS,
-		'dm7-row column-gap': FOLDS,
 	},
+	REFRESH,
 )
