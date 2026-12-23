@@ -3,18 +3,17 @@
 // Docker, Proxy, Firewall), Show install command while it waits for its helper, and the
 // tabs Overview, Logs (the helper's own log, #880), Terminal and Settings (redesign/v6 views/servers.js).
 import { useQuery } from '@tanstack/react-query'
-import { CopyIcon, ServerIcon, SparklesIcon, TerminalSquareIcon } from 'lucide-react'
 import { type Alert, alertsQuery } from '@/api/alerts'
 import { overviewQuery } from '@/api/overview'
 import type { Server } from '@/api/types'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { copy } from '@/components/copy'
-import { Dot, type DotTone } from '@/components/dot'
-import { hueStyle } from '@/components/lane'
-import { StateWord } from '@/components/state'
+import type { DotTone } from '@/components/dot'
+import { Glyph } from '@/components/glyph'
 import { Tabs } from '@/components/tabs'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
 import { ago, chartTime, when } from '@/lib/format'
+import { type Check, MachineHead } from '@/routes/servers/machine-head'
 import { CONN, closedPorts, type Software, unreachable, usage, version } from '@/routes/servers/parts'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -69,7 +68,7 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 	const apps = ov.data?.servers.find((x) => x.id === s.id)?.apps.length
 	const sw = s as Server & Software
 	// What the helper reports about the machine; a line it has not reported is left out.
-	const checks: [string, DotTone, string][] = []
+	const checks: Check[] = []
 	const lastReported = ago(s.lastSeenAt) === 'just now' ? 'a moment ago' : ago(s.lastSeenAt)
 	if (s.status === 'online')
 		checks.push(['Helper', 'ok', `Connected${s.agentVersion ? `, ${version(s.agentVersion)}` : ''}`])
@@ -112,72 +111,57 @@ export function ServerHead({ s, tab, onInstall }: { s: Server; tab: ServerTab; o
 	const base = `/${w.id}/servers/${s.name}`
 	return (
 		<>
-			<header className="flex flex-wrap items-start justify-between gap-4.5">
-				<div className="flex min-w-0 items-center gap-3.5">
-					<span
-						className="hue-tile grid size-11.5 shrink-0 place-items-center rounded-tile"
-						style={hueStyle(220)}
-						aria-hidden="true"
-					>
-						<ServerIcon className="size-4.5" />
-					</span>
-					<div className="min-w-0">
-						<h1 className="flex min-w-0 flex-wrap items-center gap-3 text-title font-semibold tracking-tight break-all max-md:text-title-s">
-							{s.name}{' '}
-							<StateWord tone={st.tone} className="text-more">
-								{st.word}
-							</StateWord>
-						</h1>
-						<p className="mt-1.25 flex flex-wrap gap-x-4 gap-y-1 text-ui text-ink-3">
-							{apps != null && (
-								<span>
-									{apps} {apps === 1 ? 'app' : 'apps'}
-								</span>
-							)}
-							{s.ip && (
-								<button
-									type="button"
-									className="inline-flex items-center gap-1.5 font-mono hover:text-ink"
-									aria-label={`Copy the address ${s.ip}`}
-									onClick={() => copy(s.ip ?? '')}
-								>
-									{s.ip}
-									<CopyIcon className="size-3.75" aria-hidden="true" />
-								</button>
-							)}
-						</p>
+			<MachineHead
+				name={s.name}
+				state={st}
+				meta={
+					<>
+						{apps != null && (
+							<span>
+								{apps} {apps === 1 ? 'app' : 'apps'}
+							</span>
+						)}
+						{s.ip && (
+							<button
+								type="button"
+								className="inline-flex items-center gap-1.5 font-mono hover:text-ink"
+								aria-label={`Copy the address ${s.ip}`}
+								onClick={() => copy(s.ip ?? '')}
+							>
+								{s.ip}
+								<Glyph name="copy" size="sm" />
+							</button>
+						)}
+					</>
+				}
+				notes={
+					<>
 						{s.status !== 'online' && <p className="mt-1 text-ink-2">{s.statusSentence}</p>}
 						{s.moveDamaged && (
 							<p role="alert" className="mt-1 max-w-2xl text-note text-warn-ink">
 								{s.moveDamaged}
 							</p>
 						)}
-						<p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-note">
-							{checks.map(([n, tone, v]) => (
-								<span key={n} className="inline-flex items-center gap-1.5">
-									<Dot tone={tone} />
-									<b className="font-medium">{n}</b>
-									<span className="text-ink-3">{v}</span>
-								</span>
-							))}
-						</p>
-					</div>
-				</div>
-				<div className="flex flex-wrap gap-2">
-					{assistant && (
-						<Button variant="ghost" className="text-brand" onClick={() => assistant.setOpen(true)}>
-							<SparklesIcon data-icon="inline-start" />
-							Ask
-						</Button>
-					)}
-					{s.status === 'waiting' && atLeast(w.role, 'admin') && (
-						<button type="button" className={buttonVariants({ size: 'sm' })} onClick={onInstall}>
-							<TerminalSquareIcon aria-hidden="true" />
-							Show install command
-						</button>
-					)}
-				</div>
-			</header>
+					</>
+				}
+				checks={checks}
+				actions={
+					<>
+						{assistant && (
+							<Button variant="ghost" className="text-brand" onClick={() => assistant.setOpen(true)}>
+								<Glyph name="sparkle" />
+								Ask
+							</Button>
+						)}
+						{s.status === 'waiting' && atLeast(w.role, 'admin') && (
+							<Button size="sm" onClick={onInstall}>
+								<Glyph name="terminal" size="sm" />
+								Show install command
+							</Button>
+						)}
+					</>
+				}
+			/>
 			<Tabs
 				label="Server sections"
 				tabs={[

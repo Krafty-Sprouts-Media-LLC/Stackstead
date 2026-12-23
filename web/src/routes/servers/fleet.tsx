@@ -140,7 +140,7 @@ export interface MapHost {
 }
 
 const CELL =
-	'relative flex min-w-0 items-center gap-2 rounded-11 border border-line-strong bg-surface p-2.75 text-more font-name shadow-panel hover:border-brand hover:text-brand'
+	'relative flex min-w-0 items-center gap-2 rounded-11 border border-line-strong bg-surface p-2.75 text-more font-badge-s shadow-panel hover:border-brand hover:text-brand'
 
 /** The map of what runs where (redesign/v10 .map8). addHref is where an empty server's first app is added, for those who may. */
 export function ServerMap({ hosts, addHref }: { hosts: MapHost[]; addHref?: string }) {

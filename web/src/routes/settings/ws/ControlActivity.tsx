@@ -1,5 +1,5 @@
 // The installation's own Activity (#1331), a tab of the control server's page
-// for instance admins (redesign/v7 views/ctlact7.js, approved 2026-12-07): what
+// for instance admins (redesign/v10 core/views/ctlact7.js): what
 // happened to Stackstead itself rather than to a workspace. Its updates, the
 // control server's address, who read or downloaded its log, and its own
 // settings. The same rows as the workspace's Activity, with a filter by kind.
@@ -45,7 +45,7 @@ export function ControlActivity() {
 		a.actorKind === 'person' && a.actorLabel === mine ? 'You' : a.actorLabel
 	return (
 		<div>
-			<div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5">
 				<Seg
 					small
 					label="Kind"

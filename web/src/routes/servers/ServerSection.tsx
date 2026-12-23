@@ -4,12 +4,12 @@
 // the server itself, as the stackstead user), or its Settings on the
 // settings engine (ServerSettings.tsx).
 import { useNavigate } from '@tanstack/react-router'
-import { ServerIcon } from 'lucide-react'
 import { useRef } from 'react'
 import { ApiError } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
-import { TerminalLayout } from '@/components/terminal/layout'
+import { Glyph } from '@/components/glyph'
+import { QuickCommands } from '@/components/places'
 import { TerminalBox } from '@/components/terminal/Terminal'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -68,13 +68,13 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 
 	const s = server.data
 	return (
-		<div>
+		<div className="@container/page tracking-body">
 			<ServerHead
 				s={s}
 				tab={tab}
 				onInstall={() => navigate({ href: `/${w.id}/new/server?name=${encodeURIComponent(s.name)}` })}
 			/>
-			<div>
+			<div className="mt-5.5">
 				{tab === 'logs' ? (
 					<OwnLogs of={{ kind: 'helper', ws: w.id, server: s.id }} who="helper" file={s.name} />
 				) : tab === 'terminal' ? (
@@ -106,13 +106,20 @@ function ServerTerminal({ ws, id, name }: { ws: string; id: string; name: string
 			/>
 		)
 	return (
-		<TerminalLayout
-			warning="This is the server itself, under every app on it. What you do here goes around Stackstead, and nothing undoes it. Owners only."
-			tries={TRIES}
-			onTry={(c) => type.current?.(c)}
-			note="Everything typed here is written to Activity. Terminals can be switched off in this server’s Settings, Security."
-		>
+		<div className="grid min-w-0 grid-cols-1 gap-4">
+			<div
+				role="note"
+				data-v7="term-warning"
+				className="flex items-start gap-2.25 rounded-warn bg-warn-soft p-3 text-note text-ink-2"
+			>
+				<Glyph name="warn" size="sm" className="mt-0.5 shrink-0 text-warn-ink" />
+				<p>
+					This is the server itself, under every app on it. What you do here goes around Stackstead, and
+					nothing undoes it. Owners only.
+				</p>
+			</div>
 			<TerminalBox
+				short
 				ws={ws}
 				query={new URLSearchParams({ server: id }).toString()}
 				intro={(o) => `A shell on ${name} as the ${o.as ?? 'stackstead-term'} user. Type help.`}
@@ -120,11 +127,16 @@ function ServerTerminal({ ws, id, name }: { ws: string; id: string; name: string
 				typeRef={type}
 				who={
 					<span className="inline-flex items-center gap-2 text-term-who">
-						<ServerIcon aria-hidden="true" className="size-3.75" />
+						<Glyph name="server" size="sm" />
 						<b className="font-semibold">{name}</b>
 					</span>
 				}
 			/>
-		</TerminalLayout>
+			<QuickCommands tries={TRIES} onTry={(c) => type.current?.(c)} />
+			<p className="px-2 text-fine leading-normal text-ink-3">
+				Everything typed here is written to Activity. Terminals can be switched off in this server’s Settings,
+				Security.
+			</p>
+		</div>
 	)
 }

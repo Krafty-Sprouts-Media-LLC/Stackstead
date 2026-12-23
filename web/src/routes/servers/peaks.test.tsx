@@ -3,7 +3,7 @@
 
 import { screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ME, mockApi, renderAt } from '@/test/app'
+import { ME, mockApi, openHistory, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
 
@@ -54,6 +54,7 @@ describe('server charts', () => {
 			},
 		})
 		renderAt('/w1/servers/s1')
+		await openHistory()
 		expect(await screen.findByLabelText('web-01 CPU: average and peak')).toBeInTheDocument()
 		expect(await screen.findByLabelText('web-01 memory: average and peak')).toBeInTheDocument()
 	})

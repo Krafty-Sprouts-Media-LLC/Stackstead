@@ -327,15 +327,6 @@ jobs:
           (cd redesign && python3 -m http.server 5320 > /tmp/static.log 2>&1 &)
           npx --yes wait-on http://localhost:5173 http://localhost:5320/v7/index.html
         working-directory: .
-      - name: A server
-        run: node visual/compare.mjs server7 --v7 --strict
-        working-directory: web
-      - name: A server's terminal
-        run: node visual/compare.mjs terminal7 --v7 --strict
-        working-directory: web
-      - name: The control server
-        run: node visual/compare.mjs control7 --v7 --strict
-        working-directory: web
       - name: Settings
         run: node visual/compare.mjs settings7 --v7 --strict
         working-directory: web
@@ -356,12 +347,6 @@ jobs:
         working-directory: web
       - name: The control server's Settings
         run: node visual/compare.mjs control7settings --v7 --strict
-        working-directory: web
-      - name: The control server, updating
-        run: node visual/compare.mjs control7updating --v7 --strict
-        working-directory: web
-      - name: Servers
-        run: node visual/compare.mjs servers7 --v7 --strict
         working-directory: web
       - name: Addresses
         run: node visual/compare.mjs addresses7 --v7 --strict

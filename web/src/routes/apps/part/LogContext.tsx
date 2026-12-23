@@ -4,7 +4,6 @@
 // Stackstead kept (a stopped copy's) shows the ones already on the page.
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
-import { logsAround } from '@/api/observe'
 import { copy } from '@/components/copy'
 import { Glyph } from '@/components/glyph'
 import { clock, dayOf } from '@/components/logs7'
@@ -22,32 +21,33 @@ export interface ContextLine {
 
 /** The panel; closed while `line` is null. */
 export function LogContext({
-	ws,
 	part,
-	partId,
+	aroundKey,
+	around,
 	line,
 	near,
 	link,
 	onAsk,
 	onClose,
 }: {
-	ws: string
-	/** The part's name, and its id. */
+	/** Who wrote it: the part's name, or "the helper log". */
 	part: string
-	partId: string
+	/** Reads the lines around a cursor, and the key its answers are kept under. */
+	aroundKey: unknown[]
+	around: (cursor: string) => Promise<{ lines: ContextLine[] }>
 	line: ContextLine | null
 	/** The part's lines on the page around it, oldest first, for a line with no cursor. */
 	near: ContextLine[]
-	/** The address that opens Logs at this line. */
-	link: string
+	/** The address that opens Logs at this line; without it there is no Copy link. */
+	link?: string
 	/** Asks the assistant about the line; absent where the assistant is off. */
 	onAsk?: () => void
 	onClose: () => void
 }) {
 	const q = useQuery({
-		queryKey: ['app-logs-around', ws, partId, line?.cursor],
+		queryKey: [...aroundKey, line?.cursor],
 		enabled: !!line?.cursor,
-		queryFn: () => logsAround(ws, partId, line?.cursor ?? ''),
+		queryFn: () => around(line?.cursor ?? ''),
 	})
 	const chosen = useRef<HTMLLIElement>(null)
 	const lines: ContextLine[] = line?.cursor
@@ -96,14 +96,16 @@ export function LogContext({
 					</ol>
 				</div>
 				<footer className="flex flex-wrap gap-2 border-t border-line p-4">
-					<button
-						type="button"
-						className={buttonVariants({ variant: 'outline', size: 'sm' })}
-						onClick={() => copy(link)}
-					>
-						<Glyph name="link" size="sm" />
-						Copy link
-					</button>
+					{link && (
+						<button
+							type="button"
+							className={buttonVariants({ variant: 'outline', size: 'sm' })}
+							onClick={() => copy(link)}
+						>
+							<Glyph name="link" size="sm" />
+							Copy link
+						</button>
+					)}
 					<button
 						type="button"
 						disabled={!ready}

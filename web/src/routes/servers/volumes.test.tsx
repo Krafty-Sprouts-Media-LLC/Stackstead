@@ -5,7 +5,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { ME, mockApi, renderAt } from '@/test/app'
+import { ME, mockApi, openHistory, renderAt } from '@/test/app'
 
 vi.mock('@/components/toast7', async (orig) => ({
 	...(await orig<typeof import('@/components/toast7')>()),
@@ -104,6 +104,7 @@ describe('Volumes nothing uses', () => {
 	it('takes them out of Other and offers Review', async () => {
 		api(VOLS)
 		renderAt('/w1/servers/sv1')
+		await openHistory()
 		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
 		expect(await within(sec).findByText(/3 volumes nothing uses, 4\.1 GB\./)).toBeInTheDocument()
 		const rows = within(within(sec).getByRole('list'))
@@ -116,6 +117,7 @@ describe('Volumes nothing uses', () => {
 	it('removes only ticked volumes, after a confirm naming each, its app and size', async () => {
 		const calls = api(VOLS)
 		renderAt('/w1/servers/sv1')
+		await openHistory()
 		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
 		await userEvent.click(await within(sec).findByRole('button', { name: 'Review' }))
 		const panel = await screen.findByRole('dialog')
@@ -148,6 +150,7 @@ describe('Volumes nothing uses', () => {
 	it('keeps a volume, and shows the held-back ones without Remove', async () => {
 		const calls = api(VOLS)
 		renderAt('/w1/servers/sv1')
+		await openHistory()
 		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
 		await userEvent.click(await within(sec).findByRole('button', { name: 'Review' }))
 		const panel = await screen.findByRole('dialog')
@@ -172,6 +175,7 @@ describe('Volumes nothing uses', () => {
 			nothingMounts: 3 * GiB,
 		})
 		renderAt('/w1/servers/sv1')
+		await openHistory()
 		const sec = await screen.findByRole('region', { name: 'What fills the disk' })
 		expect(await within(sec).findByText(/apps-01 is a Swarm worker/)).toBeInTheDocument()
 		expect(within(sec).queryByRole('button', { name: 'Review' })).not.toBeInTheDocument()

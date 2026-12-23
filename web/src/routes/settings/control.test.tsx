@@ -56,10 +56,10 @@ describe('control server', () => {
 				.getAllByRole('link')
 				.map((a) => a.textContent),
 		).toEqual(['Overview', 'Logs', 'Activity', 'Settings'])
-		expect(await screen.findByText('This installation cannot update yet.')).toBeInTheDocument()
+		expect(await screen.findByText('This installation cannot update yet')).toBeInTheDocument()
 		expect(screen.queryByText('Stackstead is up to date.')).not.toBeInTheDocument()
 		const talks = await screen.findByRole('region', { name: 'Servers it looks after' })
-		expect(await within(talks).findByRole('link', { name: 'edge-01' })).toHaveAttribute(
+		expect(await within(talks).findByRole('link', { name: 'edge-01, Healthy' })).toHaveAttribute(
 			'href',
 			'/w1/servers/edge-01',
 		)
@@ -162,7 +162,7 @@ describe('control server', () => {
 		await waitFor(() => expect(applied).not.toBeNull())
 	})
 
-	it('has no Terminal tab and no Coming soon, and its servers table says how fast each helper answers', async () => {
+	it("has no Terminal tab and no Coming soon, and each server's row says how fast its helper answers", async () => {
 		api(SSLIP, {
 			'GET /api/v1/workspaces/w1/servers': {
 				body: {
@@ -182,14 +182,8 @@ describe('control server', () => {
 		})
 		renderAt('/w1/control')
 		const talks = await screen.findByRole('region', { name: 'Servers it looks after' })
-		expect((await within(talks).findAllByRole('columnheader')).map((h) => h.textContent)).toEqual([
-			'Server',
-			'State',
-			'Helper',
-			'Answers in',
-			'Apps',
-			'',
-		])
+		const row = await within(talks).findByRole('link', { name: 'edge-01, Healthy' })
+		for (const h of ['Helper', 'Answers in', 'Apps']) expect(within(row).getByText(h)).toBeInTheDocument()
 		expect(await within(talks).findByText('42 ms')).toBeInTheDocument()
 		expect(screen.queryByRole('link', { name: 'Terminal' })).not.toBeInTheDocument()
 		expect(screen.queryByText(/coming soon/i)).not.toBeInTheDocument()

@@ -1,17 +1,18 @@
-// Add a server, a page (redesign/v6 views/servers.js VIEWS.joinServer): name
-// it; the command to run on it as root shows at once (single use, for an hour;
-// a new one when the name changes); the page waits
-// for it to call in, then opens the way on: Add its first app, and Open it. ?name= pre-fills
-// the name, for a new command for a server that never called in.
+// Add a server, as v10 draws it (redesign/v10 core/views/servers.js VIEWS.joinServer): where you are, its
+// name, the command to run on it as root, which shows at once (single use, for an hour; a new one when
+// the name changes), what is needed first and what the command does. The page waits for it to call in,
+// then opens the way on: Add its first app, and Open it. ?name= pre-fills the name, for a new command
+// for a server that never called in.
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { CheckCircle2Icon, CopyIcon, InfoIcon, LoaderCircleIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { api } from '@/api/client'
 import type { JoinCode, Server } from '@/api/types'
 import { FormError } from '@/auth/layout'
 import { copy } from '@/components/copy'
+import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { Section } from '@/components/section'
+import { Panel } from '@/components/panel'
+import { StepsLine } from '@/components/steps-line'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { when } from '@/lib/format'
@@ -63,97 +64,164 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 
 	if (!admin)
 		return (
-			<div className="mx-auto max-w-180 py-3">
-				<h1 className="text-title font-semibold tracking-tight">Add a server</h1>
+			<div className="tracking-body">
+				<h1 className="text-page font-title8 tracking-title8 max-page:text-page-s">Add a server</h1>
 				<p className="mt-1.5 text-ink-2">An owner or admin of this workspace adds servers.</p>
 			</div>
 		)
 
 	return (
-		<div className="mx-auto max-w-270 py-3">
-			<header>
-				<h1 className="text-title font-semibold tracking-tight">Add a server</h1>
-				<p className="mt-1.5 text-ink-2">
-					Any machine with Ubuntu or Debian and a public address. One command joins it.
-				</p>
+		<div className="@container/page tracking-body">
+			<header
+				data-v7="title"
+				className="mb-6.5 flex items-center justify-between gap-3 max-page:mb-5 max-page:grid max-page:flex-wrap max-page:gap-4.5"
+			>
+				<div className="min-w-0">
+					<h1 className="text-page font-title8 tracking-title8 max-page:text-page-s">Add a server</h1>
+					<p className="mt-1.5 text-ink-2">
+						Any machine with Ubuntu or Debian and a public address. One command joins it.
+					</p>
+				</div>
+				<StepsLine steps={['Name', 'Run the command', 'Connected']} at={joined ? 3 : made && valid ? 1 : 0} />
 			</header>
 
-			<div className="mt-8 grid max-w-180 grid-cols-1 gap-10">
-				<Section title="Name it, and what it will do">
-					<div className="flex flex-wrap items-center gap-3">
-						<Input
-							aria-label="Server name"
-							value={name}
-							disabled={!!joined}
-							onChange={(e) => setTyped(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
-							placeholder="apps-03"
-							className="h-9 w-50 font-mono"
-							autoComplete="off"
-						/>
-					</div>
-					<p className={cn('mt-2 text-note', name && !valid ? 'text-err-ink' : 'text-ink-3')}>
-						{name && !valid
-							? 'A name is lowercase letters, numbers and hyphens, up to 31. The machine’s own hostname is not changed.'
-							: 'Not sure? Keep the usual choice. Once Stackstead sees how big the machine is, it says if another would suit it better.'}
-					</p>
-					<FormError>{create.error?.message}</FormError>
-				</Section>
-
-				{made && (
-					<Section title="Run this on it, as root">
-						<div className="flex h-12.5 min-w-0 items-center gap-3 rounded-xl bg-term pr-2 pl-3.5 text-term-ink">
-							<code className="min-w-0 flex-1 truncate font-mono text-more" title={made.command}>
-								{made.command}
-							</code>
-							<Button
-								size="xs"
-								variant="ghost"
-								className="text-term-ink hover:bg-term-ink/10 hover:text-term-ink"
-								onClick={() => copy(made.command)}
-							>
-								<CopyIcon data-icon="inline-start" />
-								Copy
-							</Button>
-						</div>
-						<p className="mt-2 text-note text-ink-3">
-							The code in it works once, until {when(made.expiresAt)}. It checks the system and installs
-							Stackstead’s helper, then the server calls in by itself. Supported: {SUPPORTED}.
-						</p>
-						<p className="mt-4 text-note" aria-live="polite">
-							{joined ? (
-								<span className="inline-flex items-center gap-2 font-medium text-ok-ink">
-									<CheckCircle2Icon className="size-4" aria-hidden="true" />
-									{made.name} called in.
-								</span>
-							) : (
-								<span className="inline-flex items-center gap-1.5 text-ink-3">
-									{isPending ? (
-										<LoaderCircleIcon className="size-3.5 animate-spin" aria-hidden="true" />
-									) : (
-										<InfoIcon className="size-3.5" aria-hidden="true" />
-									)}
-									Copy the command; this page moves on by itself when the server calls in.
-								</span>
-							)}
-						</p>
-					</Section>
-				)}
-
-				{joined && (
-					<>
-						<Section title="What fits on it">
-							<div className="mt-4 flex flex-wrap gap-2">
-								<Go href={`/${w.id}/new/app`} className={buttonVariants()}>
+			<div className="grid min-w-0 grid-cols-split10 items-start gap-5.5 @max-sec/page:grid-cols-1 max-page:gap-3.75">
+				<div className="grid min-w-0 grid-cols-1 gap-5 max-page:gap-3.75">
+					{joined && (
+						<section
+							role="status"
+							className="grid justify-items-center rounded-card border border-line bg-surface px-5.5 py-8 text-center shadow-panel"
+						>
+							<Glyph name="okc" className="size-7 text-ok-ink" />
+							<h2 className="mt-3 text-h2 font-panel tracking-panel">{joined.name} called in.</h2>
+							<p className="mt-1 text-ink-2">It is ready for its first app.</p>
+							<div className="mt-4 flex flex-wrap justify-center gap-2">
+								<Go href={`/${w.id}/new/app?server=${joined.id}`} className={buttonVariants()}>
+									<Glyph name="plus" />
 									Add its first app
 								</Go>
-								<Go href={`/${w.id}/servers/${joined.name}`} className={buttonVariants({ variant: 'ghost' })}>
+								<Go
+									href={`/${w.id}/servers/${joined.name}`}
+									className={buttonVariants({ variant: 'outline' })}
+								>
 									Open {joined.name}
 								</Go>
 							</div>
-						</Section>
-					</>
-				)}
+						</section>
+					)}
+					<Panel title={<Titled icon="server">Name</Titled>} label="Name" v7="join-name">
+						<div className="px-5.5 pb-5 @max-dash-m/page:px-4">
+							<label htmlFor="server-name" className="grid max-w-105 gap-1.5 text-more font-medium">
+								Server name
+								<Input
+									id="server-name"
+									value={name}
+									disabled={!!joined}
+									aria-invalid={!!name && !valid}
+									aria-describedby="server-name-note"
+									onChange={(e) => setTyped(e.target.value.toLowerCase().replace(/\s+/g, '-'))}
+									placeholder="apps-03"
+									className="font-mono font-normal"
+									autoComplete="off"
+								/>
+							</label>
+							<p
+								id="server-name-note"
+								className={cn('mt-2 max-w-105 text-fine', name && !valid ? 'text-err-ink' : 'text-ink-3')}
+							>
+								Lowercase letters, numbers and hyphens, up to 31. The machine’s own hostname is not changed.
+							</p>
+							<FormError>{create.error?.message}</FormError>
+						</div>
+					</Panel>
+
+					{made && !joined && (
+						<Panel
+							title={<Titled icon="terminal">Run this on it, as root</Titled>}
+							label="Run this on it, as root"
+							v7="join-run"
+						>
+							<div className="px-5.5 pb-5 @max-dash-m/page:px-4">
+								<div className="flex h-12.5 min-w-0 items-center gap-3 rounded-xl bg-term pr-2 pl-3.5 text-term-ink">
+									<code className="min-w-0 flex-1 truncate font-mono text-more" title={made.command}>
+										{made.command}
+									</code>
+									<Button
+										size="xs"
+										variant="ghost"
+										className="text-term-ink hover:bg-term-ink/10 hover:text-term-ink"
+										onClick={() => copy(made.command)}
+									>
+										<Glyph name="copy" size="sm" />
+										Copy
+									</Button>
+								</div>
+								<p className="mt-2.5 text-fine text-ink-3">
+									The code in it works once, until {when(made.expiresAt)}.
+								</p>
+								<div
+									role="status"
+									className="mt-4 flex items-center gap-3.5 rounded-10 bg-fill px-3.5 py-3 text-more"
+								>
+									<Glyph
+										name={isPending ? 'spin' : 'info'}
+										className={cn('shrink-0 text-ink-3', isPending && 'animate-spin')}
+									/>
+									<span className="min-w-0">
+										<b className="block font-name">Copy the command and run it</b>
+										<span className="text-fine text-ink-3">
+											This page moves on by itself when the server calls in.
+										</span>
+									</span>
+								</div>
+							</div>
+						</Panel>
+					)}
+				</div>
+
+				<Panel title="Before you start" v7="join-need">
+					<div className="px-5.5 pb-5 @max-dash-m/page:px-4">
+						<Need icon="server" title="System">
+							{SUPPORTED}
+						</Need>
+						<Need icon="globe" title="Public address">
+							So visitors and Stackstead can reach it
+						</Need>
+						<Need icon="key" title="Root">
+							To run the command once
+						</Need>
+						<h2 className="mt-6 text-h2 font-panel tracking-panel">What the command does</h2>
+						<ol className="mt-3 grid list-decimal gap-1.75 pl-5 text-more text-ink-2">
+							<li>Checks the system</li>
+							<li>Installs Stackstead’s helper</li>
+							<li>Calls in here by itself</li>
+						</ol>
+					</div>
+				</Panel>
 			</div>
+		</div>
+	)
+}
+
+/** A panel's heading with its icon (redesign/v10 block10). */
+function Titled({ icon, children }: { icon: GlyphName; children: ReactNode }) {
+	return (
+		<>
+			<Glyph name={icon} className="text-brand" />
+			{children}
+		</>
+	)
+}
+
+/** One thing needed first (redesign/v10 .need11). */
+function Need({ icon, title, children }: { icon: GlyphName; title: string; children: ReactNode }) {
+	return (
+		<div className="flex items-start gap-3 border-b border-line py-3.5 text-more first:pt-0">
+			<Glyph name={icon} className="mt-0.5 shrink-0 text-brand" />
+			<span className="min-w-0">
+				<b className="block font-name">{title}</b>
+				<span className="text-fine text-ink-3">{children}</span>
+			</span>
 		</div>
 	)
 }
