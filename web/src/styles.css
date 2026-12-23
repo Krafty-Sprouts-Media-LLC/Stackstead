@@ -38,6 +38,7 @@
 	--rail-hover: #ffffff0c;
 	--rail-hover-2: #ffffff1c;
 	--rail-edge: #ffffff20;
+	--rail-dot: #ffffff17;
 	--rail-add: #bcb4ff;
 	--rail-count: #ff9ba6;
 	--rail-count-bg: #fb718524;
@@ -191,6 +192,7 @@
 	--rail-hover: #ffffff0c;
 	--rail-hover-2: #ffffff1c;
 	--rail-edge: #ffffff20;
+	--rail-dot: #ffffff17;
 	--rail-add: #bcb4ff;
 	--rail-count: #ff9ba6;
 	--rail-count-bg: #fb718524;
@@ -528,6 +530,18 @@
 	--radius-seg: 10px;
 	/* Type: v10's page heading (28 / 35) and section heading (16 / 22) (redesign/v10/HANDOFF.md); v6's
 	   UI text, notes and tags (redesign/v6/app.css). */
+	/* Signing in (redesign/v10 welcome.css .door11): the page's title, the code's digits, and the dark
+	   side, which shows from 801px. */
+	--text-door: 27px;
+	--text-door--line-height: 1.25;
+	--font-weight-door: 640;
+	--text-digit: 21px;
+	/* How coming back from GitHub ended (redesign/v10 .end11 h2). */
+	--text-end: 21px;
+	--text-end--line-height: 1.4;
+	--tracking-end: -0.027em;
+	--text-door-brand: 18px;
+	--breakpoint-door: 801px;
 	--text-title: 28px;
 	--text-title--line-height: 35px;
 	/* v6 .h1 on a phone (max-width 760px). */
@@ -1144,6 +1158,14 @@
 }
 @utility shadow-cell-r {
 	box-shadow: inset -1px 0 var(--line);
+}
+/* Signing in: the dark side beside the form, and its dotted ground (redesign/v10 .doorBody11). */
+@utility grid-cols-door {
+	grid-template-columns: minmax(340px, 42%) minmax(0, 1fr);
+}
+@utility door-dots {
+	background-image: radial-gradient(circle, var(--rail-dot) 0.9px, transparent 1.1px);
+	background-size: 20px 20px;
 }
 /* The server map's dotted ground (redesign/v10 .map8): finer than the parts map's map-dots. */
 @utility server-dots {

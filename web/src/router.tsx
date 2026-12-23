@@ -59,9 +59,8 @@ import {
 	WorkspaceSettings,
 } from '@/routes/settings/ws/WorkspaceSettings'
 import type { Me, MetricsRange } from './api/types'
-import { AuthLayout, FormError } from './auth/layout'
+import { AuthGo, AuthLayout, AuthNote, AuthText } from './auth/layout'
 import { isSignedOut, meQuery, owesCode, safeRedirect, setupStatusQuery } from './auth/session'
-import { Button } from './components/ui/button'
 import { Shell } from './shell/shell'
 import { type SectionKind, THINGS, visibleSections } from './shell/things'
 import { defaultWorkspace, rememberWorkspace } from './workspace'
@@ -106,21 +105,20 @@ function Unreachable({ error }: ErrorComponentProps) {
 	const pageError = !(error instanceof ApiError)
 	return (
 		<AuthLayout
+			icon="alert"
 			title={pageError ? 'Something went wrong on this page' : 'The control server is not answering'}
 		>
-			<div className="space-y-3">
-				{pageError && (
-					<p className="text-ui text-ink-2">
-						The control server is fine. This page hit a problem showing itself. Nothing was lost; try again.
-					</p>
-				)}
-				<FormError>
-					{error instanceof Error ? error.message : 'Something went wrong on the control server.'}
-				</FormError>
-				<Button variant="outline" onClick={() => router.invalidate()}>
-					Try again
-				</Button>
-			</div>
+			{pageError && (
+				<AuthText>
+					The control server is fine. This page hit a problem showing itself. Nothing was lost; try again.
+				</AuthText>
+			)}
+			<AuthNote tone="bad">
+				{error instanceof Error ? error.message : 'Something went wrong on the control server.'}
+			</AuthNote>
+			<AuthGo variant="outline" onClick={() => router.invalidate()}>
+				Try again
+			</AuthGo>
 		</AuthLayout>
 	)
 }

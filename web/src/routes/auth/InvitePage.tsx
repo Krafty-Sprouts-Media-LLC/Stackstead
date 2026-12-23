@@ -5,17 +5,24 @@
 // - account, signed in as someone else: sign out first;
 // - account, not signed in: sign in, then come back here.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError, api } from '@/api/client'
 import type { InviteAccepted, InviteInfo } from '@/api/types'
-import { AuthLayout, FormError, MIN_PASSWORD, Notice, PasswordHint } from '@/auth/layout'
+import {
+	AUTH_LINK,
+	AuthField,
+	AuthGo,
+	AuthLayout,
+	AuthText,
+	FormError,
+	MIN_PASSWORD,
+	Notice,
+	PasswordHint,
+} from '@/auth/layout'
 import { meQuery } from '@/auth/session'
-import { Button } from '@/components/ui/button'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
+import { FactRows } from '@/components/fact-rows'
 import { ROLE_TEXT } from '@/roles'
 import { Loading } from '@/routes/auth/Loading'
 
@@ -53,19 +60,27 @@ export function InvitePage({ token }: { token: string }) {
 	if (invite.isError) {
 		const used = invite.error instanceof ApiError && invite.error.status < 500 && invite.error.status !== 0
 		return (
-			<AuthLayout title="This invite cannot be used">
+			<AuthLayout
+				icon="clock"
+				title="This invite cannot be used"
+				footer={
+					<Link to="/signin" className={AUTH_LINK}>
+						Back to sign in
+					</Link>
+				}
+			>
 				{used ? (
 					<Notice
 						title="This invite link was already used or has expired"
 						text="Invite links work once and expire after 7 days. Ask whoever invited you for a new one."
 					/>
 				) : (
-					<div className="space-y-3">
+					<>
 						<FormError>{invite.error.message}</FormError>
-						<Button variant="outline" onClick={() => invite.refetch()}>
+						<AuthGo variant="outline" onClick={() => invite.refetch()}>
 							Try again
-						</Button>
-					</div>
+						</AuthGo>
+					</>
 				)}
 			</AuthLayout>
 		)
@@ -78,115 +93,76 @@ export function InvitePage({ token }: { token: string }) {
 
 	return (
 		<AuthLayout
+			icon="users"
 			title="You’re invited"
 			desc={
 				<>
-					You are invited to <span className="font-medium text-ink">{info.workspace}</span> on this control
-					server.
+					You are invited to <b className="font-name text-ink">{info.workspace}</b> on this control server.
 				</>
 			}
 		>
-			<dl className="mb-3.5 rounded-xl bg-surface px-3.5 py-0.5 text-ui ring-1 ring-line ring-inset">
-				<div className="flex justify-between gap-4 border-b border-line py-2.5">
-					<dt className="text-ink-3">You join as</dt>
-					<dd className="font-medium">{roleLabel}</dd>
-				</div>
-				<div className="flex justify-between gap-4 py-2.5">
-					<dt className="shrink-0 text-ink-3">You can</dt>
-					<dd className="text-right">{roleText}</dd>
-				</div>
-			</dl>
+			<FactRows
+				rows={[['You join as', roleLabel], ...(roleText ? [['You can', roleText] as [string, string]] : [])]}
+			/>
 
 			{!info.hasAccount && (
 				<form
+					className="grid gap-4"
 					onSubmit={(e) => {
 						e.preventDefault()
 						if (pw.length >= MIN_PASSWORD) accept.mutate(pw)
 					}}
 				>
-					<FieldGroup className="gap-3.5">
-						<Field>
-							<FieldLabel htmlFor="invite-email">Your email</FieldLabel>
-							<Input
-								className="h-9 bg-surface"
-								id="invite-email"
-								type="email"
-								value={info.email}
-								disabled
-								readOnly
-							/>
-						</Field>
-						<Field>
-							<FieldLabel htmlFor="pw">Choose a password</FieldLabel>
-							<Input
-								className="h-9 bg-surface"
-								id="pw"
-								type="password"
-								autoComplete="new-password"
-								value={pw}
-								onChange={(e) => setPw(e.target.value)}
-								autoFocus
-							/>
-							<FieldDescription>
-								<PasswordHint value={pw} />
-							</FieldDescription>
-						</Field>
-						<FormError>{accept.error?.message}</FormError>
-						<Button
-							type="submit"
-							size="lg"
-							disabled={pw.length < MIN_PASSWORD || accept.isPending}
-							className="h-9.5 w-full"
-						>
-							{accept.isPending && <Spinner data-icon="inline-start" />}
-							Join {info.workspace}
-						</Button>
-						<p className="text-note text-ink-3">This link works once and ends 7 days after it was sent.</p>
-					</FieldGroup>
+					<AuthField label="Your email" id="invite-email" type="email" value={info.email} disabled readOnly />
+					<AuthField
+						label="Choose a password"
+						id="pw"
+						type="password"
+						autoComplete="new-password"
+						value={pw}
+						onChange={(e) => setPw(e.target.value)}
+						autoFocus
+						hint={<PasswordHint value={pw} />}
+					/>
+					<FormError>{accept.error?.message}</FormError>
+					<AuthGo type="submit" disabled={pw.length < MIN_PASSWORD} busy={accept.isPending}>
+						Join {info.workspace}
+					</AuthGo>
+					<AuthText>This link works once and ends 7 days after it was sent.</AuthText>
 				</form>
 			)}
 
 			{info.hasAccount && isInvitee && (
-				<div className="space-y-3">
+				<>
 					<FormError>{accept.error?.message}</FormError>
-					<Button className="w-full" disabled={accept.isPending} onClick={() => accept.mutate(undefined)}>
-						{accept.isPending && <Spinner data-icon="inline-start" />}
+					<AuthGo busy={accept.isPending} onClick={() => accept.mutate(undefined)}>
 						Join {info.workspace}
-					</Button>
-				</div>
+					</AuthGo>
+				</>
 			)}
 
 			{info.hasAccount && !signedInAs && (
-				<div className="space-y-3">
-					<p className="text-ui">
+				<>
+					<AuthText>
 						You already have an account with this email. Sign in, and you come straight back here to join.
-					</p>
-					<Button
-						className="w-full"
-						onClick={() => navigate({ to: '/signin', search: { redirect: here, email: info.email } })}
-					>
+					</AuthText>
+					<AuthGo onClick={() => navigate({ to: '/signin', search: { redirect: here, email: info.email } })}>
 						Sign in to accept
-					</Button>
-				</div>
+					</AuthGo>
+				</>
 			)}
 
 			{info.hasAccount && signedInAs && !isInvitee && (
-				<div className="space-y-3">
-					<p className="text-ui">
-						You're signed in as <span className="font-medium">{signedInAs}</span>. This invite is for{' '}
-						<span className="font-medium">{info.email}</span>, so it cannot be accepted from this account.
-					</p>
+				<>
+					<AuthText>
+						You're signed in as <b className="font-name text-ink">{signedInAs}</b>. This invite is for{' '}
+						<b className="font-name text-ink">{info.email}</b>, so it cannot be accepted from this account.
+					</AuthText>
 					<FormError>{signOut.error?.message}</FormError>
-					<Button
-						className="w-full"
-						variant="outline"
-						disabled={signOut.isPending}
-						onClick={() => signOut.mutate()}
-					>
-						{signOut.isPending && <Spinner data-icon="inline-start" />}
+					<AuthGo variant="outline" busy={signOut.isPending} onClick={() => signOut.mutate()}>
 						Sign out and continue as {info.email}
-					</Button>
-				</div>
+					</AuthGo>
+				</>
 			)}
 		</AuthLayout>
 	)

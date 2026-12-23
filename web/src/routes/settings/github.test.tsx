@@ -148,7 +148,9 @@ describe('coming back from GitHub', () => {
 	it('an installed account goes back to its workspace', async () => {
 		api(false, true)
 		renderAt('/github?step=installed&ws=w1')
-		expect(await screen.findByText(/Pushes to them can now deploy by themselves/)).toBeInTheDocument()
+		expect(
+			await screen.findByText(/Pushes to its repositories can now deploy by themselves/),
+		).toBeInTheDocument()
 		expect(screen.getByRole('link', { name: 'Settings, GitHub' })).toHaveAttribute(
 			'href',
 			'/w1/settings/github',
