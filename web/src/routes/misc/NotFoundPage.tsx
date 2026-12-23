@@ -1,19 +1,49 @@
-// Shown for an address the dashboard does not have, as drawn
-// (redesign/v7 views/more.js VIEWS.notfound; #1508 item 6).
+// Shown for an address the dashboard does not have, or that this person may not open (the same answer,
+// so it never says which), as v10 draws it (redesign/v10-refresh refresh-tools.js VIEWS.notfound).
 import { Link } from '@tanstack/react-router'
+import { Glyph } from '@/components/glyph'
 import { Button } from '@/components/ui/button'
+import { useOpenFind } from '@/shell/find'
+
+const TILE = 'size-12 shrink-0 rounded-14 border border-line bg-surface p-2.75'
+const LINE = 'w-17.5 border-t-2 border-dashed border-line-strong'
 
 /** The not-found page. */
 export function NotFoundPage() {
+	const find = useOpenFind()
 	return (
-		<div className="pt-20 text-center text-ink-3">
-			<h1 className="text-h2 font-semibold tracking-h2">Nothing lives at this address</h1>
-			<p className="mt-2">It may have been removed, or the link was mistyped.</p>
-			<p className="mt-4">
-				<Button variant="outline" nativeButton={false} render={<Link to="/" />}>
-					Back to Home
-				</Button>
+		<section data-v7="lost" className="mx-auto mt-lost max-w-122.5 text-center tracking-body">
+			<div aria-hidden className="mb-8 flex items-center justify-center gap-2.5 text-ink-3">
+				<Glyph name="layers" className={TILE} />
+				<span className={LINE} />
+				<Glyph
+					name="compass"
+					className="size-16 shrink-0 rounded-20 bg-brand p-3.5 text-brand-ink ring-9 ring-brand-soft"
+				/>
+				<span className={LINE} />
+				<Glyph name="server" className={TILE} />
+			</div>
+			<p data-v7="lost-code" className="text-more font-semibold text-brand">
+				404
 			</p>
-		</div>
+			<h1 data-v7="lost-title" className="my-2.5 text-page font-hello tracking-title8">
+				This page is unavailable
+			</h1>
+			<p data-v7="lost-text" className="text-sec leading-lost text-ink-2">
+				The link may be out of date, mistyped, or belong to a workspace you are not in.
+			</p>
+			<div className="mt-6.5 flex flex-wrap justify-center gap-2.5">
+				<Button variant={find ? 'outline' : 'default'} nativeButton={false} render={<Link to="/" />}>
+					<Glyph name="home" size="sm" />
+					Overview
+				</Button>
+				{find && (
+					<Button onClick={find}>
+						<Glyph name="search" size="sm" />
+						Search workspace
+					</Button>
+				)}
+			</div>
+		</section>
 	)
 }

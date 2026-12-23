@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- A standalone, offline traffic study using the five parts of Bingegy. -->
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bingegy · Traffic flow · Stackstead</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="flow.css">
+</head>
+<body>
+<header class="bar"><div class="row">
+  <div class="brand"><svg width="29" height="29" viewBox="0 0 32 32" aria-hidden="true"><path fill="#a499ff" d="M1 9 16 1l15 8-15 8z"/><path fill="#7465fa" d="M1 16l4.5-2.5L16 19l10.5-5.5L31 16l-15 8z"/><path fill="#5848ed" d="M1 23l4.5-2.5L16 26l10.5-5.5L31 23l-15 8z"/></svg>Stackstead</div>
+  <span class="slash">/</span><b class="product"><svg width="25" height="25" viewBox="0 0 24 24"><rect width="24" height="24" rx="7" fill="#cf52aa"/><path d="M6 5h8a4 4 0 0 1 2 7 4 4 0 0 1-2 7H6z" fill="white"/><path d="m10 8 5 4-5 4" fill="#cf52aa"/></svg>Bingegy</b><span class="env">production</span>
+  <div class="tools"><span class="sim"><i></i>Simulation</span><button id="play" aria-label="Pause animation"></button><button id="speed" aria-label="Change animation speed">1×</button><button id="map-theme" aria-label="Switch to light mode"></button></div>
+</div></header>
+<main>
+ <div class="mast"><div><h1>Traffic flow</h1><p>bingegy.com <span>·</span> 5 parts</p></div>
+ <div class="scenarios" role="group" aria-label="Traffic scenario"><button data-scenario="normal" aria-pressed="true">Normal</button><button data-scenario="surge" aria-pressed="false">Traffic spike</button><button data-scenario="slow" aria-pressed="false">Slow database</button></div>
+ <button id="trace">Trace request</button></div>
+ <section id="flow" aria-label="Interactive architecture">
+   <div class="stage">
+    <canvas id="paths" aria-hidden="true"></canvas>
+    <div class="column"><span>01</span> Traffic</div><div class="column"><span>02</span> Compute</div><div class="column"><span>03</span> Data &amp; storage</div>
+    <button class="origin" data-part="visitors"><canvas id="globe" width="420" height="420" aria-hidden="true"></canvas><strong>Visitors</strong><small id="rate"></small></button>
+    <button class="hub" data-part="web" aria-pressed="true">
+    <svg viewBox="0 0 194 158" class="server" aria-hidden="true">
+    <defs>
+      <linearGradient id="front"><stop stop-color="#362da1"/><stop offset=".48" stop-color="#6050ef"/><stop offset=".51" stop-color="#302982"/><stop offset="1" stop-color="#171441"/></linearGradient>
+      <linearGradient id="top" x2="1" y2="1"><stop stop-color="#a99aff"/><stop offset=".52" stop-color="#7665ff"/><stop offset="1" stop-color="#4536c4"/></linearGradient>
+      <g id="slice"><path d="M23 41v14q0 4 5 7l62 32q7 4 14 0l62-32q5-3 5-7V41" fill="url(#front)" stroke="#9285ff"/>
+      <path d="M28 35 90 4q7-4 14 0l62 31q10 6 0 12l-62 32q-7 4-14 0L28 47q-10-6 0-12" fill="url(#top)" stroke="#c8beff" stroke-width="1.5"/>
+      <path d="m38 58 16 8" stroke="#d1d3ff" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="m134 71 1-.5m6-3 1-.5m6-3 1-.5" stroke="#60fbe0" stroke-width="3.3" stroke-linecap="round"/></g>
+    </defs>
+    <use href="#slice" y="54"/><use href="#slice" y="27"/><use href="#slice"/>
+    <g stroke="#fff" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M80 34 67 41l13 7m34-14 13 7-13 7m-10-18L90 52"/></g>
+    </svg>
+    <strong>Web <i></i></strong><small id="webstats"></small></button>
+    <div class="targets"></div>
+   </div>
+   <div class="mapfooter"><span id="trace-status" role="status">Select a part to inspect its traffic.</span><span class="legend"><i></i>Requests <i></i>Responses</span></div>
+ </section>
+ <section id="inspector" aria-label="Selected part"></section>
+</main>
+<script src="flow.js"></script>
+</body></html>

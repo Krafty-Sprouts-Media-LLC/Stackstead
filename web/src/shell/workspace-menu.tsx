@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useRouterState } from '@tanstack/react-router'
 import { alertCountQuery } from '@/api/alerts'
 import { Glyph } from '@/components/glyph'
+import { BrandMark } from '@/components/mark'
 import { cn } from '@/lib/utils'
 import type { MyWorkspace } from '@/workspace'
 import { AccountMenu } from './account-menu'
@@ -16,17 +17,6 @@ import { NewMenu } from './new-menu'
 import { ControlRow, PinnedApps, RAIL_ICON, RAIL_ROW } from './side-lists'
 
 const ROLE_LABEL = { owner: 'Owner', admin: 'Admin', developer: 'Developer', viewer: 'Viewer' } as const
-
-/** Stackstead's mark (redesign/v10 workspace.js brand8): three layers, lightest on top. */
-export function BrandMark({ className }: { className?: string }) {
-	return (
-		<svg viewBox="0 0 32 32" aria-hidden="true" className={cn('size-8 shrink-0', className)}>
-			<path className="fill-logo-1" d="M1 9 16 1l15 8-15 8z" />
-			<path className="fill-logo-2" d="M1 16l4.5-2.5L16 19l10.5-5.5L31 16l-15 8z" />
-			<path className="fill-logo-3" d="M1 23l4.5-2.5L16 26l10.5-5.5L31 23l-15 8z" />
-		</svg>
-	)
-}
 
 /** What a count says: open alerts with an outage (red), open alerts without one (amber, #1637), deploys running. */
 type Tone = 'alert' | 'warn' | 'live'

@@ -1,69 +1,226 @@
-// The frame for signed-out screens, v6 (redesign/v6/views/signin.js): setup,
-// sign in, the two-step code, an invitation, a password link. No card: the
-// product mark, a title and its lead, the form in one narrow column, and this
-// control server's address under it.
-import { CircleAlertIcon, CircleCheckIcon, InfoIcon, TriangleAlertIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+// The frame for signed-out screens, v10 (redesign/v10-refresh refresh-access.js accessPage10, refresh.css
+// .gate10): setup, sign in, the two-step code, a forgotten password, a password link, an invitation. A
+// dark side with the product's picture and this control server's address; beside it the light or dark
+// colours, an icon, a title and its lead, the fields, and a link under them. On a narrow screen the side
+// goes and the form stays.
+import { type ComponentProps, type ReactNode, useState } from 'react'
 import { PRODUCT_NAME } from '@/brand'
-import { StacksteadTile } from '@/components/mark'
+import { Glyph, type GlyphName } from '@/components/glyph'
+import { BrandMark } from '@/components/mark'
+import { Button } from '@/components/ui/button'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
+import { DoorArt } from './door-art'
 
-/** A narrow centred column with a title, an optional lead and a footer line. */
+function Brand({ className }: { className?: string }) {
+	return (
+		<div className={cn('flex items-center gap-2.75 font-door tracking-door-brand', className)}>
+			<BrandMark />
+			<span>{PRODUCT_NAME}</span>
+		</div>
+	)
+}
+
+function ThemeButton() {
+	const { resolvedTheme, setTheme } = useTheme()
+	const dark = resolvedTheme === 'dark'
+	return (
+		<Button
+			variant="ghost"
+			size="icon"
+			aria-label={dark ? 'Use light colours' : 'Use dark colours'}
+			title={dark ? 'Light colours' : 'Dark colours'}
+			onClick={() => setTheme(dark ? 'light' : 'dark')}
+		>
+			<Glyph name={dark ? 'sun' : 'moon'} />
+		</Button>
+	)
+}
+
+/** A signed-out page: its icon, title, an optional lead, the form, and a line under it. */
 export function AuthLayout({
+	icon,
 	title,
 	desc,
+	say = 'Your apps, on your servers.',
 	children,
 	footer,
 }: {
+	icon: GlyphName
 	title: ReactNode
 	desc?: ReactNode
+	/** The words under the picture. */
+	say?: string
 	children: ReactNode
 	footer?: ReactNode
 }) {
 	return (
-		<div className="flex min-h-dvh flex-col bg-bg text-ink">
-			<main className="flex flex-1 flex-col items-center justify-center px-4 py-10">
-				<div className="w-full max-w-95">
-					<div className="mb-5.5 flex items-center justify-center gap-2.5">
-						<StacksteadTile className="size-7.5" />
-						<span className="text-base font-semibold">{PRODUCT_NAME}</span>
-					</div>
-					<h1 className="text-title-s font-semibold tracking-tight">{title}</h1>
-					{desc && <p className="mt-1.5 text-ink-3">{desc}</p>}
-					<div className="mt-5">{children}</div>
-					{footer && <div className="mt-3.5 text-center text-note text-ink-3">{footer}</div>}
-					<p className="mt-5 text-center font-mono text-note break-all text-ink-3">{window.location.host}</p>
+		<div className="grid min-h-dvh bg-surface tracking-body text-ink door:grid-cols-door">
+			<aside
+				aria-hidden
+				data-v7="door-side"
+				className="door-ground sticky top-0 hidden h-dvh flex-col items-start justify-between overflow-hidden p-door-side text-rail-bright door:flex"
+			>
+				<Brand className="text-door-brand" />
+				<div className="w-full self-center text-center">
+					<DoorArt className="mx-auto mb-4 block max-h-door-art w-full max-w-157.5" />
+					<p data-v7="door-say" className="text-door-say font-semibold tracking-door-say">
+						{say}
+					</p>
+					<p data-v7="door-say-2" className="mx-auto mt-3.25 max-w-95 text-sec leading-start text-door-ink">
+						Deploy, monitor and recover your services from one place.
+					</p>
 				</div>
+				<p data-v7="door-host" className="flex items-center gap-2.75 text-more text-door-ink-2">
+					<Glyph name="shield" size="sm" />
+					{window.location.host}
+				</p>
+			</aside>
+			<main className="flex min-h-dvh min-w-0 flex-col px-door-form py-7">
+				<div className="mb-7.5 flex items-center justify-end">
+					<Brand className="mr-auto text-door-brand-s door:hidden" />
+					<ThemeButton />
+				</div>
+				<div data-v7="door-form" className="m-auto grid w-full max-w-103.75 gap-4.5 wrap-anywhere">
+					<span
+						data-v7="door-icon"
+						className="grid size-12 place-items-center rounded-14 bg-brand-soft text-brand"
+					>
+						<Glyph name={icon} size="lg" />
+					</span>
+					<h1 data-v7="door-title" className="text-door font-hello tracking-title8">
+						{title}
+					</h1>
+					{desc && (
+						<p data-v7="door-lead" className="-mt-2 mb-1.5 leading-start text-ink-2">
+							{desc}
+						</p>
+					)}
+					{children}
+					{footer && <div className="text-center">{footer}</div>}
+				</div>
+				<p className="mt-10 text-center text-fine text-ink-2 door:hidden">{window.location.host}</p>
 			</main>
 		</div>
 	)
 }
 
 const NOTE = {
-	ok: ['bg-ok-soft', 'text-ok-ink', CircleCheckIcon],
-	bad: ['bg-err-soft', 'text-err-ink', CircleAlertIcon],
-	warn: ['bg-warn-soft', 'text-warn-ink', TriangleAlertIcon],
-	info: ['bg-brand-soft', 'text-brand', InfoIcon],
-} as const
+	ok: ['bg-ok-soft', 'text-ok-ink', 'okc'],
+	bad: ['bg-err-soft', 'text-err-ink', 'alert'],
+	warn: ['bg-warn-soft', 'text-warn-ink', 'info'],
+} as const satisfies Record<string, [string, string, GlyphName]>
 
 /** A soft box with an icon: what happened, in one or two lines. A bad one is announced. */
 export function AuthNote({ tone, children }: { tone: keyof typeof NOTE; children: ReactNode }) {
-	const [bg, ink, Icon] = NOTE[tone]
+	const [bg, ink, icon] = NOTE[tone]
 	return (
 		<div
 			role={tone === 'bad' ? 'alert' : undefined}
-			className={cn('flex items-start gap-2 rounded-lg px-3 py-2.5 text-note', bg)}
+			data-v7="door-note"
+			className={cn('flex items-start gap-2.5 rounded-12 px-3.5 py-3.25 text-more', bg)}
 		>
-			<Icon className={cn('mt-px size-4 shrink-0', ink)} aria-hidden />
+			<Glyph name={icon} className={cn('mt-px shrink-0', ink)} />
 			<span className="min-w-0">{children}</span>
 		</div>
 	)
 }
 
-/** A small centred link line under a form. */
-export function AuthLinks({ children }: { children: ReactNode }) {
-	return <p className="text-center text-note">{children}</p>
+/** What to know, in small quiet words. */
+export function AuthText({ children }: { children: ReactNode }) {
+	return (
+		<p data-v7="door-text" className="leading-start text-ink-2">
+			{children}
+		</p>
+	)
 }
+
+/** One labelled box, with a hint or what is wrong under it. A password can be shown while it is typed. */
+export function AuthField({
+	id,
+	label,
+	hint,
+	error,
+	className,
+	type,
+	...input
+}: { id: string; label: string; hint?: ReactNode; error?: ReactNode } & Omit<
+	ComponentProps<typeof Input>,
+	'id'
+>) {
+	const [shown, setShown] = useState(false)
+	const secret = type === 'password'
+	const note = error || hint ? `${id}-note` : undefined
+	return (
+		<Field data-invalid={input['aria-invalid'] || undefined} className="gap-1.75">
+			<FieldLabel htmlFor={id} data-v7="door-label" className="leading-normal font-badge-s! text-ink">
+				{label}
+			</FieldLabel>
+			<div className="relative">
+				<Input
+					id={id}
+					data-v7="door-input"
+					aria-describedby={note}
+					type={secret && shown ? 'text' : type}
+					className={cn(
+						'h-11 rounded-9 px-2.75 py-0 leading-normal font-row tracking-none shadow-field',
+						secret && 'pr-10.5',
+						className,
+					)}
+					{...input}
+				/>
+				{secret && (
+					<button
+						type="button"
+						aria-label={shown ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+						onClick={() => setShown(!shown)}
+						className="absolute top-1 right-1.25 grid size-8.75 place-items-center rounded-lg text-ink-2 hover:text-ink"
+					>
+						<Glyph name={shown ? 'eyeoff' : 'eye'} size="sm" />
+					</button>
+				)}
+			</div>
+			{error ? (
+				<FieldError id={note} className="text-more">
+					{error}
+				</FieldError>
+			) : (
+				hint && (
+					<FieldDescription id={note} data-v7="door-hint" className="text-fine text-ink-2">
+						{hint}
+					</FieldDescription>
+				)
+			)}
+		</Field>
+	)
+}
+
+/** The page's one button, as wide as the form. */
+export function AuthGo({
+	busy,
+	disabled,
+	className,
+	children,
+	...rest
+}: { busy?: boolean } & ComponentProps<typeof Button>) {
+	return (
+		<Button
+			data-v7="door-go"
+			disabled={disabled || busy}
+			className={cn('mt-1.25 h-auto min-h-11 w-full rounded-8! py-2 whitespace-normal', className)}
+			{...rest}
+		>
+			{busy && <Spinner data-icon="inline-start" />}
+			{children}
+		</Button>
+	)
+}
+
+/** The class of a link in these pages. */
+export const AUTH_LINK = 'font-medium text-brand underline-offset-3 hover:underline'
 
 /** The minimum password length the control server accepts (auth.ValidatePassword). */
 export const MIN_PASSWORD = 12
@@ -96,10 +253,11 @@ export function FormError({ children }: { children: ReactNode }) {
 /** A link that no longer works, or a step that cannot go on: what happened and what to do. */
 export function Notice({ title, text, action }: { title: string; text: ReactNode; action?: ReactNode }) {
 	return (
-		<div className="grid gap-3.5">
-			<AuthNote tone="warn">{title}</AuthNote>
-			<p className="text-note text-ink-3">{text}</p>
-			{action && <div>{action}</div>}
-		</div>
+		<>
+			<AuthNote tone="warn">
+				<b className="font-name">{title}</b>. {text}
+			</AuthNote>
+			{action}
+		</>
 	)
 }

@@ -528,7 +528,7 @@ describe('the top bar, v10 (redesign/v10 workspace.js top8)', () => {
 		const crumbs = screen.getByRole('navigation', { name: 'You are here' })
 		expect(within(crumbs).getByRole('link', { name: 'Servers' })).toHaveAttribute('href', '/w1/servers')
 		expect(await within(crumbs).findByText('control-01')).toBeInTheDocument()
-		expect(screen.queryByText('Nothing lives at this address')).not.toBeInTheDocument()
+		expect(screen.queryByText('This page is unavailable')).not.toBeInTheDocument()
 		expect(
 			within(document.querySelector('header[data-v7="top"]') as HTMLElement)
 				.getByTitle('Alerts')
@@ -539,7 +539,7 @@ describe('the top bar, v10 (redesign/v10 workspace.js top8)', () => {
 	it('an address that leads nowhere says "Not found" to the screen reader, the page says the rest', async () => {
 		api('owner')
 		renderAt('/w1/nowhere')
-		await screen.findByText('Nothing lives at this address')
+		await screen.findByText('This page is unavailable')
 		const crumbs = screen.getByRole('navigation', { name: 'You are here' })
 		expect(within(crumbs).getByText('Not found')).toHaveClass('sr-only')
 		expect(within(crumbs).queryByText('Page not found')).not.toBeInTheDocument()

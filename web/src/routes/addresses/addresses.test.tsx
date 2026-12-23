@@ -236,7 +236,7 @@ describe('Addresses', () => {
 	it('the old Uptime address is not a page', async () => {
 		api()
 		renderAt('/w1/uptime')
-		expect(await screen.findByText('Nothing lives at this address')).toBeInTheDocument()
+		expect(await screen.findByText('This page is unavailable')).toBeInTheDocument()
 	})
 
 	it('the add check-in dialog has Cancel beside Make it (#886)', async () => {

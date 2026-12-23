@@ -167,7 +167,7 @@ describe('no Databases pages', () => {
 		api('owner', PG)
 		renderAt('/w1/databases')
 		expect(
-			await screen.findByRole('heading', { name: 'Nothing lives at this address' }, { timeout: 5000 }),
+			await screen.findByRole('heading', { name: 'This page is unavailable' }, { timeout: 5000 }),
 		).toBeInTheDocument()
 	})
 

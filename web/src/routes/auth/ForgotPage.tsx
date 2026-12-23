@@ -5,11 +5,7 @@ import { useMutation } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { api } from '@/api/client'
-import { AuthLayout, AuthLinks, AuthNote } from '@/auth/layout'
-import { Button } from '@/components/ui/button'
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
+import { AUTH_LINK, AuthField, AuthGo, AuthLayout, AuthNote, AuthText } from '@/auth/layout'
 
 /** The "Forgot your password?" screen; email prefills the field. */
 export function ForgotPage({ email: initialEmail = '' }: { email?: string }) {
@@ -19,54 +15,48 @@ export function ForgotPage({ email: initialEmail = '' }: { email?: string }) {
 			api<{ message: string }>('/api/v1/auth/forgot', { method: 'POST', body: { email: address } }),
 	})
 	const back = (
-		<AuthLinks>
-			<Link to="/signin" className="font-medium text-brand underline-offset-2 hover:underline">
-				Back to sign in
-			</Link>
-		</AuthLinks>
+		<Link to="/signin" className={AUTH_LINK}>
+			Back to sign in
+		</Link>
 	)
 	if (ask.isSuccess)
 		return (
-			<AuthLayout title="Check your email">
-				<div className="grid gap-3.5">
-					<AuthNote tone="ok">{ask.data.message}</AuthNote>
-					<p className="text-note text-ink-3">
-						It works once, for 30 minutes. Nothing arrived? Check the address, or ask an instance admin to set
-						a new password.
-					</p>
-					{back}
-				</div>
+			<AuthLayout icon="mail" title="Check your inbox" footer={back}>
+				<AuthNote tone="ok">{ask.data.message}</AuthNote>
+				<AuthText>
+					It works once, for 30 minutes. Nothing arrived? Check the address, or ask an instance admin to set a
+					new password.
+				</AuthText>
 			</AuthLayout>
 		)
 	return (
-		<AuthLayout title="Forgot your password?" desc="We email you a link to set a new one.">
+		<AuthLayout
+			icon="key"
+			title="Reset your password"
+			desc="We email you a link that works once."
+			footer={back}
+		>
 			<form
+				className="grid gap-4.5"
 				onSubmit={(e) => {
 					e.preventDefault()
 					ask.mutate(email.trim())
 				}}
 			>
-				<FieldGroup className="gap-3.5">
-					{ask.error && <AuthNote tone="bad">{ask.error.message}</AuthNote>}
-					<Field>
-						<FieldLabel htmlFor="email">Email</FieldLabel>
-						<Input
-							className="h-9 bg-surface"
-							id="email"
-							type="email"
-							autoComplete="username"
-							value={email}
-							onChange={(e) => setEmail(e.target.value)}
-							autoFocus
-							required
-						/>
-					</Field>
-					<Button type="submit" size="lg" disabled={ask.isPending} className="h-9.5 w-full">
-						{ask.isPending && <Spinner data-icon="inline-start" />}
-						Email me a link
-					</Button>
-					{back}
-				</FieldGroup>
+				{ask.error && <AuthNote tone="bad">{ask.error.message}</AuthNote>}
+				<AuthField
+					label="Email"
+					id="email"
+					type="email"
+					autoComplete="username"
+					value={email}
+					onChange={(e) => setEmail(e.target.value)}
+					autoFocus
+					required
+				/>
+				<AuthGo type="submit" busy={ask.isPending}>
+					Send the link
+				</AuthGo>
 			</form>
 		</AuthLayout>
 	)

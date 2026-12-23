@@ -92,13 +92,28 @@ export const OWNS = {
 		'web/src/routes/backups/RestoreTestBox.tsx',
 		'web/src/routes/backups/DeletedApps.tsx',
 	],
+	// auth/layout.tsx also holds FormError, which every form shows, so it is nobody's.
+	signin: [
+		'web/src/auth/door-art.tsx',
+		'web/src/routes/auth/SignInPage.tsx',
+		'web/src/routes/auth/CodePage.tsx',
+		'web/src/routes/auth/ForgotPage.tsx',
+		'web/src/routes/auth/ResetPage.tsx',
+		'web/src/routes/auth/SetupPage.tsx',
+	],
+	invite: ['web/src/auth/door-art.tsx', 'web/src/routes/auth/InvitePage.tsx'],
+	'github-return': ['web/src/routes/settings/GitHubLanding.tsx'],
+	lost: ['web/src/routes/misc/NotFoundPage.tsx'],
 	environments: ['web/src/routes/apps/AppEnvironments.tsx', 'web/src/routes/apps/previews-list.tsx'],
 }
 
 const SPEC_DIR = 'web/e2e/v7/'
 
-/** The drawings a page can be compared with, and the widths each is reviewed at. v10 draws phones too. */
-const WIDTHS = { v7: [1536, 1920], v10: [1440, 1920, 390] }
+/**
+ * The drawings a page can be compared with, and the widths each is reviewed at. v10 draws phones too.
+ * v10-refresh is the owner's later drawing of some of v10's pages (2026-12-23), packed into one file.
+ */
+const WIDTHS = { v7: [1536, 1920], v10: [1440, 1920, 390], 'v10-refresh': [1440, 1920, 390] }
 
 /** The drawing a page is held to: v7 until it is rebuilt, then v10 (#2046). An unknown one stops the run. */
 export function drawingOf(page) {
@@ -110,9 +125,11 @@ export function drawingOf(page) {
 /** The file a page is compared with. v10 also draws what is planned (#2091); `?now=1` leaves that out. */
 // v10 takes its theme from the address, not the browser's (workspace.js: ?theme=dark), so a dark run asks for it.
 export const drawingPage = (page) =>
-	drawingOf(page) === 'v10'
-		? `v10/index.html?now=1${process.env.THEME === 'dark' ? '&theme=dark' : ''}`
-		: 'v7/index.html'
+	({
+		v7: 'v7/index.html',
+		v10: `v10/index.html?now=1${process.env.THEME === 'dark' ? '&theme=dark' : ''}`,
+		'v10-refresh': `v10-refresh/stackstead-v10-refresh.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
+	})[drawingOf(page)]
 
 /** The widths a page is compared at: its own, else its drawing's. */
 export const widthsOf = (page) => page.widths ?? WIDTHS[drawingOf(page)]
@@ -240,8 +257,9 @@ function full(pageNames, reason) {
 
 function classify(f, pageNames, owners) {
 	// v10's views share one script namespace: a change there means every page rebuilt to it, and no other.
-	if (f.startsWith('redesign/v10/')) {
-		const pages = pageNames.filter((n) => owners[n].drawing === 'v10')
+	const drawn = f.match(/^redesign\/(v10|v10-refresh)\//)?.[1]
+	if (drawn) {
+		const pages = pageNames.filter((n) => owners[n].drawing === drawn)
 		return pages.length ? { pages } : { skip: true }
 	}
 	const own = touchesEverything(f)

@@ -600,7 +600,7 @@ describe('Alerts', () => {
 	it('the old history address is not a page', async () => {
 		api('owner')
 		renderAt('/w1/alerts/history')
-		expect(await screen.findByText('Nothing lives at this address')).toBeInTheDocument()
+		expect(await screen.findByText('This page is unavailable')).toBeInTheDocument()
 	})
 })
 
