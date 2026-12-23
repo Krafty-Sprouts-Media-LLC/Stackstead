@@ -14,7 +14,7 @@ import { activityList, addressList, alertList, appList, backupList, deploymentLi
 import { map7, mapProxy7 } from './map.mjs'
 import { overview } from './overview.mjs'
 import { restore7 } from './restore.mjs'
-import { addServer, control, server, serverLogs, servers, serverTerminal } from './servers.mjs'
+import { addServer, control, server, serverLogs, servers, serverTerminal, updates } from './servers.mjs'
 import { appSettings, controlSettings, serverSettings, wsSettings } from './settings.mjs'
 
 export const PAGES = [
@@ -44,6 +44,7 @@ export const PAGES = [
 	serverTerminal,
 	control,
 	addServer,
+	updates,
 	appList,
 	deploymentList,
 	alertList,

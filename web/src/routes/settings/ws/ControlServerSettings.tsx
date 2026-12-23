@@ -148,7 +148,7 @@ export function ControlSettingsPane({
 			icon: RefreshCwIcon,
 			glyph: 'refresh',
 			custom: <ControlUpdates />,
-			bare: true,
+			page: true,
 		},
 		{
 			id: 'address',
