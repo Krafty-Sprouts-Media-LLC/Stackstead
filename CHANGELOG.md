@@ -9,10 +9,6 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Changes
 
-- **Add an app in the newer design** (#2046), in three steps: **Source**, **Configure** and **Deploy**, with where you are at the top. Everything it did is still there.
-  - Each thing to check is a block of its own, and the **Summary** with its **Deploy** button stays beside them.
-  - A part's memory is one drop-down instead of a row of sizes.
-
 ### Fixes
 
 - **A deploy from CI no longer gives its tag to ready-made parts** (#2063), such as ClickHouse or MinIO, that share a deploy group with your own images. They keep the tag they run. Your own images are the ones kept where the group's image repository is, or under the owner of the app's Git repository. If one of your images is kept somewhere else, it no longer follows the group's tag: set its tag on the part.
@@ -23,6 +19,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **An app with two public parts shows the address visitors use** (#2008): the one of the part called `web`, its main domain first. Each part says its own address under **Public access**.
 - **Add a domain** no longer asks for a DNS record when the domain already points to the server (#2006), and no longer ends "pointing to ." when the server's address is not known (#2127).
 - **The terminal's "Stopped before it ran" box** can be read in the light theme (#2004).
+
+## [2.20.0] - 2026-12-23
+
+Add an app in the newer design, in three steps. Update with the **Update** button; helpers update themselves.
+
+### Changes
+
+- **Add an app in the newer design** (#2046), in three steps: **Source**, **Configure** and **Deploy**, with where you are at the top. Everything it did is still there.
+  - Each thing to check is a block of its own, and the **Summary** with its **Deploy** button stays beside them.
+  - A part's memory is one drop-down instead of a row of sizes.
 
 ## [2.19.0] - 2026-12-23
 
