@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.20.0] - 2026-12-23
+
+Add an app in the newer design, in three steps. Update with the **Update** button; helpers update themselves.
+
 ### Changes
 
 - **Add an app in the newer design** (#2046), in three steps: **Source**, **Configure** and **Deploy**, with where you are at the top. Everything it did is still there.
