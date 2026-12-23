@@ -483,7 +483,7 @@ function Steps({ at }: { at: number }) {
 	return (
 		<ol
 			aria-label="Steps"
-			className="flex items-center text-more font-back text-ink-3 @max-row-xs/page:text-xs"
+			className="flex items-center text-more font-back text-ink-3 @max-row-xs/page:text-xs @max-row-xs/page:leading-4.5"
 		>
 			{STEPS.map((name, i) => (
 				<li
