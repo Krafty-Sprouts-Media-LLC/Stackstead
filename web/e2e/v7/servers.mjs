@@ -91,13 +91,6 @@ const page = (name, drawn, live, first, elements, deliberate = {}, more = {}) =>
 	...more,
 })
 
-const HEAD = [
-	{ name: 'app-head', draw: '.app-head' },
-	{ name: 'h1', draw: '.app-head .h1' },
-	{ name: 'app-meta', draw: '.app-meta' },
-	{ name: 'checks', draw: '.sv7-parts' },
-]
-
 export const servers = page(
 	'servers',
 	'servers',
@@ -180,7 +173,7 @@ export const serverLogs = page(
 	'/control/logs',
 	'own-log',
 	[
-		...HEAD,
+		// Its heading is the one the Overview compares.
 		{ name: 'own-log', draw: '.console81' },
 		{ name: 'own-log-head', draw: '.console81 > header' },
 		{ name: 'own-stream', draw: '.stream81' },
