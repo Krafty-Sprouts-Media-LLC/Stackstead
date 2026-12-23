@@ -17,6 +17,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **An app with two public parts shows the address visitors use** (#2008): the one of the part called `web`, its main domain first. Each part says its own address under **Public access**.
 - **Add a domain** no longer asks for a DNS record when the domain already points to the server (#2006), and no longer ends "pointing to ." when the server's address is not known (#2127).
 - **The terminal's "Stopped before it ran" box** can be read in the light theme (#2004).
+- **Deploy requests**: a long email no longer runs over the outcome beside it (#2187).
 - **Renaming an app** takes you to its page under the new name, not to "App not found" (#2184).
 - **Renaming an app that builds on GitHub no longer stops its deploys** (#2185). The workflow keeps the name it was set up with. An app you renamed before this update is put right too.
 - **Add an app shows what the app printed when it goes live** (#2186), such as a setup code, on its own with **Copy**. The log below it now holds the whole deploy, each step and part under its own heading.

@@ -505,6 +505,16 @@ describe('Deployments tab, Deploy requests', () => {
 				parts: [],
 				startedBy: '',
 			},
+			{
+				id: 't3',
+				at: '2026-11-06T11:00:00Z',
+				source: 'dashboard',
+				outcome: 'deployed',
+				reason: `deployed 2.8.2@sha256:${'ab'.repeat(32)}`,
+				deployId: null,
+				parts: [],
+				startedBy: 'someone.with.a.long.name@example.com',
+			},
 		],
 		registry: [],
 	}
@@ -526,6 +536,11 @@ describe('Deployments tab, Deploy requests', () => {
 		expect(within(done).getByRole('link', { name: 'See the deployment' }).getAttribute('href')).toBe(
 			'/w1/deployments/dep-web-2',
 		)
+		// A long email is cut, never drawn over the outcome (#2187); the digest is left out.
+		const mine = within(sec).getByText('deployed 2.8.2').closest('li') as HTMLElement
+		const who = within(mine).getByText('someone.with.a.long.name@example.com')
+		expect(who).toHaveClass('truncate')
+		expect(who).toHaveAttribute('title', 'someone.with.a.long.name@example.com')
 		fireEvent.click(within(sec).getByRole('button', { name: 'Hide deploy requests' }))
 		expect(within(sec).queryByText('deployed v2.3.1')).toBeNull()
 	})
