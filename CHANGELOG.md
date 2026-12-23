@@ -16,11 +16,30 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
   - The page behind an app's setup line is now called **Setup checklist** (it was **The Stackstead way**).
   - **People:** find someone by email or role, see what a role may do before you invite, and **Compare roles**. The page no longer says that owners must use two-step sign-in: Stackstead does not force it.
 
+- **Signing in, back from GitHub and a missing page in the new design** (#2046, step 7 of the v10 redesign, its second part).
+  - **Signing in**, the two-step code, a forgotten password, a new password, first setup and an invitation share one new page, with a picture beside the form. The eye in a password box shows what you typed. Light or dark colours can be chosen before signing in.
+  - Some buttons have new names: **Create workspace** (first setup), **Send the link** (forgotten password) and **Save password** (new password).
+  - The **two-step code** is one box: type or paste the 6 digits and it goes on by itself, as before.
+  - Coming **back from GitHub** shows what happened, what GitHub shares and the next step. When the list of repositories cannot be read, it says so and offers **Try again**.
+  - An address that does not exist says **This page is unavailable** and offers **Overview** and **Search workspace**.
+
+## [2.14.0] - 2026-12-23
+
+The server pages, Updates and Add a server in a newer design. Update with the **Update** button; helpers update themselves.
+
+### Changes
+
 - **A server, the control server, Updates and Add a server in a newer design** (#2046). Everything they did is still there.
   - **A server's Overview** shows how it is doing first: press **CPU**, **Memory**, **Disk** or **Network** for its chart. Beside it, **Disk space** shows what fills the disk as a ring, with what is free in the middle and **Clear** for images nothing uses. **Hosted apps** has a find box and says each app's state and its share of the server's memory. **System details** says what the server is and what its helper reports; before, that stood under its name.
   - **The control server's Overview** has the same panels. One line says how its updates go and leads to **Updates**.
   - **Updates** shows the version you run and the one on offer in one banner, the steps of an update, your servers and their helpers, and the settings in short. **Release notes** opens what changed. **Edit** opens when updates install, which versions, and where they come from.
   - **Add a server** keeps the name, the command and the wait in one place, with how far you are beside it.
+
+## [2.13.0] - 2026-12-23
+
+Signing in and coming back from GitHub in the new design. Update with the **Update** button; helpers update themselves.
+
+### Changes
 
 - **Signing in, back from GitHub and a missing page in the new design** (#2046, step 7 of the v10 redesign, its second part).
   - **Signing in**, the two-step code, a forgotten password, a new password, first setup and an invitation share one new page, with a picture beside the form. The eye in a password box shows what you typed. Light or dark colours can be chosen before signing in.
