@@ -5,6 +5,7 @@
 // and previews, folded; and Performance beside What happened. A part is always chosen: the one in
 // the middle of Orbit until another is picked. The copy shown is in the address (?env=<name>),
 // production first.
+
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
@@ -24,6 +25,7 @@ import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { AppTop } from '@/routes/apps/AppTop'
 import { Architecture } from '@/routes/apps/app-architecture'
 import { AppPerformance } from '@/routes/apps/app-performance'
+import { frontPart } from '@/routes/apps/app-state'
 import { CopiesFold } from '@/routes/apps/copies-fold'
 import { liveCommits } from '@/routes/apps/env-switch'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
@@ -106,10 +108,10 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const [copiesOpen, setCopiesOpen] = useState<boolean | null>(null)
 	const ownParts = (map.data?.parts ?? []).filter((x) => x.kind !== 'outside')
 	// The last hour of the part visitors reach: the requests a minute beside Visitors.
-	const pub = ownParts.find((x) => x.public)
+	const pub = frontPart(ownParts)
 	const pubHour = useQuery({ ...serviceMetricsQuery(w.id, pub?.id ?? '', '1h'), enabled: !!pub }).data
 	const source = useQuery({
-		...serviceQuery(w.id, ownParts.find((x) => x.public)?.id ?? ownParts[0]?.id ?? ''),
+		...serviceQuery(w.id, pub?.id ?? ownParts[0]?.id ?? ''),
 		enabled: ownParts.length > 0,
 	})
 
@@ -142,8 +144,8 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const onServer = partsOnServer(m?.parts ?? [], alerts.data ?? [], serverId)
 	const parts = shownParts(m?.parts ?? [], alerts.data ?? [], deps.data ?? [], serverId)
 	const main =
-		parts.find((x) => x.public && x.kind !== 'database') ?? parts.find((x) => x.kind !== 'database')
-	const address = parts.find((x) => x.public)?.domains[0]
+		frontPart(parts.filter((x) => x.kind !== 'database')) ?? parts.find((x) => x.kind !== 'database')
+	const address = frontPart(parts)?.domains[0]
 	const q = shown && envs.length > 1 ? `?env=${encodeURIComponent(shown.name)}` : ''
 	// The same, before another query: a link from staging opens staging's page.
 	const envQ = q ? `${q.slice(1)}&` : ''

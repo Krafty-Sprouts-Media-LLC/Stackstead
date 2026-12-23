@@ -13,6 +13,23 @@ export function statusTone(status: string): DotTone {
 	return 'warn'
 }
 
+/**
+ * The part visitors land on (#2008): of the parts on the internet, the one called web, else the first
+ * that serves a site, else the first. Its first address is the app's.
+ */
+export function frontPart<P extends { name: string; kind: string; role?: string; public: boolean }>(
+	parts: P[],
+): P | undefined {
+	const open = parts.filter((p) => p.public)
+	const apps = open.filter((p) => p.kind !== 'database')
+	return (
+		apps.find((p) => p.name.toLowerCase() === 'web') ??
+		apps.find((p) => p.role === 'web') ??
+		apps[0] ??
+		open[0]
+	)
+}
+
 /** The statuses of a part whose container runs, well or not. */
 const RUNS = new Set(['running', 'deploying', 'starting', 'restarting', 'unhealthy', 'crashed'])
 
