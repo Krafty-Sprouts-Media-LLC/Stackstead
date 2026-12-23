@@ -101,7 +101,7 @@ func Check(ctx context.Context, r Resolver, host string, ours []net.IP) Result {
 		want = ours[0].String()
 	}
 	if err != nil || len(addrs) == 0 {
-		return Result{State: Missing, Fix: "Add " + article(recordType(want)) + " record for " + host + " pointing to " + want + "."}
+		return Result{State: Missing, Records: []string{}, Fix: "Add " + article(recordType(want)) + " record for " + host + " pointing to " + want + "."}
 	}
 	res := Result{Records: addrs}
 	here, cf := 0, 0
