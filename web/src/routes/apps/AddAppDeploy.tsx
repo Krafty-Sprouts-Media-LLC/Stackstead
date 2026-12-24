@@ -278,7 +278,7 @@ export function Deploying({
 						)}
 						{done && address && (
 							<a
-								href={`https://${address}`}
+								href={`https://${encodeURI(address)}`}
 								target="_blank"
 								rel="noreferrer"
 								data-match="site"
