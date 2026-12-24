@@ -18,6 +18,7 @@
 /bin/
 /dist/
 # Every npm install folder, wherever it is (web, docs/site, docs/prototype/*).
+node_modules/
 node_modules
 docs/site/dist/
 docs/site/.astro/
