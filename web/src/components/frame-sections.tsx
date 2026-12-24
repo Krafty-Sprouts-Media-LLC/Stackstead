@@ -121,6 +121,8 @@ export interface FrameSettings {
 	heading: string
 	/** From a part's settings to the app's. */
 	up?: { name: string; href: string }
+	/** An app's settings, or one part's (#2196): whose the groups are, said over them in one box. */
+	own?: { name: string; sub: string; app?: string; icon?: GlyphName }
 	groups: SettingsGroupLink[]
 	parts?: SettingsPartLink[]
 }

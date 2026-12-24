@@ -12,6 +12,7 @@ import { Go } from '@/components/link'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { day } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { joinNames } from '@/routes/apps/deploy-words'
 
 const size = (b: number) =>
 	b >= 1024 ** 3 ? `${+(b / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(b / 1024 ** 2))} MB`
@@ -36,7 +37,7 @@ export function backupsGoWords(b: BackupsOnDelete): string {
 /**
  * The protected parts the server named when it refused the delete (internal/projects:
  * "db (staging), cache are protected from deletion, ..."), found in the app's copies, each
- * with the place its Protect switch is: its Settings, Danger zone (#1425).
+ * with the place its Protect switch is: its Settings, Stop or protect (#1425).
  */
 export function protectedParts(ws: string, p: Project, message: string): { label: string; href: string }[] {
 	const named = /^(.*?) (?:is|are) protected from deletion/.exec(message)?.[1]
@@ -124,7 +125,8 @@ export function DeleteAppDialog({
 	onOpenChange: (o: boolean) => void
 	/** What deleting the app removes, in words. */
 	desc: string
-	onDelete: (deleteBackups: boolean) => Promise<unknown>
+	/** unprotect: the protected parts the owner agreed to delete with the app (#2196). */
+	onDelete: (deleteBackups: boolean, unprotect: string[]) => Promise<unknown>
 }) {
 	const q = useQuery({ ...backupsOnDeleteQuery(ws, p.id), enabled: open })
 	const [choice, setChoice] = useState<'keep' | 'now'>('keep')
@@ -132,13 +134,23 @@ export function DeleteAppDialog({
 	// Set while the first step hands over to the second, so its closing
 	// keeps the choice.
 	const handing = useRef(false)
+	// Protected parts are agreed to here, by name, not hunted for in each part's settings (#2196).
+	const guarded = p.environments.flatMap((e) =>
+		e.services
+			.filter((s) => s.protected)
+			.map((s) => ({ id: s.id, name: p.environments.length > 1 ? `${s.name} (${e.name})` : s.name })),
+	)
+	const [agreed, setAgreed] = useState(false)
 	const b = q.data
 	const has = !!b && b.points > 0
 	// The parts the server refused to delete because they are protected, with the way to each switch.
 	const [kept, setKept] = useState<{ label: string; href: string }[]>([])
 	const run = async (deleteBackups: boolean) => {
 		try {
-			await onDelete(deleteBackups)
+			await onDelete(
+				deleteBackups,
+				guarded.map((x) => x.id),
+			)
 		} catch (e) {
 			setKept(protectedParts(ws, p, e instanceof Error ? e.message : ''))
 			throw e
@@ -149,7 +161,10 @@ export function DeleteAppDialog({
 			<Confirm
 				open={open}
 				onOpenChange={(o) => {
-					if (!o && !handing.current) setChoice('keep')
+					if (!o && !handing.current) {
+						setChoice('keep')
+						setAgreed(false)
+					}
 					if (!o) setKept([])
 					handing.current = false
 					onOpenChange(o)
@@ -171,6 +186,26 @@ export function DeleteAppDialog({
 						) : (
 							<p className="mt-4 text-ui text-ink-2">It has no backups, so none are kept.</p>
 						)}
+						{guarded.length > 0 && (
+							<label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-lg border border-err/40 bg-err-soft px-3 py-2.5 text-ui">
+								<input
+									type="checkbox"
+									checked={agreed}
+									onChange={(e) => setAgreed(e.target.checked)}
+									className="mt-0.75 size-3.75 shrink-0 accent-brand"
+								/>
+								<span>
+									<b className="font-medium">
+										Also delete {joinNames(guarded.map((x) => x.name))}, with{' '}
+										{guarded.length > 1 ? 'their' : 'its'} data
+									</b>
+									<span className="block text-note text-ink-2">
+										{guarded.length > 1 ? 'They are' : 'It is'} protected from deletion. Ticking this turns
+										that off.
+									</span>
+								</span>
+							</label>
+						)}
 						{kept.length > 0 && (
 							<p className="mt-4 text-ui text-ink-2">
 								Turn Protect off in:{' '}
@@ -182,7 +217,7 @@ export function DeleteAppDialog({
 											onClick={() => onOpenChange(false)}
 											className="font-medium text-brand-ink underline"
 										>
-											Settings → {k.label} → Danger zone
+											Settings → {k.label} → Stop or protect
 										</Go>
 									</span>
 								))}
@@ -192,7 +227,7 @@ export function DeleteAppDialog({
 				}
 				action={has && choice === 'now' ? 'Next' : `Delete ${p.name}`}
 				typed={p.name}
-				blocked={q.isPending}
+				blocked={q.isPending || (guarded.length > 0 && !agreed)}
 				onConfirm={async () => {
 					if (has && choice === 'now') {
 						handing.current = true
@@ -207,7 +242,10 @@ export function DeleteAppDialog({
 					open={second}
 					onOpenChange={(o) => {
 						setSecond(o)
-						if (!o) setChoice('keep')
+						if (!o) {
+							setChoice('keep')
+							setAgreed(false)
+						}
 					}}
 					title={`Also delete the backups of ${p.name}?`}
 					desc={`These are deleted now, with ${p.name}, and nothing can bring them back: ${backupsGoWords(b)}`}

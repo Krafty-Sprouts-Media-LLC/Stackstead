@@ -38,6 +38,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { usePageScroll } from '@/hooks/use-page-scroll'
 import { useTheme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { runningWords } from '@/lib/version'
@@ -482,6 +483,8 @@ function useRest(on: boolean) {
 
 function Frame({ children }: { children: ReactNode }) {
 	const path = useRouterState({ select: (s) => s.location.pathname })
+	const main = useRef<HTMLElement>(null)
+	usePageScroll(main)
 	// Settings opens its groups by the address's search part (?sec=), on the same path.
 	const search = useRouterState({ select: (s) => s.location.searchStr })
 	const ws = useWorkspace()
@@ -636,7 +639,7 @@ function Frame({ children }: { children: ReactNode }) {
 				<TopBar onMenu={onMenu} running={running.data} menuOpen={menuOpen} onFind={find} current={shown} />
 				<div className="flex min-h-0 min-w-0 flex-1">
 					{/* The page area scrolls, not the window: the scroll bar sits beside the dock (v6 app.css .scroll). */}
-					<main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+					<main ref={main} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
 						<div
 							data-v7="page"
 							className="mx-auto w-full max-w-page px-4 pt-5.5 pb-30 page:px-page page:pt-8"

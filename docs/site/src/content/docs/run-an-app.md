@@ -112,7 +112,7 @@ Only one deploy of a part runs at a time. A second one waits, and the trigger lo
 
 ## Settings
 
-**Settings** shows one group at a time. The groups are in the menu beside the page (on a phone, press the group's name to open it), then the app's parts, each with settings of its own, and **Danger zone** last. **Back to** the app is at the top of the menu.
+**Settings** shows one group at a time. The groups are in the menu beside the page (on a phone, press the group's name to open it), in one box with **Stop or delete** last. Under it are the app's parts: choose one for settings of its own, and the box is that part's. **Back to** the app is at the top of the menu.
 
 - **Search all settings** looks through the app and every part at once; **Open** on a result goes to its group.
 - **Changed only** shows what differs from its default, with **Reset** beside each.
@@ -179,7 +179,7 @@ Pick the part in **Settings**, then open **Memory, CPU & copies**:
 
 ## Stop and start an app
 
-**Owners and admins** can stop an app without deleting it: open the app, press the **More** button (the three dots), and choose **Stop**. To stop one part only, use its own settings, **Danger zone**.
+**Owners and admins** can stop an app without deleting it: open the app, press the **More** button (the three dots), and choose **Stop**. To stop one part only, choose it in the app's **Settings**, then **Stop** under its last group.
 
 - Every part stops, the databases last. Each has its own stop time, up to 2 minutes, to finish.
 - Settings, variables, files, databases, addresses and backups are kept.

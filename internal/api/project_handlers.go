@@ -82,7 +82,7 @@ func serviceSummary(x services.Service) map[string]any {
 		// switch), as the app's map says (#1716).
 		status = "paused"
 	}
-	return map[string]any{"id": x.ID, "name": x.Name, "kind": x.Kind, "status": status, "image": x.Image, "tag": x.Tag, "groupId": x.GroupID}
+	return map[string]any{"id": x.ID, "name": x.Name, "kind": x.Kind, "status": status, "image": x.Image, "tag": x.Tag, "groupId": x.GroupID, "protected": x.Protected}
 }
 
 func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
