@@ -93,10 +93,15 @@ func (r *Reconciler) followProxyOnce(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	r.readCertLines(ctx, name)
+	certs, _ := r.Proxy.(certListener)
 	var minute time.Time
 	written, left := 0, 0
 	for l := range ch {
 		line, ok := ProxyErrorLine(l.Text)
+		if said, about := hearCert(certs, l.Text); about {
+			line, ok = said, said != ""
+		}
 		if !ok || r.Logf == nil {
 			continue
 		}

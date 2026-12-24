@@ -77,9 +77,15 @@ type Proxy struct {
 	Volume string // volume name prefix; default ProxyServiceID
 	Image  string // default CaddyImage
 
+	// Logf, optional, is the server's own log.
+	Logf func(string, ...any)
+
+	loading  sync.Mutex // one load of routes at a time
 	mu       sync.Mutex
+	www      []string // the www names routes answer too
 	lastJSON []byte
-	hosts    []string // route hosts, for certificate checks
+	hosts    []string           // route hosts, for certificate checks
+	noCert   map[string]certWhy // hosts with no certificate, by name (#2224)
 }
 
 func (p *Proxy) ports() Ports {
@@ -267,12 +273,17 @@ func (p *Proxy) Apply(ctx context.Context, c proto.ProxyConfig) error {
 	if err != nil {
 		return err
 	}
-	var hosts []string
+	var hosts, www []string
 	for _, r := range c.Routes {
 		hosts = append(hosts, r.Hosts...)
+		for _, h := range r.Hosts {
+			if r.WWWRedirect && !strings.HasPrefix(h, "www.") && !strings.HasPrefix(h, "*.") {
+				www = append(www, "www."+h)
+			}
+		}
 	}
 	p.mu.Lock()
-	p.hosts = hosts
+	p.hosts, p.www = hosts, www
 	same := bytes.Equal(b, p.lastJSON)
 	p.mu.Unlock()
 
@@ -289,8 +300,19 @@ func (p *Proxy) Apply(ctx context.Context, c proto.ProxyConfig) error {
 	if err := p.Ensure(ctx); err != nil {
 		return err
 	}
+	p.loading.Lock()
+	defer p.loading.Unlock()
+	return p.load(ctx, b, false)
+}
+
+// load gives the proxy its routes; again has it take the ones it has once
+// more. Call with loading.
+func (p *Proxy) load(ctx context.Context, b []byte, again bool) error {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.adminURL("/load"), bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
+	if again {
+		req.Header.Set("Cache-Control", "must-revalidate") // Caddy's word for "even when unchanged"
+	}
 	resp, err := p.adminClient(ctx, 30*time.Second).Do(req)
 	if err != nil {
 		return err
@@ -377,12 +399,25 @@ func (p *Proxy) State(ctx context.Context) (bool, string, []proto.CertState) {
 	for _, h := range hosts {
 		cs := proto.CertState{Host: h}
 		if cert, err := servedCert(ctx, addr, h); err != nil {
-			cs.LastError = err.Error()
+			cs.LastError = p.whyNoCert(h, err, time.Now())
+			p.rescue(ctx, h, time.Now())
 		} else {
+			p.CertSaid(h, "", "")
 			cs.NotAfter = cert.NotAfter
 			cs.Issuer = cmp.Or(strings.Join(cert.Issuer.Organization, ", "), cert.Issuer.CommonName)
 		}
 		certs = append(certs, cs)
+	}
+	// The www names have no line of their own: they are only got again.
+	p.mu.Lock()
+	www := slices.DeleteFunc(slices.Clone(p.www), func(h string) bool { w := p.noCert[h]; return !w.lost && !w.gaveUp })
+	p.mu.Unlock()
+	for _, h := range www {
+		if _, err := servedCert(ctx, addr, h); err != nil {
+			p.rescue(ctx, h, time.Now())
+		} else {
+			p.CertSaid(h, "", "")
+		}
 	}
 	return true, CaddyVersion, certs
 }

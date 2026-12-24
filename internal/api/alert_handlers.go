@@ -184,7 +184,7 @@ const checkScope = `from uptime_checks c join services sv on sv.id = c.service_i
 
 // noServerCert says the server's web proxy has no certificate that works for
 // a check's address (#2023).
-const noServerCert = `exists (select 1 from domains d where d.service_id = c.service_id and lower(d.host) = lower(c.address) and coalesce(d.cert ->> 'lastError', '') <> '')`
+const noServerCert = `exists (select 1 from domains d where d.service_id = c.service_id and lower(d.host) = lower(c.address) and (coalesce(d.cert ->> 'lastError', '') <> '' or d.cert is not null and coalesce(d.cert ->> 'notAfter', '0001-') like '0001-%'))`
 
 func (s *server) listUptime(w http.ResponseWriter, r *http.Request) {
 	all, ids, err := s.visible(r)
