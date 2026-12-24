@@ -106,10 +106,11 @@ func TestDeploy_OnlyAPassedConversionOfThisWorkspaceKeeps(t *testing.T) {
 		values ($1, $2, $3, 'convert', 'shopdb', 'passed', '{"newName": "elsewhere"}')`, uuid.Must(uuid.NewV7()), other, db); err != nil {
 		t.Fatal(err)
 	}
-	// Held stopped by a person, not kept: the deploy goes as before.
-	d := f.deploy(t, e, deploys.Request{ServiceID: &db, Tag: "v3", Trigger: deploys.TriggerDashboard})
-	if d.Status == deploys.StatusFailed && strings.Contains(d.Reason, "managed database") {
-		t.Fatalf("a failed conversion kept the part: %s", d.Reason)
+	// Stopped, not kept: refused as any stopped part is, until someone chooses
+	// Start (#2192), and never as one that became a managed database.
+	_, err := e.Deploy(ctx, deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &db, Tag: "v3", Trigger: deploys.TriggerDashboard})
+	if err == nil || strings.Contains(err.Error(), "managed database") || !strings.Contains(err.Error(), "Choose Start first") {
+		t.Fatalf("a deploy of a part whose conversion failed: %v", err)
 	}
 }
 

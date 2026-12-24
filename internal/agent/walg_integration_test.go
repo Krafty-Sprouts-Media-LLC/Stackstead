@@ -71,7 +71,7 @@ func TestWALSegmentSentEncrypted(t *testing.T) {
 		}
 	}
 	name := proto.ContainerName(ds, 1)
-	t.Cleanup(func() { _ = w.d.Remove(context.Background(), name) })
+	t.Cleanup(func() { _ = w.d.RemoveWithVolumes(context.Background(), name) })
 	run := func(argv ...string) string {
 		t.Helper()
 		var out bytes.Buffer
