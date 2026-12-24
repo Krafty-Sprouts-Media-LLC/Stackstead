@@ -95,6 +95,8 @@ export interface SettingsSection {
 	/** Other headings a custom section's own parts carry; the group's heading already says them. */
 	alias?: string[]
 	danger?: boolean
+	/** Danger zone's own sentence, instead of the general one: what it is about. */
+	caution?: ReactNode
 	/** The card's heading, when it says more than the group's name (redesign/v10: General is "App identity"). */
 	heading?: string
 	/** The card's icon, when it is not the group's. */

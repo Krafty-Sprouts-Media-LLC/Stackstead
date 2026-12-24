@@ -37,7 +37,7 @@ export function backupsGoWords(b: BackupsOnDelete): string {
 /**
  * The protected parts the server named when it refused the delete (internal/projects:
  * "db (staging), cache are protected from deletion, ..."), found in the app's copies, each
- * with the place its Protect switch is: its Settings, Danger zone (#1425).
+ * with the place its Protect switch is: its Settings, Stop or protect (#1425).
  */
 export function protectedParts(ws: string, p: Project, message: string): { label: string; href: string }[] {
 	const named = /^(.*?) (?:is|are) protected from deletion/.exec(message)?.[1]
@@ -217,7 +217,7 @@ export function DeleteAppDialog({
 											onClick={() => onOpenChange(false)}
 											className="font-medium text-brand-ink underline"
 										>
-											Settings → {k.label} → Danger zone
+											Settings → {k.label} → Stop or protect
 										</Go>
 									</span>
 								))}

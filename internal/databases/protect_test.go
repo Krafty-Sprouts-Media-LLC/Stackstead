@@ -32,7 +32,7 @@ func TestDatabaseProtectedFromDeletion(t *testing.T) {
 		t.Fatalf("deleting an app with a protected database = %v", err)
 	}
 	// It says where to turn Protect off (#1425).
-	if !strings.Contains(err.Error(), "Turn Protect off first: Settings → db → Danger zone → Protect from deletion.") {
+	if !strings.Contains(err.Error(), "Turn Protect off first: Settings → db → Stop or protect → Protect from deletion.") {
 		t.Fatalf("the message does not say where Protect is: %v", err)
 	}
 	// Naming another part does not take its protection off (#2196).

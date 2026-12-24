@@ -185,7 +185,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(screen.getByRole('textbox', { name: 'App name' })).toBeEnabled()
 		cleanup()
 		renderAt('/w1/apps/p1/settings?sec=danger')
-		const danger = await screen.findByRole('region', { name: 'Danger zone' })
+		const danger = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		expect(within(danger).queryByRole('textbox', { name: 'App name' })).not.toBeInTheDocument()
 		const line = document.getElementById('set-deleteApp') as HTMLElement
 		expect(within(line).getByRole('button', { name: 'Delete' })).toBeDisabled()
@@ -217,11 +217,11 @@ describe('project sections (backups, shared variables, settings)', () => {
 		}
 		api('owner', [named], { 'GET /api/v1/workspaces/w1/services/v1': { body: web } })
 		renderAt('/w1/apps/p1/settings?sec=danger')
-		const danger = await screen.findByRole('region', { name: 'Danger zone' })
+		const danger = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		// One delete, the app's; nothing in the section names a part.
 		expect(within(danger).getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
 		expect(danger.querySelector('#set-deleteApp')).not.toBeNull()
-		expect(danger.textContent).toContain('Delete the app and its parts')
+		expect(danger.textContent).toContain('Delete Booking')
 		expect(danger.textContent).not.toMatch(/Delete app|Delete the part|app: name/)
 		cleanup()
 		// The part has its own Settings, picked beside The app: its own Name and its own Delete.
@@ -230,7 +230,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(within(run).getByText('Name')).toBeInTheDocument()
 		cleanup()
 		renderAt('/w1/apps/p1/settings?part=app&sec=danger')
-		const own = await screen.findByRole('region', { name: 'Danger zone' })
+		const own = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		expect(within(own).getByText('Delete app')).toBeInTheDocument()
 		expect(own.textContent).not.toContain('Delete Booking')
 		// Its confirm dialog names the part as a part, not "Delete app?" (#1026).
@@ -241,7 +241,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 	it('an owner deletes the app from Danger zone', async () => {
 		api('owner', [booking])
 		renderAt('/w1/apps/p1/settings?sec=danger')
-		await screen.findByRole('region', { name: 'Danger zone' })
+		await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		const owned = document.getElementById('set-deleteApp') as HTMLElement
 		expect(within(owned).getByRole('button', { name: 'Delete' })).toBeEnabled()
 	})
@@ -255,7 +255,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 			'DELETE /api/v1/workspaces/w1/projects/p1': { body: { ok: true } },
 		})
 		renderAt('/w1/apps/p1/settings?sec=danger')
-		await screen.findByRole('region', { name: 'Danger zone' })
+		await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		const line = document.getElementById('set-deleteApp') as HTMLElement
 		await userEvent.click(within(line).getByRole('button', { name: 'Delete' }))
 		const dialog = await screen.findByRole('alertdialog')
@@ -276,7 +276,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 			'DELETE /api/v1/workspaces/w1/projects/p1': { body: { ok: true } },
 		})
 		renderAt('/w1/apps/p1/settings?sec=danger')
-		await screen.findByRole('region', { name: 'Danger zone' })
+		await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		const line = document.getElementById('set-deleteApp') as HTMLElement
 		await userEvent.click(within(line).getByRole('button', { name: 'Delete' }))
 		const dialog = await screen.findByRole('alertdialog')
@@ -310,7 +310,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 			'DELETE /api/v1/workspaces/w1/projects/p1': { body: { ok: true } },
 		})
 		renderAt('/w1/apps/p1/settings?sec=danger')
-		await screen.findByRole('region', { name: 'Danger zone' })
+		await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		const line = document.getElementById('set-deleteApp') as HTMLElement
 		await userEvent.click(within(line).getByRole('button', { name: 'Delete' }))
 		const dialog = await screen.findByRole('alertdialog')
@@ -337,22 +337,22 @@ describe('project sections (backups, shared variables, settings)', () => {
 					error: {
 						code: 'invalid',
 						message:
-							'db is protected from deletion, so Booking is kept. Turn Protect off first: Settings → db → Danger zone → Protect from deletion.',
+							'db is protected from deletion, so Booking is kept. Turn Protect off first: Settings → db → Stop or protect → Protect from deletion.',
 					},
 				},
 			},
 		})
 		renderAt('/w1/apps/p1/settings?sec=danger')
-		await screen.findByRole('region', { name: 'Danger zone' })
+		await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		const line = document.getElementById('set-deleteApp') as HTMLElement
 		await userEvent.click(within(line).getByRole('button', { name: 'Delete' }))
 		const dialog = await screen.findByRole('alertdialog')
 		await userEvent.type(within(dialog).getByLabelText(/Type/), 'Booking')
 		await userEvent.click(within(dialog).getByRole('button', { name: 'Delete Booking' }))
 		expect(
-			await within(dialog).findByText(/Settings → db → Danger zone → Protect from deletion\./),
+			await within(dialog).findByText(/Settings → db → Stop or protect → Protect from deletion\./),
 		).toBeInTheDocument()
-		const link = within(dialog).getByRole('link', { name: 'Settings → db → Danger zone' })
+		const link = within(dialog).getByRole('link', { name: 'Settings → db → Stop or protect' })
 		expect(link).toHaveAttribute('href', '/w1/apps/p1/settings?part=db&sec=danger&env=production')
 	})
 
@@ -376,7 +376,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 
 	/** Opens the delete dialog of Booking, which has backups, and types its name. */
 	async function openDelete() {
-		await screen.findByRole('region', { name: 'Danger zone' })
+		await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		const line = document.getElementById('set-deleteApp') as HTMLElement
 		await userEvent.click(within(line).getByRole('button', { name: 'Delete' }))
 		const dialog = await screen.findByRole('alertdialog')

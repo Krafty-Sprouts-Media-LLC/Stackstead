@@ -724,10 +724,10 @@ describe("a thing's sections", () => {
 			'Backups',
 			'Notifications',
 			'Manage parts',
+			'Stop or delete Customer Portal',
 		])
 		expect(within(list).getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
-		// Danger zone is apart from them, and the app's own sections give way to the way back.
-		expect(screen.getByRole('link', { name: 'Danger zone' })).toBeInTheDocument()
+		// The app's own sections give way to the way back.
 		expect(screen.queryByRole('navigation', { name: 'App sections' })).not.toBeInTheDocument()
 		expect(screen.getByRole('link', { name: /^Back to / })).toHaveAttribute('href', '/w1/apps/p1')
 	})

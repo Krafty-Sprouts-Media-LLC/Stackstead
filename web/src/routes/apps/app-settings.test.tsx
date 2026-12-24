@@ -152,13 +152,28 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			'Backups',
 			'Notifications',
 			'Manage parts',
+			'Stop or delete Telema',
 		])
-		expect(screen.getByRole('link', { name: 'Danger zone' })).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: /^(Stop|Delete)/ })).toBeInTheDocument()
 		expect(await listed('Parts')).toEqual(['Web', 'PostgreSQL'])
 		// A part's own lines are not the app's.
 		expect(screen.queryByText('Start command')).not.toBeInTheDocument()
 		expect(screen.queryByText('Health check')).not.toBeInTheDocument()
 		expect(document.body.textContent).not.toContain('Coming soon')
+	})
+
+	// #2196: the menu says whose settings are open, with the whole app and the other parts apart.
+	it('a part’s menu is headed by its name, with the way to the app and to the other parts', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL')
+		const box = await screen.findByRole('region', { name: 'PostgreSQL: settings' })
+		expect(box).toHaveTextContent('One part of Telema')
+		expect(within(box).getByRole('link', { name: 'Stop or protect PostgreSQL' })).toBeInTheDocument()
+		expect(await listed('Parts')).toEqual(['Web'])
+		expect(screen.getByRole('link', { name: 'All of Telema' })).toHaveAttribute(
+			'href',
+			'/w1/apps/telema/settings',
+		)
 	})
 
 	it('lists the parts that run code first, then the ones that keep data, each by name (#1032)', async () => {
@@ -389,8 +404,9 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			'Health & restarts',
 			'Memory, CPU & copies',
 			'Visitors',
+			'Stop or delete Web',
 		])
-		expect(screen.getByRole('link', { name: 'Danger zone' })).toBeInTheDocument()
+		expect(screen.getByRole('link', { name: /^(Stop|Delete)/ })).toBeInTheDocument()
 		expect(screen.getByRole('heading', { level: 1, name: 'Web settings' })).toBeInTheDocument()
 		const run = await screen.findByRole('region', { name: 'How it runs' })
 		expect(within(run).getByText('Start command')).toBeInTheDocument()
@@ -403,8 +419,14 @@ describe("an app's Settings with its groups and parts in the column", () => {
 	it('a database has Engine & version, Memory & CPU, Who reaches it, Backups and Danger zone, as drawn (#1034)', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=PostgreSQL')
-		expect(await listed('Groups')).toEqual(['Engine & version', 'Memory & CPU', 'Who reaches it', 'Backups'])
-		expect(screen.getByRole('link', { name: 'Danger zone' })).toBeInTheDocument()
+		expect(await listed('Groups')).toEqual([
+			'Engine & version',
+			'Memory & CPU',
+			'Who reaches it',
+			'Backups',
+			'Stop or protect PostgreSQL',
+		])
+		expect(screen.getByRole('link', { name: /^(Stop|Delete)/ })).toBeInTheDocument()
 		const groups = screen.getByRole('list', { name: 'Groups' })
 		await userEvent.click(within(groups).getByRole('link', { name: 'Backups' }))
 		const bk = await screen.findByRole('region', { name: 'Backups' })
@@ -420,6 +442,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			'Backups',
 			'Notifications',
 			'Manage parts',
+			'Stop or delete Telema',
 		])
 	})
 
@@ -474,15 +497,15 @@ describe("an app's Settings with its groups and parts in the column", () => {
 	it('the app keeps one Delete, for itself and all its parts; each part keeps its own', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?sec=danger')
-		const danger = await screen.findByRole('region', { name: 'Danger zone' })
+		const danger = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		expect(within(danger).getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
-		expect(danger.textContent).toContain('Delete the app and its parts')
+		expect(danger.textContent).toContain('Delete Telema')
 		cleanup()
 		renderAt('/w1/apps/telema/settings?part=Web&sec=danger')
-		const own = await screen.findByRole('region', { name: 'Danger zone' })
+		const own = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		expect(own.textContent).toContain('Delete Web')
 		expect(within(own).getAllByRole('button', { name: 'Delete' })).toHaveLength(1)
-		expect(own.textContent).not.toContain('Delete the app and its parts')
+		expect(own.textContent).not.toContain('Delete Telema')
 	})
 
 	// #1028 review: deleting a database alone would delete its backup records and
@@ -490,7 +513,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 	it('a database is protected, can be stopped, and is deleted only with its app (#1034)', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=danger')
-		const own = await screen.findByRole('region', { name: 'Danger zone' })
+		const own = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		expect(own.textContent).toContain('Protect from deletion')
 		expect(own.textContent).toContain('Stop PostgreSQL')
 		// Delete is hidden while it is protected, as drawn.
@@ -520,7 +543,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=danger')
-		const own = await screen.findByRole('region', { name: 'Danger zone' })
+		const own = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		expect(await within(own).findByText('Only with the app')).toBeInTheDocument()
 		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
 	})
@@ -530,7 +553,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 		const vol = { ...SETTINGS, volumes: [{ name: 'data', path: '/data' }] }
 		api([web, files, db], { [`GET ${W}/services/v4`]: { body: full(files, vol) } })
 		renderAt('/w1/apps/telema/settings?part=Files&sec=danger')
-		const own = await screen.findByRole('region', { name: 'Danger zone' })
+		const own = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		expect(own.textContent).toContain('Only with the app')
 		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
 	})
