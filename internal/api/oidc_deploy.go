@@ -78,7 +78,7 @@ func (s *server) oidcDeploy(w http.ResponseWriter, r *http.Request, raw string) 
 		return
 	}
 	rows, err := s.Pool.Query(ctx, `select p.workspace_id, p.id from projects p
-		where p.build_where = 'github' and p.slug = $1 and p.build_repo_id = $2
+		where p.build_where = 'github' and coalesce(p.build_slug, p.slug) = $1 and p.build_repo_id = $2
 		and exists (select 1 from services sv
 			join environments e on e.id = sv.environment_id
 			join github_installations gi on gi.installation_id = (sv.source->'git'->>'installationId')::bigint

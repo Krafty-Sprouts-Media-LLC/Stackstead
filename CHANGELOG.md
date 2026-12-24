@@ -7,6 +7,17 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.20.2] - 2026-12-24
+
+Bug fixes: renaming an app, and what an app prints when it goes live. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **Deploy requests**: a long email no longer runs over the outcome beside it (#2187).
+- **Renaming an app** takes you to its page under the new name, not to "App not found" (#2184).
+- **Renaming an app that builds on GitHub no longer stops its deploys** (#2185). The workflow keeps the name it was set up with. An app you renamed before this update is put right too.
+- **Add an app shows what the app printed when it goes live** (#2186), such as a setup code, on its own with **Copy**. The log below it now holds the whole deploy, each step and part under its own heading.
+
 ## [2.20.1] - 2026-12-23
 
 Bug fixes: deploys from CI, backups, clean-up and addresses. Update with the **Update** button; helpers update themselves.

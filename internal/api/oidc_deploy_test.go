@@ -142,6 +142,23 @@ func TestWorkflowDeploysTheAppWithItsOwnSignIn(t *testing.T) {
 	}
 }
 
+// #2185: the workflow keeps the name it was set up with, so renaming the app
+// does not stop its deploys.
+func TestWorkflowDeploysAnAppRenamedSince(t *testing.T) {
+	e, signer := newOIDCEnv(t, nil, nil)
+	a := e.githubApp(t)
+	code, out := e.do(a.owner, "PATCH", a.base+"/projects/"+a.project, map[string]any{"name": "Harbour Tables"})
+	if code != 200 || out["slug"] != "harbour-tables" {
+		t.Fatalf("rename = %d %v, want its new short name", code, out)
+	}
+	if code, out := e.ci(t, signer.token(t, nil), "/api/v1/deploy", workflowBody(sha)); code != 200 || out["status"] != "succeeded" {
+		t.Fatalf("deploy after a rename = %d %v", code, out)
+	}
+	if image, _ := a.live(t, e, a.web); image != "ghcr.io/acme/booking/web" {
+		t.Fatalf("web runs %s", image)
+	}
+}
+
 // A run started by hand from GitHub's Actions tab (workflow_dispatch, #1907)
 // is the same run as a push: it is on the branch, at the branch's head.
 func TestWorkflowDeploysARunStartedByHand(t *testing.T) {

@@ -41,6 +41,9 @@ type Project struct {
 	// until Build on GitHub is set up.
 	BuildRepoID *int64
 	BuildPRURL  string
+	// BuildSlug names the workflow's file and the images: Slug as it was when
+	// the app moved to GitHub, whatever it is called since (#2185).
+	BuildSlug string
 }
 
 // Where an app's images are built (#1800).
@@ -49,7 +52,7 @@ const (
 	BuildGitHub = "github"
 )
 
-const projectCols = `id, workspace_id, name, slug, created_at, description, build_where, build_repo_id, coalesce(build_pr_url, '')`
+const projectCols = `id, workspace_id, name, slug, created_at, description, build_where, build_repo_id, coalesce(build_pr_url, ''), coalesce(build_slug, slug)`
 
 // ProductionEnvSQL is the SQL expression for the id of the production
 // environment of the project aliased p: its stored mark (00039, filled in for
@@ -150,7 +153,7 @@ func Can(ctx context.Context, q db.Querier, a actions.Actor, wsID, projectID uui
 
 func scanProject(r pgx.Row) (Project, error) {
 	var p Project
-	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Slug, &p.CreatedAt, &p.Description, &p.BuildWhere, &p.BuildRepoID, &p.BuildPRURL)
+	err := r.Scan(&p.ID, &p.WorkspaceID, &p.Name, &p.Slug, &p.CreatedAt, &p.Description, &p.BuildWhere, &p.BuildRepoID, &p.BuildPRURL, &p.BuildSlug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Project{}, ErrNotFound
 	}

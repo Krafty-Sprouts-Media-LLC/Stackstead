@@ -169,11 +169,13 @@ func RegisterActions(reg *actions.Registry) {
 				}
 				return actions.Result{}, err
 			}
-			if _, err := tx.Exec(ctx, `update projects set name = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID, name); err != nil {
+			// Its short name follows its name, and the dashboard's address with it (#2184).
+			var slug string
+			if err := tx.QueryRow(ctx, `update projects set name = $3 where workspace_id = $1 and id = $2 returning slug`, c.WorkspaceID, p.ID, name).Scan(&slug); err != nil {
 				return actions.Result{}, err
 			}
 			return actions.Result{
-				Output:   map[string]any{"ok": true},
+				Output:   map[string]any{"ok": true, "slug": slug},
 				Activity: activity.Entry{Summary: "Renamed project " + p.Name + " to " + name, TargetKind: "project", TargetID: p.ID.String()},
 			}, nil
 		},
