@@ -388,7 +388,24 @@ function Need({
 		>
 			<div className="min-w-0">
 				<p className="block font-mono text-more font-medium wrap-anywhere">{v.name}</p>
-				{by && <p className="text-note text-ink-3">Needed by {by}</p>}
+				{by && (
+					<div className="flex flex-wrap items-center justify-between gap-x-2">
+						<p className="text-note text-ink-3">Needed by {by}</p>
+						{canChange && onDrop && (
+							<Button
+								variant="ghost"
+								size="xs"
+								disabled={busy}
+								onClick={async () => {
+									setBusy(true)
+									await onDrop().finally(() => setBusy(false))
+								}}
+							>
+								Not needed
+							</Button>
+						)}
+					</div>
+				)}
 			</div>
 			{canChange && (
 				<form onSubmit={submit} className="relative flex min-w-0 items-center gap-2">
@@ -407,20 +424,6 @@ function Need({
 					<Button type="submit" variant="outline" size="sm" className="flex-none" disabled={busy}>
 						Set
 					</Button>
-					{onDrop && (
-						<Button
-							variant="ghost"
-							size="sm"
-							className="flex-none"
-							disabled={busy}
-							onClick={async () => {
-								setBusy(true)
-								await onDrop().finally(() => setBusy(false))
-							}}
-						>
-							Not needed
-						</Button>
-					)}
 				</form>
 			)}
 		</li>

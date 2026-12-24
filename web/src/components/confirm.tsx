@@ -78,15 +78,16 @@ export function Confirm({
 	return (
 		<AlertDialog.Root open={open} onOpenChange={close}>
 			<AlertDialog.Portal>
-				{/* A click beside the box is Cancel, unless a name is being typed. */}
+				{/* On the layer every panel, list and tip shares, so what opens last, a list inside this box too, is on top.
+				    A click beside the box is Cancel, unless a name is being typed. */}
 				<AlertDialog.Backdrop
 					data-match="veil"
 					onClick={() => !busy && !typed && close(false)}
-					className="fixed inset-0 z-70 animate-veil bg-veil motion-reduce:animate-none"
+					className="fixed inset-0 z-50 animate-veil bg-veil motion-reduce:animate-none"
 				/>
 				<AlertDialog.Popup
 					data-match="dlg"
-					className="fixed top-1/2 left-1/2 z-71 max-h-dlg w-dlg -translate-x-1/2 -translate-y-1/2 animate-dlg overflow-auto rounded-card border border-line bg-surface p-6 tracking-body wrap-anywhere text-ink shadow-ask outline-none motion-reduce:animate-none max-page:rounded-13"
+					className="fixed top-1/2 left-1/2 z-50 max-h-dlg w-dlg -translate-x-1/2 -translate-y-1/2 animate-dlg overflow-auto rounded-card border border-line bg-surface p-6 tracking-body wrap-anywhere text-ink shadow-ask outline-none motion-reduce:animate-none max-page:rounded-13"
 				>
 					<span
 						aria-hidden

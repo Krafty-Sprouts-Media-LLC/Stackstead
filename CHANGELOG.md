@@ -14,6 +14,7 @@ Every page of the dashboard now follows the new design. Nothing in your apps, se
 - **Questions before an action** (#2178) are one box everywhere, with an icon that is red only when something is lost. Menus and side panels use the sizes they were drawn with.
 - **Promote** is back (#2198): on an app's **Deployments**, one part's exact version goes to another environment. Its button had been missing since the app pages were rebuilt in November.
 - **A required variable can be taken off the list** (#2201): on **Variables**, a name a part needs and nothing gives it is shown with **Not needed** beside it. Before, it stopped every deploy until you gave it a value.
+- **Jumping to a panel** (#2204), such as **Review clean-up** on a server, no longer slides the whole dashboard up and cuts off its top bar.
 
 ### Fixes
 

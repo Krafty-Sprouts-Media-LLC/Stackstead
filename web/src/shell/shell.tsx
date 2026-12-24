@@ -581,7 +581,7 @@ function Frame({ children }: { children: ReactNode }) {
 		return () => window.removeEventListener('keydown', onKey)
 	}, [ws])
 	return (
-		<div className="flex h-svh overflow-hidden bg-bg">
+		<div className="flex h-svh overflow-clip bg-bg">
 			{open && (
 				<button
 					type="button"
