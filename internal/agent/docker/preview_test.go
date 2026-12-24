@@ -392,7 +392,7 @@ func TestPreviewBuilder_ClosedOffLikeAPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = c.ContainerRemove(context.Background(), b.Name, client.ContainerRemoveOptions{Force: true})
+		_, _ = c.ContainerRemove(context.Background(), b.Name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		_, _ = c.VolumeRemove(context.Background(), b.Volume, client.VolumeRemoveOptions{Force: true})
 		_, _ = c.NetworkRemove(context.Background(), b.Network, client.NetworkRemoveOptions{})
 		(&agent.Walls{Run: agent.ExecCommand, Restore: agent.IptablesRestore}).Remove(context.Background(), proto.PreviewBridge(b.Network))
@@ -447,7 +447,7 @@ func TestPreviewBuilder_RefusedWithoutWalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = c.ContainerRemove(context.Background(), b.Name, client.ContainerRemoveOptions{Force: true})
+		_, _ = c.ContainerRemove(context.Background(), b.Name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		_, _ = c.VolumeRemove(context.Background(), b.Volume, client.VolumeRemoveOptions{Force: true})
 		_, _ = c.NetworkRemove(context.Background(), b.Network, client.NetworkRemoveOptions{})
 		_ = c.Close()
@@ -525,7 +525,7 @@ func TestPreview_ImageVolumesAreThePreviews(t *testing.T) {
 	}
 	image := "ss-test-volimg:" + run
 	_, err = c.ContainerCommit(ctx, base.ID, client.ContainerCommitOptions{Reference: image, Changes: []string{"VOLUME /data /cache"}})
-	_, _ = c.ContainerRemove(ctx, base.ID, client.ContainerRemoveOptions{Force: true})
+	_, _ = c.ContainerRemove(ctx, base.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
