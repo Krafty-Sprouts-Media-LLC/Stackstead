@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-24
+
+The new Stackstead: every page of the dashboard in its new design. Nothing in your apps, servers or settings changes. Update with the **Update** button; helpers update themselves.
+
 Every page of the dashboard now follows the new design. Nothing in your apps, servers or settings changes, and nothing is to be moved or set again.
 
 - **Moves from Dokploy** (#2176) have their new look: a list of your moves with how one works beside it, and each move on its own page, step by step, with its counts, its DNS records and the full report. If a line could not be removed from a Dokploy server, the command for it now stays on the page after you finish.
