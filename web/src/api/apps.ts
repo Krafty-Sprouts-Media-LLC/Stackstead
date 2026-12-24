@@ -305,6 +305,14 @@ export function copyNamed<E extends { name: string; production?: boolean }>(
 	return p.environments.find((e) => e.name === name) ?? mainEnv(p)
 }
 
+/** What a link to one of the app's pages needs to stay on this copy: `env=develop`, or nothing on the main one (#2223). */
+export function copyQuery<E extends { id: string; name: string; production?: boolean }>(
+	p: { environments: E[] },
+	env: { id: string; name: string } | undefined,
+): string {
+	return env && mainEnv(p)?.id !== env.id ? `env=${encodeURIComponent(env.name)}` : ''
+}
+
 /** Finds a service's project and environment in the project list. */
 export function locate(projects: Project[] | undefined, serviceId: string) {
 	for (const p of projects ?? [])

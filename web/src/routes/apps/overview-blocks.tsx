@@ -117,10 +117,13 @@ export function WhatHappened({
 	deploys,
 	alerts,
 	read = true,
+	keep = '',
 }: {
 	ws: string
 	app: string
 	projectId: string
+	/** `?env=<name>` when the copy shown is not the main one, so the link stays on it. */
+	keep?: string
 	env: Environment
 	/** The workspace's recent deploys, newest first. */
 	deploys: WorkspaceDeployment[]
@@ -189,7 +192,7 @@ export function WhatHappened({
 		<Panel
 			title="What happened"
 			match="timeline"
-			action={<Jump href={`/${ws}/apps/${app}/deployments`}>Every deploy</Jump>}
+			action={<Jump href={`/${ws}/apps/${app}/deployments${keep}`}>Every deploy</Jump>}
 		>
 			<ol className="timeline m-0 list-none px-5.5 pb-3.5 @max-dash-m/page:px-4 @max-row-xs:pb-2">
 				{moments.map((m) => (

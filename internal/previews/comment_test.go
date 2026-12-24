@@ -126,6 +126,33 @@ func TestComment_RefusedIsNotedAndTriedAtTheNextChange(t *testing.T) {
 	}
 }
 
+// GitHub being down is not a refusal: the comment is tried again a minute
+// later, with nothing else changing (#1432).
+func TestComment_TriedAgainWhenGitHubWasDown(t *testing.T) {
+	fl := following(t)
+	c := fl.commenting()
+	ctx := context.Background()
+	c.err = &github.Error{Status: 502, Message: "Bad gateway"}
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	fl.eng.Comments(ctx)
+	fl.eng.Comments(ctx)
+	if len(c.calls) != 1 {
+		t.Fatalf("tried again at once: %+v", c.calls)
+	}
+	c.err = nil
+	if _, err := fl.pool.Exec(ctx, `update previews set updated_at = updated_at - interval '2 minutes', comment_at = comment_at - interval '2 minutes' where number = 12`); err != nil {
+		t.Fatal(err)
+	}
+	fl.eng.Comments(ctx)
+	fl.eng.Comments(ctx)
+	var problem, said string
+	_ = fl.pool.QueryRow(ctx, `select comment_problem, comment_said from previews where number = 12`).Scan(&problem, &said)
+	if len(c.calls) != 2 || problem != "" || said == "" {
+		t.Fatalf("a minute later: %+v, problem %q, said %q; want it written once", c.calls, problem, said)
+	}
+}
+
 // A preview that waits for its certificate is looked at again until the
 // certificate is there, without anything else changing.
 func TestComment_CertificatePendingThenReady(t *testing.T) {

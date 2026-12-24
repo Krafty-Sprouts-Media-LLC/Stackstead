@@ -75,6 +75,7 @@ import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { joinNames } from '@/routes/apps/deploy-words'
 import { EnvSwitch, liveCommits } from '@/routes/apps/env-switch'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
+import { partHref as partHrefOf } from '@/routes/apps/PartChoice'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
 import { dangerLines, sizeLines, useStopDatabase } from '@/routes/apps/part/database/Control'
 import {
@@ -723,7 +724,7 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 						label: 'Its addresses',
 						type: 'action',
 						cta: 'Open Addresses',
-						run: () => navigate({ href: `${base}/domains?part=${encodeURIComponent(s.name)}` }),
+						run: () => navigate({ href: partHrefOf([c.p], w.id, s.id, 'domains') ?? `${base}/domains` }),
 						tip: 'Add, remove and check addresses on the Addresses tab.',
 					},
 					{

@@ -6,8 +6,8 @@ import { useNavigate } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import {
 	copyNamed,
+	copyQuery,
 	type Environment,
-	mainEnv,
 	type Project,
 	projectsQuery,
 	type Service,
@@ -93,9 +93,8 @@ export function partHref(projects: Project[] | undefined, ws: string, partId: st
 		for (const e of p.environments) {
 			const part = e.services.find((x) => x.id === partId)
 			if (part) {
-				const env =
-					p.environments.length > 1 && mainEnv(p)?.id !== e.id ? `&env=${encodeURIComponent(e.name)}` : ''
-				return `/${ws}/apps/${p.slug ?? p.id}/${tab}?part=${encodeURIComponent(part.name)}${env}`
+				const env = copyQuery(p, e)
+				return `/${ws}/apps/${p.slug ?? p.id}/${tab}?part=${encodeURIComponent(part.name)}${env && `&${env}`}`
 			}
 		}
 	}

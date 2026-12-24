@@ -55,6 +55,7 @@ export function trafficOf(m: ServiceMetrics | undefined): PerfData | undefined {
 export function AppPerformance({
 	ws,
 	app,
+	keep = '',
 	appName,
 	parts,
 	range: asked,
@@ -68,6 +69,8 @@ export function AppPerformance({
 	ws: string
 	/** The app's address name, for All metrics; none on the page that is all metrics. */
 	app?: string
+	/** `?env=<name>` when the copy shown is not the main one, so All metrics stays on it. */
+	keep?: string
 	appName: string
 	parts: MapPart[]
 	/** The range and the comparison, when the page around it shares them. */
@@ -145,7 +148,7 @@ export function AppPerformance({
 			ranges={RANGES}
 			extra={extra}
 			about={appName}
-			all={app && `/${ws}/apps/${app}/metrics`}
+			all={app && `/${ws}/apps/${app}/metrics${keep}`}
 			events={events}
 			onPick={onPick}
 			slowest={meanOf(byId.get(web?.id ?? '')?.p95Ms?.avg)}
