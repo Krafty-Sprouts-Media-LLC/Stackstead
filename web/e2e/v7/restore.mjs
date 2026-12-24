@@ -1,4 +1,4 @@
-// A restore's page (redesign/v7/views/restore.js), ready to apply: "What to
+// A restore's page (redesign/v10-refresh, #/restore/<app>), ready to apply: "What to
 // put back" and "What Apply changes" (#1098, #1101). The live page is given a
 // ready restore of Telema's PostgreSQL from the seed's storage, with its
 // database and settings, so the rows the drawing shows are compared. The
@@ -17,8 +17,8 @@ function readyRestore(pg, storage, settings) {
 		state: 'ready',
 		copies: { [pg]: 'copy-pg' },
 		checks: [{ name: 'pg restored without errors', ok: true, detail: '42 tables, 18,204 rows.' }],
-		address: '',
-		username: '',
+		address: 'restore-telema.example.com',
+		username: 'restore',
 		error: '',
 		createdAt: t,
 		updatedAt: t,
@@ -92,13 +92,15 @@ async function wholeLines(page) {
 }
 
 const elements = [
-	{
-		name: 'put-back',
-		draw: '.sec:has(.todo)',
-		live: '[data-v7="put-back"]',
-		hide: { draw: ':scope > *', live: ':scope > *' },
-	},
-	{ name: 'put-back h2', draw: '.sec:has(.todo) > .h2', live: '[data-v7="put-back"] h2' },
+	{ name: 'h1', draw: '.h1', data: NAME },
+	{ name: 'lead', draw: '.lead', data: BACKUP },
+	{ name: 'steps', draw: '.restore82' },
+	{ name: 'step', draw: '.restore82 .complete82' },
+	{ name: 'step-now', draw: '.restore82 .now82' },
+	{ name: 'restore-main', draw: '.cols > div', data: VALUE },
+	{ name: 'restore-side', draw: '.side-col', data: VALUE },
+	{ name: 'side-label', draw: '.side-col .lbl' },
+	{ name: 'line', draw: '.lines .line', data: VALUE },
 	{
 		name: 'todo',
 		draw: '.todo:first-child',
@@ -107,11 +109,7 @@ const elements = [
 	},
 	{ name: 'tick', draw: '.todo .tick', live: '[data-v7="tick"]' },
 	{ name: 'todo-title', draw: '.todo .tt', live: '[data-v7="todo-title"]', data: NAME },
-	{
-		name: 'todo-sub',
-		draw: '.todo:first-child .small',
-		live: '[data-v7="todo"]:first-child [data-v7="todo-sub"]',
-	},
+	{ name: 'put-back h2', draw: '.sec:has(.todo) > .h2', live: '[data-v7="put-back"] h2' },
 	{ name: 'apply-changes h2', draw: '.sec:has(.kv) > .h2', live: '[data-v7="apply-changes"] h2' },
 	{ name: 'kv', draw: '.kv', live: '[data-v7="kv"]', all: true, data: VALUE },
 	...[1, 2, 3, 4].map((n) => ({
@@ -122,6 +120,7 @@ const elements = [
 ]
 
 const deliberate = {
+	'tick transition-duration': 'the live tick is not pressed: the parts are chosen when the restore starts',
 	'todo @text': BACKUP,
 	'todo-sub @text': BACKUP,
 	'kv-label 3 @text': DOWN,
@@ -143,6 +142,7 @@ const page = (settings) => ({
 
 export const restore7 = {
 	name: 'restore',
+	drawing: 'v10-refresh',
 	draw: '#/restore/telema',
 	live: '/backups/restores/r-ready',
 	// The backup's settings differ from today's in two places.

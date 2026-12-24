@@ -502,6 +502,9 @@
 	/* V10's tool pages (redesign/v10 interiors.css): the heading drops its app link below 650px, and the
 	   Release history folds to two lines below 740px. */
 	--container-tool: 650px;
+	/* A restore's two columns (redesign/v10-refresh .cols): narrower side, then the full one. */
+	--container-restore-s: 697px;
+	--container-restore: 877px;
 	/* A deploy's steps go three to a row, then one to a line (redesign/v10 tools.css .pipeline81). */
 	--container-stage: 760px;
 	--container-stage-s: 540px;
@@ -1260,6 +1263,15 @@
 }
 /* Settings (redesign/v10 interiors.css .prefgrid82.with82, .field82, .query82, management.css): the
    group beside what it belongs to; a line's words beside its control; the search box. */
+@utility grid-cols-restore {
+	grid-template-columns: minmax(0, 1fr) 300px;
+}
+@utility grid-cols-restore-s {
+	grid-template-columns: minmax(0, 1fr) 260px;
+}
+@utility flex-restore-step {
+	flex: 1 1 135px;
+}
 @utility grid-cols-pref {
 	grid-template-columns: minmax(0, 2.1fr) minmax(290px, 1fr);
 }

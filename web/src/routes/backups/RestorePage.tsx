@@ -1,5 +1,5 @@
-// A restore, v6 (redesign/v6/views/restore.js, approved 2026-11-28; the
-// restore study, #196): the backup comes back into a test copy beside the live
+// A restore (redesign/v10-refresh core/views/restore.js and interiors.css .restore82; the restore
+// study, #196): the backup comes back into a test copy beside the live
 // service, is checked, and only then replaces the live data, with what it
 // replaced kept 7 days for Undo. On top, the restore's state and the one action
 // that fits; the four steps as a bar; the test copy (its address, and its
@@ -20,7 +20,7 @@ import {
 	LockIcon,
 	RotateCcwIcon,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { projectsQuery, type StagedChange, stagedQuery } from '@/api/apps'
 import { backupsPath, post, type Restore, restorePasswords, restoreQuery, storagesQuery } from '@/api/backups'
@@ -29,8 +29,10 @@ import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
 import type { DotTone } from '@/components/dot'
+import { Glyph } from '@/components/glyph'
 import { InfoHint } from '@/components/hint'
 import { Go } from '@/components/link'
+import { Panel } from '@/components/panel'
 import { MORE } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -58,7 +60,7 @@ const STATE: Record<Restore['state'], [DotTone, string, string]> = {
 	undone: ['off', 'Undone', 'The live service is back on the data from before the restore.'],
 }
 
-const STEPS = ['Choose', 'Prepare', 'Check', 'Apply'] as const
+const STEPS = ['Backup selected', 'Prepare copy', 'Verify data', 'Apply'] as const
 
 /** Where a restore is on the four steps: each step before it is done. */
 export function restoreStep(s: Restore['state']): number {
@@ -72,44 +74,57 @@ export function partWords(part: string): string {
 	return { database: 'Its database', volumes: 'Its volumes', settings: 'Its settings' }[part] ?? `Its ${part}`
 }
 
-/** v6's step bar: a bar per step, done in brand, the one under way half full, the names under it. */
-function StepBar({ at, finished }: { at: number; finished: boolean }) {
+/** The four steps (redesign/v10-refresh .restore82): each done one ticked, the one under way in brand. */
+function StepBar({
+	at,
+	finished,
+	last,
+	children,
+}: {
+	at: number
+	finished: boolean
+	last: string
+	children: ReactNode
+}) {
 	return (
-		<div className="mt-4.5 max-w-130">
-			<ol className="flex gap-1" aria-label="Steps">
-				{STEPS.map((s, i) => (
-					<li
-						key={s}
-						aria-current={i === at && !finished ? 'step' : undefined}
-						className="relative h-1 flex-1 overflow-hidden rounded-full bg-fill-2"
-					>
-						<span
+		<Panel v7="steps" label="How far it is" className="my-5 p-5.5 max-page:p-4">
+			<ol aria-label="Steps" className="my-3.5 flex flex-wrap gap-3">
+				{STEPS.map((s, i) => {
+					const past = i < at || finished
+					const now = i === at && !finished
+					return (
+						<li
+							key={s}
+							data-v7={now ? 'step-now' : 'step'}
+							aria-current={now ? 'step' : undefined}
+							aria-label={past ? `${s}, done` : undefined}
 							className={cn(
-								'absolute inset-y-0 left-0 rounded-full bg-brand',
-								i < at || finished ? 'w-full' : i === at ? 'w-1/2' : 'w-0',
+								'flex flex-restore-step items-center gap-2.5 text-more font-badge-s',
+								now ? 'text-brand' : 'text-ink-3',
 							)}
-						/>
-						<span className="sr-only">
-							{s}
-							{i < at || finished ? ', done' : i === at ? ', under way' : ''}
-						</span>
-					</li>
-				))}
+						>
+							<b
+								aria-hidden="true"
+								className={cn(
+									'grid size-6.5 shrink-0 place-items-center rounded-full font-black',
+									past ? 'bg-ok-soft text-ok-ink' : now ? 'bg-brand text-brand-ink' : 'bg-fill',
+								)}
+							>
+								{past ? <Glyph name="check" size="sm" /> : i + 1}
+							</b>
+							{i === 3 ? last : s}
+						</li>
+					)
+				})}
 			</ol>
-			<div className="mt-1.5 flex justify-between text-note text-ink-3" aria-hidden="true">
-				{STEPS.map((s, i) => (
-					<span key={s} className={cn(i === Math.min(at, 3) && 'font-medium text-ink')}>
-						{s}
-					</span>
-				))}
-			</div>
-		</div>
+			<p className="mt-2 pt-3.25 text-note text-ink-3">{children}</p>
+		</Panel>
 	)
 }
 
-function H2({ children, hint }: { children: React.ReactNode; hint?: string }) {
+function H2({ children, hint }: { children: ReactNode; hint?: string }) {
 	return (
-		<h2 className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
+		<h2 className="flex items-center gap-1.75 text-h2 font-panel tracking-step">
 			{children}
 			{hint && <InfoHint text={hint} />}
 		</h2>
@@ -284,8 +299,8 @@ export function RestorePage({ id }: { id: string }) {
 	})
 	if (!r.data)
 		return (
-			<div className="mx-auto max-w-270 py-3">
-				<h1 className="text-title font-semibold tracking-tight">Restore</h1>
+			<div>
+				<h1 className="text-page font-hello tracking-title8">Restore</h1>
 				<p className="mt-1.5 text-ink-2">
 					{r.isError ? `This restore could not be read. ${r.error.message}` : 'Looking at the restore…'}
 				</p>
@@ -308,14 +323,19 @@ export function RestorePage({ id }: { id: string }) {
 				: 'Into a test copy first: nothing live changes until you apply it.'
 
 	return (
-		<div className="mx-auto max-w-270 py-3">
+		<div className="@container/page tracking-body">
 			<header className="flex flex-wrap items-start justify-between gap-3.5">
 				<div className="min-w-0">
-					<div className="flex flex-wrap items-center gap-3">
-						<h1 className="text-title font-semibold tracking-tight break-words">Restore {name}</h1>
-						<StateWord tone={tone}>{label}</StateWord>
+					<div
+						data-v7="h1"
+						className="flex flex-wrap items-center gap-3 text-page font-hello tracking-title8"
+					>
+						<h1 className="break-words">Restore {name}</h1>
+						<span className="text-more tracking-body">
+							<StateWord tone={tone}>{label}</StateWord>
+						</span>
 					</div>
-					<p className="mt-1.5 text-ink-2">
+					<p data-v7="lead" className="mt-1.5 text-ink-2">
 						From the backup of {when(x.pointAt)}. {lead}
 					</p>
 				</div>
@@ -335,16 +355,17 @@ export function RestorePage({ id }: { id: string }) {
 				</div>
 			</header>
 
-			<StepBar at={at} finished={finished} />
-			<p className="mt-2 text-note text-ink-3">{sentence}</p>
+			<StepBar at={at} finished={finished} last={x.state === 'undone' ? 'Undone' : 'Apply'}>
+				{sentence}
+			</StepBar>
 
 			{x.error && (
-				<div className="mt-5">
+				<div className="mb-5">
 					<FormError>{x.error}</FormError>
 				</div>
 			)}
 			{x.state === 'applied' && (
-				<div className="mt-4.5 flex items-center gap-3 rounded-xl bg-ok-soft px-3.5 py-3">
+				<div className="mb-5 flex items-center gap-3 rounded-card bg-ok-soft px-5.5 py-3.5 max-page:rounded-13 max-page:px-4">
 					<CircleCheckIcon className="size-4.5 shrink-0 text-ok-ink" aria-hidden="true" />
 					<div className="min-w-0">
 						<p className="font-semibold">{name} runs on the restored data</p>
@@ -356,18 +377,21 @@ export function RestorePage({ id }: { id: string }) {
 				</div>
 			)}
 
-			<div className="mt-1.5 flex flex-col gap-x-14 xl:flex-row">
-				<div className="min-w-0 xl:flex-1">
-					<section aria-label="The test copy" className="mt-7">
+			<div className="mt-1.5 grid grid-cols-1 gap-10 @min-restore-s/page:grid-cols-restore-s @min-restore/page:grid-cols-restore @min-restore/page:gap-14">
+				<Panel v7="restore-main" label="What is restored" className="p-5.5 max-page:p-4">
+					<section aria-label="The test copy">
 						<H2 hint="A copy of the service on the restored data, beside the live one, at its own address. It is removed when you apply or discard.">
 							The test copy
 						</H2>
 						{copyUp ? (
-							<ul className="mt-1.5 divide-y divide-line">
-								<li className="flex min-h-13 items-center gap-3.5 py-2.5">
+							<ul className="mt-1.5">
+								<li
+									data-v7="line"
+									className="flex min-h-13 items-center gap-3.5 py-2.5 @max-restore-s/page:flex-wrap"
+								>
 									<GlobeIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
 									<div className="min-w-0 flex-1">
-										<p className="font-mono font-medium break-all">
+										<p className="font-mono text-more leading-5 font-medium break-all">
 											{x.address || 'No web address (it is not an app with a port)'}
 										</p>
 										{x.address && (
@@ -386,7 +410,7 @@ export function RestorePage({ id }: { id: string }) {
 										</a>
 									)}
 								</li>
-								<li className="flex min-h-13 items-center gap-3.5 py-2.5">
+								<li className="flex min-h-13 items-center gap-3.5 border-t border-line py-2.5 @max-restore-s/page:flex-wrap">
 									<LockIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
 									<div className="min-w-0 flex-1">
 										<p>
@@ -394,7 +418,7 @@ export function RestorePage({ id }: { id: string }) {
 											<b className="font-mono font-medium">{x.username}</b>{' '}
 											<span className="ml-2.5 text-note text-ink-3">Password</span>{' '}
 											{password ? (
-												<b className="font-mono font-medium break-all">{password}</b>
+												<b className="font-mono text-more leading-5 font-medium break-all">{password}</b>
 											) : (
 												<span className="text-ink-3">shown once, when the restore started</span>
 											)}
@@ -484,7 +508,7 @@ export function RestorePage({ id }: { id: string }) {
 										>
 											<span
 												data-v7="tick"
-												className="mt-px grid size-5 shrink-0 place-items-center rounded-6 bg-ok text-center text-knob transition-tick"
+												className="mt-px grid size-4.5 shrink-0 place-items-center rounded-5 border border-brand bg-brand text-center text-knob transition-bg"
 												aria-hidden="true"
 											>
 												<CheckIcon className="size-3.5" strokeWidth={2.6} />
@@ -549,26 +573,36 @@ export function RestorePage({ id }: { id: string }) {
 							</section>
 						</>
 					)}
-				</div>
+				</Panel>
 
 				<aside
-					className="mt-10 grid content-start divide-y divide-line xl:mt-7 xl:w-75 xl:shrink-0"
+					data-v7="restore-side"
+					className="min-w-0 divide-y divide-line rounded-card border border-line bg-surface p-5.5 max-page:rounded-13 max-page:p-4"
 					aria-label="About this restore"
 				>
 					<div className="pb-3.5">
-						<p className="mb-0.75 text-note text-ink-3">Backup</p>
+						<p
+							data-v7="side-label"
+							className="mb-0.75 flex items-center gap-1.25 text-more leading-4.5 font-badge-s text-ink-3"
+						>
+							Backup
+						</p>
 						<p className="font-medium">{when(x.pointAt)}</p>
 						{storage && <p className="mt-0.5 text-note text-ink-3">From {storage}</p>}
 					</div>
 					<div className="py-3.5">
-						<p className="mb-0.75 text-note text-ink-3">What comes back</p>
+						<p className="mb-0.75 flex items-center gap-1.25 text-more leading-4.5 font-badge-s text-ink-3">
+							What comes back
+						</p>
 						<p className="font-medium">
 							{x.parts.map((p, i) => (i ? partWords(p).toLowerCase() : partWords(p))).join(', ')}
 						</p>
 						<p className="mt-0.5 text-note text-ink-3">Of {x.members.join(', ')}</p>
 					</div>
 					<div className="py-3.5">
-						<p className="mb-0.75 text-note text-ink-3">Started</p>
+						<p className="mb-0.75 flex items-center gap-1.25 text-more leading-4.5 font-badge-s text-ink-3">
+							Started
+						</p>
 						<p className="font-medium">{when(x.createdAt)}</p>
 						<p className="mt-0.5 text-note text-ink-3">Recorded in Activity</p>
 					</div>
