@@ -2419,10 +2419,6 @@ func (r *deployRun) steps(ctx context.Context) error {
 		if _, err := tx.Exec(bg, `update services set status = 'running' where workspace_id = $1 and id = any($2)`, d.WorkspaceID, d.ServiceIDs); err != nil {
 			return err
 		}
-		// Live from this commit on, whatever happens to the control server next (#141).
-		if _, err := tx.Exec(bg, `update deployments set switched_at = now() where workspace_id = $1 and id = $2`, d.WorkspaceID, d.ID); err != nil {
-			return err
-		}
 		overrides := map[uuid.UUID]proto.DesiredService{}
 		for _, p := range plans {
 			overrides[p.Service.ID] = p.Desired
@@ -2443,6 +2439,13 @@ func (r *deployRun) steps(ctx context.Context) error {
 		// A failed commit leaves the server with the new version, so its new
 		// copies stay; the next change sent to the server brings it back in
 		// line with what is recorded.
+		//
+		// Live from this commit on, whatever happens to the control server next
+		// (#141). The last thing before it: this holds the deploy's row, which
+		// every line of its log needs from another connection.
+		if _, err := tx.Exec(bg, `update deployments set switched_at = now() where workspace_id = $1 and id = $2`, d.WorkspaceID, d.ID); err != nil {
+			return err
+		}
 		return tx.Commit(bg)
 	}); err != nil {
 		var ns errSwitchNotSent
