@@ -3,7 +3,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { api } from './client'
 
-export type CheckState = 'up' | 'down' | 'failing' | 'unknown'
+export type CheckState = 'up' | 'down' | 'failing' | 'unknown' | 'stopped'
 
 export interface UptimeDay {
 	day: string

@@ -14,6 +14,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **Renaming an app that builds on GitHub no longer stops its deploys** (#2185). The workflow keeps the name it was set up with. An app you renamed before this update is put right too.
 - **Add an app shows what the app printed when it goes live** (#2186), such as a setup code, on its own with **Copy**. The log below it now holds the whole deploy, each step and part under its own heading.
 
+### Changes
+
+- **Stop and Start an app** (#2192), or one part of it, from its menu or its settings. Its files, databases, settings, addresses and backups are kept, visitors are told the site is not running, and only Start runs it again. Before, **Stop or delete** could only delete.
+- **A main domain can be changed or removed** from its own menu (#2005). Removing it says which address becomes the main one.
+- **A scheduled part shows its runs** (#2003): the last one, the next one, and the output of one that failed. Before, it said Failing, with no numbers and no way to its output.
+- **A site behind Cloudflare that answers 525** says why and what to do (#2023), and its certificate is read on your server, not from Cloudflare.
+- **The terminal's cursor** no longer sits in the middle of the first prompt (#2191).
+
 ## [2.20.1] - 2026-12-23
 
 Bug fixes: deploys from CI, backups, clean-up and addresses. Update with the **Update** button; helpers update themselves.

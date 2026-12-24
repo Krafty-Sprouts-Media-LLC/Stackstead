@@ -54,6 +54,7 @@ export const STATE: Record<CheckState, { tone: DotTone; word: string }> = {
 	down: { tone: 'err', word: 'Not answering' },
 	failing: { tone: 'warn', word: 'Checking again' },
 	unknown: { tone: 'off', word: 'Not checked yet' },
+	stopped: { tone: 'off', word: 'Stopped' },
 }
 
 /** Days left on a certificate, or null. */
