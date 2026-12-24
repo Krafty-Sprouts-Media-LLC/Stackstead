@@ -844,13 +844,13 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 				return actions.Result{}, actions.Invalid(in.Domain + " is not a domain name. Use one like apps.example.com.")
 			}
 			if d.Box == nil || d.Certs == nil {
-				return actions.Result{}, actions.Invalid("An app domain needs the Cloudflare connector (Settings, Integrations), for its wildcard certificate.")
+				return actions.Result{}, actions.Invalid("An app domain needs the Cloudflare connector (Settings, General), for its wildcard certificate.")
 			}
 			if _, _, ok, err := integrations.CloudflareForFresh(ctx, tx, d.Box, c.WorkspaceID, domain, d.CloudflareURL); err != nil || !ok {
 				if err != nil {
 					return actions.Result{}, err
 				}
-				return actions.Result{}, actions.Invalid(domain + " is not in a domain connected to Cloudflare. Connect its zone in Settings, Integrations first.")
+				return actions.Result{}, actions.Invalid(domain + " is not in a domain connected to Cloudflare. Connect its zone in Settings, General first.")
 			}
 			if _, err := tx.Exec(ctx, `update workspaces set app_domain = $2 where id = $1`, c.WorkspaceID, domain); err != nil {
 				return actions.Result{}, err

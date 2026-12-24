@@ -23,6 +23,12 @@ func TestSecurityUpdatesSetting(t *testing.T) {
 		"in another file":           {[]string{`APT::Periodic::Update-Package-Lists "1";`, on}, true},
 		"the later file wins (off)": {[]string{on, off}, false},
 		"the later file wins (on)":  {[]string{off, on}, true},
+		// #1342: apt takes the same setting inside blocks.
+		"in a block":         {[]string{"APT::Periodic {\n  Update-Package-Lists \"1\";\n  Unattended-Upgrade \"1\";\n};"}, true},
+		"in two blocks":      {[]string{`APT { Periodic { Unattended-Upgrade "1"; }; };`}, true},
+		"a block turns off":  {[]string{on, `apt::periodic { unattended-upgrade "0"; };`}, false},
+		"another block's":    {[]string{`Other::Periodic { Unattended-Upgrade "1"; };`}, false},
+		"a block in comment": {[]string{"/* APT::Periodic { Unattended-Upgrade \"1\"; }; */\n# " + on}, false},
 	} {
 		if got := securityUpdatesSetting(c.confs); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)

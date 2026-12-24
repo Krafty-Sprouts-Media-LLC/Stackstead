@@ -45,6 +45,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius)",
+          // Its own rule sets the system's font (#2214).
+          fontFamily: "var(--font-sans)",
         } as React.CSSProperties
       }
       toastOptions={{

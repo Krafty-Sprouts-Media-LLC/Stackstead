@@ -157,7 +157,7 @@ func TestCreateFromImageRegistryFailsAtCreate(t *testing.T) {
 	in.Parts[0].Port = 3001
 	_, err := w.create(in)
 	var inv *actions.InvalidError
-	if !errors.As(err, &inv) || err.Error() != "Docker Hub is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, Integrations, which lifts the limit. Nothing was made." {
+	if !errors.As(err, &inv) || err.Error() != "Docker Hub is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, General, which lifts the limit. Nothing was made." {
 		t.Fatalf("err = %v", err)
 	}
 	if got := w.one(t, `select count(*)::text from projects`); got != "0" {

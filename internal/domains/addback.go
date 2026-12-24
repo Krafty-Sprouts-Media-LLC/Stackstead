@@ -31,7 +31,7 @@ func registerAddBack(reg *actions.Registry, d *Deps) {
 			}
 			host := strings.ToLower(strings.TrimSpace(in.Host))
 			if d.Certs == nil {
-				return actions.Result{}, actions.Invalid("DNS records are made only with the Cloudflare connector (Settings, Integrations).")
+				return actions.Result{}, actions.Invalid("DNS records are made only with the Cloudflare connector (Settings, General).")
 			}
 			// Managed again, as a record not made yet: the next sync makes
 			// it, which it does at once below.
