@@ -13,7 +13,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, Fragment, type ReactNode, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { DATA_ROLES, type MapPart } from '@/api/app-map'
-import { projectsQuery, type StagedChange, stagedQuery } from '@/api/apps'
+import { projectsQuery, type StagedChange, serviceQuery, stagedQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
@@ -85,20 +85,6 @@ export function partView(all: VarEntry[], partId: string): VarEntry[] {
 	return reaches.filter(
 		(v) => !(v.serviceId == null && reaches.some((o) => o.serviceId === partId && o.name === v.name)),
 	)
-}
-
-/** Where a variable applies, in words, when it is not every part; null when every part gets it. */
-export function appliesText(v: VarEntry, names: Map<string, string>): string | null {
-	switch (scopeOf(v)) {
-		case 'all':
-			return null
-		case 'part':
-			return `${names.get(v.serviceId ?? '') ?? 'One part'} only`
-		case 'parts':
-			return `${(v.limitedTo ?? []).map((id) => names.get(id) ?? 'A part').join(', ')} only`
-		case 'none':
-			return 'No part gets it: the parts it was for were removed. Delete it, or add it again for the parts that need it.'
-	}
 }
 
 /** The parts a variable reaches, by name, for "Changes it for …". */
@@ -306,7 +292,10 @@ function Row({
 					>
 						{value}
 					</div>
-					<div data-match="var-w" className="flex flex-wrap gap-1 @max-fold:col-start-1 @max-fold:row-start-3">
+					<div
+						data-match="var-w"
+						className="flex flex-wrap gap-1 @max-fold:col-start-1 @max-fold:row-start-3"
+					>
 						{where}
 					</div>
 					<div
@@ -362,12 +351,18 @@ function Group({
 /** A variable with no value yet, in the strip above the table: a box to fill it. */
 function Need({
 	v,
+	by,
 	canChange,
 	onSave,
+	onDrop,
 }: {
-	v: VarEntry
+	v: Pick<VarEntry, 'name' | 'secret'>
+	/** The parts that say they need it, when nothing holds the name yet. */
+	by?: string
 	canChange: boolean
 	onSave: (value: string) => Promise<void>
+	/** Takes the name off what they need. */
+	onDrop?: () => Promise<void>
 }) {
 	const [value, setValue] = useState('')
 	const [busy, setBusy] = useState(false)
@@ -393,6 +388,7 @@ function Need({
 		>
 			<div className="min-w-0">
 				<p className="block font-mono text-more font-medium wrap-anywhere">{v.name}</p>
+				{by && <p className="text-note text-ink-3">Needed by {by}</p>}
 			</div>
 			{canChange && (
 				<form onSubmit={submit} className="relative flex min-w-0 items-center gap-2">
@@ -411,6 +407,20 @@ function Need({
 					<Button type="submit" variant="outline" size="sm" className="flex-none" disabled={busy}>
 						Set
 					</Button>
+					{onDrop && (
+						<Button
+							variant="ghost"
+							size="sm"
+							className="flex-none"
+							disabled={busy}
+							onClick={async () => {
+								setBusy(true)
+								await onDrop().finally(() => setBusy(false))
+							}}
+						>
+							Not needed
+						</Button>
+					)}
 				</form>
 			)}
 		</li>
@@ -707,6 +717,7 @@ export function AppVariables({
 	const dataIds = new Set(dataParts.map((p) => p.id))
 	const names = new Map(parts.map((p) => [p.id, p.name]))
 	const per = useQueries({ queries: codeParts.map((p) => serviceVarsQuery(w.id, p.id)) })
+	const read = useQueries({ queries: codeParts.map((p) => serviceQuery(w.id, p.id)) })
 
 	const [view, setView] = useState(EVERY_PART)
 	const [shown, setShown] = useState<Record<string, string>>({})
@@ -736,6 +747,18 @@ export function AppVariables({
 		yours: rows.filter((v) => groupOf(v) === 'yours'),
 		example: rows.filter((v) => groupOf(v) === 'example'),
 	}
+
+	// Names a part says it needs and nothing gives it: each stops a deploy (#2201).
+	const wanted = new Map<string, { id: string; name: string; names: string[] }[]>()
+	codeParts.forEach((part, i) => {
+		const names = read[i]?.data?.settings.requiredVars ?? []
+		const got = per[i]?.data
+		if (!got || (view !== EVERY_PART && part.id !== view)) return
+		for (const n of names) {
+			if (got.some((x) => x.name === n) || all.some((x) => x.name === n && !x.set)) continue
+			wanted.set(n, [...(wanted.get(n) ?? []), { id: part.id, name: part.name, names }])
+		}
+	})
 
 	// What Stackstead sets, once per name, with the parts that get it (read only).
 	const auto = new Map<string, { v: ResolvedVar; parts: string[] }>()
@@ -783,6 +806,37 @@ export function AppVariables({
 			method: 'POST',
 			body,
 		})
+
+	/** Gives a name the parts need its value: their own when one part needs it, else shared. */
+	const giveValue = async (n: string, val: string, needs: { id: string }[]) => {
+		try {
+			await setOne({
+				name: n,
+				value: val,
+				secret: looksSecret(n, val),
+				...(needs.length === 1 ? { serviceId: needs[0].id } : {}),
+			})
+			await refresh()
+			toast('Saved. It takes effect with the next deploy.')
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'The variable was not saved. Try again.')
+		}
+	}
+
+	/** Takes a name off the list of what its parts need (#2201). */
+	const notNeeded = async (n: string, needs: { id: string; names: string[] }[]) => {
+		try {
+			for (const x of needs)
+				await api(`${wsPath(w.id)}/services/${x.id}/required-vars`, {
+					method: 'PUT',
+					body: { names: x.names.filter((y) => y !== n) },
+				})
+			await refresh()
+			toast(`${n} is no longer required.`)
+		} catch (e) {
+			toast(e instanceof Error ? e.message : 'The list was not saved. Try again.')
+		}
+	}
 
 	/** Saves a new value for a variable already in the list: same name, same reach. */
 	const saveEdit = async (v: VarEntry, val: string) => {
@@ -1135,6 +1189,8 @@ export function AppVariables({
 		v.name.toLowerCase().includes(find) ||
 		(!v.secret && (v.value ?? '').toLowerCase().includes(find))
 	const needsShown = groups.needs.filter(found)
+	const wantedShown = [...wanted].filter(([n]) => !find || n.toLowerCase().includes(find.toLowerCase()))
+	const needing = needsShown.length + wantedShown.length
 	const yoursFound = groups.yours.filter(found)
 	const autoFound = autoRows.filter(([n, { v }]) => found({ name: n, value: v.value, secret: v.secret }))
 	const exampleFound = groups.example.filter(found)
@@ -1218,7 +1274,7 @@ export function AppVariables({
 			<div
 				className={cn(
 					'mt-4 grid items-start gap-4.5',
-					!asText && needsShown.length > 0 && 'grid-cols-desk @max-desk:grid-cols-1',
+					!asText && needing > 0 && 'grid-cols-desk @max-desk:grid-cols-1',
 				)}
 			>
 				<div className="min-w-0">
@@ -1548,12 +1604,10 @@ export function AppVariables({
 					data-match="var-shelf"
 					className={cn(
 						'grid min-w-0 gap-4',
-						!asText && needsShown.length > 0
-							? 'sticky top-3 @max-desk:static @max-desk:row-start-1'
-							: 'row-start-1',
+						!asText && needing > 0 ? 'sticky top-3 @max-desk:static @max-desk:row-start-1' : 'row-start-1',
 					)}
 				>
-					{!asText && needsShown.length > 0 && (
+					{!asText && needing > 0 && (
 						<section
 							data-match="var-needs"
 							aria-label="Needs a value"
@@ -1563,8 +1617,8 @@ export function AppVariables({
 								<Glyph name="alert" className="mt-0.5 flex-none text-warn-ink" />
 								<div>
 									<p className="font-semibold">
-										{needsShown.length === 1 ? 'One variable needs' : `${needsShown.length} variables need`} a
-										value before {app} can deploy
+										{needing === 1 ? 'One variable needs' : `${needing} variables need`} a value before {app}{' '}
+										can deploy
 									</p>
 									<p className="mt-0.5 text-more text-ink-2">
 										Leave one empty only if {app} runs without it.
@@ -1574,6 +1628,16 @@ export function AppVariables({
 							<ul>
 								{needsShown.map((v) => (
 									<Need key={v.id} v={v} canChange={canChange} onSave={(val) => saveEdit(v, val)} />
+								))}
+								{wantedShown.map(([n, needs]) => (
+									<Need
+										key={n}
+										v={{ name: n, secret: looksSecret(n, '') }}
+										by={needs.map((x) => x.name).join(', ')}
+										canChange={canChange}
+										onSave={(val) => giveValue(n, val, needs)}
+										onDrop={() => notNeeded(n, needs)}
+									/>
 								))}
 							</ul>
 						</section>

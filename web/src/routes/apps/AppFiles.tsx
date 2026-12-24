@@ -203,8 +203,8 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 					<div className="min-w-0">
 						<h2 className="font-name">{x.name}, off the server</h2>
 						<p className="mt-1 text-note text-ink-3">
-							<span data-match="f7-ext-where">{x.where}</span>. Browse it in its own dashboard; {p.name} reaches
-							it with its{' '}
+							<span data-match="f7-ext-where">{x.where}</span>. Browse it in its own dashboard; {p.name}{' '}
+							reaches it with its{' '}
 							<Link
 								to="/$ws/apps/$id/$section"
 								params={{ ws: w.id, id: p.slug ?? p.id, section: 'variables' }}
@@ -589,7 +589,10 @@ function FolderView({
 					</>
 				)}
 			</div>
-			<div data-match="f7-grid" className={cn('grid grid-cols-1 align-start', opened && 'f7:grid-cols-f7-open')}>
+			<div
+				data-match="f7-grid"
+				className={cn('grid grid-cols-1 align-start', opened && 'f7:grid-cols-f7-open')}
+			>
 				{/* biome-ignore lint/a11y/noStaticElementInteractions: dropping files is a shortcut for Upload. */}
 				<div
 					data-match="f7-table"

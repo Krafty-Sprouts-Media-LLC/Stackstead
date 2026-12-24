@@ -200,7 +200,11 @@ function RuleList() {
 				{FIRST.map((k) => {
 					const [name, ...rest] = RULES[k].split('. ')
 					return (
-						<li key={k} data-match="rule" className="border-t border-line px-5.5 py-2.5 @max-dash-m/page:px-4">
+						<li
+							key={k}
+							data-match="rule"
+							className="border-t border-line px-5.5 py-2.5 @max-dash-m/page:px-4"
+						>
 							<b className="block text-more font-name">{name}</b>
 							<span className="mt-0.25 block text-note text-ink-2">{rest.join('. ')}</span>
 						</li>

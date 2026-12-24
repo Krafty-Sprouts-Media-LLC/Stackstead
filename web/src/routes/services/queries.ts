@@ -5,9 +5,7 @@
 // variable_handlers.go, domain_handlers.go, logs_handlers.go).
 import { queryOptions, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import type { Service } from '@/api/apps'
 import { api } from '@/api/client'
-import type { Tone } from '@/lib/tone'
 
 const base = (ws: string) => `/api/v1/workspaces/${ws}`
 
@@ -50,20 +48,6 @@ export type DeploymentDetail = Deployment & {
 	/** "github" when GitHub built the images (#1800), and the link to its run. */
 	builtOn?: string
 	ciRun?: string
-}
-
-/** One request to deploy and what happened to it (internal/deploys TriggerEvent). */
-export type TriggerEvent = {
-	id: string
-	groupId: string | null
-	serviceId: string | null
-	at: string
-	/** dashboard, ci, registry, rollback or promote. */
-	source: string
-	/** deployed, nothing new, ignored, failed or queued. */
-	outcome: string
-	reason: string
-	deploymentId: string | null
 }
 
 /** One run of a scheduled service (internal/deploys Run). */
@@ -392,41 +376,9 @@ export function dur(go: string | undefined): string {
 	return parts.length ? parts.join(' ') : '0 s'
 }
 
-/** "30 s", "2 min", "1h", "90" (seconds) as a Go duration, or null. */
-export function toGo(text: string): string | null {
-	const m = text
-		.trim()
-		.toLowerCase()
-		.match(/^(\d+(?:\.\d+)?)\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hours?)?$/)
-	if (!m) return null
-	const unit = m[2]?.startsWith('h') ? 'h' : m[2]?.startsWith('m') ? 'm' : 's'
-	return `${m[1]}${unit}`
-}
-
 /** A duration between two times: "1 min 4 s". */
 export function took(from: string | null, to: string | null): string {
 	if (!from || !to) return ''
 	const s = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000))
 	return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`
 }
-
-/** A service's status as a tone and a word. */
-export function serviceStatus(s: Pick<Service, 'status'>, deploying: boolean): [Tone, string] {
-	if (deploying) return ['run', 'Deploying']
-	switch (s.status) {
-		case 'new':
-			return ['idle', 'Not deployed yet']
-		case 'running':
-			return ['ok', 'Running']
-		case 'failed':
-		case 'crashed':
-			return ['err', 'Not running']
-		case 'stopped':
-			return ['idle', 'Stopped']
-		default:
-			return ['idle', s.status ? s.status.charAt(0).toUpperCase() + s.status.slice(1) : 'Unknown']
-	}
-}
-
-/** True for a scheduled service: it runs on a schedule and is not kept running. */
-export const isScheduled = (s: Pick<Service, 'settings'>) => !!s.settings.schedule

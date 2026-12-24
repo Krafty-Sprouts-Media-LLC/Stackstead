@@ -459,7 +459,6 @@
 	--text-total: 23px;
 	--text-total--line-height: 1.4;
 	--tracking-total: -0.035em;
-	--text-total-s: 20px;
 	--text-metric: clamp(20px, 3.5cqw, 27px);
 	--text-metric--line-height: 1.32;
 	--tracking-metric: -0.045em;
@@ -703,13 +702,10 @@
 	--radius-card: 15px;
 	/* V7's chart row (the v7 drawing .v7c-charts): 4 across above 880px of its own width, 2 above 560px. */
 	--container-cards-4: 881px;
-	--container-cards-2: 561px;
 	/* V7's lined-up table (the v7 drawing .tb7): below 560px of its own width each row stacks. */
 	--container-row: 561px;
 	/* V7's map and side column (the v7 drawing .v7-grid): side by side from 1060px of the page's own width. */
-	--container-split: 1060px;
 	/* V7's strip: the fix moves to the right from 1100px of the page's own width (the v7 drawing .v7c-alert). */
-	--container-strip: 1100px;
 	/* V7's first-run steps (the v7 drawing .h7e-steps): three across above 760px of the page's own width. */
 	--container-steps: 761px;
 	/* V7's one-line notice (the v7 drawing .e7o): 12px corners. */
@@ -728,7 +724,6 @@
 	--radius-try: 8px;
 	--leading-bar: 1.4;
 	/* V7's day bars (the v7 drawing .ad7-bars i). */
-	--radius-tick: 1px;
 	/* V7's night on the backups page (the v7 drawing .nights i): 4px corners. */
 	--radius-night: 4px;
 	/* The backups page's top cards go side by side from 1100px of the screen (the v7 drawing .bk7-top). */
@@ -746,7 +741,6 @@
 	--breakpoint-side: 1001px;
 	--breakpoint-page: 761px;
 	/* V7's split pages (the v7 drawing .d7 @container 1240px): the chosen item opens beside its list from here. */
-	--container-beside: 1240px;
 	/* V7's sidebar and app header (the v7 drawing app.css .s7*, .ws, .kbd, .count, .mono-tile, .avatar). */
 	--radius-5: 5px;
 	--radius-pill: 99px;
@@ -792,7 +786,6 @@
 	--container-alert: 1100px;
 	/* V7's Overview (the v7 drawing .v7c-charts, .v7-grid): four charts from 881px, two from 561px; the map beside What happened from 1060px. */
 	--container-charts-4: 881px;
-	--container-charts-2: 561px;
 	--container-map: 1060px;
 	/* V7's Addresses tables fold to two columns below this width (the v7 drawing .dm7 @container 900px). */
 	--container-dm7: 900px;
@@ -907,13 +900,6 @@
 	}
 }
 
-/* V7's Settings (the v7 drawing .s7, .s7-sec): the rail beside the groups; a group's heading beside its card. */
-@utility grid-cols-settings {
-	grid-template-columns: 248px minmax(0, 1fr);
-}
-@utility grid-cols-sec {
-	grid-template-columns: minmax(200px, 280px) minmax(0, 860px);
-}
 /* V7's People rows (the v7 drawing .ws7-p): avatar, who, two-step, role; and what an owner or admin may do. */
 @utility grid-cols-person {
 	grid-template-columns: auto minmax(0, 1fr) 130px minmax(130px, auto);
@@ -927,16 +913,6 @@
 @utility grid-cols-invite-s {
 	grid-template-columns: minmax(0, 1fr) auto;
 }
-@utility pb-tail {
-	padding-bottom: 30vh;
-}
-@utility flex-field {
-	flex: 1 1 240px;
-}
-@utility max-h-rail {
-	max-height: calc(100vh - 110px);
-}
-
 /* v6 .pmap: the parts map's dotted ground (18 px apart, the strong line colour). */
 @utility map-dots {
 	background-image: radial-gradient(var(--line-strong) 1px, transparent 1px);
@@ -947,14 +923,6 @@
 /* V7's page gutter (the v7 drawing .page): 20px on a phone, growing with the screen to 48px. */
 @utility px-page {
 	padding-inline: clamp(20px, 3vw, 48px);
-}
-
-/* V7's problem strip (the v7 drawing .prob): the icon's column, the words, and (wide) the fix. */
-@utility grid-cols-prob {
-	grid-template-columns: 22px minmax(0, 1fr);
-}
-@utility grid-cols-prob-wide {
-	grid-template-columns: 22px minmax(0, 1fr) auto;
 }
 
 /* V7's facts strip (the v7 drawing .v7c-facts): cells side by side, wrapping below 200px each. */
@@ -1033,14 +1001,6 @@
 }
 @utility grid-cols-row-n {
 	grid-template-columns: repeat(var(--n, 1), minmax(0, 1fr));
-}
-@utility grid-cols-copies {
-	/* v10's copies table (redesign/v10 core/app.css .e7b-row). */
-	grid-template-columns: minmax(170px, 1.2fr) 150px 100px minmax(130px, 1fr) minmax(170px, 1.4fr) 140px 190px;
-}
-@utility grid-cols-previews {
-	/* v10's previews table (.e7b-p.e7b-row). */
-	grid-template-columns: minmax(200px, 1.6fr) 130px 120px minmax(120px, 1fr) minmax(170px, 1.4fr) 140px 190px;
 }
 /* V10's log stream: as tall as half the screen, within reason (.stream81), and its line's columns. */
 @utility max-h-console {
@@ -1152,10 +1112,6 @@
 @utility grid-cols-journal-s {
 	grid-template-columns: 33px minmax(0, 1fr) auto;
 }
-@utility grid-cols-dl {
-	grid-template-columns: minmax(0, 1fr) auto;
-}
-
 /* V7's What happened (the v7 drawing .v7-time li): an icon, the moment, and when. */
 /* V10's Overview (redesign/v10 panels.css, responsive.css): the Apps list's columns at each of the
    panel's widths (.row8), a total's name over its figure and line (.numbers81 div), the cards and the
@@ -1244,27 +1200,7 @@
 @utility grid-cols-hostrow-m {
 	grid-template-columns: minmax(132px, 1fr) 116px 1fr 75px;
 }
-@utility grid-cols-hosting {
-	grid-template-columns: 1.7fr 0.8fr 1.4fr 0.6fr auto;
-}
-@utility grid-cols-hosting-s {
-	grid-template-columns: 1fr 1.6fr 0.6fr;
-}
-/* The control server's page (redesign/v10 welcome.css .ctlGrid11, .looks11>a): the servers beside what it
-   is, and one server's row: its mark, name, state, helper, answer time and apps, its arrow. */
-@utility grid-cols-control {
-	grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr);
-}
-@utility grid-cols-looks {
-	grid-template-columns: 34px minmax(110px, 1.3fr) minmax(120px, 1fr) 74px 84px 50px 16px;
-}
-@utility grid-cols-looks-s {
-	grid-template-columns: 34px minmax(0, 1fr) auto;
-}
 /* A form beside what to know before it (redesign/v10 creation.css .split10). */
-@utility grid-cols-split10 {
-	grid-template-columns: minmax(0, 1.92fr) minmax(315px, 1fr);
-}
 @utility grid-cols-fleet {
 	grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
 }
@@ -1442,20 +1378,6 @@
 		border-left: 1px solid var(--line-strong);
 	}
 }
-@utility grid-cols-moment {
-	grid-template-columns: 20px minmax(0, 1fr) auto;
-}
-
-/* V7's Overview (the v7 drawing .v7-grid): the parts map, wider, beside What happened. */
-@utility grid-cols-map {
-	grid-template-columns: minmax(0, 1.75fr) minmax(330px, 1fr);
-}
-
-/* V7's What fills the disk legend (the v7 drawing .sv7-legend li): a swatch, the group, its size. */
-@utility grid-cols-legend {
-	grid-template-columns: 10px minmax(0, 1fr) auto;
-}
-
 /* V7's hover tint (the v7 drawing .d7-row): only the background moves, in .14s. */
 /* A rail's line under the pointer: its background and words fade (.14s, as drawn). */
 @utility transition-tint {
@@ -1470,18 +1392,6 @@
 @utility w-find {
 	width: min(280px, 100%);
 }
-/* V7's switch (the v7 drawing .sw): its background moves in .18s. */
-@utility transition-sw {
-	transition-property: background;
-	transition-duration: 0.18s;
-}
-/* V7's switch knob (the v7 drawing .sw::after): 2.5px in from the top and left of the track (a size the spacing scale has no step for), and it moves in .22s on V7's ease. */
-@utility sw-knob {
-	top: 2.5px;
-	left: 2.5px;
-	transition: transform 0.22s var(--ease-v7);
-}
-
 /* V7's buttons (the v7 drawing .btn): background and outline .14s, the press .12s on V7's ease, colour .14s. */
 @utility transition-btn {
 	transition:
@@ -1492,33 +1402,10 @@
 }
 
 /* V7's chart card (the v7 drawing .v7c-card): its outline moves in .16s. */
-/* A part's tick in a restore's "What to put back" (the v7 drawing .tick). */
-@utility transition-tick {
-	transition-property: background, box-shadow;
-	transition-duration: 0.16s, 0.16s;
-}
 /* A part's box on the parts map (the v7 drawing .node). */
-@utility transition-node {
-	transition-property: box-shadow, transform, opacity;
-	transition-duration: 0.16s, 0.2s, 0.2s;
-}
 @utility transition-card {
 	transition-property: box-shadow;
 	transition-duration: 0.16s;
-}
-
-/* V7's sidebar rows (the v7 drawing .nav a, .s7ws): background and colour move in .14s. */
-@utility transition-nav {
-	transition:
-		background 0.14s,
-		color 0.14s;
-}
-
-/* V7's Find box (the v7 drawing .find): colour and outline move in .14s. */
-@utility transition-find {
-	transition:
-		color 0.14s,
-		box-shadow 0.14s;
 }
 
 /* V7's tabs (the v7 drawing .tabs a): only the colour moves, in .14s. */
@@ -1547,14 +1434,6 @@
 @utility transition-edge {
 	transition-property: box-shadow;
 	transition-duration: 0.14s;
-}
-
-/* V7's problem (the v7 drawing .prob): its icon, then what is wrong; on a wide strip the fix at the right. */
-@utility grid-cols-prob {
-	grid-template-columns: 22px minmax(0, 1fr);
-}
-@utility grid-cols-prob-wide {
-	grid-template-columns: 22px minmax(0, 1fr) auto;
 }
 
 /* V7's Live now facts (the v7 drawing .d7-runs): as many columns of 230px as fit. */
@@ -1600,9 +1479,6 @@
 @utility min-h-term {
 	min-height: 520px;
 }
-@utility grid-cols-term {
-	grid-template-columns: 236px minmax(0, 1fr);
-}
 /* V7's rail beside a terminal or a folder (the v7 drawing .l7-rail, .l7-f, .t7-try): below 1100px of
    screen it goes over the work, 200px of choices beside the rest, and one column below 720px. */
 @theme {
@@ -1631,16 +1507,10 @@
 @utility grid-cols-sftp {
 	grid-template-columns: 56px minmax(0, 1fr);
 }
-@utility grid-cols-rail {
-	grid-template-columns: var(--rail-choices) minmax(0, 1fr);
-}
 @utility transition-rail {
 	transition:
 		background 0.14s,
 		color 0.14s;
-}
-@utility transition-try {
-	transition: background 0.14s;
 }
 /* V7's lifted cards (the v7 drawing .menu, .toast, .dlg): a hairline and the pop shadow. */
 /* A menu (redesign/v10-refresh .menu): lifted off the page, its hairline is its border. */
@@ -1724,11 +1594,6 @@
 		transform 0.14s cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-/* Shadows as one plain box-shadow each, as the drawing writes them: a theme
-   shadow token would add Tailwind's empty ring and inset layers around it. */
-@utility shadow-lift {
-	box-shadow: 0 1px 2px rgb(18 21 28 / 0.06);
-}
 /* V10's panel (redesign/v10 .panel8 --lift): a faint drop in light, none in dark. */
 @utility shadow-panel {
 	box-shadow: var(--lift);
@@ -1741,24 +1606,13 @@
 @utility shadow-ring-surface {
 	box-shadow: 0 0 0 4px var(--surface);
 }
-@utility shadow-on {
-	box-shadow:
-		0 0 0 1px var(--line),
-		0 1px 2px rgb(18 21 28 / 0.05);
-}
 @utility shadow-line {
 	box-shadow: inset 0 0 0 1px var(--line);
 }
 @utility shadow-ring {
 	box-shadow: 0 0 0 1px var(--line);
 }
-@utility shadow-kbd {
-	box-shadow: inset 0 -1px 0 var(--line-strong);
-}
 /* V7's danger group's card (the v7 drawing .s7-sec.is-danger .s7-card): a red-tinted outline. */
-@utility shadow-danger {
-	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--err) 28%, var(--line));
-}
 @utility shadow-bad-edge {
 	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--err) 30%, var(--line));
 }
@@ -1778,18 +1632,6 @@
 	box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 /* V7's first-run step number (the v7 drawing .h7e-n): a 1.5px inset ring, ticked, to do, or waiting. */
-@utility shadow-step-done {
-	box-shadow: inset 0 0 0 1.5px var(--ok);
-}
-@utility shadow-step-now {
-	box-shadow: inset 0 0 0 1.5px var(--brand);
-}
-@utility shadow-step-wait {
-	box-shadow: inset 0 0 0 1.5px var(--line-strong);
-}
-@utility shadow-dot-wait {
-	box-shadow: inset 0 0 0 1.5px var(--ink-3);
-}
 @utility shadow-focus {
 	box-shadow:
 		inset 0 0 0 1px var(--brand),
@@ -1801,12 +1643,6 @@
 /* A built deploy's commit message in its line (the v7 drawing .d7-ver .msg). The
    drawing's chat-bubble rule .msg applies to it too: its padding, radius,
    widest width and line height are part of how the line is drawn. */
-@utility ver-msg {
-	max-width: 92%;
-	padding: 9px 12px;
-	border-radius: 13px;
-	line-height: 1.5;
-}
 @utility align-start {
 	align-items: start;
 }
@@ -1846,54 +1682,12 @@
 	--color-hue-files: #a6d58a;
 	--text-log: 12.5px;
 	--text-log--line-height: 1.65;
-	--text-log-note: 12px;
 	/* The mark on a choice that is suggested (the v7 drawing home.js fix choices): 10.5px at the page's own 1.5. */
 	--text-pick-tag: 10.5px;
 	--text-pick-tag--line-height: 1.5;
-	--text-log-tag: 10.5px;
-	--text-log-tag--line-height: 16px;
-	--leading-log-note: 1.5;
-	--tracking-log-tag: 0.02em;
-	--tracking-log-cap: 0.02em;
-	--leading-log-ctx: 1.4;
 	--radius-1: 1px;
 	--radius-3: 3px;
 	--radius-9: 9px;
-}
-/* A line's level tag sits 1px above the text's baseline. */
-@utility align-log-tag {
-	vertical-align: 1px;
-}
-/* The rail and the lines side by side: 236px of filters, 32px apart. */
-@utility grid-cols-logs {
-	grid-template-columns: 236px minmax(0, 1fr);
-}
-/* The lines' panel fills the screen's height under the page head. */
-@utility h-logs {
-	height: calc(100vh - 300px);
-	@media (width < 1101px) {
-		height: calc(100vh - 220px);
-	}
-}
-/* A line: time, part, message, its buttons; without times, the time's column goes. */
-@utility grid-cols-log-line {
-	grid-template-columns: 74px 128px minmax(0, 1fr) auto;
-	@media (width < 1101px) {
-		grid-template-columns: 70px 100px minmax(0, 1fr) auto;
-	}
-	@media (width < 721px) {
-		grid-template-columns: auto minmax(0, 1fr) auto;
-	}
-}
-@utility grid-cols-log-line-bare {
-	grid-template-columns: 128px minmax(0, 1fr) auto;
-	@media (width < 721px) {
-		grid-template-columns: auto minmax(0, 1fr) auto;
-	}
-}
-/* The narrow rail: the time choice beside the part filters. */
-@utility grid-cols-logs-rail {
-	grid-template-columns: 200px minmax(0, 1fr);
 }
 /* A line's bar in the chart: its height and the red share of errors come from the line. */
 @utility h-bar {
@@ -1907,16 +1701,8 @@
 	box-shadow: inset 3px 0 0 rgb(255 138 138 / 0.5);
 }
 /* The rail filters and the foot toggles warm on hover. */
-@utility transition-tg {
-	transition:
-		background 0.14s,
-		color 0.14s;
-}
 @utility transition-input {
 	transition: box-shadow 0.14s;
-}
-@utility transition-acts {
-	transition: opacity 0.12s;
 }
 /* ---------------------------------------------------------------- V7 metrics (the v7 drawing .m7-*) */
 @theme {
@@ -1924,7 +1710,6 @@
 	--container-m7-2: 640px;
 	--container-m7-3: 1000px;
 	/* The parts' table folds at 760px of the page's own width or less. */
-	--container-m7-fold: 761px;
 	/* Small words: a legend, a table's heads, a part's state (12px). */
 	--text-fine: 12px;
 	/* A row's figure (the v7 drawing .m7-m b): 16px. */
@@ -1954,12 +1739,6 @@
 }
 
 /* v10's Addresses (redesign/v10 interiors.css .network82 .dm7-head, .dm7-row, .dm7-in, .dm7-wait). */
-@utility grid-cols-dm7 {
-	grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) 100px minmax(142px, 0.9fr) 135px;
-}
-@utility grid-cols-dm7-in {
-	grid-template-columns: 1.15fr 1.3fr 1fr 1fr;
-}
 @utility grid-cols-dm7-wait {
 	grid-template-columns: minmax(220px, 1.3fr) minmax(0, 3fr) auto;
 }
@@ -1967,20 +1746,11 @@
 @utility flex-add {
 	flex: 1 1 280px;
 }
-@utility grid-cols-dm7-fold {
-	grid-template-columns: minmax(0, 1fr) auto;
-}
-/* The main address's row (the v7 drawing .dm7-row.is-main): the brand tint at 45%. */
-@utility main-row-tint {
-	background: color-mix(in srgb, var(--brand-soft) 45%, transparent);
-}
 /* ---------------------------------------------------------------- V7 variables (the v7 drawing .v7-* of tabVars7b) */
 @theme {
 	/* The .env editor's lines and their numbers (13px, 1.7). */
 	--leading-env: 1.7;
 	/* The words under the bar: the drawing's .v7-say keeps the Overview verdict's weight, spacing and line. */
-	--leading-say-s: 1.25;
-	--tracking-say-s: -0.015em;
 	/* A row's notes and the add row's name box. */
 	--leading-row: 1.4;
 	--color-warn-line: color-mix(in srgb, var(--color-warn) 22%, transparent);
@@ -2022,8 +1792,6 @@
 /* ---------------------------------------------------------------- V7 app settings (the v7 drawing .s7-title) */
 @theme {
 	/* The open thing's name over its groups: 20px on the page's line. */
-	--text-s7: 20px;
-	--text-s7--line-height: 1.5;
 	/* The line under a setting's name (.sline .sh). */
 	--leading-sh: 1.35;
 }
@@ -2040,9 +1808,6 @@
 @utility grid-cols-setup {
 	grid-template-columns: minmax(0, 1.92fr) minmax(290px, 1fr);
 }
-@utility grid-cols-add {
-	grid-template-columns: minmax(0, 1fr) 280px;
-}
 /* The servers to choose from, 200px each at least (.srv-pick). */
 @utility grid-cols-srv {
 	grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -2058,10 +1823,6 @@
 /* A step of the first deploy: its icon, its name and its time (.dstep). */
 @utility grid-cols-dstep {
 	grid-template-columns: 18px minmax(0, 1fr) auto;
-}
-/* A repository under the pointer (a.line): its background in .12s. */
-@utility transition-line {
-	transition: background 0.12s;
 }
 /* A server to choose (.srv): its outline and background in .14s. */
 @utility transition-srv {

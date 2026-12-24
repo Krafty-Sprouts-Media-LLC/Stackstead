@@ -61,8 +61,3 @@ export function findSpike(values: (number | null)[], measure: LimitMeasure): Spi
 		wentBack: newest < (mid + top.v) / 2,
 	}
 }
-
-/** The limit to suggest for a chart's points, or null when it has no spike. */
-export function suggestLimit(values: (number | null)[], measure: LimitMeasure): number | null {
-	return findSpike(values, measure)?.suggested ?? null
-}

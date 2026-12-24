@@ -9,7 +9,6 @@ import { LoaderCircleIcon } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { type Project, projectsQuery, type WorkspaceDeployment, workspaceDeploymentsQuery } from '@/api/apps'
-import type { Server } from '@/api/types'
 import { controlInfoQuery, type UpdateProgress, updatesQuery } from '@/api/updates'
 import { uptimeQuery } from '@/api/uptime'
 import { useMe } from '@/auth/session'
@@ -92,12 +91,6 @@ export function updateShare(p?: UpdateProgress): number | undefined {
 	if (!p?.step || p.error) return undefined
 	const at = UPDATE_STEPS.indexOf(p.step)
 	return Math.round(((at < 0 ? 0 : at + 1) / (UPDATE_STEPS.length + 1)) * 100)
-}
-
-/** Memory in use on a server, as a share of what it has; undefined with no sample. */
-export function memShare(s: Server): number | undefined {
-	if (!s.latest || !s.memTotalBytes) return undefined
-	return Math.round((s.latest.memUsedBytes / s.memTotalBytes) * 100)
 }
 
 /** The workspace's apps in menu order, with their state, as the menu and the columns show them. */

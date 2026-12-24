@@ -191,7 +191,9 @@ export function TrendChart({
 							vectorEffect="non-scaling-stroke"
 						/>
 					))}
-					{line && <path data-match="under" d={trendArea(values, min, top, quiet)} fill={`url(#${id}-under)`} />}
+					{line && (
+						<path data-match="under" d={trendArea(values, min, top, quiet)} fill={`url(#${id}-under)`} />
+					)}
 					{before && (
 						<path
 							data-match="compare"

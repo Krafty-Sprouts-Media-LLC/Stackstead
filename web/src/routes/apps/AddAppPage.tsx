@@ -1578,7 +1578,11 @@ function Choose({
 				</p>
 				<div className="mt-3.5 divide-y divide-line">
 					{needs.map((v) => (
-						<div key={v.name} data-match="vrow" className="grid items-center gap-3.5 py-2 page:grid-cols-vrow">
+						<div
+							key={v.name}
+							data-match="vrow"
+							className="grid items-center gap-3.5 py-2 page:grid-cols-vrow"
+						>
 							<label htmlFor={`var-${v.name}`} className="min-w-0">
 								<span className="font-mono text-mono font-medium break-all">{v.name}</span>
 								{/* The tag follows the field: a value given is no longer a to-do (#1991). */}
@@ -1685,7 +1689,12 @@ function Choose({
 			</Sec>
 
 			{builds && (
-				<Sec title="Where it builds" icon="hammer" match="where" sub="Settings, Code & build changes it later.">
+				<Sec
+					title="Where it builds"
+					icon="hammer"
+					match="where"
+					sub="Settings, Code & build changes it later."
+				>
 					<div role="radiogroup" aria-label="Where it builds" className="mt-3 grid gap-2">
 						{(
 							[

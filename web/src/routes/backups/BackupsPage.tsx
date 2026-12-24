@@ -365,7 +365,12 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 								const added = addedOf(a)
 								const rest = unmeasuredOf(a)
 								return (
-									<article key={a.id} aria-label={a.name} data-match="backup" className="border-t border-line">
+									<article
+										key={a.id}
+										aria-label={a.name}
+										data-match="backup"
+										className="border-t border-line"
+									>
 										<div
 											data-match="backup-row"
 											className="grid grid-cols-backup items-center gap-3.75 px-5.5 py-3.75 text-more @max-dash-m/page:px-4 @max-host:grid-cols-backup-m @max-perf-s:grid-cols-backup-s @max-perf-s:items-start @max-perf-s:gap-3"

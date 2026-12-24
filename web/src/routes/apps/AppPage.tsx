@@ -202,7 +202,10 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 		<div className="@container/page pb-3 tracking-body">
 			<AppTop p={p} env={env} tab="overview" />
 
-			<div data-match="dash" className="mt-6 grid min-w-0 grid-cols-1 gap-5 max-page:mt-4.5 max-page:gap-3.75">
+			<div
+				data-match="dash"
+				className="mt-6 grid min-w-0 grid-cols-1 gap-5 max-page:mt-4.5 max-page:gap-3.75"
+			>
 				{/* The worst one, and the rest on request: five of them pushed the app off the screen (#2169).
 				    One warning per cause: parts whose backups fail for one reason share it (#1637). A
 				    warning of one alert reads as that alert does: a disk forecast is the server's,

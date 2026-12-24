@@ -26,7 +26,7 @@ import {
 	membersQuery,
 	type Sent,
 	SentLinks,
-} from '@/routes/settings/MembersSettings'
+} from '@/routes/settings/members'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const initials = (email: string) => {

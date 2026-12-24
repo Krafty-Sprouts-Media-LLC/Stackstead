@@ -198,7 +198,10 @@ export function TerminalTab({
 				label={`Terminal in ${chosen.name}`}
 				typeRef={type}
 				who={
-					<span data-match="t7-who" className="inline-flex min-w-0 flex-wrap items-center gap-2 text-term-who">
+					<span
+						data-match="t7-who"
+						className="inline-flex min-w-0 flex-wrap items-center gap-2 text-term-who"
+					>
 						<Glyph name={partGlyph(chosen)} size="sm" />
 						<b className="font-semibold">{chosen.name}</b>
 						{of > 1 && (

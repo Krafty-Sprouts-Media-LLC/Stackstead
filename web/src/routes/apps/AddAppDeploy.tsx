@@ -256,7 +256,13 @@ export function Deploying({
 			{running ? (
 				// While it deploys the drawing has Cancel and no Open (#1005).
 				<>
-					<Button variant="outline" className="mt-4" data-match="cancel" disabled={cancelling} onClick={cancel}>
+					<Button
+						variant="outline"
+						className="mt-4"
+						data-match="cancel"
+						disabled={cancelling}
+						onClick={cancel}
+					>
 						Cancel
 					</Button>
 					{cancelError && <p className="mt-2 text-ui text-err-ink">{cancelError}</p>}

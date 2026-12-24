@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appliesText, groupOf, partView, scopeOf } from '@/routes/apps/AppVariables'
+import { groupOf, partView, scopeOf } from '@/routes/apps/AppVariables'
 import type { VarEntry } from '@/routes/services/queries'
 
 const v = (over: Partial<VarEntry>): VarEntry => ({
@@ -14,10 +14,6 @@ const v = (over: Partial<VarEntry>): VarEntry => ({
 
 const WEB = 'web-id'
 const WORKER = 'worker-id'
-const names = new Map([
-	[WEB, 'telema'],
-	[WORKER, 'telema-worker'],
-])
 
 describe('groupOf', () => {
 	it('puts an empty variable under Needs a value, a copied example value apart, and the rest under Yours', () => {
@@ -27,19 +23,7 @@ describe('groupOf', () => {
 	})
 })
 
-describe('scopeOf and appliesText', () => {
-	it('says which parts a variable reaches, in words', () => {
-		expect(appliesText(v({ scope: 'all' }), names)).toBeNull()
-		expect(appliesText(v({ scope: 'part', serviceId: WORKER }), names)).toBe('telema-worker only')
-		expect(appliesText(v({ scope: 'parts', limitedTo: [WEB, WORKER] }), names)).toBe(
-			'telema, telema-worker only',
-		)
-	})
-	it('says when a variable reaches no part, because its parts were removed', () => {
-		const gone = v({ scope: 'none', limitedTo: ['removed'] })
-		expect(appliesText(gone, names)).toMatch(/^No part gets it/)
-		expect(partView([gone], 'removed')).toEqual([])
-	})
+describe('scopeOf', () => {
 	it('works out the scope from the place when the server gave none', () => {
 		expect(scopeOf(v({ serviceId: WEB }))).toBe('part')
 		expect(scopeOf(v({ limitedTo: [WEB] }))).toBe('parts')

@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+Every page of the dashboard now follows the new design. Nothing in your apps, servers or settings changes, and nothing is to be moved or set again.
+
+- **Moves from Dokploy** (#2176) have their new look: a list of your moves with how one works beside it, and each move on its own page, step by step, with its counts, its DNS records and the full report. If a line could not be removed from a Dokploy server, the command for it now stays on the page after you finish.
+- **Restoring a backup** (#2177) has its new look, with its four steps on top.
+- **Questions before an action** (#2178) are one box everywhere, with an icon that is red only when something is lost. Menus and side panels use the sizes they were drawn with.
+- **Promote** is back (#2198): on an app's **Deployments**, one part's exact version goes to another environment. Its button had been missing since the app pages were rebuilt in November.
+- **A required variable can be taken off the list** (#2201): on **Variables**, a name a part needs and nothing gives it is shown with **Not needed** beside it. Before, it stopped every deploy until you gave it a value.
+
 ### Fixes
 
 - **Deploy requests**: a long email no longer runs over the outcome beside it (#2187).

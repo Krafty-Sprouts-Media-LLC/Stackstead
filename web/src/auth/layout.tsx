@@ -70,7 +70,10 @@ export function AuthLayout({
 					<p data-match="door-say" className="text-door-say font-semibold tracking-door-say">
 						{say}
 					</p>
-					<p data-match="door-say-2" className="mx-auto mt-3.25 max-w-95 text-sec leading-start text-door-ink">
+					<p
+						data-match="door-say-2"
+						className="mx-auto mt-3.25 max-w-95 text-sec leading-start text-door-ink"
+					>
 						Deploy, monitor and recover your services from one place.
 					</p>
 				</div>

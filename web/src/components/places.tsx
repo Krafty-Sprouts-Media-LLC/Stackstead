@@ -95,7 +95,10 @@ export function TermDesk({
 }) {
 	return (
 		<div className="@container min-w-0">
-			<div data-match="term-desk" className="grid grid-cols-desk align-start gap-4.5 @max-cells-m:grid-cols-1">
+			<div
+				data-match="term-desk"
+				className="grid grid-cols-desk align-start gap-4.5 @max-cells-m:grid-cols-1"
+			>
 				<div className="grid min-w-0 grid-cols-1 gap-4">{children}</div>
 				<Panel
 					label="Quick commands"

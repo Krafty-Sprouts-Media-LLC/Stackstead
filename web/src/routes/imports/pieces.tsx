@@ -31,7 +31,10 @@ export function MovePage({
 			{back}
 			<header className="mb-6.5 flex flex-wrap items-center justify-between gap-3 max-page:mb-5 max-page:grid max-page:grid-cols-1 max-page:gap-4.5">
 				<div className="min-w-0">
-					<h1 data-match="h1" className="text-page font-hello tracking-title8 break-words max-page:text-page-s">
+					<h1
+						data-match="h1"
+						className="text-page font-hello tracking-title8 break-words max-page:text-page-s"
+					>
 						{title}
 					</h1>
 					<p data-match="lead" className="mt-1.5 leading-start break-words text-ink-2">

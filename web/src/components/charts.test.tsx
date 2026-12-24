@@ -3,7 +3,6 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { ChartCard, compareWithBefore, meanOf } from '@/components/chart-card'
-import { FactsStrip } from '@/components/facts-strip'
 import { LinedTable } from '@/components/lined-table'
 
 describe('compareWithBefore', () => {
@@ -87,28 +86,6 @@ describe('ChartCard', () => {
 		expect(card).toHaveAttribute('data-bad', 'true')
 		expect(within(card).getByText('All on /api/clusters')).toBeInTheDocument()
 		expect(within(card).getByText('Up from 0.1% yesterday').className).toContain('text-err-ink')
-	})
-})
-
-describe('FactsStrip', () => {
-	it('is one list of facts across the width, each a term with its value and note', () => {
-		render(
-			<FactsStrip
-				label="What Telema is made of"
-				items={[
-					{ id: 'a', label: 'Address', value: 'telema.app', note: 'HTTPS, renewed by itself' },
-					{ id: 's', label: 'Server', value: 'apps-01' },
-				]}
-			/>,
-		)
-		const list = screen.getByLabelText('What Telema is made of')
-		expect(list.tagName).toBe('DL')
-		expect(
-			within(list)
-				.getAllByRole('term')
-				.map((t) => t.textContent),
-		).toEqual(['Address', 'Server'])
-		expect(within(list).getByText('HTTPS, renewed by itself')).toBeInTheDocument()
 	})
 })
 

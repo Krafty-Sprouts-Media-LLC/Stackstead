@@ -101,7 +101,11 @@ export function Confirm({
 					<AlertDialog.Title data-match="dlg-h" className="text-ask font-panel tracking-ask">
 						{title}
 					</AlertDialog.Title>
-					<AlertDialog.Description render={<div />} data-match="dlg-p" className="mt-2 leading-lost text-ink-2">
+					<AlertDialog.Description
+						render={<div />}
+						data-match="dlg-p"
+						className="mt-2 leading-lost text-ink-2"
+					>
 						{desc}
 					</AlertDialog.Description>
 					{body}
