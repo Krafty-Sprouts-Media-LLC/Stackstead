@@ -120,7 +120,12 @@ export const moves = {
 			optional: 'a phone has no room for the tile',
 		},
 		{ name: 'move-name', draw: '.moveList10 .mvRow10 b', all: true },
-		{ name: 'badge', draw: '.moveList10 .badge8', live: '[data-match="moves"] [data-match="badge"]', data: LIST },
+		{
+			name: 'badge',
+			draw: '.moveList10 .badge8',
+			live: '[data-match="moves"] [data-match="badge"]',
+			data: LIST,
+		},
 		{ name: 'how', draw: '.moveGrid10 > aside', data: REAL },
 		{ name: 'how h2', draw: '.moveGrid10 > aside h2', live: '[data-match="how"] h2' },
 		{ name: 'unit', draw: '.mvUnit10', all: true, data: REAL },

@@ -182,6 +182,7 @@ const oneCheckin = (p) =>
 						lastOkAt: new Date().toISOString(),
 						lastFailAt: null,
 						state: 'ok',
+						url: 'https://example.com/checkin',
 					},
 				],
 			},

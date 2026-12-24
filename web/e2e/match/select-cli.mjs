@@ -24,7 +24,10 @@ export async function loadSpecs() {
 	const specs = {}
 	for (const f of readdirSync(here).filter((x) => x.endsWith('.mjs') && !x.startsWith('select'))) {
 		const mod = await import(pathToFileURL(resolve(here, f)).href)
-		specs[`web/e2e/match/${f}`] = { text: readFileSync(resolve(here, f), 'utf8'), exports: Object.values(mod) }
+		specs[`web/e2e/match/${f}`] = {
+			text: readFileSync(resolve(here, f), 'utf8'),
+			exports: Object.values(mod),
+		}
 	}
 	return specs
 }

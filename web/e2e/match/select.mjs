@@ -126,7 +126,8 @@ const WIDTHS = { v10: [1440, 1920, 390], 'v10-refresh': [1440, 1920, 390] }
 /** The drawing a page is held to, as its spec names it. None, or an unknown one, stops the run. */
 export function drawingOf(page) {
 	const drawing = page.drawing
-	if (!drawing || !Object.hasOwn(WIDTHS, drawing)) throw new Error(`${page.name}: there is no drawing ${drawing}`)
+	if (!drawing || !Object.hasOwn(WIDTHS, drawing))
+		throw new Error(`${page.name}: there is no drawing ${drawing}`)
 	return drawing
 }
 

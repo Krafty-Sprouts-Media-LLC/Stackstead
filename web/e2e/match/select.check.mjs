@@ -90,7 +90,9 @@ test('a spec whose imports cannot be read touches every page', () => {
 	assert.deepEqual(ask('web/e2e/match/fix.mjs'), ['p']) // a side-effect import is followed
 	assert.deepEqual(ask('web/e2e/match/q.mjs'), ['p', 'q']) // unreadable: everything
 	// An import of a file that is not there cannot be followed either.
-	const gone = specOwnership([page], { 'web/e2e/match/p.mjs': { text: "import './nope.mjs'", exports: [page] } })
+	const gone = specOwnership([page], {
+		'web/e2e/match/p.mjs': { text: "import './nope.mjs'", exports: [page] },
+	})
 	assert.equal(gone.p.unreadable, true)
 })
 
