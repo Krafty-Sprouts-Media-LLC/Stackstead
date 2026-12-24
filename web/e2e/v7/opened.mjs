@@ -10,7 +10,7 @@ const BOX = {
 		draw: 'dialog[open]:is(#inspect8, #work10, #icon82, .detail10)',
 		live: '[data-slot="sheet-content"]',
 	},
-	dialog: { draw: '.dlg', live: ':is([data-slot="alert-dialog-content"], [data-slot="dialog-content"])' },
+	dialog: { draw: '.dlg', live: '[data-v7="dlg"]' },
 }
 
 const PLACED = {
@@ -59,13 +59,11 @@ const PIECES = {
 			: []),
 	],
 	dialog: (words) => [
-		{ name: 'dialog', ...BOX.dialog, data: words, skip: PLACED.place },
-		{
-			name: 'dialog-title',
-			draw: `${BOX.dialog.draw} h2`,
-			live: `${BOX.dialog.live} :is([data-slot="alert-dialog-title"], [data-slot="dialog-title"])`,
-			data: words,
-		},
+		{ name: 'dlg', ...BOX.dialog, data: words, skip: PLACED.place },
+		{ name: 'dlg-icon', draw: `${BOX.dialog.draw} .decision82` },
+		{ name: 'dlg-h', draw: `${BOX.dialog.draw} h2`, data: words },
+		{ name: 'dlg-p', draw: `${BOX.dialog.draw} p`, data: words },
+		{ name: 'dlg-acts', draw: `${BOX.dialog.draw} .acts`, data: words },
 	],
 }
 
@@ -82,8 +80,15 @@ const SAME = {
 		'side-body min-height': 'it scrolls inside the panel in both',
 		'side-foot justify-content': 'the last button is pushed right where there are two',
 	},
-	menu: {},
-	dialog: {},
+	menu: {
+		'menu box-shadow': 'the same two layers, written in the other order',
+		'menu overflow-x': 'a menu longer than the screen scrolls',
+		'menu overflow-y': 'a menu longer than the screen scrolls',
+		'menu item position': 'nothing in it is placed',
+	},
+	dialog: {
+		'dialog row-gap': 'a block in both',
+	},
 }
 
 /** Presses `button` (a selector, or steps of them) and waits for what it opens. */
@@ -105,11 +110,12 @@ const press = (steps, box) => async (p) => {
 export const opens = (
 	kind,
 	name,
-	{ draw, live, at, words, widths = [1440, 390], more = [], deliberate = {}, ...pieces },
+	{ draw, live, at, routes, words, widths = [1440, 390], more = [], deliberate = {}, ...pieces },
 ) => ({
 	name,
 	drawing: 'v10-refresh',
 	...(at ? { draw: at } : {}),
+	...(routes ? { routes } : {}),
 	widths,
 	prepareDraw: press(draw, BOX[kind].draw),
 	prepareLive: press(live, BOX[kind].live),

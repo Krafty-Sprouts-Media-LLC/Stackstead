@@ -13,6 +13,16 @@ const WIDTH = ['grid-template-columns']
 /** The page's sides and top are the shell's, shared with the pages not rebuilt yet. */
 const SIDES = "the page's sides and top are the shell's (v7's gutter), shared with the pages not rebuilt yet"
 
+/** The seed's Telema has one copy, and a switch needs two: its staging is added to the answer. */
+const twoCopies = (p) =>
+	p.route(/\/projects$/, async (r) => {
+		const res = await r.fetch()
+		const body = await res.json()
+		const app = body.projects.find((x) => x.name === 'Telema')
+		app.environments.push({ ...app.environments[0], id: 'staging', name: 'staging', production: false })
+		await r.fulfill({ response: res, json: body })
+	})
+
 export const overview = {
 	name: 'overview',
 	drawing: 'v10',
@@ -23,7 +33,15 @@ export const overview = {
 		opens('menu', 'copies', {
 			draw: '[aria-label^="Which copy"]',
 			live: '[aria-label^="Which copy"]',
-			words: 'the seed’s own apps and servers, not the drawing’s',
+			words: SEED,
+			routes: twoCopies,
+		}),
+		opens('side', 'switch app', {
+			draw: '#side .local82 .switch82',
+			live: '[aria-label^="Switch app"]',
+			words: SEED,
+			widths: [1440],
+			foot: false,
 		}),
 		opens('menu', 'more', {
 			draw: '[aria-label="More"]',

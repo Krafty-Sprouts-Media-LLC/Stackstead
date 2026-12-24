@@ -3,6 +3,7 @@
 // ctl7Overview and joinServer, welcome.css .ctl11 and .join11, with ?now=1; built in routes/servers/ and
 // routes/settings/ws/ControlPage.tsx). Their v7 screens in visual/screens.mjs are retired with it.
 // The dev seed's servers have no helper, so they fall silent: they are answered as reporting here.
+import { opens } from './opened.mjs'
 
 const SEED = "the dev seed's own servers, apps and figures, not the drawing's sample"
 /** Columns that share the page's width: the same columns, a few pixels apart on the shell's wider sides. */
@@ -296,3 +297,19 @@ export const updates = page(
 	},
 	{ drawing: 'v10-refresh', routes: updating },
 )
+
+/** What it opens (#2178). */
+updates.states = [
+	...(updates.states ?? []),
+	opens('side', 'notes', {
+		draw: 'button:has-text("Release notes")',
+		live: 'button:has-text("Release notes")',
+		words: 'the notes of the release GitHub has, not the drawing’s',
+		foot: false,
+	}),
+	opens('side', 'settings', {
+		draw: 'button:has-text("Edit")',
+		live: 'button:has-text("Edit")',
+		words: 'this installation’s own settings',
+	}),
+]

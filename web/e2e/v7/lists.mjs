@@ -2,6 +2,7 @@
 // interiors.js VIEWS.deployments, events.js VIEWS.alerts and VIEWS.activity, management.js
 // VIEWS.addresses and VIEWS.backups, with ?now=1). Their v7 screens in visual/screens.mjs and the
 // find box's own spec are retired with it.
+import { opens } from './opened.mjs'
 
 const SEED = "the dev seed's own apps, deployments and alerts, not the drawing's sample"
 /** Columns that share the page's width: the same columns, a few pixels apart on the shell's wider sides. */
@@ -162,3 +163,13 @@ export const backupList = page(
 		'backup-row align-items': 'on a phone a reason can be many lines long: its state stays beside the name',
 	},
 )
+
+/** What it opens (#2178). */
+addressList.states = [
+	...(addressList.states ?? []),
+	opens('dialog', 'remove a check-in', {
+		draw: '[aria-label^="Remove "], button:has-text("Remove")',
+		live: '[aria-label^="Remove "]',
+		words: 'the seed’s own check-ins',
+	}),
+]

@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api } from '@/api/client'
 import type { Server } from '@/api/types'
-import { Confirm7 } from '@/components/confirm7'
+import { Confirm } from '@/components/confirm'
 import { Glyph } from '@/components/glyph'
 import { Panel, StateBadge } from '@/components/panel'
 import { say } from '@/components/toast7'
@@ -289,7 +289,8 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 					</footer>
 				</>
 			)}
-			<Confirm7
+			<Confirm
+				destructive={false}
 				open={asking}
 				onOpenChange={setAsking}
 				title={`Clear ${gb(askedBytes)} on ${s.name}?`}
@@ -317,7 +318,7 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 						</li>
 					))}
 				</ul>
-			</Confirm7>
+			</Confirm>
 		</Panel>
 	)
 }

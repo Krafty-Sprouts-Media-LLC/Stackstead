@@ -34,7 +34,7 @@ import {
 	uploadURL,
 	withLineEnds,
 } from '@/api/files'
-import { Confirm7 } from '@/components/confirm7'
+import { Confirm } from '@/components/confirm'
 import { Glyph } from '@/components/glyph'
 import { PlaceButton, Places } from '@/components/places'
 import { say } from '@/components/toast7'
@@ -740,7 +740,7 @@ function FolderView({
 				{place.parts.length > 1 ? ': a change is seen by each at once' : ''}.
 				{folder.data?.truncated ? ' Only its first 1,000 names are listed.' : ''}
 			</p>
-			<Confirm7
+			<Confirm
 				open={!!gone}
 				onOpenChange={(o) => !o && setGone(null)}
 				title={`Delete ${gone?.name ?? ''}?`}
@@ -761,7 +761,8 @@ function FolderView({
 					void refresh()
 				}}
 			/>
-			<Confirm7
+			<Confirm
+				destructive={false}
 				open={!!replace}
 				onOpenChange={(o) => !o && setReplace(null)}
 				title={

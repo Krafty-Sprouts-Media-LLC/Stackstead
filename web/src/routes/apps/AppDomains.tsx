@@ -14,7 +14,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { MapPart } from '@/api/app-map'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { Confirm7 } from '@/components/confirm7'
+import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
 import { Cells, DataRow } from '@/components/data-row'
 import { Glyph, type GlyphName } from '@/components/glyph'
@@ -981,7 +981,7 @@ export function AppDomains({
 				)}
 			</div>
 			{view === 'public' ? outside : inside}
-			<Confirm7
+			<Confirm
 				open={!!removing}
 				onOpenChange={(o) => !o && setRemoving(null)}
 				title={`Remove ${removing ? fullName(removing.a) : 'the domain'}?`}

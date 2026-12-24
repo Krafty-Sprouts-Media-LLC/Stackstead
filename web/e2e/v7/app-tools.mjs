@@ -3,6 +3,7 @@
 // Addresses. Their v7 specs are retired with the pages they described.
 // The dev seed's Telema is its own: its parts, deploys, lines, variables and addresses are not the drawing's
 // sample, so each box's words, icons and height follow them (`data`); its looks are compared.
+import { opens } from './opened.mjs'
 
 const SEED = "the dev seed's own Telema, not the drawing's sample"
 /** Columns that share the page's width: the same columns, a few pixels apart on the shell's wider sides. */
@@ -232,3 +233,14 @@ export const addresses7 = tool(
 	},
 	REFRESH,
 )
+
+/** What it opens (#2178). */
+logs.states = [
+	...(logs.states ?? []),
+	opens('side', 'a line', {
+		draw: '.lines10 button, .log10 button, [data-act^="logOpen"]',
+		live: '[data-v7="log-words"]',
+		words: 'the seed’s own apps and servers, not the drawing’s',
+		foot: false,
+	}),
+]

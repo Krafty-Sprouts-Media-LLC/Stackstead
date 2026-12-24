@@ -644,6 +644,10 @@
 	--spacing-slide: clamp(18px, 2.2vw, 27px);
 	--text-slide: 21px;
 	--text-slide--line-height: 1.28;
+	/* A question's title (redesign/v10-refresh interiors.css .dlg h2). */
+	--text-ask: 20px;
+	--text-ask--line-height: 1.3;
+	--tracking-ask: -0.025em;
 	--text-slide-s: 18px;
 	--text-slide-s--line-height: 1.28;
 	--tracking-slide: -0.038em;
@@ -1639,6 +1643,16 @@
 	transition: background 0.14s;
 }
 /* V7's lifted cards (redesign/v7 .menu, .toast, .dlg): a hairline and the pop shadow. */
+/* A menu (redesign/v10-refresh .menu): lifted off the page, its hairline is its border. */
+@utility shadow-menu {
+	box-shadow: var(--shadow-pop);
+}
+@utility shadow-ask {
+	box-shadow: 0 24px 72px #0d112d33;
+}
+@utility max-h-dlg {
+	max-height: 90dvh;
+}
 @utility shadow-slide {
 	box-shadow: -18px 0 65px #10152f1c;
 }
@@ -1658,7 +1672,7 @@
 
 /* V7's question box (redesign/v7 .dlg): 440px, never wider than the screen less 24px. */
 @utility w-dlg {
-	width: min(440px, calc(100vw - 24px));
+	width: min(440px, calc(100vw - 28px));
 }
 @utility grid-cols-f7 {
 	grid-template-columns: minmax(0, 1fr) 100px 120px 84px;
