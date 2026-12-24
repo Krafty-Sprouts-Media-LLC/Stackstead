@@ -15,6 +15,8 @@ export type ServiceSummary = {
 	image: string
 	tag: string
 	groupId: string | null
+	/** Its app is deleted only when the owner agrees to it by name (#1034, #2196). */
+	protected?: boolean
 }
 
 /** An environment of a project: one server, its services. */

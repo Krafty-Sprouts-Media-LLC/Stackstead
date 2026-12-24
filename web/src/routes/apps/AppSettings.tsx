@@ -1027,7 +1027,7 @@ export function AppSettingsPane({
 				open={deletingApp}
 				onOpenChange={setDeletingApp}
 				desc={deleteWords(p, everyPart)}
-				onDelete={async (deleteBackups) => {
+				onDelete={async (deleteBackups, unprotect) => {
 					// The app and all its parts go in one step on the server: a failure
 					// part way leaves everything as it was, never half an app (#1007 review).
 					// Its backups are kept for 30 days unless deleteBackups (#1031).
@@ -1035,7 +1035,7 @@ export function AppSettingsPane({
 						`/api/v1/workspaces/${w.id}/projects/${p.id}`,
 						{
 							method: 'DELETE',
-							body: { withParts: true, deleteBackups },
+							body: { withParts: true, deleteBackups, ...(unprotect.length > 0 ? { unprotect } : {}) },
 						},
 					)
 					await navigate({ to: '/$ws/apps', params: { ws: w.id } })
@@ -1666,6 +1666,17 @@ export function AppSettingsPane({
 				notice={
 					<>
 						{copyNotice}
+						{sel && (
+							// Which of the two these settings are of: the app's look the same (#2196).
+							<p className="mb-4 text-ui text-ink-2">
+								These settings are for <b className="font-semibold text-ink">{sel.name}</b> only. For the
+								whole app, open{' '}
+								<Go href={`${base}/settings${envQ}`} className="font-medium text-brand hover:underline">
+									App settings
+								</Go>
+								.
+							</p>
+						)}
 						{failed.length > 0 && (
 							<div className="mb-5">
 								<FormError>{failed.join(' ')}</FormError>

@@ -35,6 +35,10 @@ func TestDatabaseProtectedFromDeletion(t *testing.T) {
 	if !strings.Contains(err.Error(), "Turn Protect off first: Settings → db → Danger zone → Protect from deletion.") {
 		t.Fatalf("the message does not say where Protect is: %v", err)
 	}
+	// Naming another part does not take its protection off (#2196).
+	if _, err := f.exec(owner, "project.delete", map[string]any{"projectId": project, "withParts": true, "unprotect": []uuid.UUID{uuid.New()}}); err == nil {
+		t.Fatal("the app went though its protected database was not agreed to")
+	}
 	// The same name in another copy says which copy.
 	var srv uuid.UUID
 	if err := f.pool.QueryRow(ctx, `select server_id from environments where id = $1`, f.env).Scan(&srv); err != nil {
@@ -125,5 +129,24 @@ func TestStoppedDatabaseIsNotUpgraded(t *testing.T) {
 	owner.Role = tenancy.RoleOwner
 	if _, err := f.exec(owner, "database.upgrade.run", map[string]any{"databaseId": db, "version": "18"}); err == nil || !strings.Contains(err.Error(), "is stopped") {
 		t.Fatalf("upgrading a stopped database = %v", err)
+	}
+}
+
+// #2196: the owner agrees to the protected databases by name in the delete
+// question, and the app goes with them in one step.
+func TestDeleteWithProtectedDatabasesAgreedTo(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	owner := admin
+	owner.Role = tenancy.RoleOwner
+	db := f.must(t, admin, "database.create", map[string]any{"environmentId": f.env, "name": "db", "engine": "postgres", "version": "18"})["id"].(uuid.UUID)
+	var project uuid.UUID
+	if err := f.pool.QueryRow(ctx, `select project_id from environments where id = $1`, f.env).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	f.must(t, owner, "project.delete", map[string]any{"projectId": project, "withParts": true, "unprotect": []uuid.UUID{db}})
+	var left bool
+	if err := f.pool.QueryRow(ctx, `select exists (select 1 from projects where id = $1)`, project).Scan(&left); err != nil || left {
+		t.Fatalf("the app is still there = %v, %v", left, err)
 	}
 }

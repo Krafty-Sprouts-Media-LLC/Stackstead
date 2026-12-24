@@ -297,6 +297,38 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ withParts: true, deleteBackups: false })
 	})
 
+	// #2196: the protected parts are agreed to in the question itself, by name.
+	it('asks once for the protected databases, and deletes them with the app', async () => {
+		const guarded = {
+			...booking,
+			environments: booking.environments.map((e) => ({
+				...e,
+				services: e.services.map((s) => (s.kind === 'database' ? { ...s, protected: true } : s)),
+			})),
+		}
+		const calls = api('owner', [guarded], {
+			'DELETE /api/v1/workspaces/w1/projects/p1': { body: { ok: true } },
+		})
+		renderAt('/w1/apps/p1/settings?sec=danger')
+		await screen.findByRole('region', { name: 'Danger zone' })
+		const line = document.getElementById('set-deleteApp') as HTMLElement
+		await userEvent.click(within(line).getByRole('button', { name: 'Delete' }))
+		const dialog = await screen.findByRole('alertdialog')
+		await userEvent.type(within(dialog).getByLabelText(/Type/), 'Booking')
+		const button = within(dialog).getByRole('button', { name: 'Delete Booking' })
+		expect(button).toBeDisabled()
+		await userEvent.click(within(dialog).getByRole('checkbox', { name: /Also delete db/ }))
+		expect(button).toBeEnabled()
+		await userEvent.click(button)
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({
+				withParts: true,
+				deleteBackups: false,
+				unprotect: ['v2'],
+			}),
+		)
+	})
+
 	it('a protected database refuses the delete, and the dialog links to where Protect is turned off (#1425)', async () => {
 		api('owner', [booking], {
 			'DELETE /api/v1/workspaces/w1/projects/p1': {

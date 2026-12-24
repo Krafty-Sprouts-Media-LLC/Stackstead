@@ -230,6 +230,10 @@ func RegisterActions(reg *actions.Registry) {
 				// DeleteBackups deletes the parts' backups now instead of
 				// keeping them restorable for 30 days (#1031).
 				DeleteBackups bool
+				// Unprotect are the protected parts the person was shown and agreed
+				// to delete with the app (#2196). One protected since is not in it,
+				// and keeps the app.
+				Unprotect []uuid.UUID
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -244,8 +248,8 @@ func RegisterActions(reg *actions.Registry) {
 			// is not waited for: it finds the part gone and says so
 			// (database.protect).
 			rows, err := tx.Query(ctx, `select s.name, e.name from services s join environments e on e.id = s.environment_id
-				where e.workspace_id = $1 and e.project_id = $2 and s.restore_of is null and s.protected
-				order by s.name, e.name for update of s`, c.WorkspaceID, p.ID)
+				where e.workspace_id = $1 and e.project_id = $2 and s.restore_of is null and s.protected and not (s.id = any($3))
+				order by s.name, e.name for update of s`, c.WorkspaceID, p.ID, append([]uuid.UUID{}, in.Unprotect...))
 			if err != nil {
 				return actions.Result{}, err
 			}

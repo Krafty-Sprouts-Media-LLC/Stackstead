@@ -498,6 +498,18 @@ describe("an app's Settings with its groups and parts in the column", () => {
 		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
 	})
 
+	// #2196: a part's settings say whose they are, and the way to the app's.
+	it('says the settings are for one part only, with the way to the app', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings?part=Web')
+		const words = await screen.findByText(/These settings are for/)
+		expect(words).toHaveTextContent('for Web only')
+		expect(within(words).getByRole('link', { name: 'App settings' })).toHaveAttribute(
+			'href',
+			'/w1/apps/telema/settings',
+		)
+	})
+
 	it('a database not protected says it goes only with its app', async () => {
 		api([web, db], {
 			[`GET ${W}/services/v2`]: {
