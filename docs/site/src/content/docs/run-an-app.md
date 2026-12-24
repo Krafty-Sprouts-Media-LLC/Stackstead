@@ -136,7 +136,7 @@ To add one, fill the row at the top of the table: a **Name** (for example `SMTP_
 
 Under the list, **Send email through the workspace's mail** has a switch for each part ([Mail](/mail/)).
 
-Passwords and keys are kept as secrets: shown only as set, hidden from logs and the assistant. An owner or admin can show one; showing it is recorded in Activity. A value holds at most 64 KB. In every deployment log and the trigger log, each secret value is replaced with `••••`. Variables the whole app shares are set with **Goes to** on **Every part**. A part's own value wins over a shared one, and a shared one over an automatic one.
+Passwords and keys are kept as secrets: shown only as set, hidden from logs and the assistant. An owner or admin can show one; showing it is recorded in Activity. On a copy that is not production, **Use in previews** lets previews of your own pull requests have a secret; it is off until an owner or admin turns it on, and production's secrets never reach a preview. A value holds at most 64 KB. In every deployment log and the trigger log, each secret value is replaced with `••••`. Variables the whole app shares are set with **Goes to** on **Every part**. A part's own value wins over a shared one, and a shared one over an automatic one.
 
 ## Health checks
 
