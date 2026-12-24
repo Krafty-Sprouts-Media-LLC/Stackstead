@@ -343,7 +343,7 @@ func mapApp(p dokploy.Project, env dokploy.Environment, a dokploy.Application, b
 		if a.Username != "" {
 			// The image it runs is copied from Dokploy's server, so the move
 			// needs no login; later deploys pull with one (#736).
-			notes = append(notes, "It pulls from a private registry: the image it runs now is copied from Dokploy's server, so the move needs no login. Add the registry's login in Settings, Integrations before its next deploy.")
+			notes = append(notes, "It pulls from a private registry: the image it runs now is copied from Dokploy's server, so the move needs no login. Add the registry's login in Settings, General before its next deploy.")
 		}
 	default:
 		b.Image, b.Tag, b.FromLastBuild = a.AppName, "latest", true

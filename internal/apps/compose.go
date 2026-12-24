@@ -275,7 +275,8 @@ func fromPlan(p *Proposal, f files, plan compose.ImportPlan, readFile func(strin
 			*what += ", with no address"
 		}
 		// A schedule its x-stackstead block gives it (#1426).
-		if x.Planned != nil && x.Planned.Settings.Schedule != "" {
+		// A database Stackstead runs ignores it, so it is not said (#1465).
+		if x.Planned != nil && x.Planned.Settings.Schedule != "" && x.madeAs() != KindDatabase {
 			*what += ", run on a schedule (`" + x.Planned.Settings.Schedule + "`, UTC), not kept running"
 		}
 	}

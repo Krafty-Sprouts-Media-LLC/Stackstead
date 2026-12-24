@@ -288,7 +288,7 @@ it('an image that names no port is not said to have failed: it asks for the port
 
 it('the registry could not be read: a warning is shown, there is no port box, and Deploy is held', async () => {
 	const unread =
-		'Docker Hub is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, Integrations, which lifts the limit. Try again in a few minutes.'
+		'Docker Hub is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, General, which lifts the limit. Try again in a few minutes.'
 	const cantMakeWhy =
 		'Docker Hub is limiting how often Stackstead may read it right now, so nothing was made. Try again in a few minutes.'
 	const looked = proposal(

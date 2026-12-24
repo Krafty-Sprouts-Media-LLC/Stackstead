@@ -152,6 +152,17 @@ func TestImport_MakesDeployGroupsFromTheBlock(t *testing.T) {
 	if groups != 1 {
 		t.Fatalf("reimport made %d groups, want 1", groups)
 	}
+	// Renamed since, it is still the file's group (#1337), also after a second rename.
+	for _, name := range []string{"shop", "store"} {
+		var id string
+		_ = f.pool.QueryRow(ctx, `select id::text from deploy_groups where environment_id = $1`, f.env).Scan(&id)
+		f.must(t, dev, "group.update", map[string]any{"groupId": id, "name": name})
+		f.must(t, dev, "compose.reimport", map[string]any{"environmentId": f.env, "file": file})
+		var now string
+		if err := f.pool.QueryRow(ctx, `select count(*), min(name) from deploy_groups where environment_id = $1`, f.env).Scan(&groups, &now); err != nil || groups != 1 || now != name {
+			t.Fatalf("after renaming to %s: %d groups, %q (%v)", name, groups, now, err)
+		}
+	}
 }
 
 // #128: an import again with an unchanged file says nothing about a secret; a

@@ -152,3 +152,23 @@ func TestPlan_StacksteadBlockSchedule(t *testing.T) {
 		}
 	}
 }
+
+// #1465: a block that is not a list of settings is said, and never takes the
+// other services' blocks with it; a long value is cut in the message.
+func TestPlan_AMalformedBlockLeavesTheOthers(t *testing.T) {
+	p := plan(t, []byte("services:\n  odd:\n    image: busybox:1\n    x-stackstead: nightly\n  empty:\n    image: busybox:1\n    x-stackstead:\n"+
+		"  cron:\n    image: busybox:1\n    x-stackstead:\n      schedule: '*/5 * * * *'\n  long:\n    image: busybox:1\n    x-stackstead:\n      schedule: '"+strings.Repeat("x", 500)+"'\n"), nil)
+	if c := svc(p, "cron"); c == nil || c.Settings.Schedule != "*/5 * * * *" {
+		t.Fatalf("cron = %+v, want its schedule kept", c)
+	}
+	report := ""
+	for _, l := range p.Report {
+		report += l.Text + "\n"
+	}
+	if !strings.Contains(report, "odd: its x-stackstead block must be a list of settings") || strings.Contains(report, "empty:") {
+		t.Errorf("report:\n%s", report)
+	}
+	if strings.Contains(report, strings.Repeat("x", 81)) || !strings.Contains(report, strings.Repeat("x", 80)+"…") {
+		t.Errorf("the long value is not cut:\n%s", report)
+	}
+}

@@ -104,13 +104,14 @@ func makeSecrets(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, envID u
 }
 
 // makeGroups makes the deploy groups the file names, in the environment, and
-// returns their ids by name. A group the environment already has is used as it
-// is: an import never changes a group's release step over a value it has (#747).
+// returns their ids by name. A group the environment already has, under this
+// name or renamed since its file was imported (#1337), is used as it is: an import never changes a group's release step over a value it has (#747).
 func makeGroups(ctx context.Context, tx pgx.Tx, wsID, envID uuid.UUID, want []PlannedGroup) (map[string]uuid.UUID, error) {
 	ids := map[string]uuid.UUID{}
 	for _, g := range want {
 		var id uuid.UUID
-		err := tx.QueryRow(ctx, `select id from deploy_groups where workspace_id = $1 and environment_id = $2 and lower(name) = lower($3)`, wsID, envID, g.Name).Scan(&id)
+		err := tx.QueryRow(ctx, `select id from deploy_groups where workspace_id = $1 and environment_id = $2 and (lower(name) = lower($3) or lower(compose_name) = lower($3))
+			order by (lower(name) = lower($3)) desc, id limit 1`, wsID, envID, g.Name).Scan(&id)
 		if err == nil {
 			ids[g.Name] = id
 			continue

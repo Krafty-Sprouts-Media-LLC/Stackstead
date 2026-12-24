@@ -3,7 +3,7 @@
 // a warning, red for an outage, the brand's soft colour for an idea. Below 700px of the page the
 // actions wrap under the words. The page that holds it is the container (`@container/page`).
 import { type ReactNode, useId } from 'react'
-import { Glyph } from '@/components/glyph'
+import { Glyph, type GlyphName } from '@/components/glyph'
 import { cn } from '@/lib/utils'
 
 export type WarningTone = 'warn' | 'err' | 'idea'
@@ -11,12 +11,15 @@ export type WarningTone = 'warn' | 'err' | 'idea'
 /** A warning. `children` are its actions. */
 export function Warning({
 	tone,
+	icon,
 	title,
 	cause,
 	children,
 	className,
 }: {
 	tone: WarningTone
+	/** Its own icon, in place of the tone's. */
+	icon?: GlyphName
 	title: ReactNode
 	cause?: ReactNode
 	children?: ReactNode
@@ -36,7 +39,7 @@ export function Warning({
 			)}
 		>
 			<Glyph
-				name={tone === 'idea' ? 'sparkle' : tone === 'err' ? 'alert' : 'warn'}
+				name={icon ?? (tone === 'idea' ? 'sparkle' : tone === 'err' ? 'alert' : 'warn')}
 				className="mt-0.5 self-start"
 			/>
 			<div className="min-w-0 flex-1">

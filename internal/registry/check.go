@@ -158,7 +158,7 @@ func classify(ref string, err error) error {
 		case http.StatusNotFound:
 			return problem(ErrNotFound, "The image %s cannot be found. Check its name and tag.", ref)
 		case http.StatusUnauthorized, http.StatusForbidden:
-			return problem(ErrAuth, "%s refused to let Stackstead read %s. Add or fix the registry login in Settings, Integrations.", ServerOf(ref), ref)
+			return problem(ErrAuth, "%s refused to let Stackstead read %s. Add or fix the registry login in Settings, General, under Registry logins.", ServerOf(ref), ref)
 		case http.StatusTooManyRequests:
 			return ErrRateLimited
 		}

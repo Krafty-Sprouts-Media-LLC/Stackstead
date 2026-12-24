@@ -68,8 +68,9 @@ func copyEnv(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions.Call, f
 			// (review of #1393). Its parts run the commit they are built from.
 			repo = ""
 		}
-		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command, release_part) values ($1, $2, $3, $4, $5, $6, nullif($7, ''))`,
-			id, c.WorkspaceID, env, g.Name, repo, cmd, g.ReleasePart); err != nil {
+		if _, err := tx.Exec(ctx, `insert into deploy_groups (id, workspace_id, environment_id, name, image_repo, release_command, release_part, compose_name)
+			values ($1, $2, $3, $4, $5, $6, nullif($7, ''), (select compose_name from deploy_groups where id = $8))`,
+			id, c.WorkspaceID, env, g.Name, repo, cmd, g.ReleasePart, g.ID); err != nil {
 			return actions.Result{}, nil, err
 		}
 		newGroup[g.ID] = id

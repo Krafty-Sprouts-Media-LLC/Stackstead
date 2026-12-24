@@ -438,7 +438,7 @@ func RegisterActions(reg *actions.Registry) {
 					if taken {
 						return actions.Result{}, actions.Invalid("This environment already has a deploy group called " + name + ".")
 					}
-					if _, err := tx.Exec(ctx, `update deploy_groups set name = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, g.ID, name); err != nil {
+					if _, err := tx.Exec(ctx, `update deploy_groups set name = $3, compose_name = coalesce(compose_name, name) where workspace_id = $1 and id = $2`, c.WorkspaceID, g.ID, name); err != nil {
 						return actions.Result{}, err
 					}
 					said = append(said, "renamed it to "+name)

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,7 +17,39 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-var unattendedRE = regexp.MustCompile(`(?m)^\s*APT::Periodic::Unattended-Upgrade\s+"(\d+)"`)
+// aptTokens are the pieces of an apt configuration file: comments (left
+// out), quoted values, braces, the ; that ends a setting, and names.
+var aptTokens = regexp.MustCompile(`(?s)/\*.*?\*/|(?m)//[^\n]*$|(?m)#[^\n]*$|"[^"]*"|[{};]|[^\s{};"]+`)
+
+// unattended reads one file's Unattended-Upgrade settings, in order, in both
+// forms apt accepts: APT::Periodic::Unattended-Upgrade "1"; and the same
+// inside blocks, APT { Periodic { Unattended-Upgrade "1"; }; }; (#1342). Names
+// are compared as apt does, ignoring case.
+func unattended(conf string) (values []string) {
+	var in []string // the names of the blocks open now
+	name := ""
+	for _, t := range aptTokens.FindAllString(conf, -1) {
+		switch {
+		case strings.HasPrefix(t, "//"), strings.HasPrefix(t, "/*"), strings.HasPrefix(t, "#"):
+		case t == "{":
+			in, name = append(in, name), ""
+		case t == "}":
+			if len(in) > 0 {
+				in = in[:len(in)-1]
+			}
+			name = ""
+		case t == ";":
+			name = ""
+		case t[0] == '"':
+			if strings.EqualFold(strings.Join(append(slices.Clone(in), name), "::"), "APT::Periodic::Unattended-Upgrade") {
+				values = append(values, strings.Trim(t, `"`))
+			}
+		default:
+			name = t
+		}
+	}
+	return values
+}
 
 // securityUpdatesSetting is apt's Unattended-Upgrade setting as its
 // configuration files give it: apt reads /etc/apt/apt.conf.d in name order and
@@ -25,8 +58,8 @@ var unattendedRE = regexp.MustCompile(`(?m)^\s*APT::Periodic::Unattended-Upgrade
 func securityUpdatesSetting(confs []string) bool {
 	on := false
 	for _, conf := range confs {
-		for _, m := range unattendedRE.FindAllStringSubmatch(conf, -1) {
-			n, _ := strconv.Atoi(m[1])
+		for _, v := range unattended(conf) {
+			n, _ := strconv.Atoi(v)
 			on = n > 0
 		}
 	}

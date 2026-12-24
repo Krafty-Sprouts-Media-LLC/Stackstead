@@ -154,10 +154,10 @@ func ImageCheck(c Client, box *secrets.Box, github ...InstallationTokens) deploy
 			out.ToDo = "Build the image for both (docker buildx build --platform linux/amd64,linux/arm64), or deploy to a server with the image's processor."
 		case errors.Is(err, ErrAuth):
 			out.Matters = "The server would not be able to download it either."
-			out.ToDo = "Add or fix the login for " + ServerOf(image) + " in Settings, Integrations."
+			out.ToDo = "Add or fix the login for " + ServerOf(image) + " in Settings, General."
 		default:
 			out.Matters = "The server cannot download it, so the deploy would stop at its first step."
-			out.ToDo = "Check the image name and tag (is the new version pushed yet?). For a private image, add a registry login in Settings, Integrations."
+			out.ToDo = "Check the image name and tag (is the new version pushed yet?). For a private image, add a registry login in Settings, General."
 		}
 		return []deploys.Problem{out}
 	}

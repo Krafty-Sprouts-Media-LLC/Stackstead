@@ -1,4 +1,4 @@
-// Settings, Integrations: Cloudflare with its test result, registry logins,
+// Settings, General: Cloudflare with its test result, registry logins,
 // the app domain, and the note for people who cannot manage them.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

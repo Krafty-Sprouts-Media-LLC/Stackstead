@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- **Security updates** are no longer said to be off (#1342) when the server's settings turn them on in apt's block form.
+- **Importing a Compose file again finds a deploy group you renamed** (#1337), and no longer makes a second one.
+- **Messages about registry logins and Cloudflare name the page that exists** (#1312): Settings, General.
+- **One `x-stackstead` block written wrongly in a Compose file no longer drops every part's** (#1465): schedules, deploy groups and release steps of the others apply, and the wrong one is named.
+- **The notice on a copy that is not production, and the small messages at the bottom right, follow the design** (#2214).
+
 ## [3.1.1] - 2026-12-24
 
 Fixes a site that could stay without its HTTPS certificate, and backups that were skipped as busy. Update with the **Update** button; helpers update themselves.
