@@ -33,6 +33,7 @@ import { changesWord, neverDeployed, tabMarks, useChanges } from '@/routes/apps/
 import { EnvSwitch, isProduction, liveCommits } from '@/routes/apps/env-switch'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { DeployDialog } from '@/routes/apps/part/DeployDialog'
+import { useStop } from '@/routes/apps/stop-app'
 import { partBackups, partsOnServer, partTrouble, unreachableServers } from '@/routes/apps/trouble'
 import { type DeployUnit, unitsOf } from '@/routes/services/queries'
 import { PinButton } from '@/shell/side-lists'
@@ -87,6 +88,8 @@ export function AppTop({
 		onSuccess: () => toast.success(`Restarting every part of ${p.name}`),
 		onError: (e: Error) => toast.error(e.message),
 	})
+	const stop = useStop()
+	const copy = { of: 'environments' as const, id: current?.id ?? '', name: p.name }
 	const [adding, setAdding] = useState(false)
 	const [importing, setImporting] = useState(false)
 	const [addingEnv, setAddingEnv] = useState(false)
@@ -128,24 +131,35 @@ export function AppTop({
 	const units: DeployUnit[] = unitsOf((current?.services ?? []).filter((s) => s.kind !== 'database'))
 
 	// Deploy, with the changes waiting for it: in the app's own heading, and on its Deployments page.
-	const deployButton = dev && units.length > 0 && (
-		<Button data-v7="btn" disabled={running} onClick={() => setDeploying(true)}>
-			<Glyph name="rocket" data-icon="inline-start" />
-			{running ? 'Deploying' : 'Deploy'}
-			{/* The changes waiting for it, so a saved change is never silent (#1092). */}
-			{pending > 0 && (
-				<>
-					<span
-						aria-hidden="true"
-						className="rounded-full bg-surface px-1.5 text-tag font-semibold text-brand tabular-nums"
-					>
-						{pending}
-					</span>
-					<span className="sr-only">, {changesWord(pending)} waiting</span>
-				</>
-			)}
-		</Button>
-	)
+	// One stopped whole has Start in its place: a deploy of it would be refused (#2192).
+	const own = parts.filter((x) => x.kind !== 'outside' && x.status !== 'new')
+	const isStopped = own.length > 0 && own.every((x) => x.status === 'stopped')
+	const deployButton = isStopped
+		? admin && (
+				<Button data-v7="btn" disabled={stop.starting} onClick={() => void stop.start(copy)}>
+					<Glyph name="play" data-icon="inline-start" />
+					Start
+				</Button>
+			)
+		: dev &&
+			units.length > 0 && (
+				<Button data-v7="btn" disabled={running} onClick={() => setDeploying(true)}>
+					<Glyph name="rocket" data-icon="inline-start" />
+					{running ? 'Deploying' : 'Deploy'}
+					{/* The changes waiting for it, so a saved change is never silent (#1092). */}
+					{pending > 0 && (
+						<>
+							<span
+								aria-hidden="true"
+								className="rounded-full bg-surface px-1.5 text-tag font-semibold text-brand tabular-nums"
+							>
+								{pending}
+							</span>
+							<span className="sr-only">, {changesWord(pending)} waiting</span>
+						</>
+					)}
+				</Button>
+			)
 
 	return (
 		<>
@@ -327,12 +341,18 @@ export function AppTop({
 													</span>
 												</DropdownMenuItem>
 												<DropdownMenuSeparator />
+												{admin && current && own.length > 0 && !isStopped && (
+													<DropdownMenuItem onClick={() => stop.ask(copy)}>
+														<Glyph name="ban" />
+														Stop
+													</DropdownMenuItem>
+												)}
 												<DropdownMenuItem
 													variant="destructive"
 													onClick={() => navigate({ href: `${base}/settings?sec=danger` })}
 												>
 													<Glyph name="trash" />
-													Stop or delete
+													Delete
 												</DropdownMenuItem>
 											</>
 										)}
@@ -353,6 +373,7 @@ export function AppTop({
 				marks={never ? undefined : tabMarks(waiting ?? [])}
 			/>
 
+			{stop.dialog}
 			<CopyNotice
 				envs={envs}
 				current={current}

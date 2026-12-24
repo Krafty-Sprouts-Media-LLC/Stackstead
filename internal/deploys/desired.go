@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -171,6 +172,9 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 	rows.Close()
 	volumes := map[string]bool{}
 	nets := map[string]bool{}
+	// Parts someone stopped (#2192): not run, but their addresses stay with
+	// the proxy, which says the app is not running and keeps its certificate.
+	var stopped []proto.DesiredService
 	addCopies := func(env, ws uuid.UUID) error {
 		copies, err := e.testCopies(ctx, q, env, serverID)
 		if err != nil {
@@ -233,6 +237,12 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 						if a, ok := e.d.Archive(ctx, q, serverID, s); ok {
 							d.Archives = append(d.Archives, a...)
 						}
+					}
+					if s.Kind != services.KindDatabase && Stopped(s) && !en.preview {
+						if ds, err = e.runningService(ctx, q, s, rec); err != nil {
+							return d, fmt.Errorf("%s: %w", s.Name, err)
+						}
+						stopped = append(stopped, ds)
 					}
 					continue
 				}
@@ -300,7 +310,7 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		}
 	}
 	if e.d.Routes != nil {
-		if d.Proxy.Routes, err = e.d.Routes(ctx, q, serverID, d.Services); err != nil {
+		if d.Proxy.Routes, err = e.d.Routes(ctx, q, serverID, append(slices.Clone(d.Services), stopped...)); err != nil {
 			return d, err
 		}
 	}

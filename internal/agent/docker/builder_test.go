@@ -35,7 +35,7 @@ func TestBuilder_RealContainerHasLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = raw.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true})
+		_, _ = raw.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		_, _ = raw.VolumeRemove(ctx, vol, client.VolumeRemoveOptions{Force: true})
 		_ = raw.Close()
 	})

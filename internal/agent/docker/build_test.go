@@ -32,7 +32,7 @@ func TestBuild_SecretBuildArgsNotInImageHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_, _ = raw.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true})
+		_, _ = raw.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		_, _ = raw.VolumeRemove(ctx, vol, client.VolumeRemoveOptions{Force: true})
 		_, _ = raw.ImageRemove(ctx, tag, client.ImageRemoveOptions{Force: true, PruneChildren: true})
 		_ = raw.Close()

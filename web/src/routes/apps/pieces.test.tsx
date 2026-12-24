@@ -124,9 +124,17 @@ describe('PartsMap', () => {
 		const skip = new Date(Date.now() - 2 * 60_000).toISOString()
 		const next = '2026-12-11T03:00:00Z'
 		expect(partState(job({ lastRun: { at: ran, exitCode: 1, outcome: 'failed' } }))).toEqual({
-			word: 'Waits',
+			word: 'Last run failed',
 			tone: 'warn',
 		})
+		// Its alert does not make it a part that keeps failing (#2003); a failed deploy does.
+		for (const status of ['failed', 'warning'])
+			expect(partState(job({ status, lastRun: { at: ran, exitCode: 1, outcome: 'failed' } })).word).toBe(
+				'Last run failed',
+			)
+		expect(
+			partState(job({ status: 'failed', lastRun: { at: ran, exitCode: 0, outcome: 'succeeded' } })).word,
+		).toBe('Failing')
 		expect(partState(job({ lastRun: { at: ran, exitCode: null, outcome: 'timed out' } })).tone).toBe('warn')
 		expect(partState(job({ lastRun: { at: ran, exitCode: 0, outcome: 'succeeded' } })).tone).toBe('ok')
 		expect(

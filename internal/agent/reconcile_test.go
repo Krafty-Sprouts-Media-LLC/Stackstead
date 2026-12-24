@@ -462,6 +462,31 @@ func TestReconcile_LeavesOtherSoftwaresImages(t *testing.T) {
 	}
 }
 
+// #2192: an app stopped whole ends its parts before its database.
+func TestReconcile_StopsAnAppsDatabaseLast(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	ctx := context.Background()
+	data, web, worker := svc("aaaaaaaa-0001", "postgres:18", 1), svc("bbbbbbbb-0002", "web:v1", 1), svc("cccccccc-0003", "worker:v1", 1)
+	data.ManagedDatabase = true
+	if err := r.Apply(ctx, desired(1, data, web, worker)); err != nil {
+		t.Fatal(err)
+	}
+	f.calls = nil
+	if err := r.Apply(ctx, desired(2)); err != nil {
+		t.Fatal(err)
+	}
+	var stops []string
+	for _, c := range f.calls {
+		if name, ok := strings.CutPrefix(c, "stop "); ok {
+			stops = append(stops, name)
+		}
+	}
+	if len(stops) != 3 || !strings.Contains(stops[2], "aaaa") {
+		t.Fatalf("stopped in the order %v, want the database last", stops)
+	}
+}
+
 func TestSchedule_SkipsWhilePreviousRuns(t *testing.T) {
 	f := newFakeDocker()
 	f.execGate = make(chan struct{})

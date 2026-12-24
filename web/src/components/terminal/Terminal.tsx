@@ -64,8 +64,10 @@ export function TerminalBox({
 	const host = useRef<HTMLDivElement>(null)
 	const screen = useRef<Screen | null>(null)
 	const pending = useRef<string[]>([])
+	/** The screen has its real size, so what the shell says is written to it. */
+	const sized = useRef(false)
 	const write = useCallback((d: string) => {
-		if (screen.current) screen.current.write(d)
+		if (screen.current && sized.current) screen.current.write(d)
 		else pending.current.push(d)
 	}, [])
 	// The first line says where the shell runs, before anything it writes.
@@ -105,12 +107,12 @@ export function TerminalBox({
 		let gone = false
 		const el = host.current
 		let observer: ResizeObserver | undefined
+		let late: ReturnType<typeof setTimeout> | undefined
 		// Its font first (#2031): xterm measures its cells once, as it opens, and measured with the
 		// fallback font it draws the web font's wider letters past them, and the cursor columns early.
 		void Promise.all([import('./xterm'), fontReady(el)]).then(([{ makeScreen }]) => {
 			if (gone) return
 			const s = makeScreen(el)
-			screen.current = s
 			setShown(true)
 			s.onData(input)
 			s.onKey((e) => {
@@ -128,13 +130,23 @@ export function TerminalBox({
 				}
 				return true
 			})
-			for (const d of pending.current) s.write(d)
-			pending.current = []
+			screen.current = s
+			// What the shell says waits for the screen's real size (#2191); a box that stays too
+			// narrow shows it all the same.
+			const show = () => {
+				if (sized.current) return
+				sized.current = true
+				for (const d of pending.current) s.write(d)
+				pending.current = []
+			}
 			const refit = () => {
-				const { cols, rows } = s.fit()
-				resize(cols, rows)
+				const to = s.fit()
+				if (!to) return
+				resize(to.cols, to.rows)
+				show()
 			}
 			refit()
+			late = setTimeout(show, 1000)
 			if (typeof ResizeObserver !== 'undefined') {
 				observer = new ResizeObserver(refit)
 				observer.observe(el)
@@ -143,6 +155,7 @@ export function TerminalBox({
 		})
 		return () => {
 			gone = true
+			clearTimeout(late)
 			observer?.disconnect()
 		}
 	}, [open, input, resize, copy])
@@ -153,6 +166,7 @@ export function TerminalBox({
 		return () => {
 			screen.current?.dispose()
 			screen.current = null
+			sized.current = false
 			setShown(false)
 			pending.current = []
 		}
@@ -188,8 +202,8 @@ export function TerminalBox({
 		}
 		if (said.current === closedWords || !shown || !screen.current) return
 		said.current = closedWords
-		screen.current.write(`\r\n${inColour('--term-quiet', closedWords)}\r\n`)
-	}, [closedWords, shown])
+		write(`\r\n${inColour('--term-quiet', closedWords)}\r\n`)
+	}, [closedWords, shown, write])
 
 	const minutes = Math.round((opened?.closesAfter ?? 900) / 60)
 	const reopen = t.state.phase === 'closed' && REOPEN.has(t.state.reason)

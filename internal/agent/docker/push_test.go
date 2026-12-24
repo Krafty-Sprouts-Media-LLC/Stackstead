@@ -54,7 +54,9 @@ func TestRegistryPush_ImmutableTagNoLatestNoPasswordOnDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = raw.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true}) })
+	t.Cleanup(func() {
+		_, _ = raw.ContainerRemove(ctx, name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+	})
 	if _, err := raw.ContainerStart(ctx, created.ID, client.ContainerStartOptions{}); err != nil {
 		t.Fatal(err)
 	}

@@ -42,9 +42,11 @@ func databaseFor(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (
 	return s, d, nil
 }
 
-// Stopped reports whether a database is held stopped (#1034).
+// Stopped reports whether a database is held stopped (#1034), or an app part
+// someone stopped (#2192). An app part Stackstead itself holds (an import, a
+// conversion) has its own rules and is not one.
 func Stopped(s services.Service) bool {
-	return s.Kind == services.KindDatabase && s.Settings.Paused
+	return s.Settings.Paused && (s.Kind == services.KindDatabase || !s.Settings.Held)
 }
 
 func (e *Engine) serverOf(ctx context.Context, tx pgx.Tx, s services.Service) (uuid.UUID, error) {
@@ -285,6 +287,9 @@ const (
 // earlier run of the stack left (a deploy goes on once that is done), the
 // import failed (it stays held until imported again), or someone stopped it.
 func stoppedWords(ctx context.Context, q db.Querier, s services.Service) error {
+	if s.Kind != services.KindDatabase {
+		return actions.Invalid(s.Name + " is stopped, so nothing was deployed. Choose Start first.")
+	}
 	var state, reason string
 	err := q.QueryRow(ctx, `select state, reason from mysql_conversions
 		where workspace_id = $1 and database_id = $2 and kind = 'import' order by started_at desc limit 1`, s.WorkspaceID, s.ID).Scan(&state, &reason)

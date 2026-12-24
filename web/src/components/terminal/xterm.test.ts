@@ -15,7 +15,15 @@ vi.mock('@xterm/xterm', () => ({
 }))
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}))
 vi.mock('@xterm/addon-clipboard', () => ({ ClipboardAddon: class {} }))
-vi.mock('@xterm/addon-fit', () => ({ FitAddon: class {} }))
+const box = { cols: 100, fits: 0 }
+vi.mock('@xterm/addon-fit', () => ({
+	FitAddon: class {
+		proposeDimensions = () => ({ cols: box.cols, rows: 30 })
+		fit = () => {
+			box.fits++
+		}
+	},
+}))
 vi.mock('@xterm/addon-search', () => ({ SearchAddon: class {} }))
 vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }))
 
@@ -37,5 +45,19 @@ describe('the terminal on screen', () => {
 		const { makeScreen } = await import('./xterm')
 		makeScreen(document.createElement('div'))
 		expect(opened[0].theme.green).toBeUndefined()
+	})
+
+	// #2191: xterm keeps its cursor inside a narrower screen and never moves it back.
+	it('is not fitted to a box too narrow to be real', async () => {
+		const { makeScreen, MIN_COLS } = await import('./xterm')
+		const s = makeScreen(document.createElement('div'))
+		box.cols = 9
+		expect(s.fit()).toBeNull()
+		box.cols = Number.NaN
+		expect(s.fit()).toBeNull()
+		expect(box.fits).toBe(0)
+		box.cols = MIN_COLS
+		expect(s.fit()).not.toBeNull()
+		expect(box.fits).toBe(1)
 	})
 })

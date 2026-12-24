@@ -395,6 +395,107 @@ func TestCertUnder14DaysIsAdvisory(t *testing.T) {
 	}
 }
 
+// #2023: behind Cloudflare's proxy the certificate seen is Cloudflare's own;
+// the server's is the one that counts.
+func TestCertBehindCloudflareIsTheServers(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	w.now = time.Now()
+	srv := tenDayCert(t, w.now)
+	defer srv.Close()
+	w.p.RootCAs = x509.NewCertPool()
+	w.p.RootCAs.AddCert(srv.Certificate())
+	w.p.Proxied = func(net.IP) bool { return true }
+	addr := strings.TrimPrefix(srv.URL, "https://")
+	id := w.check(t, addr, "/", "")
+	name, _, _ := net.SplitHostPort(addr)
+	if _, err := w.pool.Exec(ctx, `insert into domains (id, workspace_id, service_id, host, cert) values ($1, $2, $3, $4, '{"host":"x","notAfter":"0001-01-01T00:00:00Z","lastError":"remote error: tls: internal error"}')`,
+		uuid.New(), w.ws, w.svc, name); err != nil {
+		t.Fatal(err)
+	}
+	read := func() *time.Time {
+		t.Helper()
+		if err := w.p.CertCheck(ctx); err != nil {
+			t.Fatal(err)
+		}
+		var ends *time.Time
+		if err := w.pool.QueryRow(ctx, `select cert_expires_at from uptime_checks where id = $1`, id).Scan(&ends); err != nil {
+			t.Fatal(err)
+		}
+		return ends
+	}
+	if ends := read(); ends != nil {
+		t.Fatalf("no certificate on the server, yet it ends at %v: Cloudflare's was read", ends)
+	}
+	own := w.now.Add(60 * 24 * time.Hour).UTC().Truncate(time.Second)
+	if _, err := w.pool.Exec(ctx, `update domains set cert = jsonb_build_object('host', 'x', 'issuer', 'Let''s Encrypt', 'notAfter', $1::text)`, own.Format(time.RFC3339)); err != nil {
+		t.Fatal(err)
+	}
+	if ends := read(); ends == nil || !ends.Equal(own) {
+		t.Fatalf("certificate ends %v, want the server's, %v", ends, own)
+	}
+	var open int
+	_ = w.pool.QueryRow(ctx, `select count(*) from alerts where kind = 'cert-expiring' and state = 'open'`).Scan(&open)
+	if open != 0 {
+		t.Fatal("an alert was raised about Cloudflare's certificate")
+	}
+}
+
+// #2023: Cloudflare's 525 and 526 are said in words, with what to do.
+func TestCloudflares525IsExplained(t *testing.T) {
+	w := newUWorld(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(525) }))
+	defer srv.Close()
+	w.check(t, host(srv), "/", "")
+	w.tick(t, 0)
+	w.tick(t, time.Minute)
+	var what, todo string
+	if err := w.pool.QueryRow(context.Background(), `select what, todo from alerts where kind = 'site-down' and state = 'open'`).Scan(&what, &todo); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(what, "no valid certificate for this domain") || !strings.Contains(todo, "Cloudflare zone") {
+		t.Fatalf("alert = %q, todo %q", what, todo)
+	}
+}
+
+// #2192: a site someone stopped is not down, and has a moment to come back.
+func TestAStoppedSiteIsNotDown(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { asked++; rw.WriteHeader(503) }))
+	defer srv.Close()
+	w.check(t, host(srv), "/", "")
+	w.tick(t, 0)
+	w.tick(t, time.Minute)
+	if w.siteDown(t) != 1 {
+		t.Fatal("no alert to begin with")
+	}
+	set := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := w.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`update services set live_settings = live_settings || '{"paused": true}'`)
+	before := asked
+	w.tick(t, time.Minute)
+	w.tick(t, time.Hour)
+	if w.siteDown(t) != 0 || asked != before {
+		t.Fatalf("stopped: %d alerts open, asked %d times more", w.siteDown(t), asked-before)
+	}
+	set(`update services set live_settings = live_settings - 'paused', resumed_at = $1`, w.now)
+	w.tick(t, time.Minute)
+	if asked != before {
+		t.Fatal("asked while it was still starting")
+	}
+	w.tick(t, 3*time.Minute)
+	w.tick(t, time.Minute)
+	if asked == before || w.siteDown(t) != 1 {
+		t.Fatalf("started again and failing: asked %d times, %d alerts", asked-before, w.siteDown(t))
+	}
+}
+
 func TestCheckSetNeedsAdmin(t *testing.T) {
 	w := newUWorld(t)
 	ctx := context.Background()

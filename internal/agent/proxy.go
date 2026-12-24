@@ -555,7 +555,7 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 			handle = append(handle, moved(r.RedirectTo))
 		case len(r.Upstreams) == 0:
 			handle = append(handle, basicAuth(r)...)
-			handle = append(handle, obj{"handler": "static_response", "status_code": 503, "body": "This app has no running copies right now."})
+			handle = append(handle, obj{"handler": "static_response", "status_code": 503, "headers": obj{"Content-Type": []string{"text/plain; charset=utf-8"}, "Retry-After": []string{"600"}}, "body": "This site is not running right now."})
 		default:
 			handle = append(handle, basicAuth(r)...)
 			handle = append(handle, standard(r)...)

@@ -23,6 +23,7 @@ import { DatabaseNumbers } from '@/routes/apps/part/database/Numbers'
 import { mysqlLike } from '@/routes/apps/part/database/queries'
 import { UpdateLine } from '@/routes/apps/part/database/Update'
 import { UserLines } from '@/routes/apps/part/database/Users'
+import { LastRuns } from '@/routes/apps/part/LastRuns'
 import { useServiceLogs } from '@/routes/apps/part/Logs'
 import { fmt, partState, partUse, peakLine } from '@/routes/apps/parts-map'
 
@@ -86,6 +87,8 @@ export function PartPanel({
 	env?: string
 }) {
 	const st = partState(part)
+	// Up only for a run (#2003): its runs, and nothing of a part that is kept running.
+	const job = part.role === 'job' && !part.outside
 	const [connecting, setConnecting] = useState(false)
 	const [inside, setInside] = useState(false)
 	// PostgreSQL only: Redis's Terminal opens redis-cli. Admins and owners,
@@ -120,12 +123,12 @@ export function PartPanel({
 		onSuccess: () => toast.success(`${part.name} is restarting`),
 		onError: (e: Error) => toast.error(e.message),
 	})
-	const metrics = useQuery({ ...serviceMetricsQuery(ws, part.id, '1h'), enabled: !!ws && !db })
+	const metrics = useQuery({ ...serviceMetricsQuery(ws, part.id, '1h'), enabled: !!ws && !db && !job })
 	const recent = useServiceLogs(ws, part.id, developer && !db).lines.slice(-4)
 	const address = part.port ? `${part.name}:${part.port}` : ''
 	// Only running is known: nothing tells when it fails, but its own output (#905).
 	const noCheck =
-		!db && !part.outside && part.status !== 'new' && (part.healthKind ?? 'stays-up') === 'stays-up'
+		!db && !job && !part.outside && part.status !== 'new' && (part.healthKind ?? 'stays-up') === 'stays-up'
 	const memPct = part.limitBytes ? (part.memBytes / part.limitBytes) * 100 : null
 	return (
 		<section
@@ -154,14 +157,16 @@ export function PartPanel({
 						<Go href={tab('terminal')} className={LINK}>
 							Terminal
 						</Go>
-						<button
-							type="button"
-							disabled={restart.isPending}
-							className={LINK}
-							onClick={() => restart.mutate()}
-						>
-							Restart
-						</button>
+						{!job && (
+							<button
+								type="button"
+								disabled={restart.isPending}
+								className={LINK}
+								onClick={() => restart.mutate()}
+							>
+								Restart
+							</button>
+						)}
 					</>
 				)}
 				<button
@@ -183,36 +188,39 @@ export function PartPanel({
 					)}
 				</p>
 			)}
-			<div className="mt-3.5 grid gap-5 sm:grid-cols-3">
-				<div>
-					<p className="text-note text-ink-3">CPU</p>
-					<p className="text-lg font-semibold tabular-nums">
-						{part.cpuPct == null ? '—' : `${Math.round(part.cpuPct)}%`}
-					</p>
-					{!db && metrics.data && (
-						<Spark values={metrics.data.cpu.avg} label={`${part.name} CPU, last hour`} />
-					)}
+			{job && <LastRuns ws={ws} part={part} href={tab('deployments')} />}
+			{!job && (
+				<div className="mt-3.5 grid gap-5 sm:grid-cols-3">
+					<div>
+						<p className="text-note text-ink-3">CPU</p>
+						<p className="text-lg font-semibold tabular-nums">
+							{part.cpuPct == null ? '—' : `${Math.round(part.cpuPct)}%`}
+						</p>
+						{!db && metrics.data && (
+							<Spark values={metrics.data.cpu.avg} label={`${part.name} CPU, last hour`} />
+						)}
+					</div>
+					<div>
+						<p className="text-note text-ink-3">Memory</p>
+						<p className="text-lg font-semibold tabular-nums">{partUse(part).split(',')[0]}</p>
+						{peakLine(part) && (
+							<p className="text-note text-ink-3">{`${fmt(part.memBytes)} now · ${peakLine(part)}`}</p>
+						)}
+						{memPct != null && <Meter pct={memPct} label={`${part.name} memory`} className="mt-1" />}
+						{!db && metrics.data && (
+							<Spark
+								values={metrics.data.mem.avg}
+								max={metrics.data.memLimitBytes || undefined}
+								label={`${part.name} memory, last hour`}
+							/>
+						)}
+					</div>
+					<div>
+						<p className="text-note text-ink-3">Reached from the internet</p>
+						<p className="text-ui">{part.public ? part.domains.join(', ') : 'No, only by the app’s parts'}</p>
+					</div>
 				</div>
-				<div>
-					<p className="text-note text-ink-3">Memory</p>
-					<p className="text-lg font-semibold tabular-nums">{partUse(part).split(',')[0]}</p>
-					{peakLine(part) && (
-						<p className="text-note text-ink-3">{`${fmt(part.memBytes)} now · ${peakLine(part)}`}</p>
-					)}
-					{memPct != null && <Meter pct={memPct} label={`${part.name} memory`} className="mt-1" />}
-					{!db && metrics.data && (
-						<Spark
-							values={metrics.data.mem.avg}
-							max={metrics.data.memLimitBytes || undefined}
-							label={`${part.name} memory, last hour`}
-						/>
-					)}
-				</div>
-				<div>
-					<p className="text-note text-ink-3">Reached from the internet</p>
-					<p className="text-ui">{part.public ? part.domains.join(', ') : 'No, only by the app’s parts'}</p>
-				</div>
-			</div>
+			)}
 			{db && (
 				<DatabaseNumbers ws={ws} id={part.id} redis={part.role === 'cache'} statements={pg} admin={admin} />
 			)}

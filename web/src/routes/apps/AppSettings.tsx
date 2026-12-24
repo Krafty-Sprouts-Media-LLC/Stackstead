@@ -90,6 +90,7 @@ import { useAppNotify } from '@/routes/apps/part/settings/Notify'
 import { SourceSection } from '@/routes/apps/part/settings/Source'
 import { partState } from '@/routes/apps/parts-map'
 import { usePreviewLines } from '@/routes/apps/preview-rules'
+import { type StopTarget, useStop } from '@/routes/apps/stop-app'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { keepWords, scheduleWords } from '@/routes/backups/shared'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
@@ -880,6 +881,17 @@ export function AppSettingsPane({
 	const [sheet, setSheet] = useState<{ kind: 'source' | 'group'; s: Service } | null>(null)
 	const [ci, setCi] = useState<{ s: Service; token: string | null } | null>(null)
 	const [deletingPart, setDeletingPart] = useState<Service | null>(null)
+	const stop = useStop()
+	/** Stop, or Start once it is stopped (#2192): of this copy of the app, or of one part. */
+	const stopLine = (t: StopTarget, stopped: boolean, tip: string): Line => ({
+		k: `stop-${t.id}`,
+		label: stopped ? `Start ${t.name}` : `Stop ${t.name}`,
+		type: 'action',
+		cta: stopped ? 'Start' : 'Stop',
+		readonly: admin ? undefined : 'Owners and admins stop and start it.',
+		tip: stopped ? 'It is stopped. Everything it has was kept; it starts as it ran before.' : tip,
+		run: admin ? () => (stopped ? void stop.start(t) : stop.ask(t)) : undefined,
+	})
 	const stopDb = useStopDatabase(w.id, p.name, () => refresh(w.id, undefined, env.id))
 	const [deletingApp, setDeletingApp] = useState(false)
 	const [addingCopy, setAddingCopy] = useState(false)
@@ -1010,7 +1022,19 @@ export function AppSettingsPane({
 			/>
 		</>
 	)
-	const dangerGroup = group('danger', 'Danger zone', TriangleAlertIcon, [deleteLine], { danger: true })
+	const ran = env.services.filter((x) => x.status !== 'new')
+	const appStop = stopLine(
+		{ of: 'environments', id: env.id, name: p.environments.length > 1 ? `${p.name} (${env.name})` : p.name },
+		ran.length > 0 && ran.every((x) => x.status === 'stopped'),
+		'Every part stops and visitors are told the site is not running. Settings, files, databases, addresses and backups are kept.',
+	)
+	const dangerGroup = group(
+		'danger',
+		'Danger zone',
+		TriangleAlertIcon,
+		ran.length > 0 ? [appStop, deleteLine] : [deleteLine],
+		{ danger: true },
+	)
 	const general = () =>
 		group('general', 'General', SettingsIcon, generalLines, {
 			form: true,
@@ -1283,6 +1307,15 @@ export function AppSettingsPane({
 			'Danger zone',
 			TriangleAlertIcon,
 			[
+				...(s.kind !== 'database' && s.status !== 'new'
+					? [
+							stopLine(
+								{ of: 'services', id: s.id, name: s.name },
+								env.services.find((x) => x.id === s.id)?.status === 'stopped',
+								'Only this part stops; its settings, files and addresses are kept.',
+							),
+						]
+					: []),
 				kind === 'code' && !s.settings.volumes?.length && !s.liveSettings?.volumes?.length
 					? deletePartLine(s)
 					: keepsData,
@@ -1661,6 +1694,7 @@ export function AppSettingsPane({
 				/>
 			)}
 			{stopDb.dialog}
+			{stop.dialog}
 			<Confirm
 				open={!!deletingPart}
 				onOpenChange={(o) => !o && setDeletingPart(null)}
