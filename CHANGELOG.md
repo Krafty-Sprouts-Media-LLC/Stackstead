@@ -16,8 +16,6 @@ Every page of the dashboard now follows the new design. Nothing in your apps, se
 - **A required variable can be taken off the list** (#2201): on **Variables**, a name a part needs and nothing gives it is shown with **Not needed** beside it. Before, it stopped every deploy until you gave it a value.
 - **Jumping to a panel** (#2204), such as **Review clean-up** on a server, no longer slides the whole dashboard up and cuts off its top bar.
 
-### Fixes
-
 ### Changes
 
 - **Stop and Start an app** (#2192), or one part of it, from its menu or its settings. Its files, databases, settings, addresses and backups are kept, visitors are told the site is not running, and only Start runs it again. Before, **Stop or delete** could only delete.
