@@ -130,14 +130,23 @@ func names(vs []envLine) []string {
 	return out
 }
 
-func TestTreeBounded(t *testing.T) {
-	extra := make([]string, 3000)
-	for i := range extra {
-		extra[i] = fmt.Sprintf("vendor/x%04d.go", i)
+// #2011: a big repository is read from its own files, wherever they stand in
+// GitHub's list: Bingegy's Compose file was number 3,223 of 5,268.
+func TestABigRepositoryKeepsItsComposeFile(t *testing.T) {
+	files := map[string]string{
+		"docker-compose.yml": "services:\n  web:\n    build: ./web\n    ports: ['3000:3000']\n  db:\n    image: postgres:18\n",
+		"web/Dockerfile":     "FROM node:22\nEXPOSE 3000\n",
+		".env.example":       "API_TOKEN=\n",
 	}
-	p := read(t, "plain", extra...)
-	if !strings.Contains(found(p), "Read the first 2,000 files only") {
-		t.Fatalf("found %q", found(p))
+	for i := range 5000 {
+		files[fmt.Sprintf("apps/x%04d.go", i)] = ""
+	}
+	p := readRepo(t, repoOf(t, files))
+	if len(p.Parts) != 2 || part(t, p, "web").Dockerfile != "web/Dockerfile" || vars(p)["API_TOKEN"].Name == "" {
+		t.Fatalf("parts %+v, vars %+v", p.Parts, p.Vars)
+	}
+	if strings.Contains(found(p)+strings.Join(p.Warnings, " "), "more files than") {
+		t.Fatal("warned of a list GitHub gave whole")
 	}
 }
 
@@ -477,5 +486,21 @@ func TestDockerfileInstallingAfterCopyingEverythingGetsAHint(t *testing.T) {
 		if got != c.hint {
 			t.Errorf("%q: hint %v, want %v; found %q", c.file, got, c.hint, p.Found)
 		}
+	}
+}
+
+// #2081: the address of a part is Stackstead's to set, by name: never asked for.
+func TestAPartsOwnAddressIsNotAskedFor(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n" +
+			"  jobs:\n    build: .\n    command: node jobs.js\n    environment:\n      DASHBOARD_URL: ${STACKSTEAD_URL_WEB:?the address of web}\n      OTHER: ${STACKSTEAD_URL_GONE:?no such part}\n",
+		"Dockerfile": "FROM node:22\nEXPOSE 3000\n",
+	}))
+	got := vars(p)
+	if v := got["STACKSTEAD_URL_WEB"]; v.State != VarSet || !strings.Contains(v.Note, "web's address") {
+		t.Fatalf("STACKSTEAD_URL_WEB = %+v", v)
+	}
+	if v := got["STACKSTEAD_URL_GONE"]; v.State != VarNeed || !v.Required {
+		t.Fatalf("STACKSTEAD_URL_GONE = %+v", v)
 	}
 }

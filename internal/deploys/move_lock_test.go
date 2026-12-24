@@ -171,6 +171,36 @@ func TestRestartEndsAMoveWaitWithItsOwnWords(t *testing.T) {
 	}
 }
 
+// #141: a control server that restarts after the switch, while the old copies
+// stop, says the deploy succeeded: its version is live and can be rolled back.
+func TestRestartAfterTheSwitchIsASuccess(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	ctx := context.Background()
+	d := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v2", Trigger: deploys.TriggerDashboard})
+	var switched bool
+	if err := f.pool.QueryRow(ctx, `select switched_at is not null from deployments where id = $1`, d.ID).Scan(&switched); err != nil || !switched {
+		t.Fatalf("the switch was not recorded: %v %v", switched, err)
+	}
+	// As it stood when the restart came: live, its old copies stopping.
+	for _, q := range []string{`update deployments set status = 'running', finished_at = null where id = $1`,
+		`update deployment_steps set state = 'running', finished_at = null where deployment_id = $1 and key = 'stop'`} {
+		if _, err := f.pool.Exec(ctx, q, d.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := deploys.FailInterrupted(ctx, f.pool, deploys.InterruptedReason); err != nil || n != 0 {
+		t.Fatalf("FailInterrupted = %d %v", n, err)
+	}
+	var status, reason string
+	var open int
+	_ = f.pool.QueryRow(ctx, `select status, coalesce(reason, '') from deployments where id = $1`, d.ID).Scan(&status, &reason)
+	_ = f.pool.QueryRow(ctx, `select count(*) from deployment_steps where deployment_id = $1 and state in ('running', 'waiting')`, d.ID).Scan(&open)
+	if status != "succeeded" || reason != "" || open != 0 {
+		t.Fatalf("status %q, reason %q, %d steps open", status, reason, open)
+	}
+}
+
 // #1546: a move that begins after a deploy looked for one, and commits
 // while the deploy waits to go running, holds it: the deploy takes the
 // environment's row for share before going running, and the move's start

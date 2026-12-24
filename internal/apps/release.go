@@ -266,10 +266,14 @@ func mainBuilt(parts []Part, in func(Part) bool) string {
 
 // builtFrom is the Dockerfile, folder and stage a part is built from.
 func builtFrom(x Part) [3]string {
+	from := [3]string{x.Dockerfile, x.Context, x.Target}
 	if x.Planned != nil && x.Planned.Build != nil {
-		return [3]string{x.Planned.Build.Dockerfile, x.Planned.Build.Context, x.Planned.Build.Target}
+		from = [3]string{x.Planned.Build.Dockerfile, x.Planned.Build.Context, x.Planned.Build.Target}
 	}
-	return [3]string{x.Dockerfile, x.Context, x.Target}
+	if x.last {
+		from[2] = "" // the same image as a build that names no stage (#1296)
+	}
+	return from
 }
 
 // builtWhat says what a part is built from: "`Dockerfile`", or "the

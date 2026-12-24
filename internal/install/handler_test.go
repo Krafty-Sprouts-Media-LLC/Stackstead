@@ -159,7 +159,7 @@ func TestInstallScripts_UpdateTheSystem(t *testing.T) {
 	_, helper, _ := get(t, h, "/install.sh")
 	for name, body := range map[string]string{"install.sh": helper, "install-control.sh": install.ControlScript} {
 		for _, want := range []string{
-			"Bringing the system up to date (security fixes included)...",
+			"Bringing the system up to date (security fixes included). This can take several minutes...",
 			"--force-confold",
 			"upgrade",
 			"unattended-upgrades",
@@ -304,7 +304,12 @@ func TestInstallScripts_UpdateSystemIsSafeToRerun(t *testing.T) {
 	if i < 0 || j < 0 {
 		t.Fatal("update_system not found in install.sh")
 	}
-	fn := helper[i : i+j+3]
+	_, rest, ok := strings.Cut(helper, "\nslow() {")
+	slow, _, end := strings.Cut(rest, "\n}\n")
+	if !ok || !end {
+		t.Fatal("slow not found in install.sh")
+	}
+	fn := "slow() {" + slow + "\n}\n" + helper[i:i+j+3]
 	run := func(t *testing.T, conf, extra string) (string, error) {
 		t.Helper()
 		bin := t.TempDir()

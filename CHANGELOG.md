@@ -7,6 +7,18 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-24
+
+Bug fixes: Add an app with big repositories, deploys, and the installers. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **Add an app reads a big repository in full** (#2011). In one with more than 2,000 files the Compose file could be missed, and an app of seven parts showed as one.
+- **Add an app no longer asks for an address Stackstead sets itself** (#2081), such as `STACKSTEAD_URL_WEB`.
+- **A part built from a named stage of a Dockerfile keeps that name** (#1974), also when it is the last stage. Before, a stage added after it changed what the part was built from.
+- **A deploy that went live is no longer recorded as failed** (#141) when the control server restarts while the old copies stop.
+- **The installers say they are still working** (#1655) during steps that take minutes, such as system updates.
+
 ## [3.0.0] - 2026-12-24
 
 The new Stackstead: every page of the dashboard in its new design. Nothing in your apps, servers or settings changes. Update with the **Update** button; helpers update themselves.
