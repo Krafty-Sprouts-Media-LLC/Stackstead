@@ -75,6 +75,53 @@ function api(role: Role) {
 }
 
 describe('Disk space', () => {
+	// #2193: the largest apps in a line, and every one in a panel, with what takes the room.
+	it('says what each app keeps, largest first', async () => {
+		mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false } },
+			'GET /api/v1/me': { body: ME },
+			[`GET ${W}/servers`]: { body: { servers: [SERVER] } },
+			[`GET ${W}/servers/sv1`]: { body: SERVER },
+			[`GET ${W}/servers/sv1/disk`]: {
+				body: {
+					...DISK,
+					canClear: true,
+					clearable: [{ id: IMG, name: 'ghcr.io/acme/web@sha256', bytes: 4 * GiB, unsure: true }],
+					apps: [
+						{
+							name: 'plantnimals',
+							slug: 'plantnimals',
+							bytes: 27 * GiB,
+							items: [{ part: 'web, worker', what: 'wordpress', bytes: 25 * GiB }],
+						},
+						{
+							name: 'Deleted or moved apps',
+							bytes: GiB,
+							items: [{ part: '', what: 'ss-vol-x-db', bytes: GiB }],
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/servers/sv1')
+		const sec = await screen.findByRole('region', { name: 'Disk space' })
+		expect(
+			await within(sec).findByText(/Apps’ data: plantnimals 27 GB, Deleted or moved apps/),
+		).toBeInTheDocument()
+		// An image nobody has a record of is not in Clear, but is offered with a warning (#2083).
+		expect(within(sec).queryByRole('button', { name: /^Clear/ })).not.toBeInTheDocument()
+		await userEvent.click(within(sec).getByRole('button', { name: 'See them' }))
+		expect(await screen.findByRole('alertdialog')).toHaveTextContent('no record of downloading them')
+		await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+		await userEvent.click(within(sec).getByRole('button', { name: 'See each app' }))
+		const list = await screen.findByRole('list', { name: 'Apps by size' })
+		expect(list).toHaveTextContent('web, worker · wordpress')
+		expect(within(list).getByRole('link', { name: 'plantnimals' })).toHaveAttribute(
+			'href',
+			'/w1/apps/plantnimals',
+		)
+	})
+
 	it('shows every group with its size, with System and what is free; a viewer cannot clear', async () => {
 		api('viewer')
 		renderAt('/w1/servers/sv1')

@@ -5,12 +5,15 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -80,5 +83,58 @@ func TestServerDisk(t *testing.T) {
 	jobs.refusal, jobs.away = "", true
 	if code, out := e.do(c, "GET", base, nil); code != 503 {
 		t.Fatalf("server away = %d %v, want 503", code, out)
+	}
+}
+
+// #2193: the apps' data by app and part, largest first; a volume no app has
+// any more is said to be a deleted app's, and a member limited to some apps
+// sees no other's name.
+func TestServerDiskByApp(t *testing.T) {
+	jobs := &diskJobs{}
+	e := newServerEnvChange(t, nil, func(d *api.Deps) { d.LogJobs = jobs })
+	c, ws := e.admin()
+	server := e.addServer(t, ws, "apps-01", nil)
+	ctx := t.Context()
+	proj, env, web := uuid.New(), uuid.New(), uuid.New()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into projects (id, workspace_id, name) values ($1, $2, 'Plantnimals')`, []any{proj, ws}},
+		{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, []any{env, ws, proj, server}},
+		{`update projects set production_env_id = $2 where id = $1`, []any{proj, env}},
+		{`insert into services (id, workspace_id, environment_id, kind, name, image, settings) values ($1, $2, $3, 'app', 'web', 'wordpress', '{"replicas":1,"volumes":[{"name":"wordpress","path":"/var/www/html"}]}')`, []any{web, ws, env}},
+	} {
+		if _, err := e.deps.Pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jobs.rep = proto.DiskReport{AppsData: 27 << 30, Data: []proto.DiskData{
+		{Volume: deploys.VolumeName(env, "wordpress"), Environment: env.String(), Bytes: 25 << 30},
+		{Volume: "ss-vol-000000000000-db-postgres", Environment: uuid.NewString(), Bytes: 1 << 30},
+		{Service: web.String(), Environment: env.String(), Bytes: 1 << 20},
+	}}
+	base := "/api/v1/workspaces/" + ws + "/servers/" + server.String() + "/disk"
+	code, out := e.do(c, "GET", base, nil)
+	apps, _ := out["apps"].([]any)
+	if code != 200 || len(apps) != 2 {
+		t.Fatalf("report = %d %v", code, out)
+	}
+	first, gone := apps[0].(map[string]any), apps[1].(map[string]any)
+	items := first["items"].([]any)
+	top := items[0].(map[string]any)
+	if first["name"] != "Plantnimals" || first["slug"] != "plantnimals" || len(items) != 2 || top["part"] != "web" || top["what"] != "wordpress" || top["bytes"] != float64(25<<30) {
+		t.Fatalf("the largest = %v", first)
+	}
+	if gone["name"] != "Deleted or moved apps" || gone["slug"] != nil {
+		t.Fatalf("what a deleted app left = %v", gone)
+	}
+	viewer, _ := e.join(c, ws, "viewer@example.com", "viewer")
+	if _, err := e.deps.Pool.Exec(ctx, `update memberships m set projects_limited = true from users u where u.id = m.user_id and u.email = 'viewer@example.com'`); err != nil {
+		t.Fatal(err)
+	}
+	_, out = e.do(viewer, "GET", base, nil)
+	if raw, _ := json.Marshal(out); strings.Contains(string(raw), "lantnimals") || !strings.Contains(string(raw), "Apps you cannot open") {
+		t.Fatalf("a limited member sees %s", raw)
 	}
 }

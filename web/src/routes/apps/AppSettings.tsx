@@ -140,6 +140,8 @@ export type PartCtx = {
 	openCi: (s: Service) => void
 	deletePart: (s: Service) => void
 	/** The environment's branch, whose pushes deploy its Git-built parts. */
+	/** What deploys it, when not every push (#1843). */
+	tags?: string
 	branch?: string
 	/** The name of the server the app runs on, for words such as "biokpo's memory". */
 	server?: string
@@ -338,7 +340,9 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 			k: 'branch',
 			label: 'Branch',
 			type: 'custom',
-			tip: 'Pushes to this branch are what get deployed. Branches and previews live on Environments, one per environment.',
+			tip: c.tags
+				? 'A tagged version is deployed when its commit is on this branch. Branches and previews live on Environments, one per environment.'
+				: 'Pushes to this branch are what get deployed. Branches and previews live on Environments, one per environment.',
 			render: () => (
 				<InlineValue
 					mono
@@ -347,6 +351,30 @@ export function partLines(c: PartCtx, s: Service, owns: boolean): PartLines {
 					onChange={() => navigate({ href: `${base}/environments` })}
 				/>
 			),
+		},
+		{
+			k: 'tags',
+			label: 'Deploy only tagged versions',
+			type: 'text',
+			mono: true,
+			value: c.tags ?? '',
+			empty: `Off: every push to ${c.branch ?? 'main'} deploys`,
+			readonly: notAdmin,
+			apply: 'now',
+			tip: 'A pattern such as v*. Then only a tag that matches it, v1.4.0 for example, builds and deploys, and a push alone does nothing. Leave empty to deploy on every push.',
+			save: async (x) => {
+				const r = await api<{ tags: string; setUpAgain?: boolean }>(
+					`${wsPath(w.id)}/environments/${s.environmentId}/deploy-tags`,
+					{ method: 'PUT', body: { tags: String(x) } },
+				)
+				await refresh(w.id, s.id, s.environmentId)
+				if (r.setUpAgain)
+					toast.warning('One more step: set Build on GitHub up again', {
+						description:
+							'Its workflow still runs as before until you do, and Stackstead turns those runs away. Under Where it builds, choose Open the pull request again, then merge it.',
+						duration: 15_000,
+					})
+			},
 		},
 		{
 			k: 'where',
@@ -1117,6 +1145,7 @@ export function AppSettingsPane({
 		openCi: (s) => setCi({ s, token: '' }),
 		deletePart: setDeletingPart,
 		branch: env.gitBranch,
+		tags: env.deployTags,
 		server: env.serverName,
 		production: !!env.production,
 	}

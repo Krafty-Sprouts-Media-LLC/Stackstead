@@ -7,6 +7,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-24
+
+Deploy only the versions you tag, and see what each app keeps on a server's disk. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+### Changes
+
+- **Deploy only tagged versions** (#1843): give an app a pattern such as `v*` in **Settings**, **Code & build**, and only a tag that matches it builds and deploys. A push alone then does nothing, so a private repository spends no GitHub minutes on it. Without a pattern, every push deploys, as before. For an app that builds on GitHub, choose **Open the pull request again** afterwards and merge it.
+- **What each app keeps on a server's disk** (#2193): the largest are named under **Disk space**, and **See each app** lists every one, with its volumes and databases, and what deleted apps left. The helper must be updated first.
+- **Older images of your apps** that Stackstead has no record of downloading, such as those of deploys that failed before 2.20.1, are listed apart, and removed only when you say so (#2083).
+- **A server that has used all of Docker's address ranges** still starts new apps (#2026): Stackstead then gives a network a small range of its own.
+
 ## [2.21.0] - 2026-12-24
 
 Stop and start an app, and fixes for main domains, scheduled parts, Cloudflare's 525 and the terminal. Update with the **Update** button; helpers update themselves.

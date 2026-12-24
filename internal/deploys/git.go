@@ -106,12 +106,13 @@ func (e *Engine) Affected(ctx context.Context, q db.Querier, p github.Push) ([]s
 // for a branch, follows that branch), each saying whether this push deploys it.
 func (e *Engine) candidates(ctx context.Context, q db.Querier, p github.Push) (uuid.UUID, []candidate, string, error) {
 	branch, isBranch := strings.CutPrefix(p.Ref, "refs/heads/")
+	tag, isTag := strings.CutPrefix(p.Ref, "refs/tags/")
 	// An app that builds on GitHub (#1800) builds nothing here: its workflow
 	// builds and then calls Stackstead to deploy. Only its production
 	// environment moved; its other copies still build on their server.
 	rows, err := q.Query(ctx, `select s.id, s.workspace_id, s.environment_id, e.git_branch,
 			exists (select 1 from projects p where p.id = e.project_id and p.build_where = 'github'
-				and `+projects.ProductionEnvSQL+` is not distinct from e.id), s.name
+				and `+projects.ProductionEnvSQL+` is not distinct from e.id), s.name, coalesce(e.deploy_tags, '')
 		from services s join environments e on e.id = s.environment_id
 		where s.source->>'active' = 'git' and s.source_access_lost_at is null
 		and e.pull_request is null -- a preview deploys its pull request's commit, never a push (#1306)
@@ -123,16 +124,34 @@ func (e *Engine) candidates(ctx context.Context, q db.Querier, p github.Push) (u
 	type found struct{ id, ws, env uuid.UUID }
 	var list []found
 	var onGitHub []string // parts left to their app's GitHub workflow
+	// Parts a push to their branch leaves alone, as a tag deploys them, and
+	// the environments this tag deploys, with the branch each follows.
+	var untagged []found
+	var waits string
+	tagged := map[uuid.UUID]string{}
 	for rows.Next() {
 		var f found
-		var follows, name string
+		var follows, name, tags string
 		var github bool
-		if err := rows.Scan(&f.id, &f.ws, &f.env, &follows, &github, &name); err != nil {
+		if err := rows.Scan(&f.id, &f.ws, &f.env, &follows, &github, &name, &tags); err != nil {
 			rows.Close()
 			return uuid.Nil, nil, "", err
 		}
 		if isBranch && follows != branch {
 			continue
+		}
+		// Deployed by tags that match (#1843), or by every push.
+		taken := isTag && !p.Deleted && matchesTag(tags, tag)
+		if isBranch && tags != "" && !p.Deleted {
+			waits = tags
+			untagged = append(untagged, f)
+			continue
+		}
+		if taken {
+			tagged[f.env] = follows
+		}
+		if github && !isBranch && !taken {
+			continue // its workflow does not run for this tag either
 		}
 		if github {
 			onGitHub = append(onGitHub, name)
@@ -159,6 +178,17 @@ func (e *Engine) candidates(ctx context.Context, q db.Querier, p github.Push) (u
 		if i := slices.IndexFunc(byEnv[f.env], func(s services.Service) bool { return s.ID == f.id }); i >= 0 {
 			cands = append(cands, candidate{svc: byEnv[f.env][i]})
 		}
+	}
+
+	if len(untagged) > 0 {
+		reason := "this copy deploys when a version is tagged (" + waits + "), not on a push, so nothing was deployed"
+		if len(cands) == 0 {
+			more, err := e.candidatesOf(ctx, q, untagged[0].ws, idsOf(untagged, func(f found) uuid.UUID { return f.id }))
+			return untagged[0].ws, ignoreAll(more, reason), reason, err
+		}
+	}
+	if isTag && !p.Deleted && len(tagged) > 0 {
+		return e.taggedCandidates(ctx, q, p, tag, ws, cands, tagged)
 	}
 
 	switch {
@@ -601,6 +631,9 @@ func (e *Engine) queuePush(ctx context.Context, ws, env uuid.UUID, affected []se
 
 	req := Request{WorkspaceID: ws, Trigger: TriggerGit, Commit: p.After, CommitMessage: p.HeadMessage, Branch: pushedBranch(p.Ref), Delivery: delivery,
 		Actor: actions.Actor{Kind: actions.ActorSystem, Label: p.Pusher}, images: map[uuid.UUID]BuiltImage{}}
+	if v, ok := strings.CutPrefix(p.Ref, "refs/tags/"); ok {
+		req.label = v // the version, which its commit does not say (#1843)
+	}
 	for _, s := range affected {
 		req.images[s.ID] = BuiltImage{Commit: p.After, Repo: p.FullName, RepoID: p.RepoID, InstallationID: p.InstallationID}
 	}

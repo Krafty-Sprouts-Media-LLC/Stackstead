@@ -132,7 +132,7 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 			for _, g := range groups {
 				groupItems = append(groupItems, map[string]any{"id": g.ID, "name": g.Name})
 			}
-			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "gitBranch": e.GitBranch, "production": e.Production, "pullRequest": e.PullRequest, "services": svcItems, "groups": groupItems})
+			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "gitBranch": e.GitBranch, "deployTags": e.DeployTags, "production": e.Production, "pullRequest": e.PullRequest, "services": svcItems, "groups": groupItems})
 		}
 		items = append(items, map[string]any{"id": p.ID, "name": p.Name, "slug": p.Slug, "description": p.Description, "createdAt": p.CreatedAt, "environments": envItems,
 			// Where its images are built, and whether Build on GitHub is set up (#1800).

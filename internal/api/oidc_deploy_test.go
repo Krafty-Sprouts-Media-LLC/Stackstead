@@ -142,6 +142,34 @@ func TestWorkflowDeploysTheAppWithItsOwnSignIn(t *testing.T) {
 	}
 }
 
+// #1843: an app that deploys on tags takes a run of a tag that matches, and no
+// other run started by a push.
+func TestWorkflowDeploysATaggedVersion(t *testing.T) {
+	e, signer := newOIDCEnv(t, nil, nil)
+	a := e.githubApp(t)
+	run := func(ref, kind string) string {
+		return signer.token(t, func(c map[string]any) {
+			c["ref"], c["ref_type"] = ref, kind
+			c["job_workflow_ref"] = "Acme/booking/.github/workflows/stackstead-booking.yml@" + ref
+		})
+	}
+	if code, _ := e.ci(t, run("refs/tags/v1.4.0", "tag"), "/api/v1/deploy", workflowBody(sha)); code != 403 {
+		t.Fatalf("a tag deployed an app that deploys on pushes: %d", code)
+	}
+	if _, err := e.deps.Pool.Exec(t.Context(), `update environments set deploy_tags = 'v*' where project_id = $1`, a.project); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.ci(t, run("refs/heads/main", "branch"), "/api/v1/deploy", workflowBody(sha)); code != 403 || !strings.Contains(errMessage(out), "Set Build on GitHub up again") {
+		t.Fatalf("a push = %d %v", code, out)
+	}
+	if code, out := e.ci(t, run("refs/tags/nightly", "tag"), "/api/v1/deploy", workflowBody(sha)); code != 403 {
+		t.Fatalf("a tag that does not match = %d %v", code, out)
+	}
+	if code, out := e.ci(t, run("refs/tags/v1.4.0", "tag"), "/api/v1/deploy", workflowBody(sha)); code != 200 || out["status"] != "succeeded" {
+		t.Fatalf("the tag = %d %v", code, out)
+	}
+}
+
 // #2185: the workflow keeps the name it was set up with, so renaming the app
 // does not stop its deploys.
 func TestWorkflowDeploysAnAppRenamedSince(t *testing.T) {

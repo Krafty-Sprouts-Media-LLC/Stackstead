@@ -48,6 +48,9 @@ type DiskReport struct {
 	Backups int64 `json:"backups"`
 	// Clearable is every image Clear would remove now.
 	Clearable []DiskItem `json:"clearable"`
+	// Data is AppsData by volume and part, largest first. Older helpers leave
+	// it out.
+	Data []DiskData `json:"data,omitempty"`
 	// Partial names what could not be measured, in a sentence; the groups
 	// it would fill are left at what was measured.
 	Partial string `json:"partial,omitempty"`
@@ -59,6 +62,23 @@ type DiskItem struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Bytes int64  `json:"bytes"`
+	// Unsure marks an older image of a repository a part here runs that the
+	// helper has no record of downloading (#2083): most likely left by a
+	// deploy that failed before 2.20.1, but other software may have brought
+	// it. It is not in Unused, and is cleared only when a person ticks it.
+	Unsure bool `json:"unsure,omitempty"`
+}
+
+// DiskData is what one volume Stackstead made holds, or what one part's
+// containers wrote beside their image (#2193). Exactly one of Volume and
+// Service is set.
+type DiskData struct {
+	Volume      string `json:"volume,omitempty"`
+	Service     string `json:"service,omitempty"`
+	Environment string `json:"environment,omitempty"`
+	// Restore is set on a volume of a restore's copy.
+	Restore string `json:"restore,omitempty"`
+	Bytes   int64  `json:"bytes"`
 }
 
 // DiskClear is the images a person agreed to remove (DiskItem.ID).

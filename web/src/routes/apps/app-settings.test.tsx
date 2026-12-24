@@ -544,6 +544,26 @@ describe("an app's Settings with its groups and parts in the column", () => {
 		expect(screen.queryByText('App not found')).not.toBeInTheDocument()
 	})
 
+	// #1843: a pattern makes tags deploy instead of pushes; an app on GitHub is told its workflow must follow.
+	it('sets the tags that deploy, and says when the workflow must be written again', async () => {
+		const warn = vi.spyOn(toast, 'warning')
+		const calls = api([web], {
+			[`PUT ${W}/environments/e1/deploy-tags`]: { body: { ok: true, tags: 'v*', setUpAgain: true } },
+		})
+		renderAt('/w1/apps/telema/settings?sec=code')
+		await userEvent.click(await screen.findByRole('button', { name: 'Change Deploy only tagged versions' }))
+		await userEvent.type(await screen.findByRole('textbox', { name: 'Deploy only tagged versions' }), 'v*')
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		await waitFor(() =>
+			expect(calls).toContainEqual(
+				expect.objectContaining({ path: `${W}/environments/e1/deploy-tags`, body: { tags: 'v*' } }),
+			),
+		)
+		await waitFor(() =>
+			expect(warn).toHaveBeenCalledWith('One more step: set Build on GitHub up again', expect.anything()),
+		)
+	})
+
 	// #1920: the address names the part open, so a rename moves it.
 	it('renaming a part keeps the page on that part, under its new name', async () => {
 		let name = 'Web'

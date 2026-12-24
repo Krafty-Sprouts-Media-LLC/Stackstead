@@ -367,3 +367,22 @@ func TestBuildWorkflowReusesTheImageOfAnUnchangedPart(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// #1843: an app that deploys on tags has a workflow the tag starts, and its
+// build cache kept where the next version's run can read it.
+func TestBuildWorkflowForTags(t *testing.T) {
+	in := WorkflowInput{App: "shop", Branch: "main", Tags: "v*", ControlURL: "https://panel.example.com",
+		Parts: []BuildPart{{Name: "web", Image: "ghcr.io/acme/shop/web", Dockerfile: "Dockerfile"}}}
+	got, err := BuildWorkflow(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "  push:\n    tags:\n      - \"v*\"\n") || strings.Contains(got, "branches:") ||
+		!strings.Contains(got, "ref=${{ matrix.image }}:build-cache") || strings.Contains(got, "type=gha") {
+		t.Fatalf("workflow:\n%s", got)
+	}
+	in.Tags = "v*\"\n  schedule:"
+	if _, err := BuildWorkflow(in); err == nil {
+		t.Fatal("a pattern that breaks out of the file was written")
+	}
+}

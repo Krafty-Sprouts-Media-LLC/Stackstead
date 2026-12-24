@@ -80,7 +80,19 @@ export type ServerDisk = {
 	backups: number
 	partial?: string
 	canClear: boolean
-	clearable?: { id: string; name: string; bytes: number }[]
+	/** unsure: an older image of an app's, with no record of who downloaded it (#2083); not in unused. */
+	clearable?: { id: string; name: string; bytes: number; unsure?: boolean }[]
+	/** What each app keeps, largest first (#2193); absent from older helpers. */
+	apps?: DiskApp[]
+}
+
+/** One copy of an app on a server's disk; without a slug, what deleted or moved apps left. */
+export type DiskApp = {
+	name: string
+	slug?: string
+	env?: string
+	bytes: number
+	items: { part: string; what: string; bytes: number }[]
 }
 
 /** GET /workspaces/{ws}/servers/{id}/disk. The helper measures at most once a minute. */

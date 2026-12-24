@@ -25,6 +25,8 @@ export type Environment = {
 	serverName: string
 	/** The branch whose pushes deploy its Git-built services. */
 	gitBranch?: string
+	/** The pattern of the tags that deploy it (v*); empty when every push does (#1843). */
+	deployTags?: string
 	/** The app's production copy: its stored mark, not its name. */
 	production?: boolean
 	/** The pull request this copy is the preview of (#1306); absent for an ordinary copy. */

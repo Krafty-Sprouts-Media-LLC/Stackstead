@@ -132,6 +132,7 @@ const (
 	imageKept   imageClass = iota // needed: a part, a rollback, a copy, a tool, made lately
 	imageUnused                   // Stackstead's and nothing needs it: Clear removes it
 	imageOther                    // other software's: never touched
+	imageLeft                     // no record of it, but of a repository a part runs: only on a person's word
 )
 
 // diskView is what the helper needs to sort images, taken under r.mu.
@@ -145,6 +146,22 @@ type diskView struct {
 	// ownDigests are digests seen under Stackstead's names: an image without
 	// a name is Stackstead's only when its digest is one of them.
 	ownDigests map[string]bool
+	// partRepos are the repositories the parts here run, but for Docker Hub's
+	// official images, which any software uses.
+	partRepos map[string]bool
+}
+
+// left is the class of an image nothing says is Stackstead's: imageLeft when
+// every name it has is of a repository a part here runs and other software
+// never brought one of it, as an image is that a deploy downloaded and never
+// started, before downloads were tracked (#2083).
+func (v diskView) left(refs []string) imageClass {
+	for _, n := range refs {
+		if repo := repoOf(n); !v.partRepos[repo] || v.foreignRepos[repo] {
+			return imageOther
+		}
+	}
+	return imageLeft
 }
 
 // pulledKept is how long an image pulled for a deploy is kept although no
@@ -154,9 +171,12 @@ const pulledKept = time.Hour
 func (r *Reconciler) diskView() diskView {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	v := diskView{keep: map[string]string{}, tracked: map[string]bool{}, foreign: map[string]bool{}, foreignRepos: map[string]bool{}, ownDigests: map[string]bool{}}
+	v := diskView{keep: map[string]string{}, tracked: map[string]bool{}, foreign: map[string]bool{}, foreignRepos: map[string]bool{}, ownDigests: map[string]bool{}, partRepos: map[string]bool{}}
 	for _, s := range r.desired.Services {
 		v.keep[normRef(s.Image)] = "a part runs it"
+		if repo := repoOf(normRef(s.Image)); !strings.HasPrefix(repo, "docker.io/library/") {
+			v.partRepos[repo] = true
+		}
 	}
 	for _, i := range r.desired.KeepImages {
 		if _, ok := v.keep[normRef(i)]; !ok {
@@ -227,7 +247,7 @@ func (v diskView) classify(img docker.DiskImage, used map[string]bool) (imageCla
 				return imageUnused, ""
 			}
 		}
-		return imageOther, ""
+		return v.left(append(tags, digests...)), ""
 	}
 	// Without a name: an older download of a name Stackstead uses again
 	// (":latest" pulled anew leaves the old one nameless) only when that very
@@ -245,7 +265,7 @@ func (v diskView) classify(img docker.DiskImage, used map[string]bool) (imageCla
 	}
 	for _, n := range digests {
 		if !v.ownDigests[n] || v.foreignRepos[repoOf(n)] {
-			return imageOther, ""
+			return v.left(digests), ""
 		}
 	}
 	return imageUnused, ""
@@ -390,11 +410,16 @@ func (r *Reconciler) DiskReport(ctx context.Context) (proto.DiskReport, error) {
 	rep := proto.DiskReport{At: at.UTC(), Clearable: []proto.DiskItem{}}
 	used := map[string]bool{}
 	other := map[string]bool{}
+	wrote, envOf := map[string]int64{}, map[string]string{}
 	for _, c := range du.Containers {
 		used[c.ImageID] = true
 		rep.Logs += c.Log
 		if docker.Managed(c.Labels) {
 			rep.AppsData += c.Written
+			if id := c.Labels[docker.LabelService]; id != "" && c.Written > 0 {
+				wrote[id] += c.Written
+				envOf[id] = c.Labels["stackstead.environment"]
+			}
 		} else {
 			rep.Other += c.Written
 			other[strings.ToLower(c.Name)] = true
@@ -411,11 +436,18 @@ func (r *Reconciler) DiskReport(ctx context.Context) (proto.DiskReport, error) {
 			rep.BuildCache += vol.Size
 		case docker.Managed(vol.Labels):
 			rep.AppsData += vol.Size
+			rep.Data = append(rep.Data, proto.DiskData{Volume: vol.Name, Environment: vol.Labels["stackstead.environment"], Restore: vol.Labels["stackstead.restore"], Bytes: vol.Size})
 		default:
 			rep.Other += vol.Size
 			other[strings.ToLower(vol.Name)] = true
 		}
 	}
+	for id, n := range wrote {
+		rep.Data = append(rep.Data, proto.DiskData{Service: id, Environment: envOf[id], Bytes: n})
+	}
+	slices.SortFunc(rep.Data, func(a, b proto.DiskData) int {
+		return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), strings.Compare(a.Volume+a.Service, b.Volume+b.Service))
+	})
 	rep.BuildCache += du.BuildCache
 	var unique int64
 	for _, img := range du.Images {
@@ -424,6 +456,9 @@ func (r *Reconciler) DiskReport(ctx context.Context) (proto.DiskReport, error) {
 		case imageUnused:
 			rep.Unused += img.Unique
 			rep.Clearable = append(rep.Clearable, proto.DiskItem{ID: img.ID, Name: imageName(img), Bytes: img.Unique})
+		case imageLeft:
+			rep.Other += img.Unique
+			rep.Clearable = append(rep.Clearable, proto.DiskItem{ID: img.ID, Name: imageName(img), Bytes: img.Unique, Unsure: true})
 		case imageOther:
 			rep.Other += img.Unique
 			if len(img.Refs) == 0 {
