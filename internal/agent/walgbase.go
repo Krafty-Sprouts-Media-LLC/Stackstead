@@ -32,7 +32,26 @@ import (
 const (
 	walgInBeside     = "/stackstead/wal-g"
 	walgConfigBeside = "/run/stackstead/walg.json"
+	walgCABeside     = "/run/stackstead/ca.pem"
 )
+
+// caBundles are where a server keeps the certificate authorities it trusts:
+// Debian and Ubuntu, the Red Hat family, SUSE, Alpine.
+var caBundles = []string{"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem"}
+
+// trustStorage gives a one-off that runs WAL-G in a database's image the
+// authorities this server trusts. The official Debian images of PostgreSQL
+// hold none, so WAL-G there refused every https storage ("certificate signed
+// by unknown authority") and no base backup was ever taken (#2227).
+func trustStorage(o *docker.OneShot) {
+	for _, f := range caBundles {
+		if b, err := os.ReadFile(f); err == nil && len(b) > 0 {
+			o.Files[walgCABeside] = b
+			o.Env = append(o.Env, "SSL_CERT_FILE="+walgCABeside)
+			return
+		}
+	}
+}
 
 // Besider describes a running container for a one-off that works beside it
 // (docker.Driver.Beside).
@@ -200,6 +219,7 @@ func (r *Reconciler) basePush(ctx context.Context, db *proto.DBRef, env []string
 		BlkioWeight: 100,
 		Labels:      map[string]string{"stackstead.walg": "base", docker.LabelJob: "base-backup"},
 	}
+	trustStorage(&o)
 	// PostgreSQL ends a base backup only once its last change is copied to the
 	// spool; when it cannot copy (its folder is gone), WAL-G waits for ever
 	// and the server's one backup slot with it (#1950). Watched, such a base

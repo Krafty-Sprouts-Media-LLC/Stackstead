@@ -721,6 +721,15 @@ func (r *Reconciler) liveDatabase(ctx context.Context, repo proto.Repo, pw []byt
 	return w.engine
 }
 
+// waitOf is how long a job that removes restore points waits for the storage
+// to itself: a prune, once a week, its turn; anything else runs again soon.
+func waitOf(b *proto.BackupJob) string {
+	if b.Prune {
+		return lockWait
+	}
+	return shortLockWait
+}
+
 // forget applies retention to the job's service (or the platform), keeping
 // points kept for good and undo points; prune frees space when asked. A
 // retention forget runs with --json and returns the full names of the
@@ -738,7 +747,7 @@ func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) 
 			}
 			args = append(args, id)
 		}
-		_, err := r.Restic.Run(ctx, b.Repo, pw, args, nil, nil, io.Discard)
+		_, err := r.Restic.RunAlone(ctx, b.Repo, pw, args, waitOf(b), io.Discard)
 		return nil, err
 	}
 	if b.All {
@@ -749,7 +758,7 @@ func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) 
 			// Without rules, forget would keep only points kept for good.
 			return nil, errors.New("the job gave no rule for which restore points to keep")
 		}
-		_, err := r.Restic.Run(ctx, b.Repo, pw, []string{"prune"}, nil, nil, io.Discard)
+		_, err := r.Restic.RunAlone(ctx, b.Repo, pw, []string{"prune"}, waitOf(b), io.Discard)
 		return nil, err
 	}
 	args := []string{"forget", "--json"}
@@ -773,7 +782,7 @@ func (r *Reconciler) forget(ctx context.Context, b *proto.BackupJob, pw []byte) 
 		args = append(args, "--prune")
 	}
 	var out bytes.Buffer
-	if _, err := r.Restic.Run(ctx, b.Repo, pw, args, nil, nil, &out); err != nil {
+	if _, err := r.Restic.RunAlone(ctx, b.Repo, pw, args, waitOf(b), &out); err != nil {
 		return nil, err
 	}
 	return removedOf(out.Bytes()), nil
@@ -818,7 +827,7 @@ func (r *Reconciler) forgetAll(ctx context.Context, b *proto.BackupJob, pw []byt
 	if len(names) == 0 {
 		return nil, nil
 	}
-	if _, err := r.Restic.Run(ctx, b.Repo, pw, append(args, names...), nil, nil, io.Discard); err != nil {
+	if _, err := r.Restic.RunAlone(ctx, b.Repo, pw, append(args, names...), waitOf(b), io.Discard); err != nil {
 		return nil, err
 	}
 	return names, nil

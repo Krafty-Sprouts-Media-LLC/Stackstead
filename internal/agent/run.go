@@ -265,6 +265,9 @@ func Run(ctx context.Context, o RunOptions) error {
 		hello.ProtocolLevel = proto.ProtocolLevel
 		hello.DockerVersion = o.DockerVersion
 		rec.Logf = o.Logf
+		if p, ok := rec.Proxy.(*Proxy); ok {
+			p.Logf = o.Logf
+		}
 		go rec.Loop(ctx, HealEvery)
 		go rec.KeepLease(ctx)
 		go rec.ServeMoveEnd(ctx)

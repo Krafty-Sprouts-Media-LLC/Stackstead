@@ -614,7 +614,7 @@ func TestForgetByIDs(t *testing.T) {
 		t.Fatalf("forget failed: %s", res.Message)
 	}
 	got := strings.Join(h.f.find("forget")[0].o.Cmd, " ")
-	if got != "forget --retry-lock 30m -- aaa11111 bbb22222" {
+	if got != "forget --retry-lock 1m -- aaa11111 bbb22222" {
 		t.Fatalf("forget args = %q", got)
 	}
 }
@@ -1419,5 +1419,59 @@ func TestRestoreOfAnOldDumpKeepsTheLiveDatabase(t *testing.T) {
 		if !names["items"] || !names["shop/items"] {
 			t.Fatalf("tables = %+v", res.Backup.Tables)
 		}
+	}
+}
+
+// #2228: a lock left by a killed backup. Retention does not wait half an hour
+// behind it with the server's one slot: it waits a minute, clears what is dead
+// and tries once more. One a live restic holds stays, and is said.
+func TestRetentionClearsALockLeftBehind(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		h := newHelperWorld(t)
+		locked := true
+		h.f.answer = func(args []string, _ []byte) (string, error) {
+			switch args[0] {
+			case "backup":
+				return `{"message_type":"summary","snapshot_id":"` + strings.Repeat("c", 64) + `","data_added":1}` + "\n", nil
+			case "unlock":
+				locked = live
+			case "forget":
+				if locked {
+					return "half an answer", &docker.ExitError{Code: 11, Stderr: "unable to create lock in backend: repository is already locked by PID 1 on x"}
+				}
+				return "[]", nil
+			}
+			return "", nil
+		}
+		res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte("{}"), Tags: []string{"service:svc1"}, Keep: &proto.Retention{Daily: 7}})
+		var did []string
+		for _, w := range []string{"forget", "unlock"} {
+			for _, c := range h.f.find(w) {
+				did = append(did, strings.Join(c.o.Cmd[:min(3, len(c.o.Cmd))], " "))
+			}
+		}
+		if got := strings.Join(did, "; "); got != "forget --retry-lock 1m; forget --retry-lock 1m; unlock" {
+			t.Errorf("live %v: ran %s", live, got)
+		}
+		if !res.OK || strings.Contains(res.Detail, "Retention did not run") != live {
+			t.Errorf("live %v: %+v", live, res)
+		}
+	}
+}
+
+// The weekly prune clears what is dead too, then waits its turn.
+func TestPruneWaitsItsTurnOnlyBehindALiveLock(t *testing.T) {
+	h := newHelperWorld(t)
+	h.f.answer = func(args []string, _ []byte) (string, error) {
+		if args[0] == "prune" && args[2] == "1m" {
+			return "", &docker.ExitError{Code: 11, Stderr: "repository is already locked"}
+		}
+		return "", nil
+	}
+	if res := h.job(proto.JobBackupForget, proto.BackupJob{Prune: true}); !res.OK {
+		t.Fatalf("prune: %+v", res)
+	}
+	if p := h.f.find("prune"); len(p) != 2 || p[1].o.Cmd[2] != "30m" || len(h.f.find("unlock")) != 1 {
+		t.Fatalf("prunes %d, unlocks %d", len(p), len(h.f.find("unlock")))
 	}
 }

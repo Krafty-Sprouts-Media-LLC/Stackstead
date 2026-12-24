@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -69,6 +70,11 @@ const pitrPrefix = "stackstead/wal/db1/0a1b"
 func newBaseWorld(t *testing.T) (*helperWorld, *besideDocker, *walgCalls) {
 	t.Helper()
 	h := newHelperWorld(t)
+	ca := filepath.Join(t.TempDir(), "ca.crt")
+	if err := os.WriteFile(ca, []byte("authorities"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(agent.SetCABundles(ca))
 	b := &besideDocker{dbDocker: h.d}
 	h.d.execOut = func(cmd []string) (string, bool) {
 		if strings.Contains(strings.Join(cmd, " "), "show data_directory") {
@@ -127,11 +133,13 @@ func TestBaseBackupBesideTheDatabase(t *testing.T) {
 		t.Fatalf("mounts = %+v", o.Mounts)
 	}
 	// Secrets only in the root-only file: never the environment or command.
-	if !slices.Equal(o.Env, []string{"HOME=/tmp"}) {
+	// The server's certificate authorities go with them: the database's image
+	// may hold none (#2227).
+	if !slices.Equal(o.Env, []string{"HOME=/tmp", "SSL_CERT_FILE=/run/stackstead/ca.pem"}) {
 		t.Fatalf("env = %v", o.Env)
 	}
-	if len(o.Files) != 1 {
-		t.Fatalf("files = %v", len(o.Files))
+	if len(o.Files) != 2 || string(o.Files["/run/stackstead/ca.pem"]) != "authorities" {
+		t.Fatalf("files = %v, authorities %q", len(o.Files), o.Files["/run/stackstead/ca.pem"])
 	}
 	var cfg map[string]string
 	if err := json.Unmarshal(o.Files["/run/stackstead/walg.json"], &cfg); err != nil {

@@ -416,8 +416,8 @@ type ContainerStats struct {
 type CertState struct {
 	Host      string    `json:"host"`
 	Issuer    string    `json:"issuer,omitempty"`
-	NotAfter  time.Time `json:"notAfter"`
-	LastError string    `json:"lastError,omitempty"`
+	NotAfter  time.Time `json:"notAfter,omitzero"`   // none: no certificate
+	LastError string    `json:"lastError,omitempty"` // why there is none; empty while it is being issued
 }
 
 // JobKind names a deploy step.

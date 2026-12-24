@@ -7,9 +7,12 @@ package agent
 // (docker.OneShot.Files), never in its environment or command line.
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
@@ -41,8 +44,14 @@ const (
 )
 
 // lockWait is how long restic waits for another server's lock on a shared
-// repository (retention, prune) before it gives up.
-const lockWait = "30m"
+// repository before it gives up. shortLockWait is for what may as well run
+// later (retention, removing restore points): it holds the server's one backup
+// slot meanwhile, and waiting 30 minutes after every backup left most of them
+// no time at all (#2228).
+const (
+	lockWait      = "30m"
+	shortLockWait = "1m"
+)
 
 // locking are the commands that take a repository lock.
 var locking = map[string]bool{"backup": true, "forget": true, "prune": true, "tag": true, "restore": true,
@@ -51,7 +60,7 @@ var locking = map[string]bool{"backup": true, "forget": true, "prune": true, "ta
 // WithLockWait adds --retry-lock to a command that takes a lock: every server
 // of a workspace writes to the same repository.
 func WithLockWait(args []string) []string {
-	if len(args) == 0 || !locking[args[0]] {
+	if len(args) == 0 || !locking[args[0]] || slices.Contains(args, "--retry-lock") {
 		return args
 	}
 	return append([]string{args[0], "--retry-lock", lockWait}, args[1:]...)
@@ -86,6 +95,37 @@ func (r *Restic) Run(ctx context.Context, repo proto.Repo, password []byte, args
 func (r *Restic) AddKey(ctx context.Context, repo proto.Repo, password, newPassword []byte, stdout io.Writer) (string, error) {
 	return r.run(ctx, repo, password, map[string][]byte{resticNewPasswordFile: newPassword}, nil,
 		[]string{"key", "add", "--new-password-file", resticNewPasswordFile}, nil, nil, stdout)
+}
+
+// RunAlone runs a command that needs the repository to itself (forget, prune),
+// waiting at most wait for its lock. When another holds it, the locks left by
+// something that died are cleared and it is tried once more: a killed backup
+// leaves its lock behind, and nothing else ever takes it away (#2228).
+// "restic unlock" removes only a lock not renewed for 30 minutes, and a running
+// restic renews its own every 5, so a live one stays.
+func (r *Restic) RunAlone(ctx context.Context, repo proto.Repo, password []byte, args []string, wait string, stdout io.Writer) (string, error) {
+	try := func(wait string) (string, error) {
+		var out bytes.Buffer
+		stderr, err := r.Run(ctx, repo, password, append([]string{args[0], "--retry-lock", wait}, args[1:]...), nil, nil, &out)
+		if err == nil {
+			_, err = stdout.Write(out.Bytes())
+		}
+		return stderr, err
+	}
+	stderr, err := try(shortLockWait)
+	if !lockHeld(err) {
+		return stderr, err
+	}
+	if _, uerr := r.Run(ctx, repo, password, []string{"unlock"}, nil, nil, io.Discard); uerr != nil {
+		return stderr, err // the lock is what stopped it: that is said
+	}
+	return try(wait)
+}
+
+// lockHeld says whether restic gave up because another holds the lock.
+func lockHeld(err error) bool {
+	var ee *docker.ExitError
+	return errors.As(err, &ee) && (ee.Code == 11 || strings.Contains(ee.Stderr, "already locked"))
 }
 
 func (r *Restic) run(ctx context.Context, repo proto.Repo, password []byte, extra map[string][]byte, entrypoint, args []string, mounts []docker.Mount, stdin io.Reader, stdout io.Writer) (string, error) {

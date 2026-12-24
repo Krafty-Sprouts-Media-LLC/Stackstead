@@ -90,6 +90,9 @@ func TestRestoreToASecondOnTheCopysVolumes(t *testing.T) {
 	if !slices.Contains(fetch.Env, "BASE="+restoreBase) || !slices.Contains(fetch.Env, "TL=00000001") {
 		t.Fatalf("fetch env = %v", fetch.Env)
 	}
+	if !slices.Contains(fetch.Env, "SSL_CERT_FILE=/run/stackstead/ca.pem") || string(fetch.Files["/run/stackstead/ca.pem"]) != "authorities" {
+		t.Fatalf("the fetch does not trust the storage: env %v", fetch.Env)
+	}
 	if got := string(fetch.Files["/run/stackstead/wal-files"]); got != "000000010000000000000003\n000000010000000000000004\n000000010000000000000005\n" {
 		t.Fatalf("files = %q", got)
 	}
