@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.2] - 2026-12-24
+
+Bug fixes: Compose imports, a server's security updates, and messages. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **Security updates** are no longer said to be off (#1342) when the server's settings turn them on in apt's block form.
