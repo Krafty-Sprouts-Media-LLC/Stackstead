@@ -35,7 +35,7 @@ type stacksteadBlock struct {
 func readBlocks(p *ImportPlan, file []byte) map[string]stacksteadBlock {
 	var doc struct {
 		Services map[string]struct {
-			Block map[string]any `yaml:"x-stackstead"`
+			Block any `yaml:"x-stackstead"`
 		} `yaml:"services"`
 	}
 	out := map[string]stacksteadBlock{}
@@ -43,9 +43,19 @@ func readBlocks(p *ImportPlan, file []byte) map[string]stacksteadBlock {
 		return out
 	}
 	for name, svc := range doc.Services {
+		if svc.Block == nil {
+			continue
+		}
+		// One written as something else is said, and the other services' blocks
+		// still apply (#1465).
+		block, ok := svc.Block.(map[string]any)
+		if !ok {
+			p.note(Warn, "%s: its x-stackstead block must be a list of settings, such as schedule: \"*/5 * * * *\"; it was not applied.", name)
+			continue
+		}
 		var b stacksteadBlock
-		for _, k := range sortedKeys(svc.Block) {
-			v := svc.Block[k]
+		for _, k := range sortedKeys(block) {
+			v := block[k]
 			switch k {
 			case "one-copy-at-a-time":
 				on, ok := v.(bool)
@@ -78,7 +88,7 @@ func readBlocks(p *ImportPlan, file []byte) map[string]stacksteadBlock {
 				}
 				c, err := services.ParseSchedule(s)
 				if err != nil {
-					p.note(Warn, "%s: x-stackstead: schedule %q is not a schedule. %s It was not applied, so %s is kept running.", name, s, err.Error(), name)
+					p.note(Warn, "%s: x-stackstead: schedule %q is not a schedule. %s It was not applied, so %s is kept running.", name, cutShort(s), err.Error(), name)
 					continue
 				}
 				b.Schedule = c
@@ -89,6 +99,15 @@ func readBlocks(p *ImportPlan, file []byte) map[string]stacksteadBlock {
 		out[name] = b
 	}
 	return out
+}
+
+// cutShort is a value from the file as a message shows it: its first 80
+// characters, never a page of it.
+func cutShort(s string) string {
+	if r := []rune(s); len(r) > 80 {
+		return string(r[:80]) + "…"
+	}
+	return s
 }
 
 // applyBlocks sets each planned service's copy and group from its block, and
@@ -116,7 +135,7 @@ func applyBlocks(p *ImportPlan, file []byte) {
 		}
 		name, err := services.CheckName(b.Group)
 		if err != nil {
-			p.note(Warn, "%s: deploy-group %q is not a name Stackstead can use; the service was not put in a group.", ps.Name, b.Group)
+			p.note(Warn, "%s: deploy-group %q is not a name Stackstead can use; the service was not put in a group.", ps.Name, cutShort(b.Group))
 			continue
 		}
 		ps.Group = name

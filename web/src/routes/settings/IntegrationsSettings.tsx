@@ -1,4 +1,4 @@
-// Settings, Integrations: the Cloudflare connector (tested with Cloudflare
+// The connections panel of Settings, General: the Cloudflare connector (tested with Cloudflare
 // before it is saved; it lists the domains it covers), registry logins for
 // private images (tested with an image when given one), and the workspace's
 // app domain, which needs Cloudflare for its wildcard certificate. Owners and

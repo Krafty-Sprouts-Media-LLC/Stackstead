@@ -356,7 +356,7 @@ function FromImage({
 						) : login ? (
 							<>
 								Signs in to {host} as {login.meta.username || 'the saved user'}, with the login saved in
-								Settings, Integrations.
+								Settings, General.
 							</>
 						) : (
 							<>

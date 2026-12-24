@@ -105,7 +105,7 @@ It counts the addresses of the apps you can see. When Stackstead cannot read the
 With Cloudflare connected, Stackstead creates or fixes the DNS record when you add a domain, and gets certificates through DNS.
 
 1. In Cloudflare, open **My Profile, API Tokens** and create a token with **Zone, Zone, Read** and **Zone, DNS, Edit**, for the zones you want Stackstead to use.
-2. In Stackstead, open **Settings, General** and choose **Connect Cloudflare** (owners and admins).
+2. In Stackstead, open **Settings, General**, and beside Cloudflare choose **Connect** (owners and admins).
 3. Paste the token and choose **Test and connect**. Stackstead tests it with Cloudflare before saving it, by adding and removing a test record.
 
 You see *Cloudflare is connected. It covers 2 domains.* and the list of domains, each with **Can edit**. The token is stored encrypted on the control server and never shown again.
@@ -120,10 +120,10 @@ If you change a record Stackstead made, it leaves it alone and says so on the ad
 
 Instead of sslip.io, apps can get addresses under one domain of yours, for example `booking-api.apps.example.com`, with one wildcard certificate. This needs Cloudflare connected, because the wildcard certificate is checked through its DNS.
 
-1. In **Settings, General**, under **App domain**, enter a domain in a zone Cloudflare covers, for example `apps.example.com`.
-2. Choose **Use this domain**.
+1. In **Settings, General**, under **Address for new apps**, enter a domain in a zone Cloudflare covers, for example `apps.example.com`.
+2. Save it.
 
-It says *Apps now get addresses under apps.example.com, for example web.apps.example.com. The wildcard certificate is on its way.* Existing apps move to it with their next deploy; an app in `staging` becomes `booking-api-staging.apps.example.com`. **Use temporary addresses** goes back to sslip.io. Your own domains on single apps are not changed either way.
+It says *Apps now get addresses under apps.example.com, for example web.apps.example.com. The wildcard certificate is on its way.* Existing apps move to it with their next deploy; an app in `staging` becomes `booking-api-staging.apps.example.com`. Empty the field to go back to sslip.io. Your own domains on single apps are not changed either way.
 
 ## If it doesn't work
 

@@ -91,7 +91,7 @@ export function useGeneral(): { lines: Line[]; dialogs: React.ReactNode } {
 			k: 'registries',
 			label: 'Registry logins',
 			type: 'custom',
-			tip: 'For private images. Each login is tested with a test image. Tokens are never shown again after saving. (They move to each app’s Code & build when an app’s Settings are rebuilt.)',
+			tip: 'For private images. Each login is tested with a test image. Tokens are never shown again after saving.',
 			render: () => (
 				<span className="flex min-w-0 items-center gap-3">
 					<span className={registries.length ? 'min-w-0 truncate' : 'text-ink-3'}>

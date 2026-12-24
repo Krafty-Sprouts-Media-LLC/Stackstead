@@ -128,6 +128,17 @@ func TestScheduleFromTheBlockIsShown(t *testing.T) {
 	}
 }
 
+// A database Stackstead runs is not said to run on a schedule: it ignores one (#1465).
+func TestAManagedDatabaseIsNotSaidToBeScheduled(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  db:\n    image: postgres:18\n    x-stackstead:\n      schedule: '*/5 * * * *'\n",
+		"Dockerfile":   dockerfileApp,
+	}))
+	if d := part(t, p, "db"); d.Kind != KindDatabase || strings.Contains(d.What, "schedule") {
+		t.Errorf("db = %s, %q", d.Kind, d.What)
+	}
+}
+
 // A part whose shared memory is as large as the memory Add an app would give
 // it is offered the next size up, and says its shared memory (#1719).
 func TestMemoryOfferedAboveSharedMemory(t *testing.T) {

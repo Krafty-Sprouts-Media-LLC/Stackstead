@@ -659,13 +659,13 @@ func whyUnread(ref string, err error) string {
 	var pr *registry.Problem
 	switch {
 	case errors.Is(err, registry.ErrRateLimited):
-		return server + " is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, Integrations, which lifts the limit."
+		return server + " is limiting how often Stackstead may read it right now. Wait a few minutes, or save a login for it in Settings, General, which lifts the limit."
 	case errors.Is(err, registry.ErrAuth):
 		if server == "Docker Hub" {
 			// Docker Hub asks for a login for a name it does not have too (#1927).
-			return "Docker Hub asked for a login before it shows `" + ref + "`. It says that for an image that does not exist too, so check its name first; if it is private, save a login for Docker Hub in Settings, Integrations, then read it again."
+			return "Docker Hub asked for a login before it shows `" + ref + "`. It says that for an image that does not exist too, so check its name first; if it is private, save a login for Docker Hub in Settings, General, then read it again."
 		}
-		return server + " asked for a login before it shows `" + ref + "`. Save one for it in Settings, Integrations, then read it again."
+		return server + " asked for a login before it shows `" + ref + "`. Save one for it in Settings, General, then read it again."
 	case errors.Is(err, registry.ErrNotFound):
 		return "The image `" + ref + "` cannot be found on " + server + ". Check its name and tag."
 	case errors.Is(err, registry.ErrPlatform):

@@ -14,7 +14,6 @@ import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Dot, type DotTone } from '@/components/dot'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { Problem } from '@/components/problem'
 import { Button } from '@/components/ui/button'
 import {
 	DropdownMenu,
@@ -23,6 +22,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { WARNING_BUTTON, Warning } from '@/components/warning'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
@@ -378,7 +378,7 @@ export function AppTop({
 				envs={envs}
 				current={current}
 				hrefFor={(e) => `${base}${tab === 'overview' ? '' : `/${tab}`}?env=${encodeURIComponent(e.name)}`}
-				className="mt-4"
+				className="mb-5"
 			/>
 
 			{dev && current && (
@@ -423,8 +423,9 @@ export function CopyNotice({
 	const production = envs.find(isProduction)
 	return (
 		<div className={className}>
-			<Problem
+			<Warning
 				tone="idea"
+				icon="branch"
 				title={`You are looking at ${current.name}`}
 				cause={
 					<>
@@ -435,14 +436,11 @@ export function CopyNotice({
 				}
 			>
 				{production && (
-					<Go
-						href={hrefFor(production)}
-						className="inline-flex h-7 items-center rounded-lg border border-line-strong bg-surface px-2.5 text-ui font-medium hover:bg-sunken"
-					>
+					<Go href={hrefFor(production)} className={WARNING_BUTTON}>
 						Back to production
 					</Go>
 				)}
-			</Problem>
+			</Warning>
 		</div>
 	)
 }
