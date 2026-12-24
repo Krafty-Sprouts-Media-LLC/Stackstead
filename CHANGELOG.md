@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-24
+
+Fixes a site that could stay without its HTTPS certificate, and backups that were skipped as busy. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **Backups no longer crawl after one was cut short** (#2228). A backup stopped half way, as by an update, left the storage locked; every backup after it then waited 30 minutes to tidy up, until most were skipped as "busy with other backups". Such a lock is now cleared by itself. It starts once each server's helper has updated.
