@@ -42,6 +42,7 @@ import {
 	titleOf,
 	whenAt,
 } from '@/routes/apps/deploy-words'
+import { PromoteDialog } from '@/routes/apps/part/DeployDialog'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -459,6 +460,7 @@ export function AppDeployments({
 	const refresh = useRefreshService()
 	const [filter, setFilter] = useState<Filter>('all')
 	const [rolling, setRolling] = useState(false)
+	const [promoting, setPromoting] = useState(false)
 	const [pick, setPick] = useState<string | null>(null)
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState('')
@@ -487,6 +489,11 @@ export function AppDeployments({
 	const titles = new Map(everything.map((e) => [e.id, titleOf(e, nameOf, env?.services.length)]))
 	const back = earlier.filter(canRollBack)
 	const rollTarget = back.find((e) => e.id === pick)
+	// A part is promoted to the app's other copies; a pull request's preview gives and takes nothing (#1306).
+	const others = p.environments
+		.filter((e) => e.id !== env?.id && !e.pullRequest)
+		.sort((a, b) => Number(!!b.production) - Number(!!a.production))
+	const promotable = live && !env?.pullRequest ? (env?.services ?? []).filter((x) => x.kind === 'app') : []
 	const rows = runsRows(
 		[...(env?.services ?? [])]
 			.sort((a, b) => Number(b.kind === 'app') - Number(a.kind === 'app'))
@@ -599,6 +606,11 @@ export function AppDeployments({
 							>
 								Roll back…
 							</Button>
+							{others.length > 0 && promotable.length > 0 && (
+								<Button variant="outline" onClick={() => setPromoting(true)}>
+									Promote…
+								</Button>
+							)}
 							<Jump href={settingsHref}>Deployment settings</Jump>
 						</div>
 					)}
@@ -651,6 +663,10 @@ export function AppDeployments({
 
 			<FormError>{error}</FormError>
 			{all.isError && <p className="text-ink-2">The deployments could not be read. {all.error.message}</p>}
+
+			{promoting && env && (
+				<PromoteDialog open onOpenChange={setPromoting} parts={promotable} from={env.name} targets={others} />
+			)}
 
 			{rolling && canDeploy && (
 				<RollBack

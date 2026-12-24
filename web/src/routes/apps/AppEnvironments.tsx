@@ -134,7 +134,7 @@ export function AppEnvironments({
 										<Button
 											size="sm"
 											disabled
-											title="Promoting a whole copy is coming soon. A part is promoted from its deploys."
+											title="Promoting a whole copy is coming soon. One part is promoted from Deployments."
 										>
 											Promote
 											<span className="text-tag font-normal">Coming soon</span>

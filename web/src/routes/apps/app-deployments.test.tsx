@@ -2,6 +2,7 @@
 // runs and when a push deploys; a deploy that is going is a strip; earlier deploys
 // are grouped by day with All / Code / Settings; each row opens its deployment.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
@@ -259,6 +260,38 @@ describe('Deployments tab, Live now', () => {
 		)
 		expect(screen.getByRole('button', { name: 'Deploy' })).toBeTruthy()
 		expect(screen.getByRole('heading', { level: 1, name: 'Deployments' })).toBeTruthy()
+	})
+
+	it('promotes one part to the app’s other copy, with the exact version (#2198)', async () => {
+		const env = project.environments[0]
+		const production = {
+			...env,
+			id: 'e2',
+			name: 'live-copy',
+			production: true,
+			services: env.services.filter((x) => x.name === 'Web').map((x) => ({ ...x, id: 'web2' })),
+		}
+		const calls = api('developer', [code], {
+			[`GET ${W}/projects`]: { body: { projects: [{ ...project, environments: [env, production] }] } },
+			[`GET ${W}/environments/e2/staged`]: { body: { changes: [] } },
+			[`POST ${W}/services/web1/promote`]: { body: {} },
+		})
+		renderAt(`/w1/apps/telema/deployments?env=${env.name}`)
+		await userEvent.click(await screen.findByRole('button', { name: 'Promote…' }))
+		const ask = await screen.findByRole('alertdialog', { name: 'Promote Web to live-copy?' })
+		await userEvent.click(within(ask).getByRole('button', { name: 'Promote to live-copy' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path === `${W}/services/web1/promote`)?.body).toEqual({
+				toEnvironmentId: 'e2',
+			}),
+		)
+	})
+
+	it('offers no Promote when the app has one copy', async () => {
+		api('developer', [code])
+		renderAt('/w1/apps/telema/deployments')
+		await screen.findByRole('button', { name: 'Roll back…' })
+		expect(screen.queryByRole('button', { name: 'Promote…' })).toBeNull()
 	})
 
 	it('offers a viewer neither', async () => {
