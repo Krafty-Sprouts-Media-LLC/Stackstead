@@ -180,7 +180,8 @@ export function waitWords(a: Address | undefined): {
 		return {
 			intro:
 				a.dns.state === 'proxied-cloudflare'
-					? `${a.host} already goes through Cloudflare’s proxy: nothing to add.`
+					? // The proof over port 80 can fail behind the proxy; through DNS it does not (#2023).
+						`${a.host} already goes through Cloudflare’s proxy: nothing to add. If the certificate is not made in a few minutes, connect its Cloudflare zone in Settings, General, or set its record to DNS only until it is.`
 					: `${a.host}’s DNS already points to this server: nothing to add.`,
 			record: null,
 			copy: null,

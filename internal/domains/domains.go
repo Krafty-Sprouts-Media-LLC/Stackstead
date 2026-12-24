@@ -345,6 +345,28 @@ func DNSWarnings(r Resolver) deploys.Check {
 	}
 }
 
+// ServerCert is the certificate a server's web proxy last reported for a
+// domain of the workspace, or nil when it has none that works.
+func ServerCert(ctx context.Context, q db.Querier, wsID uuid.UUID, host string) (*proto.CertState, error) {
+	var raw []byte
+	err := q.QueryRow(ctx, `select cert from domains where workspace_id = $1 and lower(host) = lower($2) and cert is not null
+		order by created_at limit 1`, wsID, host).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var c proto.CertState
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return nil, err
+	}
+	if c.LastError != "" || c.NotAfter.IsZero() {
+		return nil, nil
+	}
+	return &c, nil
+}
+
 // SaveCerts stores the certificate state a server's proxy reported. It
 // reports whether a main address there started or stopped working over
 // HTTPS, which changes where the other addresses send visitors, so the

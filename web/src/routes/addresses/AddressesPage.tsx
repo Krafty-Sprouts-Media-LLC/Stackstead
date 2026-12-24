@@ -496,9 +496,13 @@ function Opened({
 				<div>
 					<dt className="text-note text-ink-3">Certificate</dt>
 					<dd className={cn('text-lg font-semibold', certWarn(c) && 'text-warn-ink')}>
-						{days != null ? `${days} days left` : 'Not known yet'}
+						{days != null ? `${days} days left` : c.certMissing ? 'None on the server' : 'Not known yet'}
 					</dd>
-					<dd className="text-note text-ink-3">Renews by itself at 30, Let’s Encrypt</dd>
+					<dd className="text-note text-ink-3">
+						{days == null && c.certMissing
+							? 'Let’s Encrypt could not check the domain yet'
+							: 'Renews by itself at 30, Let’s Encrypt'}
+					</dd>
 				</div>
 			</dl>
 

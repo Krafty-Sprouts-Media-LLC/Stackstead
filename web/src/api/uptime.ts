@@ -19,6 +19,8 @@ export interface UptimeCheck {
 	serviceId: string
 	serviceName: string
 	certExpiresAt: string | null
+	/** The server's web proxy has no certificate that works for it; absent from older servers. */
+	certMissing?: boolean
 	state: CheckState
 	lastAt: string | null
 	lastStatus: number | null
@@ -49,6 +51,8 @@ export interface CheckDetail {
 	serviceId: string
 	serviceName: string
 	certExpiresAt: string | null
+	/** The server's web proxy has no certificate that works for it; absent from older servers. */
+	certMissing?: boolean
 	results: CheckResult[]
 	incidents: Incident[]
 }

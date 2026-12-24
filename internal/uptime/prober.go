@@ -7,6 +7,7 @@ package uptime
 // would look down.
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -24,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 )
 
@@ -55,6 +57,8 @@ type Prober struct {
 	Cause func(ctx context.Context, ws, svc, server uuid.UUID, kind string, began time.Time, address string) *alerts.Cause
 	// RootCAs are the roots certificates are checked against (nil: the system's).
 	RootCAs *x509.CertPool
+	// Proxied says an IP is Cloudflare's proxy; nil asks its published ranges.
+	Proxied func(net.IP) bool
 	// AllowPrivate lets checks reach private and local addresses (tests).
 	// Otherwise a domain pointing at the control server's own network is
 	// not visited: workspace admins choose domains, and a check must not
@@ -81,6 +85,7 @@ type result struct {
 	status  int
 	ms      int
 	err     string
+	todo    string // what to do about err, when the answer itself says it
 }
 
 func (p *Prober) now() time.Time {
@@ -282,7 +287,7 @@ func (p *Prober) one(ctx context.Context, c check, now time.Time) error {
 		Title:    "Site down: " + c.address,
 		What:     c.address + " did not answer properly twice in a row: " + r.err,
 		Matters:  "Visitors cannot use it.",
-		Todo:     "Open the check to see since when, then the app's logs.",
+		Todo:     cmp.Or(r.todo, "Open the check to see since when, then the app's logs."),
 		Link:     "/w/" + c.ws.String() + "/addresses?open=" + c.id.String(),
 		Cause:    cause,
 	})
@@ -430,6 +435,10 @@ func (p *Prober) probe(ctx context.Context, c check) result {
 	defer func() { _ = res.Body.Close() }()
 	r := result{status: res.StatusCode, ms: ms}
 	switch {
+	case res.StatusCode == 525 || res.StatusCode == 526:
+		// Cloudflare's own answers, when the domain goes through its proxy (#2023).
+		r.err = fmt.Sprintf("it answered %d: Cloudflare could not make a secure connection to the server, which has no valid certificate for this domain", res.StatusCode)
+		r.todo = "Connect this domain's Cloudflare zone in Settings, General, so Stackstead gets the certificate through DNS, which works behind Cloudflare's proxy. Or set the domain's record in Cloudflare to DNS only until the certificate is made."
 	case res.StatusCode >= 500:
 		r.err = fmt.Sprintf("it answered %d", res.StatusCode)
 	case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusGone:
@@ -474,6 +483,8 @@ func plainError(err error) string {
 // CertCheck reads every checked address's certificate and raises an
 // advisory alert when it ends in under 14 days, clearing it once renewed.
 // A certificate that is not valid at all fails the check itself (Site down).
+// Behind Cloudflare's proxy the one a visitor sees is Cloudflare's own, so the
+// server's is read as its web proxy reported it (#2023).
 func (p *Prober) CertCheck(ctx context.Context) error {
 	rows, err := p.Pool.Query(ctx, `select id, workspace_id, address from uptime_checks`)
 	if err != nil {
@@ -511,11 +522,25 @@ func (p *Prober) CertCheck(ctx context.Context) error {
 				issuer = certs[0].Issuer.Organization[0]
 			}
 		}
+		proxied := p.proxied(conn.RemoteAddr())
 		_ = conn.Close()
 		if len(certs) == 0 {
 			continue
 		}
 		ends := certs[0].NotAfter
+		if proxied {
+			own, err := domains.ServerCert(ctx, p.Pool, c.ws, name)
+			if err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			if own == nil {
+				_, err := p.Pool.Exec(ctx, `update uptime_checks set cert_expires_at = null where id = $1`, c.id)
+				errs = append(errs, err, p.Alerts.Clear(ctx, &c.ws, alerts.KindCertExpiring, c.id))
+				continue
+			}
+			ends, issuer = own.NotAfter, own.Issuer
+		}
 		if _, err := p.Pool.Exec(ctx, `update uptime_checks set cert_expires_at = $2 where id = $1`, c.id, ends); err != nil {
 			errs = append(errs, err)
 			continue
@@ -535,6 +560,18 @@ func (p *Prober) CertCheck(ctx context.Context) error {
 		}))
 	}
 	return errors.Join(errs...)
+}
+
+// proxied says whether an address answered from Cloudflare's proxy.
+func (p *Prober) proxied(a net.Addr) bool {
+	t, ok := a.(*net.TCPAddr)
+	if !ok {
+		return false
+	}
+	if p.Proxied != nil {
+		return p.Proxied(t.IP)
+	}
+	return domains.IsCloudflare(t.IP)
 }
 
 // certTodo says who renews a certificate: Stackstead renews the Let's
