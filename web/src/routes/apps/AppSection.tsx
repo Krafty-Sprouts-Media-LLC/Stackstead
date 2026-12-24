@@ -8,7 +8,7 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { appMapQuery } from '@/api/app-map'
-import { copyNamed, type Project, projectsQuery, serviceQuery } from '@/api/apps'
+import { copyNamed, copyQuery, type Project, projectsQuery, serviceQuery } from '@/api/apps'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
 import { Section } from '@/components/section'
@@ -197,6 +197,7 @@ function AppSectionView({
 	})
 
 	const base0 = `/${w.id}/apps/${p.slug ?? p.id}`
+	const keep = copyQuery(p, current)
 	const base = `${base0}/${section}`
 	const here = current && p.environments.length > 1 ? `${base}?env=${encodeURIComponent(current.name)}` : base
 
@@ -310,7 +311,7 @@ function AppSectionView({
 						appName={p.name}
 						canTick={atLeast(w.role, 'developer')}
 						hasDatabase={!!current?.services.some((x) => x.kind === 'database')}
-						variablesHref={`${base0}/variables`}
+						variablesHref={`${base0}/variables${keep && `?${keep}`}`}
 						overviewHref={
 							current && p.environments.length > 1
 								? `${base0}?env=${encodeURIComponent(current.name)}`

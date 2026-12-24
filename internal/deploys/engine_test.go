@@ -785,6 +785,23 @@ func TestChecks_NoAppAddress(t *testing.T) {
 	}
 }
 
+// #1692: an address read inside a default that is used is named too, and only
+// while the value comes out empty.
+func TestChecks_NoAppAddressInsideADefault(t *testing.T) {
+	f := setup(t)
+	e, _ := newEngine(t, f)
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": f.web, "name": "APP_URL", "value": "${SITE_URL:-${PUBLIC_URL}}", "expand": true})
+	req := deploys.Request{WorkspaceID: f.ws, Actor: dev, ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true}
+	ps, err := e.Check(context.Background(), req)
+	if err != nil || len(ps) != 1 || ps[0].Warning || !strings.Contains(ps[0].What, "no app address (PUBLIC_URL) for APP_URL") {
+		t.Fatalf("checks = %+v, %v; want the deploy held, naming PUBLIC_URL", ps, err)
+	}
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "SITE_URL", "value": "https://shop.example.com"})
+	if ps, err := e.Check(context.Background(), req); err != nil || len(ps) != 0 {
+		t.Fatalf("with SITE_URL set: checks = %+v, %v; want none", ps, err)
+	}
+}
+
 // #1236: a setting an imported Compose file writes with a variable is read
 // from the environment's variables at each deploy: setting the variable
 // changes the part's memory limit, and a value that can't be read holds the

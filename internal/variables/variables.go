@@ -394,6 +394,33 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 		}
 		return out
 	}
+	// nestedAddresses is emptyAddresses for a value that came out empty: it
+	// also names an address read inside a default that is used, as in
+	// ${SITE_URL:-${PUBLIC_URL}} with no SITE_URL (#1692).
+	nestedAddresses := func(n string, v val, under []val) []string {
+		out := emptyAddresses(n, v, under)
+		var r Reader
+		r.At = func(name, op, arg string) string {
+			var value string
+			var set bool
+			switch {
+			case name != n:
+				var f filledVal
+				f, set = filledOf(name)
+				value = f.value
+			case len(under) > 0:
+				value, _, _, _ = fill(n, under[len(under)-1], under[:len(under)-1])
+				set = true
+			}
+			if (op == "" || op == ":?" || op == "?") && name != n && IsAddress(name) && base[name] == "" && !slices.Contains(out, name) {
+				out = append(out, name)
+			}
+			filled, _ := Fill(op, arg, value, set, r.Read)
+			return filled
+		}
+		r.Read(v.value)
+		return out
+	}
 	// soft says whether a shared value lacks only values limited to other
 	// parts (away) or addresses (address): every reference that leaves it
 	// unfilled is one of these, none a value missing outright (#1242).
@@ -442,7 +469,11 @@ func Resolve(ctx context.Context, q db.Querier, box *secrets.Box, wsID, serviceI
 					softUnfilled = append(softUnfilled, n)
 				}
 			}
-			if empty := emptyAddresses(n, v, below[n]); len(empty) > 0 {
+			empty := emptyAddresses(n, v, below[n])
+			if value == "" {
+				empty = nestedAddresses(n, v, below[n])
+			}
+			if len(empty) > 0 {
 				noAddress = append(noAddress, n)
 				if n != "PUBLIC_URL" && slices.Contains(empty, "PUBLIC_URL") {
 					noAppAddress = append(noAppAddress, n)

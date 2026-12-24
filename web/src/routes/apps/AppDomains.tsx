@@ -383,7 +383,8 @@ export function AppDomains({
 
 	const add = async () => {
 		const name = typed.host
-		if (!target || !name) return
+		if (!target) return
+		if (!name) return addBox.current?.focus()
 		setBusy(true)
 		setError('')
 		try {

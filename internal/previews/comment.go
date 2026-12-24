@@ -8,7 +8,10 @@ package previews
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"strings"
 	"time"
 
@@ -16,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
@@ -113,7 +117,8 @@ func mdText(s string) string {
 // Comments writes the comment of each preview that changed since it was
 // last looked at. A running one whose comment gives no address yet (its
 // certificate or its address record is not there) is looked at again
-// once a minute, apart, so those never hold up the changed ones.
+// once a minute, apart, so those never hold up the changed ones; so is one
+// GitHub could not take just then (#1432).
 func (e *Engine) Comments(ctx context.Context) {
 	if e.Comment == nil {
 		return
@@ -121,7 +126,8 @@ func (e *Engine) Comments(ctx context.Context) {
 	for _, q := range []string{
 		`select id from previews where state not in ('new', 'off') and (comment_at is null or updated_at > comment_at)
 			order by updated_at, id limit 50`,
-		`select id from previews where state = 'running' and comment_at <= now() - interval '1 minute' and comment_said not like '%Address: %'
+		`select id from previews where comment_at <= now() - interval '1 minute' and (state = 'running' and comment_said not like '%Address: %'
+				or state not in ('new', 'off') and comment_said = '' and comment_problem <> '')
 			order by comment_at, id limit 20`,
 	} {
 		rows, err := e.Pool.Query(ctx, q)
@@ -140,6 +146,18 @@ func (e *Engine) Comments(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// passing says whether err is GitHub being unable to answer now (down, or a
+// rate limit), not a refusal. No answer at all counts only for an edit: a
+// new comment may have been written, and trying again would write a second.
+func passing(err error, edit bool) bool {
+	var gh *github.Error
+	if errors.As(err, &gh) {
+		return gh.Status >= 500 || gh.Status == http.StatusTooManyRequests || !gh.Until.IsZero()
+	}
+	var ne net.Error
+	return edit && errors.As(err, &ne)
 }
 
 // comment writes one preview's comment if what it says changed. A refusal
@@ -198,6 +216,9 @@ func (e *Engine) comment(ctx context.Context, id uuid.UUID) error {
 		e.logf("preview %s: comment not posted: %v", id, werr)
 		problem = clipText(werr.Error(), 300)
 		got = commentID
+		if passing(werr, commentID != 0) {
+			body = "" // not said: tried again in a minute
+		}
 	}
 	var keep *int64
 	if got != 0 {

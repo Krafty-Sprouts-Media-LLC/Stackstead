@@ -528,15 +528,20 @@ export function AppDeployments({
 	const rollTo = useRouterState({ select: (s) => (s.location.search as { roll?: string }).roll })
 	const asked = useRef('')
 	useEffect(() => {
-		if (!rollTo || asked.current === rollTo) return
-		const e = everything.find((x) => x.id === rollTo)
-		if (!e) return
+		if (!rollTo || asked.current === rollTo || !all.data) return
+		const e = all.data.find((x) => x.id === rollTo)
+		if (!e && all.isFetching) return // a list kept from before: the new one may have it
 		asked.current = rollTo
+		if (!e) {
+			// Newer deploys have pushed it out of the list, or it was another copy's (#1469).
+			toast.message('That deploy is not in this list any more. Choose one below to roll back to.')
+			return
+		}
 		if (canDeploy && canRollBack(e)) {
 			setPick(e.id)
 			setRolling(true)
 		}
-	}, [rollTo, everything, canDeploy])
+	}, [rollTo, all.data, all.isFetching, canDeploy])
 
 	const act = async (path: string, body: string, fail: string, e: Entry) => {
 		setBusy(true)

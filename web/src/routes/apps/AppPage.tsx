@@ -11,7 +11,13 @@ import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { type AppMap, appMapQuery } from '@/api/app-map'
-import { projectNotesQuery, projectsQuery, serviceQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import {
+	copyQuery,
+	projectNotesQuery,
+	projectsQuery,
+	serviceQuery,
+	workspaceDeploymentsQuery,
+} from '@/api/apps'
 import { movesQuery } from '@/api/imports'
 import { serviceMetricsQuery } from '@/api/observe'
 import { Glyph } from '@/components/glyph'
@@ -178,6 +184,8 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	// Dokploy move (any state, read from Imports; #1908). A new app from GitHub has nothing to bring.
 	const freshData = fromDokploy && parts.some((x) => x.kind === 'database' && x.status === 'new')
 	const base = `/${w.id}/apps/${p.slug ?? p.id}`
+	const kept = copyQuery(p, chosen)
+	const keep = kept && `?${kept}`
 	const lastReq = newestWhole(pubHour?.requests?.sum)
 	const rpm = lastReq != null && pubHour ? lastReq / ((pubHour.stepSeconds || 60) / 60) : undefined
 	// What runs is the part's own status, as Metrics says it: an open alert or a failed deploy
@@ -414,7 +422,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 							data-match="pair-2"
 							className="grid min-w-0 grid-cols-pair gap-5 @max-dash-m/page:grid-cols-pair-m @max-dash-m/page:gap-3.5 @max-pair/page:grid-cols-1"
 						>
-							<AppPerformance ws={w.id} app={p.slug ?? p.id} appName={p.name} parts={parts} />
+							<AppPerformance ws={w.id} app={p.slug ?? p.id} keep={keep} appName={p.name} parts={parts} />
 							<WhatHappened
 								ws={w.id}
 								app={p.slug ?? p.id}
@@ -423,6 +431,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								deploys={deps.data ?? []}
 								alerts={mine}
 								read={!!deps.data}
+								keep={keep}
 							/>
 						</div>
 					</>

@@ -10,11 +10,10 @@
 // "/" in it, so the dashboard never asks for a path outside the volume (the
 // control server refuses one anyway: internal/files Clean).
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import { type DragEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { appMapQuery } from '@/api/app-map'
-import type { Environment, Project } from '@/api/apps'
+import { copyQuery, type Environment, type Project } from '@/api/apps'
 import { coverageQuery, policiesQuery } from '@/api/backups'
 import { ApiError } from '@/api/client'
 import {
@@ -36,6 +35,7 @@ import {
 } from '@/api/files'
 import { Confirm } from '@/components/confirm'
 import { Glyph } from '@/components/glyph'
+import { Go } from '@/components/link'
 import { PlaceButton, Places } from '@/components/places'
 import { say } from '@/components/toast7'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -179,6 +179,7 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 
 	if (!env) return <p className="text-ink-2">This app has no environment yet, so it keeps no files.</p>
 	const server = env.serverName
+	const keep = copyQuery(p, env)
 	const loading = vols.some((v) => v.isPending)
 	const failed = vols.find((v) => v.isError)
 
@@ -205,13 +206,12 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 						<p className="mt-1 text-note text-ink-3">
 							<span data-match="f7-ext-where">{x.where}</span>. Browse it in its own dashboard; {p.name}{' '}
 							reaches it with its{' '}
-							<Link
-								to="/$ws/apps/$id/$section"
-								params={{ ws: w.id, id: p.slug ?? p.id, section: 'variables' }}
+							<Go
+								href={`/${w.id}/apps/${p.slug ?? p.id}/variables${keep && `?${keep}`}`}
 								className="font-medium text-brand hover:underline hover:underline-offset-3"
 							>
 								{storageWords}
-							</Link>
+							</Go>
 							.
 						</p>
 					</div>
