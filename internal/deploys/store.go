@@ -238,9 +238,23 @@ func SetStatus(ctx context.Context, q db.Querier, wsID, id uuid.UUID, s Status, 
 }
 
 // FailInterrupted marks every deployment still queued or running as failed,
-// with reason. The control server calls it when it starts, so a deploy cut
-// short by a restart does not look as if it is still going.
+// with reason; one whose new version was live already succeeded. The control
+// server calls it when it starts, so a deploy cut short by a restart does not
+// look as if it is still going.
 func FailInterrupted(ctx context.Context, q db.Querier, reason string) (int64, error) {
+	// Its new version was live already, and only the old copies were still to
+	// stop: it succeeded, and the server finishes stopping them (#141).
+	live, err := q.Exec(ctx, `update deployments set status = 'succeeded', finished_at = now() where status = 'running' and switched_at is not null`)
+	if err != nil {
+		return 0, err
+	}
+	if n := live.RowsAffected(); n > 0 {
+		if _, err := q.Exec(ctx, `update deployment_steps s set finished_at = now(),
+				state = case when s.state = 'running' or s.key = 'stop' then 'succeeded' else 'skipped' end from deployments d
+			where d.id = s.deployment_id and d.switched_at is not null and d.status = 'succeeded' and s.state in ('running', 'waiting')`); err != nil {
+			return 0, err
+		}
+	}
 	// One still queued in an environment a move holds was waiting for the
 	// move: queued, it ran no step, so nothing changed, and it is said how to
 	// go on (#1388 item 2). A running one may have started before the move

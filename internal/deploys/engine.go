@@ -299,7 +299,8 @@ func (e *Engine) watcher() Watcher {
 }
 
 // NewEngine returns an engine. Deploys still queued or running from before
-// (the control server restarted) are marked failed.
+// (the control server restarted) are marked failed, or succeeded when their
+// new version was live already.
 func NewEngine(ctx context.Context, d EngineDeps) (*Engine, error) {
 	if d.Now == nil {
 		d.Now = time.Now
@@ -2416,6 +2417,10 @@ func (r *deployRun) steps(ctx context.Context) error {
 			return err
 		}
 		if _, err := tx.Exec(bg, `update services set status = 'running' where workspace_id = $1 and id = any($2)`, d.WorkspaceID, d.ServiceIDs); err != nil {
+			return err
+		}
+		// Live from this commit on, whatever happens to the control server next (#141).
+		if _, err := tx.Exec(bg, `update deployments set switched_at = now() where workspace_id = $1 and id = $2`, d.WorkspaceID, d.ID); err != nil {
 			return err
 		}
 		overrides := map[uuid.UUID]proto.DesiredService{}
