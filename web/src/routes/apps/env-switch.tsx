@@ -96,8 +96,8 @@ export function EnvSwitch({
 						const differs = differsFromProduction(e, live, production)
 						return (
 							<div key={e.id}>
-								<DropdownMenuItem onClick={() => onPick(e)} className="items-start gap-2.5">
-									<EnvIcon e={e} className="mt-0.5 size-4" />
+								<DropdownMenuItem onClick={() => onPick(e)}>
+									<EnvIcon e={e} className="size-4" />
 									<span className="min-w-0 flex-1">
 										<b className="font-medium">{e.name}</b>
 										<span className="block text-note text-ink-3">
@@ -107,7 +107,7 @@ export function EnvSwitch({
 										</span>
 									</span>
 									{e.id === current.id && (
-										<Glyph name="check" className="mt-0.5 size-4 text-brand" aria-hidden="true" />
+										<Glyph name="check" className="size-4 text-brand" aria-hidden="true" />
 									)}
 								</DropdownMenuItem>
 								{differs && (
@@ -133,8 +133,8 @@ export function EnvSwitch({
 						<DropdownMenuSeparator />
 						<DropdownMenuLabel>Previews</DropdownMenuLabel>
 						{previews.map((e) => (
-							<DropdownMenuItem key={e.id} onClick={() => onPick(e)} className="items-start gap-2.5">
-								<Glyph name="branch" size="sm" className="mt-0.5 size-4" />
+							<DropdownMenuItem key={e.id} onClick={() => onPick(e)}>
+								<Glyph name="branch" size="sm" className="size-4" />
 								<span className="min-w-0 flex-1">
 									<b className="font-medium">{e.name}</b>
 									<span className="block text-note text-ink-3">
@@ -144,7 +144,7 @@ export function EnvSwitch({
 									</span>
 								</span>
 								{e.id === current.id && (
-									<Glyph name="check" className="mt-0.5 size-4 text-brand" aria-hidden="true" />
+									<Glyph name="check" className="size-4 text-brand" aria-hidden="true" />
 								)}
 							</DropdownMenuItem>
 						))}

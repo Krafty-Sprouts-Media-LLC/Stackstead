@@ -33,6 +33,7 @@ const P = {
 	'server-logs': ['server/apps-01/logs', '/servers/apps-01/logs'],
 	'server-set': ['server/apps-01/settings', '/servers/apps-01/settings'],
 	control: ['server/control-01', '/control'],
+	moves: ['moves', '/imports'],
 }
 const only = process.argv.slice(2)
 const c = await b.newContext({ viewport: { width: 1440, height: 1400 } }),

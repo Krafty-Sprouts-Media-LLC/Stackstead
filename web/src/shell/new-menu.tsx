@@ -163,13 +163,8 @@ export function NewMenu({ variant, folded = false }: { variant?: 'rail' | 'page'
 					aria-label="Create"
 				>
 					{items.map((it) => (
-						<DropdownMenuItem
-							key={it.id}
-							disabled={!!it.disabled}
-							onClick={() => choose(it.id)}
-							className="items-start py-2"
-						>
-							<Icon name={it.icon} className="mt-0.5 size-4" />
+						<DropdownMenuItem key={it.id} disabled={!!it.disabled} onClick={() => choose(it.id)}>
+							<Icon name={it.icon} className="size-4" />
 							<span className="grid gap-0.5">
 								<b className="font-medium">{it.label}</b>
 								<span className="text-note text-ink-3">{it.disabled ?? it.line}</span>

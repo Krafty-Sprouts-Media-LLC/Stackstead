@@ -72,6 +72,10 @@ const SAME = {
 	side: {
 		'side row-gap': 'its three pieces touch in both',
 		'side column-gap': 'its three pieces touch in both',
+		'side-head position': 'the heading stays above what scrolls in both',
+		'side-head top': 'the heading stays above what scrolls in both',
+		'side-title row-gap': 'one line of words',
+		'side-title column-gap': 'one line of words',
 		'side-head justify-content': 'its closing button is pushed right in both',
 		'side-title margin-top': 'the space stands on the title’s box',
 		'side-body display': 'what a panel holds keeps its own space',
@@ -95,7 +99,11 @@ const SAME = {
 const press = (steps, box) => async (p) => {
 	const all = [steps].flat()
 	for (const [i, s] of all.entries()) {
-		await p.locator(s).filter({ visible: true }).first().click({ timeout: 10_000 })
+		const button = p.locator(s).filter({ visible: true }).first()
+		// The drawing redraws some buttons as its clock ticks, so one may never hold still for a mouse.
+		await button
+			.click({ timeout: 6000 })
+			.catch(() => button.evaluate((el) => el.click(), null, { timeout: 6000 }))
 		if (i < all.length - 1) await p.waitForTimeout(300)
 	}
 	await p.locator(box).filter({ visible: true }).last().waitFor({ timeout: 10_000 })

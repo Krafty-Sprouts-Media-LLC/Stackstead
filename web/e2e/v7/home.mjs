@@ -28,11 +28,6 @@ export const home = {
 			words: 'the seed’s own apps and servers, not the drawing’s',
 			widths: [1440],
 			foot: false,
-			deliberate: {
-				'side-head position': 'the heading stays above what scrolls in both',
-				'side-title row-gap': 'one line of words',
-				'side-title column-gap': 'one line of words',
-			},
 		}),
 		opens('menu', 'create', {
 			draw: '.create8',

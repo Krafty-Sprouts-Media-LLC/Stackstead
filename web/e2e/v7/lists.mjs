@@ -164,12 +164,37 @@ export const backupList = page(
 	},
 )
 
+/** The seed has no check-in of its own to remove. */
+const oneCheckin = (p) =>
+	p.route(/\/checkins$/, (r) =>
+		r.fulfill({
+			json: {
+				checkins: [
+					{
+						id: 'c1',
+						serviceId: null,
+						name: 'Weekly invoice export',
+						everyMinutes: 1440,
+						dailyAt: '',
+						timeZone: 'UTC',
+						graceMinutes: 10,
+						graceUsedMinutes: 10,
+						lastOkAt: new Date().toISOString(),
+						lastFailAt: null,
+						state: 'ok',
+					},
+				],
+			},
+		}),
+	)
+
 /** What it opens (#2178). */
 addressList.states = [
 	...(addressList.states ?? []),
 	opens('dialog', 'remove a check-in', {
 		draw: '[aria-label^="Remove "], button:has-text("Remove")',
 		live: '[aria-label^="Remove "]',
+		routes: oneCheckin,
 		words: 'the seed’s own check-ins',
 	}),
 ]

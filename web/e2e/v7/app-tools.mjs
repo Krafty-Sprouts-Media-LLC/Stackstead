@@ -234,12 +234,27 @@ export const addresses7 = tool(
 	REFRESH,
 )
 
+/** The seed's parts write no lines, so the search answers with one. */
+const LINE_ONE = {
+	at: new Date().toISOString(),
+	stream: 'stdout',
+	text: 'GET /healthz 200 1ms',
+	container: 'web',
+	serviceId: 'web',
+	service: 'Web',
+	level: 'info',
+}
+const oneLine = (p) =>
+	p.route(/\/logs\?/, (r) => r.fulfill({ json: { lines: [LINE_ONE], buckets: [], counts: [], missing: [] } }))
+
 /** What it opens (#2178). */
 logs.states = [
 	...(logs.states ?? []),
 	opens('side', 'a line', {
-		draw: '.lines10 button, .log10 button, [data-act^="logOpen"]',
+		draw: '[data-act="inspect81"]',
 		live: '[data-v7="log-words"]',
+		routes: oneLine,
+		deliberate: { 'side-title @text': 'it says what it holds: the lines around this one' },
 		words: 'the seed’s own apps and servers, not the drawing’s',
 		foot: false,
 	}),

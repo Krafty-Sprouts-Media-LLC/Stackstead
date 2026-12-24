@@ -13,6 +13,14 @@ const WIDTH = ['grid-template-columns']
 /** The page's sides and top are the shell's, shared with the pages not rebuilt yet. */
 const SIDES = "the page's sides and top are the shell's (v7's gutter), shared with the pages not rebuilt yet"
 
+/** The drawing's copies menu stands inside the app's name and takes its letters from it; every menu here is one. */
+const MENU = Object.fromEntries(
+	['menu font-size', 'menu letter-spacing', 'menu line-height', 'menu item letter-spacing'].map((k) => [
+		k,
+		'every menu has the same letters',
+	]),
+)
+
 /** The seed's Telema has one copy, and a switch needs two: its staging is added to the answer. */
 const twoCopies = (p) =>
 	p.route(/\/projects$/, async (r) => {
@@ -35,9 +43,10 @@ export const overview = {
 			live: '[aria-label^="Which copy"]',
 			words: SEED,
 			routes: twoCopies,
+			deliberate: MENU,
 		}),
 		opens('side', 'switch app', {
-			draw: '#side .local82 .switch82',
+			draw: '[aria-label^="Switch app"]',
 			live: '[aria-label^="Switch app"]',
 			words: SEED,
 			widths: [1440],

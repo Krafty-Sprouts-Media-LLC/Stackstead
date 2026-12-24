@@ -311,5 +311,7 @@ updates.states = [
 		draw: 'button:has-text("Edit")',
 		live: 'button:has-text("Edit")',
 		words: 'this installation’s own settings',
+		// Each of its forms has its own button.
+		foot: false,
 	}),
 ]
