@@ -2,7 +2,7 @@
 // menu lists only what is built, counts what is open and running, pins apps and folds; the top bar
 // says where you are; an app's and a server's own column lists the sections its page lists, kept to
 // what the person's role may open.
-import { createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Role } from '@/api/types'
@@ -730,6 +730,26 @@ describe("a thing's sections", () => {
 		// The app's own sections give way to the way back.
 		expect(screen.queryByRole('navigation', { name: 'App sections' })).not.toBeInTheDocument()
 		expect(screen.getByRole('link', { name: /^Back to / })).toHaveAttribute('href', '/w1/apps/p1')
+	})
+
+	// #2197: the page area is one element for every page, so it kept the place of the page before.
+	it('opens another page at its top, returns to the place on Back, and stays put on the same page', async () => {
+		api('owner')
+		const router = renderAt('/w1/apps')
+		await screen.findByRole('heading', { level: 1, name: 'Apps' })
+		const main = screen.getByRole('main')
+		const scroll = (y: number) => {
+			main.scrollTop = y
+			main.dispatchEvent(new Event('scroll'))
+		}
+		scroll(400)
+		await act(() => router.navigate({ href: '/w1/apps?q=x' }))
+		expect(main.scrollTop).toBe(400)
+		await act(() => router.navigate({ href: '/w1/servers' }))
+		await waitFor(() => expect(main.scrollTop).toBe(0))
+		await act(async () => router.history.back())
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/apps'))
+		await waitFor(() => expect(main.scrollTop).toBe(400))
 	})
 
 	it('a viewer sees no Logs, Terminal, Variables, Addresses or Settings', async () => {
