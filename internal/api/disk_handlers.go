@@ -134,6 +134,14 @@ func (s *server) serverDisk(w http.ResponseWriter, r *http.Request) {
 	if rep.Nameless > 0 {
 		out["nameless"] = rep.Nameless
 	}
+	if rep.Data != nil {
+		apps, err := s.diskApps(r, x.ID, rep.Data)
+		if err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		out["apps"] = apps
+	}
 	if rep.Clearable != nil {
 		out["clearable"] = rep.Clearable
 	}

@@ -1,0 +1,84 @@
+// What each app keeps on a server's disk (#2193): the largest in one line under the ring, and all of
+// them in a side panel, each with its volumes and what its parts wrote outside them.
+import { useState } from 'react'
+import { Go } from '@/components/link'
+import { SidePanel } from '@/components/side-panel'
+import { gb } from '@/lib/format'
+import { AppTile } from '@/routes/apps/app-header'
+import type { DiskApp } from '@/routes/servers/queries'
+
+const NAMED = 3
+
+const nameOf = (a: DiskApp) => (a.env ? `${a.name} (${a.env})` : a.name)
+
+export function DiskApps({ ws, server, apps }: { ws: string; server: string; apps: DiskApp[] }) {
+	const [open, setOpen] = useState(false)
+	if (apps.length === 0) return null
+	const top = Math.max(1, apps[0].bytes)
+	return (
+		<>
+			<p>
+				Apps’ data:{' '}
+				{apps
+					.slice(0, NAMED)
+					.map((a) => `${nameOf(a)} ${gb(a.bytes)}`)
+					.join(', ')}
+				.{' '}
+				<button
+					type="button"
+					className="font-medium text-brand hover:underline"
+					onClick={() => setOpen(true)}
+				>
+					See each app
+				</button>
+			</p>
+			<SidePanel icon="server" open={open} onOpenChange={setOpen} title={`What apps keep on ${server}`}>
+				<ul aria-label="Apps by size" className="grid gap-5">
+					{apps.map((a) => (
+						<li key={`${a.slug ?? a.name}-${a.env ?? ''}`} className="grid gap-2">
+							<div className="flex items-center gap-2.5">
+								{a.slug && <AppTile name={a.name} small />}
+								{a.slug ? (
+									<Go
+										href={`/${ws}/apps/${a.slug}${a.env ? `?env=${encodeURIComponent(a.env)}` : ''}`}
+										className="min-w-0 flex-1 truncate font-semibold hover:text-brand"
+									>
+										{nameOf(a)}
+									</Go>
+								) : (
+									<b className="min-w-0 flex-1 font-semibold">{a.name}</b>
+								)}
+								<b className="font-semibold tabular-nums">{gb(a.bytes)}</b>
+							</div>
+							<div aria-hidden className="h-1.5 overflow-hidden rounded-pill bg-fill-2">
+								<div
+									className="h-full rounded-pill bg-brand"
+									style={{ width: `${(a.bytes / top) * 100}%` }}
+								/>
+							</div>
+							{a.items.length > 0 && (
+								<ul className="grid gap-1 text-note text-ink-2">
+									{a.items.map((x) => (
+										<li key={`${x.part}-${x.what}`} className="flex justify-between gap-3">
+											<span className="min-w-0 break-words">
+												{x.part && <span className="text-ink">{x.part}</span>}
+												{x.part && ' · '}
+												{x.what}
+											</span>
+											<span className="shrink-0 tabular-nums">{gb(x.bytes)}</span>
+										</li>
+									))}
+								</ul>
+							)}
+							{!a.slug && a.items.length > 0 && (
+								<p className="text-note text-ink-3">
+									Kept when their app was deleted or moved. Volumes nothing uses are removed from Review.
+								</p>
+							)}
+						</li>
+					))}
+				</ul>
+			</SidePanel>
+		</>
+	)
+}

@@ -1,0 +1,143 @@
+package api
+
+import (
+	"cmp"
+	"context"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
+)
+
+// diskThing is one thing that takes room: a volume, or what a part's
+// containers wrote outside their volumes.
+type diskThing struct {
+	Part  string `json:"part"`
+	What  string `json:"what"`
+	Bytes int64  `json:"bytes"`
+}
+
+// diskApp is what one copy of an app keeps on a server's disk (#2193). An
+// empty Slug is no app of today: what a deleted or moved app left.
+type diskApp struct {
+	Name  string      `json:"name"`
+	Slug  string      `json:"slug,omitempty"`
+	Env   string      `json:"env,omitempty"`
+	Bytes int64       `json:"bytes"`
+	Items []diskThing `json:"items"`
+}
+
+// diskApps sorts what the helper measured by app, largest first. Apps a
+// person may not see are one line without a name.
+func (s *server) diskApps(r *http.Request, serverID uuid.UUID, data []proto.DiskData) ([]diskApp, error) {
+	ctx := r.Context()
+	all, ids, err := s.visible(r)
+	if err != nil {
+		return nil, err
+	}
+	svcs, err := services.OnServer(ctx, s.Pool, serverID)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]services.Service{}
+	parts := map[string][]string{} // volume -> the parts that keep it
+	label := map[string]string{}   // volume -> what the parts call it
+	for _, x := range svcs {
+		byID[x.ID.String()] = x
+		for _, st := range []*services.Settings{&x.Settings, x.LiveSettings} {
+			if st == nil {
+				continue
+			}
+			for _, v := range st.Volumes {
+				name := deploys.PartVolume(x.EnvironmentID, v)
+				if !slices.Contains(parts[name], x.Name) {
+					parts[name] = append(parts[name], x.Name)
+				}
+				label[name] = v.Name
+				if v.Adopted {
+					label[name] = v.Path
+				}
+			}
+		}
+	}
+	envs, err := s.diskEnvs(ctx, serverID)
+	if err != nil {
+		return nil, err
+	}
+	const gone, hidden = "gone", "hidden"
+	found := map[string]*diskApp{}
+	for _, d := range data {
+		env, known := envs[d.Environment]
+		if x, ok := byID[d.Service]; ok && !known {
+			env, known = envs[x.EnvironmentID.String()]
+		}
+		key := d.Environment
+		app := diskApp{Name: env.app, Slug: env.slug, Env: env.name}
+		thing := diskThing{Bytes: d.Bytes}
+		switch {
+		case !known:
+			key, app = gone, diskApp{Name: "Deleted or moved apps"}
+		case !all && !slices.Contains(ids, env.project):
+			key, app = hidden, diskApp{Name: "Apps you cannot open"}
+		}
+		switch {
+		case key == hidden:
+		case d.Service != "":
+			thing.Part, thing.What = byID[d.Service].Name, "Files outside its volumes"
+		case d.Restore != "":
+			thing.Part, thing.What = "A restore’s copy", d.Volume
+		case len(parts[d.Volume]) > 0:
+			thing.Part, thing.What = strings.Join(parts[d.Volume], ", "), label[d.Volume]
+		default:
+			thing.What = d.Volume // kept, and no part names it any more
+		}
+		a := found[key]
+		if a == nil {
+			app.Items = []diskThing{}
+			a = &app
+			found[key] = a
+		}
+		a.Bytes += d.Bytes
+		if key != hidden {
+			a.Items = append(a.Items, thing)
+		}
+	}
+	out := make([]diskApp, 0, len(found))
+	for _, a := range found {
+		out = append(out, *a)
+	}
+	slices.SortFunc(out, func(a, b diskApp) int {
+		return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), strings.Compare(a.Name, b.Name))
+	})
+	return out, nil
+}
+
+type diskEnv struct {
+	project         uuid.UUID
+	app, slug, name string
+}
+
+// diskEnvs are the copies of apps that run on a server, by id.
+func (s *server) diskEnvs(ctx context.Context, serverID uuid.UUID) (map[string]diskEnv, error) {
+	rows, err := s.Pool.Query(ctx, `select e.id, p.id, p.name, p.slug, case when e.id = p.production_env_id then '' else e.name end
+		from environments e join projects p on p.id = e.project_id where e.server_id = $1`, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]diskEnv{}
+	for rows.Next() {
+		var id uuid.UUID
+		var e diskEnv
+		if err := rows.Scan(&id, &e.project, &e.app, &e.slug, &e.name); err != nil {
+			return nil, err
+		}
+		out[id.String()] = e
+	}
+	return out, rows.Err()
+}
