@@ -49,7 +49,15 @@ If a switch to Git fails because there is no Dockerfile, Stackstead offers **Bui
 
 Each environment follows one branch: `main` unless an owner or admin changes **Git branch** on the environment. A push to that branch deploys the environment's services that build from Git. Production can follow `main` while staging follows `develop`.
 
-A delete of a branch, or a push of a tag, deploys nothing. A commit whose message has `[skip ci]` or `[skip deploy]` is not deployed either; each case is written in the service's trigger log.
+### Deploy only tagged versions
+
+By default every push to the branch deploys. To push freely and deploy only the versions you choose, owners and admins open the app, **Settings**, **Code & build**, and give **Deploy only tagged versions** a pattern, such as `v*`. Then:
+
+- Pushing a tag that matches, such as `v1.4.0`, builds and deploys its commit. A push alone does nothing.
+- The tag must be on a commit of the branch the environment follows, and not older than what runs. To go back to an older version, roll back from the dashboard.
+- `*` is the only wildcard. Leave the box empty to deploy on every push again.
+
+A delete of a branch, or a push of any other tag, deploys nothing. A commit whose message has `[skip ci]` or `[skip deploy]` is not deployed either; each case is written in the service's trigger log.
 
 ## What happens on a push
 

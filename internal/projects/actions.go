@@ -21,6 +21,10 @@ import (
 // envName: environment names appear in addresses (booking-api-staging.<ip>.sslip.io).
 var envName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,29}$`)
 
+// tagPattern is what environment.set_tags takes: * is the only wildcard, as it
+// means the same here and in a GitHub workflow.
+var tagPattern = regexp.MustCompile(`^[A-Za-z0-9*][A-Za-z0-9._/*+-]{0,99}$`)
+
 // branchName returns s as a Git branch name: "refs/heads/" is dropped, and a
 // name Git itself would refuse (git check-ref-format) is refused here, so an
 // environment never follows a branch that cannot exist.
@@ -318,6 +322,49 @@ func RegisterActions(reg *actions.Registry) {
 			return actions.Result{
 				Output:   map[string]any{"ok": true, "branch": branch},
 				Activity: activity.Entry{Summary: "Environment " + env.Name + " of " + p.Name + " now follows the branch " + branch, TargetKind: "environment", TargetID: env.ID.String()},
+			}, nil
+		},
+	})
+
+	// environment.set_tags chooses what starts a deploy from Git (#1843): a
+	// tag that matches a pattern, or, with none, every push to the branch.
+	reg.Register(actions.Definition{
+		Name: "environment.set_tags", Risk: actions.RiskMedium, MinRole: tenancy.RoleAdmin,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				EnvironmentID uuid.UUID
+				Tags          string
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			env, err := GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, in.EnvironmentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			p, err := Get(ctx, tx, c.Actor, c.WorkspaceID, env.ProjectID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			tags := strings.TrimPrefix(strings.TrimSpace(in.Tags), "refs/tags/")
+			if tags != "" && (!tagPattern.MatchString(tags) || strings.Contains(tags, "..") || strings.Contains(tags, "**")) {
+				return actions.Result{}, actions.Invalid("Give the tags by a pattern such as v* or v2.*: letters, digits, dots, dashes and *.")
+			}
+			if _, err := tx.Exec(ctx, `update environments set deploy_tags = nullif($3, '') where workspace_id = $1 and id = $2`, c.WorkspaceID, env.ID, tags); err != nil {
+				return actions.Result{}, err
+			}
+			said := "deploys when a tag that matches " + tags + " is pushed, on a commit of " + env.GitBranch + "; a push alone deploys nothing"
+			if tags == "" {
+				said = "deploys on every push to " + env.GitBranch
+			}
+			// Its workflow on GitHub says when it runs, so it is written again.
+			again := p.BuildWhere == BuildGitHub && env.Production && tags != env.DeployTags
+			if again {
+				said += ". Set Build on GitHub up again, so its workflow follows"
+			}
+			return actions.Result{
+				Output:   map[string]any{"ok": true, "tags": tags, "setUpAgain": again},
+				Activity: activity.Entry{Summary: env.Name + " of " + p.Name + " now " + said + ".", TargetKind: "environment", TargetID: env.ID.String()},
 			}, nil
 		},
 	})

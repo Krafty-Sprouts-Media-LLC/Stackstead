@@ -105,6 +105,7 @@ type planEnv struct {
 	Name     string    `json:"name"`
 	ServerID uuid.UUID `json:"serverId"`
 	Branch   string    `json:"branch"`
+	Tags     string    `json:"tags,omitempty"` // what deploys it, when not every push (#1843)
 	// Production is the copy the app marked as production (#1306). Plans
 	// sealed before it was kept have none, and the oldest copy is used.
 	Production bool        `json:"production,omitempty"`
@@ -202,7 +203,7 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 	if points == 0 {
 		return projects.PartsGone{}, nil // nothing to keep
 	}
-	rows, err := tx.Query(ctx, `select e.id, e.name, e.server_id, e.git_branch, e.id is not distinct from p.production_env_id
+	rows, err := tx.Query(ctx, `select e.id, e.name, e.server_id, e.git_branch, coalesce(e.deploy_tags, ''), e.id is not distinct from p.production_env_id
 		from environments e join projects p on p.id = e.project_id
 		where e.workspace_id = $1 and e.project_id = $2 order by e.created_at, e.id`, c.WorkspaceID, p.ID)
 	if err != nil {
@@ -210,7 +211,7 @@ func (d *Deps) keepDeleted(ctx context.Context, tx pgx.Tx, c actions.Call, p pro
 	}
 	envs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (planEnv, error) {
 		var e planEnv
-		return e, r.Scan(&e.ID, &e.Name, &e.ServerID, &e.Branch, &e.Production)
+		return e, r.Scan(&e.ID, &e.Name, &e.ServerID, &e.Branch, &e.Tags, &e.Production)
 	})
 	if err != nil {
 		return projects.PartsGone{}, err
@@ -624,6 +625,11 @@ func (d *Deps) reviveEnvironment(ctx context.Context, tx pgx.Tx, c actions.Call,
 	env := res.Output.(map[string]any)["id"].(uuid.UUID)
 	if e.Branch != "" {
 		if _, err := tx.Exec(ctx, `update environments set git_branch = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, env, e.Branch); err != nil {
+			return reviveEnv{}, err
+		}
+	}
+	if e.Tags != "" {
+		if _, err := tx.Exec(ctx, `update environments set deploy_tags = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, env, e.Tags); err != nil {
 			return reviveEnv{}, err
 		}
 	}

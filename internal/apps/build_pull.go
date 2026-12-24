@@ -37,10 +37,21 @@ type Workflow struct {
 	Content string   `json:"content"`
 	Repo    string   `json:"repo"`
 	Branch  string   `json:"branch"`
+	// Tags, when set, is the pattern of the tags that start it, instead of a
+	// push to Branch (#1843).
+	Tags    string   `json:"tags,omitempty"`
 	Parts   []string `json:"parts"`
 	// Platform is the processor the images are built for ("linux/arm64"), or
 	// empty for the runner's own.
 	Platform string `json:"platform,omitempty"`
+}
+
+// starts is what makes the workflow run, for a pull request's words.
+func (w Workflow) starts() string {
+	if w.Tags != "" {
+		return "tag that matches `" + w.Tags + "` on a commit of `" + w.Branch + "`"
+	}
+	return "push to `" + w.Branch + "`"
 }
 
 // RenderWorkflow makes the workflow for an app from what it is now.
@@ -56,11 +67,11 @@ func RenderWorkflow(ctx context.Context, q db.Querier, a actions.Actor, ws, proj
 	var private = true
 	_ = q.QueryRow(ctx, `select private from github_repositories where installation_id = $1 and repo_id = $2`,
 		plan.InstallationID, plan.RepoID).Scan(&private)
-	in := WorkflowInput{Public: !private, App: plan.Project.BuildSlug, Branch: plan.Environment.GitBranch, ControlURL: controlURL}
+	in := WorkflowInput{Public: !private, App: plan.Project.BuildSlug, Branch: plan.Environment.GitBranch, Tags: plan.Environment.DeployTags, ControlURL: controlURL}
 	if arch == "arm64" {
 		in.Platform = "linux/arm64"
 	}
-	wf := Workflow{Path: WorkflowFile(plan.Project.BuildSlug), Repo: plan.Repo, Branch: in.Branch, Platform: in.Platform, Parts: []string{}}
+	wf := Workflow{Path: WorkflowFile(plan.Project.BuildSlug), Repo: plan.Repo, Branch: in.Branch, Tags: in.Tags, Platform: in.Platform, Parts: []string{}}
 	for _, s := range plan.Parts {
 		g := s.Source.Git
 		in.Parts = append(in.Parts, BuildPart{Name: s.Name, Image: plan.Images[s.ID], Dockerfile: g.Dockerfile, Context: g.Context, Target: g.Target, Args: g.BuildArgs})
@@ -119,10 +130,10 @@ func (d BuildDeps) setUp(ctx context.Context, tx pgx.Tx, c actions.Call) (action
 		Title:   "Build " + p.Name + " on GitHub with Stackstead",
 		Message: "Build on GitHub: the workflow Stackstead writes",
 		Body: "Stackstead builds " + p.Name + " here, on GitHub, instead of on its server.\n\n" +
-			"This adds `" + wf.Path + "`. On each push to `" + wf.Branch + "` it builds " + strings.Join(wf.Parts, ", ") +
+			"This adds `" + wf.Path + "`. On each " + wf.starts() + " it builds " + strings.Join(wf.Parts, ", ") +
 			" in parallel, pushes the images to GitHub's registry, then asks Stackstead once to deploy them.\n\n" +
 			"The workflow signs in to Stackstead with GitHub's own token for the run, so no secret is kept in this repository. " +
-			"Stackstead accepts it only for a push to `" + wf.Branch + "` that runs this file from that branch.\n\n" +
+			"Stackstead accepts it only for a " + wf.starts() + ", running this file from there.\n\n" +
 			"Nothing builds here until you merge this pull request. If you change where " + p.Name + " builds in Stackstead, or add a part, " +
 			"Stackstead can write this file again as a new pull request.",
 	})

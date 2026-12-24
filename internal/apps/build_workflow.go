@@ -51,6 +51,9 @@ type WorkflowInput struct {
 	App string
 	// Branch is the branch a push to deploys: the production environment's.
 	Branch string
+	// Tags, when set, is the pattern of the tags that start it (v*), instead of
+	// a push to Branch (#1843).
+	Tags string
 	// Public is true for a public repository. Its arm64 images build on
 	// GitHub's own ARM machines; a private one's are emulated, as GitHub may
 	// not offer it ARM machines (#1975).
@@ -71,6 +74,7 @@ var (
 	imageSegment = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$`)
 	notAlnum     = regexp.MustCompile(`[^a-z0-9]+`)
 	branchName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
+	tagPattern   = regexp.MustCompile(`^[A-Za-z0-9*][A-Za-z0-9._/*+-]*$`)
 	platformName = regexp.MustCompile(`^linux/[a-z0-9]+(/v[0-9]+)?$`)
 )
 
@@ -125,6 +129,9 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	if !branchName.MatchString(in.Branch) || strings.Contains(in.Branch, "..") {
 		return "", fmt.Errorf("the branch %q cannot be written into a workflow", in.Branch)
 	}
+	if in.Tags != "" && !tagPattern.MatchString(in.Tags) {
+		return "", fmt.Errorf("the tags %q cannot be written into a workflow", in.Tags)
+	}
 	app := slug(in.App)
 	if app == "" {
 		return "", errors.New("the workflow needs the app's name")
@@ -176,8 +183,13 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	w("")
 	w("on:")
 	w("  push:")
-	w("    branches:")
-	w("      - %s", quote(in.Branch))
+	if in.Tags != "" {
+		w("    tags:")
+		w("      - %s", quote(in.Tags))
+	} else {
+		w("    branches:")
+		w("      - %s", quote(in.Branch))
+	}
 	// Run by hand from GitHub's Actions tab, on the branch picked there: the
 	// first build of an app whose workflow is already on the branch needs no
 	// push (#1907).
@@ -291,8 +303,15 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	// Every run builds from its cache, whichever branch it deploys: GitHub
 	// lets a run read only its own branch's cache and the default branch's,
 	// so a pull request's never reaches a deploy (#1975).
-	w("          cache-from: type=gha,scope=${{ matrix.cache }}")
-	w("          cache-to: type=gha,mode=max,scope=${{ matrix.cache }}")
+	if in.Tags != "" {
+		// A run for a tag reads no other tag's cache on GitHub, so every version
+		// would build from nothing: the cache is kept beside the images.
+		w("          cache-from: type=registry,ref=${{ matrix.image }}:build-cache")
+		w("          cache-to: type=registry,mode=max,ref=${{ matrix.image }}:build-cache")
+	} else {
+		w("          cache-from: type=gha,scope=${{ matrix.cache }}")
+		w("          cache-to: type=gha,mode=max,scope=${{ matrix.cache }}")
+	}
 	// The digest of what this run pushed travels to the deploy job in an
 	// artifact of this run, which no other workflow can change.
 	w("      - name: Keep the digest")

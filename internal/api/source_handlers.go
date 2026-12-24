@@ -21,6 +21,7 @@ func (s *server) mountSources(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/github/repositories", ws(s.githubRepositories))
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/source", act("service.set_source", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/source/active", act("service.switch_source", 200, map[string]string{"id": "serviceId"}))
+	h("PUT /api/v1/workspaces/{ws}/environments/{id}/deploy-tags", act("environment.set_tags", 200, map[string]string{"id": "environmentId"}))
 	h("PUT /api/v1/workspaces/{ws}/environments/{id}/branch", act("environment.set_branch", 200, map[string]string{"id": "environmentId"}))
 }
 

@@ -248,6 +248,7 @@ type payload struct {
 		ID int64 `json:"id"`
 	} `json:"installation"`
 	HeadCommit struct {
+		ID      string `json:"id"`
 		Message string `json:"message"`
 	} `json:"head_commit"`
 	Pusher struct {
@@ -386,6 +387,9 @@ func (h *Webhook) pullRequest(ctx context.Context, tx pgx.Tx, p payload) (string
 func (h *Webhook) push(ctx context.Context, tx pgx.Tx, delivery string, p payload) ([]uuid.UUID, string, error) {
 	push := Push{InstallationID: p.Installation.ID, RepoID: p.Repository.ID, FullName: p.Repository.FullName, Ref: p.Ref,
 		Before: p.Before, After: p.After, HeadMessage: p.HeadCommit.Message, Pusher: p.Pusher.Name, Deleted: p.Deleted, Forced: p.Forced}
+	if strings.HasPrefix(p.Ref, "refs/tags/") && p.HeadCommit.ID != "" {
+		push.After = p.HeadCommit.ID // of an annotated tag, After is the tag's own id
+	}
 	known, err := connected(ctx, tx, push.InstallationID, push.RepoID)
 	if err != nil {
 		return nil, "", err
