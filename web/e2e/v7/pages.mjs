@@ -12,6 +12,7 @@ import { home } from './home.mjs'
 import { homeEmpty7 } from './home-empty.mjs'
 import { activityList, addressList, alertList, appList, backupList, deploymentList } from './lists.mjs'
 import { map7, mapProxy7 } from './map.mjs'
+import { move, moves } from './moves.mjs'
 import { overview } from './overview.mjs'
 import { restore7 } from './restore.mjs'
 import { addServer, control, server, serverLogs, servers, serverTerminal, updates } from './servers.mjs'
@@ -36,6 +37,8 @@ export const PAGES = [
 	map7,
 	mapProxy7,
 	restore7,
+	moves,
+	move,
 	addApp,
 	homeEmpty7,
 	environments,

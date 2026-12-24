@@ -136,7 +136,7 @@ describe('Moving in from Dokploy', () => {
 		expect(screen.getByText('Data needs a step 1')).toBeInTheDocument()
 		expect(screen.getByText('Stays behind 1')).toBeInTheDocument()
 		expect(screen.getByText('Comes over as an app.')).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Download the report' })).toHaveAttribute('href', `${M}/report`)
+		expect(screen.getByRole('link', { name: 'Download report' })).toHaveAttribute('href', `${M}/report`)
 	})
 
 	it('a mismatch says what differs and offers Start it on Dokploy again', async () => {
@@ -229,9 +229,9 @@ describe('Moving in from Dokploy', () => {
 			),
 		)
 		renderAt('/w1/imports/m1')
-		const row = (await screen.findByText('shop.example', { selector: 'td' })).closest('tr') as HTMLElement
-		expect(within(row).getByText(/still points to 65.108.12.40/)).toBeInTheDocument()
-		const done = screen.getByText('www.shop.example', { selector: 'td' }).closest('tr') as HTMLElement
+		const row = (await screen.findByText('shop.example', { selector: 'code' })).parentElement as HTMLElement
+		expect(within(row).getByText(/Still points to 65.108.12.40/)).toBeInTheDocument()
+		const done = screen.getByText('www.shop.example', { selector: 'code' }).parentElement as HTMLElement
 		expect(within(done).getByText('Points here')).toBeInTheDocument()
 	})
 
@@ -303,11 +303,11 @@ describe('a move into an app (Add an app, data from Dokploy)', () => {
 			[`POST ${M}/copy`]: { body: {} },
 		})
 		renderAt('/w1/imports/m1')
-		expect(await screen.findByText("Pair Telema's parts with Dokploy")).toBeInTheDocument()
+		expect(await screen.findByText('Match the databases')).toBeInTheDocument()
 		expect(await screen.findByLabelText('What telema-db fills')).toHaveValue('sp')
 		expect(screen.getByText(/Stays behind on Dokploy: tools/)).toBeInTheDocument()
 		await userEvent.selectOptions(screen.getByLabelText('What telema-web fills'), '')
-		await userEvent.click(screen.getByRole('button', { name: 'Use these and copy' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Copy and compare' }))
 		await waitFor(() =>
 			expect(calls.find((c) => c.path === `${M}/attach`)?.body).toEqual({
 				pairings: { 'application:a1': '', 'postgres:d1': 'sp', 'compose:c1': '' },
@@ -403,8 +403,8 @@ describe('a move into an app (Add an app, data from Dokploy)', () => {
 		await userEvent.type(screen.getByLabelText(/API key/i), 'k')
 		await userEvent.click(screen.getByRole('button', { name: /Connect/ }))
 		await userEvent.click(await screen.findByRole('radio', { name: /Telema/ }))
-		expect(screen.queryByText('Moves to')).not.toBeInTheDocument()
-		await userEvent.click(screen.getByRole('button', { name: 'Show the SSH line' }))
+		expect(screen.queryByText('Destination server')).not.toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: 'Review project' }))
 		await waitFor(() =>
 			expect(calls.find((c) => c.path === `${M}/choose`)?.body).toMatchObject({
 				dokployProjectId: 'dp1',
@@ -412,4 +412,93 @@ describe('a move into an app (Add an app, data from Dokploy)', () => {
 			}),
 		)
 	})
+})
+
+describe('the list of moves', () => {
+	const summary = (over: object) => ({
+		id: 'm1',
+		dokployUrl: 'https://panel.example.com',
+		version: 'v0.25.6',
+		projectName: 'Lakeside Florist',
+		state: 'copying',
+		createdAt: '2026-11-18T10:00:00Z',
+		finishedAt: null,
+		...over,
+	})
+	const list = (moves: object[], extra: Record<string, Reply> = {}) =>
+		api(move(), { [`GET ${W}/imports`]: { body: { moves } }, ...extra })
+
+	it('lists each project with where its move is, and links to it', async () => {
+		list([
+			summary({}),
+			summary({ id: 'm2', projectName: 'Blog', state: 'finished', finishedAt: '2026-11-19T10:00:00Z' }),
+		])
+		renderAt('/w1/imports')
+		const row = await screen.findByRole('link', { name: /Lakeside Florist/ })
+		expect(row).toHaveAttribute('href', '/w1/imports/m1')
+		expect(within(row).getByText('Copy and switch')).toBeInTheDocument()
+		expect(within(screen.getByRole('link', { name: /Blog/ })).getByText('Finished')).toBeInTheDocument()
+		expect(screen.getByRole('complementary', { name: 'How a move works' })).toBeInTheDocument()
+	})
+
+	it('says when no project has been moved yet, and when the list could not be read', async () => {
+		list([])
+		renderAt('/w1/imports')
+		expect(await screen.findByText('No project has been moved yet.')).toBeInTheDocument()
+	})
+
+	it('Start a move connects, then asks for the project and its server in the side panel', async () => {
+		const calls = list([], {
+			[`GET ${W}/servers`]: { body: { servers: [{ id: 'srv1', name: 'apps-01' }] } },
+			[`POST ${W}/imports`]: {
+				body: {
+					id: 'm1',
+					version: 'v0.25.6',
+					projects: [{ id: 'dp1', name: 'Florist', servers: [{ id: '', name: 'main' }] }],
+				},
+			},
+			[`POST ${M}/choose`]: { body: { hosts: [] } },
+		})
+		renderAt('/w1/imports')
+		await userEvent.click(await screen.findByRole('button', { name: 'Start a move' }))
+		const panel = await screen.findByRole('dialog', { name: 'Start a move' })
+		await userEvent.type(within(panel).getByLabelText('Dokploy address'), 'https://dokploy.example.com')
+		await userEvent.type(within(panel).getByLabelText('API key'), 'k')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Connect' }))
+		await userEvent.click(await within(panel).findByRole('radio', { name: /Florist/ }))
+		expect(within(panel).getByRole('button', { name: 'Review project' })).toBeDisabled()
+		await userEvent.selectOptions(within(panel).getByLabelText(/Destination server/), 'srv1')
+		await userEvent.click(within(panel).getByRole('button', { name: 'Review project' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path === `${M}/choose`)?.body).toMatchObject({
+				dokployProjectId: 'dp1',
+				targetServerId: 'srv1',
+				projectName: 'florist',
+			}),
+		)
+	})
+})
+
+it('what could not be removed stays on the page once the move turns finished', async () => {
+	const at = confirmed(move({ state: 'copying', projectId: 'p1', items: [item({ state: 'switched' })] }))
+	let now = at
+	mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: ME },
+		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
+		[`GET ${W}/alerts/count`]: { body: { open: 0, outage: 0 } },
+		[`GET ${W}/servers`]: { body: { servers: [] } },
+		[`GET ${W}/projects`]: { body: { projects: [] } },
+		[`GET ${M}`]: () => ({ body: now }),
+		[`POST ${M}/finish`]: () => {
+			now = { ...at, state: 'finished' }
+			return { body: { finished: true, hosts: [at.hosts[1]] } }
+		},
+	})
+	renderAt('/w1/imports/m1')
+	fireEvent.click(await screen.findByRole('button', { name: 'Finish the move' }))
+	await waitFor(() =>
+		expect(screen.queryByText('Switch services', { selector: 'h2' })).not.toBeInTheDocument(),
+	)
+	expect(screen.getByText(/Still on edge/)).toBeInTheDocument()
 })

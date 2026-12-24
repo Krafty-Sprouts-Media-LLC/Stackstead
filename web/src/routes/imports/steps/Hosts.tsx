@@ -1,4 +1,4 @@
-// Step 1, continued, v6: for each Dokploy server the project uses, the one
+// Step 1, continued: for each Dokploy server the project uses, the one
 // line to run on it as root (a key only the target server can use, for this
 // move only) and the line that removes it; then the server's identity as the
 // target server saw it, to confirm before anything is read.
@@ -7,8 +7,9 @@ import { useState } from 'react'
 import { confirmHost, type Move, type MoveHost, readHostKey, step } from '@/api/imports'
 import { FormError } from '@/auth/layout'
 import { copy } from '@/components/copy'
-import { Section } from '@/components/section'
+import { Glyph } from '@/components/glyph'
 import { Button } from '@/components/ui/button'
+import { Bar, Block } from '../pieces'
 
 export function Hosts({ ws, m }: { ws: string; m: Move }) {
 	const qc = useQueryClient()
@@ -16,21 +17,28 @@ export function Hosts({ ws, m }: { ws: string; m: Move }) {
 	const plan = useMutation({ mutationFn: () => step(ws, m.id, 'plan'), onSuccess: refresh })
 	const all = m.hosts.every((h) => h.confirmedAt)
 	return (
-		<Section title="Let your server copy from Dokploy">
-			<div className="grid gap-6">
+		<Block
+			title="Let your server copy from Dokploy"
+			lead="One line on each Dokploy server lets your server read from it, for this move only. Nothing is installed there."
+			v7="stage"
+		>
+			<div className="mt-1">
 				{m.hosts.map((h) => (
 					<Host key={h.serverId} ws={ws} m={m} h={h} onDone={refresh} />
 				))}
-				{all && (
-					<div className="grid justify-items-start gap-2">
+			</div>
+			{all && (
+				<>
+					<Bar>
 						<Button disabled={plan.isPending} onClick={() => plan.mutate()}>
 							Look at what is there
+							<Glyph name="arrow" size="sm" />
 						</Button>
-						<FormError>{plan.error?.message}</FormError>
-					</div>
-				)}
-			</div>
-		</Section>
+					</Bar>
+					<FormError>{plan.error?.message}</FormError>
+				</>
+			)}
+		</Block>
 	)
 }
 
@@ -46,15 +54,15 @@ function Host({ ws, m, h, onDone }: { ws: string; m: Move; h: MoveHost; onDone: 
 		onSuccess: onDone,
 	})
 	return (
-		<section className="grid min-w-0 gap-2">
-			<h3 className="font-semibold tracking-tight break-words">
+		<section className="grid min-w-0 gap-2.5 border-b border-line py-5 last:border-0 last:pb-0">
+			<h3 className="font-move break-words">
 				{h.name} <span className="font-normal text-ink-3">({h.address})</span>
 			</h3>
 			{h.addLine && (
 				<>
 					<p>Run once, as root, on {h.name}:</p>
 					<div className="flex min-w-0 items-start gap-2">
-						<code className="block min-w-0 flex-1 rounded-lg bg-sunken px-3 py-2 font-mono text-note break-all ring-1 ring-line">
+						<code className="block min-w-0 flex-1 rounded-10 bg-bg p-3 font-mono text-note break-all">
 							{h.addLine}
 						</code>
 						<Button
@@ -69,14 +77,17 @@ function Host({ ws, m, h, onDone }: { ws: string; m: Move; h: MoveHost; onDone: 
 				</>
 			)}
 			<p className="max-w-170 text-note text-ink-3">
-				A key only your server can use, for this move only. Nothing is installed. Stackstead removes the line
-				when you finish; to remove it yourself: <code className="font-mono break-all">{h.removeLine}</code>
+				Only your server can use it. Stackstead removes the line when you finish; to remove it yourself:{' '}
+				<code className="font-mono break-all">{h.removeLine}</code>
 			</p>
 			{h.confirmedAt ? (
-				<p className="break-all">Identity confirmed: {h.fingerprint}</p>
+				<p className="flex items-start gap-2 text-ok-ink">
+					<Glyph name="okc" className="shrink-0" />
+					<span className="min-w-0 break-all">Identity confirmed: {h.fingerprint}</span>
+				</p>
 			) : seen ? (
-				<div className="grid min-w-0 gap-2 rounded-2xl p-4 ring-1 ring-line">
-					<p className="font-semibold">Is this {h.name}?</p>
+				<div className="grid min-w-0 gap-2 rounded-12 border border-line p-3.75">
+					<p className="font-move">Is this {h.name}?</p>
 					<p className="font-mono break-all">{seen}</p>
 					<p className="text-note text-ink-3">
 						The identity your server saw. To compare, run{' '}

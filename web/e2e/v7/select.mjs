@@ -61,6 +61,8 @@ export const OWNS = {
 	map: OVERVIEW,
 	'map-proxy': OVERVIEW,
 	restore: ['web/src/routes/backups/RestorePage.tsx', 'web/src/routes/backups/restore-settings.ts'],
+	moves: ['web/src/routes/imports/ImportsPage.tsx'],
+	move: ['web/src/routes/imports/ImportPage.tsx', 'web/src/routes/imports/steps/**'],
 	'add-app': [
 		'web/src/routes/apps/AddAppPage.tsx',
 		'web/src/routes/apps/AddAppDeploy.tsx',

@@ -505,6 +505,10 @@
 	/* A restore's two columns (redesign/v10-refresh .cols): narrower side, then the full one. */
 	--container-restore-s: 697px;
 	--container-restore: 877px;
+	/* A move from Dokploy (redesign/v10-refresh workflows.css .moveGrid10, .mvRow10): its names, its small words, and the width its rows tighten at. */
+	--font-weight-move: 590;
+	--font-weight-small: 410;
+	--container-move-xs: 460px;
 	/* A deploy's steps go three to a row, then one to a line (redesign/v10 tools.css .pipeline81). */
 	--container-stage: 760px;
 	--container-stage-s: 540px;
@@ -1191,6 +1195,9 @@
 @utility px-pad10 {
 	padding-inline: clamp(18px, 2.1cqi, 28px);
 }
+@utility p-pad10 {
+	padding: clamp(18px, 2.1cqi, 28px);
+}
 @utility basis-step {
 	flex-basis: calc(100% - 52px);
 }
@@ -1271,6 +1278,13 @@
 }
 @utility flex-restore-step {
 	flex: 1 1 135px;
+}
+/* Moves from Dokploy beside how one works, and the counts on both sides (redesign/v10-refresh .moveGrid10, .trial10). */
+@utility grid-cols-moves {
+	grid-template-columns: minmax(0, 1.85fr) minmax(275px, 1fr);
+}
+@utility grid-cols-trial {
+	grid-template-columns: 1.2fr 1fr 1fr;
 }
 @utility grid-cols-pref {
 	grid-template-columns: minmax(0, 2.1fr) minmax(290px, 1fr);
