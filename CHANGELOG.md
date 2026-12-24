@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.20.2] - 2026-12-24
+
+Bug fixes: renaming an app, and what an app prints when it goes live. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **Deploy requests**: a long email no longer runs over the outcome beside it (#2187).
