@@ -69,7 +69,7 @@ func cleanup(run, netName string) {
 	defer func() { _ = c.Close() }()
 	list, _ := c.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: client.Filters{}.Add("label", "stackstead.test="+run)})
 	for _, s := range list.Items {
-		_, _ = c.ContainerRemove(ctx, s.ID, client.ContainerRemoveOptions{Force: true})
+		_, _ = c.ContainerRemove(ctx, s.ID, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 	}
 	_, _ = c.NetworkRemove(ctx, netName, client.NetworkRemoveOptions{})
 }

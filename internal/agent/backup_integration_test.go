@@ -94,7 +94,7 @@ func startPostgres(t *testing.T, d *docker.Driver, id, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = d.Remove(context.Background(), cid) })
+	t.Cleanup(func() { _ = d.RemoveWithVolumes(context.Background(), cid) })
 	deadline := time.Now().Add(90 * time.Second)
 	for {
 		_, err := d.ExecIn(ctx, name, []string{"psql", "-U", "app", "-d", "app", "-c", "select 1"}, nil, io.Discard)
