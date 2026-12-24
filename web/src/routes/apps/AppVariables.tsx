@@ -24,6 +24,7 @@ import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
 import { noAutofill } from '@/components/secret-input'
 import { Seg } from '@/components/seg'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import {
 	envChanges,
@@ -200,6 +201,68 @@ function WarnLine({ children }: { children: ReactNode }) {
 	)
 }
 
+/**
+ * Whether previews may use a secret (redesign/v10-refresh previews-secret.js, #2199, decision 0019): off until
+ * an owner or admin lets it in, which is asked first; anyone who may change variables can take it out again.
+ * Production's secrets never reach a preview, and the line says so in place of the switch.
+ */
+function InPreviews({
+	v,
+	production,
+	admin,
+	onSet,
+}: {
+	v: VarEntry
+	production: boolean
+	admin: boolean
+	onSet: (on: boolean) => Promise<void>
+}) {
+	const [asking, setAsking] = useState(false)
+	const [busy, setBusy] = useState(false)
+	const id = `previews-${v.id}`
+	return (
+		<div
+			data-match="var-previews"
+			className="mt-3 flex max-w-110 items-start gap-3 rounded-11 border border-line bg-surface px-3.5 py-3"
+		>
+			<div className="min-w-0 flex-1">
+				<p id={id} className="text-ui font-name">
+					{production ? 'Never in previews' : 'Use in previews'}
+				</p>
+				<p className="mt-0.5 text-note text-ink-3">
+					{production
+						? 'Production’s secrets never reach a preview. Set this one on another copy to let previews use it.'
+						: `Previews of your own pull requests get this value. Pull requests from outside never do.${
+								admin || v.inPreviews ? '' : ' An owner or admin can turn it on.'
+							}`}
+				</p>
+			</div>
+			{!production && (
+				<Switch
+					aria-labelledby={id}
+					checked={!!v.inPreviews}
+					disabled={busy || (!admin && !v.inPreviews)}
+					onCheckedChange={async (on) => {
+						if (on) return setAsking(true)
+						setBusy(true)
+						await onSet(false)
+						setBusy(false)
+					}}
+				/>
+			)}
+			<Confirm
+				open={asking}
+				onOpenChange={setAsking}
+				destructive={false}
+				title={`Let previews use ${v.name}?`}
+				desc="Anyone who can open a pull request in your own repository could then read it in a preview. Pull requests from outside never get it. This is recorded in Activity."
+				action="Let previews use it"
+				onConfirm={() => onSet(true)}
+			/>
+		</div>
+	)
+}
+
 /** One row of the table: name with its notes, value, where it goes, its buttons; or its edit box. */
 function Row({
 	staged,
@@ -208,6 +271,7 @@ function Row({
 	name,
 	notes,
 	later,
+	previews,
 	mark,
 	value,
 	where,
@@ -223,6 +287,8 @@ function Row({
 	notes: ReactNode[]
 	/** When a part takes a change of this value (an address: at its next deploy), after the notes. */
 	later?: ReactNode
+	/** A secret previews may use: said under its name. */
+	previews?: boolean
 	mark?: string
 	value: ReactNode
 	where: ReactNode
@@ -277,6 +343,11 @@ function Row({
 					</span>
 				)}
 				{mark && <span className="mt-0.5 block text-fine leading-row text-warn-ink">{mark}</span>}
+				{previews && (
+					<span className="mt-1 inline-flex">
+						<One>In previews</One>
+					</span>
+				)}
 			</div>
 			{edit ? (
 				<div className="col-span-3 col-start-2 @max-fold:col-span-full">{edit}</div>
@@ -719,6 +790,7 @@ export function AppVariables({
 	const dataParts = parts.filter((p) => p.kind !== 'outside' && DATA_ROLES.includes(p.role))
 	const dataIds = new Set(dataParts.map((p) => p.id))
 	const names = new Map(parts.map((p) => [p.id, p.name]))
+	const env = projects.data?.flatMap((p) => p.environments).find((e) => e.id === envId)
 	const per = useQueries({ queries: codeParts.map((p) => serviceVarsQuery(w.id, p.id)) })
 	const read = useQueries({ queries: codeParts.map((p) => serviceQuery(w.id, p.id)) })
 
@@ -824,6 +896,23 @@ export function AppVariables({
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'The variable was not saved. Try again.')
 		}
+	}
+
+	/** Lets a secret into previews, or keeps it out again (#2199). On is asked first, and its box says what failed. */
+	const setInPreviews = async (v: VarEntry, on: boolean) => {
+		try {
+			await api(`${wsPath(w.id)}/variables/${v.id}/in-previews`, { method: 'POST', body: { on } })
+		} catch (e) {
+			if (on) throw e
+			toast(e instanceof Error ? e.message : 'It was not changed. Try again.')
+			return
+		}
+		await refresh()
+		toast(
+			on
+				? `${v.name} now reaches previews of your own pull requests.`
+				: `${v.name} no longer reaches a preview.`,
+		)
 	}
 
 	/** Takes a name off the list of what its parts need (#2201). */
@@ -1088,25 +1177,36 @@ export function AppVariables({
 					own && 'Its own, over the shared value',
 					overridingNames.length > 0 && `${overridingNames.join(', ')} has its own`,
 				]}
+				previews={isSecret && !!v.inPreviews}
 				mark={mark || undefined}
 				value={text == null ? <span className="font-sans text-ink-3">Empty</span> : text}
 				where={<Where v={v} names={reach} />}
 				edit={
 					isEditing ? (
-						<EditLine
-							v={v}
-							others={reach}
-							onSave={(val) => saveEdit(v, val)}
-							onCancel={() => setEditing(null)}
-							onRemove={
-								v.set
-									? () => {
-											setEditing(null)
-											setRemoving(v)
-										}
-									: undefined
-							}
-						/>
+						<>
+							<EditLine
+								v={v}
+								others={reach}
+								onSave={(val) => saveEdit(v, val)}
+								onCancel={() => setEditing(null)}
+								onRemove={
+									v.set
+										? () => {
+												setEditing(null)
+												setRemoving(v)
+											}
+										: undefined
+								}
+							/>
+							{isSecret && env && !env.pullRequest && (
+								<InPreviews
+									v={v}
+									production={!!env.production}
+									admin={admin}
+									onSet={(on) => setInPreviews(v, on)}
+								/>
+							)}
+						</>
 					) : undefined
 				}
 				acts={

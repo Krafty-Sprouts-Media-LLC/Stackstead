@@ -4243,6 +4243,15 @@ body:has(.gate10) #side,body:has(.gate10) #top{visibility:hidden}
 .lostLink10 small{font-size:13px;font-weight:600;color:var(--brand)}
 .lostLink10 h1{font-size:clamp(25px,4vw,33px);letter-spacing:-.04em;margin:10px 0}
 .lostLink10 p{font-size:15px;line-height:1.65;color:var(--ink-2)}
+/* Secrets in previews (previews-secret.js). */
+.inPreviews10{margin-top:4px}
+.inPreviews10 span{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--brand-soft);color:var(--brand);font-size:12px;font-weight:500;line-height:18px}
+.letPreviews10{display:flex;align-items:flex-start;gap:12px;flex-basis:100%;max-width:440px;margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:11px;background:var(--bg);white-space:normal}
+.letPreviews10>span{flex:1;min-width:0}
+.letPreviews10 b{display:block;font-size:13.5px;font-weight:560}
+.letPreviews10 small{display:block;margin-top:2px;font-size:12.5px;color:var(--ink-3)}
+body .v7-row:has(.letPreviews10)>:has(.letPreviews10),body .v7-row:has(.letPreviews10)>.v7-edit{grid-column:2/-1;max-width:none;flex-wrap:wrap}
+@media(max-width:760px){body .v7-row:has(.v7-edit){display:block}body .v7-row .v7-edit{margin-top:10px}}
 
 /* V10 navigation and shared slide-out panels. The active page keeps its scroll position. */
 :root{--insetDrawer:clamp(18px,2.2vw,27px);--drawerWidth:min(524px,100vw)}
@@ -15720,6 +15729,34 @@ ACT.dbRun10=()=>{
  $('[data-act=dbRun10]').focus({preventScroll:true})
 }
 window.addEventListener('hashchange',()=>{if(route().tab!=='database')db10=null})
+
+</script>
+  <script>
+// Secrets in previews (#2199, decision 0019), approved by the owner on 2026-12-24: changing a secret says
+// whether previews of the repository's own pull requests may use it. Off until it is let in, which is asked
+// first; production's secrets never reach a preview. A secret let in says so in the list.
+const inPreviews10=new Set(['BETTER_AUTH_SECRET'])
+const ownSecrets10=['BETTER_AUTH_SECRET','S3_ACCESS_KEY_ID','S3_SECRET_ACCESS_KEY']
+const copyShown10=()=>document.querySelector('[aria-label^="Which copy"]')?.getAttribute('aria-label').replace('Which copy: ','')||''
+function drawInPreviews10(){
+ if(R?.name!=='app'||R.tab!=='variables')return
+ const production=copyShown10()==='production'
+ for(const row of document.querySelectorAll('.v7-row')){
+  const name=row.querySelector('.nm')?.textContent.trim()
+  if(!ownSecrets10.includes(name)||row.querySelector('.inPreviews10,.letPreviews10'))continue
+  if(!production&&inPreviews10.has(name))row.querySelector('.v7-n').insertAdjacentHTML('beforeend','<div class="inPreviews10"><span>In previews</span></div>')
+  const edit=row.querySelector('.v7-edit')
+  if(!edit)continue
+  edit.insertAdjacentHTML('beforeend',production
+   ?'<div class="letPreviews10"><span><b>Never in previews</b><small>Production’s secrets never reach a preview. Set this one on another copy to let previews use it.</small></span></div>'
+   :`<div class="letPreviews10"><span><b id="letPreviews10">Use in previews</b><small>Previews of your own pull requests get this value. Pull requests from outside never do.</small></span><button type="button" class="sw" role="switch" aria-labelledby="letPreviews10" aria-checked="${inPreviews10.has(name)}" data-act="inPreviews10" data-a="${name}"></button></div>`)
+ }
+}
+ACT.inPreviews10=name=>{
+ if(inPreviews10.has(name)){inPreviews10.delete(name);render();return toast('Kept out of previews',name+' no longer reaches a preview.')}
+ confirmBox({title:'Let previews use '+name+'?',body:'Anyone who can open a pull request in your own repository could then read it in a preview. Pull requests from outside never get it. This is recorded in Activity.',cta:'Let previews use it',run:()=>{inPreviews10.add(name);render();toast('In previews',name+' now reaches previews of your own pull requests.')}})
+}
+new MutationObserver(drawInPreviews10).observe(document.documentElement,{childList:true,subtree:true})
 
 </script>
   <script>

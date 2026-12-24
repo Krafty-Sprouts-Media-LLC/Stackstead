@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### New
+
+- **Previews can use a secret you let in** (#2199). On **Variables**, on a copy that is not production, changing a secret shows **Use in previews**: off by default, and asked first. Pull requests from outside never get one, and production's secrets never reach a preview.
+
 ## [3.0.1] - 2026-12-24
 
 Bug fixes: Add an app with big repositories, deploys, and the installers. Update with the **Update** button; helpers update themselves.
