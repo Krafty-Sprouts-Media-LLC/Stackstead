@@ -734,6 +734,8 @@ func notApplied(p *ImportPlan, n string, sc types.ServiceConfig) {
 
 // commandLines are the commands and entrypoints a file writes as one line
 // (command: redis-server --maxmemory ${M:-512mb}), by service, as written.
+// A service that extends another in the file takes that one's line, unless
+// it writes its own (#1451).
 func commandLines(file []byte) map[string]map[string]string {
 	var doc struct {
 		Services map[string]map[string]any `yaml:"services"`
@@ -742,17 +744,38 @@ func commandLines(file []byte) map[string]map[string]string {
 		return nil
 	}
 	out := map[string]map[string]string{}
-	for n, svc := range doc.Services {
+	for n := range doc.Services {
 		for _, k := range []string{"command", "entrypoint"} {
-			if l, ok := svc[k].(string); ok && strings.Contains(l, "$") {
-				if out[n] == nil {
-					out[n] = map[string]string{}
+			seen := map[string]bool{}
+			for at := n; at != "" && !seen[at]; at = extended(doc.Services[at]) {
+				seen[at] = true
+				v, own := doc.Services[at][k]
+				if !own || v == nil {
+					continue
 				}
-				out[n][k] = l
+				if l, ok := v.(string); ok && strings.Contains(l, "$") {
+					if out[n] == nil {
+						out[n] = map[string]string{}
+					}
+					out[n][k] = l
+				}
+				break
 			}
 		}
 	}
 	return out
+}
+
+// extended is the service of the same file that svc extends, "" when none.
+func extended(svc map[string]any) string {
+	switch x := svc["extends"].(type) {
+	case string:
+		return x
+	case map[string]any:
+		s, _ := x["service"].(string)
+		return s
+	}
+	return ""
 }
 
 // fillsIn says whether a command's words hold a reference or $$ for

@@ -194,7 +194,7 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 				else sv.status end,
 			coalesce((sv.live_settings->>'port')::int, (sv.settings->>'port')::int, 0),
 			coalesce((sv.live_settings->>'replicas')::int, (sv.settings->>'replicas')::int, 1),
-			coalesce(sv.live_settings->>'schedule', sv.settings->>'schedule', ''),
+			coalesce(coalesce(sv.live_settings, sv.settings)->>'schedule', ''),
 			sv.image, coalesce(sv.settings->'database'->>'engine', ''),
 			coalesce((select n.text from project_notes n join environments e on e.project_id = n.project_id
 				where e.id = sv.environment_id and n.kind = 'exception' and n.done_at is null and n.part = sv.name

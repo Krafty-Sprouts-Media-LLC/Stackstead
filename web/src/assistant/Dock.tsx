@@ -10,7 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
 import { HistoryIcon, SparklesIcon } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
-import { projectsQuery, serviceQuery } from '@/api/apps'
+import { copyNamed, projectsQuery, serviceQuery } from '@/api/apps'
 import {
 	type AssistantSettings,
 	assistantSettingsQuery,
@@ -28,7 +28,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import { partIdIn } from '@/routes/apps/PartChoice'
-import { serverQuery } from '@/routes/servers/queries'
+import { serversQuery } from '@/routes/servers/queries'
 import { pageLabel } from '@/shell/nav'
 import { HrefLink } from '@/shell/thing-nav'
 import { thingAt } from '@/shell/things'
@@ -51,17 +51,20 @@ function usePageSubject(ws: string): Subject | null {
 	const thing = part ? { kind: 'service', id: part } : thingAt(path)
 	const isService = thing?.kind === 'service' && !!thing.id
 	const svc = useQuery({ ...serviceQuery(ws, thing?.id ?? ''), enabled: isService })
-	const srv = useQuery({
-		...serverQuery(ws, thing?.id ?? ''),
-		enabled: thing?.kind === 'server' && !!thing.id,
+	// A server's address holds its name, so it is found in the list, as its own page does (#2220).
+	const servers = useQuery({
+		...serversQuery(ws),
+		enabled: !!ws && thing?.kind === 'server' && !!thing.id,
 	})
+	const asked = thing?.kind === 'server' && thing.id ? decodeURIComponent(thing.id) : undefined
+	const srv = asked ? servers.data?.find((x) => x.name === asked || x.id === asked) : undefined
 	// An app's own pages (Overview, Deployments, ...) are about the app and its environment.
 	const app =
 		thing?.kind === 'project' && thing.id
 			? projects.data?.find((x) => x.slug === thing.id || x.id === thing.id)
 			: undefined
 	if (app && !isService) {
-		const env = app.environments.find((e) => e.name === search.env) ?? app.environments[0]
+		const env = copyNamed(app, search.env)
 		return {
 			label: env ? `${app.name} (${env.name})` : app.name,
 			app: true,
@@ -70,8 +73,7 @@ function usePageSubject(ws: string): Subject | null {
 	}
 	if (isService && svc.data)
 		return { label: svc.data.name, context: { kind: 'dock', serviceId: svc.data.id } }
-	if (thing?.kind === 'server' && srv.data)
-		return { label: srv.data.name, context: { kind: 'dock', serverId: srv.data.id } }
+	if (srv) return { label: srv.name, context: { kind: 'dock', serverId: srv.id } }
 	return null
 }
 

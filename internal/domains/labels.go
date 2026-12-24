@@ -54,12 +54,29 @@ func labelForms(s services.Service, slot string) []string {
 // of band) holds nothing.
 // A part with no port, or a scheduled job, has no address, so it holds no
 // name (owner's review of #1370).
-const holderFits = `(` + addressedSQL + ` and (a.label = h.name || ` + copySuffix + ` or a.label = h.name || '-' || right(p.id::text, 6) || ` + copySuffix +
+var holderFits = `(` + addressedSQL + ` and (a.label = h.name || ` + copySuffix + ` or a.label = h.name || '-' || right(p.id::text, 6) || ` + copySuffix +
 	` or a.label = h.name || '-' || right(h.id::text, 8) || ` + copySuffix + `))`
 
-// addressedSQL, in SQL over a part h, is true when h has a Stackstead address:
-// an app part with a port that is not a scheduled job (as Temporary).
-const addressedSQL = `(h.kind = 'app' and coalesce((h.settings->>'port')::int, 0) > 0 and coalesce(h.settings->>'schedule', '') = '')`
+// hasAddress says whether s has a Stackstead address: an app part with a port
+// that is not a scheduled job, in what runs or in what is saved. A port
+// taken away or a schedule set, and not deployed, leaves what runs its
+// address (#1763); one just given shows its address before the deploy.
+func hasAddress(s services.Service) bool {
+	has := func(st *services.Settings) bool { return st != nil && st.Port > 0 && st.Schedule == "" }
+	return s.Kind == services.KindApp && (has(&s.Settings) || has(s.LiveSettings))
+}
+
+// addressedIn is hasAddress in SQL, over the services row named part.
+func addressedIn(part string) string {
+	has := func(col string) string {
+		col = part + "." + col
+		return `(coalesce((` + col + `->>'port')::int, 0) > 0 and coalesce(` + col + `->>'schedule', '') = '')`
+	}
+	return `(` + part + `.kind = 'app' and (` + has("settings") + ` or ` + has("live_settings") + `))`
+}
+
+// addressedSQL is addressedIn for a part h.
+var addressedSQL = addressedIn("h")
 
 const copySuffix = `(case when e.id is not distinct from p.production_env_id then '' else '-' || e.name end)`
 

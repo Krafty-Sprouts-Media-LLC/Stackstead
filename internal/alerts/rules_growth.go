@@ -99,7 +99,9 @@ func (r *Rules) growthRule(ctx context.Context, svcs []watched, now time.Time) e
 			}
 			servers[c.server] = sr
 		}
-		if c.checked && limits[c.key.svc] == 0 && c.sh.pace > 0 {
+		// Only one that rises steadily (rules 1 to 3): a cache that fills and
+		// levels off never runs the server out (#1387).
+		if c.checked && c.sh.ok && limits[c.key.svc] == 0 && c.sh.pace > 0 {
 			sr.pace += c.sh.pace
 		}
 	}

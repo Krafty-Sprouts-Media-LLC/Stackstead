@@ -183,6 +183,46 @@ describe('The assistant dock', () => {
 		a.end()
 	})
 
+	it('inside an app with several copies the dock takes production, not the first by name (#2219)', async () => {
+		api({
+			[`GET ${W}/projects`]: {
+				body: {
+					projects: [
+						{
+							id: 'p1',
+							name: 'Telematest',
+							slug: 'telematest',
+							createdAt: '2026-11-01T00:00:00Z',
+							environments: [
+								{ id: 'e0', name: 'develop', production: false, services: [] },
+								{ id: 'e1', name: 'production', production: true, services: [] },
+							],
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps/telematest')
+		expect(await within(await openDock()).findByText('Telematest (production)')).toBeInTheDocument()
+	})
+
+	it('on a server page, opened by its name, the dock knows the server (#2220)', async () => {
+		const a = answer()
+		const server = { id: 'srv1', name: 'apps-01', status: 'online', apps: 0 }
+		const calls = api({
+			[`GET ${W}/servers`]: { body: { servers: [server] } },
+			[`GET ${W}/servers/srv1`]: { body: server },
+			[`POST ${W}/assistant/ask`]: a.reply,
+		})
+		renderAt('/w1/servers/apps-01')
+		const dock = await openDock()
+		await ask(dock, 'Is it full?')
+		await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toBeTruthy())
+		const sent = calls.find((c) => c.method === 'POST')?.body as { context: unknown }
+		expect(sent.context).toEqual({ kind: 'dock', serverId: 'srv1' })
+		a.end()
+	})
+
 	const PROP = {
 		callId: 'call_1',
 		kind: 'memory',

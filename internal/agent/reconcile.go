@@ -1102,6 +1102,11 @@ func (r *Reconciler) ActualWithin(ctx context.Context, listWithin, usageWithin t
 		r.dockerDown = err.Error()
 	}
 	r.mu.Unlock()
+	if !ok {
+		// Not sent, so the proxy and the builder are not asked: with a silent
+		// Docker each would wait its limit too, and the heartbeat with it (#2002).
+		return a, false
+	}
 	kept := make([]proto.ContainerState, 0, len(all))
 	for _, c := range all {
 		if !isProxy(c.ServiceID) && c.ServiceID != BuilderName {

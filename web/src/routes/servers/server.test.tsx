@@ -456,7 +456,8 @@ describe('one server', () => {
 			{ [`POST ${W}/servers/s1/proxy/restart`]: { status: 202, body: { restarting: true } } },
 		)
 		renderAt('/w1/servers/s1')
-		expect(await screen.findByText('Running, but visitors cannot reach it')).toBeInTheDocument()
+		// Its heading, and the app it hosts once that is read.
+		expect((await screen.findAllByText('Running, but visitors cannot reach it')).length).toBeGreaterThan(0)
 		expect(screen.getByText('Not answering from outside on ports 80 and 443')).toBeInTheDocument()
 		expect(screen.getByText('ufw, 80 and 443 open')).toBeInTheDocument()
 		const row = screen.getByRole('article', {

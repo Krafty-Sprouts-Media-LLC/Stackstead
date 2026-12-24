@@ -98,12 +98,14 @@ func ago(d time.Duration) string {
 		return fmt.Sprintf("%d %s", n, many)
 	}
 	round := func(unit time.Duration) int { return max(1, int((d+unit/2)/unit)) }
+	// The unit is chosen on the rounded figure, so 59m40s is "1 hour" and
+	// never "60 minutes" (#2002).
 	switch {
 	case d < 45*time.Second:
 		return "less than a minute"
-	case d < time.Hour:
+	case round(time.Minute) < 60:
 		return plural(round(time.Minute), "minute", "minutes")
-	case d < 48*time.Hour:
+	case round(time.Hour) < 48:
 		return plural(round(time.Hour), "hour", "hours")
 	default:
 		return plural(round(24*time.Hour), "day", "days")
