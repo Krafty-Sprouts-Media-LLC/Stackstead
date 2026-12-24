@@ -2,6 +2,7 @@
 // built in routes/imports): the list of moves beside how one works, and one move while its services
 // switch. The live pages are given the drawing's two moves, as the control server sends them; the
 // drawing is a preview of a move and says so, the live page moves real data and says that instead.
+import { opens } from './opened.mjs'
 
 const at = new Date(Date.now() - 3 * 3600e3).toISOString()
 const base = { dokployUrl: 'https://dokploy.kraftysprouts.com', version: 'v0.25.6', createdAt: at }
@@ -98,6 +99,13 @@ export const moves = {
 	routes,
 	prepareLive: (p) => p.waitForSelector('[data-v7="move"]'),
 	prepareDraw: (p) => p.waitForSelector('.mvRow10'),
+	states: [
+		opens('side', 'start', {
+			draw: 'button:has-text("Start a move")',
+			live: 'button:has-text("Start a move")',
+			words: REAL,
+		}),
+	],
 	elements: [
 		{ name: 'h1', draw: '.head10 h1' },
 		{ name: 'lead', draw: '.head10 p' },
@@ -135,6 +143,13 @@ export const move = {
 	routes,
 	prepareLive: (p) => p.waitForSelector('[data-v7="service"]'),
 	prepareDraw: (p) => p.waitForSelector('.mvService10'),
+	states: [
+		opens('dialog', 'switch', {
+			draw: '.mvBar10 button:text-is("Switch")',
+			live: ['button:has-text("Choose what to switch")', '[type="checkbox"]', 'button:has-text("Switch 1")'],
+			words: MORE,
+		}),
+	],
 	elements: [
 		{ name: 'back', draw: '.backMoves10' },
 		{ name: 'h1', draw: '.head10 h1' },

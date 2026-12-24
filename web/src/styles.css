@@ -644,6 +644,8 @@
 	--spacing-slide: clamp(18px, 2.2vw, 27px);
 	--text-slide: 21px;
 	--text-slide--line-height: 1.28;
+	--text-slide-s: 18px;
+	--text-slide-s--line-height: 1.28;
 	--tracking-slide: -0.038em;
 	--color-slide-veil: #12163350;
 	/* Add a server's panels (redesign/v10-refresh .joinMain10). */
@@ -1637,6 +1639,9 @@
 	transition: background 0.14s;
 }
 /* V7's lifted cards (redesign/v7 .menu, .toast, .dlg): a hairline and the pop shadow. */
+@utility shadow-slide {
+	box-shadow: -18px 0 65px #10152f1c;
+}
 @utility shadow-float {
 	box-shadow:
 		0 0 0 1px var(--line),

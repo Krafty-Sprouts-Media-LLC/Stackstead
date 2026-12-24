@@ -40,7 +40,7 @@ export function PanelHeading({
 			</span>
 			<div className="min-w-0 wrap-anywhere">
 				{context && <div className="text-note text-ink-3">{context}</div>}
-				<div className="mt-0.5 text-slide font-title8 tracking-slide max-sm:text-door-brand-s">{title}</div>
+				<div className="mt-0.5 text-slide font-title8 tracking-slide max-sm:text-slide-s">{title}</div>
 			</div>
 			<div className="ml-auto flex flex-none items-center gap-1">{close}</div>
 		</header>
@@ -91,13 +91,16 @@ export function SidePanel({
 				overlayClassName={
 					beside ? 'bg-transparent supports-backdrop-filter:backdrop-blur-none' : 'bg-slide-veil'
 				}
-				className={cn('w-full gap-0 tracking-body', wide ? 'sm:max-w-3xl' : 'sm:max-w-131')}
+				className={cn(
+					'w-full gap-0 overflow-hidden leading-start tracking-body shadow-slide',
+					wide ? 'sm:max-w-3xl' : 'sm:max-w-131',
+				)}
 			>
 				<PanelHeading
 					icon={icon}
 					context={context}
 					title={
-						<SheetTitle className="text-slide font-title8 tracking-slide max-sm:text-door-brand-s">
+						<SheetTitle className="text-slide font-title8 tracking-slide max-sm:text-slide-s">
 							{title}
 						</SheetTitle>
 					}

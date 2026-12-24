@@ -61,6 +61,7 @@ export const cn = createCn({
 						'up',
 						'up-s',
 						'slide',
+						'slide-s',
 					],
 				},
 			],

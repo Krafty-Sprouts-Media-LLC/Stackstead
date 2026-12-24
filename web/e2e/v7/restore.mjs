@@ -4,6 +4,7 @@
 // database and settings, so the rows the drawing shows are compared. The
 // drawing's restore puts back the parts' data; the live one puts back the
 // parts that were chosen, with "Its settings" saying what would change.
+import { opens } from './opened.mjs'
 
 /** A ready restore of Telema's database and settings, under the seed's own ids. */
 function readyRestore(pg, storage, settings) {
@@ -148,6 +149,12 @@ export const restore7 = {
 	// The backup's settings differ from today's in two places.
 	...page(CHANGED),
 	states: [
+		opens('dialog', 'discard', {
+			draw: 'button:has-text("Discard")',
+			live: 'button:has-text("Discard")',
+			words: 'the live question names what is discarded',
+		}),
+
 		{ name: 'same settings', ...page([]) },
 		{ name: 'settings not read', ...page(null) },
 	],

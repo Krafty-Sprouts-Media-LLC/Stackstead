@@ -4,6 +4,7 @@
 // copies-fold.tsx and app-performance.tsx). Its v7 spec (version c, #1165) is retired with it.
 // The dev seed's Telema is its own: its parts, alerts, figures and links are not the drawing's
 // sample, and it has no traffic, so Performance draws no line and says so.
+import { opens } from './opened.mjs'
 
 const SEED = "the dev seed's own Telema (its parts, problems and figures), not the drawing's sample"
 const NO_TRAFFIC = 'the dev seed sends no traffic, so no line is drawn and its figures say so'
@@ -18,6 +19,18 @@ export const overview = {
 	draw: '#/app/telema',
 	live: '/apps/telema',
 	prepareLive: (p) => p.waitForSelector('[data-v7="architecture"]', { timeout: 30000 }),
+	states: [
+		opens('menu', 'copies', {
+			draw: '[aria-label^="Which copy"]',
+			live: '[aria-label^="Which copy"]',
+			words: 'the seed’s own apps and servers, not the drawing’s',
+		}),
+		opens('menu', 'more', {
+			draw: '[aria-label="More"]',
+			live: '[aria-label="More"]',
+			words: 'the seed’s own apps and servers, not the drawing’s',
+		}),
+	],
 	elements: [
 		{ name: 'app-head', data: SEED, draw: '.app-head', place: true },
 		{ name: 'h1', data: SEED, draw: '.app-head .h1' },

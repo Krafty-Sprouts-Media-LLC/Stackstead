@@ -271,7 +271,7 @@ Owners and admins add one with **Add a copy** at the foot of that list (**Add a 
 - Databases in the copy start new and empty.
 - **Start as** **Empty** gives a copy with no parts.
 
-Promoting a whole copy to production, shown as **Promote** with **Coming soon**, is not built yet. To send a version you tested on staging to production, open production's **Deploy** dialog, choose **Deploy a tag**, and type the same tag.
+Promoting a whole copy to production, shown as **Promote** with **Coming soon**, is not built yet. One part can be promoted: on staging's **Deployments**, choose **Promote**, the part, and where it goes. The exact version you tested goes live there; that copy keeps its own variables, addresses and settings.
 
 ### Which copy is production
 

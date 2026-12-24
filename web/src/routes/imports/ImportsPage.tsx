@@ -1,6 +1,6 @@
 // Moves from Dokploy (redesign/v10-refresh migrations.js #/moves): each project's move and where it
 // is, how a move works beside them, and Start a move in a side panel: Dokploy's address and an API
-// key that is only read with, then its project and the Stackstead server it moves to. For an app
+// key, then its project and the Stackstead server it moves to. For an app
 // made by Add an app (?into=), the page is that form: its data comes from Dokploy.
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -149,7 +149,7 @@ function HowItWorks() {
 				</Unit>
 			</ul>
 			<Note icon="lock">
-				Your sites keep running on Dokploy until you switch each one. The API key is only read with, and
+				Your sites keep running on Dokploy until you switch each one. The API key is kept encrypted and
 				deleted when the move ends.
 			</Note>
 		</Block>
@@ -247,11 +247,13 @@ function Connect({
 				hint="In Dokploy: Settings, Profile, API. It is kept encrypted and deleted when the move ends. It can also change Dokploy, so you may make one just for this move."
 			/>
 			<FormError>{error}</FormError>
-			<Note icon="shield">Nothing in Dokploy is changed: Stackstead only reads with the key.</Note>
+			<Note icon="shield">
+				Stackstead reads your projects with the key, and stops a service on Dokploy only when you switch it.
+			</Note>
 		</form>
 	) : (
 		<div className="grid gap-4.5">
-			<p className="text-ink-2">Connected to Dokploy {found.version}, reading only.</p>
+			<p className="text-ink-2">Connected to Dokploy {found.version}.</p>
 			<fieldset className="grid min-w-0 gap-1.5">
 				<legend className="mb-1.5 text-ui font-medium">Project</legend>
 				{found.projects.map((p) => (

@@ -247,7 +247,7 @@ async function compare(pg, state, width, draw, live) {
 		const diff = (d, l, label) => {
 			for (const p of [...props, ...extra]) {
 				if (d[p] === l[p] || !(p in d)) continue
-				const why = pg.deliberate?.[`${el.name} ${p}`]
+				const why = state.deliberate?.[`${el.name} ${p}`] ?? pg.deliberate?.[`${el.name} ${p}`]
 				if (why) continue
 				failures++
 				console.log(`✗ ${tag} ${label} ${p}: drawing ${JSON.stringify(d[p])} | live ${JSON.stringify(l[p])}`)
@@ -338,7 +338,9 @@ async function open(page, url) {
  * One screen, once. Returns the step it stopped at and the error, or null when it went through.
  * Differences found by the compare are counted in `failures`, not thrown.
  */
-async function runScreen(pg, state, width, screen, trackers) {
+async function runScreen(page, state, width, screen, trackers) {
+	// What a page opens may be drawn again in a later drawing than the page (e2e/v7/opened.mjs).
+	const pg = state.drawing ? { ...page, drawing: state.drawing } : page
 	const ctx = await browser.newContext({
 		storageState: session,
 		viewport: { width, height: 1000 },

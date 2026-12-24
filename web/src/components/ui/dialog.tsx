@@ -181,7 +181,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
       data-slot="dialog-title"
       className={cn(
         icon
-          ? "text-slide font-title8 tracking-slide max-sm:text-door-brand-s"
+          ? "text-slide font-title8 tracking-slide max-sm:text-slide-s"
           : "cn-font-heading text-base leading-none font-medium",
         className
       )}

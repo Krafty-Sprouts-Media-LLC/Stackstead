@@ -3,6 +3,7 @@
 // ?now=1; built in routes/home/HomePage.tsx, overview-panels.tsx, overview-performance.tsx).
 // The dev seed's apps, servers, problems and activity are its own, not the drawing's sample,
 // and it has no traffic: the Performance figures say so and draw no line.
+import { opens } from './opened.mjs'
 
 const SEED = "the dev seed's own apps, servers, problems and activity, not the drawing's sample"
 const NO_TRAFFIC = 'the dev seed sends no traffic, so no line is drawn and its figures say so'
@@ -20,6 +21,19 @@ export const home = {
 	draw: '#/',
 	live: '',
 	prepareLive: (p) => p.waitForSelector('[data-v7="queue"]', { timeout: 30000 }),
+	states: [
+		opens('side', 'pinned apps', {
+			draw: '[aria-label="Manage pinned apps"]',
+			live: '[aria-label="Manage pinned apps"]',
+			words: 'the seed’s own apps and servers, not the drawing’s',
+			widths: [1440],
+		}),
+		opens('menu', 'create', {
+			draw: '.create8',
+			live: '[data-v7="create"]',
+			words: 'the seed’s own apps and servers, not the drawing’s',
+		}),
+	],
 	elements: [
 		{ name: 'title', draw: '.title8', place: true },
 		{ name: 'live', draw: '.title8 .live8', optional: 'a phone shows no Live, in both' },
