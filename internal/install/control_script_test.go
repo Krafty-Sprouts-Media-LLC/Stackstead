@@ -574,3 +574,33 @@ func TestControlScript_KeepsVersionAcrossOSRelease(t *testing.T) {
 		t.Fatalf("VERSION after reading os-release = %q (%v), want v1.11.4", out, err)
 	}
 }
+
+// #1655: a long quiet step says it is still going, keeps the command's own
+// result, and leaves nothing running behind it; a quick one says nothing.
+func TestSlowStepSaysItIsStillGoing(t *testing.T) {
+	for _, file := range []string{"install-control.sh", "install.sh"} {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, rest, ok := strings.Cut(string(b), "\nslow() {")
+		body, _, end := strings.Cut(rest, "\n}\n")
+		if !ok || !end {
+			t.Fatalf("%s has no slow()", file)
+		}
+		run := func(cmd string) (string, error) {
+			out, err := exec.Command("sh", "-c", "set -eu\nSLOW_EVERY=1\nslow() {"+body+"\n}\n"+cmd).CombinedOutput()
+			return string(out), err
+		}
+		if out, err := run(`slow "Updates" sh -c 'echo hidden; sleep 2.5'; echo after`); err != nil ||
+			!strings.Contains(out, "Updates: still working, 0 min 1 s") || strings.Contains(out, "hidden") || !strings.HasSuffix(out, "after\n") {
+			t.Errorf("%s: a long step: %v\n%s", file, err, out)
+		}
+		if out, err := run(`slow "Updates" true; echo after`); err != nil || out != "after\n" {
+			t.Errorf("%s: a quick step: %v %q", file, err, out)
+		}
+		if out, err := run(`if ! slow "Updates" sh -c 'exit 7'; then echo said; fi; slow "Updates" sh -c 'exit 7'; echo not-here`); err == nil || out != "said\n" {
+			t.Errorf("%s: a failing step: %v %q", file, err, out)
+		}
+	}
+}
