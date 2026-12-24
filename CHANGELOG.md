@@ -20,6 +20,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **A main domain can be changed or removed** from its own menu (#2005). Removing it says which address becomes the main one.
 - **A scheduled part shows its runs** (#2003): the last one, the next one, and the output of one that failed. Before, it said Failing, with no numbers and no way to its output.
 - **A site behind Cloudflare that answers 525** says why and what to do (#2023), and its certificate is read on your server, not from Cloudflare.
+- **What each app keeps on a server's disk** (#2193): the largest are named under **Disk space**, and **See each app** lists every one, with its volumes and databases, and what deleted apps left. The helper must be updated first.
+- **Older images of your apps** that Stackstead has no record of downloading, such as those of deploys that failed before 2.20.1, are listed apart, and removed only when you say so (#2083).
+- **A server that has used all of Docker's address ranges** still starts new apps (#2026): Stackstead then gives a network a small range of its own.
 - **The terminal's cursor** no longer sits in the middle of the first prompt (#2191).
 
 ## [2.20.1] - 2026-12-23
