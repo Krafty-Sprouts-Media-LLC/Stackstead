@@ -468,3 +468,52 @@ func TestAnImageOfAFailedDeployIsRemovedADayLater(t *testing.T) {
 		t.Fatalf("removed %v, want the failed deploy's image and not redis:8 or a tool's", d.swept)
 	}
 }
+
+// #2083: an older image of a repository a part here runs, that the helper has
+// no record of, is offered as unsure and removed only when asked for by id.
+// One of a repository other software brought, or an official image, is not.
+func TestDiskOffersOlderImagesOfTheAppsAsUnsure(t *testing.T) {
+	r, d := diskFixture(t)
+	r.desired.Services = append(r.desired.Services, proto.DesiredService{ID: "db", Image: "postgres:18"})
+	d.use.Images = append(d.use.Images,
+		docker.DiskImage{ID: "sha256:left", Refs: []string{"ghcr.io/acme/web@sha256:eee"}, Size: 4 * gb, Unique: 4 * gb},
+		docker.DiskImage{ID: "sha256:pgold", Refs: []string{"postgres@sha256:ccc"}, Size: gb, Unique: gb})
+	unsure := func() (ids []string) {
+		t.Helper()
+		rep, err := r.DiskReport(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range rep.Clearable {
+			if x.Unsure {
+				ids = append(ids, x.ID)
+			}
+		}
+		return ids
+	}
+	if got := unsure(); !slices.Equal(got, []string{"sha256:left"}) {
+		t.Fatalf("unsure = %v, want only the app's own older image", got)
+	}
+	if _, err := r.DiskClear(context.Background(), []string{"sha256:left", "sha256:pgold"}); err != nil || !slices.Equal(d.removed, []string{"sha256:left"}) {
+		t.Fatalf("removed %v (%v), want only the one offered", d.removed, err)
+	}
+	r.foreign["ghcr.io/acme/web:theirs"] = true
+	if got := unsure(); len(got) != 0 {
+		t.Fatalf("unsure = %v, though other software brought an image of that repository", got)
+	}
+}
+
+// #2193: the apps' data is said volume by volume and part by part.
+func TestDiskReportNamesTheAppsData(t *testing.T) {
+	r, d := diskFixture(t)
+	d.use.Volumes[0].Labels["stackstead.environment"] = "env-1"
+	d.use.Containers[0].Labels[docker.LabelService] = "web"
+	rep, err := r.DiskReport(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []proto.DiskData{{Volume: "ss-acme-db", Environment: "env-1", Bytes: 5 * gb}, {Service: "web", Bytes: gb / 2}}
+	if !slices.Equal(rep.Data, want) {
+		t.Fatalf("data = %+v, want %+v", rep.Data, want)
+	}
+}

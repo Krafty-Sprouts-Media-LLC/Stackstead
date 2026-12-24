@@ -189,7 +189,11 @@ func (d *Driver) EnsureNetwork(ctx context.Context, name string, labels map[stri
 		opts.EnableIPv6 = &no
 		opts.Options = map[string]string{"com.docker.network.bridge.name": proto.PreviewBridge(name), "com.docker.network.enable_ipv6": "false"}
 	}
-	if _, err = d.c.NetworkCreate(ctx, name, opts); err != nil {
+	_, err = d.c.NetworkCreate(ctx, name, opts)
+	if poolsFull(err) {
+		err = d.createSmall(ctx, name, opts)
+	}
+	if err != nil {
 		return poolsWords(err)
 	}
 	if preview {
@@ -201,7 +205,7 @@ func (d *Driver) EnsureNetwork(ctx context.Context, name string, labels map[stri
 // poolsWords says what Docker's "all predefined address pools have been
 // fully subnetted" means and what to do (#2026).
 func poolsWords(err error) error {
-	if err == nil || !strings.Contains(err.Error(), "fully subnetted") {
+	if !poolsFull(err) {
 		return err
 	}
 	return fmt.Errorf("%w. This server has used all of Docker's address ranges for networks. Stackstead now removes networks nothing uses within a few minutes; to free them at once, run sudo docker network prune on the server, then deploy again", err)

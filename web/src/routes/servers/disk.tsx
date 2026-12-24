@@ -13,6 +13,7 @@ import { say } from '@/components/toast7'
 import { Button } from '@/components/ui/button'
 import { gb } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { DiskApps } from '@/routes/servers/disk-apps'
 import { diskQuery, type ServerDisk } from '@/routes/servers/queries'
 import {
 	UnusedVolumes,
@@ -212,7 +213,9 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 	const used = s.latest?.diskUsedBytes ?? 0
 	const total = s.diskTotalBytes
 	const groups = d ? diskGroups(d, used, vols.data) : []
-	const items = d?.clearable ?? []
+	const items = (d?.clearable ?? []).filter((x) => !x.unsure)
+	const older = (d?.clearable ?? []).filter((x) => x.unsure)
+	const olderBytes = older.reduce((t, x) => t + x.bytes, 0)
 	const unused = items.reduce((t, x) => t + x.bytes, 0)
 	const askedBytes = (asked?.items ?? []).reduce((t, x) => t + x.bytes, 0)
 
@@ -234,6 +237,23 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 				<>
 					<DiskRing name={s.name} groups={groups} used={used} total={total} />
 					<div className="px-5 pb-3.5 text-note text-ink-3">
+						{d.apps && <DiskApps ws={ws} server={s.name} apps={d.apps} />}
+						{d.canClear && older.length > 0 && !clearing && (
+							<p>
+								{older.length === 1 ? 'An older image' : `${older.length} older images`} of your apps,{' '}
+								{gb(olderBytes)}, that Stackstead has no record of downloading.{' '}
+								<button
+									type="button"
+									className="font-medium text-brand hover:underline"
+									onClick={() => {
+										setAsked({ items: older, from: d.at ?? '' })
+										setAsking(true)
+									}}
+								>
+									See them
+								</button>
+							</p>
+						)}
 						{d.canClear && <UnusedVolumes ws={ws} s={s} v={vols.data} error={vols.error} />}
 						<p>
 							The clean-up never touches data, volumes or the images kept for rolling back.
@@ -273,7 +293,11 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 				open={asking}
 				onOpenChange={setAsking}
 				title={`Clear ${gb(askedBytes)} on ${s.name}?`}
-				desc="These images nothing uses are removed. Each is checked again first, and one a deploy started using since is kept. Data, volumes and the images kept for rolling back are not touched."
+				desc={
+					asked?.items.some((x) => x.unsure)
+						? 'These are older versions of images your apps run, most likely left by deploys that failed. Nothing uses them now, but Stackstead has no record of downloading them: if other software on this server brought one, it would have to download it again. Data and volumes are not touched.'
+						: 'These images nothing uses are removed. Each is checked again first, and one a deploy started using since is kept. Data, volumes and the images kept for rolling back are not touched.'
+				}
 				action={`Clear ${gb(askedBytes)}`}
 				onConfirm={async () => {
 					const ids = (asked?.items ?? []).map((x) => x.id)

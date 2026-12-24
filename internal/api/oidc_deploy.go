@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
@@ -28,7 +29,7 @@ func looksLikeJWT(raw string) bool {
 }
 
 // workflowRef is "owner/repo/.github/workflows/stackstead-<app>.yml@refs/heads/<branch>".
-var workflowRef = regexp.MustCompile(`^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/\.github/workflows/stackstead-([a-z0-9-]+)\.yml@(refs/heads/.+)$`)
+var workflowRef = regexp.MustCompile(`^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/\.github/workflows/stackstead-([a-z0-9-]+)\.yml@(refs/(?:heads|tags)/.+)$`)
 
 // controlOrigin is the control server's address without a path: the audience
 // the workflow asks GitHub's token for.
@@ -119,14 +120,33 @@ func (s *server) oidcDeploy(w http.ResponseWriter, r *http.Request, raw string) 
 		return
 	}
 	want := "refs/heads/" + env.GitBranch
+	version, isTag := strings.CutPrefix(claims.Ref, "refs/tags/")
+	isTag = isTag && claims.RefType == "tag"
 	switch {
+	case isTag && env.DeployTags != "":
+		// Deployed by tags that match (#1843). The run is the tag's own, of the
+		// workflow as it is at that tag; that the commit is on the deploy
+		// branch, and not older than what runs, is checked with GitHub before
+		// anything is deployed (deploy.request).
+		if !deploys.MatchesTag(env.DeployTags, version) || workflowBranch != claims.Ref {
+			WriteError(w, refused("Only a tag that matches "+env.DeployTags+" deploys this app. This run is on "+claims.Ref+"."), s.Logf)
+			return
+		}
+		if claims.EventName != "push" {
+			WriteError(w, refused("Only a run started by pushing the tag can deploy this app, not a "+claims.EventName+"."), s.Logf)
+			return
+		}
+	case env.DeployTags != "" && claims.EventName == "push":
+		WriteError(w, refused("This app deploys when a tag that matches "+env.DeployTags+" is pushed, not on a push to a branch. Set Build on GitHub up again from the dashboard, so the workflow follows."), s.Logf)
+		return
 	case claims.RefType != "branch" || claims.Ref != want || workflowBranch != want:
 		WriteError(w, refused("Only a run on the branch "+env.GitBranch+" can deploy this app. This run is on "+claims.Ref+"."), s.Logf)
 		return
 	case claims.EventName != "push" && claims.EventName != "workflow_dispatch":
 		WriteError(w, refused("Only a run started by a push, or by running the workflow on GitHub, can deploy this app, not a "+claims.EventName+"."), s.Logf)
 		return
-	case body.Tag == "" || body.Tag != claims.SHA:
+	}
+	if body.Tag == "" || body.Tag != claims.SHA {
 		WriteError(w, refused("The deploy names a commit other than the one this run is for, so it was not deployed."), s.Logf)
 		return
 	}

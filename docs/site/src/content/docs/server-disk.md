@@ -14,7 +14,7 @@ description: See what fills a server's disk, clear old images with one asked-fir
 
 Open the server's Overview and look at **Disk space**. When the disk is 80% full or more, **Review clean-up** at the top of the page takes you there. It shows a ring for the whole disk, with what is free in the middle, and each group with its size:
 
-- **Apps' data**: your apps' volumes and databases.
+- **Apps' data**: your apps' volumes and databases. The largest apps are named under the ring; **See each app** lists every one with what takes the room, and what deleted or moved apps left.
 - **Images kept for rolling back**: for each part built from Git, the version before the live one, so rolling back to it is quick. Older versions, and older registry images, are downloaded or rebuilt when a rollback needs them. The images running now count here too.
 - **Old images nothing uses**: images no part runs and no rollback needs. The image of a deploy that failed is removed by itself a day after its download.
 - **Volumes nothing uses**: volumes no container mounts and nothing Stackstead keeps names. Owners and admins see this group.
@@ -32,6 +32,8 @@ When something can be cleared, **Disk space** shows **Clear** and how much it fr
 1. Choose **Clear**. A dialog lists exactly what will be removed and asks first.
 2. Confirm. The button reads **Clearing…** while it works.
 3. When it is done, the page says it cleared old images on the server. Activity lists what was removed.
+
+**Older images of your apps.** When the server holds older versions of images your apps run that Stackstead has no record of downloading, a line says how many. **See them** lists them and asks before removing them: most were left by deploys that failed, but other software on the server may have brought one, and would then download it again.
 
 What Clear never does: it removes **images only**. It never removes a volume, a database, a backup or an image an app or a rollback uses. The page says that data and the images kept for rolling back were not touched.
 

@@ -85,6 +85,9 @@ type Environment struct {
 	CreatedAt   time.Time
 	// GitBranch is the branch this environment's Git-built services follow.
 	GitBranch string
+	// DeployTags, when set, is the pattern of the tags that deploy it (v*):
+	// a push to GitBranch then deploys nothing (#1843).
+	DeployTags string
 	// Production is whether this is its app's production copy: the app's
 	// stored mark (projects.production_env_id), never the name (#1306, R1).
 	Production bool
@@ -191,11 +194,11 @@ func List(ctx context.Context, q db.Querier, a actions.Actor, wsID uuid.UUID) ([
 }
 
 const envCols = `id, workspace_id, project_id, name, server_id, created_at, git_branch,
-	coalesce((select p.production_env_id = environments.id from projects p where p.id = environments.project_id), false), pull_request`
+	coalesce((select p.production_env_id = environments.id from projects p where p.id = environments.project_id), false), pull_request, coalesce(deploy_tags, '')`
 
 func scanEnv(r pgx.Row) (Environment, error) {
 	var e Environment
-	err := r.Scan(&e.ID, &e.WorkspaceID, &e.ProjectID, &e.Name, &e.ServerID, &e.CreatedAt, &e.GitBranch, &e.Production, &e.PullRequest)
+	err := r.Scan(&e.ID, &e.WorkspaceID, &e.ProjectID, &e.Name, &e.ServerID, &e.CreatedAt, &e.GitBranch, &e.Production, &e.PullRequest, &e.DeployTags)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Environment{}, ErrNotFound
 	}
