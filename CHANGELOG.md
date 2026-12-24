@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- **Backups no longer crawl after one was cut short** (#2228). A backup stopped half way, as by an update, left the storage locked; every backup after it then waited 30 minutes to tidy up, until most were skipped as "busy with other backups". Such a lock is now cleared by itself. It starts once each server's helper has updated.
+- **Going back to any second now works with PostgreSQL's official images** (#2227). Its base backup could not connect to an https storage such as Cloudflare R2: "certificate signed by unknown authority". Every try failed and took the server's one backup turn meanwhile. Reading it back for a restore had the same fault. It starts by itself once the server's helper has updated.
+- **A site could stay without its certificate for good** (#2224). Let's Encrypt sometimes issues a certificate and answers "Certificate not found" when the web proxy asks for it a moment later; the proxy then gave up. Each server now orders it again itself and waits until it is handed over. Servers do this once their helper has updated; you do not need to do anything else.
+- **Built with Go 1.27.5 and its newest network library**, which carry the security fixes Go published today.
+- **An address with no certificate says why** (#2224), in the words of Let's Encrypt, or "Being issued" while it is. Before, it said "remote error: tls: internal error". The reason is in the server's own log too.
+
 ## [3.1.0] - 2026-12-24
 
 Previews of your own pull requests can use the secrets you let in. Update with the **Update** button; helpers update themselves.

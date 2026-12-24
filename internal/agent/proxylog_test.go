@@ -78,3 +78,50 @@ func TestFollowProxyErrorsWritesThemToTheOwnLog(t *testing.T) {
 	defer mu.Unlock()
 	t.Fatalf("the proxy's error did not reach the own log: %q", lines)
 }
+
+// #2224: a certificate refused before the helper started is known, and one
+// refused now is in the own log.
+func TestFollowProxyErrorsHearsCertificates(t *testing.T) {
+	f := newFakeDocker()
+	r, err := agent.NewReconciler(f, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	heard := make(chan string, 8)
+	r.Proxy = &certEar{heard: heard}
+	logged := make(chan string, 8)
+	r.Logf = func(format string, a ...any) { logged <- fmt.Sprintf(format, a...) }
+	name := "stackstead-proxy"
+	_, _ = f.Start(context.Background(), proto.DesiredService{ID: agent.ProxyServiceID, Image: "caddy"}, name)
+	f.said = map[string][]string{name: {
+		`{"level":"error","ts":1,"logger":"tls.obtain","msg":"could not get certificate from issuer","identifier":"shop.example.com","issuer":"acme-v02.api.letsencrypt.org-directory","error":"HTTP 403 urn:ietf:params:acme:error:caa - CAA record prevents issuance"}`,
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go r.FollowProxyErrors(ctx, 20*time.Millisecond)
+	const why = "Let's Encrypt refused it: CAA record prevents issuance"
+	for i, c := range []chan string{heard, logged} {
+		select {
+		case got := <-c:
+			if !strings.Contains(got, "shop.example.com") || !strings.Contains(got, why) {
+				t.Errorf("%d: %q", i, got)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("%d: nothing heard", i)
+		}
+	}
+}
+
+type certEar struct {
+	agent.ProxyApplier
+	heard chan string
+}
+
+func (c *certEar) CertGaveUp(string) {}
+
+func (c *certEar) CertSaid(host, _, why string) {
+	select {
+	case c.heard <- host + " " + why:
+	default:
+	}
+}
