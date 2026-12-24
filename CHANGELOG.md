@@ -17,11 +17,6 @@ Every page of the dashboard now follows the new design. Nothing in your apps, se
 
 ### Fixes
 
-- **Deploy requests**: a long email no longer runs over the outcome beside it (#2187).
-- **Renaming an app** takes you to its page under the new name, not to "App not found" (#2184).
-- **Renaming an app that builds on GitHub no longer stops its deploys** (#2185). The workflow keeps the name it was set up with. An app you renamed before this update is put right too.
-- **Add an app shows what the app printed when it goes live** (#2186), such as a setup code, on its own with **Copy**. The log below it now holds the whole deploy, each step and part under its own heading.
-
 ### Changes
 
 - **Stop and Start an app** (#2192), or one part of it, from its menu or its settings. Its files, databases, settings, addresses and backups are kept, visitors are told the site is not running, and only Start runs it again. Before, **Stop or delete** could only delete.
@@ -36,6 +31,17 @@ Every page of the dashboard now follows the new design. Nothing in your apps, se
 - **Older images of your apps** that Stackstead has no record of downloading, such as those of deploys that failed before 2.20.1, are listed apart, and removed only when you say so (#2083).
 - **A server that has used all of Docker's address ranges** still starts new apps (#2026): Stackstead then gives a network a small range of its own.
 - **The terminal's cursor** no longer sits in the middle of the first prompt (#2191).
+
+## [2.20.2] - 2026-12-24
+
+Bug fixes: renaming an app, and what an app prints when it goes live. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **Deploy requests**: a long email no longer runs over the outcome beside it (#2187).
+- **Renaming an app** takes you to its page under the new name, not to "App not found" (#2184).
+- **Renaming an app that builds on GitHub no longer stops its deploys** (#2185). The workflow keeps the name it was set up with. An app you renamed before this update is put right too.
+- **Add an app shows what the app printed when it goes live** (#2186), such as a setup code, on its own with **Copy**. The log below it now holds the whole deploy, each step and part under its own heading.
 
 ## [2.20.1] - 2026-12-23
 
