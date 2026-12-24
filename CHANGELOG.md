@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-24
+
+Bug fixes: Add an app with big repositories, deploys, and the installers. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **Add an app reads a big repository in full** (#2011). In one with more than 2,000 files the Compose file could be missed, and an app of seven parts showed as one.
