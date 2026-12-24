@@ -33,14 +33,14 @@ type BuildPublisher interface {
 
 // Workflow is the file Build on GitHub adds, and what it is made from.
 type Workflow struct {
-	Path    string   `json:"path"`
-	Content string   `json:"content"`
-	Repo    string   `json:"repo"`
-	Branch  string   `json:"branch"`
+	Path    string `json:"path"`
+	Content string `json:"content"`
+	Repo    string `json:"repo"`
+	Branch  string `json:"branch"`
 	// Tags, when set, is the pattern of the tags that start it, instead of a
 	// push to Branch (#1843).
-	Tags    string   `json:"tags,omitempty"`
-	Parts   []string `json:"parts"`
+	Tags  string   `json:"tags,omitempty"`
+	Parts []string `json:"parts"`
 	// Platform is the processor the images are built for ("linux/arm64"), or
 	// empty for the runner's own.
 	Platform string `json:"platform,omitempty"`
