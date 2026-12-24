@@ -7,19 +7,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
-### Fixes
 
 ### Changes
 
-- **Stop and Start an app** (#2192), or one part of it, from its menu or its settings. Its files, databases, settings, addresses and backups are kept, visitors are told the site is not running, and only Start runs it again. Before, **Stop or delete** could only delete.
-- **A main domain can be changed or removed** from its own menu (#2005). Removing it says which address becomes the main one.
-- **A scheduled part shows its runs** (#2003): the last one, the next one, and the output of one that failed. Before, it said Failing, with no numbers and no way to its output.
-- **A site behind Cloudflare that answers 525** says why and what to do (#2023), and its certificate is read on your server, not from Cloudflare.
 - **Deleting an app with protected databases** asks about them in the same question (#2196): tick the databases it names, and they go with the app. Before, you had to find each one's switch in its own settings. A part's settings now say they are for that part only, with a link to the app's.
 - **Every page opens at its top** (#2197). Before, it opened as far down as the page you came from. Back returns to where you were.
 - **The settings menu says whose settings are open** (#2196): the app's, or one part's, in a box under its name. What was **Danger zone** is now named for what it does, such as **Stop or delete**, and the other parts are listed apart.
-
-- **The terminal's cursor** no longer sits in the middle of the first prompt (#2191).
 
 ## [2.22.0] - 2026-12-24
 
