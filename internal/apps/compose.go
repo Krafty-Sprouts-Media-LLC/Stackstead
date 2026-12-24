@@ -114,11 +114,10 @@ func fromPlan(p *Proposal, f files, plan compose.ImportPlan, readFile func(strin
 			x.Kind, x.Dockerfile, x.Context, x.Target = KindBuild, ps.Build.Dockerfile, ps.Build.Context, ps.Build.Target
 			df := readFile(ps.Build.Dockerfile)
 			port, health, base, ok, last := parseStage(df, x.Target)
-			if last {
-				// The last stage is what a build without a target makes:
-				// the same image as a part that names none.
-				x.Target, ps.Build.Target = "", ""
-			}
+			// The last stage is what a build without a target makes too, so it
+			// is one image with a part that names none (builtFrom). The name
+			// stays: a stage added after it must not change the build (#1974).
+			x.last = last && x.Target != ""
 			if !ok && len(df) > 0 {
 				p.Warnings = append(p.Warnings, x.Name+" builds the "+x.Target+" stage, which its Dockerfile ("+ps.Build.Dockerfile+") does not have, so its build would fail. Name one of its stages in the Compose file, or change it in the part's Settings, Code, once it is added.")
 			}

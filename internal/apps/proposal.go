@@ -32,7 +32,6 @@ const (
 
 // Reading limits (plan, Global Constraints).
 const (
-	maxPaths = 2000
 	maxDepth = 4
 	maxFile  = 64 << 10
 )
@@ -67,6 +66,7 @@ type Part struct {
 	Dockerfile string           `json:"dockerfile,omitempty"`
 	Context    string           `json:"context,omitempty"`
 	Target     string           `json:"target,omitempty"` // the Dockerfile stage it builds; "" the last (#1296)
+	last       bool             // Target is the Dockerfile's last stage
 	Image      string           `json:"image,omitempty"`
 	Tag        string           `json:"tag,omitempty"`
 	Engine     string           `json:"engine,omitempty"`

@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -389,25 +390,42 @@ func (c *Client) Contents(ctx context.Context, tok, repo, ref, path string) (boo
 }
 
 // Tree lists the files on a branch (installation token), as paths, and
-// whether GitHub cut the list short.
+// whether GitHub cut the list short. When it did, the files at the top are
+// asked for by themselves, so none of those is missed (#2011).
 func (c *Client) Tree(ctx context.Context, tok, repo, ref string) ([]string, bool, error) {
-	var out struct {
-		Truncated bool `json:"truncated"`
-		Tree      []struct {
-			Path string `json:"path"`
-			Type string `json:"type"`
-		} `json:"tree"`
+	list := func(query string) ([]string, bool, error) {
+		var out struct {
+			Truncated bool `json:"truncated"`
+			Tree      []struct {
+				Path string `json:"path"`
+				Type string `json:"type"`
+			} `json:"tree"`
+		}
+		if err := c.do(ctx, http.MethodGet, repoPath(repo)+"/git/trees/"+url.PathEscape(ref)+query, token(tok), nil, &out); err != nil {
+			return nil, false, err
+		}
+		var paths []string
+		for _, e := range out.Tree {
+			if e.Type == "blob" {
+				paths = append(paths, e.Path)
+			}
+		}
+		return paths, out.Truncated, nil
 	}
-	if err := c.do(ctx, http.MethodGet, repoPath(repo)+"/git/trees/"+url.PathEscape(ref)+"?recursive=1", token(tok), nil, &out); err != nil {
+	paths, truncated, err := list("?recursive=1")
+	if err != nil || !truncated {
+		return paths, false, err
+	}
+	top, _, err := list("")
+	if err != nil {
 		return nil, false, err
 	}
-	var paths []string
-	for _, e := range out.Tree {
-		if e.Type == "blob" {
-			paths = append(paths, e.Path)
+	for _, p := range top {
+		if !slices.Contains(paths, p) {
+			paths = append(paths, p)
 		}
 	}
-	return paths, out.Truncated, nil
+	return paths, true, nil
 }
 
 // File reads one file at ref (installation token), refusing one bigger than

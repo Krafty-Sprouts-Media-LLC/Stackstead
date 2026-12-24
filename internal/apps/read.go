@@ -20,6 +20,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/github"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -334,11 +335,9 @@ func readProposal(ctx context.Context, r Reader, repo Repo) (Proposal, error) {
 	if err != nil {
 		return p, err
 	}
-	if len(paths) > maxPaths {
-		paths, truncated = paths[:maxPaths], true
-	}
 	if truncated {
-		p.Found = append(p.Found, "Read the first 2,000 files only")
+		// GitHub itself cut the list; what sits at the top is all there (#2011).
+		p.Warnings = append(p.Warnings, "The repository has more files than GitHub lists at once, so a Dockerfile or a Compose file in a folder may be missing here. Check the parts below before you add it.")
 	}
 	f := scan(paths)
 	// A file that is not there is nil; any other failure (GitHub busy, the
@@ -856,6 +855,7 @@ func nextJS(base string, pkg []byte) bool {
 // inside a part.
 func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 	port, db := 0, map[string]string{}
+	var addressed []string // the parts whose address Stackstead sets by name
 	selfRun := selfRunPrefixes(parts)
 	for _, x := range parts {
 		if x.Kind == KindBuild && x.Public && port == 0 {
@@ -863,6 +863,9 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 		}
 		if x.Kind == KindDatabase {
 			db[family(x.Engine)] = x.Engine
+		}
+		if (x.Kind == KindBuild || x.Kind == KindImage) && x.Port > 0 && (x.Planned == nil || x.Planned.Settings.Schedule == "") {
+			addressed = append(addressed, x.Name)
 		}
 	}
 	// Groups that some values fill: their empty members stay empty.
@@ -881,6 +884,10 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 			if e.state == VarDefault {
 				v.Value = e.Value
 			}
+		case strings.HasPrefix(e.Name, "STACKSTEAD_URL_") && partAddress(e.Name, addressed) != "":
+			// Never asked for: a typed value would win over the address, and
+			// stay when the domain changes (#2081, #717).
+			v.State, v.Note = VarSet, "Set by Stackstead: "+partAddress(e.Name, addressed)
 		case e.Name == "PORT" && port > 0:
 			v.State, v.Note = VarSet, fmt.Sprintf("%d, from the Dockerfile", port)
 		case limitName.MatchString(e.Name) && !e.typed:
@@ -919,6 +926,16 @@ func classify(env []envLine, parts []Part, composeOnly map[string]bool) []Var {
 		out = append(out, v)
 	}
 	return out
+}
+
+// partAddress says whose address a STACKSTEAD_URL_<PART> name is, "" when no
+// part with an address has that name.
+func partAddress(name string, addressed []string) string {
+	whose, ok := variables.AddressOf(name, "", addressed)
+	if !ok {
+		return ""
+	}
+	return whose
 }
 
 var requiredMessage = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*):?\?([^}]*)\}`)

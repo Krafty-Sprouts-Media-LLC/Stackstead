@@ -120,7 +120,7 @@ func TestTargetThatIsTheLastStageIsTheSameImage(t *testing.T) {
 		"Dockerfile":   "FROM node:22 AS deps\nRUN npm ci\nFROM deps AS prod\nEXPOSE 3000\n",
 		"package.json": `{"scripts":{"migrate":"node migrate.js"}}`,
 	}))
-	if web := part(t, p, "web"); web.Target != "" {
+	if web := part(t, p, "web"); web.Target != "prod" { // its name stays (#1974)
 		t.Fatalf("web target %q", web.Target)
 	}
 	if p.ReleaseIn != "" && p.ReleaseIn != "web" {
@@ -128,5 +128,21 @@ func TestTargetThatIsTheLastStageIsTheSameImage(t *testing.T) {
 	}
 	if w := strings.Join(p.Warnings, "\n"); strings.Contains(w, "which no part that runs is") {
 		t.Fatalf("warnings %q", w)
+	}
+}
+
+// #1974: the last stage keeps its name, so a stage added after it does not
+// change what the part builds; it is still one image with a part that names none.
+func TestTheLastStageKeepsItsName(t *testing.T) {
+	p := readRepo(t, repoOf(t, map[string]string{
+		"compose.yaml": "services:\n  web:\n    build: .\n    ports: ['3000:3000']\n  audio:\n    build:\n      context: .\n      target: audio\n    command: node audio.js\n",
+		"Dockerfile":   "FROM node:22 AS base\nEXPOSE 3000\nFROM base AS audio\nCMD [\"node\"]\n",
+	}))
+	web, audio := part(t, p, "web"), part(t, p, "audio")
+	if audio.Target != "audio" || audio.Planned.Build.Target != "audio" || web.Target != "" {
+		t.Fatalf("web %q, audio %q", web.Target, audio.Target)
+	}
+	if builtFrom(web) != builtFrom(audio) {
+		t.Fatal("two parts of one image read as two")
 	}
 }

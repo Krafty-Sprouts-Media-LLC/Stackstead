@@ -18,6 +18,26 @@ fail() {
 	exit 1
 }
 
+# slow runs a command that prints nothing, and says every 20 seconds that it
+# is still going, so it does not look stuck (#1655): slow "what it does" cmd…
+slow() {
+	what=$1
+	shift
+	began=$(date +%s)
+	(
+		while sleep "${SLOW_EVERY:-20}" >/dev/null 2>&1; do
+			took=$(($(date +%s) - began))
+			echo "  $what: still working, $((took / 60)) min $((took % 60)) s"
+		done
+	) &
+	ticker=$!
+	went=0
+	"$@" >/dev/null || went=$?
+	kill "$ticker" 2>/dev/null || true
+	wait "$ticker" 2>/dev/null || true
+	return "$went"
+}
+
 # Take this script's own options out; the rest are for the join command.
 NO_SWAP=
 NO_AUTO_UPDATES=
@@ -86,9 +106,9 @@ update_system() {
 	if command -v docker >/dev/null 2>&1 && [ -n "$(docker ps -q 2>/dev/null)" ]; then
 		echo "This server already runs containers, so its packages are not upgraded now (upgrading Docker would restart them all). Update it at a time that suits you."
 	else
-		echo "Bringing the system up to date (security fixes included)..."
+		echo "Bringing the system up to date (security fixes included). This can take several minutes..."
 		apt-get update -qq
-		if ! apt-get -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade >/dev/null; then
+		if ! slow "System updates" apt-get -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade; then
 			echo "Some updates could not be installed now. The server works without them, and they are tried again later."
 		fi
 		if [ -f /var/run/reboot-required ]; then
@@ -102,7 +122,7 @@ update_system() {
 		echo "Automatic updates are turned off on this server, and stay that way."
 		return 0
 	fi
-	apt-get install -y -qq unattended-upgrades >/dev/null
+	slow "Automatic updates" apt-get install -y -qq unattended-upgrades
 	cat >/etc/apt/apt.conf.d/52stackstead-auto-upgrades <<'UPGRADES'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
@@ -153,7 +173,7 @@ if ! command -v docker >/dev/null 2>&1; then
 	chmod a+r /etc/apt/keyrings/docker.asc
 	echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$ID ${VERSION_CODENAME:-} stable" >/etc/apt/sources.list.d/docker.list
 	apt-get update -qq
-	apt-get install -y -qq docker-ce docker-ce-cli containerd.io >/dev/null
+	slow "Docker" apt-get install -y -qq docker-ce docker-ce-cli containerd.io
 fi
 systemctl enable --now docker >/dev/null 2>&1 || true
 if ! docker info >/dev/null 2>&1; then

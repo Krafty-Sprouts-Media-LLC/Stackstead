@@ -51,3 +51,22 @@ func TestTreeAndFile(t *testing.T) {
 		t.Fatal("a path leaving the repository was asked about")
 	}
 }
+
+// #2011: GitHub cuts a very long list short; what sits at the top is asked for by itself.
+func TestACutTreeKeepsTheTop(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /repos/a/b/git/trees/main", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("recursive") == "1" {
+			_, _ = w.Write([]byte(`{"truncated":true,"tree":[{"path":"Dockerfile","type":"blob"},{"path":"apps/x.go","type":"blob"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"tree":[{"path":"Dockerfile","type":"blob"},{"path":"apps","type":"tree"},{"path":"docker-compose.yml","type":"blob"}]}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := &github.Client{API: srv.URL, HTTP: srv.Client()}
+	paths, truncated, err := c.Tree(context.Background(), "tok", "a/b", "main")
+	if err != nil || !truncated || strings.Join(paths, ",") != "Dockerfile,apps/x.go,docker-compose.yml" {
+		t.Fatalf("tree = %v %v %v", paths, truncated, err)
+	}
+}

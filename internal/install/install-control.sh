@@ -47,6 +47,26 @@ fail() {
 	exit 1
 }
 
+# slow runs a command that prints nothing, and says every 20 seconds that it
+# is still going, so it does not look stuck (#1655): slow "what it does" cmd…
+slow() {
+	what=$1
+	shift
+	began=$(date +%s)
+	(
+		while sleep "${SLOW_EVERY:-20}" >/dev/null 2>&1; do
+			took=$(($(date +%s) - began))
+			echo "  $what: still working, $((took / 60)) min $((took % 60)) s"
+		done
+	) &
+	ticker=$!
+	went=0
+	"$@" >/dev/null || went=$?
+	kill "$ticker" 2>/dev/null || true
+	wait "$ticker" 2>/dev/null || true
+	return "$went"
+}
+
 DOMAIN=
 IP=
 EMAIL=
@@ -188,9 +208,9 @@ update_system() {
 	if command -v docker >/dev/null 2>&1 && [ -n "$(docker ps -q 2>/dev/null)" ]; then
 		echo "This server already runs containers, so its packages are not upgraded now (upgrading Docker would restart them all). Update it at a time that suits you."
 	else
-		echo "Bringing the system up to date (security fixes included)..."
+		echo "Bringing the system up to date (security fixes included). This can take several minutes..."
 		apt-get update -qq
-		if ! apt-get -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade >/dev/null; then
+		if ! slow "System updates" apt-get -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade; then
 			echo "Some updates could not be installed now. The server works without them, and they are tried again later."
 		fi
 		if [ -f /var/run/reboot-required ]; then
@@ -204,7 +224,7 @@ update_system() {
 		echo "Automatic updates are turned off on this server, and stay that way."
 		return 0
 	fi
-	apt-get install -y -qq unattended-upgrades >/dev/null
+	slow "Automatic updates" apt-get install -y -qq unattended-upgrades
 	cat >/etc/apt/apt.conf.d/52stackstead-auto-upgrades <<'UPGRADES'
 APT::Periodic::Update-Package-Lists "1";
 APT::Periodic::Unattended-Upgrade "1";
@@ -379,7 +399,7 @@ enable_apps() {
 	command -v docker >/dev/null 2>&1 || fail "Docker is missing on this server. Run the Add server command again (it installs Docker), then run this again."
 	HOST=$(sed -n 's#^STACKSTEAD_PUBLIC_URL=https://##p' "$ENV_FILE")
 	echo "Downloading the web proxy (Caddy)..."
-	docker pull -q "$CADDY_IMAGE" >/dev/null || fail "Could not download $CADDY_IMAGE. Check that this server can reach Docker Hub, then run this again."
+	slow "The web proxy" docker pull -q "$CADDY_IMAGE" || fail "Could not download $CADDY_IMAGE. Check that this server can reach Docker Hub, then run this again."
 	cp -p "$ENV_FILE" "$ENV_FILE.before-apps"
 	sed -i -e 's/^STACKSTEAD_TLS=/# before --enable-apps: STACKSTEAD_TLS=/' -e 's/^STACKSTEAD_HTTP_ADDR=/# before --enable-apps: STACKSTEAD_HTTP_ADDR=/' "$ENV_FILE"
 	printf 'STACKSTEAD_TLS=proxy\nSTACKSTEAD_HTTP_ADDR=127.0.0.1:8080\nSTACKSTEAD_LOCAL_SERVER_ID=%s\n' "$SERVER_ID" >>"$ENV_FILE"
@@ -440,7 +460,7 @@ install_postgres() {
 	curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
 	echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" >/etc/apt/sources.list.d/pgdg.list
 	apt-get update -qq
-	apt-get install -y -qq postgresql-18 >/dev/null
+	slow "PostgreSQL" apt-get install -y -qq postgresql-18
 }
 
 # make_database makes the stackstead role and database, with a new password

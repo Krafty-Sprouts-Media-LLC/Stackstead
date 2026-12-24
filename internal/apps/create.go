@@ -738,9 +738,10 @@ func partService(x Part, p Proposal) compose.PlannedService {
 	ps.Vars = keep
 	// The address of a part only in a profile is set only if it is kept;
 	// left out, the name is to set (#1698).
+	gone := map[string]bool{} // addresses Stackstead would set, of parts left out
 	for n, owner := range ps.AddressIfKept {
 		if !slices.ContainsFunc(p.Parts, func(y Part) bool { return y.Name == owner && y.Kind != KindLeftOut }) {
-			ps.Settings.RequiredVars = append(ps.Settings.RequiredVars, n)
+			ps.Settings.RequiredVars, gone[n] = append(ps.Settings.RequiredVars, n), true
 		}
 	}
 	slices.Sort(ps.Settings.RequiredVars)
@@ -751,7 +752,7 @@ func partService(x Part, p Proposal) compose.PlannedService {
 	}
 	var required []string
 	for _, n := range ps.Settings.RequiredVars {
-		if st := state[n]; st == VarNeed || st == VarDefault || st == "" {
+		if st := state[n]; st == VarNeed || st == VarDefault || st == "" || gone[n] {
 			required = append(required, n)
 		}
 	}
