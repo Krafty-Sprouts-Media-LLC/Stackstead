@@ -182,7 +182,7 @@ func TestAppDomainNotOursShowsTheWorkingAddress(t *testing.T) {
 		t.Fatalf("records = %v", recs)
 	}
 	// The app stops having an address: its record goes.
-	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"port":0}' where id = $1`, f.web); err != nil {
+	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"port":0}', live_settings = live_settings || '{"port":0}' where id = $1`, f.web); err != nil {
 		t.Fatal(err)
 	}
 	certs.SyncAppRecords(ctx)
@@ -308,7 +308,7 @@ func TestNamelessPartDoesNotStopTheSweep(t *testing.T) {
 		}
 	}
 	// web stops having an address: its record is stale.
-	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"port":0}' where id = $1`, f.web); err != nil {
+	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"port":0}', live_settings = live_settings || '{"port":0}' where id = $1`, f.web); err != nil {
 		t.Fatal(err)
 	}
 	certs.SyncAppRecords(ctx)
@@ -344,7 +344,7 @@ func TestRenamedNamelessPartKeepsOnlyItsOwnRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	// api stops having an address: its record is stale.
-	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"port":0}' where id = $1`, api); err != nil {
+	if _, err := f.pool.Exec(ctx, `update services set settings = settings || '{"port":0}', live_settings = live_settings || '{"port":0}' where id = $1`, api); err != nil {
 		t.Fatal(err)
 	}
 	certs.SyncAppRecords(ctx)

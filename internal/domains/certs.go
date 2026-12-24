@@ -263,8 +263,7 @@ func (c *Certs) syncAppRecords(ctx context.Context) {
 	rows, err := c.Pool.Query(ctx, `select w.id, w.app_domain, s.id, s.name, e.project_id, s.created_at, `+copyKey+`, sv.public_ip, sv.id from workspaces w
 		join environments e on e.workspace_id = w.id join projects p on p.id = e.project_id join servers sv on sv.id = e.server_id
 		join services s on s.environment_id = e.id
-		where w.app_domain is not null and s.kind = 'app' and sv.public_ip is not null and sv.removed_at is null and (s.settings->>'port')::int > 0
-		  and coalesce(s.settings->>'schedule', '') = ''
+		where w.app_domain is not null and sv.public_ip is not null and sv.removed_at is null and `+addressedIn("s")+`
 		order by p.created_at, p.id, s.created_at, s.id`)
 	if err != nil {
 		if c.Logf != nil {

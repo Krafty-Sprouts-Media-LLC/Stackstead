@@ -5,7 +5,7 @@
 // at that part's own start, or left it running nothing (#1199).
 
 import type { Alert } from '@/api/alerts'
-import type { Project, WorkspaceDeployment } from '@/api/apps'
+import type { WorkspaceDeployment } from '@/api/apps'
 
 /**
  * A part in trouble: how bad, and why in a few words. deployFailed is set only
@@ -165,10 +165,7 @@ export function unreachableServers(alerts: Alert[]): Set<string> {
 	)
 }
 
-/** The environment an app is shown in by default: production, else the first. */
-export function mainEnv(p: Project) {
-	return p.environments.find((e) => e.production) ?? p.environments[0]
-}
+export { mainEnv } from '@/api/apps'
 
 /** Names in a sentence: "web", "web and api", "web, api and worker". */
 const names = (xs: string[]) =>

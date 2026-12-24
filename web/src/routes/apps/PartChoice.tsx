@@ -4,7 +4,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
-import { type Environment, type Project, projectsQuery, type Service, serviceQuery } from '@/api/apps'
+import {
+	copyNamed,
+	type Environment,
+	mainEnv,
+	type Project,
+	projectsQuery,
+	type Service,
+	serviceQuery,
+} from '@/api/apps'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
 import { Seg } from '@/components/seg'
@@ -86,9 +94,7 @@ export function partHref(projects: Project[] | undefined, ws: string, partId: st
 			const part = e.services.find((x) => x.id === partId)
 			if (part) {
 				const env =
-					p.environments.length > 1 && p.environments[0].id !== e.id
-						? `&env=${encodeURIComponent(e.name)}`
-						: ''
+					p.environments.length > 1 && mainEnv(p)?.id !== e.id ? `&env=${encodeURIComponent(e.name)}` : ''
 				return `/${ws}/apps/${p.slug ?? p.id}/${tab}?part=${encodeURIComponent(part.name)}${env}`
 			}
 		}
@@ -110,7 +116,7 @@ export function useAppKey() {
 	return (id: string) => projects.data?.find((p) => p.id === id)?.slug ?? id
 }
 
-/** A part's id from an app's address: the app by short name or id, its environment by name (else the first), the part by name or id. */
+/** A part's id from an app's address: the app by short name or id, its environment by name (else production), the part by name or id. */
 export function partIdIn(
 	projects: Project[] | undefined,
 	app: string,
@@ -118,6 +124,6 @@ export function partIdIn(
 	part: string,
 ) {
 	const p = projects?.find((x) => x.slug === app || x.id === app)
-	const e = p?.environments.find((x) => x.name === env) ?? p?.environments[0]
+	const e = p && copyNamed(p, env)
 	return e?.services.find((x) => x.name === part || x.id === part)?.id
 }

@@ -81,7 +81,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const map = useQuery({ ...appMapQuery(w.id, p?.id ?? id, chosen?.id), enabled: !!p })
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const alerts = useQuery(alertsQuery(w.id))
-	const notes = useQuery(projectNotesQuery(w.id, p?.id ?? id))
+	const notes = useQuery({ ...projectNotesQuery(w.id, p?.id ?? id), enabled: !!p })
 	// Moves are the owner's to see; only they are shown the Dokploy strip.
 	const moves = useQuery({ ...movesQuery(w.id), enabled: w.role === 'owner' })
 	const fromDokploy = (moves.data?.length ?? 0) > 0

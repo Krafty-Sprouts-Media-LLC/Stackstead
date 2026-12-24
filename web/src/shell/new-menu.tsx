@@ -7,7 +7,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useState } from 'react'
-import { projectsQuery } from '@/api/apps'
+import { copyNamed, projectsQuery } from '@/api/apps'
 import type { Role } from '@/api/types'
 import { Glyph } from '@/components/glyph'
 import {
@@ -89,7 +89,7 @@ export function NewMenu({ variant, folded = false }: { variant?: 'rail' | 'page'
 	const project =
 		at?.kind === 'project' ? projects.data?.find((p) => p.slug === at.id || p.id === at.id) : undefined
 	const envName = (loc.search as { env?: string }).env
-	const env = project?.environments.find((e) => e.name === envName) ?? project?.environments[0]
+	const env = project && copyNamed(project, envName)
 	const items = newItems({
 		role: ws?.role,
 		serverCount: servers.data?.length ?? 0,

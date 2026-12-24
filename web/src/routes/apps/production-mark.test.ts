@@ -15,6 +15,6 @@ describe('production', () => {
 				{ id: 'b', name: 'live', production: true, serverId: 's', serverName: 'x', services: [] },
 			],
 		} as unknown as Project
-		expect(mainEnv(p).id).toBe('b')
+		expect(mainEnv(p)?.id).toBe('b')
 	})
 })

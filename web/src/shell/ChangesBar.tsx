@@ -8,7 +8,7 @@
 // that app's pages, until it has said how that deploy ended.
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
-import { projectsQuery, stagedQuery } from '@/api/apps'
+import { copyNamed, projectsQuery, stagedQuery } from '@/api/apps'
 import { mine, neverDeployed, useFollowing } from '@/routes/apps/changes'
 import { StagedBar } from '@/routes/apps/part/StagedBar'
 import { pipelineQuery } from '@/routes/deployments/model'
@@ -54,12 +54,8 @@ export function ChangesBar({ ws, path }: { ws: string; path: string }) {
 	})
 	if (waiting.length === 0) return null
 	// The copy the page shows wins: a deployment's own, or the app page's,
-	// found as its header finds it (?env=, else the first copy).
-	const shownId =
-		deployedIn ??
-		(area === 'apps'
-			? (open.environments.find((e) => e.name === envName) ?? open.environments[0])?.id
-			: undefined)
+	// found as its header finds it (?env=, else production).
+	const shownId = deployedIn ?? (area === 'apps' ? copyNamed(open, envName)?.id : undefined)
 	if (shownId && open.environments.length > 1) {
 		const shown = waiting.find(({ env }) => env.id === shownId)
 		return shown ? <StagedBar envId={shown.env.id} /> : null

@@ -83,6 +83,9 @@ var (
 	ProgressLimit = 2 * time.Minute
 	ActualTimeout = 90 * time.Second
 	UsageBudget   = 60 * time.Second
+	// SampleTimeout bounds one round of figures: a Docker that never answers
+	// costs that round its parts' figures, never every round after (#2002).
+	SampleTimeout = 3 * time.Minute
 )
 
 // HeartbeatEvery is how often the helper tells the control server it is there. It is kept well
@@ -293,19 +296,21 @@ func Run(ctx context.Context, o RunOptions) error {
 		for {
 			if m, err := o.Collector.Sample(ctx); err == nil {
 				if rec != nil {
-					m.Containers = rec.Containers(ctx)
+					sctx, cancel := context.WithTimeout(ctx, SampleTimeout)
+					m.Containers = rec.Containers(sctx)
 					m.PeakFinals = rec.PeakFinals()
 					m.Deaths = rec.TakeDeaths()
 					m.StoppedCopies = rec.TakeStopped()
 					if sites != nil {
-						m.Sites, _ = sites.Read(ctx, rec.SiteHosts())
+						m.Sites, _ = sites.Read(sctx, rec.SiteHosts())
 					}
 					m.LogCounts = logs.Counts()
-					m.Databases = rec.DatabaseStats(ctx)
-					m.Own = rec.OwnUse(ctx)
+					m.Databases = rec.DatabaseStats(sctx)
+					m.Own = rec.OwnUse(sctx)
 					if rec.OOM != nil {
-						m.OOMKills = rec.OOM.Sample(ctx)
+						m.OOMKills = rec.OOM.Sample(sctx)
 					}
+					cancel()
 				}
 				buf.push(m)
 				select {

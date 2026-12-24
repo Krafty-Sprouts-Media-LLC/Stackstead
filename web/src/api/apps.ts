@@ -289,6 +289,22 @@ export const stagedQuery = (ws: string, envId: string) =>
 		refetchInterval: 15_000,
 	})
 
+/** The copy an app is shown in by default: production, else the first. */
+export function mainEnv<E extends { production?: boolean }>(p: { environments: E[] }): E | undefined {
+	return p.environments.find((e) => e.production) ?? p.environments[0]
+}
+
+/**
+ * The copy an address names (?env=), else the app's main one. Copies come sorted by name, so taking
+ * the first showed `develop`, or a pull request's preview, in place of production (#2219).
+ */
+export function copyNamed<E extends { name: string; production?: boolean }>(
+	p: { environments: E[] },
+	name: string | undefined,
+): E | undefined {
+	return p.environments.find((e) => e.name === name) ?? mainEnv(p)
+}
+
 /** Finds a service's project and environment in the project list. */
 export function locate(projects: Project[] | undefined, serviceId: string) {
 	for (const p of projects ?? [])

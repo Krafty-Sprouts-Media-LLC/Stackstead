@@ -8,7 +8,7 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { appMapQuery } from '@/api/app-map'
-import { type Project, projectsQuery, serviceQuery } from '@/api/apps'
+import { copyNamed, type Project, projectsQuery, serviceQuery } from '@/api/apps'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
 import { Section } from '@/components/section'
@@ -188,7 +188,7 @@ function AppSectionView({
 }) {
 	const w = useCurrentWorkspace()
 	const isAdmin = atLeast(w.role, 'admin')
-	const current = p.environments.find((e) => e.name === env) ?? p.environments[0]
+	const current = copyNamed(p, env)
 	const [addingEnv, setAddingEnv] = useState(false)
 	const [deployingApp, setDeployingApp] = useState(false)
 	const partsOf = useQuery({
