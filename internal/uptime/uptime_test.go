@@ -458,6 +458,44 @@ func TestCloudflares525IsExplained(t *testing.T) {
 	}
 }
 
+// #2192: a site someone stopped is not down, and has a moment to come back.
+func TestAStoppedSiteIsNotDown(t *testing.T) {
+	w := newUWorld(t)
+	ctx := context.Background()
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { asked++; rw.WriteHeader(503) }))
+	defer srv.Close()
+	w.check(t, host(srv), "/", "")
+	w.tick(t, 0)
+	w.tick(t, time.Minute)
+	if w.siteDown(t) != 1 {
+		t.Fatal("no alert to begin with")
+	}
+	set := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := w.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(`update services set live_settings = live_settings || '{"paused": true}'`)
+	before := asked
+	w.tick(t, time.Minute)
+	w.tick(t, time.Hour)
+	if w.siteDown(t) != 0 || asked != before {
+		t.Fatalf("stopped: %d alerts open, asked %d times more", w.siteDown(t), asked-before)
+	}
+	set(`update services set live_settings = live_settings - 'paused', resumed_at = $1`, w.now)
+	w.tick(t, time.Minute)
+	if asked != before {
+		t.Fatal("asked while it was still starting")
+	}
+	w.tick(t, 3*time.Minute)
+	w.tick(t, time.Minute)
+	if asked == before || w.siteDown(t) != 1 {
+		t.Fatalf("started again and failing: asked %d times, %d alerts", asked-before, w.siteDown(t))
+	}
+}
+
 func TestCheckSetNeedsAdmin(t *testing.T) {
 	w := newUWorld(t)
 	ctx := context.Background()

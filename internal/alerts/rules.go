@@ -256,7 +256,9 @@ func (r *Rules) Tick(ctx context.Context) error {
 			// Held stopped on purpose (a database stopped, #1034, or a part
 			// paused while its database moves): it should not run.
 			r.forgetStopped(s.id)
-			errs = append(errs, r.E.Clear(ctx, &s.ws, KindStopped, s.id))
+			for _, k := range []string{KindStopped, KindCrashing, KindErrors, KindSlow, KindVisitorsStopped, KindPartErrors, KindWrongPort, KindRunMissed} {
+				errs = append(errs, r.E.Clear(ctx, &s.ws, k, s.id))
+			}
 			continue
 		}
 		deploying := r.deploying(ctx, s.id)
@@ -547,6 +549,14 @@ func (r *Rules) missedRule(ctx context.Context, s watched, now time.Time) error 
 	}
 	if base == nil {
 		return nil
+	}
+	// Runs due while it was stopped are not missed (#2192).
+	var resumed *time.Time
+	if err := r.pool().QueryRow(ctx, `select resumed_at from services where id = $1`, s.id).Scan(&resumed); err != nil {
+		return err
+	}
+	if resumed != nil && resumed.After(*base) {
+		base = resumed
 	}
 	due := sched.Next(base.UTC())
 	if due.IsZero() {

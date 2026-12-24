@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
@@ -153,11 +154,48 @@ func (p *Prober) overCap(ctx context.Context) {
 		Link:    "/"})
 }
 
+// resumeGrace is how long a part started again has before its site is checked.
+const resumeGrace = 3 * time.Minute
+
+// stopped ends what was open about the sites of parts someone stopped
+// (#2192): a site switched off on purpose is not down.
+func (p *Prober) stopped(ctx context.Context, now time.Time) error {
+	rows, err := p.Pool.Query(ctx, `select c.id, c.workspace_id from uptime_checks c join services s on s.id = c.service_id
+		where coalesce((s.live_settings ->> 'paused')::boolean, false)`)
+	if err != nil {
+		return err
+	}
+	type ref struct{ ID, WS uuid.UUID }
+	off, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ref])
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, c := range off {
+		p.mu.Lock()
+		delete(p.fails, c.ID)
+		delete(p.upAt, c.ID)
+		delete(p.next, c.ID)
+		p.mu.Unlock()
+		_, err := p.Pool.Exec(ctx, `update uptime_incidents set ended_at = $2 where check_id = $1 and ended_at is null`, c.ID, now)
+		errs = append(errs, err, p.Alerts.Clear(ctx, &c.WS, alerts.KindSiteDown, c.ID))
+	}
+	return errors.Join(errs...)
+}
+
 // Tick checks every check that is due, at most MaxChecks, 20 at a time.
 func (p *Prober) Tick(ctx context.Context) error {
 	now := p.now()
 	p.overCap(ctx)
-	rows, err := p.Pool.Query(ctx, `select id, workspace_id, service_id, address, path, word from uptime_checks order by created_at limit $1`, MaxChecks)
+	if err := p.stopped(ctx, now); err != nil {
+		return err
+	}
+	// Not one of a part someone stopped, nor of one started again a moment
+	// ago, which is still on its way up (#2192).
+	rows, err := p.Pool.Query(ctx, `select c.id, c.workspace_id, c.service_id, c.address, c.path, c.word from uptime_checks c
+		join services s on s.id = c.service_id
+		where not coalesce((s.live_settings ->> 'paused')::boolean, false) and coalesce(s.resumed_at, '-infinity') <= $2
+		order by c.created_at limit $1`, MaxChecks, now.Add(-resumeGrace))
 	if err != nil {
 		return err
 	}

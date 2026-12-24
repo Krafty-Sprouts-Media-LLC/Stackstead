@@ -196,7 +196,7 @@ func (s *server) listUptime(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.Pool.Query(ctx, `select c.id, c.address, c.path, c.word, c.service_id, sv.name, c.cert_expires_at,
 			lr.at, lr.up, lr.status, lr.ms, lr.error,
 			exists (select 1 from alerts a where a.kind = 'site-down' and a.subject_id = c.id and a.state = 'open'),
-			`+noServerCert+`
+			`+noServerCert+`, coalesce((sv.live_settings ->> 'paused')::boolean, false)
 		from uptime_checks c join services sv on sv.id = c.service_id join environments en on en.id = sv.environment_id
 		left join lateral (select at, up, status, ms, error from uptime_results where check_id = c.id order by at desc limit 1) lr on true
 		where c.workspace_id = $1 and ($2::bool or en.project_id = any($3))
@@ -217,14 +217,16 @@ func (s *server) listUptime(w http.ResponseWriter, r *http.Request) {
 		var up *bool
 		var status, ms *int
 		var lastErr *string
-		var down, noCert bool
-		if err := rows.Scan(&id, &address, &path, &word, &svc, &svcName, &certEnds, &at, &up, &status, &ms, &lastErr, &down, &noCert); err != nil {
+		var down, noCert, stopped bool
+		if err := rows.Scan(&id, &address, &path, &word, &svc, &svcName, &certEnds, &at, &up, &status, &ms, &lastErr, &down, &noCert, &stopped); err != nil {
 			rows.Close()
 			WriteError(w, err, s.Logf)
 			return
 		}
 		state := "unknown"
 		switch {
+		case stopped:
+			state = "stopped" // someone stopped its part (#2192): not checked
 		case down:
 			state = "down"
 		case up != nil && *up:

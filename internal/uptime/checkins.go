@@ -204,8 +204,35 @@ func CheckinTick(ctx context.Context, q db.Querier, e *alerts.Engine, gate *aler
 	if err != nil {
 		return err
 	}
+	// A job of a part someone stopped owes no call, nor one for the time it
+	// was stopped (#2192).
+	type rest struct {
+		ID      uuid.UUID
+		Stopped bool
+		Resumed *time.Time
+	}
+	if rows, err = q.Query(ctx, `select c.id, coalesce((s.live_settings ->> 'paused')::boolean, false), s.resumed_at
+		from checkins c join services s on s.id = c.service_id`); err != nil {
+		return err
+	}
+	parts, err := pgx.CollectRows(rows, pgx.RowToStructByPos[rest])
+	if err != nil {
+		return err
+	}
+	rests := map[uuid.UUID]rest{}
+	for _, r := range parts {
+		rests[r.ID] = r
+	}
 	var errs []error
 	for _, c := range list {
+		r := rests[c.ID]
+		if r.Stopped {
+			errs = append(errs, e.Clear(ctx, &c.WorkspaceID, alerts.KindCheckinMissed, c.ID))
+			continue
+		}
+		if r.Resumed != nil && r.Resumed.After(c.CreatedAt) {
+			c.CreatedAt = *r.Resumed
+		}
 		due, missed := c.Due(now)
 		failing := c.LastFailAt != nil && (c.LastOKAt == nil || c.LastFailAt.After(*c.LastOKAt))
 		switch {

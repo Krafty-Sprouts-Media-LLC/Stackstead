@@ -277,7 +277,7 @@ func TestProxyConfig_RedirectTargetMustBeAHost(t *testing.T) {
 func TestProxyConfig_RouteWithoutCopiesSaysSo(t *testing.T) {
 	got := caddyJSON(t, proto.ProxyConfig{Routes: []proto.Route{{Hosts: []string{"a.example.com"}}}})
 	b, _ := json.Marshal(dig(got, "apps", "http", "servers", "https", "routes"))
-	if !strings.Contains(string(b), `"status_code":503`) || !strings.Contains(string(b), "no running copies") {
+	if !strings.Contains(string(b), `"status_code":503`) || !strings.Contains(string(b), "not running right now") {
 		t.Fatalf("route without copies = %s", b)
 	}
 }

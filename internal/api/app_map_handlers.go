@@ -184,10 +184,10 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 	ctx := r.Context()
 	rows, err := s.Pool.Query(ctx, `
 		select sv.id, sv.name, sv.kind,
-			-- a database stopped from its Settings (#1034) is stopped; a part
+			-- a part someone stopped (#1034, #2192) is stopped; a part
 			-- Stackstead holds (marked held, or paused only in what runs: an
 			-- upgrade, an import, a conversion, a switch) is paused (#1712, #1716)
-			case when sv.kind = 'database' and coalesce((sv.settings->>'paused')::boolean, false)
+			case when coalesce((sv.settings->>'paused')::boolean, false)
 					and not coalesce((sv.settings->>'held')::boolean, false) then 'stopped'
 				when coalesce((sv.settings->>'paused')::boolean, false) and coalesce((sv.settings->>'held')::boolean, false) then 'paused'
 				when coalesce((sv.live_settings->>'paused')::boolean, false) then 'paused'

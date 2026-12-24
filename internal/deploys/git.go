@@ -467,6 +467,13 @@ func (e *Engine) OnPush(ctx context.Context, delivery string, p github.Push) ([]
 			refused = append(refused, inv.Message)
 			continue
 		}
+		// A stopped app stays stopped, whatever is pushed (#2192).
+		if stopped, err := e.allStopped(ctx, ws, byEnv[env]); err != nil {
+			return ids, "", err
+		} else if stopped != "" {
+			refused = append(refused, stopped+" is stopped.")
+			continue
+		}
 		id, isNew, err := e.queuePush(ctx, ws, env, byEnv[env], delivery, p)
 		if err != nil {
 			return ids, "", err
@@ -495,6 +502,26 @@ func (e *Engine) OnPush(ctx context.Context, delivery string, p github.Push) ([]
 	return ids, fmt.Sprintf("queued %d deployment%s of %s", queued, plural(queued, "", "s"), short(p.After)) + not, nil
 }
 
+// allStopped names the parts a push would deploy when every one of them, with
+// their deploy groups, is stopped; "" when one is not.
+func (e *Engine) allStopped(ctx context.Context, ws uuid.UUID, affected []services.Service) (string, error) {
+	var off []services.Service
+	for _, s := range affected {
+		all := []services.Service{s}
+		if s.GroupID != nil {
+			var err error
+			if all, err = services.InGroup(ctx, e.d.Pool, ws, *s.GroupID); err != nil {
+				return "", err
+			}
+		}
+		if slices.ContainsFunc(all, func(m services.Service) bool { return !Stopped(m) }) {
+			return "", nil
+		}
+		off = append(off, s)
+	}
+	return partNames(off), nil
+}
+
 // queuePush queues the push's deployment in one environment, or returns
 // the one already queued or running for that commit.
 func (e *Engine) queuePush(ctx context.Context, ws, env uuid.UUID, affected []services.Service, delivery string, p github.Push) (uuid.UUID, bool, error) {
@@ -504,7 +531,9 @@ func (e *Engine) queuePush(ctx context.Context, ws, env uuid.UUID, affected []se
 	groups := map[uuid.UUID]bool{}
 	for _, s := range affected {
 		if s.GroupID == nil {
-			ids = append(ids, s.ID)
+			if !Stopped(s) {
+				ids = append(ids, s.ID)
+			}
 			continue
 		}
 		if groups[*s.GroupID] {
@@ -516,7 +545,7 @@ func (e *Engine) queuePush(ctx context.Context, ws, env uuid.UUID, affected []se
 			return uuid.Nil, false, err
 		}
 		for _, m := range members {
-			if !slices.Contains(ids, m.ID) {
+			if !slices.Contains(ids, m.ID) && !Stopped(m) {
 				ids = append(ids, m.ID)
 			}
 		}

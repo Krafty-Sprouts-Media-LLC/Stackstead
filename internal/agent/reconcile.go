@@ -153,8 +153,11 @@ type Reconciler struct {
 	holds      map[string]hold      // service id -> the deploy that holds it
 	images     map[string]bool      // every image a desired version used
 	made       map[string]time.Time // images built or copied here, and when
-	foreign    map[string]bool      // images on the server before Stackstead first used them
-	pulled     map[string]time.Time // images pulled lately, for a deploy on its way (not saved)
+	// leaving are parts this server no longer runs, as they last ran, for how
+	// they are stopped. In memory only.
+	leaving map[string]proto.DesiredService
+	foreign map[string]bool      // images on the server before Stackstead first used them
+	pulled  map[string]time.Time // images pulled lately, for a deploy on its way (not saved)
 	// ownDigests are digest references seen on images under names
 	// Stackstead tracks: once such an image loses its name, it is still
 	// known to be Stackstead's (#845).
@@ -461,11 +464,20 @@ func (r *Reconciler) Apply(ctx context.Context, d proto.Desired) error {
 	if wentLive {
 		_ = saveJSON(r.StateDir, madeFile, r.made)
 	}
-	r.desired = d
 	wanted := map[string]bool{}
 	for _, s := range d.Services {
 		wanted[s.ID] = true
+		delete(r.leaving, s.ID)
 	}
+	for _, s := range r.desired.Services {
+		if !wanted[s.ID] {
+			if r.leaving == nil {
+				r.leaving = map[string]proto.DesiredService{}
+			}
+			r.leaving[s.ID] = s
+		}
+	}
+	r.desired = d
 	r.dropImportHoldsLocked(wanted)
 	r.mu.Unlock()
 	// SFTP that ended stops now, before a heal that may wait (#1493).
@@ -685,12 +697,12 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 			errs = append(errs, r.retireReplaced(ctx, rt.s, c))
 		}
 	}
-	for id, cs := range byService {
+	for _, id := range r.stopOrder(slices.Sorted(maps.Keys(byService))) {
 		if (wanted[id] || heldAtCopy[id] || r.held(id)) && !stopped[id] {
 			continue
 		}
-		for _, c := range cs {
-			errs = append(errs, r.retire(ctx, proto.DesiredService{StopGrace: 30 * time.Second}, c))
+		for _, c := range byService[id] {
+			errs = append(errs, r.retire(ctx, proto.DesiredService{StopGrace: r.leavingGrace(id)}, c))
 		}
 	}
 	// Deleted previews' networks, firewall rules and volumes (#1306), once
@@ -735,6 +747,36 @@ func (r *Reconciler) Heal(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// maxLeavingGrace bounds how long a part that is no longer wanted has to
+// finish: its stop holds up the server's other changes.
+const maxLeavingGrace = 2 * time.Minute
+
+// stopOrder puts the databases Stackstead runs last, so the parts of a
+// stopped app end while their database still answers (#2192).
+func (r *Reconciler) stopOrder(ids []string) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	slices.SortStableFunc(ids, func(a, b string) int {
+		x, y := r.leaving[a].ManagedDatabase, r.leaving[b].ManagedDatabase
+		switch {
+		case x == y:
+			return 0
+		case x:
+			return 1
+		}
+		return -1
+	})
+	return ids
+}
+
+// leavingGrace is how long a part that is no longer wanted has to stop: its
+// own time, at least 30 seconds, at most maxLeavingGrace.
+func (r *Reconciler) leavingGrace(id string) time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return min(max(r.leaving[id].StopGrace, 30*time.Second), maxLeavingGrace)
 }
 
 // NetworkCleaner removes the networks of environments and restores that
