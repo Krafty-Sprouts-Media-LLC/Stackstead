@@ -1,4 +1,4 @@
-// v6's state word (redesign/v6 .st): a dot and a word in the state's ink.
+// v6's state word (the v6 drawing .st): a dot and a word in the state's ink.
 // Colour only ever means state, and it never stands alone.
 import type { ReactNode } from 'react'
 import { Dot, type DotTone } from '@/components/dot'
@@ -13,7 +13,7 @@ export const STATE_INK: Record<DotTone, string> = {
 	off: 'text-ink-3',
 }
 
-/** The state word's own colours (redesign/v7 .state): the state's colour itself, not its text ink. */
+/** The state word's own colours (the v7 drawing .state): the state's colour itself, not its text ink. */
 const STATE_COLOUR: Record<DotTone, string> = {
 	ok: 'text-ok-ink',
 	warn: 'text-warn-ink',

@@ -1,4 +1,4 @@
-// Find anything (redesign/v6 app.js palette, ruling 2026-11-26): Ctrl K or the
+// Find anything (the v6 drawing app.js palette, ruling 2026-11-26): Ctrl K or the
 // sidebar's button. With nothing typed: Go to (the pages) and Do (Add an app,
 // Add a server, the colours, Ask the assistant). Typing (2 letters, after a
 // short pause): Apps, Parts and Servers that match, then Go to, Do, and Ask the

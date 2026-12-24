@@ -1,4 +1,4 @@
-// v6's line chart (redesign/v6 chart()): one series as a line over a soft fill,
+// v6's line chart (the v6 drawing chart()): one series as a line over a soft fill,
 // with three labels under it. A gap in the data (null) is drawn as zero only
 // between known points; with no known point at all, nothing is drawn. The
 // quiet tone is v6's grey line on the fill colour, for small charts in rows;

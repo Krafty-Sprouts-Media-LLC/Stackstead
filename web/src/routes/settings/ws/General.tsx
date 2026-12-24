@@ -1,4 +1,4 @@
-// The workspace's Settings, General (redesign/v6 settings.js, workspace.general):
+// The workspace's Settings, General (the v6 drawing settings.js, workspace.general):
 // its name, the address new apps get, the times shown, and (the owner's
 // ruling, 2026-11-23) Cloudflare beside the app address.
 

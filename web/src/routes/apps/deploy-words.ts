@@ -4,7 +4,7 @@
 // ("memory 384 MB → 512 MB"), its title, what started it, and the step a
 // running deploy is at. Everything is worked out from what the API already
 // gives, so the pages only lay it out.
-import { dayLabel, when, whenIn } from '@/lib/format'
+import { when, whenIn } from '@/lib/format'
 import { shortTag, updateWords } from '@/lib/version'
 import type { Arrival, Entry, PartResult, PartVersion } from '@/routes/apps/deploy-entries'
 import { everyWords, rollbackLine } from '@/routes/apps/deploy-entries'
@@ -220,17 +220,6 @@ export function startedWords(
 		}
 	}
 	return `${what}${code}`
-}
-
-/** The heading of a day's rows: Today, Yesterday, or "Thu 3 Dec". */
-export function dayName(iso: string, now = new Date()): string {
-	const d = new Date(iso)
-	const days = Math.round(
-		(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() -
-			new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) /
-			86_400_000,
-	)
-	return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : dayLabel(iso)
 }
 
 /** The engine step keys' place among the words a running deploy shows. */

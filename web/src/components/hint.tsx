@@ -1,4 +1,4 @@
-// v6's ⓘ hint (redesign/v6 .hint): a small info mark beside a label that shows
+// v6's ⓘ hint (the v6 drawing .hint): a small info mark beside a label that shows
 // one or two plain sentences on hover or focus.
 import { Glyph } from '@/components/glyph'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'

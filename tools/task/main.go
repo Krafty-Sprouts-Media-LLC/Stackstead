@@ -169,7 +169,7 @@ func dev() error {
 			// control server refuses this anywhere but plain HTTP on localhost.
 			"STACKSTEAD_HTTP_ADDR=127.0.0.1:8080",
 			"STACKSTEAD_DEV_SIGNIN=1",
-			// Load the sample workspace (redesign/v6/data.js) into an empty
+			// Load the sample workspace (internal/devseed) into an empty
 			// dev database. STACKSTEAD_DEV_SEED=0 in your shell keeps it empty.
 			"STACKSTEAD_DEV_SEED=" + envOr("STACKSTEAD_DEV_SEED", "1"),
 		},

@@ -11,7 +11,7 @@ import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query
 import { useState } from 'react'
 import { api } from '@/api/client'
 import type { Server } from '@/api/types'
-import { Confirm7 } from '@/components/confirm7'
+import { Confirm } from '@/components/confirm'
 import { Seg } from '@/components/seg'
 import { SidePanel } from '@/components/side-panel'
 import { say } from '@/components/toast7'
@@ -260,7 +260,7 @@ function Review({ ws, s, v }: { ws: string; s: Server; v: VolumesView }) {
 					)}
 				</div>
 			)}
-			<Confirm7
+			<Confirm
 				open={asking}
 				onOpenChange={setAsking}
 				title="Remove these volumes for good?"
@@ -283,7 +283,7 @@ function Review({ ws, s, v }: { ws: string; s: Server; v: VolumesView }) {
 						</li>
 					))}
 				</ul>
-			</Confirm7>
+			</Confirm>
 		</>
 	)
 }

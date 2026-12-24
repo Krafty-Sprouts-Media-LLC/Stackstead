@@ -1,5 +1,5 @@
 // How to reach a database part, shown in its panel on the app's Overview
-// (redesign/v6 partDetail: a database is a part of its app, ruling
+// (the v6 drawing partDetail: a database is a part of its app, ruling
 // 2026-11-24): its connection details, the password only for people allowed
 // to reveal it (variable.reveal: admins and owners, recorded in Activity),
 // and "Connect from your computer" (stackstead db connect) for owners and

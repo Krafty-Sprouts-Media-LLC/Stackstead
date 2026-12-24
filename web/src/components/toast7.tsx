@@ -1,4 +1,4 @@
-// V7's toast (redesign/v7 app.js toast(), .toast in app.css): an icon by its
+// V7's toast (the v7 drawing app.js toast(), .toast in app.css): an icon by its
 // tone, a bold line and a smaller one under it, in a lifted card at the
 // screen's lower right. Shown through sonner, which places and times it.
 import { toast } from 'sonner'
@@ -21,20 +21,20 @@ export function Toast7({ text, sub, tone = 'ok' }: { text: string; sub?: string;
 	const pct = sub?.match(/^(\d+%\.) (.*)$/s)
 	return (
 		<div
-			data-v7="toast"
+			data-match="toast"
 			role={tone === 'bad' ? 'alert' : 'status'}
 			className="flex min-h-auto w-82.5 items-start gap-2.5 rounded-13 bg-surface px-3.5 py-3 font-sans text-ink shadow-float"
 		>
 			<Glyph name={icon} className={colour} />
 			<div className="min-w-0">
-				<b data-v7="toast-b" className="block leading-toast font-semibold">
+				<b data-match="toast-b" className="block leading-toast font-semibold">
 					{text}
 				</b>
 				{sub && (
-					<span data-v7="toast-s" className="mt-px block text-more leading-bar text-ink-3">
+					<span data-match="toast-s" className="mt-px block text-more leading-bar text-ink-3">
 						{pct ? (
 							<>
-								<span data-v7="toast-pct">{pct[1]}</span> {pct[2]}
+								<span data-match="toast-pct">{pct[1]}</span> {pct[2]}
 							</>
 						) : (
 							sub

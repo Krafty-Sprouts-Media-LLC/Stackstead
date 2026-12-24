@@ -1,4 +1,4 @@
-// The parts of Add an app, step 2 (redesign/v7/views/add-app.js .a-part, .out-box): "What it is",
+// The parts of Add an app, step 2 (the v7 drawing, views/add-app.js .a-part, .out-box): "What it is",
 // one row per part with its memory, and "Left out, the Stackstead way", one
 // card per part Stackstead already does the job of, with each thing it did and
 // where that goes now.
@@ -86,7 +86,7 @@ export function PartRow({
 	if (!sizes.includes(p.memoryMb)) sizes.push(p.memoryMb)
 	sizes.sort((a, b) => a - b)
 	return (
-		<li data-v7="part" className="flex items-start gap-3.5 border-t border-line py-3.5 first:border-t-0">
+		<li data-match="part" className="flex items-start gap-3.5 border-t border-line py-3.5 first:border-t-0">
 			<PartIcon part={p} />
 			<div className="min-w-0 flex-1">
 				<p>
@@ -103,7 +103,7 @@ export function PartRow({
 						{mark}
 					</Tag>
 				</p>
-				<p data-v7="part-line" className="mt-0.5 text-note text-ink-3">
+				<p data-match="part-line" className="mt-0.5 text-note text-ink-3">
 					{plain(p.what)}
 				</p>
 				<div className="mt-2 flex flex-wrap items-center gap-2 text-note">
@@ -205,7 +205,7 @@ export function LeftOutCard({ part, onKeep }: { part: Part; onKeep: (keep: boole
 		return i < 0 ? { job: d, where: '' } : { job: d.slice(0, i), where: d.slice(i + 2) }
 	})
 	return (
-		<div data-v7="out" className="flex items-start gap-3.5 pt-3.5 pb-1">
+		<div data-match="out" className="flex items-start gap-3.5 pt-3.5 pb-1">
 			<span className="grid size-7.5 flex-none place-items-center rounded-9 bg-warn-soft text-warn-ink">
 				<Glyph name="ban" className="size-4" />
 			</span>
@@ -223,14 +223,14 @@ export function LeftOutCard({ part, onKeep }: { part: Part; onKeep: (keep: boole
 				<p className="text-note text-ink-3">{why}</p>
 				{!kept && lines.length > 0 && (
 					<ul
-						data-v7="out-box"
+						data-match="out-box"
 						className="mt-3 rounded-card bg-fill px-4 py-3.5"
 						aria-label={`What ${part.name} did`}
 					>
 						{lines.map(({ job, where }) => (
 							<li
 								key={job}
-								data-v7="out-row"
+								data-match="out-row"
 								className="grid grid-cols-1 items-center gap-0.5 border-t border-line py-1.75 text-more first:border-t-0 page:grid-cols-out page:gap-2.5"
 							>
 								<span>

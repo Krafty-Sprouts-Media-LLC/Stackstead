@@ -281,23 +281,23 @@ function Banner({
 	const at = Math.max(0, steps.indexOf('run'))
 	return (
 		<section
-			data-v7="up-hero"
+			data-match="up-hero"
 			className="up-ground relative isolate flex min-w-0 items-center justify-between gap-2.75 overflow-hidden rounded-card border border-line p-up shadow-panel max-page:rounded-13 @max-host-s/page:p-5 @max-up-xs/page:p-4.25"
 		>
 			<div
-				data-v7="up-text"
+				data-match="up-text"
 				className="relative z-2 w-27/50 max-w-152.5 @max-host-m/page:w-31/50 @max-host-s/page:w-full"
 			>
 				<div className="flex items-center gap-3.5">
 					<StateBadge tone={b.tone}>{b.state}</StateBadge>
 				</div>
 				<h2
-					data-v7="up-title"
+					data-match="up-title"
 					className="mt-3.75 mb-3 text-up font-door tracking-up @max-host-s/page:max-w-13/20 @max-host-s/page:text-up-s @max-up-xs/page:my-3 @max-up-xs/page:max-w-16/25 @max-up-xs/page:text-lead"
 				>
 					{b.title}
 				</h2>
-				<p data-v7="up-versions" className="flex flex-wrap items-center gap-2 text-ink-2">
+				<p data-match="up-versions" className="flex flex-wrap items-center gap-2 text-ink-2">
 					<span className="sr-only">Running </span>
 					<code className={cn(VERSION, 'bg-fill')}>{s.running}</code>
 					{to && (
@@ -308,7 +308,7 @@ function Banner({
 					)}
 				</p>
 				<div
-					data-v7="up-say"
+					data-match="up-say"
 					role={b.tone === 'err' ? 'alert' : undefined}
 					className="mt-3.5 max-w-123.75 leading-start wrap-anywhere text-ink-2 @max-host-s/page:text-more"
 				>
@@ -394,14 +394,14 @@ function Steps({ s, busy, onNotes }: { s: UpdatesState; busy: boolean; onNotes?:
 	return (
 		<Panel
 			title={busy ? 'Update progress' : 'What an update does'}
-			v7="up-steps"
+			match="up-steps"
 			className="flex flex-col"
 			action={!busy && <span className="text-note text-ink-2">About a minute</span>}
 		>
 			{!busy && <LastResult s={s} />}
 			<ol
 				aria-label="The update's steps"
-				data-v7="up-timeline"
+				data-match="up-timeline"
 				className="m-0 grid flex-1 list-none border-t border-line px-5.75 py-2 @max-host-s/page:px-4"
 			>
 				{UPDATE_STEPS.map((x, i) => {
@@ -412,7 +412,7 @@ function Steps({ s, busy, onNotes }: { s: UpdatesState; busy: boolean; onNotes?:
 						<li
 							key={x.name}
 							data-state={st}
-							data-v7="up-step"
+							data-match="up-step"
 							className={cn(
 								'relative grid grid-cols-upstep items-center gap-3.75 py-3.25 @max-host-m/page:py-2.75 @max-host-s/page:gap-2.5 @max-up-xs/page:grid-cols-upstep-s text-ink-2 not-last:after:absolute not-last:after:top-1/2 not-last:after:left-3.5 not-last:after:mt-4.25 not-last:after:h-3/5 not-last:after:w-px not-last:after:bg-line-strong',
 								st === 'run' && 'text-brand',
@@ -501,7 +501,7 @@ function Helpers() {
 	const servers = useQuery(serversQuery(w.id))
 	const alerts = useQuery(alertsQuery(w.id))
 	return (
-		<Panel title="App servers" count={servers.data?.length} v7="up-servers" className="overflow-hidden">
+		<Panel title="App servers" count={servers.data?.length} match="up-servers" className="overflow-hidden">
 			{servers.isError && <p className="px-5.5 pb-5 text-ink-2">The servers could not be read.</p>}
 			{servers.data?.length === 0 && (
 				<p className="border-t border-line px-5.5 py-5 text-ink-3">
@@ -514,7 +514,7 @@ function Helpers() {
 					<Go
 						key={x.id}
 						href={`/${w.id}/servers/${x.name}`}
-						data-v7="up-host"
+						data-match="up-host"
 						className="flex items-center gap-3 border-t border-line px-5.25 py-3.25 hover:bg-bg @max-host-s/page:px-4 @max-up-xs/page:gap-1.75 @max-up-xs/page:p-3"
 					>
 						<span
@@ -559,7 +559,7 @@ function Summary({ s, onEdit }: { s: UpdatesState; onEdit: () => void }) {
 	return (
 		<Panel
 			title="Update settings"
-			v7="up-summary"
+			match="up-summary"
 			action={
 				<Button size="sm" variant="ghost" onClick={onEdit}>
 					<Glyph name="sliders" size="sm" />

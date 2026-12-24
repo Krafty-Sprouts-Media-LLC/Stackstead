@@ -65,7 +65,7 @@ const HEAD =
 
 function Item({ s, count }: { s: FrameSection; count?: number }) {
 	return (
-		<HrefLink href={s.href} current={s.current} data-v7={s.current ? 'item-on' : 'item'} className={ITEM}>
+		<HrefLink href={s.href} current={s.current} data-match={s.current ? 'item-on' : 'item'} className={ITEM}>
 			<Glyph name={s.icon} className={ITEM_ICON} />
 			<span className="min-w-0 flex-1 truncate">{s.name}</span>
 			{s.dot && (
@@ -113,7 +113,7 @@ function Switcher({
 				}}
 				aria-haspopup="dialog"
 				aria-label={`Switch ${kind}, currently ${name}`}
-				data-v7="switch"
+				data-match="switch"
 				className="mx-2.75 mt-3.5 mb-3.25 flex min-w-0 items-center gap-2.5 rounded-9 border border-line p-2.5 text-switch tracking-switch text-ink shadow-panel transition-colors hover:bg-fill short:my-2.5 short:py-2"
 			>
 				{kind === 'app' ? (
@@ -171,7 +171,7 @@ function Switcher({
 function Back({ href, children }: { href: string; children: string }) {
 	const { menu } = useShownSettings()
 	return (
-		<HrefLink href={menu?.back.href ?? href} data-v7="back" className={EDGE}>
+		<HrefLink href={menu?.back.href ?? href} data-match="back" className={EDGE}>
 			<Glyph name="left" className="size-4 shrink-0" />
 			<span className="min-w-0 truncate">{menu?.back.name ?? children}</span>
 		</HrefLink>
@@ -201,7 +201,7 @@ function Sections({
 			))}
 			{after}
 			{setup.length > 0 && (
-				<h3 data-v7="local-h" className={HEAD}>
+				<h3 data-match="local-h" className={HEAD}>
 					Configuration
 				</h3>
 			)}
@@ -243,7 +243,7 @@ function PartList({
 		: undefined
 	return (
 		<>
-			<h3 data-v7="parts-h" className={HEAD}>
+			<h3 data-match="parts-h" className={HEAD}>
 				Parts <span className="text-mini tracking-normal">{parts.length}</span>
 				{manage && (
 					<HrefLink
@@ -267,7 +267,7 @@ function PartList({
 						href={`${home}?${q}part=${encodeURIComponent(p.id)}`}
 						aria-label={`${p.name}, ${word}`}
 						data-tip={`${p.name} · ${word}`}
-						data-v7="part-item"
+						data-match="part-item"
 						className={cn(
 							ITEM,
 							'min-h-8.5 gap-2.25 text-more short:min-h-7.75 shorter:min-h-7.25',
@@ -341,7 +341,7 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 						db && (
 							<HrefLink
 								href={`${home}?${q}part=${encodeURIComponent(db.id)}&look=1`}
-								data-v7="item"
+								data-match="item"
 								className={ITEM}
 							>
 								<Glyph name="database" className={ITEM_ICON} />
@@ -358,7 +358,7 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 				<HrefLink
 					href={`/${ws}/servers/${encodeURIComponent(env.serverName)}`}
 					aria-label={`Runs on ${env.serverName}`}
-					data-v7="host"
+					data-match="host"
 					className={cn(
 						EDGE,
 						'h-13.5 border-t border-b-0 bg-surface max-side:pr-5 short:h-13.5 shorter:h-11',
@@ -410,7 +410,7 @@ function ServerColumn({ ws, id, section }: { ws: string; id: string; section?: s
 				<Sections app={false} />
 				{server && !settings && (
 					<>
-						<h3 data-v7="local-h" className={HEAD}>
+						<h3 data-match="local-h" className={HEAD}>
 							Hosted apps <span className="text-mini tracking-normal">{here.length}</span>
 						</h3>
 						{here.map((a) => (
@@ -446,7 +446,7 @@ function DeploymentColumn({ ws, id }: { ws: string; id: string }) {
 		.slice(0, 15)
 	return (
 		<>
-			<HrefLink href={`/${ws}/deployments`} data-v7="back" className={EDGE}>
+			<HrefLink href={`/${ws}/deployments`} data-match="back" className={EDGE}>
 				<Glyph name="left" className="size-4 shrink-0" />
 				All deployments
 			</HrefLink>
@@ -454,7 +454,7 @@ function DeploymentColumn({ ws, id }: { ws: string; id: string }) {
 				<>
 					<HrefLink
 						href={`${home}${q}`}
-						data-v7="switch"
+						data-match="switch"
 						className="mx-2.75 mt-3.25 mb-1.75 flex min-w-0 items-center gap-2.5 rounded-9 p-2.25 text-switch tracking-switch text-ink transition-colors hover:bg-fill short:mt-2 short:mb-1.5"
 					>
 						<AppTile name={app.name} small />
@@ -465,12 +465,12 @@ function DeploymentColumn({ ws, id }: { ws: string; id: string }) {
 						aria-label={`${app.name} deployments`}
 						className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.75 pb-5 scroll-thin"
 					>
-						<HrefLink href={`${home}/deployments${q}`} data-v7="item" className={ITEM}>
+						<HrefLink href={`${home}/deployments${q}`} data-match="item" className={ITEM}>
 							<Glyph name="rocket" className={ITEM_ICON} />
 							<span className="min-w-0 flex-1 truncate">Deployment history</span>
 						</HrefLink>
 						{list.length > 0 && (
-							<h3 data-v7="local-h" className={HEAD}>
+							<h3 data-match="local-h" className={HEAD}>
 								Recent releases
 							</h3>
 						)}
@@ -483,7 +483,7 @@ function DeploymentColumn({ ws, id }: { ws: string; id: string }) {
 									key={d.id}
 									href={`/${ws}/deployments/${d.id}`}
 									current={d.id === id}
-									data-v7="release-item"
+									data-match="release-item"
 									className={ITEM}
 								>
 									<Dot tone={tone} className="size-1.75" />
@@ -567,7 +567,7 @@ export function LocalNav({ ws, local }: { ws: string; local: Local }) {
 					? local.kind
 					: path.split('/').slice(0, 4).join('/')
 			}
-			data-v7="local"
+			data-match="local"
 			className="ml-15.5 flex h-full w-55.5 flex-col border-r border-line bg-surface tracking-body text-ink-2 max-side:w-auto max-side:flex-1"
 		>
 			{local.kind === 'app' && <AppColumn ws={ws} id={local.id} section={local.section} />}

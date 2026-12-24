@@ -16,7 +16,7 @@ export interface Cell {
 export function Cells({ cells, three, plain }: { cells: Cell[]; three?: boolean; plain?: boolean }) {
 	return (
 		<dl
-			data-v7="cells"
+			data-match="cells"
 			className={cn(
 				'm-0 grid gap-4 wrap-anywhere',
 				!plain && 'mt-3.75 rounded-10 bg-bg px-4.25 py-3.5',
@@ -26,7 +26,7 @@ export function Cells({ cells, three, plain }: { cells: Cell[]; three?: boolean;
 			)}
 		>
 			{cells.map((c) => (
-				<div key={c.label} data-v7="cell" className="min-w-0">
+				<div key={c.label} data-match="cell" className="min-w-0">
 					<dt className="mb-1.75 flex items-center gap-1.5 text-fine font-medium text-ink-3">
 						{c.icon && <Glyph name={c.icon} size="sm" />}
 						{c.label}
@@ -52,7 +52,7 @@ export function DataRow({
 	three,
 	children,
 	className,
-	v7,
+	match,
 	label,
 	host,
 }: {
@@ -69,7 +69,7 @@ export function DataRow({
 	/** What else there is to say, under the facts. */
 	children?: ReactNode
 	className?: string
-	v7: string
+	match: string
 	/** Its name for a screen reader. */
 	label: string
 	/** The address it is, for a check to find it by. */
@@ -78,11 +78,11 @@ export function DataRow({
 	return (
 		<article
 			aria-label={label}
-			data-v7={v7}
+			data-match={match}
 			data-host={host}
 			className={cn('min-w-0 border-t border-line px-5.5 py-4.5 max-page:px-4', className)}
 		>
-			<div data-v7={`${v7}-top`} className="flex flex-wrap items-center gap-x-3.25 gap-y-2.25">
+			<div data-match={`${match}-top`} className="flex flex-wrap items-center gap-x-3.25 gap-y-2.25">
 				<span
 					aria-hidden
 					className={cn(

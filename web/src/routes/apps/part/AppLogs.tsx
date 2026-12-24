@@ -463,14 +463,14 @@ export function AppLogs({
 		<Panel
 			title={<>Logs {read && (rows.length > 0 || missing.length === 0) && <Amount>{rows.length}</Amount>}</>}
 			label="Logs"
-			v7="logs"
+			match="logs"
 			className="overflow-hidden"
 			action={
 				<div className="flex flex-wrap items-center gap-2">
 					{assistant && (
 						<button
 							type="button"
-							data-v7="btn-ask"
+							data-match="btn-ask"
 							className={cn(buttonVariants({ variant: 'ghost', size: 'sm' }), 'text-brand')}
 							onClick={() =>
 								explain(
@@ -487,7 +487,7 @@ export function AppLogs({
 					{live && (
 						<button
 							type="button"
-							data-v7="btn-pause"
+							data-match="btn-pause"
 							className={buttonVariants({ variant: 'outline', size: 'sm' })}
 							onClick={() => setFrozen(frozen ? null : { key: viewKey, rows: all })}
 						>
@@ -545,7 +545,7 @@ export function AppLogs({
 		>
 			<form
 				onSubmit={submit}
-				data-v7="log-filters"
+				data-match="log-filters"
 				className="flex flex-wrap items-center gap-2.25 px-5.5 pb-3.75 @max-dash-m/page:px-4"
 			>
 				<label className="relative block min-w-0 flex-1 basis-55 @max-stage-s:basis-full">
@@ -680,7 +680,7 @@ export function AppLogs({
 			)}
 			{time === 'range' && range && (
 				<div
-					data-v7="log-window"
+					data-match="log-window"
 					className="flex flex-wrap items-center justify-between gap-2 bg-brand-soft px-5.5 py-2 text-fine @max-dash-m/page:px-4"
 				>
 					<span>
@@ -709,7 +709,7 @@ export function AppLogs({
 			<div
 				role="log"
 				aria-label="Lines"
-				data-v7="stream"
+				data-match="stream"
 				// The lines scroll by themselves, so a keyboard must be able to reach them.
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region needs a tab stop.
 				tabIndex={0}
@@ -729,7 +729,7 @@ export function AppLogs({
 					<p className={QUIET}>The lines could not be read. Try again in a moment.</p>
 				)}
 				{rows.length === 0 && (neverRan || (!page.isError && missing.length === 0)) && (
-					<p data-v7="log-none" className={QUIET}>
+					<p data-match="log-none" className={QUIET}>
 						{neverRan
 							? `${chosen?.name ?? 'This part'} has not been deployed yet, so it has written nothing.`
 							: page.isPending
@@ -750,7 +750,7 @@ export function AppLogs({
 						)}
 						{r.copy && rows[i - 1]?.copy !== r.copy && (
 							<div
-								data-v7="log-sep"
+								data-match="log-sep"
 								className="mt-2 mb-1 flex items-center gap-2 bg-console-hover px-5.5 py-1.5 font-sans text-fine font-medium @max-dash-m/page:px-4"
 							>
 								<Glyph name="clock" className="size-3.25 shrink-0" />

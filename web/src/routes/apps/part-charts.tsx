@@ -105,7 +105,7 @@ export function PartCharts({
 	const now = range === '7d' ? 'This week' : range === '1h' ? 'Now' : 'Today'
 
 	return (
-		<section data-v7="m7-part-sec" aria-label={`${part.name}, its own`}>
+		<section data-match="m7-part-sec" aria-label={`${part.name}, its own`}>
 			<div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
 				<h2 className="flex items-center gap-1.75 text-h2 leading-snug font-panel tracking-panel">
 					{part.name}, its own
@@ -121,15 +121,15 @@ export function PartCharts({
 				)}
 			</div>
 			{m && !req && (
-				<p data-v7="m7-nohttp" className="mb-3.5 text-ui text-ink-3">
+				<p data-match="m7-nohttp" className="mb-3.5 text-ui text-ink-3">
 					{part.name} is not reached over the web, so it has no request, failure or response time charts.
 				</p>
 			)}
-			<div data-v7="m7-cards" className="grid grid-cols-1 gap-3.5 @m7-2:grid-cols-2 @m7-3:grid-cols-3">
+			<div data-match="m7-cards" className="grid grid-cols-1 gap-3.5 @m7-2:grid-cols-2 @m7-3:grid-cols-3">
 				{req && (
 					<>
 						<Card
-							v7="m7-card"
+							match="m7-card"
 							k="Requests a minute"
 							v={last(perMin(req.sum)) == null ? '—' : num(last(perMin(req.sum)) ?? 0)}
 							values={perMin(req.sum)}
@@ -142,7 +142,7 @@ export function PartCharts({
 							legend={[now, against ? same : 'Point at the line for a value']}
 						/>
 						<Card
-							v7={failed >= 1 ? 'm7-card-bad' : 'm7-card'}
+							match={failed >= 1 ? 'm7-card-bad' : 'm7-card'}
 							k="Failed"
 							v={failed.toFixed(1)}
 							unit="%"
@@ -157,7 +157,7 @@ export function PartCharts({
 							marks={marks}
 						/>
 						<Card
-							v7="m7-card"
+							match="m7-card"
 							k="How long answers take"
 							v={p50 == null ? '—' : String(Math.round(p50))}
 							unit="ms for half"
@@ -174,7 +174,7 @@ export function PartCharts({
 					</>
 				)}
 				<Card
-					v7="m7-card"
+					match="m7-card"
 					k="CPU"
 					v={cpu == null ? '—' : String(Math.round(cpu))}
 					unit="%"
@@ -189,7 +189,7 @@ export function PartCharts({
 					legend={against ? [now, same] : undefined}
 				/>
 				<Card
-					v7="m7-card"
+					match="m7-card"
 					k="Memory"
 					v={mem == null ? '—' : mbWords(mem)}
 					n={limit ? `Of ${mbWords(limit)}, its limit` : undefined}
@@ -228,7 +228,7 @@ export function PartCharts({
 				</div>
 			))}
 			{m && (
-				<p data-v7="m7-stops" className="mt-3.5 text-note text-ink-3">
+				<p data-match="m7-stops" className="mt-3.5 text-note text-ink-3">
 					{stops.length === 0
 						? 'No copy stopped in this time. Every copy kept running.'
 						: `Stopped ${stops.length === 1 ? 'once' : `${stops.length} times`} in this time, last ${when(stops[stops.length - 1].at)}${

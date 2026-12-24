@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button'
 import { emptyLimit, type LimitDraft, LimitSheet } from '@/routes/apps/part/settings/LimitForm'
 import { MoveProductionSheet } from '@/routes/apps/part/settings/MoveProduction'
 import type { Line } from '@/routes/settings/engine'
-import { membersQuery } from '@/routes/settings/MembersSettings'
+import { membersQuery } from '@/routes/settings/members'
 import { type AppNotify, appNotifyQuery } from '@/routes/settings/notify'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 

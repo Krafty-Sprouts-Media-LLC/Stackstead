@@ -78,19 +78,6 @@ export interface AlertCause {
 	held: boolean
 }
 
-/** What each strength is called on screen. */
-export const CAUSE_LABEL: Record<AlertCause['strength'], string> = {
-	known: 'Cause',
-	likely: 'Likely cause',
-	none: 'No clear cause',
-}
-
-/** The cause in a few words, for a list: "Cause: out of memory". */
-export function causeShort(c: AlertCause): string {
-	if (c.strength === 'none') return 'No clear cause'
-	return `${c.strength === 'known' ? 'Cause' : 'Likely'}: ${c.short}`
-}
-
 export interface AlertCount {
 	open: number
 	outage: number

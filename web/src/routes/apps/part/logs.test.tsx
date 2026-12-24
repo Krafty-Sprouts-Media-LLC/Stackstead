@@ -132,7 +132,7 @@ describe('Logs: Every part', () => {
 		expect(await screen.findByRole('option', { name: 'Worker (13, 12 errors)' })).toBeTruthy()
 		expect(calls.some((c) => c.path.startsWith(`${W}/projects/p1/logs?`))).toBe(true)
 		await screen.findByRole('button', { name: '11 lines' })
-		const bars = document.querySelectorAll<HTMLElement>('[data-v7="l7-bar"]')
+		const bars = document.querySelectorAll<HTMLElement>('[data-match="l7-bar"]')
 		expect(bars).toHaveLength(3)
 		// Each bar's red share is its errors.
 		expect(bars[2].style.getPropertyValue('--e')).toBe('55%')
@@ -391,7 +391,7 @@ describe('Logs: copies that stopped (#960)', () => {
 		expect(
 			screen.getByText(/^From Worker's copy 2, which stopped on its own at .* \(exit code 3\)$/),
 		).toBeTruthy()
-		const line = screen.getByText('starting').closest('[data-v7^="log-line"]') as HTMLElement
+		const line = screen.getByText('starting').closest('[data-match^="log-line"]') as HTMLElement
 		expect(line.className).toContain('shadow-log-old')
 	})
 
@@ -530,7 +530,7 @@ describe('Logs: long lines wrap (#1050)', () => {
 		mockProjectSearch(api())
 		renderAt('/w1/apps/telema/logs?part=all')
 		const text = await screen.findByText('Error: timeout waiting for Redis')
-		const row = text.closest('[data-v7="log-words"]') as HTMLElement
+		const row = text.closest('[data-match="log-words"]') as HTMLElement
 		expect(screen.getByRole('button', { name: 'Wrap long lines' })).toHaveAttribute('aria-pressed', 'true')
 		expect(row.classList.contains('whitespace-pre-wrap')).toBe(true)
 

@@ -77,20 +77,20 @@ export function FirstRun({
 
 	return (
 		<div className="@container/page">
-			<div data-v7="first" className="mx-auto my-1 max-w-305 leading-normal tracking-body wrap-anywhere">
+			<div data-match="first" className="mx-auto my-1 max-w-305 leading-normal tracking-body wrap-anywhere">
 				<section
 					aria-label="Welcome"
-					data-v7="hello"
+					data-match="hello"
 					className="flex items-center justify-between gap-7.5 overflow-hidden rounded-card border border-line-strong wash-hello max-page:rounded-13 px-hello shadow-panel"
 				>
 					<div className="min-w-0 flex-1 py-9.5 @max-first-s/page:py-6.5">
-						<h1 data-v7="hello-h" className="text-page font-hello tracking-title8">
+						<h1 data-match="hello-h" className="text-page font-hello tracking-title8">
 							Welcome to Stackstead.
 						</h1>
-						<p data-v7="hello-p" className="mt-1.5 leading-start text-ink-2">
+						<p data-match="hello-p" className="mt-1.5 leading-start text-ink-2">
 							Three steps to your first app. Each step ticks itself when it is done.
 						</p>
-						<div data-v7="prog" className="mt-5.5 flex items-center gap-3.5">
+						<div data-match="prog" className="mt-5.5 flex items-center gap-3.5">
 							<div
 								role="progressbar"
 								aria-label="Steps done"
@@ -117,7 +117,7 @@ export function FirstRun({
 				</section>
 				<ol
 					aria-label="Getting started"
-					data-v7="todo"
+					data-match="todo"
 					className="m-0 mt-5 list-none overflow-hidden rounded-card border border-line-strong bg-surface p-0 max-page:rounded-13 shadow-panel"
 				>
 					{steps.map((s, i) => {
@@ -132,7 +132,7 @@ export function FirstRun({
 						else if (state === 'now' && s.action)
 							end = (
 								<Go
-									data-v7="step-btn"
+									data-match="step-btn"
 									href={s.action.href}
 									className={cn(buttonVariants(), 'shrink-0 @max-first-s/page:ml-12.5')}
 								>
@@ -143,7 +143,7 @@ export function FirstRun({
 						else
 							end = (
 								<small
-									data-v7="step-note"
+									data-match="step-note"
 									className="block max-w-47.5 text-right text-note text-ink-3 @max-first-s/page:ml-12.5 @max-first-s/page:max-w-none @max-first-s/page:text-left"
 								>
 									{!read && i === 0
@@ -157,7 +157,7 @@ export function FirstRun({
 							<li
 								key={s.title}
 								data-state={state}
-								data-v7="step"
+								data-match="step"
 								aria-current={state === 'now' ? 'step' : undefined}
 								className={cn(
 									'flex items-center gap-5 px-pad10 py-6 max-page:px-4 not-first:border-t not-first:border-line @max-first-s/page:flex-wrap @max-first-s/page:items-start @max-first-s/page:gap-x-3.5 @max-first-s/page:gap-y-3 @max-first-s/page:py-4.75',
@@ -165,7 +165,7 @@ export function FirstRun({
 								)}
 							>
 								<span
-									data-v7="step-n"
+									data-match="step-n"
 									className={cn(
 										'grid size-9 shrink-0 place-items-center rounded-half border font-semibold text-sline tabular-nums',
 										state === 'done' && 'border-transparent bg-ok-soft text-ok-ink',
@@ -176,10 +176,10 @@ export function FirstRun({
 									{state === 'done' ? <Glyph name="check" size="sm" label="Done" /> : i + 1}
 								</span>
 								<div className="min-w-0 flex-1 @max-first-s/page:basis-step">
-									<h2 data-v7="step-t" className="text-h2 leading-snug font-panel tracking-step">
+									<h2 data-match="step-t" className="text-h2 leading-snug font-panel tracking-step">
 										{s.title}
 									</h2>
-									<p data-v7="step-c" className="mt-0.75 leading-start text-ink-2">
+									<p data-match="step-c" className="mt-0.75 leading-start text-ink-2">
 										{s.text}
 									</p>
 								</div>

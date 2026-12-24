@@ -1,4 +1,4 @@
-// The workspace's Settings, Backups (redesign/v6 settings.js, workspace.backups):
+// The workspace's Settings, Backups (the v6 drawing settings.js, workspace.backups):
 // where backups are kept, the night they run and how long they are kept (the
 // default policy), and (the owner's ruling, 2026-11-23) the other policies and
 // the recovery key. Storages, policies and the key open in a side panel. Test a

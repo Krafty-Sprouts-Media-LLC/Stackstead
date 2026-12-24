@@ -733,7 +733,7 @@ function LinkedApps({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) => ReactNode
 	)
 
 	// #837: Who reaches it draws each of the app's parts as one line, linked
-	// or not, with the variable it gets (redesign/v7 reach837.js).
+	// or not, with the variable it gets (the v7 drawing reach837.js).
 	if (draw) {
 		if (!c.env || links.loading || links.error) return body
 		if (links.linked.length === 0 && links.candidates.length === 0)

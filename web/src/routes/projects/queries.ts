@@ -2,7 +2,6 @@
 // project page and the new-service dialog share. Shared app data lives in
 // @/api/apps; these are only for the projects screens.
 import { queryOptions } from '@tanstack/react-query'
-import type { Environment, ServiceSummary } from '@/api/apps'
 import { api } from '@/api/client'
 import type { Tone } from '@/lib/tone'
 
@@ -63,29 +62,6 @@ export function serviceTone(status: string): [Tone, string] {
 		default:
 			return ['idle', status ? status[0].toUpperCase() + status.slice(1) : 'Unknown']
 	}
-}
-
-/** The worst state across services: a tone and a word for a project or an environment. */
-export function servicesTone(svcs: ServiceSummary[]): [Tone, string] {
-	if (svcs.length === 0) return ['idle', 'Empty']
-	const tones = svcs.map((s) => serviceTone(s.status)[0])
-	if (tones.includes('err')) return ['err', 'Failing']
-	if (tones.includes('warn')) return ['warn', 'Unhealthy']
-	if (tones.includes('run')) return ['run', 'Deploying']
-	if (svcs.every((s) => s.status === 'new')) return ['idle', 'Not deployed yet']
-	if (tones.every((t) => t === 'ok')) return ['ok', 'Running']
-	return ['idle', 'Partly running']
-}
-
-/** One plain sentence about an environment's services. */
-export function servicesSentence(env: Environment): string {
-	const n = env.services.length
-	if (n === 0) return `No services in ${env.name} yet.`
-	const running = env.services.filter((s) => serviceTone(s.status)[0] === 'ok').length
-	const fresh = env.services.filter((s) => s.status === 'new').length
-	let out = `${running} of ${n} service${n === 1 ? '' : 's'} running in ${env.name}.`
-	if (fresh) out += ` ${fresh} not deployed yet.`
-	return out
 }
 
 /** "1 service", "2 services". */

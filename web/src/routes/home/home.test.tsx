@@ -474,7 +474,7 @@ describe('Home', () => {
 		const plot = await within(perf).findByRole('slider')
 		expect(plot).toHaveAttribute('aria-valuemax', '142')
 		// Under one request a minute, each mark of the axis says its own number.
-		const axis = perf.querySelector('[data-v7="axis"]')?.textContent
+		const axis = perf.querySelector('[data-match="axis"]')?.textContent
 		expect(axis).toBe('10.750.50.250')
 		await userEvent.click(within(perf).getByRole('button', { name: /^Response time/ }))
 		const line = plot.querySelector('path.stroke-brand')?.getAttribute('d') ?? ''

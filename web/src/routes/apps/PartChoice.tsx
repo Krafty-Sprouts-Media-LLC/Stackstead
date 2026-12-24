@@ -1,4 +1,4 @@
-// A part choice inside an app's tab (redesign/v6 apps.js, the Logs tab's
+// A part choice inside an app's tab (the v6 drawing apps.js, the Logs tab's
 // "Every part / web / worker"): the tabs that show one part at a time choose
 // it here, kept in the address as ?part=<id>. With one part there is no choice.
 import { useQuery } from '@tanstack/react-query'

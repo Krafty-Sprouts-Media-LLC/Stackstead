@@ -13,7 +13,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 )
 
-// plausibleFile is the Compose file the drawing pastes (redesign/v7).
+// plausibleFile is the Compose file the drawing pastes (the v7 drawing).
 func plausibleFile(t *testing.T) string {
 	t.Helper()
 	b, err := os.ReadFile("testdata/plausible/compose.yml")

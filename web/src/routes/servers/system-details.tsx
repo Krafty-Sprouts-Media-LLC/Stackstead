@@ -27,13 +27,13 @@ export function SystemDetails({
 	settings: string
 }) {
 	return (
-		<Panel title="System details" v7="details" action={<Jump href={settings}>Settings</Jump>}>
+		<Panel title="System details" match="details" action={<Jump href={settings}>Settings</Jump>}>
 			<dl
 				aria-label={`What ${name} is`}
 				className="m-0 grid grid-cols-3 gap-4.5 px-5.5 py-5 @max-host-m:grid-cols-2 @max-host-s:p-4 @max-host-xs:grid-cols-1"
 			>
 				{details.map((d) => (
-					<div key={d.id} data-v7="detail" className="min-w-0">
+					<div key={d.id} data-match="detail" className="min-w-0">
 						<dt className="mb-1 text-fine text-ink-2">{d.label}</dt>
 						<dd className="m-0 flex items-baseline gap-1.5 text-ui font-jump wrap-anywhere">
 							{d.tone && d.tone !== 'ok' && <Dot tone={d.tone} className="self-center" />}

@@ -1,4 +1,4 @@
-// The SFTP card on Files (redesign/v7 views/tools7.js tabFiles7 .f7-sftp,
+// The SFTP card on Files (the v7 drawing views/tools7.js tabFiles7 .f7-sftp,
 // app.css): SFTP for one volume, off or on with how to connect (#815,
 // decision 0021). Turning it on makes a sign-in shown once, in a box over
 // the page: the private key to download (the default), or a password.
@@ -75,8 +75,8 @@ export function SftpCard({ ws, service, volume }: { ws: string; service: string;
 		}
 	}
 	return (
-		<div data-v7="f7-sftp" className="grid gap-2">
-			<h2 data-v7="f7-sftp-h" className="flex flex-wrap items-center gap-1.5 text-more font-name">
+		<div data-match="f7-sftp" className="grid gap-2">
+			<h2 data-match="f7-sftp-h" className="flex flex-wrap items-center gap-1.5 text-more font-name">
 				SFTP for <span className="font-mono text-mono">{volume}</span>{' '}
 				{s.on && s.until ? (
 					<Tag className="bg-ok-soft text-ok-ink">On until {day(s.until)}</Tag>
@@ -86,7 +86,7 @@ export function SftpCard({ ws, service, volume }: { ws: string; service: string;
 			</h2>
 			{s.on ? (
 				<>
-					<dl data-v7="f7-sftp-dl" className="m-0 grid gap-1 text-note">
+					<dl data-match="f7-sftp-dl" className="m-0 grid gap-1 text-note">
 						<Row term="Host" mono>
 							{s.host || 'This server has no public address yet'}
 						</Row>
@@ -114,7 +114,7 @@ export function SftpCard({ ws, service, volume }: { ws: string; service: string;
 						<Button
 							size="sm"
 							variant="outline"
-							data-v7="f7-sftp-btn"
+							data-match="f7-sftp-btn"
 							className="justify-self-start"
 							disabled={busy}
 							onClick={turnOff}
@@ -126,7 +126,7 @@ export function SftpCard({ ws, service, volume }: { ws: string; service: string;
 				</>
 			) : (
 				<>
-					<p data-v7="f7-sftp-p" className="text-note text-ink-3">
+					<p data-match="f7-sftp-p" className="text-note text-ink-3">
 						For FileZilla or a script. Only this folder, your SSH key, off by itself after 7 days.
 					</p>
 					{s.closing && (
@@ -142,7 +142,7 @@ export function SftpCard({ ws, service, volume }: { ws: string; service: string;
 							<Button
 								size="sm"
 								variant="outline"
-								data-v7="f7-sftp-btn"
+								data-match="f7-sftp-btn"
 								disabled={busy}
 								onClick={() => turnOn('key')}
 							>
@@ -189,30 +189,30 @@ function ShownOnce({ made, onClose }: { made: Made | null; onClose: () => void }
 		<AlertDialog.Root open={!!made} onOpenChange={(o) => !o && onClose()}>
 			<AlertDialog.Portal>
 				<AlertDialog.Backdrop
-					data-v7="veil"
+					data-match="veil"
 					className="fixed inset-0 z-70 animate-veil bg-veil motion-reduce:animate-none"
 				/>
 				<AlertDialog.Popup
-					data-v7="dlg"
+					data-match="dlg"
 					className="fixed top-1/2 left-1/2 z-71 w-dlg -translate-x-1/2 -translate-y-1/2 animate-dlg rounded-card bg-surface p-5.5 text-ink shadow-float outline-none motion-reduce:animate-none"
 				>
-					<AlertDialog.Title data-v7="dlg-h" className="text-head font-semibold tracking-lead">
+					<AlertDialog.Title data-match="dlg-h" className="text-head font-semibold tracking-lead">
 						{made?.password ? 'The SFTP password' : 'The SFTP key'}
 					</AlertDialog.Title>
-					<AlertDialog.Description render={<div />} data-v7="dlg-p" className="mt-2 text-ink-2">
+					<AlertDialog.Description render={<div />} data-match="dlg-p" className="mt-2 text-ink-2">
 						{made?.password
 							? `Shown this once. Stackstead keeps only a hash of it, so it can't show it again. Sign in as ${made.user}.`
 							: `Download it now: Stackstead keeps only its public half, so it can't give it again. In FileZilla, add it under Settings, SFTP, and sign in as ${made?.user}.`}
 					</AlertDialog.Description>
 					{made?.password && (
 						<p
-							data-v7="f7-sftp-pw"
+							data-match="f7-sftp-pw"
 							className="mt-3 rounded-seg bg-side px-3 py-2 font-mono text-mono select-all"
 						>
 							{made.password}
 						</p>
 					)}
-					<div data-v7="dlg-acts" className="mt-5 flex justify-end gap-2">
+					<div data-match="dlg-acts" className="mt-5 flex justify-end gap-2">
 						<AlertDialog.Close render={<Button variant="ghost" />}>Done</AlertDialog.Close>
 						{made?.password ? (
 							<Button onClick={() => made.password && copy(made.password)}>Copy the password</Button>

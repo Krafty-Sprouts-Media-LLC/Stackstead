@@ -1,5 +1,5 @@
 // A database's Memory & CPU, Stop and Start, and Protect from deletion
-// (#1034), as redesign/v7 settings2.js draws them (SETTINGS.pdb's Memory &
+// (#1034), as the v7 drawing settings2.js draws them (SETTINGS.pdb's Memory &
 // CPU, and s2Danger for a database). Each one saves at once on the server,
 // which records it in Activity.
 import { type ReactNode, useState } from 'react'

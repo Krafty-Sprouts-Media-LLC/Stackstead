@@ -89,10 +89,10 @@ export function PreviewsSection({
 	}
 	const short = (sha: string) => sha.slice(0, 7)
 	return (
-		<Panel v7="previews" label="Previews" title="Previews" count={list.data && all.length}>
+		<Panel match="previews" label="Previews" title="Previews" count={list.data && all.length}>
 			{rules.data ? (
 				<div
-					data-v7="preview-rules"
+					data-match="preview-rules"
 					className="mx-5.5 mb-4.5 flex flex-wrap items-start gap-x-3 gap-y-1 rounded-10 bg-bg px-4 py-2.5 text-note text-ink-2 max-page:mx-4"
 				>
 					<Glyph name="branch" size="sm" className="mt-0.5 shrink-0 text-ink-3" />
@@ -109,7 +109,7 @@ export function PreviewsSection({
 			{waiting.map((pv) => (
 				<DataRow
 					key={pv.id}
-					v7="preview"
+					match="preview"
 					className="bg-warn-soft"
 					label={`#${pv.number} ${pv.title}`}
 					icon="branch"
@@ -173,7 +173,7 @@ export function PreviewsSection({
 				return (
 					<DataRow
 						key={pv.id}
-						v7="preview"
+						match="preview"
 						label={`#${pv.number} ${pv.title}`}
 						icon="branch"
 						name={

@@ -4,7 +4,7 @@
 // warnings, Change as a real form, Undo, Remove, Reveal, the role gate, Add
 // (one name, and a whole .env pasted) and Edit as .env. A viewer never reaches
 // this tab (the router keeps Variables to developers and above).
-import { cleanup, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -202,6 +202,25 @@ describe('what the list says', () => {
 		expect(screen.getAllByText('LOG_LEVEL')).toHaveLength(1)
 		expect(screen.getByText('debug')).toBeInTheDocument()
 		expect(screen.queryByText('info')).not.toBeInTheDocument()
+	})
+
+	it('names what a part needs and nothing gives it, and takes one off the list (#2201)', async () => {
+		const settings = { requiredVars: ['DATABASE_URL', 'GOOGLE_CLIENT_ID', 'OLD_API_KEY'] }
+		const calls = api('developer', {
+			[`GET ${W}/services/web`]: { body: { id: 'web', name: 'web', settings } },
+			[`PUT ${W}/services/web/required-vars`]: { body: { requiredVars: [] } },
+		})
+		await open()
+		const needs = screen.getByRole('region', { name: 'Needs a value' })
+		// DATABASE_URL is given, and GOOGLE_CLIENT_ID is in the list already, once.
+		expect(await within(needs).findByText('Needed by web')).toBeInTheDocument()
+		expect(within(needs).getAllByRole('listitem')).toHaveLength(2)
+		fireEvent.click(within(needs).getByRole('button', { name: 'Not needed' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path === `${W}/services/web/required-vars`)?.body).toEqual({
+				names: ['DATABASE_URL', 'GOOGLE_CLIENT_ID'],
+			}),
+		)
 	})
 
 	it('shows a staged row with what it was, and Needs a value with Deploy waits', async () => {

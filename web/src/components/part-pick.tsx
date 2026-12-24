@@ -1,4 +1,4 @@
-// The part picker (redesign/v6/views/partpick.js; the second versions of
+// The part picker (the v6 drawing, views/partpick.js; the second versions of
 // Variables, Deployments and Logs). Up to five parts: a row of buttons, Every
 // part first. More than five: one Part menu, Every part (N) first, then the
 // parts grouped Runs its code and Keeps its data. An optional count sits beside

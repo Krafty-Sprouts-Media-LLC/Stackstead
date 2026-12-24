@@ -1,4 +1,4 @@
-// An app's Terminal tab, V7 (redesign/v7 tabTerminal7): the parts in the rail
+// An app's Terminal tab, V7 (the v7 drawing tabTerminal7): the parts in the rail
 // with what opens in each (a stopped one cannot be chosen), the commands to
 // try for that kind of part (typed, not run), the note of where it opens
 // (without the files sentence for a database), Copy 1 / Copy 2 for a part

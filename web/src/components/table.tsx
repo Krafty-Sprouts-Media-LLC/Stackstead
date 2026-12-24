@@ -1,4 +1,4 @@
-// v6's plain table (redesign/v6 .tbl): quiet headers, rows split by a line,
+// v6's plain table (the v6 drawing .tbl): quiet headers, rows split by a line,
 // no card around it. An empty table says what is missing instead.
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'

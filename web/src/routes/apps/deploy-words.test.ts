@@ -3,12 +3,10 @@
 // running deploy is at.
 import { describe, expect, it } from 'vitest'
 import type { Entry, PartResult, PartVersion } from '@/routes/apps/deploy-entries'
-import { shortVersion } from '@/routes/apps/deploy-entries'
 import {
 	arrivalRows,
 	byWords,
 	changesOf,
-	dayName,
 	goingSteps,
 	joinNames,
 	kindOf,
@@ -265,12 +263,6 @@ describe('small words', () => {
 		expect(joinNames(['web', 'worker'])).toBe('web and worker')
 		expect(joinNames(['a', 'b', 'c'])).toBe('a, b and c')
 	})
-	it('names the day', () => {
-		const now = new Date('2026-12-11T12:00:00')
-		expect(dayName('2026-12-11T01:00:00', now)).toBe('Today')
-		expect(dayName('2026-12-10T23:00:00', now)).toBe('Yesterday')
-		expect(dayName('2026-12-03T10:00:00', now)).toBe('Thu 3 Dec')
-	})
 })
 
 describe('goingSteps', () => {
@@ -421,16 +413,5 @@ describe('a built part’s tag in words (#1800)', () => {
 			text: 'ghcr.io/acme/telema-web:4f1c2a9',
 			image: null,
 		})
-	})
-	it('shortVersion names a built part by its sha, not the digest', () => {
-		expect(
-			shortVersion(
-				v({
-					image: 'ghcr.io/acme/web',
-					tag: `${sha}@sha256:${'b'.repeat(64)}`,
-					digest: `sha256:${'b'.repeat(64)}`,
-				}),
-			),
-		).toBe('4f1c2a9')
 	})
 })

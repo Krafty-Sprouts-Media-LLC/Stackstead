@@ -1,9 +1,9 @@
-// The tag (redesign/v7 .tag: 20px, 7px sides; a pill, as v10's badges are): a small neutral word beside a name, such as
+// The tag (the v7 drawing .tag: 20px, 7px sides; a pill, as v10's badges are): a small neutral word beside a name, such as
 // Default or You. Never a state: a state is a dot and a word.
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
-/** A small neutral tag. mini is the 17px one inside a choice (with .seg button .tag's 2px margin), brand its brand-coloured form (redesign/v7 .tag.brand). */
+/** A small neutral tag. mini is the 17px one inside a choice (with .seg button .tag's 2px margin), brand its brand-coloured form (the v7 drawing .tag.brand). */
 export function Tag({
 	children,
 	className,

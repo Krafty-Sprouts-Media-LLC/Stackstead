@@ -1,4 +1,4 @@
-// V7's chart card (redesign/v7 app.css .v7c-card, apps.js tabOverview "version c"):
+// V7's chart card (the v7 drawing app.css .v7c-card, apps.js tabOverview "version c"):
 // what it measures, a big number for now, one line comparing the period with
 // the same hours yesterday (in words: a percentage of a noisy line says little),
 // and a real chart of the period under it. The range (Live, 24 hours, 7 days)
@@ -104,18 +104,18 @@ export function ChartCard({
 		<figure
 			aria-label={label}
 			data-bad={bad ? 'true' : undefined}
-			data-v7="v7c-card"
+			data-match="v7c-card"
 			className={cn(
 				'm-0 flex min-w-0 flex-col rounded-card bg-surface px-4.5 pt-4 pb-3.5 shadow-line transition-card hover:shadow-edge',
 				bad && 'shadow-bad-edge hover:shadow-bad-edge',
 				className,
 			)}
 		>
-			<p data-v7="v7c-k" className="text-note font-medium text-ink-3">
+			<p data-match="v7c-k" className="text-note font-medium text-ink-3">
 				{label}
 			</p>
 			<p
-				data-v7="v7c-v"
+				data-match="v7c-v"
 				className={cn(
 					'mt-1 text-figure font-semibold tracking-figure tabular-nums',
 					bad ? 'text-err-ink' : 'text-ink',
@@ -126,7 +126,7 @@ export function ChartCard({
 			</p>
 			{compare && (
 				<p
-					data-v7="v7c-d"
+					data-match="v7c-d"
 					className={cn(
 						'mt-1 mb-3.5 inline-flex items-center gap-1 text-note',
 						compare.bad ? 'text-err-ink' : 'text-ink-3',
@@ -142,17 +142,5 @@ export function ChartCard({
 				{chart || <p className="pt-5 text-center text-note text-ink-3">No numbers yet</p>}
 			</div>
 		</figure>
-	)
-}
-
-/**
- * The row the cards sit in (redesign/v7 .v7c-charts): four across, two when its own
- * width is under 881px, one under 561px. It measures the row's own container, not the screen.
- */
-export function ChartRow({ children }: { children: ReactNode }) {
-	return (
-		<div className="@container">
-			<div className="grid grid-cols-1 gap-3.5 @cards-2:grid-cols-2 @cards-4:grid-cols-4">{children}</div>
-		</div>
 	)
 }

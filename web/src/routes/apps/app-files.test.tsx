@@ -191,7 +191,7 @@ describe('Files, rendered', () => {
 		await screen.findByText('robots.txt')
 		expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull()
 		expect(screen.queryByRole('button', { name: 'New folder' })).toBeNull()
-		const list = document.querySelector('[data-v7="f7-table"]') as HTMLElement
+		const list = document.querySelector('[data-match="f7-table"]') as HTMLElement
 		expect(within(list).queryByRole('button', { name: 'More' })).toBeNull()
 		expect(within(list).queryByRole('button', { name: /^Download/ })).toBeNull()
 	})
@@ -211,14 +211,14 @@ describe('Files, rendered', () => {
 		})
 		renderAt('/w1/apps/p1/files')
 		await screen.findByText('robots.txt')
-		const line = screen.getByText('robots.txt').closest('[data-v7^="f7-row"]') as HTMLElement
+		const line = screen.getByText('robots.txt').closest('[data-match^="f7-row"]') as HTMLElement
 		await userEvent.click(within(line).getByRole('button', { name: 'More' }))
 		await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
 		let box = await screen.findByRole('alertdialog')
 		expect(within(box).getByText('Delete robots.txt?')).toBeInTheDocument()
 		// Focus starts on Cancel, and clicking the dimmed page is Cancel too.
 		await waitFor(() => expect(within(box).getByRole('button', { name: 'Cancel' })).toHaveFocus())
-		fireEvent.click(document.querySelector('[data-v7="veil"]') as HTMLElement)
+		fireEvent.click(document.querySelector('[data-match="veil"]') as HTMLElement)
 		await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
 		expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
 		await userEvent.click(within(line).getByRole('button', { name: 'More' }))
@@ -412,7 +412,7 @@ describe('the SFTP card (#815)', () => {
 		})
 		renderAt('/w1/apps/p1/files')
 		const card = (await screen.findByText(/For FileZilla or a script/)).closest(
-			'[data-v7="f7-sftp"]',
+			'[data-match="f7-sftp"]',
 		) as HTMLElement
 		expect(within(card).getByText('Off')).toBeInTheDocument()
 		expect(card.textContent).toContain('SFTP for media')
@@ -469,7 +469,7 @@ describe('the SFTP card (#815)', () => {
 		renderAt('/w1/apps/p1/files')
 		await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
 		const card = (await screen.findByText(/For FileZilla or a script/)).closest(
-			'[data-v7="f7-sftp"]',
+			'[data-match="f7-sftp"]',
 		) as HTMLElement
 		expect(within(card).getByRole('alert')).toHaveTextContent(closing)
 		expect(toasts()).toContainEqual(['SFTP off for media', closing])

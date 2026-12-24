@@ -83,16 +83,16 @@ export function IconMark({
 export function ServerSymbol({
 	className,
 	glyph = 'size-4',
-	v7,
+	match,
 }: {
 	className?: string
 	glyph?: string
-	v7?: string
+	match?: string
 }) {
 	return (
 		<span
 			aria-hidden
-			data-v7={v7}
+			data-match={match}
 			className={cn('grid shrink-0 place-items-center bg-brand-soft text-brand', className)}
 		>
 			<Glyph name="server" className={glyph} />
@@ -105,15 +105,15 @@ export function ServerMark({
 	name,
 	className,
 	glyph = 'size-4',
-	v7,
+	match,
 }: {
 	name?: string
 	className?: string
 	glyph?: string
-	v7?: string
+	match?: string
 }) {
 	const icon = useIcon('server', name)
-	const own = <ServerSymbol className={className} glyph={glyph} v7={v7} />
+	const own = <ServerSymbol className={className} glyph={glyph} match={match} />
 	return icon ? <IconMark icon={icon} className={className} fallback={own} /> : own
 }
 
@@ -130,7 +130,7 @@ export function WorkspaceLetters({ name, className }: { name: string; className?
 	return (
 		<span
 			aria-hidden
-			data-v7="logo"
+			data-match="logo"
 			className={cn(
 				'grid shrink-0 place-items-center bg-rail-on text-xs font-tile tracking-tile text-rail-bright',
 				className,

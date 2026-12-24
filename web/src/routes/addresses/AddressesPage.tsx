@@ -175,8 +175,8 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 				)}
 			</PageHead>
 			<div className="grid min-w-0 grid-cols-1 gap-5 max-page:gap-3.75">
-				<Panel label="The addresses" v7="hosts" className="overflow-hidden">
-					<PanelBar v7="hosts-head">
+				<Panel label="The addresses" match="hosts" className="overflow-hidden">
+					<PanelBar match="hosts-head">
 						<Seg
 							label="Show"
 							value={needs ? 'needs' : 'all'}
@@ -226,7 +226,7 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 					))}
 					{all.length > 0 && (
 						<footer
-							data-v7="sum"
+							data-match="sum"
 							className="border-t border-line px-5.5 py-3 text-note text-ink-3 @max-dash-m/page:px-4"
 						>
 							{answering} of {all.length} answering · {upShare(all.flatMap((c) => c.days))} up over 90 days,
@@ -273,9 +273,9 @@ function Host({
 			: STATE[c.state]
 	const record = recordOf(off?.dns.fix)
 	return (
-		<article aria-label={c.address} data-v7="host" className="border-t border-line">
+		<article aria-label={c.address} data-match="host" className="border-t border-line">
 			<div
-				data-v7="host-row"
+				data-match="host-row"
 				className={cn(
 					'relative grid grid-cols-address items-center gap-3.75 px-5.5 py-3.75 text-more transition-bg hover:bg-fill @max-dash-m/page:px-4 @max-host:grid-cols-address-m @max-perf-s:grid-cols-address-s @max-perf-s:gap-2.5',
 					open && 'bg-fill',
@@ -375,7 +375,7 @@ function Fix({ title, cause, children }: { title: string; cause: string; childre
 	return (
 		<div
 			data-tone="warn"
-			data-v7="host-fix"
+			data-match="host-fix"
 			className="mx-5.5 mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-9 bg-warn-soft px-3.5 py-3 @max-dash-m/page:mx-4"
 		>
 			<Glyph name="warn" className="shrink-0 text-warn-ink" />
@@ -452,7 +452,7 @@ function Opened({
 	return (
 		<section
 			aria-label={c.address}
-			data-v7="host-open"
+			data-match="host-open"
 			className="border-t border-line bg-fill px-5.5 py-5 @max-dash-m/page:px-4"
 		>
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-2">

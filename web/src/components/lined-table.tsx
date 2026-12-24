@@ -1,4 +1,4 @@
-// V7's lined-up table (redesign/v7 app.css .tb7): a quiet header row on the
+// V7's lined-up table (the v7 drawing app.css .tb7): a quiet header row on the
 // sidebar's colour, then rows split by a hairline, every row laid out on the
 // same column template as the header, so the columns line up however long a
 // cell is. One rounded outline around it all; a row lights on hover. Each
@@ -17,7 +17,7 @@ export interface LinedCol<T> {
 	cell: (row: T) => ReactNode
 	className?: string
 	/**
-	 * Its place when the table is narrow (redesign/v7 .tb7 under 560px): the
+	 * Its place when the table is narrow (the v7 drawing .tb7 under 560px): the
 	 * header goes, the row's name and its end (the arrow or its buttons, .tb7-a)
 	 * share the first line, and every other cell stacks under the name.
 	 */
@@ -64,13 +64,13 @@ export function LinedTable<T>({
 	hideHead?: boolean
 	/** The drawing's rows that are links (a.tb7-r): their text is ink, not the quieter ink-2. */
 	linkRows?: boolean
-	/** Rows in runs under a heading line (redesign/v7 .ad7-g, Addresses): the heading of a run, drawn above its first row. */
+	/** Rows in runs under a heading line (the v7 drawing .ad7-g, Addresses): the heading of a run, drawn above its first row. */
 	group?: { of: (row: T) => string; head: (row: T) => ReactNode }
-	/** What opens under a row (redesign/v7 .ad7-open), or null. */
+	/** What opens under a row (the v7 drawing .ad7-open), or null. */
 	detail?: (row: T) => ReactNode
 	/** Extra classes for a row (a lit one, say). */
 	rowClass?: (row: T) => string | undefined
-	/** An empty table keeps its header and says so inside it (redesign/v7 .empty), not in place of it. */
+	/** An empty table keeps its header and says so inside it (the v7 drawing .empty), not in place of it. */
 	emptyInside?: boolean
 	/**
 	 * The narrow row's columns, for a table that lays its cells out its own way on a phone

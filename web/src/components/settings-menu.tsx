@@ -22,7 +22,7 @@ function Group({ g, onPick }: { g: SettingsGroupLink; onPick?: () => void }) {
 			href={g.href}
 			onClick={onPick}
 			aria-current={g.current ? 'page' : undefined}
-			data-v7={g.current ? 'item-on' : 'item'}
+			data-match={g.current ? 'item-on' : 'item'}
 			className={cn(
 				ITEM,
 				g.danger
@@ -50,7 +50,7 @@ function Group({ g, onPick }: { g: SettingsGroupLink; onPick?: () => void }) {
 /** One of an app's parts, with its state. */
 function Part({ p, onPick }: { p: SettingsPartLink; onPick?: () => void }) {
 	return (
-		<Go href={p.href} onClick={onPick} data-v7="item" className={ITEM}>
+		<Go href={p.href} onClick={onPick} data-match="item" className={ITEM}>
 			<Glyph name={p.icon} className="size-4 shrink-0 text-ink-3" />
 			<span className={NAME}>{p.name}</span>
 			<span role="img" aria-label={p.word} title={p.word}>
@@ -72,7 +72,7 @@ function OwnMenu({ menu, onPick }: { menu: FrameSettings; onPick?: () => void })
 	return (
 		<>
 			<section
-				data-v7="own"
+				data-match="own"
 				aria-label={`${own.name}: settings`}
 				className="mt-1 mb-3 rounded-12 border border-line bg-fill px-1.5 pt-2 pb-1.75"
 			>
@@ -97,10 +97,10 @@ function OwnMenu({ menu, onPick }: { menu: FrameSettings; onPick?: () => void })
 			</section>
 			{up && (
 				<>
-					<h3 data-v7="local-h" className={head}>
+					<h3 data-match="local-h" className={head}>
 						The whole app
 					</h3>
-					<Go href={up.href} onClick={onPick} data-v7="item" className={ITEM}>
+					<Go href={up.href} onClick={onPick} data-match="item" className={ITEM}>
 						<Glyph name="apps" className="size-4 shrink-0 text-ink-3" />
 						<span className={NAME}>{up.name}</span>
 					</Go>
@@ -108,7 +108,7 @@ function OwnMenu({ menu, onPick }: { menu: FrameSettings; onPick?: () => void })
 			)}
 			{parts.length > 0 && (
 				<>
-					<h3 data-v7="local-h" className={head}>
+					<h3 data-match="local-h" className={head}>
 						{up ? 'Another part' : 'Settings of one part'}
 					</h3>
 					<ul aria-label="Parts">
@@ -130,7 +130,7 @@ export function SettingsMenu({ menu, onPick }: { menu: FrameSettings; onPick?: (
 	const danger = menu.groups.filter((g) => g.danger)
 	return (
 		<>
-			<h3 data-v7="local-h" className={cn(HEAD, 'mt-0.5 min-h-6')}>
+			<h3 data-match="local-h" className={cn(HEAD, 'mt-0.5 min-h-6')}>
 				{menu.heading}
 			</h3>
 			<ul aria-label="Groups">

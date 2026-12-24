@@ -1,4 +1,4 @@
-// Add an app, the first deploy (redesign/v7/views/add-app.js addDeployView, "deploying, on
+// Add an app, the first deploy (the v7 drawing, views/add-app.js addDeployView, "deploying, on
 // the same page"): the page's own heading says Deploying or is live, each step
 // of the deploy with its time, the last lines of the log, and then Open it.
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -172,7 +172,7 @@ export function Deploying({
 	return (
 		<>
 			{list.length > 0 && (
-				<ul className="mt-3 grid gap-0.5" aria-label="Steps of the first deploy" data-v7="dsteps">
+				<ul className="mt-3 grid gap-0.5" aria-label="Steps of the first deploy" data-match="dsteps">
 					{list
 						.filter((r) => !r.parent)
 						.map((r) => {
@@ -183,7 +183,7 @@ export function Deploying({
 							return (
 								<li
 									key={r.key}
-									data-v7="dstep"
+									data-match="dstep"
 									className={cn(
 										'grid grid-cols-dstep items-center gap-2.5 py-0.75 text-ui',
 										at
@@ -228,7 +228,7 @@ export function Deploying({
 				</section>
 			)}
 			{part && (
-				<p id={partId} data-v7="term-part" className="mt-3.5 text-more font-medium text-ink-2">
+				<p id={partId} data-match="term-part" className="mt-3.5 text-more font-medium text-ink-2">
 					{part}
 				</p>
 			)}
@@ -240,7 +240,7 @@ export function Deploying({
 				tabIndex={0}
 				aria-label={part ? undefined : 'Deploy log'}
 				aria-labelledby={part ? partId : undefined}
-				data-v7="term"
+				data-match="term"
 				className={cn(
 					part ? 'mt-1.5' : 'mt-3.5',
 					'h-55 overflow-auto rounded-13 bg-term px-4 py-3 font-mono text-log leading-add-term text-term-ink',
@@ -256,7 +256,13 @@ export function Deploying({
 			{running ? (
 				// While it deploys the drawing has Cancel and no Open (#1005).
 				<>
-					<Button variant="outline" className="mt-4" data-v7="cancel" disabled={cancelling} onClick={cancel}>
+					<Button
+						variant="outline"
+						className="mt-4"
+						data-match="cancel"
+						disabled={cancelling}
+						onClick={cancel}
+					>
 						Cancel
 					</Button>
 					{cancelError && <p className="mt-2 text-ui text-err-ink">{cancelError}</p>}
@@ -265,17 +271,17 @@ export function Deploying({
 				<div className="mt-7.5">
 					<div className="flex flex-wrap items-center gap-2.5">
 						{projectId && (
-							<Go href={`/${w.id}/apps/${projectId}`} data-v7="open" className={buttonVariants()}>
+							<Go href={`/${w.id}/apps/${projectId}`} data-match="open" className={buttonVariants()}>
 								<Glyph name="arrow" />
 								Open {name}
 							</Go>
 						)}
 						{done && address && (
 							<a
-								href={`https://${address}`}
+								href={`https://${encodeURI(address)}`}
 								target="_blank"
 								rel="noreferrer"
-								data-v7="site"
+								data-match="site"
 								className={cn(buttonVariants({ variant: 'outline' }), 'text-center')}
 							>
 								<Glyph name="external" />
@@ -288,13 +294,13 @@ export function Deploying({
 								The whole deploy, step by step
 							</Go>
 						)}
-						<Button variant="ghost" data-v7="another" onClick={onAnother}>
+						<Button variant="ghost" data-match="another" onClick={onAnother}>
 							Add another app
 						</Button>
 					</div>
 					{done && projectId && todo.length > 0 && (
 						<div
-							data-v7="sugg"
+							data-match="sugg"
 							className="mt-5.5 flex flex-wrap items-center gap-3 rounded-12 bg-brand-soft px-3.5 py-3"
 						>
 							<Glyph name="list" className="text-brand" />
@@ -306,7 +312,7 @@ export function Deploying({
 							</div>
 							<Go
 								href={`/${w.id}/apps/${projectId}/way`}
-								data-v7="sugg-open"
+								data-match="sugg-open"
 								className={buttonVariants({ variant: 'outline', size: 'sm' })}
 							>
 								Open
@@ -319,7 +325,7 @@ export function Deploying({
 	)
 }
 
-/** A step's state as the drawing's icon (redesign/v7 addDeployView): done, running, failed, or not yet. */
+/** A step's state as the drawing's icon (the v7 drawing addDeployView): done, running, failed, or not yet. */
 function StepGlyph({ state }: { state: Row['state'] }) {
 	if (state === 'succeeded' || state === 'skipped') return <Glyph name="okc" className="size-4 text-ok-ink" />
 	if (state === 'running')

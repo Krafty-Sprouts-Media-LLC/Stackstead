@@ -101,7 +101,7 @@ export function PartInspector({
 	const sampled = part.cpuPct != null
 	return (
 		<Panel
-			v7="part"
+			match="part"
 			label={`${part.name}, the part chosen`}
 			className="flex flex-col"
 			title={
@@ -199,7 +199,7 @@ export function PartInspector({
 			)}
 
 			<footer
-				data-v7="part-foot"
+				data-match="part-foot"
 				className="mt-auto flex flex-wrap items-center gap-2.25 px-5.5 py-3.5 text-note text-ink-2 @max-dash-m/page:px-4"
 			>
 				{look && (

@@ -226,7 +226,7 @@ export function Checkins() {
 				</>
 			}
 			label="Jobs that check in"
-			v7="checkins"
+			match="checkins"
 			action={
 				admin && (
 					<button type="button" className={OUTLINE} onClick={() => setAdding(true)}>
@@ -254,7 +254,7 @@ export function Checkins() {
 					return (
 						<li
 							key={c.id}
-							data-v7="checkin"
+							data-match="checkin"
 							className="flex flex-wrap items-start gap-3.5 border-t border-line px-5.5 py-3.75 @max-dash-m/page:px-4"
 						>
 							<span

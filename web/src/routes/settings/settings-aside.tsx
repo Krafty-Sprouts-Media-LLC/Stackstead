@@ -30,7 +30,7 @@ export function SettingsAside({
 	return (
 		<Panel
 			label={title}
-			v7="context"
+			match="context"
 			title={
 				<>
 					<Glyph name={icon} className="size-4.5 shrink-0 text-brand" />
@@ -44,7 +44,7 @@ export function SettingsAside({
 					<Go
 						key={l.href + l.value}
 						href={l.href}
-						data-v7="context-link"
+						data-match="context-link"
 						className="flex items-center gap-3 px-5.5 py-3.5 text-more transition-colors not-first:border-t not-first:border-line last:rounded-b-card hover:bg-fill hover:text-brand max-page:px-4"
 					>
 						<Glyph name={l.icon} className="size-4.5 shrink-0 text-brand" />

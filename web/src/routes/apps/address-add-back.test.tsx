@@ -101,7 +101,7 @@ describe('an address whose DNS record was removed at Cloudflare', () => {
 		})
 		renderAt('/w1/apps/p1/domains')
 		const row = (await screen.findByText(REMOVED, { exact: false })).closest(
-			'[data-v7="dm7-row"]',
+			'[data-match="dm7-row"]',
 		) as HTMLElement
 		expect(row).toHaveAttribute('data-host', 'shop.example.com')
 		await userEvent.click(within(row).getByRole('button', { name: 'Add it back' }))

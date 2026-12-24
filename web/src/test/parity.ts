@@ -50,7 +50,6 @@ export const PARITY: Screen[] = [
 			'routes/apps/AppSettings.tsx',
 			'routes/apps/PartChoice.tsx',
 			'routes/apps/AddEnvironment.tsx',
-			'routes/apps/SharedVariables.tsx',
 			'routes/apps/EnvironmentBranch.tsx',
 			'routes/apps/part/StagedBar.tsx',
 			'routes/apps/part/database/Settings.tsx',

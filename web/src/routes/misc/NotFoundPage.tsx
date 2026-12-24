@@ -12,7 +12,7 @@ const LINE = 'w-17.5 border-t-2 border-dashed border-line-strong'
 export function NotFoundPage() {
 	const find = useOpenFind()
 	return (
-		<section data-v7="lost" className="mx-auto mt-lost max-w-122.5 text-center tracking-body">
+		<section data-match="lost" className="mx-auto mt-lost max-w-122.5 text-center tracking-body">
 			<div aria-hidden className="mb-8 flex items-center justify-center gap-2.5 text-ink-3">
 				<Glyph name="layers" className={TILE} />
 				<span className={LINE} />
@@ -23,13 +23,13 @@ export function NotFoundPage() {
 				<span className={LINE} />
 				<Glyph name="server" className={TILE} />
 			</div>
-			<p data-v7="lost-code" className="text-more font-semibold text-brand">
+			<p data-match="lost-code" className="text-more font-semibold text-brand">
 				404
 			</p>
-			<h1 data-v7="lost-title" className="my-2.5 text-page font-hello tracking-title8">
+			<h1 data-match="lost-title" className="my-2.5 text-page font-hello tracking-title8">
 				This page is unavailable
 			</h1>
-			<p data-v7="lost-text" className="text-sec leading-lost text-ink-2">
+			<p data-match="lost-text" className="text-sec leading-lost text-ink-2">
 				The link may be out of date, mistyped, or belong to a workspace you are not in.
 			</p>
 			<div className="mt-6.5 flex flex-wrap justify-center gap-2.5">

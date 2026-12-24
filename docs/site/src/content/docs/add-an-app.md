@@ -57,8 +57,8 @@ When the app already runs on Dokploy with real data, choose **Bring it from Dokp
 
 1. Paste the Dokploy address and an API key (Dokploy: Settings, Profile, API), and choose the Dokploy project the app runs in. The server is the app's own; nothing to choose.
 2. Run the one SSH line it shows on the Dokploy server, and confirm the fingerprint (as in [Move from Dokploy](/move-from-dokploy/)).
-3. **Pair** each Dokploy item with the app's part it fills: its PostgreSQL with the app's PostgreSQL, its Redis with Redis, its web and worker apps with the app's web and worker. Stackstead proposes the pairs by kind and name; change any, or leave one behind.
-4. **Use these and copy:** the data is copied while the app keeps running on Dokploy.
+3. Under **Match the databases**, choose for each Dokploy item the app's part it fills: its PostgreSQL with the app's PostgreSQL, its Redis with Redis, its web and worker apps with the app's web and worker. Stackstead proposes the pairs by kind and name; change any, or leave one behind.
+4. **Copy and compare:** the data is copied while the app keeps running on Dokploy.
 5. **Switch:** the app stops on Dokploy, what changed is copied again and checked, and the app starts here, with its domains. Then point the domain's DNS here.
 
 The app's code, parts and variables stay those Add an app made from the repository; only the data, and the domains, come from Dokploy. Two things the pairing screen names, and the move's report keeps:

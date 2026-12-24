@@ -88,7 +88,7 @@ export function Steps({
 			className="border-t border-line px-5.5 py-4.5 @max-dash-m/page:px-4 @max-stage-s:py-2.5"
 		>
 			<div
-				data-v7="pipeline"
+				data-match="pipeline"
 				style={{ '--n': n } as React.CSSProperties}
 				className="grid grid-cols-row-n gap-2 @max-stage:grid-cols-3 @max-stage-s:grid-cols-1 @max-stage-s:gap-0"
 			>
@@ -108,7 +108,7 @@ export function Steps({
 							disabled={!reached || !target}
 							aria-pressed={open?.key === r.key}
 							onClick={() => target && onSelect(target.key)}
-							data-v7="step"
+							data-match="step"
 							style={
 								r.state === 'succeeded' ? ({ '--thread': 'var(--ok)' } as React.CSSProperties) : undefined
 							}
