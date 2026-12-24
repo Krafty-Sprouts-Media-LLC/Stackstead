@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.21.0] - 2026-12-24
+
+Stop and start an app, and fixes for main domains, scheduled parts, Cloudflare's 525 and the terminal. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 ### Changes
