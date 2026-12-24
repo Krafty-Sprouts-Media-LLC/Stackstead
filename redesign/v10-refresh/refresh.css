@@ -319,3 +319,12 @@ body:has(.gate10) #side,body:has(.gate10) #top{visibility:hidden}
 .lostLink10 small{font-size:13px;font-weight:600;color:var(--brand)}
 .lostLink10 h1{font-size:clamp(25px,4vw,33px);letter-spacing:-.04em;margin:10px 0}
 .lostLink10 p{font-size:15px;line-height:1.65;color:var(--ink-2)}
+/* Secrets in previews (previews-secret.js). */
+.inPreviews10{margin-top:4px}
+.inPreviews10 span{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--brand-soft);color:var(--brand);font-size:12px;font-weight:500;line-height:18px}
+.letPreviews10{display:flex;align-items:flex-start;gap:12px;flex-basis:100%;max-width:440px;margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:11px;background:var(--bg);white-space:normal}
+.letPreviews10>span{flex:1;min-width:0}
+.letPreviews10 b{display:block;font-size:13.5px;font-weight:560}
+.letPreviews10 small{display:block;margin-top:2px;font-size:12.5px;color:var(--ink-3)}
+body .v7-row:has(.letPreviews10)>:has(.letPreviews10),body .v7-row:has(.letPreviews10)>.v7-edit{grid-column:2/-1;max-width:none;flex-wrap:wrap}
+@media(max-width:760px){body .v7-row:has(.v7-edit){display:block}body .v7-row .v7-edit{margin-top:10px}}

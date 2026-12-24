@@ -720,3 +720,71 @@ describe('a part with no address of its own (#1216)', () => {
 		).toBe('')
 	})
 })
+
+describe('secrets in previews (#2199)', () => {
+	const STG = {
+		...project,
+		environments: [
+			{ ...project.environments[0], id: 'e0', name: 'live', production: true, services: [] },
+			{ ...project.environments[0], production: false },
+		],
+	}
+	const edit = async (name: string, env = '') => {
+		renderAt(`/w1/apps/p1/variables${env}`)
+		await screen.findByRole('region', { name: 'Yours' })
+		await userEvent.click(
+			within(row(name)).getByRole('button', { name: new RegExp(`(Change|Edit) ${name}`) }),
+		)
+	}
+	const staging = (role: Role, on: boolean) =>
+		api(role, {
+			[`GET ${W}/projects`]: { body: { projects: [STG] } },
+			[`GET ${W}/environments/e1/variables`]: {
+				body: {
+					variables: [v('v-secret', 'STRIPE_KEY', { secret: true, value: undefined, inPreviews: on })],
+				},
+			},
+			[`POST ${W}/variables/v-secret/in-previews`]: { body: {} },
+		})
+	const sent = (calls: ReturnType<typeof api>) =>
+		calls.find((c) => c.path === `${W}/variables/v-secret/in-previews`)?.body
+
+	it('an admin lets one in, after a question', async () => {
+		const calls = staging('admin', false)
+		await edit('STRIPE_KEY', '?env=production')
+		await userEvent.click(screen.getByRole('switch', { name: 'Use in previews' }))
+		expect(sent(calls)).toBeUndefined()
+		const ask = await screen.findByRole('alertdialog', { name: 'Let previews use STRIPE_KEY?' })
+		await userEvent.click(within(ask).getByRole('button', { name: 'Let previews use it' }))
+		await waitFor(() => expect(sent(calls)).toEqual({ on: true }))
+	})
+
+	it('a developer can take one out, and not let one in', async () => {
+		const calls = staging('developer', true)
+		await edit('STRIPE_KEY', '?env=production')
+		expect(within(row('STRIPE_KEY')).getByText('In previews')).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('switch', { name: 'Use in previews' }))
+		await waitFor(() => expect(sent(calls)).toEqual({ on: false }))
+		cleanup()
+		staging('developer', false)
+		await edit('STRIPE_KEY', '?env=production')
+		expect(screen.getByRole('switch', { name: 'Use in previews' })).toHaveAttribute('aria-disabled', 'true')
+	})
+
+	it('says production’s never reach one, and asks nothing about a plain value', async () => {
+		api('admin', {
+			[`GET ${W}/projects`]: {
+				body: {
+					projects: [{ ...project, environments: [{ ...project.environments[0], production: true }] }],
+				},
+			},
+		})
+		await edit('BETTER_AUTH_SECRET')
+		expect(screen.getByText('Never in previews')).toBeInTheDocument()
+		expect(screen.queryByRole('switch', { name: 'Use in previews' })).toBeNull()
+		cleanup()
+		api('admin')
+		await edit('LOG_LEVEL')
+		expect(screen.queryByText(/in previews/i)).toBeNull()
+	})
+})

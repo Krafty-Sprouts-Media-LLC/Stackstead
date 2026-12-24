@@ -234,6 +234,27 @@ export const addresses7 = tool(
 	REFRESH,
 )
 
+/** Changing a secret says whether previews may use it (#2199); production's never may. */
+variables7.states = [
+	...(variables7.states ?? []),
+	{
+		name: 'a secret',
+		widths: [1440, 390],
+		prepareLive: async (p) => {
+			await p
+				.locator('[data-match="var-row"]:has([data-match="var-secret"]) [aria-label^="Change "]')
+				.first()
+				.click()
+			await p.waitForSelector('[data-match="var-previews"]')
+		},
+		prepareDraw: async (p) => {
+			await p.locator('[data-act=v2Edit][data-a*="S3_SECRET_ACCESS_KEY"]').first().click()
+			await p.waitForSelector('.letPreviews10')
+		},
+		elements: [{ name: 'var-previews', draw: '.letPreviews10', skip: ['max-width', 'min-height'] }],
+	},
+]
+
 /** The seed's parts write no lines, so the search answers with one. */
 const LINE_ONE = {
 	at: new Date().toISOString(),

@@ -126,6 +126,8 @@ export type VarEntry = {
 	version: number
 	/** What the next deploy changes. */
 	pending?: 'added' | 'changed' | 'deleted'
+	/** This secret reaches previews of the repository's own pull requests (decision 0019). */
+	inPreviews?: boolean
 }
 
 /** What DNS says about a domain (internal/domains Result). */
