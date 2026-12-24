@@ -53,7 +53,8 @@ const FIELD = [
 ]
 /** The column, on a wide screen: on a phone it is the menu that slides in. */
 const COLUMN = [
-	{ name: 'local-h', draw: '.prefnav82 h3', data: 'whose groups they are' },
+	{ name: 'own', draw: '.own83', data: 'whose settings, and which groups the app has' },
+	{ name: 'local-h', draw: '.prefnav82 h3', data: 'whose parts they are' },
 	{ name: 'item-on', draw: '.prefnav82 [aria-current="page"]', live: 'aside [data-v7="item-on"]' },
 ]
 const PHONE = { name: 'mobileprefs', draw: '.mobileprefs82' }
@@ -103,7 +104,7 @@ export const appSettings = page(
 			name: 'danger',
 			draw: '#/app/telema/settings/danger',
 			prepareLive: at('/apps/telema/settings?sec=danger'),
-			elements: [...CARD, { name: 'caution', draw: '.caution82' }],
+			elements: [...CARD, { name: 'caution', draw: '.caution82', data: 'it names the app’s parts' }],
 		},
 	],
 )

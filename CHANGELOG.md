@@ -7,6 +7,13 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+
+### Changes
+
+- **Deleting an app with protected databases** asks about them in the same question (#2196): tick the databases it names, and they go with the app. Before, you had to find each one's switch in its own settings. A part's settings now say they are for that part only, with a link to the app's.
+- **Every page opens at its top** (#2197). Before, it opened as far down as the page you came from. Back returns to where you were.
+- **The settings menu says whose settings are open** (#2196): the app's, or one part's, in a box under its name. What was **Danger zone** is now named for what it does, such as **Stop or delete**, and the other parts are listed apart.
+
 ## [2.22.0] - 2026-12-24
 
 Deploy only the versions you tag, and see what each app keeps on a server's disk. Update with the **Update** button; helpers update themselves.

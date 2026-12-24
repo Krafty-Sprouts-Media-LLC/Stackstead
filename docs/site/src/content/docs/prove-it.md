@@ -50,7 +50,7 @@ Here you pretend the test site's server died.
 1. [ ] **Write down the site's settings that are secret**: its database password and any keys in its variables (**its app, Variables**). In this test they come back by name only, so you will type them again.
 2. [ ] **Kill the server.** In your provider's console (Hetzner), **delete** the spare server. Within a few minutes Stackstead's **Servers** shows it **Offline**, and you get an alert.
 3. [ ] **Remove the dead server from Stackstead**: **Servers**, the dead server, **Settings**, **Remove server**, and type its name. Removing a server is for owners.
-4. [ ] **Delete the test site's app, keeping its backups**: **its app, Settings, Danger zone, Delete**, and keep **Keep its backups for 30 days** chosen.
+4. [ ] **Delete the test site's app, keeping its backups**: its app, **Settings**, **Stop or delete**, **Delete**, and keep **Keep its backups for 30 days** chosen.
 5. [ ] **Bring it back on another server.** Open **Backups, Deleted apps**, then the test site, and choose **Restore into a new app**. Choose a server that is alive and give the new app a name. Wait until it says it is done.
 6. [ ] **Set the secrets again.** Open the new app's **Variables**. Every secret is listed by name with no value. Type in each value you wrote down in step 1, then **Deploy**.
 7. [ ] **Point the address at it.** Add `test.yourdomain.com` to the new app (**Domains**). If Stackstead does not keep that address's DNS, point its A record at the new server.

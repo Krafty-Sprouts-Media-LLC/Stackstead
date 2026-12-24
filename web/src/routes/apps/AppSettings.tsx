@@ -72,6 +72,7 @@ import { LetterMark } from '@/routes/apps/app-header'
 import { frontPart } from '@/routes/apps/app-state'
 import { WhereItBuilds } from '@/routes/apps/build-where'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
+import { joinNames } from '@/routes/apps/deploy-words'
 import { EnvSwitch, liveCommits } from '@/routes/apps/env-switch'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
@@ -1007,13 +1008,13 @@ export function AppSettingsPane({
 	]
 	const deleteLine: Line = {
 		k: 'deleteApp',
-		label: 'Delete the app and its parts',
+		label: `Delete ${p.name}`,
 		type: 'action',
 		cta: 'Delete',
 		danger: true,
 		readonly: owner ? undefined : 'Only an owner deletes an app.',
 		run: owner ? () => setDeletingApp(true) : undefined,
-		tip: 'One Delete for the app and all its parts, in one step. Asks you to type its name first, and whether to keep its backups for 30 days (the default) or delete them now. Volumes are kept. Activity keeps the record. To remove one part, open its own settings.',
+		tip: 'Removes the app and all its parts in one step, after you type its name. It asks whether to keep its backups for 30 days or delete them now. Volumes are kept. To remove one part, choose it in the menu.',
 	}
 	generalLines.splice(1, 0, iconLine.line)
 	const envQ = env.name && p.environments.length > 1 ? `?env=${encodeURIComponent(env.name)}` : ''
@@ -1027,7 +1028,7 @@ export function AppSettingsPane({
 				open={deletingApp}
 				onOpenChange={setDeletingApp}
 				desc={deleteWords(p, everyPart)}
-				onDelete={async (deleteBackups) => {
+				onDelete={async (deleteBackups, unprotect) => {
 					// The app and all its parts go in one step on the server: a failure
 					// part way leaves everything as it was, never half an app (#1007 review).
 					// Its backups are kept for 30 days unless deleteBackups (#1031).
@@ -1035,7 +1036,7 @@ export function AppSettingsPane({
 						`/api/v1/workspaces/${w.id}/projects/${p.id}`,
 						{
 							method: 'DELETE',
-							body: { withParts: true, deleteBackups },
+							body: { withParts: true, deleteBackups, ...(unprotect.length > 0 ? { unprotect } : {}) },
 						},
 					)
 					await navigate({ to: '/$ws/apps', params: { ws: w.id } })
@@ -1058,10 +1059,19 @@ export function AppSettingsPane({
 	)
 	const dangerGroup = group(
 		'danger',
-		'Danger zone',
+		ran.length > 0 ? `Stop or delete ${p.name}` : `Delete ${p.name}`,
 		TriangleAlertIcon,
 		ran.length > 0 ? [appStop, deleteLine] : [deleteLine],
-		{ danger: true },
+		{
+			danger: true,
+			alias: ['Danger zone'],
+			caution: (
+				<>
+					This is about all of <b>{p.name}</b>
+					{env.services.length > 0 && `: ${joinNames(env.services.map((x) => x.name))}`}.
+				</>
+			),
+		},
 	)
 	const general = () =>
 		group('general', 'General', SettingsIcon, generalLines, {
@@ -1075,6 +1085,7 @@ export function AppSettingsPane({
 		title: 'App settings',
 		name: p.name,
 		heading: 'App settings',
+		own: { name: `All of ${p.name}`, sub: 'Settings of the whole app', app: p.name },
 		back: { name: `Back to ${p.name}`, href: `${base}${envQ}` },
 	}
 	const switcher = p.environments.length > 1 && (
@@ -1331,9 +1342,20 @@ export function AppSettingsPane({
 			text: 'Only with the app',
 			tip: 'A part that keeps data goes only with its app: deleting it alone would remove its backups from Stackstead.',
 		}
+		// What it is about is said by name: the app's own looks the same (#2196).
+		const canGo = kind === 'code' && !s.settings.volumes?.length && !s.liveSettings?.volumes?.length
+		const only = {
+			danger: true,
+			alias: ['Danger zone'],
+			caution: (
+				<>
+					This is about <b>{s.name}</b> only. The rest of {p.name} is not touched.
+				</>
+			),
+		}
 		const danger = group(
 			'danger',
-			'Danger zone',
+			canGo ? (s.status === 'new' ? `Delete ${s.name}` : `Stop or delete ${s.name}`) : `Stop ${s.name}`,
 			TriangleAlertIcon,
 			[
 				...(s.kind !== 'database' && s.status !== 'new'
@@ -1345,13 +1367,9 @@ export function AppSettingsPane({
 							),
 						]
 					: []),
-				kind === 'code' && !s.settings.volumes?.length && !s.liveSettings?.volumes?.length
-					? deletePartLine(s)
-					: keepsData,
+				canGo ? deletePartLine(s) : keepsData,
 			],
-			{
-				danger: true,
-			},
+			only,
 		)
 		const plan = planWords(
 			backups.mine.find((c) => c.serviceId === s.id),
@@ -1451,10 +1469,10 @@ export function AppSettingsPane({
 				...backupGroup,
 				...group(
 					'danger',
-					'Danger zone',
+					`Stop or protect ${s.name}`,
 					TriangleAlertIcon,
 					[...dangerLines(s, control), ...(s.protected !== false ? [] : [keepsData])],
-					{ danger: true },
+					only,
 				),
 			]
 		}
@@ -1652,8 +1670,9 @@ export function AppSettingsPane({
 								title: `${sel.name} settings`,
 								name: sel.name,
 								heading: sel.name,
+								own: { name: sel.name, sub: `One part of ${p.name}`, icon: partGlyph(sel) },
 								back: of.back,
-								up: { name: 'App settings', href: `${base}/settings${envQ}` },
+								up: { name: `All of ${p.name}`, href: `${base}/settings${envQ}` },
 							}
 						: of
 				}
@@ -1666,6 +1685,17 @@ export function AppSettingsPane({
 				notice={
 					<>
 						{copyNotice}
+						{sel && (
+							// Which of the two these settings are of: the app's look the same (#2196).
+							<p className="mb-4 text-ui text-ink-2">
+								These settings are for <b className="font-semibold text-ink">{sel.name}</b> only. For the
+								whole app, open{' '}
+								<Go href={`${base}/settings${envQ}`} className="font-medium text-brand hover:underline">
+									App settings
+								</Go>
+								.
+							</p>
+						)}
 						{failed.length > 0 && (
 							<div className="mb-5">
 								<FormError>{failed.join(' ')}</FormError>

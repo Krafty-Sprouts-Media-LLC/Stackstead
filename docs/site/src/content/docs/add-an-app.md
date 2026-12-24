@@ -48,7 +48,7 @@ While the first deploy runs, the page has **Cancel** and no **Open**. Choose it 
 
 - A deployment that has not ended is cancelled. One that has already switched to its new version stays, and the ones after it do not start.
 - If **none** of the app's parts ran (no build, no pull, no database started), the app is taken back and the page says "Stopped. Nothing was created.", with the form again.
-- If something ran, the app stays, **does not go live**, and the page says "Cancelling. <app> does not go live." Remove it from its **Settings, Danger zone** when you no longer want it.
+- If something ran, the app stays, **does not go live**, and the page says "Cancelling. <app> does not go live." Remove it from its **Settings**, under **Stop or delete** when you no longer want it.
 - The deploy's own page is linked only when it failed.
 
 ## Its data from Dokploy

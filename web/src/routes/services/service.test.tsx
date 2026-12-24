@@ -500,7 +500,7 @@ describe('service page', () => {
 		expect(document.body.textContent).not.toContain('Coming soon')
 		cleanup()
 		renderAt('/w1/apps/p1/settings?part=s1&sec=danger')
-		const danger = await screen.findByRole('region', { name: 'Danger zone' })
+		const danger = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
 		expect(within(danger).getByText('Delete booking-api')).toBeInTheDocument()
 		expect(screen.queryByText('Stop every part')).not.toBeInTheDocument()
 		expect(document.body.textContent).not.toContain('Coming soon')

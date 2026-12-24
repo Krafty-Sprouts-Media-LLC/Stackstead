@@ -7,7 +7,7 @@
 // Tokens only: src/test/drift.test.ts holds this file to it.
 import { type ReactNode, useEffect, useState } from 'react'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
-import { type SettingsPartLink, useFrameSettings } from '@/components/frame-sections'
+import { type FrameSettings, type SettingsPartLink, useFrameSettings } from '@/components/frame-sections'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { Amount, Jump } from '@/components/panel'
 import { GroupNames } from '@/components/section'
@@ -31,6 +31,8 @@ export interface SettingsOf {
 	heading: string
 	back: { name: string; href: string }
 	up?: { name: string; href: string }
+	/** Whose the groups are, in the column's box: an app and its parts (#2196). */
+	own?: FrameSettings['own']
 }
 
 /** The page: `current` is the group the address names, else the first. */
@@ -82,6 +84,7 @@ export function SettingsPane({
 		back: of.back,
 		heading: of.heading,
 		up: of.up,
+		own: of.own,
 		groups: open.map((s) => ({
 			id: s.id,
 			name: s.name,
@@ -105,7 +108,7 @@ export function SettingsPane({
 					const lines = built(sec).filter(
 						(l) =>
 							(!find ||
-								`${l.label} ${l.tip ?? ''} ${typeof l.hint === 'string' ? l.hint : ''} ${sec.name} ${sec.whose ?? ''}`
+								`${l.label} ${l.tip ?? ''} ${typeof l.hint === 'string' ? l.hint : ''} ${sec.name} ${sec.whose ?? ''} ${sec.alias?.join(' ') ?? ''}`
 									.toLowerCase()
 									.includes(find)) &&
 							(!only || changed(l)),
@@ -308,7 +311,8 @@ function GroupCard({
 					data-v7="caution"
 					className="bg-err-soft px-5.5 py-3.5 text-more leading-normal text-err-ink max-page:px-4"
 				>
-					Review changes to {sec.whose ?? of.name} carefully. Check your backups before deleting data.
+					{sec.caution ??
+						`Review changes to ${sec.whose ?? of.name} carefully. Check your backups before deleting data.`}
 				</p>
 			)}
 			<RowBleed.Provider value={true}>
