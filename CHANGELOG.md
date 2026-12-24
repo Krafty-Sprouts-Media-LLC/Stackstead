@@ -10,6 +10,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 ### Fixes
 
 - **A site could stay without its certificate for good** (#2224). Let's Encrypt sometimes issues a certificate and answers "Certificate not found" when the web proxy asks for it a moment later; the proxy then gave up. Each server now orders it again itself and waits until it is handed over. Servers do this once their helper has updated; you do not need to do anything else.
+- **Built with Go 1.27.5**, which carries the security fixes Go published today.
 - **An address with no certificate says why** (#2224), in the words of Let's Encrypt, or "Being issued" while it is. Before, it said "remote error: tls: internal error". The reason is in the server's own log too.
 
 ## [3.1.0] - 2026-12-24

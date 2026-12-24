@@ -2,7 +2,7 @@ module github.com/Krafty-Sprouts-Media-LLC/Stackstead
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.12.0
