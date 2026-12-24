@@ -237,7 +237,7 @@ describe('Restore to a second or a moment', () => {
 		const calls = api('developer', WINDOW, {
 			[`POST ${W}/backups/restores`]: { body: { id: 'r1', username: 'restore', password: 'pw' } },
 			[`GET ${W}/backups/restores/r1`]: {
-				body: { id: 'r1', state: 'preparing', checks: [], copies: {}, members: [], alsoAffected: [] },
+				body: { id: 'r1', state: 'preparing', parts: ['database'], checks: [], copies: {}, members: [], alsoAffected: [] },
 			},
 		})
 		renderAt('/w1/backups?app=p1')
@@ -275,7 +275,7 @@ describe('Restore to a second or a moment', () => {
 		const calls = api('developer', WINDOW, {
 			[`POST ${W}/backups/restores`]: { body: { id: 'r1', username: 'restore', password: 'pw' } },
 			[`GET ${W}/backups/restores/r1`]: {
-				body: { id: 'r1', state: 'preparing', checks: [], copies: {}, members: [], alsoAffected: [] },
+				body: { id: 'r1', state: 'preparing', parts: ['database'], checks: [], copies: {}, members: [], alsoAffected: [] },
 			},
 		})
 		renderAt('/w1/backups?app=p1')
