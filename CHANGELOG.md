@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.23.0] - 2026-12-24
+
+App settings that say whose they are, and deleting an app in one question. Update with the **Update** button; helpers update themselves.
+
 
 ### Changes
 
