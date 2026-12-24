@@ -25,9 +25,7 @@ export function useStop(): {
 		api(`/api/v1/workspaces/${w.id}/${t.of}/${t.id}/${what}`, { method: 'POST' })
 	const refresh = () =>
 		Promise.all(
-			['projects', 'services', 'uptime', 'alerts'].map((k) =>
-				qc.invalidateQueries({ queryKey: [k, w.id] }),
-			),
+			['projects', 'services', 'uptime', 'alerts'].map((k) => qc.invalidateQueries({ queryKey: [k, w.id] })),
 		)
 	const name = shown?.name ?? 'it'
 	return {
