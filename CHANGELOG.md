@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-12-24
+
+Deploy only the versions you tag, and see what each app keeps on a server's disk. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 ### Changes
