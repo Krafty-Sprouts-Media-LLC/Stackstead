@@ -372,6 +372,7 @@ func (r *Reconciler) pitrRestore(ctx context.Context, db *proto.DBRef, p *proto.
 		NanoCPUs: 2e9, Memory: 2 << 30, BlkioWeight: 100,
 		Labels: map[string]string{"stackstead.walg": "restore-fetch", docker.LabelJob: "restore"},
 	}
+	trustStorage(&fetch)
 	if stderr, err := run.RunOnce(ctx, fetch, nil, &bytes.Buffer{}); err != nil {
 		if m := docker.OutOfMemoryAs(err, "The restore"); m != "" {
 			return nil, errors.New(m)

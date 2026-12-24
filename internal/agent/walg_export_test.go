@@ -27,3 +27,10 @@ func SetArchiveWatch(every time.Duration, strikes, failingStrikes int) (restore 
 		archiveWatchFailingStrikes.Store(of)
 	}
 }
+
+// SetCABundles sets where the server's certificate authorities are looked for.
+func SetCABundles(files ...string) (restore func()) {
+	old := caBundles
+	caBundles = files
+	return func() { caBundles = old }
+}
