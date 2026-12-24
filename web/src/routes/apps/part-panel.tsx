@@ -1,4 +1,4 @@
-// v6's part in place (redesign/v6 partDetail): the part opened under the map,
+// v6's part in place (the v6 drawing partDetail): the part opened under the map,
 // with its state, what it uses now, its address inside the app to copy, and
 // links to the app's tabs with the part chosen (?part=<name>). A database is a
 // part like any other (ruling 2026-11-24): its links are the same tabs, its

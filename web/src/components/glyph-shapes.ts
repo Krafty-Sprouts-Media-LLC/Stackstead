@@ -1,4 +1,4 @@
-// The drawing's line icons (redesign/v7/icons.js), shape for shape, generated from it.
+// The drawing's line icons (the v7 drawing, icons.js), shape for shape, generated from it.
 // Shapes follow Lucide (ISC licence).
 export const GLYPHS = {
 	home: [

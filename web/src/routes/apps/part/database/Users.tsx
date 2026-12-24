@@ -159,7 +159,7 @@ export function DatabaseUsers({ c, draw }: { c: DatabaseCtx; draw?: (l: Line) =>
 			</span>
 		)
 
-	// #837: Who reaches it draws each linked part's user as one line (redesign/v7 reach837.js).
+	// #837: Who reaches it draws each linked part's user as one line (the v7 drawing reach837.js).
 	if (draw && q.data) {
 		if (q.data.length === 0) return null
 		return (

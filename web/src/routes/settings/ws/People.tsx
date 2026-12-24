@@ -115,12 +115,12 @@ export function People() {
 			{admin && (
 				<section
 					aria-label="Invite a teammate"
-					data-v7="invite-box"
+					data-match="invite-box"
 					className="rounded-12 border border-line bg-bg p-5"
 				>
 					<h3 className="text-sec font-switch tracking-say">Invite a teammate</h3>
 					<form
-						data-v7="invite-form"
+						data-match="invite-form"
 						className="mt-4 mb-2.5 grid grid-cols-invite items-end gap-3 @max-host-s:grid-cols-invite-s"
 						onSubmit={(e) => {
 							e.preventDefault()
@@ -177,7 +177,7 @@ export function People() {
 			</header>
 			<ul aria-label="People" className="m-0 list-none p-0">
 				{asked.map((i) => (
-					<li key={i.id} data-v7="person-waiting" className={ROW}>
+					<li key={i.id} data-match="person-waiting" className={ROW}>
 						<span aria-hidden="true" className={FACE}>
 							<Glyph name="mail" size="sm" />
 						</span>
@@ -213,7 +213,7 @@ export function People() {
 				{people.map((m) => {
 					const fixed = !admin || (m.role === 'owner' && !isOwner) || m.userId === myId
 					return (
-						<li key={m.userId} data-v7="member" className={ROW}>
+						<li key={m.userId} data-match="member" className={ROW}>
 							<span aria-hidden="true" className={FACE}>
 								{initials(m.email)}
 							</span>

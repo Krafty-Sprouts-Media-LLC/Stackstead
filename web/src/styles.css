@@ -18,7 +18,7 @@
 @custom-variant short (@media (max-height: 850px));
 @custom-variant shorter (@media (max-height: 740px));
 
-/* v6's tokens (redesign/v6/app.css, chosen 2026-11-22), then shadcn's names mapped onto them.
+/* v6's tokens (the v6 drawing, app.css, chosen 2026-11-22), then shadcn's names mapped onto them.
    The *-ink colours are text on the *-soft backgrounds: in light they are a shade darker
    than v6's, so status text reads at 4.5:1 or more (WCAG AA); dots and fills keep v6's.
    The names stay the ones the screens already use, so every screen takes v6's colours. */
@@ -109,19 +109,19 @@
 	--bg: #f6f7fb;
 	--surface: #ffffff;
 	--side: #f4f5f9;
-	/* V7's terminal panel's shadow (redesign/v7 .t7-panel), the same in both themes. */
+	/* V7's terminal panel's shadow (the v7 drawing .t7-panel), the same in both themes. */
 	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
-	/* V7's dimmed page under a question box (redesign/v7 .veil); the same in both themes. */
+	/* V7's dimmed page under a question box (the v7 drawing .veil); the same in both themes. */
 	--veil: rgb(10 12 16 / 0.28);
-	/* V7's images kept for rolling back in What fills the disk (redesign/v7 servers7.js); the same in both themes. */
+	/* V7's images kept for rolling back in What fills the disk (the v7 drawing servers7.js); the same in both themes. */
 	--disk-kept: hsl(222 50% 70%);
-	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
+	/* V7's rail above the work below 1100px: its choices' column (the v7 drawing .l7-rail). */
 	--rail-choices: 200px;
 	--sunken: #f4f5f9;
 	--fill-2: #e9ebf2;
 	--line: #e6e8ef;
 	--line-strong: #d9dce7;
-	/* V7's focus ring around a box (redesign/v7 --ring). */
+	/* V7's focus ring around a box (the v7 drawing --ring). */
 	--focus-ring: 0 0 0 3px var(--brand-soft);
 	--ink: #191c2c;
 	--ink-2: #52596e;
@@ -162,7 +162,7 @@
 	--term-err: #ff8a8a;
 	--term-err-soft: rgb(255 138 138 / 0.12);
 	--term-ok: #7fd4a0;
-	/* The terminal's bar (redesign/v7 .t7-top): its words, its name, its buttons, its rule. */
+	/* The terminal's bar (the v7 drawing .t7-top): its words, its name, its buttons, its rule. */
 	--term-bar: #9aa3b8;
 	--term-who: #e6e9f0;
 	--term-btn: #d6dbe4;
@@ -172,7 +172,7 @@
 	--knob: #ffffff;
 	--term-mute: #69728a;
 	--term-part: #9db4ff;
-	/* The terminal's copy switch and its quiet lines (redesign/v7 .t7-who .seg, .t7-box .t): dark in both themes. */
+	/* The terminal's copy switch and its quiet lines (the v7 drawing .t7-who .seg, .t7-box .t): dark in both themes. */
 	--term-seg: rgb(255 255 255 / 0.06);
 	--term-seg-ink: #aab2c3;
 	--term-seg-on: rgb(255 255 255 / 0.14);
@@ -290,12 +290,12 @@
 	--bg: #10121c;
 	--surface: #191d2b;
 	--side: #141723;
-	/* V7's terminal panel's shadow (redesign/v7 .t7-panel), the same in both themes. */
+	/* V7's terminal panel's shadow (the v7 drawing .t7-panel), the same in both themes. */
 	--shadow-term: 0 1px 2px rgb(18 21 28 / 0.08);
-	/* V7's dimmed page under a question box (redesign/v7 .veil); the same in both themes. */
+	/* V7's dimmed page under a question box (the v7 drawing .veil); the same in both themes. */
 	--veil: rgb(10 12 16 / 0.28);
 	--disk-kept: hsl(222 50% 70%);
-	/* V7's rail above the work below 1100px: its choices' column (redesign/v7 .l7-rail). */
+	/* V7's rail above the work below 1100px: its choices' column (the v7 drawing .l7-rail). */
 	--rail-choices: 200px;
 	--sunken: #222637;
 	--fill-2: #30364a;
@@ -340,7 +340,7 @@
 	--term-err: #ff8a8a;
 	--term-err-soft: rgb(255 138 138 / 0.12);
 	--term-ok: #7fd4a0;
-	/* The terminal's bar (redesign/v7 .t7-top): its words, its name, its buttons, its rule. */
+	/* The terminal's bar (the v7 drawing .t7-top): its words, its name, its buttons, its rule. */
 	--term-bar: #9aa3b8;
 	--term-who: #e6e9f0;
 	--term-btn: #d6dbe4;
@@ -350,7 +350,7 @@
 	--knob: #ffffff;
 	--term-mute: #69728a;
 	--term-part: #9db4ff;
-	/* The terminal's copy switch and its quiet lines (redesign/v7 .t7-who .seg, .t7-box .t): dark in both themes. */
+	/* The terminal's copy switch and its quiet lines (the v7 drawing .t7-who .seg, .t7-box .t): dark in both themes. */
 	--term-seg: rgb(255 255 255 / 0.06);
 	--term-seg-ink: #aab2c3;
 	--term-seg-on: rgb(255 255 255 / 0.14);
@@ -617,10 +617,10 @@
 	--color-idle: var(--idle);
 	--color-idle-ink: var(--idle-ink);
 	--color-idle-soft: var(--idle-soft);
-	/* The segmented switch's corners (redesign/v6 and v7 .seg). */
+	/* The segmented switch's corners (the v6 drawing and v7 .seg). */
 	--radius-seg: 10px;
 	/* Type: v10's page heading (28 / 35) and section heading (16 / 22) (redesign/v10/HANDOFF.md); v6's
-	   UI text, notes and tags (redesign/v6/app.css). */
+	   UI text, notes and tags (the v6 drawing, app.css). */
 	/* Signing in (redesign/v10-refresh refresh.css .gate10): the page's title, the words beside it, and
 	   the dark side, which shows from 801px. */
 	--text-door: clamp(27px, 3.1vw, 38px);
@@ -672,82 +672,82 @@
 	--text-ui: 13.5px;
 	--text-note: 12.5px;
 	--text-tag: 11.5px;
-	/* V7's rail notes (redesign/v7 .l7-note, .t7-try span). */
+	/* V7's rail notes (the v7 drawing .l7-note, .t7-try span). */
 	--text-fine: 12px;
-	/* A setting's row in a card that is set smaller (redesign/v7 .sline): the page's own 14px. */
+	/* A setting's row in a card that is set smaller (the v7 drawing .sline): the page's own 14px. */
 	--text-sline: 14px;
 	--tracking-cap: 0.02em;
-	/* V7's initials in a table row's tile (redesign/v7 .tb7-n .mono-tile.xs). */
+	/* V7's initials in a table row's tile (the v7 drawing .tb7-n .mono-tile.xs). */
 	--text-chip: 10px;
-	/* V7's initials in a person's avatar (redesign/v7 .avatar at 22px). */
+	/* V7's initials in a person's avatar (the v7 drawing .avatar at 22px). */
 	--text-avatar: 9.5px;
 	/* v10's section heading (16 / 22), and v6's .more-link (quiet "All →" links). */
 	--text-h2: 16px;
 	--text-h2--line-height: 22px;
 	--tracking-h2: -0.01em;
-	/* V7's Settings group heading (redesign/v7 .s7-head .h2). */
+	/* V7's Settings group heading (the v7 drawing .s7-head .h2). */
 	--text-sec: 15px;
 	--text-sec--line-height: 1.5;
 	--text-more: 13px;
 	--text-head: 17px;
-	/* V7's big number on a chart card (redesign/v7 .v7c-card .v). */
-	/* A smaller unit beside a figure (the browser's `small`: redesign/v7 .d7-sum dd small). */
+	/* V7's big number on a chart card (the v7 drawing .v7c-card .v). */
+	/* A smaller unit beside a figure (the browser's `small`: the v7 drawing .d7-sum dd small). */
 	--text-smaller: smaller;
 	--text-figure: 30px;
 	--text-figure--line-height: 1.1;
-	/* V7's Home sentence (redesign/v7 .h7-say) and its tracking. */
+	/* V7's Home sentence (the v7 drawing .h7-say) and its tracking. */
 	--text-say: 26px;
 	--text-say--line-height: 1.2;
 	--tracking-say: -0.02em;
 	/* Panels: v10's 15px corners (redesign/v10 --radius8), on v7's cards, strips and facts. */
 	--radius-card: 15px;
-	/* V7's chart row (redesign/v7 .v7c-charts): 4 across above 880px of its own width, 2 above 560px. */
+	/* V7's chart row (the v7 drawing .v7c-charts): 4 across above 880px of its own width, 2 above 560px. */
 	--container-cards-4: 881px;
 	--container-cards-2: 561px;
-	/* V7's lined-up table (redesign/v7 .tb7): below 560px of its own width each row stacks. */
+	/* V7's lined-up table (the v7 drawing .tb7): below 560px of its own width each row stacks. */
 	--container-row: 561px;
-	/* V7's map and side column (redesign/v7 .v7-grid): side by side from 1060px of the page's own width. */
+	/* V7's map and side column (the v7 drawing .v7-grid): side by side from 1060px of the page's own width. */
 	--container-split: 1060px;
-	/* V7's strip: the fix moves to the right from 1100px of the page's own width (redesign/v7 .v7c-alert). */
+	/* V7's strip: the fix moves to the right from 1100px of the page's own width (the v7 drawing .v7c-alert). */
 	--container-strip: 1100px;
-	/* V7's first-run steps (redesign/v7 .h7e-steps): three across above 760px of the page's own width. */
+	/* V7's first-run steps (the v7 drawing .h7e-steps): three across above 760px of the page's own width. */
 	--container-steps: 761px;
-	/* V7's one-line notice (redesign/v7 .e7o): 12px corners. */
+	/* V7's one-line notice (the v7 drawing .e7o): 12px corners. */
 	--radius-note: 12px;
-	/* V7's large tile (redesign/v7 .mono-tile.lg): 13px corners. */
+	/* V7's large tile (the v7 drawing .mono-tile.lg): 13px corners. */
 	--radius-tile: 13px;
-	/* V7's small tile in a table row (redesign/v7 .tb7-n .mono-tile.xs, the logo beside the control server): 6px corners. */
+	/* V7's small tile in a table row (the v7 drawing .tb7-n .mono-tile.xs, the logo beside the control server): 6px corners. */
 	--radius-chip: 6px;
-	/* V7's avatar (redesign/v7 .avatar, .ws7-p): a full circle at 99px. */
+	/* V7's avatar (the v7 drawing .avatar, .ws7-p): a full circle at 99px. */
 	--radius-avatar: 99px;
-	/* V7's changed dot (redesign/v7 .chgdot, .s7-g .chg): 9px corners on a 6px dot. */
+	/* V7's changed dot (the v7 drawing .chgdot, .s7-g .chg): 9px corners on a 6px dot. */
 	--radius-dot: 9px;
-	/* V7's terminal panel (redesign/v7 .t7-panel). */
+	/* V7's terminal panel (the v7 drawing .t7-panel). */
 	--radius-panel: 16px;
 	--radius-warn: 10px;
 	--radius-try: 8px;
 	--leading-bar: 1.4;
-	/* V7's day bars (redesign/v7 .ad7-bars i). */
+	/* V7's day bars (the v7 drawing .ad7-bars i). */
 	--radius-tick: 1px;
-	/* V7's night on the backups page (redesign/v7 .nights i): 4px corners. */
+	/* V7's night on the backups page (the v7 drawing .nights i): 4px corners. */
 	--radius-night: 4px;
-	/* The backups page's top cards go side by side from 1100px of the screen (redesign/v7 .bk7-top). */
+	/* The backups page's top cards go side by side from 1100px of the screen (the v7 drawing .bk7-top). */
 	--breakpoint-bk: 1100px;
-	/* V7's app tile lettering (redesign/v7 .mono-tile): weight 650, tracking -.03em. */
+	/* V7's app tile lettering (the v7 drawing .mono-tile): weight 650, tracking -.03em. */
 	--font-weight-tile: 650;
 	--tracking-tile: -0.03em;
-	/* V7's server name over its line (redesign/v7 .host-name b): 1.2. */
+	/* V7's server name over its line (the v7 drawing .host-name b): 1.2. */
 	--leading-name: 1.2;
-	/* V7's Settings (redesign/v7 .s7-sec): a group's heading beside its card from 900px of the page's own width. */
+	/* V7's Settings (the v7 drawing .s7-sec): a group's heading beside its card from 900px of the page's own width. */
 	--container-sec: 900px;
-	/* V7's page width (redesign/v7 .page): wide screens use their width, up to 1720px. */
+	/* V7's page width (the v7 drawing .page): wide screens use their width, up to 1720px. */
 	--container-page: 1720px;
-	/* V7's frame (redesign/v7 app.css @media 1000px, 760px): the sidebar stays from 1001px; the page's wide padding from 761px. */
+	/* V7's frame (the v7 drawing app.css @media 1000px, 760px): the sidebar stays from 1001px; the page's wide padding from 761px. */
 	--breakpoint-side: 1001px;
 	--breakpoint-page: 761px;
-	/* V7's split pages (redesign/v7 .d7 @container 1240px): the chosen item opens beside its list from here. */
+	/* V7's split pages (the v7 drawing .d7 @container 1240px): the chosen item opens beside its list from here. */
 	--container-beside: 1240px;
-	/* V7's sidebar and app header (redesign/v7 app.css .s7*, .ws, .kbd, .count, .mono-tile, .avatar). */
+	/* V7's sidebar and app header (the v7 drawing app.css .s7*, .ws, .kbd, .count, .mono-tile, .avatar). */
 	--radius-5: 5px;
 	--radius-pill: 99px;
 	--text-mini: 11px;
@@ -758,10 +758,10 @@
 	--tracking-tile: -0.03em;
 	--leading-ws: 1.2;
 	--leading-side: 1.3;
-	/* V7's Deployments (redesign/v7 .d7-now .v): the live version's size and tracking. */
+	/* V7's Deployments (the v7 drawing .d7-now .v): the live version's size and tracking. */
 	--text-lead: 22px;
 	--tracking-lead: -0.015em;
-	/* V7's radii, drawn by the pixel (redesign/v7 app.css): tags, small buttons, notes, details, logs, tables, cards. */
+	/* V7's radii, drawn by the pixel (the v7 drawing app.css): tags, small buttons, notes, details, logs, tables, cards. */
 	--radius-6: 6px;
 	--radius-7: 7px;
 	--radius-8: 8px;
@@ -770,31 +770,31 @@
 	--radius-13: 13px;
 	--radius-14: 14px;
 	--radius-16: 16px;
-	/* V7's lifted detail under a row (redesign/v7 .d7-inline .d7-detail). */
-	/* V7's current sidebar row (redesign/v7 .nav a.on) and the box outlines (.find, .kbd). */
-	/* V7's chart card when its number is bad (redesign/v7 .v7c-card.is-bad). */
-	/* V7's chart card number (redesign/v7 .v7c-card .v). */
+	/* V7's lifted detail under a row (the v7 drawing .d7-inline .d7-detail). */
+	/* V7's current sidebar row (the v7 drawing .nav a.on) and the box outlines (.find, .kbd). */
+	/* V7's chart card when its number is bad (the v7 drawing .v7c-card.is-bad). */
+	/* V7's chart card number (the v7 drawing .v7c-card .v). */
 	--tracking-figure: -0.025em;
-	/* V7's chosen choice in a segmented switch (redesign/v7 .seg button.on). */
-	/* A circle at any size (redesign/v7 .d7-steps .m: border-radius 50%). */
+	/* V7's chosen choice in a segmented switch (the v7 drawing .seg button.on). */
+	/* A circle at any size (the v7 drawing .d7-steps .m: border-radius 50%). */
 	--radius-half: 50%;
-	/* V7's input outline and its focus ring (redesign/v7 .input, .input:focus). */
-	/* V7's mono text inside a line (redesign/v7 .mono: .92em of the text around it). */
+	/* V7's input outline and its focus ring (the v7 drawing .input, .input:focus). */
+	/* V7's mono text inside a line (the v7 drawing .mono: .92em of the text around it). */
 	--text-mono: 0.92em;
-	/* V7's log lines (redesign/v7 .d7-tail .term). */
+	/* V7's log lines (the v7 drawing .d7-tail .term). */
 	--leading-term: 1.7;
 	--leading-tip: 1.45;
-	/* A command line's own height (redesign/v7 .cmd: the font's normal line). */
+	/* A command line's own height (the v7 drawing .cmd: the font's normal line). */
 	--leading-cmd: normal;
-	/* V7's lined-up rows fold to two lines below this width (redesign/v7 .d7 @container 820px). */
+	/* V7's lined-up rows fold to two lines below this width (the v7 drawing .d7 @container 820px). */
 	--container-fold: 820px;
-	/* V7's problem strip puts its fix at the right from this width (redesign/v7 .v7c @container 1100px). */
+	/* V7's problem strip puts its fix at the right from this width (the v7 drawing .v7c @container 1100px). */
 	--container-alert: 1100px;
-	/* V7's Overview (redesign/v7 .v7c-charts, .v7-grid): four charts from 881px, two from 561px; the map beside What happened from 1060px. */
+	/* V7's Overview (the v7 drawing .v7c-charts, .v7-grid): four charts from 881px, two from 561px; the map beside What happened from 1060px. */
 	--container-charts-4: 881px;
 	--container-charts-2: 561px;
 	--container-map: 1060px;
-	/* V7's Addresses tables fold to two columns below this width (redesign/v7 .dm7 @container 900px). */
+	/* V7's Addresses tables fold to two columns below this width (the v7 drawing .dm7 @container 900px). */
 	--container-dm7: 900px;
 	/* The room the assistant panel has beside the page: the screen below the 54px top bar. */
 	--spacing-dock: calc(100svh - 54px);
@@ -907,14 +907,14 @@
 	}
 }
 
-/* V7's Settings (redesign/v7 .s7, .s7-sec): the rail beside the groups; a group's heading beside its card. */
+/* V7's Settings (the v7 drawing .s7, .s7-sec): the rail beside the groups; a group's heading beside its card. */
 @utility grid-cols-settings {
 	grid-template-columns: 248px minmax(0, 1fr);
 }
 @utility grid-cols-sec {
 	grid-template-columns: minmax(200px, 280px) minmax(0, 860px);
 }
-/* V7's People rows (redesign/v7 .ws7-p): avatar, who, two-step, role; and what an owner or admin may do. */
+/* V7's People rows (the v7 drawing .ws7-p): avatar, who, two-step, role; and what an owner or admin may do. */
 @utility grid-cols-person {
 	grid-template-columns: auto minmax(0, 1fr) 130px minmax(130px, auto);
 }
@@ -944,12 +944,12 @@
 	background-position: -9px -9px;
 }
 
-/* V7's page gutter (redesign/v7 .page): 20px on a phone, growing with the screen to 48px. */
+/* V7's page gutter (the v7 drawing .page): 20px on a phone, growing with the screen to 48px. */
 @utility px-page {
 	padding-inline: clamp(20px, 3vw, 48px);
 }
 
-/* V7's problem strip (redesign/v7 .prob): the icon's column, the words, and (wide) the fix. */
+/* V7's problem strip (the v7 drawing .prob): the icon's column, the words, and (wide) the fix. */
 @utility grid-cols-prob {
 	grid-template-columns: 22px minmax(0, 1fr);
 }
@@ -957,7 +957,7 @@
 	grid-template-columns: 22px minmax(0, 1fr) auto;
 }
 
-/* V7's facts strip (redesign/v7 .v7c-facts): cells side by side, wrapping below 200px each. */
+/* V7's facts strip (the v7 drawing .v7c-facts): cells side by side, wrapping below 200px each. */
 @utility grid-cols-facts {
 	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
@@ -1156,7 +1156,7 @@
 	grid-template-columns: minmax(0, 1fr) auto;
 }
 
-/* V7's What happened (redesign/v7 .v7-time li): an icon, the moment, and when. */
+/* V7's What happened (the v7 drawing .v7-time li): an icon, the moment, and when. */
 /* V10's Overview (redesign/v10 panels.css, responsive.css): the Apps list's columns at each of the
    panel's widths (.row8), a total's name over its figure and line (.numbers81 div), the cards and the
    servers as many as fit (.cards81, .fleet8), the server map's name beside its apps (.map8), and a
@@ -1446,17 +1446,17 @@
 	grid-template-columns: 20px minmax(0, 1fr) auto;
 }
 
-/* V7's Overview (redesign/v7 .v7-grid): the parts map, wider, beside What happened. */
+/* V7's Overview (the v7 drawing .v7-grid): the parts map, wider, beside What happened. */
 @utility grid-cols-map {
 	grid-template-columns: minmax(0, 1.75fr) minmax(330px, 1fr);
 }
 
-/* V7's What fills the disk legend (redesign/v7 .sv7-legend li): a swatch, the group, its size. */
+/* V7's What fills the disk legend (the v7 drawing .sv7-legend li): a swatch, the group, its size. */
 @utility grid-cols-legend {
 	grid-template-columns: 10px minmax(0, 1fr) auto;
 }
 
-/* V7's hover tint (redesign/v7 .d7-row): only the background moves, in .14s. */
+/* V7's hover tint (the v7 drawing .d7-row): only the background moves, in .14s. */
 /* A rail's line under the pointer: its background and words fade (.14s, as drawn). */
 @utility transition-tint {
 	transition-property: background, color;
@@ -1466,23 +1466,23 @@
 	transition-property: background;
 	transition-duration: 0.14s;
 }
-/* V7's find box (redesign/v7 .searchbox, width:min(280px,100%)). */
+/* V7's find box (the v7 drawing .searchbox, width:min(280px,100%)). */
 @utility w-find {
 	width: min(280px, 100%);
 }
-/* V7's switch (redesign/v7 .sw): its background moves in .18s. */
+/* V7's switch (the v7 drawing .sw): its background moves in .18s. */
 @utility transition-sw {
 	transition-property: background;
 	transition-duration: 0.18s;
 }
-/* V7's switch knob (redesign/v7 .sw::after): 2.5px in from the top and left of the track (a size the spacing scale has no step for), and it moves in .22s on V7's ease. */
+/* V7's switch knob (the v7 drawing .sw::after): 2.5px in from the top and left of the track (a size the spacing scale has no step for), and it moves in .22s on V7's ease. */
 @utility sw-knob {
 	top: 2.5px;
 	left: 2.5px;
 	transition: transform 0.22s var(--ease-v7);
 }
 
-/* V7's buttons (redesign/v7 .btn): background and outline .14s, the press .12s on V7's ease, colour .14s. */
+/* V7's buttons (the v7 drawing .btn): background and outline .14s, the press .12s on V7's ease, colour .14s. */
 @utility transition-btn {
 	transition:
 		background 0.14s,
@@ -1491,13 +1491,13 @@
 		color 0.14s;
 }
 
-/* V7's chart card (redesign/v7 .v7c-card): its outline moves in .16s. */
-/* A part's tick in a restore's "What to put back" (redesign/v7 .tick). */
+/* V7's chart card (the v7 drawing .v7c-card): its outline moves in .16s. */
+/* A part's tick in a restore's "What to put back" (the v7 drawing .tick). */
 @utility transition-tick {
 	transition-property: background, box-shadow;
 	transition-duration: 0.16s, 0.16s;
 }
-/* A part's box on the parts map (redesign/v7 .node). */
+/* A part's box on the parts map (the v7 drawing .node). */
 @utility transition-node {
 	transition-property: box-shadow, transform, opacity;
 	transition-duration: 0.16s, 0.2s, 0.2s;
@@ -1507,29 +1507,29 @@
 	transition-duration: 0.16s;
 }
 
-/* V7's sidebar rows (redesign/v7 .nav a, .s7ws): background and colour move in .14s. */
+/* V7's sidebar rows (the v7 drawing .nav a, .s7ws): background and colour move in .14s. */
 @utility transition-nav {
 	transition:
 		background 0.14s,
 		color 0.14s;
 }
 
-/* V7's Find box (redesign/v7 .find): colour and outline move in .14s. */
+/* V7's Find box (the v7 drawing .find): colour and outline move in .14s. */
 @utility transition-find {
 	transition:
 		color 0.14s,
 		box-shadow 0.14s;
 }
 
-/* V7's tabs (redesign/v7 .tabs a): only the colour moves, in .14s. */
+/* V7's tabs (the v7 drawing .tabs a): only the colour moves, in .14s. */
 @utility transition-ink {
 	transition-property: color;
 	transition-duration: 0.14s;
 }
 
-/* V7's segmented switch (redesign/v7 .seg button): background, colour and shadow move in .14s. */
-/* A choice on a strip tinted by its state (redesign/v7 .v7c-alert .seg): the page's ground at 70%. */
-/* The small brand tag inside a choice (redesign/v7 home.js "suggested": 17px high, 10.5px type). */
+/* V7's segmented switch (the v7 drawing .seg button): background, colour and shadow move in .14s. */
+/* A choice on a strip tinted by its state (the v7 drawing .v7c-alert .seg): the page's ground at 70%. */
+/* The small brand tag inside a choice (the v7 drawing home.js "suggested": 17px high, 10.5px type). */
 @utility h-tag-mini {
 	height: 17px;
 }
@@ -1543,13 +1543,13 @@
 		box-shadow 0.14s;
 }
 
-/* V7's box (redesign/v7 .input): its outline moves in .14s. */
+/* V7's box (the v7 drawing .input): its outline moves in .14s. */
 @utility transition-edge {
 	transition-property: box-shadow;
 	transition-duration: 0.14s;
 }
 
-/* V7's problem (redesign/v7 .prob): its icon, then what is wrong; on a wide strip the fix at the right. */
+/* V7's problem (the v7 drawing .prob): its icon, then what is wrong; on a wide strip the fix at the right. */
 @utility grid-cols-prob {
 	grid-template-columns: 22px minmax(0, 1fr);
 }
@@ -1557,17 +1557,17 @@
 	grid-template-columns: 22px minmax(0, 1fr) auto;
 }
 
-/* V7's Live now facts (redesign/v7 .d7-runs): as many columns of 230px as fit. */
+/* V7's Live now facts (the v7 drawing .d7-runs): as many columns of 230px as fit. */
 @utility grid-cols-runs {
 	grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
 }
 
-/* V7's deployment facts (redesign/v7 .d7p-facts): as many columns of 200px as fit. */
+/* V7's deployment facts (the v7 drawing .d7p-facts): as many columns of 200px as fit. */
 @utility grid-cols-facts {
 	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 
-/* V7's earlier deploy row (redesign/v7 .d7-row): the words take what is left, then the part chips, the time, the state. */
+/* V7's earlier deploy row (the v7 drawing .d7-row): the words take what is left, then the part chips, the time, the state. */
 @utility flex-deploy-words {
 	flex: 999 1 380px;
 }
@@ -1582,7 +1582,7 @@
 	}
 }
 
-/* V7's terminal panel fills the height under the page's head (redesign/v7 .t7-panel). */
+/* V7's terminal panel fills the height under the page's head (the v7 drawing .t7-panel). */
 /* V10's terminal on an app's page (redesign/v10 .toolbody82 .t7-panel): about half the screen. */
 @utility h-shell {
 	height: clamp(430px, 63vh, 860px);
@@ -1603,16 +1603,16 @@
 @utility grid-cols-term {
 	grid-template-columns: 236px minmax(0, 1fr);
 }
-/* V7's rail beside a terminal or a folder (redesign/v7 .l7-rail, .l7-f, .t7-try): below 1100px of
+/* V7's rail beside a terminal or a folder (the v7 drawing .l7-rail, .l7-f, .t7-try): below 1100px of
    screen it goes over the work, 200px of choices beside the rest, and one column below 720px. */
 @theme {
 	--breakpoint-rail: 1101px;
 	--breakpoint-rail-s: 721px;
 }
-/* V7's question box (redesign/v7 .veil, .dlg): the page dims in .12s and the box pops in
+/* V7's question box (the v7 drawing .veil, .dlg): the page dims in .12s and the box pops in
    .16s on V7's ease, from 2% lower and 98% of its size. */
 @theme {
-	--ease-v7: cubic-bezier(0.23, 1, 0.32, 1);
+	--ease-match: cubic-bezier(0.23, 1, 0.32, 1);
 	--animate-veil: veil-fade 0.12s;
 	--animate-dlg: dlg-pop 0.16s var(--ease-v7);
 	@keyframes veil-fade {
@@ -1627,7 +1627,7 @@
 		}
 	}
 }
-/* The SFTP card's terms beside their values (redesign/v7 .f7-sftp dl div). */
+/* The SFTP card's terms beside their values (the v7 drawing .f7-sftp dl div). */
 @utility grid-cols-sftp {
 	grid-template-columns: 56px minmax(0, 1fr);
 }
@@ -1642,7 +1642,7 @@
 @utility transition-try {
 	transition: background 0.14s;
 }
-/* V7's lifted cards (redesign/v7 .menu, .toast, .dlg): a hairline and the pop shadow. */
+/* V7's lifted cards (the v7 drawing .menu, .toast, .dlg): a hairline and the pop shadow. */
 /* A menu (redesign/v10-refresh .menu): lifted off the page, its hairline is its border. */
 @utility shadow-menu {
 	box-shadow: var(--shadow-pop);
@@ -1661,16 +1661,16 @@
 		0 0 0 1px var(--line),
 		var(--shadow-pop);
 }
-/* V7's Files (redesign/v7 .f7-*): the folder's columns; the open file beside the list from 1300px. */
+/* V7's Files (the v7 drawing .f7-*): the folder's columns; the open file beside the list from 1300px. */
 @theme {
 	--breakpoint-f7: 1300px;
 	--radius-9: 9px;
 	--leading-toast: 1.35;
-	/* V7's text file open beside the list (redesign/v7 .f7-edit). */
+	/* V7's text file open beside the list (the v7 drawing .f7-edit). */
 	--leading-edit: 1.6;
 }
 
-/* V7's question box (redesign/v7 .dlg): 440px, never wider than the screen less 24px. */
+/* V7's question box (the v7 drawing .dlg): 440px, never wider than the screen less 24px. */
 @utility w-dlg {
 	width: min(440px, calc(100vw - 28px));
 }
@@ -1755,7 +1755,7 @@
 @utility shadow-kbd {
 	box-shadow: inset 0 -1px 0 var(--line-strong);
 }
-/* V7's danger group's card (redesign/v7 .s7-sec.is-danger .s7-card): a red-tinted outline. */
+/* V7's danger group's card (the v7 drawing .s7-sec.is-danger .s7-card): a red-tinted outline. */
 @utility shadow-danger {
 	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--err) 28%, var(--line));
 }
@@ -1777,7 +1777,7 @@
 @utility shadow-edge {
 	box-shadow: inset 0 0 0 1px var(--line-strong);
 }
-/* V7's first-run step number (redesign/v7 .h7e-n): a 1.5px inset ring, ticked, to do, or waiting. */
+/* V7's first-run step number (the v7 drawing .h7e-n): a 1.5px inset ring, ticked, to do, or waiting. */
 @utility shadow-step-done {
 	box-shadow: inset 0 0 0 1.5px var(--ok);
 }
@@ -1798,7 +1798,7 @@
 @utility shadow-pop {
 	box-shadow: var(--shadow-pop);
 }
-/* A built deploy's commit message in its line (redesign/v7 .d7-ver .msg). The
+/* A built deploy's commit message in its line (the v7 drawing .d7-ver .msg). The
    drawing's chat-bubble rule .msg applies to it too: its padding, radius,
    widest width and line height are part of how the line is drawn. */
 @utility ver-msg {
@@ -1811,7 +1811,7 @@
 	align-items: start;
 }
 
-/* ---------------------------------------------------------------- V7 logs (redesign/v7 .l7-*) */
+/* ---------------------------------------------------------------- V7 logs (the v7 drawing .l7-*) */
 @theme {
 	/* The rail beside the lines goes over them at 1100px of screen or less, and folds at 720px. */
 	--breakpoint-logs: 1101px;
@@ -1835,7 +1835,7 @@
 	--color-log-ctx: #1d2230;
 	--color-log-link: #9db8ff;
 	--color-log-none: #8b93a1;
-	/* Each part's own colour in the lines (redesign/v7 L2_HUE): apps, then database engines. */
+	/* Each part's own colour in the lines (the v7 drawing L2_HUE): apps, then database engines. */
 	--color-hue-app-1: #7aa2ff;
 	--color-hue-app-2: #c79bff;
 	--color-hue-app-3: #e7a0d6;
@@ -1847,7 +1847,7 @@
 	--text-log: 12.5px;
 	--text-log--line-height: 1.65;
 	--text-log-note: 12px;
-	/* The mark on a choice that is suggested (redesign/v7 home.js fix choices): 10.5px at the page's own 1.5. */
+	/* The mark on a choice that is suggested (the v7 drawing home.js fix choices): 10.5px at the page's own 1.5. */
 	--text-pick-tag: 10.5px;
 	--text-pick-tag--line-height: 1.5;
 	--text-log-tag: 10.5px;
@@ -1918,7 +1918,7 @@
 @utility transition-acts {
 	transition: opacity 0.12s;
 }
-/* ---------------------------------------------------------------- V7 metrics (redesign/v7 .m7-*) */
+/* ---------------------------------------------------------------- V7 metrics (the v7 drawing .m7-*) */
 @theme {
 	/* The chart cards go two across from 640px of the page's own width, three from 1000px. */
 	--container-m7-2: 640px;
@@ -1927,10 +1927,10 @@
 	--container-m7-fold: 761px;
 	/* Small words: a legend, a table's heads, a part's state (12px). */
 	--text-fine: 12px;
-	/* A row's figure (redesign/v7 .m7-m b): 16px. */
+	/* A row's figure (the v7 drawing .m7-m b): 16px. */
 	--text-h3: 16px;
 }
-/* A deploy across a chart (redesign/v7 .m7-marks i): a dashed line with a dot on top. */
+/* A deploy across a chart (the v7 drawing .m7-marks i): a dashed line with a dot on top. */
 @utility mark-deploy {
 	border-left: 1.5px dashed color-mix(in srgb, var(--brand) 55%, transparent);
 	cursor: default;
@@ -1963,18 +1963,18 @@
 @utility grid-cols-dm7-wait {
 	grid-template-columns: minmax(220px, 1.3fr) minmax(0, 3fr) auto;
 }
-/* The add row's box (redesign/v7 .dm7-add .input: flex 1 1 280px). */
+/* The add row's box (the v7 drawing .dm7-add .input: flex 1 1 280px). */
 @utility flex-add {
 	flex: 1 1 280px;
 }
 @utility grid-cols-dm7-fold {
 	grid-template-columns: minmax(0, 1fr) auto;
 }
-/* The main address's row (redesign/v7 .dm7-row.is-main): the brand tint at 45%. */
+/* The main address's row (the v7 drawing .dm7-row.is-main): the brand tint at 45%. */
 @utility main-row-tint {
 	background: color-mix(in srgb, var(--brand-soft) 45%, transparent);
 }
-/* ---------------------------------------------------------------- V7 variables (redesign/v7 .v7-* of tabVars7b) */
+/* ---------------------------------------------------------------- V7 variables (the v7 drawing .v7-* of tabVars7b) */
 @theme {
 	/* The .env editor's lines and their numbers (13px, 1.7). */
 	--leading-env: 1.7;
@@ -2019,7 +2019,7 @@
 	box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-brand) 35%, transparent);
 }
 
-/* ---------------------------------------------------------------- V7 app settings (redesign/v7 .s7-title) */
+/* ---------------------------------------------------------------- V7 app settings (the v7 drawing .s7-title) */
 @theme {
 	/* The open thing's name over its groups: 20px on the page's line. */
 	--text-s7: 20px;
@@ -2028,7 +2028,7 @@
 	--leading-sh: 1.35;
 }
 
-/* ---------------------------------------------------------------- V7 Add an app (redesign/v7/views/add-app.js) */
+/* ---------------------------------------------------------------- V7 Add an app (the v7 drawing, views/add-app.js) */
 @theme {
 	/* Deploy under the Summary (.go-btn): 14px words, 11px corners. */
 	--text-go: 14px;

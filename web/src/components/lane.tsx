@@ -1,4 +1,4 @@
-// v6's server lane (redesign/v6 laneHTML, .lane): a bar the width of a server's
+// v6's server lane (the v6 drawing laneHTML, .lane): a bar the width of a server's
 // memory. The system's share first, then one block per app sized by its parts'
 // memory, a stripe per part (databases darker, failing ones red, deploying ones
 // moving), the app's name inside when it fits whole, then what is free.

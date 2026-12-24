@@ -1,4 +1,4 @@
-// V7's facts strip (redesign/v7 app.css .v7c-facts): one strip across the width,
+// V7's facts strip (the v7 drawing app.css .v7c-facts): one strip across the width,
 // cells side by side split by a hairline, each a fact's name, its value and a
 // note or link under it. The cells wrap on a narrow screen, never shrinking
 // below about 200px.
@@ -16,19 +16,19 @@ export interface Fact {
 /** One cell, for a strip whose cells read their own data (children of FactsStrip). */
 export function FactCell({ label, value, note }: Omit<Fact, 'id'>) {
 	return (
-		<div data-v7="v7c-fact" className="min-w-0 bg-surface px-4.5 pt-3.75 pb-4">
-			<dt data-v7="v7c-fact-dt" className="text-note font-medium text-ink-3">
+		<div data-match="v7c-fact" className="min-w-0 bg-surface px-4.5 pt-3.75 pb-4">
+			<dt data-match="v7c-fact-dt" className="text-note font-medium text-ink-3">
 				{label}
 			</dt>
 			<dd
-				data-v7="v7c-fact-dd"
+				data-match="v7c-fact-dd"
 				className="m-0 mt-0.75 flex min-w-0 items-center gap-1.5 font-medium wrap-anywhere"
 			>
 				{value}
 			</dd>
 			{note && (
 				<dd
-					data-v7="v7c-fact-n"
+					data-match="v7c-fact-n"
 					className="m-0 mt-0.5 block items-center gap-1.5 text-note font-normal text-ink-3"
 				>
 					{note}
@@ -53,7 +53,7 @@ export function FactsStrip({
 	return (
 		<dl
 			aria-label={label}
-			data-v7="v7c-facts"
+			data-match="v7c-facts"
 			className={cn(
 				'm-0 grid grid-cols-facts gap-px overflow-hidden rounded-card bg-line shadow-ring',
 				className,

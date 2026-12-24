@@ -1,4 +1,4 @@
-// The workspace's Settings, Assistant (redesign/v6 settings.js, workspace.ai):
+// The workspace's Settings, Assistant (the v6 drawing settings.js, workspace.ai):
 // on or off, the provider and its key, the model, the monthly limit and what
 // it spent. The drawing's "It may, by itself" and "It reads logs" are not
 // built yet, so they show as Coming soon.

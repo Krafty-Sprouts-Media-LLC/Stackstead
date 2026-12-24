@@ -108,7 +108,7 @@ export function DeploymentsPage() {
 			</PageHead>
 			<Panel
 				title="All deployments"
-				v7="history"
+				match="history"
 				action={
 					q.isSuccess && deps.length > 0 ? (
 						<Seg
@@ -153,7 +153,7 @@ export function DeploymentsPage() {
 				)}
 				{q.isSuccess && deps.length > 0 && (
 					<footer
-						data-v7="sum"
+						data-match="sum"
 						className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5.5 py-3 text-note text-ink-3 @max-dash-m/page:px-4"
 					>
 						<span>
@@ -197,7 +197,7 @@ function Row({
 	const what = updateWords(d) ?? (d.commitMessage || d.label || (engine ? `${engine} ${version}` : version))
 	return (
 		<li
-			data-v7="history-row"
+			data-match="history-row"
 			className="group relative grid grid-cols-history items-center gap-3 border-t border-line px-5.5 py-3.75 text-more transition-bg hover:bg-fill @max-dash-m/page:px-4 @max-history:grid-cols-history-s @max-history:gap-x-2.5 @max-history:gap-y-1.5"
 		>
 			<AppTile name={d.projectName} mark />
@@ -205,12 +205,12 @@ function Row({
 				{/* The app's name opens the deployment, and its whole row does too. */}
 				<Go
 					href={`/${ws}/deployments/${d.id}`}
-					data-v7="history-title"
+					data-match="history-title"
 					className="text-sline font-name wrap-anywhere text-ink group-hover:text-brand after:absolute after:inset-0"
 				>
 					{d.environmentProduction ? d.projectName : `${d.projectName} · ${d.environmentName}`}
 				</Go>
-				<p data-v7="history-sub" className="mt-0.75 text-fine wrap-anywhere text-ink-3">
+				<p data-match="history-sub" className="mt-0.75 text-fine wrap-anywhere text-ink-3">
 					<span className="line-clamp-2">
 						{what} · {by(d)}
 					</span>
@@ -219,7 +219,7 @@ function Row({
 			</div>
 			{d.commit && !updateWords(d) ? (
 				<code
-					data-v7="history-code"
+					data-match="history-code"
 					className="justify-self-start rounded-6 bg-fill px-1.75 py-1 font-mono text-more leading-5 text-ink-2 @max-history:col-start-2"
 				>
 					{d.commit.slice(0, 7)}
@@ -236,7 +236,7 @@ function Row({
 			<time
 				dateTime={d.createdAt}
 				title={whenExact(d.createdAt)}
-				data-v7="history-at"
+				data-match="history-at"
 				className="text-right text-ink-2 tabular-nums @max-history:col-start-3 @max-history:text-fine"
 			>
 				{d.status === 'running'

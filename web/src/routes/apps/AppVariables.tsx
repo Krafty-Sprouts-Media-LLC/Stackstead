@@ -205,7 +205,7 @@ function Where({ v, names }: { v: VarEntry; names: string[] }) {
 function WarnLine({ children }: { children: ReactNode }) {
 	return (
 		<div
-			data-v7="v7-warn"
+			data-match="var-warn"
 			className="col-span-full mt-1.5 flex items-start gap-2 rounded-9 bg-warn-soft px-2.5 py-2 text-note"
 		>
 			<Glyph name="alert" size="sm" className="mt-px flex-none text-warn-ink" />
@@ -246,7 +246,7 @@ function Row({
 }) {
 	return (
 		<li
-			data-v7="v7-row"
+			data-match="var-row"
 			data-name={name}
 			className={cn(
 				'group/row relative grid min-h-12 grid-cols-vars items-center gap-x-3 @max-fold:gap-x-4.5 gap-y-1 border-t border-line px-4.5 py-3 transition-bg first-of-type:border-t-0 hover:bg-fill @max-fold:grid-cols-fold',
@@ -254,9 +254,9 @@ function Row({
 					'before:absolute before:top-2 before:bottom-2 before:left-0 before:w-0.75 before:rounded-r-xs before:bg-warn',
 			)}
 		>
-			<div data-v7="v7-n" className="min-w-0">
+			<div data-match="var-n" className="min-w-0">
 				<p
-					data-v7="v7-nm"
+					data-match="var-nm"
 					className={cn(
 						'block font-mono text-more font-medium wrap-anywhere',
 						secret && 'relative pl-3.5',
@@ -267,14 +267,14 @@ function Row({
 						<i
 							role="img"
 							aria-label="Secret"
-							data-v7="v7-secret"
+							data-match="var-secret"
 							className="absolute top-1.75 left-0 size-1.5 rounded-full bg-brand"
 						/>
 					)}
 					{name}
 				</p>
 				{(notes.some(Boolean) || later) && (
-					<span data-v7="v7-note" className="mt-0.5 block text-fine leading-row text-ink-3">
+					<span data-match="var-note" className="mt-0.5 block text-fine leading-row text-ink-3">
 						{notes.filter(Boolean).map((n, i) => (
 							// biome-ignore lint/suspicious/noArrayIndexKey: notes are a fixed short list per row.
 							<Fragment key={i}>
@@ -283,7 +283,7 @@ function Row({
 							</Fragment>
 						))}
 						{later && (
-							<span data-v7="v7-note-later">
+							<span data-match="var-note-later">
 								{notes.some(Boolean) && ' · '}
 								{later}
 							</span>
@@ -298,7 +298,7 @@ function Row({
 				<>
 					<div
 						data-row
-						data-v7="v7-v"
+						data-match="var-v"
 						className={cn(
 							'min-w-0 truncate font-mono text-more text-ink @max-fold:col-span-full @max-fold:row-start-2',
 							gone && 'text-ink-3 line-through',
@@ -306,11 +306,11 @@ function Row({
 					>
 						{value}
 					</div>
-					<div data-v7="v7-w" className="flex flex-wrap gap-1 @max-fold:col-start-1 @max-fold:row-start-3">
+					<div data-match="var-w" className="flex flex-wrap gap-1 @max-fold:col-start-1 @max-fold:row-start-3">
 						{where}
 					</div>
 					<div
-						data-v7="v7-a"
+						data-match="var-a"
 						className={cn(
 							'flex items-center justify-end gap-0.5 opacity-55 transition-fade group-hover/row:opacity-100 focus-within:opacity-100 @max-fold:col-start-2 @max-fold:row-start-1 @max-fold:opacity-100',
 							staged && 'opacity-100',
@@ -341,9 +341,9 @@ function Group({
 }) {
 	if (n === 0) return null
 	return (
-		<section aria-label={title} data-v7="v7-groupbox">
+		<section aria-label={title} data-match="var-groupbox">
 			<div
-				data-v7="v7-group"
+				data-match="var-group"
 				className={cn(
 					'flex flex-wrap items-center gap-x-1.75 gap-y-1 border-line bg-fill px-4.5 py-2.75 text-ink-2',
 					!first && 'border-t',
@@ -388,7 +388,7 @@ function Need({
 	}
 	return (
 		<li
-			data-v7="v7-need"
+			data-match="var-need"
 			className="mx-5.5 grid grid-cols-1 items-center gap-2 border-t border-line py-3.25 @max-desk:grid-cols-vars-need @max-desk:pl-8 @max-fold:mx-4 @max-fold:grid-cols-1 @max-fold:pl-0"
 		>
 			<div className="min-w-0">
@@ -571,7 +571,7 @@ function EditLine({
 		}
 	}
 	return (
-		<form onSubmit={submit} data-v7="v7-edit" className="flex flex-wrap items-center gap-2">
+		<form onSubmit={submit} data-match="var-edit" className="flex flex-wrap items-center gap-2">
 			<input
 				{...NO_FILL}
 				ref={field}
@@ -643,7 +643,7 @@ function MailCard({ parts }: { parts: PartRef[] }) {
 	const one = parts.length === 1
 	const said = sharedLine(got.filter((m) => m.ready).map((m) => m.line))
 	return (
-		<Panel label="Mail" v7="v7-mail">
+		<Panel label="Mail" match="var-mail">
 			<div className="flex items-start justify-between gap-4 px-5.5 py-4 @max-fold:px-4">
 				<div className="min-w-0">
 					{one ? (
@@ -1181,8 +1181,8 @@ export function AppVariables({
 	}
 
 	return (
-		<div data-v7="v7v" className="@container min-h-0">
-			<div data-v7="v7-bar" className="flex flex-wrap items-center justify-between gap-1.75">
+		<div data-match="v7v" className="@container min-h-0">
+			<div data-match="var-bar" className="flex flex-wrap items-center justify-between gap-1.75">
 				<PartPick
 					label="Part"
 					parts={pickParts}
@@ -1225,12 +1225,12 @@ export function AppVariables({
 					{asText ? (
 						<>
 							<section
-								data-v7="v7-env"
+								data-match="var-env"
 								aria-label=".env file"
 								className="overflow-hidden rounded-card border border-line bg-surface shadow-panel max-page:rounded-13"
 							>
 								<header
-									data-v7="v7-env-h"
+									data-match="var-env-h"
 									className="flex flex-wrap items-center gap-3 border-b border-line bg-side py-2.5 pr-3 pl-4.5"
 								>
 									<span className="inline-flex items-center gap-2">
@@ -1250,7 +1250,7 @@ export function AppVariables({
 									</Button>
 								</header>
 								<div
-									data-v7="v7-ed"
+									data-match="var-ed"
 									className="grid grid-cols-gutter bg-surface focus-within:shadow-env-focus"
 								>
 									<div
@@ -1281,7 +1281,7 @@ export function AppVariables({
 									/>
 								</div>
 								<footer
-									data-v7="v7-env-f"
+									data-match="var-env-f"
 									className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 border-t border-line bg-side px-4.5 py-3.5"
 								>
 									<div className="max-w-205 text-more text-ink-2">
@@ -1329,19 +1329,19 @@ export function AppVariables({
 								</footer>
 							</section>
 							<FormError>{error}</FormError>
-							<p data-v7="v7-env-note" className="mt-2.5 text-note text-ink-3">
+							<p data-match="var-env-note" className="mt-2.5 text-note text-ink-3">
 								Saving stages each changed, added or removed line; nothing changes until the next deploy.
 								{view === EVERY_PART ? '' : ' A changed shared value is saved as this part’s own.'}
 							</p>
 						</>
 					) : (
-						<div data-v7="v7v-main" className="grid min-w-0 gap-4.5">
+						<div data-match="v7v-main" className="grid min-w-0 gap-4.5">
 							<div
-								data-v7="v7-table"
+								data-match="var-table"
 								className="overflow-hidden rounded-card border border-line bg-surface shadow-panel max-page:rounded-13"
 							>
 								<header
-									data-v7="v7-bar82"
+									data-match="var-bar82"
 									className="flex flex-wrap items-center justify-start gap-3 px-5.5 py-3.5 @max-fold:px-4"
 								>
 									<h2 className="font-panel">Variables</h2>
@@ -1359,7 +1359,7 @@ export function AppVariables({
 											],
 										]}
 									/>
-									<label data-v7="v7-find" className="relative max-w-full flex-1 basis-45">
+									<label data-match="var-find" className="relative max-w-full flex-1 basis-45">
 										<Glyph
 											name="search"
 											size="sm"
@@ -1376,7 +1376,7 @@ export function AppVariables({
 									</label>
 								</header>
 								<div
-									data-v7="v7-head"
+									data-match="var-head"
 									aria-hidden="true"
 									className="grid h-9.5 grid-cols-vars items-center gap-x-3 gap-y-1 border-y border-line bg-side px-4.5 text-fine font-medium text-ink-3 @max-fold:hidden"
 								>
@@ -1387,7 +1387,7 @@ export function AppVariables({
 								</div>
 								{canChange && (
 									<form
-										data-v7="v7-addrow"
+										data-match="var-addrow"
 										aria-label="Add a variable"
 										onSubmit={add}
 										className="grid grid-cols-vars align-start gap-x-3 @max-fold:gap-x-4.5 gap-y-2.5 border-b border-line px-4.5 py-3 @max-fold:grid-cols-fold @max-fold:border-t"
@@ -1528,7 +1528,7 @@ export function AppVariables({
 									{exampleShown.map(row)}
 								</Group>
 								{!anyShown && (
-									<p data-v7="v7-empty" className="p-4.5 text-center text-ink-3">
+									<p data-match="var-empty" className="p-4.5 text-center text-ink-3">
 										{reading
 											? 'Reading what Stackstead sets…'
 											: kind !== 'all' && tableRows.length > 0
@@ -1545,7 +1545,7 @@ export function AppVariables({
 				</div>
 				<aside
 					aria-label="What to know"
-					data-v7="v7-shelf"
+					data-match="var-shelf"
 					className={cn(
 						'grid min-w-0 gap-4',
 						!asText && needsShown.length > 0
@@ -1555,7 +1555,7 @@ export function AppVariables({
 				>
 					{!asText && needsShown.length > 0 && (
 						<section
-							data-v7="v7-needs"
+							data-match="var-needs"
 							aria-label="Needs a value"
 							className="overflow-hidden rounded-card border border-warn-edge bg-surface shadow-panel max-page:rounded-13"
 						>
@@ -1578,7 +1578,7 @@ export function AppVariables({
 							</ul>
 						</section>
 					)}
-					<p data-v7="v7-say" className="px-1.5 text-more leading-edit text-ink-2">
+					<p data-match="var-say" className="px-1.5 text-more leading-edit text-ink-2">
 						<Glyph name="lock" size="sm" className="mr-1.5 inline align-text-bottom" />
 						Secrets stay hidden from the assistant. Changes take effect on the next deployment.
 					</p>

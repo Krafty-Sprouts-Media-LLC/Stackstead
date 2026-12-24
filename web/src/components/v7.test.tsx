@@ -1,4 +1,4 @@
-// V7's shared pieces (redesign/v7 app.css .v7c-card, .v7c-facts,
+// V7's shared pieces (the v7 drawing app.css .v7c-card, .v7c-facts,
 // .tb7): each test says what the drawing asks of the piece.
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'

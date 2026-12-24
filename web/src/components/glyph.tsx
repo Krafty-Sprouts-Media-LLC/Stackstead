@@ -1,4 +1,4 @@
-// The drawing's line icon (redesign/v7 ic()): its own shapes, at its sizes.
+// The drawing's line icon (the v7 drawing ic()): its own shapes, at its sizes.
 import { createElement, type SVGProps } from 'react'
 import { cn } from '@/lib/utils'
 import { GLYPHS } from './glyph-shapes'

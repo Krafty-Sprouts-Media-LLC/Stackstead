@@ -185,7 +185,7 @@ export function IconEditor({
 			}
 		>
 			<div
-				data-v7="icon-preview"
+				data-match="icon-preview"
 				className="flex items-center gap-3.75 rounded-13 border border-line bg-sunken p-5"
 			>
 				{show(big)}

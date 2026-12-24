@@ -31,10 +31,10 @@ export function MovePage({
 			{back}
 			<header className="mb-6.5 flex flex-wrap items-center justify-between gap-3 max-page:mb-5 max-page:grid max-page:grid-cols-1 max-page:gap-4.5">
 				<div className="min-w-0">
-					<h1 data-v7="h1" className="text-page font-hello tracking-title8 break-words max-page:text-page-s">
+					<h1 data-match="h1" className="text-page font-hello tracking-title8 break-words max-page:text-page-s">
 						{title}
 					</h1>
-					<p data-v7="lead" className="mt-1.5 leading-start break-words text-ink-2">
+					<p data-match="lead" className="mt-1.5 leading-start break-words text-ink-2">
 						{lead}
 					</p>
 				</div>
@@ -48,7 +48,7 @@ export function MovePage({
 /** Two columns: the work, and what to know beside it. */
 export function MoveGrid({ children, side }: { children: ReactNode; side: ReactNode }) {
 	return (
-		<div data-v7="move-grid" className="grid items-start gap-5 @min-fold/page:grid-cols-moves">
+		<div data-match="move-grid" className="grid items-start gap-5 @min-fold/page:grid-cols-moves">
 			<div className="grid min-w-0 grid-cols-1 gap-4">{children}</div>
 			{side}
 		</div>
@@ -64,7 +64,7 @@ export function Block({
 	lead,
 	flush,
 	aside,
-	v7,
+	match,
 	children,
 }: {
 	title: string
@@ -75,16 +75,16 @@ export function Block({
 	flush?: boolean
 	/** Beside the work, not part of it. */
 	aside?: boolean
-	v7?: string
+	match?: string
 	children?: ReactNode
 }) {
 	const Tag = aside ? 'aside' : 'section'
 	const heading = <h2 className="min-w-0 text-h2 font-panel tracking-step break-words">{title}</h2>
 	return (
-		<Tag aria-label={title} data-v7={v7} className={cn(SHELL, !flush && 'p-pad10 max-page:p-4')}>
+		<Tag aria-label={title} data-match={match} className={cn(SHELL, !flush && 'p-pad10 max-page:p-4')}>
 			{badge || flush ? (
 				<div
-					data-v7={v7 && `${v7}-head`}
+					data-match={match && `${match}-head`}
 					className={cn(
 						'flex flex-wrap items-center justify-between gap-3.25 @max-move-xs/page:gap-1.25',
 						flush && 'px-pad10 py-5 max-page:px-4',
@@ -97,7 +97,7 @@ export function Block({
 				heading
 			)}
 			{lead && (
-				<p data-v7={v7 && `${v7}-lead`} className="mt-1.5 leading-start text-ink-2">
+				<p data-match={match && `${match}-lead`} className="mt-1.5 leading-start text-ink-2">
 					{lead}
 				</p>
 			)}
@@ -110,17 +110,17 @@ export function Block({
 export function Fold({
 	title,
 	open,
-	v7,
+	match,
 	children,
 }: {
 	title: string
 	open?: boolean
-	v7?: string
+	match?: string
 	children: ReactNode
 }) {
 	return (
-		<details data-v7={v7} open={open} className={cn(SHELL, 'p-pad10 max-page:p-4')}>
-			<summary data-v7={v7 && `${v7}-title`} className="cursor-pointer text-sec font-move">
+		<details data-match={match} open={open} className={cn(SHELL, 'p-pad10 max-page:p-4')}>
+			<summary data-match={match && `${match}-title`} className="cursor-pointer text-sec font-move">
 				{title}
 			</summary>
 			{children}
@@ -150,7 +150,7 @@ export function Unit({
 }) {
 	return (
 		<li
-			data-v7="unit"
+			data-match="unit"
 			aria-current={current ? 'step' : undefined}
 			className={cn(
 				'flex items-start gap-3.25 border-line pt-4 text-more',
@@ -185,7 +185,7 @@ export function Small({ children, className }: { children: ReactNode; className?
 export function Note({ icon, children }: { icon: GlyphName; children: ReactNode }) {
 	return (
 		<div
-			data-v7="move-note"
+			data-match="move-note"
 			className="mt-4 flex items-start gap-2.75 rounded-10 bg-bg p-3.75 text-more text-ink-2"
 		>
 			<Glyph name={icon} className="mt-px shrink-0 text-brand" />
@@ -197,7 +197,7 @@ export function Note({ icon, children }: { icon: GlyphName; children: ReactNode 
 /** The buttons at a block's foot. */
 export function Bar({ children }: { children: ReactNode }) {
 	return (
-		<div data-v7="move-bar" className="mt-4 flex flex-wrap items-center justify-end gap-2">
+		<div data-match="move-bar" className="mt-4 flex flex-wrap items-center justify-end gap-2">
 			{children}
 		</div>
 	)

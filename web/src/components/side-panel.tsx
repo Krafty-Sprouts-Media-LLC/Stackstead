@@ -29,7 +29,7 @@ export function PanelHeading({
 }) {
 	return (
 		<header
-			data-v7="slide-head"
+			data-match="slide-head"
 			className="flex flex-none items-center gap-3.5 border-b border-line bg-surface px-slide py-5.25 max-sm:gap-2.5 max-sm:py-3.75"
 		>
 			<span
@@ -115,7 +115,7 @@ export function SidePanel({
 					}
 				/>
 				<div
-					data-v7="slide-body"
+					data-match="slide-body"
 					className="scroll-thin @container min-h-0 flex-1 overflow-y-auto overscroll-contain p-slide"
 				>
 					{description && <SheetDescription className="mb-4 leading-normal">{description}</SheetDescription>}
@@ -123,7 +123,7 @@ export function SidePanel({
 				</div>
 				{footer && (
 					<SheetFooter
-						data-v7="slide-foot"
+						data-match="slide-foot"
 						className="mt-0 flex-none flex-row flex-wrap items-center justify-start gap-2.5 border-t border-line bg-surface px-slide py-4"
 					>
 						{footer}

@@ -100,7 +100,7 @@ function Fact({ glyph, name, children }: { glyph: GlyphName; name: string; child
 			<Glyph name={glyph} className="shrink-0 text-brand" />
 			<div className="min-w-0">
 				<dt className="mb-1 text-fine text-ink-3">{name}</dt>
-				<dd data-v7="live-fact" className="m-0 text-sline font-name wrap-anywhere">
+				<dd data-match="live-fact" className="m-0 text-sline font-name wrap-anywhere">
 					{children}
 				</dd>
 			</div>
@@ -143,15 +143,15 @@ function Going({
 	return (
 		<section
 			aria-label="Deploying now"
-			data-v7="d7-going"
+			data-match="d7-going"
 			className="grid gap-3 rounded-card border border-brand/25 bg-brand-soft px-5.5 py-4.5"
 		>
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div>
-					<p data-v7="d7-gt" className="text-h2 font-semibold">
+					<p data-match="d7-gt" className="text-h2 font-semibold">
 						Deploying now: {said}
 					</p>
-					<p data-v7="d7-gm" className="mt-1 text-ui text-ink-2">
+					<p data-match="d7-gm" className="mt-1 text-ui text-ink-2">
 						Started {ago(e.startedAt ?? e.createdAt)} by {who} · step {at} of {list.length}: {list[at - 1]}
 					</p>
 				</div>
@@ -172,12 +172,12 @@ function Going({
 				aria-valuemax={100}
 				aria-valuenow={pct}
 				aria-label="How far the deploy is"
-				data-v7="d7-prog"
+				data-match="d7-prog"
 				className="h-2 overflow-hidden rounded-pill bg-surface"
 			>
 				<i className="block h-full rounded-pill bg-brand" style={{ width: `${pct}%` }} />
 			</div>
-			<p data-v7="d7-gn" className="text-more text-ink-2">
+			<p data-match="d7-gn" className="text-more text-ink-2">
 				Visitors keep using the live version until the new copies pass their checks.
 			</p>
 		</section>
@@ -202,7 +202,7 @@ function Row({
 	const t = took(e.startedAt, e.finishedAt)
 	return (
 		<li
-			data-v7="history-row"
+			data-match="history-row"
 			className="relative grid grid-cols-history items-center gap-3 border-t border-line px-5.5 py-3.75 text-more transition-bg last:rounded-b-card hover:bg-fill @max-dash-m/page:px-4 @max-history:grid-cols-history-s @max-history:gap-x-2.5 @max-history:gap-y-1.5"
 		>
 			<SymbolTile
@@ -214,12 +214,12 @@ function Row({
 				{/* The title opens the deploy, and its whole row does too. */}
 				<Go
 					href={`/${w.id}/deployments/${failedDeploymentId(e)}`}
-					data-v7="history-title"
+					data-match="history-title"
 					className="text-sline font-name wrap-anywhere text-ink after:absolute after:inset-0"
 				>
 					{title}
 				</Go>
-				<p data-v7="history-sub" className="mt-0.75 text-fine wrap-anywhere text-ink-3">
+				<p data-match="history-sub" className="mt-0.75 text-fine wrap-anywhere text-ink-3">
 					{why}
 					{e.parts.length > 0 && ` · ${e.parts.map(names).join(', ')}`}
 					{e.builtOn === 'github' && (
@@ -234,7 +234,7 @@ function Row({
 			</div>
 			{e.commit ? (
 				<code
-					data-v7="history-code"
+					data-match="history-code"
 					className="justify-self-start rounded-6 bg-fill px-1.75 py-1 font-mono text-more leading-5 text-ink-2 @max-history:col-start-2"
 				>
 					{e.commit.slice(0, 7)}
@@ -249,7 +249,7 @@ function Row({
 				{word.text}
 			</StateBadge>
 			<span
-				data-v7="history-at"
+				data-match="history-at"
 				className="text-right text-ink-2 tabular-nums @max-history:col-start-3 @max-history:text-fine"
 			>
 				{whenIn(e.createdAt)}
@@ -387,7 +387,7 @@ function RollBack({
 			ref={box}
 			tabIndex={-1}
 			aria-label="Roll back"
-			data-v7="d7-roll"
+			data-match="d7-roll"
 			className="grid gap-3 rounded-card border border-line bg-surface px-5.5 py-4.5 shadow-panel outline-none"
 		>
 			<p className="text-h2 font-semibold">Roll {appName} back to which deploy?</p>
@@ -559,10 +559,10 @@ export function AppDeployments({
 
 	const startedCtx = { me: myId, branch, waitedForChecks }
 	return (
-		<div data-v7="deploys" className="grid min-h-0 grid-cols-1 gap-5">
-			<Panel label="Live now" v7="livebuild">
+		<div data-match="deploys" className="grid min-h-0 grid-cols-1 gap-5">
+			<Panel label="Live now" match="livebuild">
 				<div
-					data-v7="live-now"
+					data-match="live-now"
 					className="flex flex-wrap items-center justify-between gap-4 px-5.5 py-4.75 @max-dash-m/page:px-4"
 				>
 					<dl className="m-0 contents">
@@ -713,7 +713,7 @@ export function AppDeployments({
 			<div>
 				<Panel
 					title="Release history"
-					v7="history"
+					match="history"
 					action={
 						<Seg
 							label="Which deploys"

@@ -1,4 +1,4 @@
-// The workspace's Settings, Your account (redesign/v6 settings.js,
+// The workspace's Settings, Your account (the v6 drawing settings.js,
 // workspace.account): colours and two-step sign-in, and (the owner's ruling,
 // 2026-11-23) your personal tokens and the AI clients that act as you. Lists
 // that are whole screens of their own open in a side panel. Alerts by email

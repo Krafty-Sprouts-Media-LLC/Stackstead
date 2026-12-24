@@ -147,7 +147,7 @@ export function BuildSetUp({
 	})
 	const url = opened ?? pullRequestUrl
 	return (
-		<div className="grid gap-2" data-v7="build-setup">
+		<div className="grid gap-2" data-match="build-setup">
 			{setUp && <p className="font-medium">The workflow is set up</p>}
 			{url && <PullRequestLink url={url} />}
 			{can && (

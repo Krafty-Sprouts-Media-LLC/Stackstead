@@ -1,4 +1,4 @@
-// The copy menu beside an app's name, V7 (redesign/v7 views/envs7.js envSwitch,
+// The copy menu beside an app's name, V7 (the v7 drawing views/envs7.js envSwitch,
 // approved 2026-11-30, when the Environments tab left the tab row). It lists the
 // copies (production with a globe, every other copy with a branch), each with the
 // branch it follows and the version it runs; a copy that runs another version

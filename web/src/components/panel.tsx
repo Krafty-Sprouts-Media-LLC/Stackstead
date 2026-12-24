@@ -15,7 +15,7 @@ export function Panel({
 	action,
 	className,
 	children,
-	v7,
+	match,
 	label,
 }: {
 	title?: ReactNode
@@ -27,15 +27,15 @@ export function Panel({
 	action?: ReactNode
 	className?: string
 	children: ReactNode
-	/** The match check's name for the panel (data-v7). */
-	v7?: string
+	/** The match check's name for the panel (data-match). */
+	match?: string
 	/** The section's name for a screen reader, when its heading is not plain words. */
 	label?: string
 }) {
 	return (
 		<section
 			aria-label={label ?? (typeof title === 'string' ? title : undefined)}
-			data-v7={v7}
+			data-match={match}
 			className={cn(
 				'@container min-w-0 rounded-card border border-line bg-surface shadow-panel max-page:rounded-13',
 				className,
@@ -43,7 +43,7 @@ export function Panel({
 		>
 			{title != null && (
 				<header
-					data-v7={v7 && `${v7}-head`}
+					data-match={match && `${match}-head`}
 					className="flex min-h-16.25 flex-wrap items-center justify-between gap-2 px-5.5 py-3.25 max-page:min-h-14.25 @max-dash-m/page:px-4"
 				>
 					<h2 className="flex min-w-0 items-center gap-2.25 text-h2 leading-snug font-panel tracking-panel">
@@ -62,7 +62,7 @@ export function Panel({
 export function Amount({ children, tone }: { children: ReactNode; tone?: 'err' }) {
 	return (
 		<span
-			data-v7="amount"
+			data-match="amount"
 			className={cn(
 				'inline-grid min-w-5.5 place-items-center rounded-6 px-1.5 py-0.5 text-amount font-badge-s tracking-none tabular-nums',
 				tone === 'err' ? 'bg-err-soft text-err-ink' : 'bg-fill text-ink-2',
@@ -86,7 +86,7 @@ export function Jump({
 	return (
 		<Go
 			href={href}
-			data-v7="jump"
+			data-match="jump"
 			className={cn(
 				'inline-flex items-center gap-1.25 text-note font-jump whitespace-nowrap text-brand hover:text-brand-2 hover:underline',
 				className,
@@ -113,7 +113,7 @@ export function StateBadge({
 }) {
 	return (
 		<span
-			data-v7="badge"
+			data-match="badge"
 			className={cn(
 				'inline-flex items-center gap-1.5 rounded-20 px-2.25 py-0.75 text-tag font-badge',
 				wrap ? 'max-w-full' : 'w-max whitespace-nowrap',
@@ -149,7 +149,7 @@ export function SymbolTile({
 	return (
 		<span
 			aria-hidden
-			data-v7="symbol"
+			data-match="symbol"
 			className={cn(
 				'inline-grid shrink-0 place-items-center',
 				round

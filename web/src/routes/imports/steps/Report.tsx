@@ -43,7 +43,7 @@ function PairedCopy({ ws, m }: { ws: string; m: Move }) {
 		<Block
 			title={`${m.projectName} is paired with Dokploy`}
 			lead="The copy has not started. It copies while the app keeps running on Dokploy."
-			v7="stage"
+			match="stage"
 		>
 			<Bar>
 				<Button disabled={go.isPending} onClick={() => go.mutate()}>
@@ -111,7 +111,7 @@ function IntoReport({ ws, m }: { ws: string; m: Move }) {
 		<Block
 			title="Match the databases"
 			lead={`Choose which part of ${m.projectName} each Dokploy item fills. What fills nothing stays on Dokploy, untouched.`}
-			v7="stage"
+			match="stage"
 		>
 			<div className="mt-4 grid gap-4">
 				{plan.isPending && <p className="text-ink-2">Reading the Dokploy project…</p>}
@@ -196,7 +196,7 @@ function MakeReport({ ws, m }: { ws: string; m: Move }) {
 		<Block
 			title={`${m.items.length} ${m.items.length === 1 ? 'thing' : 'things'} found`}
 			lead={`Read the source report below. Then ${m.projectName} is made here and its data copied, while it keeps running on Dokploy.`}
-			v7="stage"
+			match="stage"
 		>
 			<ul className="mt-4 flex flex-wrap gap-2 text-more text-ink-2">
 				{GRADES.map((g) => (

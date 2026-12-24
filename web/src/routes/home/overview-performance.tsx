@@ -148,7 +148,7 @@ function Figure({
 			type="button"
 			aria-pressed={on}
 			onClick={onPick}
-			data-v7={on ? 'metric-on' : 'metric'}
+			data-match={on ? 'metric-on' : 'metric'}
 			className={cn(
 				'group relative pt-1.5 pb-3.5 text-left tabular-nums after:absolute after:-bottom-px after:left-0 after:h-0.5 after:w-0 after:rounded-8 after:bg-brand aria-pressed:after:right-3/20 aria-pressed:after:w-auto @max-perf-s:pb-2.5',
 				top && 'flex items-start',
@@ -356,13 +356,13 @@ export function PerformancePanel({
 	return (
 		<Panel
 			title="Performance"
-			v7="perf"
+			match="perf"
 			// Beside a longer panel it stops growing: a chart stretched to a page's height reads wrong (#2157).
 			className="flex flex-col @pair/page:max-h-140"
 			action={<Seg label="Time range" value={range} options={ranges} onChange={onRange} small />}
 		>
 			<div
-				data-v7="metrics"
+				data-match="metrics"
 				style={{ '--n': shownFigures.length } as CSSProperties}
 				className="mx-5.5 grid grid-cols-row-n border-b border-line @max-dash-m/page:mx-4 @max-row-xs:grid-cols-2 @max-row-xs:gap-y-1"
 			>
@@ -399,14 +399,14 @@ export function PerformancePanel({
 				/>
 			) : (
 				<p
-					data-v7="perf-none"
+					data-match="perf-none"
 					className="mx-5.5 my-7 grid min-h-35 flex-1 place-items-center rounded-12 bg-sunken text-note text-ink-3"
 				>
 					{own ? `No ${own.name.toLowerCase()} figures yet` : isUp ? 'No address is checked yet' : none}
 				</p>
 			)}
 			<footer
-				data-v7="perf-foot"
+				data-match="perf-foot"
 				className="flex items-center gap-4.25 px-5.5 pt-2 pb-4.25 @max-perf-xs:flex-wrap text-fine text-ink-2 @max-dash-m/page:px-4 @max-perf-s:gap-2.5 @max-perf-s:text-mini"
 			>
 				<span className="inline-flex items-center">

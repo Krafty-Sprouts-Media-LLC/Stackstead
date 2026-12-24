@@ -2285,7 +2285,7 @@ describe('Add an app, the build log of the first deploy (#1796)', () => {
 
 	it('a one-part app has no part line, and the box keeps its usual top margin', async () => {
 		await deploy(() => 3, 1)
-		const box = (await screen.findByText('step line 3')).closest('[data-v7="term"]')
+		const box = (await screen.findByText('step line 3')).closest('[data-match="term"]')
 		expect(screen.queryByText(/Build ·/)).not.toBeInTheDocument()
 		expect(box?.className).toContain('mt-3.5')
 		expect(box).toHaveAttribute('aria-label', 'Deploy log')
@@ -2303,7 +2303,7 @@ describe('Add an app, the build log of the first deploy (#1796)', () => {
 	it('keeps its height and the earlier lines when the log is read again', async () => {
 		let n = 12
 		await deploy(() => n)
-		const box = async () => (await screen.findByText('step line 12')).closest('[data-v7="term"]')
+		const box = async () => (await screen.findByText('step line 12')).closest('[data-match="term"]')
 		const first = await box()
 		const height = first?.className.match(/(?:^|\s)h-\S+/)?.[0]
 		expect(height).toBeTruthy()
@@ -2320,7 +2320,7 @@ describe('Add an app, the build log of the first deploy (#1796)', () => {
 	it('follows the newest line, and stops following when the viewer scrolls up', async () => {
 		let n = 12
 		await deploy(() => n)
-		const el = (await screen.findByText('step line 12')).closest('[data-v7="term"]') as HTMLElement
+		const el = (await screen.findByText('step line 12')).closest('[data-match="term"]') as HTMLElement
 		Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 1000 })
 		Object.defineProperty(el, 'clientHeight', { configurable: true, value: 220 })
 		// Up from the bottom: the next refresh leaves the place alone.

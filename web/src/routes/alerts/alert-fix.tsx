@@ -1,4 +1,4 @@
-// An alert's fix in place (#850; redesign/v7 views/home.js problemHTML): the choice
+// An alert's fix in place (#850; the v7 drawing views/home.js problemHTML): the choice
 // and the button right under the alert, doing the real change, on Alerts and Home.
 // A part that ran out of memory: "Give it" a size from the ones its server has room
 // for, then "Apply and restart". A build killed for memory: "Give builds 2 GB and

@@ -42,14 +42,14 @@ export function TotalsPanel({ totals }: { totals: Total[] }) {
 	return (
 		<section
 			aria-label="Workspace totals"
-			data-v7="totals"
+			data-match="totals"
 			className="grid min-w-0 grid-cols-4 rounded-card border border-line bg-surface py-4 shadow-panel max-page:rounded-13 @max-dash-s/page:grid-cols-2 @max-dash-s/page:gap-x-0 @max-dash-s/page:gap-y-3.75"
 		>
 			{totals.map((t) => (
 				<Go
 					key={t.name}
 					href={t.href}
-					data-v7="total"
+					data-match="total"
 					className={cn(
 						'group flex min-w-0 items-center gap-3.25 px-5.5 py-0.5 not-first:border-l not-first:border-line @max-dash-m/page:gap-2.25 @max-dash-m/page:px-3.25',
 					)}
@@ -121,19 +121,19 @@ export function NeedsPanel({
 			title="Needs attention"
 			count={looking ? undefined : items.length}
 			countTone={items.length ? 'err' : undefined}
-			v7="queue"
+			match="queue"
 			className="flex flex-col"
 			action={<Jump href={`/${ws}/alerts`} />}
 		>
 			{unread.length > 0 && (
-				<p data-v7="unread" className={cn(SIDES, 'text-note text-warn-ink')}>
+				<p data-match="unread" className={cn(SIDES, 'text-note text-warn-ink')}>
 					What needs you could not all be read: {unread.join(', ')} did not answer, so something may be
 					missing.
 				</p>
 			)}
 			{items.length === 0 ? (
 				<p
-					data-v7="queue-empty"
+					data-match="queue-empty"
 					className="m-auto flex items-center gap-2 px-3.75 py-6.25 text-center text-ink-3"
 				>
 					{looking ? (
@@ -148,7 +148,7 @@ export function NeedsPanel({
 					)}
 				</p>
 			) : (
-				<div data-v7="issues" className="mx-5.5 flex flex-1 flex-col @max-dash-m/page:mx-4">
+				<div data-match="issues" className="mx-5.5 flex flex-1 flex-col @max-dash-m/page:mx-4">
 					{shown.map((i) => (
 						<Need key={i.key} ws={ws} item={i} />
 					))}
@@ -166,7 +166,7 @@ export function NeedsPanel({
 			)}
 			<Go
 				href={`/${ws}/alerts`}
-				data-v7="advice"
+				data-match="advice"
 				className="mx-5.5 mt-3.25 mb-5 flex min-h-10.5 items-center gap-2.25 rounded-9 bg-brand-soft px-3 text-note font-badge-s text-brand hover:shadow-edge @max-dash-m/page:mx-4"
 			>
 				<Glyph name="clock" />
@@ -183,7 +183,7 @@ function Need({ ws, item: i }: { ws: string; item: AttentionItem }) {
 	return (
 		<article
 			aria-labelledby={id}
-			data-v7="issue"
+			data-match="issue"
 			data-tone={i.tone}
 			className="not-first:border-t not-first:border-line"
 		>
@@ -254,7 +254,7 @@ export function AppsPanel({
 		<Panel
 			title="Apps"
 			count={loading || failed ? undefined : apps.length}
-			v7="inventory"
+			match="inventory"
 			className="self-start overflow-hidden"
 			action={
 				<div className="flex min-w-0 items-center gap-3.75 @max-perf-s:gap-2">
@@ -295,7 +295,7 @@ export function AppsPanel({
 						'flex flex-wrap items-center justify-between gap-2 border-t border-line py-3 text-note text-ink-3',
 					)}
 				>
-					<span data-v7="way">{way}</span>
+					<span data-match="way">{way}</span>
 					{more && <Jump href={`/${ws}/apps`}>{`All ${apps.length} apps`}</Jump>}
 				</footer>
 			)}
@@ -329,7 +329,7 @@ function Running({ ws, d }: { ws: string; d: WorkspaceDeployment }) {
 	}, [])
 	const secs = Math.max(0, Math.round((now - since) / 1000))
 	return (
-		<li data-v7="running" className="relative">
+		<li data-match="running" className="relative">
 			<Go href={`/${ws}/deployments/${d.id}`} className="group flex items-start gap-2.75 pt-2.5 pb-3.5">
 				<SymbolTile name="rocket" round tone="brand" />
 				<span className="grid min-w-0 flex-1">
@@ -380,7 +380,7 @@ export function ActivityPanel({
 	failed?: boolean
 }) {
 	return (
-		<Panel title="Recent activity" v7="timeline" action={<Jump href={`/${ws}/activity`} />}>
+		<Panel title="Recent activity" match="timeline" action={<Jump href={`/${ws}/activity`} />}>
 			<ol className="timeline m-0 list-none px-5.5 pb-3.5 @max-dash-m/page:px-4 @max-row-xs:pb-2">
 				{running.map((d) => (
 					<Running key={d.id} ws={ws} d={d} />
@@ -388,7 +388,7 @@ export function ActivityPanel({
 				{(items ?? []).slice(0, 6).map((e) => {
 					const [icon, tone] = symbolOf(e)
 					return (
-						<li key={e.id} data-v7="moment" className="relative">
+						<li key={e.id} data-match="moment" className="relative">
 							<Go href={`/${ws}/activity`} className="group flex items-start gap-2.75 pt-2.5 pb-3.5">
 								<SymbolTile name={icon} tone={tone} round />
 								<span className="grid min-w-0 flex-1">
@@ -435,7 +435,7 @@ export function ServersPanel({
 		<Panel
 			title="Servers"
 			count={loading || failed ? undefined : cards.length}
-			v7="fleet"
+			match="fleet"
 			action={
 				<span className="flex items-center gap-3.75">
 					{action}

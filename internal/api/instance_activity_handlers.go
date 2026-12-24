@@ -12,7 +12,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 )
 
-// instanceActivityKinds are the drawing's filters (redesign/v7 views/ctlact7.js),
+// instanceActivityKinds are the drawing's filters (the v7 drawing views/ctlact7.js),
 // each as the actions it keeps.
 var instanceActivityKinds = map[string][]string{
 	"updates":  {"platform.update%", "platform.set_updates", "platform.set_release_source", "platform.dismiss_update_result"},

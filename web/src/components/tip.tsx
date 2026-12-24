@@ -1,4 +1,4 @@
-// The page's one tooltip, as the drawing has it (redesign/v7 app.js showTip, #tip):
+// The page's one tooltip, as the drawing has it (the v7 drawing app.js showTip, #tip):
 // any element with data-tip shows its words on hover or focus, above it (below
 // when there is no room), kept 8px inside the window. A first line under 42
 // letters is the short kind; later lines are quieter. data-tip-side="right" is for the folded
@@ -79,7 +79,7 @@ export function TipLayer() {
 		<div
 			ref={el}
 			role="tooltip"
-			data-v7="tip"
+			data-match="tip"
 			style={{ left: tip.x, top: tip.y }}
 			className={cn(
 				'pointer-events-none fixed z-95 max-w-72.5 translate-y-0.75 rounded-9 bg-ink px-2.75 py-2.25 text-note leading-tip text-surface opacity-0 shadow-pop transition-tip',

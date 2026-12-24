@@ -1,5 +1,5 @@
 // The sample installation: the data the dev seed loads, in the shape of
-// redesign/v6/data.js (the drawing's sample data). Names, parts and variable
+// the first drawing's sample data. Names, parts and variable
 // names are the owner's real projects (redesign/real-inventory.md); servers,
 // addresses, numbers and times are sample values.
 package devseed

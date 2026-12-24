@@ -145,7 +145,7 @@ export function StepLog({
 	return (
 		<Panel
 			title="Deployment log"
-			v7="console"
+			match="console"
 			className="overflow-hidden"
 			action={
 				<div className="flex flex-wrap items-center gap-2 @max-stage-s:w-full">
@@ -213,7 +213,7 @@ export function StepLog({
 			</div>
 			<section
 				ref={box}
-				data-v7="stream"
+				data-match="stream"
 				// The lines scroll by themselves, so a keyboard must be able to reach them.
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region needs a tab stop.
 				tabIndex={0}

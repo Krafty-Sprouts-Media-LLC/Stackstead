@@ -111,7 +111,7 @@ export function SharedVariables({ env }: { env: Environment }) {
 						None yet. Add one that every part in {env.name} needs, such as APP_ENV or a mail server.
 					</p>
 				) : (
-					// v6's variable lines (redesign/v6 tabVars): name and where it goes, its value, then its actions.
+					// v6's variable lines (the v6 drawing tabVars): name and where it goes, its value, then its actions.
 					<ul className="divide-y divide-line">
 						{shared.map((v) => (
 							<li key={v.id} className="grid gap-x-4 gap-y-0.5 py-3 md:flex md:items-center">

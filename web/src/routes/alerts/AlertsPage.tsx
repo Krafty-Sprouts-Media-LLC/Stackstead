@@ -85,7 +85,7 @@ export function AlertsPage() {
 			<PageHead title="Alerts">
 				<Go
 					href={`/${w.id}/settings/alerts`}
-					data-v7="notify"
+					data-match="notify"
 					className={buttonVariants({ variant: 'outline' })}
 				>
 					<Glyph name="sliders" size="sm" />
@@ -93,8 +93,8 @@ export function AlertsPage() {
 				</Go>
 			</PageHead>
 			<div className="grid min-w-0 grid-cols-pair items-start gap-5 @max-dash-m/page:grid-cols-pair-m @max-dash-m/page:gap-3.5 @max-pair/page:grid-cols-1 max-page:gap-3.75">
-				<Panel label={tab === 'open' ? 'Open alerts' : 'Resolved alerts'} v7="cases">
-					<PanelBar v7="cases-head">
+				<Panel label={tab === 'open' ? 'Open alerts' : 'Resolved alerts'} match="cases">
+					<PanelBar match="cases-head">
 						<Seg
 							label="Show"
 							value={tab}
@@ -147,7 +147,7 @@ export function AlertsPage() {
 						</>
 					)}
 				</Panel>
-				<Panel title="When alerts fire" v7="rules">
+				<Panel title="When alerts fire" match="rules">
 					<RuleList />
 				</Panel>
 			</div>
@@ -162,8 +162,8 @@ const CASE = 'border-t border-line px-5.5 py-4.25 @max-dash-m/page:px-4'
 function EndedProblem({ a }: { a: Alert }) {
 	const id = useId()
 	return (
-		<article aria-labelledby={id} data-v7="case" className={CASE}>
-			<div data-v7="severity" className="mb-2.5 flex items-center justify-between gap-2.5">
+		<article aria-labelledby={id} data-match="case" className={CASE}>
+			<div data-match="severity" className="mb-2.5 flex items-center justify-between gap-2.5">
 				<span className="flex flex-wrap items-center gap-2">
 					<StateBadge tone="ok">Resolved</StateBadge>
 					<LevelTag severity={a.severity} level={a.level} />
@@ -200,7 +200,7 @@ function RuleList() {
 				{FIRST.map((k) => {
 					const [name, ...rest] = RULES[k].split('. ')
 					return (
-						<li key={k} data-v7="rule" className="border-t border-line px-5.5 py-2.5 @max-dash-m/page:px-4">
+						<li key={k} data-match="rule" className="border-t border-line px-5.5 py-2.5 @max-dash-m/page:px-4">
 							<b className="block text-more font-name">{name}</b>
 							<span className="mt-0.25 block text-note text-ink-2">{rest.join('. ')}</span>
 						</li>
@@ -260,16 +260,16 @@ function OpenProblem({ a, app, explainedBy }: { a: Alert; app?: string; explaine
 			id={`alert-${a.id}`}
 			aria-labelledby={titleId}
 			data-tone={a.severity === 'outage' ? 'err' : 'warn'}
-			data-v7="case"
+			data-match="case"
 			className={cn(CASE, 'scroll-mt-20', asked === a.id && 'bg-brand-soft')}
 		>
-			<div data-v7="severity" className="mb-2.5 flex items-center justify-between gap-2.5">
+			<div data-match="severity" className="mb-2.5 flex items-center justify-between gap-2.5">
 				<LevelTag severity={a.severity} level={a.level} />
 				<time dateTime={a.openedAt} title={when(a.openedAt)} className="text-tag text-ink-3 tabular-nums">
 					{agoTiny(a.openedAt)}
 				</time>
 			</div>
-			<div data-v7="case-top" className="flex items-center gap-2.75">
+			<div data-match="case-top" className="flex items-center gap-2.75">
 				<span aria-hidden="true" className="relative inline-grid shrink-0">
 					{app ? (
 						<AppTile name={app} mark />
@@ -288,7 +288,7 @@ function OpenProblem({ a, app, explainedBy }: { a: Alert; app?: string; explaine
 					/>
 				</span>
 				<div className="min-w-0">
-					<h3 id={titleId} data-v7="case-t" className="text-sec leading-issue font-name wrap-anywhere">
+					<h3 id={titleId} data-match="case-t" className="text-sec leading-issue font-name wrap-anywhere">
 						{a.link ? (
 							<Go href={a.link} className="hover:text-brand">
 								{a.title}
@@ -300,11 +300,11 @@ function OpenProblem({ a, app, explainedBy }: { a: Alert; app?: string; explaine
 					<small className="block text-note leading-small8 wrap-anywhere text-ink-3">{facts}</small>
 				</div>
 			</div>
-			<p data-v7="case-p" className="mt-1.25 max-w-180 text-more leading-edit text-ink-2">
+			<p data-match="case-p" className="mt-1.25 max-w-180 text-more leading-edit text-ink-2">
 				{cause}
 				{likely} {a.todo}
 			</p>
-			<footer data-v7="case-foot" className="mt-3.75 flex flex-wrap items-center gap-2.5">
+			<footer data-match="case-foot" className="mt-3.75 flex flex-wrap items-center gap-2.5">
 				{fix ? (
 					<AlertFix ws={w.id} alert={a} fix={fix} />
 				) : (

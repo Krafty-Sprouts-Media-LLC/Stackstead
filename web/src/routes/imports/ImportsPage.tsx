@@ -70,7 +70,7 @@ export function ImportsPage({ into }: { into?: string }) {
 				<Block
 					title="Projects"
 					flush
-					v7="moves"
+					match="moves"
 					badge={
 						moves.data && (
 							<span className="-my-0.5">
@@ -108,18 +108,18 @@ function Row({ ws, m }: { ws: string; m: MoveSummary }) {
 		<li>
 			<Go
 				href={`/${ws}/imports/${m.id}`}
-				data-v7="move"
+				data-match="move"
 				className="flex items-center gap-3.25 border-t border-line px-pad10 py-5 hover:bg-bg hover:text-brand max-page:px-4 @max-fold/page:flex-wrap @max-move-xs/page:gap-2.25"
 			>
 				<span
 					aria-hidden
-					data-v7="move-tile"
+					data-match="move-tile"
 					className="grid size-10.5 shrink-0 place-items-center rounded-12 bg-brand-soft text-brand @max-move-xs/page:hidden"
 				>
 					<Glyph name="dokploy" />
 				</span>
 				<span className="min-w-27.5 flex-1">
-					<b data-v7="move-name" className="font-move break-words">
+					<b data-match="move-name" className="font-move break-words">
 						{m.projectName || host}
 					</b>
 					<Small className="mt-0.75">
@@ -136,7 +136,7 @@ function Row({ ws, m }: { ws: string; m: MoveSummary }) {
 
 function HowItWorks() {
 	return (
-		<Block title="How a move works" aside v7="how">
+		<Block title="How a move works" aside match="how">
 			<ul>
 				<Unit icon="search" name="Review">
 					See what comes over and match databases.

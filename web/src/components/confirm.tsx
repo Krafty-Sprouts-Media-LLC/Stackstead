@@ -80,17 +80,17 @@ export function Confirm({
 			<AlertDialog.Portal>
 				{/* A click beside the box is Cancel, unless a name is being typed. */}
 				<AlertDialog.Backdrop
-					data-v7="veil"
+					data-match="veil"
 					onClick={() => !busy && !typed && close(false)}
 					className="fixed inset-0 z-70 animate-veil bg-veil motion-reduce:animate-none"
 				/>
 				<AlertDialog.Popup
-					data-v7="dlg"
+					data-match="dlg"
 					className="fixed top-1/2 left-1/2 z-71 max-h-dlg w-dlg -translate-x-1/2 -translate-y-1/2 animate-dlg overflow-auto rounded-card border border-line bg-surface p-6 tracking-body wrap-anywhere text-ink shadow-ask outline-none motion-reduce:animate-none max-page:rounded-13"
 				>
 					<span
 						aria-hidden
-						data-v7="dlg-icon"
+						data-match="dlg-icon"
 						className={cn(
 							'mb-3.5 inline-grid size-10 place-items-center rounded-11',
 							destructive ? 'bg-err-soft text-err-ink' : 'bg-brand-soft text-brand',
@@ -98,10 +98,10 @@ export function Confirm({
 					>
 						<Glyph name={destructive ? 'alert' : 'info'} />
 					</span>
-					<AlertDialog.Title data-v7="dlg-h" className="text-ask font-panel tracking-ask">
+					<AlertDialog.Title data-match="dlg-h" className="text-ask font-panel tracking-ask">
 						{title}
 					</AlertDialog.Title>
-					<AlertDialog.Description render={<div />} data-v7="dlg-p" className="mt-2 leading-lost text-ink-2">
+					<AlertDialog.Description render={<div />} data-match="dlg-p" className="mt-2 leading-lost text-ink-2">
 						{desc}
 					</AlertDialog.Description>
 					{body}
@@ -158,7 +158,7 @@ export function Confirm({
 					)}
 					<FormError>{error}</FormError>
 					<div
-						data-v7="dlg-acts"
+						data-match="dlg-acts"
 						className="mt-5 flex flex-wrap justify-end gap-2.25 border-t border-line pt-4"
 					>
 						<AlertDialog.Close render={<Button variant="ghost" />}>Cancel</AlertDialog.Close>

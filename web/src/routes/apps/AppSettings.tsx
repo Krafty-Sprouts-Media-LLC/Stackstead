@@ -1260,7 +1260,7 @@ export function AppSettingsPane({
 			<Go
 				key={s.id}
 				href={partHref(s)}
-				data-v7="paths-row"
+				data-match="paths-row"
 				className="grid min-h-14 grid-cols-paths items-center gap-3 px-5.5 py-3.5 text-more transition-colors not-first:border-t not-first:border-line hover:bg-fill hover:text-brand @max-tool:grid-cols-paths-s @max-tool:gap-2 max-page:px-4"
 			>
 				<Glyph name={partGlyph(s)} className="size-4.5 text-brand" />
@@ -1280,7 +1280,7 @@ export function AppSettingsPane({
 		<div className="-mx-5.5 max-page:-mx-4">
 			{dev && (
 				<div
-					data-v7="parts-add"
+					data-match="parts-add"
 					className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-sunken px-5.5 py-4 max-page:px-4"
 				>
 					<span className="grid gap-0.5 text-more">
@@ -1296,7 +1296,7 @@ export function AppSettingsPane({
 			{partRows}
 		</div>
 	)
-	// Other copies of the app, like staging, then the preview rules (redesign/v7 envs7.js
+	// Other copies of the app, like staging, then the preview rules (the v7 drawing envs7.js
 	// "Copies & previews"). A pull request's preview is not counted as a copy.
 	const ownCopies = p.environments.filter((e) => e.pullRequest == null)
 	const copiesLine: Line = {
@@ -1497,7 +1497,7 @@ export function AppSettingsPane({
 		custom: (
 			<div className="grid gap-6">
 				{dl.databases}
-				{/* #837: one line per part, then each linked part's user, then from a computer (redesign/v7 reach837.js). */}
+				{/* #837: one line per part, then each linked part's user, then from a computer (the v7 drawing reach837.js). */}
 				<div>
 					{dl.reach((l) => (
 						<SettingLine key={l.k} l={bare(s, l)} />
@@ -1707,7 +1707,7 @@ export function AppSettingsPane({
 				more={
 					!sel && (
 						<Panel
-							v7="paths"
+							match="paths"
 							label="App parts"
 							count={all.length}
 							title={
@@ -1814,7 +1814,7 @@ export function AppSettingsPane({
 	)
 }
 
-/** A part's icon (redesign/v7 partIcon): a cache, a database, one that answers visitors, or one that works. */
+/** A part's icon (the v7 drawing partIcon): a cache, a database, one that answers visitors, or one that works. */
 function partGlyph(s: Service): GlyphName {
 	if (partKindOf(s) === 'database') return /redis|valkey/i.test(s.image) ? 'zap' : 'database'
 	return (s.settings.port ?? 0) > 0 ? 'globe' : 'cog'

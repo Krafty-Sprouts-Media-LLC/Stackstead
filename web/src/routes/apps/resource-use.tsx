@@ -25,7 +25,7 @@ const WHAT: Record<MapPart['role'], string> = {
 	proxy: 'In front of the app',
 }
 
-/** A part's icon (redesign/v7 partIcon), by what it does. */
+/** A part's icon (the v7 drawing partIcon), by what it does. */
 const ICON: Record<MapPart['role'], GlyphName> = {
 	web: 'globe',
 	worker: 'cog',
@@ -72,7 +72,7 @@ export function ResourceUse({
 	return (
 		<Panel
 			title="Resource use by part"
-			v7="usage"
+			match="usage"
 			action={<Jump href={settingsHref}>Sizes in Settings</Jump>}
 		>
 			{parts.map((p) => {
@@ -88,7 +88,7 @@ export function ResourceUse({
 				return (
 					<article
 						key={p.id}
-						data-v7={bad ? 'usage-row-bad' : 'usage-row'}
+						data-match={bad ? 'usage-row-bad' : 'usage-row'}
 						className="grid grid-cols-usage items-center gap-x-6 gap-y-3 border-t border-line px-5.5 py-3.25 text-ui @max-dash-m/page:px-4 @max-stage:grid-cols-2"
 					>
 						<div className="grid min-w-0 justify-items-start gap-0.5 @max-stage:col-span-full">

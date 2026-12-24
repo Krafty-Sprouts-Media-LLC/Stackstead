@@ -8,7 +8,7 @@ export function StepsLine({ steps, at }: { steps: string[]; at: number }) {
 	return (
 		<ol
 			aria-label="Progress"
-			data-v7="steps"
+			data-match="steps"
 			className="m-0 flex list-none items-center gap-0 p-0 max-page:flex-wrap"
 		>
 			{steps.map((t, i) => (

@@ -126,20 +126,20 @@ export function SettingsPane({
 		: []
 
 	return (
-		<div data-v7="pref" className="@container/page min-w-0 pb-3 tracking-body">
+		<div data-match="pref" className="@container/page min-w-0 pb-3 tracking-body">
 			<header
-				data-v7="prefhead"
+				data-match="prefhead"
 				className="mb-6 flex flex-wrap items-center justify-between gap-3.5 @max-tool/page:mb-4"
 			>
 				<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-					<h1 data-v7="h1" className="min-w-0 text-page font-hello tracking-title8 wrap-anywhere">
+					<h1 data-match="h1" className="min-w-0 text-page font-hello tracking-title8 wrap-anywhere">
 						{!wide && active?.page ? active.name : of.title}
 					</h1>
 					{switcher}
 				</div>
-				<div data-v7="query" className="flex min-w-0 flex-wrap items-center gap-2 @max-tool/page:w-full">
+				<div data-match="query" className="flex min-w-0 flex-wrap items-center gap-2 @max-tool/page:w-full">
 					<label
-						data-v7="query-box"
+						data-match="query-box"
 						className="flex h-9.5 w-query min-w-0 items-center gap-2 rounded-9 border border-line-strong bg-surface px-2.75 text-more font-row text-ink shadow-panel transition-edge focus-within:border-brand focus-within:shadow-focus hover:border-brand @max-tool/page:w-auto @max-tool/page:min-w-34 @max-tool/page:flex-1"
 					>
 						<Glyph name="search" size="sm" className="shrink-0 text-ink-3" />
@@ -155,7 +155,7 @@ export function SettingsPane({
 					<Button
 						variant="outline"
 						size="sm"
-						data-v7="query-only"
+						data-match="query-only"
 						aria-pressed={only}
 						onClick={() => setOnly(!only)}
 						className="h-9.5 shrink-0 px-3 aria-pressed:bg-brand-soft aria-pressed:text-brand @max-tool/page:px-2 @max-tool/page:text-fine"
@@ -180,7 +180,7 @@ export function SettingsPane({
 			{listed && active && (
 				<Button
 					variant="outline"
-					data-v7="mobileprefs"
+					data-match="mobileprefs"
 					onClick={() => document.getElementById('menu-button')?.click()}
 					className="mb-3.5 flex w-full justify-between side:hidden"
 				>
@@ -197,7 +197,7 @@ export function SettingsPane({
 			{notice}
 
 			<div
-				data-v7="prefgrid"
+				data-match="prefgrid"
 				className={cn(
 					'grid min-w-0 grid-cols-1 items-start gap-5 max-page:gap-3.75',
 					aside && !wide && !active?.danger && !active?.page && '@min-charts-4/page:grid-cols-pref',
@@ -279,7 +279,7 @@ function GroupCard({
 		<section
 			id={`s7-${sec.id}`}
 			data-sec={sec.id}
-			data-v7="groupcard"
+			data-match="groupcard"
 			aria-label={href && sec.whose ? `${sec.whose} · ${sec.name}` : sec.name}
 			className={cn(
 				'@container min-w-0 rounded-card border bg-surface shadow-panel max-page:rounded-13',
@@ -287,7 +287,7 @@ function GroupCard({
 			)}
 		>
 			<header
-				data-v7="groupcard-head"
+				data-match="groupcard-head"
 				className="flex min-h-15.25 flex-wrap items-center justify-between gap-2 border-b border-line px-5.5 py-3.75 max-page:px-4"
 			>
 				<h2
@@ -308,7 +308,7 @@ function GroupCard({
 			</header>
 			{sec.danger && (
 				<p
-					data-v7="caution"
+					data-match="caution"
 					className="bg-err-soft px-5.5 py-3.5 text-more leading-normal text-err-ink max-page:px-4"
 				>
 					{sec.caution ??
@@ -316,7 +316,7 @@ function GroupCard({
 				</p>
 			)}
 			<RowBleed.Provider value={true}>
-				<div data-v7="groupcard-body" className="min-w-0 px-5.5 max-page:px-4">
+				<div data-match="groupcard-body" className="min-w-0 px-5.5 max-page:px-4">
 					{children}
 				</div>
 			</RowBleed.Provider>
@@ -340,7 +340,7 @@ function FormLines({ lines }: { lines: Line[] }) {
 		<>
 			{fields.length > 0 && (
 				<form
-					data-v7="edit"
+					data-match="edit"
 					className="-mx-5.5 grid gap-4.25 px-5.5 pt-5 max-page:-mx-4 max-page:px-4"
 					onSubmit={async (e) => {
 						e.preventDefault()
@@ -376,7 +376,7 @@ function FormLines({ lines }: { lines: Line[] }) {
 						</div>
 					))}
 					<footer
-						data-v7="edit-foot"
+						data-match="edit-foot"
 						className="-mx-5.5 mt-1 flex items-center justify-end gap-2 border-t border-line px-5.5 py-3.5 max-page:-mx-4 max-page:px-4"
 					>
 						<Button

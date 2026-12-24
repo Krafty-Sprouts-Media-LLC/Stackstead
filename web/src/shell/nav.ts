@@ -1,6 +1,6 @@
 import type { GlyphName } from '@/components/glyph'
 // The workspace menu's fixed links, v10's (redesign/v10 workspace.js navigation8, with ?now=1):
-// before it V7's sidebar (redesign/v7 views/side7.js). Only areas that are built are listed: an
+// before it V7's sidebar (the v7 drawing views/side7.js). Only areas that are built are listed: an
 // entry that leads nowhere is a broken state.
 
 /** A workspace page path that the workspace menu links to. */

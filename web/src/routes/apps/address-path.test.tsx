@@ -143,7 +143,7 @@ describe('Only this path (#2093)', () => {
 		api([own('d2', { role: 'serves', pathPrefix: '/ingest' })])
 		await open()
 		const row = (await screen.findByText('count.example.com/ingest')).closest<HTMLElement>(
-			'[data-v7="dm7-row"]',
+			'[data-match="dm7-row"]',
 		)
 		if (!row) throw new Error('no row')
 		expect(within(row).getByText('Only this path, to jobs')).toBeInTheDocument()

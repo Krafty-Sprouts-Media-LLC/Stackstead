@@ -26,7 +26,7 @@ export function Finish({ ws, m }: { ws: string; m: Move }) {
 		<Block
 			title={`${m.projectName} has moved`}
 			badge={<StateBadge tone="ok">Finished</StateBadge>}
-			v7="stage"
+			match="stage"
 		>
 			<div className="mt-2 grid gap-2 text-ink-2">
 				<p>Removed: the SSH line where it could be, the move's keys, and the Dokploy API key.</p>
@@ -47,7 +47,7 @@ export function Finish({ ws, m }: { ws: string; m: Move }) {
 			title="Ready to finish"
 			badge={<StateBadge tone="run">Finish</StateBadge>}
 			lead="Every service is switched or left behind. Finishing removes the SSH line from each Dokploy server and deletes the move's keys and the Dokploy API key. Dokploy itself is left as it is."
-			v7="stage"
+			match="stage"
 		>
 			<Bar>
 				<Button disabled={done.isPending} onClick={() => done.mutate()}>

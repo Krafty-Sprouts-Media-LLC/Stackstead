@@ -61,20 +61,20 @@ export function AuthLayout({
 		<div className="grid min-h-dvh bg-surface tracking-body text-ink door:grid-cols-door">
 			<aside
 				aria-hidden
-				data-v7="door-side"
+				data-match="door-side"
 				className="door-ground sticky top-0 hidden h-dvh flex-col items-start justify-between overflow-hidden p-door-side text-rail-bright door:flex"
 			>
 				<Brand className="text-door-brand" />
 				<div className="w-full self-center text-center">
 					<DoorArt className="mx-auto mb-4 block max-h-door-art w-full max-w-157.5" />
-					<p data-v7="door-say" className="text-door-say font-semibold tracking-door-say">
+					<p data-match="door-say" className="text-door-say font-semibold tracking-door-say">
 						{say}
 					</p>
-					<p data-v7="door-say-2" className="mx-auto mt-3.25 max-w-95 text-sec leading-start text-door-ink">
+					<p data-match="door-say-2" className="mx-auto mt-3.25 max-w-95 text-sec leading-start text-door-ink">
 						Deploy, monitor and recover your services from one place.
 					</p>
 				</div>
-				<p data-v7="door-host" className="flex items-center gap-2.75 text-more text-door-ink-2">
+				<p data-match="door-host" className="flex items-center gap-2.75 text-more text-door-ink-2">
 					<Glyph name="shield" size="sm" />
 					{window.location.host}
 				</p>
@@ -84,18 +84,18 @@ export function AuthLayout({
 					<Brand className="mr-auto text-door-brand-s door:hidden" />
 					<ThemeButton />
 				</div>
-				<div data-v7="door-form" className="m-auto grid w-full max-w-103.75 gap-4.5 wrap-anywhere">
+				<div data-match="door-form" className="m-auto grid w-full max-w-103.75 gap-4.5 wrap-anywhere">
 					<span
-						data-v7="door-icon"
+						data-match="door-icon"
 						className="grid size-12 place-items-center rounded-14 bg-brand-soft text-brand"
 					>
 						<Glyph name={icon} size="lg" />
 					</span>
-					<h1 data-v7="door-title" className="text-door font-hello tracking-title8">
+					<h1 data-match="door-title" className="text-door font-hello tracking-title8">
 						{title}
 					</h1>
 					{desc && (
-						<p data-v7="door-lead" className="-mt-2 mb-1.5 leading-start text-ink-2">
+						<p data-match="door-lead" className="-mt-2 mb-1.5 leading-start text-ink-2">
 							{desc}
 						</p>
 					)}
@@ -120,7 +120,7 @@ export function AuthNote({ tone, children }: { tone: keyof typeof NOTE; children
 	return (
 		<div
 			role={tone === 'bad' ? 'alert' : undefined}
-			data-v7="door-note"
+			data-match="door-note"
 			className={cn('flex items-start gap-2.5 rounded-12 px-3.5 py-3.25 text-more', bg)}
 		>
 			<Glyph name={icon} className={cn('mt-px shrink-0', ink)} />
@@ -132,7 +132,7 @@ export function AuthNote({ tone, children }: { tone: keyof typeof NOTE; children
 /** What to know, in small quiet words. */
 export function AuthText({ children }: { children: ReactNode }) {
 	return (
-		<p data-v7="door-text" className="leading-start text-ink-2">
+		<p data-match="door-text" className="leading-start text-ink-2">
 			{children}
 		</p>
 	)
@@ -156,13 +156,13 @@ export function AuthField({
 	const note = error || hint ? `${id}-note` : undefined
 	return (
 		<Field data-invalid={input['aria-invalid'] || undefined} className="gap-1.75">
-			<FieldLabel htmlFor={id} data-v7="door-label" className="leading-normal font-badge-s! text-ink">
+			<FieldLabel htmlFor={id} data-match="door-label" className="leading-normal font-badge-s! text-ink">
 				{label}
 			</FieldLabel>
 			<div className="relative">
 				<Input
 					id={id}
-					data-v7="door-input"
+					data-match="door-input"
 					aria-describedby={note}
 					type={secret && shown ? 'text' : type}
 					className={cn(
@@ -189,7 +189,7 @@ export function AuthField({
 				</FieldError>
 			) : (
 				hint && (
-					<FieldDescription id={note} data-v7="door-hint" className="text-fine text-ink-2">
+					<FieldDescription id={note} data-match="door-hint" className="text-fine text-ink-2">
 						{hint}
 					</FieldDescription>
 				)
@@ -208,7 +208,7 @@ export function AuthGo({
 }: { busy?: boolean } & ComponentProps<typeof Button>) {
 	return (
 		<Button
-			data-v7="door-go"
+			data-match="door-go"
 			disabled={disabled || busy}
 			className={cn('mt-1.25 h-auto min-h-11 w-full rounded-8! py-2 whitespace-normal', className)}
 			{...rest}

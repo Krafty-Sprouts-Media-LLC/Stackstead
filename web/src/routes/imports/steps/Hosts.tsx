@@ -20,7 +20,7 @@ export function Hosts({ ws, m }: { ws: string; m: Move }) {
 		<Block
 			title="Let your server copy from Dokploy"
 			lead="One line on each Dokploy server lets your server read from it, for this move only. Nothing is installed there."
-			v7="stage"
+			match="stage"
 		>
 			<div className="mt-1">
 				{m.hosts.map((h) => (

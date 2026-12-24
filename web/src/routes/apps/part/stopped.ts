@@ -1,5 +1,5 @@
 // Puts the last lines of copies that stopped among the lines a search found
-// (#960). The drawing (redesign/v6/views/logs2.js) marks a gone copy's lines
+// (#960). The drawing (the v6 drawing, views/logs2.js) marks a gone copy's lines
 // with a red edge under a banner that names the copy and when it stopped.
 // A server keeps its own lines of a copy for 14 days; the control server keeps
 // the last ones for 7 days even when that server is away. A line that is in

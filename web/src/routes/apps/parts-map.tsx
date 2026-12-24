@@ -1,4 +1,4 @@
-// v6's parts map (redesign/v6/views/map2.js; #906). An app's parts in lanes, the
+// v6's parts map (the v6 drawing, views/map2.js; #906). An app's parts in lanes, the
 // internet, in front of the app, what runs its code, what keeps its data, laid
 // out by the page in their flow, so boxes never overlap. A wire for each real
 // link (visitors to a part with an address, a part to a database it uses), drawn
@@ -223,7 +223,7 @@ type Line = { id: string; d: string; bad: boolean; label: string }
 
 /**
  * Where each lane's middle sits, as a share of the map's width: the drawing's X for its
- * number of lanes of parts (redesign/v7 partsMap), Visitors first when anything is public.
+ * number of lanes of parts (the v7 drawing partsMap), Visitors first when anything is public.
  * Four lanes (an app with its own proxy) sit closer than drawn, so the map fits at 1536
  * (owner, 2026-12-04, #1361); since v10's frame (#2046 step 2) gives an app's own column 36 px
  * more than V7's sidebar had, they sit as close as the boxes allow (needs 691 px, was 710).
@@ -417,7 +417,7 @@ export function PartsMap({
 				}}
 				type="button"
 				data-part={p.id}
-				data-v7="node"
+				data-match="node"
 				aria-pressed={selected === p.id}
 				aria-label={`${p.name}, ${st.word}`}
 				title={`${st.word}. ${p.outside ? `${p.where ?? 'Off the server'}.` : p.public ? 'Reached from the internet.' : 'Private, found by name.'}${p.exception ? ` Exception: ${p.exception}` : ''}`}
@@ -483,13 +483,13 @@ export function PartsMap({
 		)
 	}
 
-	// Each lane is centred where the drawing centres it (redesign/v7 partsMap X), so the space
+	// Each lane is centred where the drawing centres it (the v7 drawing partsMap X), so the space
 	// between Visitors and the code is the drawing's, not a whole column's (#1090).
 	const xs = laneCenters(lanes.length - (pub ? 1 : 0), pub)
 	const lane = (key: string, title: string, items: ReactNode, i: number) => (
 		<div
 			key={key}
-			data-v7="lane"
+			data-match="lane"
 			className={cn(
 				'relative z-10 col-start-1 row-start-1 grid -translate-x-1/2 content-center gap-3',
 				key === 'visitors' ? 'w-30' : 'w-44',
@@ -497,7 +497,7 @@ export function PartsMap({
 			style={{ left: `${xs[i]}%` }}
 		>
 			<span
-				data-v7="zone"
+				data-match="zone"
 				className="absolute -top-7 left-1/2 -translate-x-1/2 text-tag font-medium whitespace-nowrap text-ink-3"
 			>
 				{title}
@@ -551,7 +551,7 @@ export function PartsMap({
 						ref={mapRef}
 						role="group"
 						aria-label="The app's parts and what reaches what"
-						data-v7="pmap"
+						data-match="pmap"
 						className="relative grid overflow-visible rounded-16 bg-part pt-10 pb-5.5 map-dots"
 					>
 						{/* biome-ignore lint/a11y/useSemanticElements: a drawing of lines, not a form; a fieldset would bring a form's meaning. */}
@@ -606,7 +606,7 @@ export function PartsMap({
 											}}
 										>
 											<span
-												data-v7="visitors"
+												data-match="visitors"
 												className="flex items-center gap-1.75 text-more font-semibold text-ink-3"
 											>
 												<Glyph name="visitors" className="size-4 text-ink-3" />

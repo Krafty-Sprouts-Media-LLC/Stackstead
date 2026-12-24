@@ -143,7 +143,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 		<PageHead title="Backups">
 			<Go
 				href={`/${w.id}/settings/backups`}
-				data-v7="schedule"
+				data-match="schedule"
 				className={buttonVariants({ variant: 'outline' })}
 			>
 				<Glyph name="gear" size="sm" />
@@ -255,7 +255,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 				<div className="grid min-w-0 grid-cols-pair items-start gap-5 @max-dash-m/page:grid-cols-pair-m @max-dash-m/page:gap-3.5 @max-pair/page:grid-cols-1 max-page:gap-3.75">
 					<Panel
 						title={def?.every === 'hour' ? 'Hourly backups' : 'Nightly backups'}
-						v7="nightly"
+						match="nightly"
 						action={
 							lastNight.length > 0 && (
 								<StateBadge tone={failedLast > 0 ? 'err' : 'ok'}>
@@ -267,7 +267,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 						<div className="grid gap-2.5 px-5.5 pb-4.25 text-more leading-relaxed text-ink-3 @max-dash-m/page:px-4">
 							<ol
 								aria-label="The last 14 nights"
-								data-v7="nights"
+								data-match="nights"
 								className="m-0 mb-1 flex list-none gap-1 p-0"
 							>
 								{ns.map((n) => (
@@ -300,7 +300,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 							</p>
 							<p>{sentence}</p>
 							{ready.length > 0 && (
-								<p data-v7="stored">
+								<p data-match="stored">
 									{size(used)} in {ready.length === 1 ? ready[0].name : 'storage'}
 									{kept > 0 && ` · ${size(kept)} of app data`}
 									{unmeasured > 0 && ` (${count(unmeasured)} not measured yet)`}
@@ -318,7 +318,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 				<Panel
 					title="What is backed up"
 					count={coverage.isSuccess ? shown.length : undefined}
-					v7="backups"
+					match="backups"
 					className="overflow-hidden"
 					action={
 						withData.length > 0 && (
@@ -338,7 +338,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 					) : (
 						<>
 							<div
-								data-v7="backups-bar"
+								data-match="backups-bar"
 								className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5.5 py-3 @max-dash-m/page:px-4"
 							>
 								<Seg
@@ -365,9 +365,9 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 								const added = addedOf(a)
 								const rest = unmeasuredOf(a)
 								return (
-									<article key={a.id} aria-label={a.name} data-v7="backup" className="border-t border-line">
+									<article key={a.id} aria-label={a.name} data-match="backup" className="border-t border-line">
 										<div
-											data-v7="backup-row"
+											data-match="backup-row"
 											className="grid grid-cols-backup items-center gap-3.75 px-5.5 py-3.75 text-more @max-dash-m/page:px-4 @max-host:grid-cols-backup-m @max-perf-s:grid-cols-backup-s @max-perf-s:items-start @max-perf-s:gap-3"
 										>
 											<div className="flex min-w-0 items-center gap-3 @max-perf-s:items-start @max-perf-s:gap-2">
@@ -404,7 +404,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 													)}
 												</div>
 											</div>
-											<div data-v7="backup-last" className="min-w-0 tabular-nums">
+											<div data-match="backup-last" className="min-w-0 tabular-nums">
 												<LastNight a={a} wait={!!wait} going={progressOf(a)} bad={bad} last={lastOkOf(a)} />
 												<small className="mt-1 block text-fine text-ink-3">
 													{b > 0 && `${size(b)} saved`}

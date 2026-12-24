@@ -1,4 +1,4 @@
-// V7's find box (redesign/v7 .searchbox .input in a .v7-bar): a 36px field with a
+// V7's find box (the v7 drawing .searchbox .input in a .v7-bar): a 36px field with a
 // magnifier inside its left edge, 280px at most.
 import type { Ref } from 'react'
 import { Glyph } from '@/components/glyph'
@@ -19,7 +19,7 @@ export function FindBox({
 	/** Its hint, when it says more than its name (Add an app's "Type to find a repository (try hap)"). */
 	placeholder?: string
 	id?: string
-	/** Its width: 280px at most by default (redesign/v7 width:min(280px,100%)); the settings rail's fills its column. */
+	/** Its width: 280px at most by default (the v7 drawing width:min(280px,100%)); the settings rail's fills its column. */
 	className?: string
 	/** In a side panel (redesign/v10-refresh drawers.css #inspect8 .find82): 41px high, on the page's ground. */
 	tall?: boolean

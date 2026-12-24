@@ -167,7 +167,7 @@ export function AppDiagnostics({
 	)
 
 	return (
-		<div data-v7="diagnostics" className="grid grid-cols-1 gap-5 max-page:gap-3.5">
+		<div data-match="diagnostics" className="grid grid-cols-1 gap-5 max-page:gap-3.5">
 			<LimitSheet p={project} draft={draft} onClose={() => setDraft(null)} />
 			{logsFirst && panel}
 			{!parts && (

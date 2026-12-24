@@ -136,14 +136,14 @@ export function AppTop({
 	const isStopped = own.length > 0 && own.every((x) => x.status === 'stopped')
 	const deployButton = isStopped
 		? admin && (
-				<Button data-v7="btn" disabled={stop.starting} onClick={() => void stop.start(copy)}>
+				<Button data-match="btn" disabled={stop.starting} onClick={() => void stop.start(copy)}>
 					<Glyph name="play" data-icon="inline-start" />
 					Start
 				</Button>
 			)
 		: dev &&
 			units.length > 0 && (
-				<Button data-v7="btn" disabled={running} onClick={() => setDeploying(true)}>
+				<Button data-match="btn" disabled={running} onClick={() => setDeploying(true)}>
 					<Glyph name="rocket" data-icon="inline-start" />
 					{running ? 'Deploying' : 'Deploy'}
 					{/* The changes waiting for it, so a saved change is never silent (#1092). */}
@@ -165,7 +165,7 @@ export function AppTop({
 		<>
 			{tool ? (
 				<header
-					data-v7="tool-head"
+					data-match="tool-head"
 					className="mb-6 flex flex-wrap items-center justify-between gap-3.5 max-page:mb-4"
 				>
 					<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -272,7 +272,7 @@ export function AppTop({
 								<Button
 									size="default"
 									variant="ghost"
-									data-v7="btn-ai"
+									data-match="btn-ai"
 									className="text-brand"
 									onClick={() => assistant.setOpen(true)}
 									aria-label={`Ask the assistant about ${p.name}`}
@@ -286,7 +286,7 @@ export function AppTop({
 							<div className="relative">
 								<DropdownMenu>
 									<DropdownMenuTrigger
-										render={<Button size="icon" variant="outline" aria-label="More" data-v7="btn-icon" />}
+										render={<Button size="icon" variant="outline" aria-label="More" data-match="btn-icon" />}
 									>
 										<Glyph name="more" />
 									</DropdownMenuTrigger>
@@ -447,7 +447,7 @@ export function CopyNotice({
 	)
 }
 
-/** The state word's colour (redesign/v6 .state.ok, .warn, .bad, .live, .mute). */
+/** The state word's colour (the v6 drawing .state.ok, .warn, .bad, .live, .mute). */
 const STATE_INK: Record<DotTone, string> = {
 	ok: 'text-ok-ink',
 	warn: 'text-warn-ink',

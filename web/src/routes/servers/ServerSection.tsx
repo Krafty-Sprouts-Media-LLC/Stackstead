@@ -113,7 +113,7 @@ function ServerTerminal({ ws, id, name }: { ws: string; id: string; name: string
 		>
 			<div
 				role="note"
-				data-v7="term-warning"
+				data-match="term-warning"
 				className="flex items-start gap-2.25 rounded-warn bg-warn-soft p-3 text-note text-ink-2"
 			>
 				<Glyph name="warn" size="sm" className="mt-0.5 shrink-0 text-warn-ink" />

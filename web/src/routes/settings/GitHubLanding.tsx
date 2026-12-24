@@ -42,7 +42,7 @@ const STOPS: [string, string][] = [
 function Ending({ bad, title, children }: { bad?: boolean; title: string; children: ReactNode }) {
 	return (
 		<header role={bad ? 'alert' : 'status'}>
-			<div aria-hidden data-v7="git-link" className="mt-9.5 flex items-center gap-3.5">
+			<div aria-hidden data-match="git-link" className="mt-9.5 flex items-center gap-3.5">
 				<BrandMark className="size-10.5" />
 				{bad ? (
 					<Glyph name="alert" className="mx-5 text-err-ink" />
@@ -51,10 +51,10 @@ function Ending({ bad, title, children }: { bad?: boolean; title: string; childr
 				)}
 				<Glyph name="github" size="lg" />
 			</div>
-			<h1 data-v7="git-title" className="mt-4.75 mb-2 text-page font-hello tracking-title8">
+			<h1 data-match="git-title" className="mt-4.75 mb-2 text-page font-hello tracking-title8">
 				{title}
 			</h1>
-			<p data-v7="git-text" className="mb-6 leading-start text-ink-2">
+			<p data-match="git-text" className="mb-6 leading-start text-ink-2">
 				{children}
 			</p>
 		</header>
@@ -138,7 +138,7 @@ export function GitHubLanding({ step, ws, ref }: GitHubReturn) {
 					Now add your account and the organisations whose code your apps build. On GitHub you choose which
 					repositories it may read.
 				</Ending>
-				<Panel title="Connection details" v7="git-panel">
+				<Panel title="Connection details" match="git-panel">
 					<div className="px-5.5 pb-5.5">
 						<FactRows rows={slug ? [['GitHub app', slug], ...ASKS] : ASKS} strong />
 					</div>
@@ -159,7 +159,7 @@ export function GitHubLanding({ step, ws, ref }: GitHubReturn) {
 				<Panel
 					title="Repository access"
 					count={repos.data && list.length}
-					v7="git-panel"
+					match="git-panel"
 					action={addAccount('Change access', false)}
 				>
 					{repos.isError && (
@@ -174,7 +174,7 @@ export function GitHubLanding({ step, ws, ref }: GitHubReturn) {
 						{list.map((r) => (
 							<li
 								key={r.repoId}
-								data-v7="git-repo"
+								data-match="git-repo"
 								className="flex items-center gap-2.75 border-t border-line p-4 px-5"
 							>
 								<Glyph name="github" size="sm" className="shrink-0" />
@@ -208,7 +208,7 @@ export function GitHubLanding({ step, ws, ref }: GitHubReturn) {
 					An owner of the organisation needs to approve the request. Once one does, it shows in Settings,
 					GitHub by itself; you can leave this page.
 				</Ending>
-				<Panel title="While you wait" v7="git-panel">
+				<Panel title="While you wait" match="git-panel">
 					<p className="px-5.5 pb-5.5 leading-start text-ink-2">
 						Ask an owner to open GitHub, Settings, GitHub Apps, Pending requests, and approve{' '}
 						{slug ? <span className="font-mono text-mono text-ink">{slug}</span> : 'the app'}. Your own
@@ -227,7 +227,7 @@ export function GitHubLanding({ step, ws, ref }: GitHubReturn) {
 				<Ending bad title="Connection incomplete">
 					{reason.data?.message ?? 'Nothing was saved, and nothing changed on GitHub.'}
 				</Ending>
-				<Panel title="Other reasons it stops" v7="git-panel">
+				<Panel title="Other reasons it stops" match="git-panel">
 					<div className="px-5.5 pb-5.5">
 						<FactRows rows={STOPS} strong />
 					</div>

@@ -1,4 +1,4 @@
-// The pieces of an app's Overview, V7 version c (redesign/v7 views/apps.js
+// The pieces of an app's Overview, V7 version c (the v7 drawing views/apps.js
 // tabOverview, envs7.js env7Overview, approved 2026-11-30): the line about a copy
 // that differs from production; What happened, deploys, problems and backups in
 // one line of time; and the cells of What it is made of (code, server, backups,
@@ -196,12 +196,12 @@ export function WhatHappened({
 	return (
 		<Panel
 			title="What happened"
-			v7="timeline"
+			match="timeline"
 			action={<Jump href={`/${ws}/apps/${app}/deployments`}>Every deploy</Jump>}
 		>
 			<ol className="timeline m-0 list-none px-5.5 pb-3.5 @max-dash-m/page:px-4 @max-row-xs:pb-2">
 				{moments.map((m) => (
-					<li key={m.key} data-v7="moment" className="relative">
+					<li key={m.key} data-match="moment" className="relative">
 						<Go href={m.href} className="group flex items-start gap-2.75 pt-2.5 pb-3.5">
 							<SymbolTile name={m.icon} tone={m.tone} round />
 							<span className="grid min-w-0 flex-1">
@@ -459,7 +459,7 @@ export function QuickLinks({
 		way?.left && way.next ? `Next: ${way.next}` : way?.keep ? `Kept on purpose: ${way.keep}` : undefined
 	const envQ = q ? `${q.slice(1)}&` : ''
 	return (
-		<div data-v7="quick" className="flex flex-wrap items-center gap-x-6 gap-y-3 px-1.5">
+		<div data-match="quick" className="flex flex-wrap items-center gap-x-6 gap-y-3 px-1.5">
 			<span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
 				<Jump href={`${base}/way${q}`}>{wayWords}</Jump>
 				{wayNote && <span className="max-w-80 truncate text-note text-ink-3">{wayNote}</span>}

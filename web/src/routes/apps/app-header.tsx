@@ -1,4 +1,4 @@
-// v6's app header (redesign/v6 VIEWS.app): the app's tile, name and state, its
+// v6's app header (the v6 drawing VIEWS.app): the app's tile, name and state, its
 // address, server and last deploy, and its tabs, every one at the app's own
 // address. Every page of an app draws them through apps/AppTop.
 
@@ -13,10 +13,10 @@ import { cn } from '@/lib/utils'
 import { atLeast } from '@/workspace'
 
 /** An app's own mark while none is chosen: its first letter, white on a colour of its own. */
-export function LetterMark({ name, className, v7 }: { name: string; className?: string; v7?: string }) {
+export function LetterMark({ name, className, match }: { name: string; className?: string; match?: string }) {
 	return (
 		<span
-			data-v7={v7}
+			data-match={match}
 			className={cn('mark-tile grid shrink-0 place-items-center', className)}
 			style={hueStyle(appHue(name))}
 			aria-hidden="true"
@@ -75,13 +75,13 @@ export function AppTile({
 										: 'size-8.5 rounded-lg text-more',
 	)
 	const own = (
-		<LetterMark name={name} className={size} v7={large ? 'tile-lg' : tiny ? 'tile-xs' : undefined} />
+		<LetterMark name={name} className={size} match={large ? 'tile-lg' : tiny ? 'tile-xs' : undefined} />
 	)
 	return icon ? <IconMark icon={icon} className={size} fallback={own} /> : own
 }
 
 /**
- * The app's tabs, each at the app's own address. V7 (redesign/v7, approved 2026-11-30): no
+ * The app's tabs, each at the app's own address. V7 (the v7 drawing, approved 2026-11-30): no
  * Environments tab (the copy menu beside the app's name holds the copies) and no Stackstead
  * way tab (Overview's last fact opens it); their pages keep their addresses. Domains is
  * named Addresses, at its old address.
@@ -184,7 +184,7 @@ export function AppTabs({
 		<nav
 			ref={bar}
 			aria-label="App sections"
-			data-v7="tabs"
+			data-match="tabs"
 			data-more-before={more.before || undefined}
 			data-more-after={more.after || undefined}
 			className={cn(
@@ -200,7 +200,7 @@ export function AppTabs({
 					key={id}
 					href={href(id)}
 					aria-current={id === current ? 'page' : undefined}
-					data-v7={id === current ? 'tab-on' : 'tab'}
+					data-match={id === current ? 'tab-on' : 'tab'}
 					className="relative inline-flex h-10 items-center gap-1.75 px-2.75 font-medium whitespace-nowrap text-ink-3 transition-ink after:absolute after:inset-x-2 after:-bottom-px after:h-0.5 after:rounded-full hover:text-ink current:text-ink current:after:bg-ink"
 				>
 					{name}
@@ -227,7 +227,7 @@ export function AppHeader({
 	actions,
 }: {
 	name: string
-	/** Which environment is shown, in the title (redesign/v6 envSwitch). */
+	/** Which environment is shown, in the title (the v6 drawing envSwitch). */
 	switcher?: ReactNode
 	state: ReactNode
 	/** The app's "what" line, shown under the title when given. */
@@ -237,14 +237,14 @@ export function AppHeader({
 }) {
 	return (
 		<header
-			data-v7="app-head"
+			data-match="app-head"
 			className="flex flex-wrap items-center justify-between gap-4.5 max-page:items-start max-page:gap-3.25"
 		>
-			<div data-v7="app-id" className="flex min-w-0 items-center gap-3.5 max-md:items-start">
+			<div data-match="app-id" className="flex min-w-0 items-center gap-3.5 max-md:items-start">
 				<AppTile name={name} head />
 				<div className="min-w-0">
 					<h1
-						data-v7="h1"
+						data-match="h1"
 						className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-page font-hello tracking-title8 break-words"
 					>
 						<span className="min-w-0 wrap-anywhere">{name}</span>
@@ -253,7 +253,7 @@ export function AppHeader({
 					</h1>
 					{/* v10 .app-meta: the address, what it is, its server and what runs, on one line. */}
 					<div
-						data-v7="app-meta"
+						data-match="app-meta"
 						className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-ui text-ink-3 max-page:mt-1.25"
 					>
 						{meta}

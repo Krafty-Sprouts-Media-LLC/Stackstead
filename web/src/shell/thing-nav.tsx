@@ -11,7 +11,7 @@ export function HrefLink({
 	children,
 	title,
 	current,
-	'data-v7': v7,
+	'data-match': match,
 	'aria-label': label,
 	'data-tip': tip,
 	'data-tip-side': side,
@@ -22,8 +22,8 @@ export function HrefLink({
 	children: ReactNode
 	title?: string
 	current?: boolean
-	/** The name the V7 match check finds it by (e2e/v7-match.mjs). */
-	'data-v7'?: string
+	/** The name the V7 match check finds it by (e2e/match.mjs). */
+	'data-match'?: string
 	'aria-label'?: string
 	/** What it says under the pointer, and on which side: a folded row's name. */
 	'data-tip'?: string
@@ -47,7 +47,7 @@ export function HrefLink({
 			aria-label={label}
 			data-tip={tip}
 			data-tip-side={side}
-			data-v7={v7}
+			data-match={match}
 			aria-current={current ? 'page' : undefined}
 		>
 			{children}

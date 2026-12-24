@@ -59,7 +59,7 @@ export function UpdateArt({ moving }: { moving: boolean }) {
 	return (
 		<svg
 			aria-hidden
-			data-v7="up-art"
+			data-match="up-art"
 			viewBox="0 0 456 266"
 			fill="none"
 			className="absolute top-1/2 right-0 max-h-24/25 w-11/25 -translate-y-1/2 text-up-trace @max-host-m/page:w-19/50 @max-host-s/page:top-15.75 @max-host-s/page:w-9/25 @max-host-s/page:translate-y-0 @max-up-xs/page:top-16.75 @max-up-xs/page:w-37/100"

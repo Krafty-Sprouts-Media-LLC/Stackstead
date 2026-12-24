@@ -86,11 +86,11 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 				<Glyph name="left" size="sm" />
 				All servers
 			</Go>
-			<h1 data-v7="join-title" className="mt-4 mb-6 text-page font-hello tracking-title8">
+			<h1 data-match="join-title" className="mt-4 mb-6 text-page font-hello tracking-title8">
 				Add a server
 			</h1>
 			<div className="grid min-w-0 grid-cols-machine items-start gap-4.75 @max-host-m/page:grid-cols-1">
-				<Panel label="Add a server" v7="join-main" className="p-join wrap-anywhere">
+				<Panel label="Add a server" match="join-main" className="p-join wrap-anywhere">
 					{joined ? (
 						<div role="status">
 							<h2 className={H2}>{joined.name} called in.</h2>
@@ -186,14 +186,14 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 					)}
 				</Panel>
 				<aside className="min-w-0">
-					<Panel label="Connection progress" v7="join-steps" className="p-join">
+					<Panel label="Connection progress" match="join-steps" className="p-join">
 						<h2 className="mb-4.5 text-h2 font-panel tracking-panel">Connection progress</h2>
 						<ol aria-label="Progress" className="m-0 list-none p-0">
 							{STEPS.map((t, i) => (
 								<li
 									key={t}
 									aria-current={i === at ? 'step' : undefined}
-									data-v7="join-step"
+									data-match="join-step"
 									className={cn('flex items-center gap-2.75 py-2.5', i === at ? 'text-brand' : 'text-ink-2')}
 								>
 									<b
@@ -210,7 +210,7 @@ export function AddServerPage({ name: initial = '' }: { name?: string }) {
 							))}
 						</ol>
 					</Panel>
-					<div data-v7="join-hint" className="min-w-0 p-join">
+					<div data-match="join-hint" className="min-w-0 p-join">
 						<Glyph name="shield" className="text-brand" />
 						<h3 className="mt-4.75 mb-2.75 text-sec font-panel">Before you start</h3>
 						<ul className="m-0 grid list-none gap-1.75 p-0 leading-start text-ink-2">

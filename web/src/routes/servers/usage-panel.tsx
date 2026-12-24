@@ -156,12 +156,12 @@ export function UsagePanel({
 	return (
 		<Panel
 			title="Resource usage"
-			v7="use"
+			match="use"
 			className="flex flex-col"
 			action={<Seg label="Range" small value={range} options={CHART_RANGES} onChange={onRange} />}
 		>
 			<div
-				data-v7="meters"
+				data-match="meters"
 				className="grid grid-cols-4 gap-1.25 px-4 pt-3.5 pb-1.5 @max-host-l:gap-0.5 @max-host-l:px-2.25 @max-host-s:grid-cols-2 @max-host-s:px-3 @max-host-s:pt-2.5 @max-host-s:pb-0"
 			>
 				{figures.map((x) => (
@@ -170,7 +170,7 @@ export function UsagePanel({
 						type="button"
 						aria-label={`${x.label}: ${x.value}, ${x.note}`}
 						aria-pressed={x.id === chosen}
-						data-v7={x.id === chosen ? 'meter-on' : 'meter'}
+						data-match={x.id === chosen ? 'meter-on' : 'meter'}
 						onClick={() => choose(x.id)}
 						className="min-w-0 rounded-10 border border-transparent px-3.25 py-2.75 text-left @max-host-l:px-1.75 @max-host-l:py-2.5 text-note text-ink-2 hover:bg-bg aria-pressed:border-brand-edge aria-pressed:bg-brand-soft aria-pressed:text-brand"
 					>

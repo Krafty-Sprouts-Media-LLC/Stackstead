@@ -1,5 +1,5 @@
 // Package devseed fills a development installation with the sample workspace
-// in redesign/v6/data.js, so the dashboard has apps, servers, deployments and
+// in the first drawing, so the dashboard has apps, servers, deployments and
 // alerts to compare with the drawing. It is for local development only
 // (STACKSTEAD_DEV_SEED, which the control server accepts on localhost alone).
 //

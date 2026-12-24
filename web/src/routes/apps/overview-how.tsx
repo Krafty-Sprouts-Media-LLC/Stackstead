@@ -1,4 +1,4 @@
-// How an app is doing, V7 (redesign/v7 views/apps.js tabOverview "version c",
+// How an app is doing, V7 (the v7 drawing views/apps.js tabOverview "version c",
 // approved 2026-11-30): four chart cards across the width, each with its number
 // now, one line against the same hours yesterday (last week on a week's chart)
 // and a real chart of the period. Requests a minute, the share that failed and
@@ -83,9 +83,9 @@ export function HowItIsDoing({ ws, app, parts }: { ws: string; app: string; part
 	const nearLimit = memLimit > 0 && memUsed >= memLimit * 0.9
 
 	return (
-		<section aria-label="How it is doing" data-v7="v7c-how" className="min-w-0">
-			<div data-v7="sec-h" className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
-				<h2 data-v7="h2" className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
+		<section aria-label="How it is doing" data-match="v7c-how" className="min-w-0">
+			<div data-match="sec-h" className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
+				<h2 data-match="h2" className="flex items-center gap-1.75 text-h2 font-semibold tracking-h2">
 					How it is doing
 				</h2>
 				<div className="flex items-center gap-3.5">
@@ -97,7 +97,7 @@ export function HowItIsDoing({ ws, app, parts }: { ws: string; app: string; part
 				</div>
 			</div>
 			<div
-				data-v7="v7c-charts"
+				data-match="v7c-charts"
 				className="grid grid-cols-1 gap-3.5 @charts-2:grid-cols-2 @charts-4:grid-cols-4"
 			>
 				{web && (

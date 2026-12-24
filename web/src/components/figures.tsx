@@ -1,4 +1,4 @@
-// v6's figures (redesign/v6 .figs): a row of up to four live numbers, each with
+// v6's figures (the v6 drawing .figs): a row of up to four live numbers, each with
 // its label, a large value with a small unit, and a note under it.
 import type { ReactNode } from 'react'
 import { InfoHint } from '@/components/hint'

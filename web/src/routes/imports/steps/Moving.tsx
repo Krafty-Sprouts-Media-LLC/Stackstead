@@ -84,7 +84,7 @@ function Counts({ m }: { m: Move }) {
 		<Block
 			title="Verify the copy"
 			lead="Counted on both sides when each copy ran. They are counted again at the switch, with Dokploy stopped."
-			v7="counts"
+			match="counts"
 		>
 			<table className="mt-4 block overflow-hidden rounded-12 border border-line text-more">
 				<thead className="block bg-bg">
@@ -137,9 +137,9 @@ function Switch({ ws, m, onDone }: { ws: string; m: Move; onDone: () => void }) 
 				</StateBadge>
 			}
 			lead={`${n('switched')} switched · ${n('stays')} left on Dokploy · ${undecided} undecided`}
-			v7="stage"
+			match="stage"
 		>
-			<div data-v7="move-progress" aria-hidden className="mt-4.25 mb-2 flex gap-1.25">
+			<div data-match="move-progress" aria-hidden className="mt-4.25 mb-2 flex gap-1.25">
 				{services.map((i) => (
 					<i
 						key={i.id}
@@ -237,7 +237,7 @@ function Service({ i, pick }: { i: MoveItem; pick?: { on: boolean; set: (on: boo
 	const last = i.logs?.at(-1)
 	const Row = pick ? 'label' : 'div'
 	return (
-		<li data-v7="service" className="border-b border-line py-5 last:border-0 last:pb-0">
+		<li data-match="service" className="border-b border-line py-5 last:border-0 last:pb-0">
 			<Row className="flex items-center gap-3.25 @max-fold/page:flex-wrap @max-move-xs/page:gap-2.25">
 				{pick ? (
 					<input
@@ -260,7 +260,7 @@ function Service({ i, pick }: { i: MoveItem; pick?: { on: boolean; set: (on: boo
 				i.dns?.map((r) => (
 					<div
 						key={`${r.host} ${r.type}`}
-						data-v7="dns"
+						data-match="dns"
 						className="my-3.5 flex flex-wrap items-center gap-2.5 rounded-8 bg-bg p-3 text-note"
 					>
 						<span className="font-tile text-brand">{r.type}</span>

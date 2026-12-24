@@ -65,7 +65,7 @@ function Node({
 		<button
 			ref={nodeRef}
 			type="button"
-			data-v7="node"
+			data-match="node"
 			data-key={p.id}
 			aria-pressed={selected}
 			aria-label={`${p.name}, ${p.outside ? 'External' : st.word}`}
@@ -117,11 +117,11 @@ function Node({
 function LaneBox({ name, children, list }: { name: string; children: ReactNode; list?: boolean }) {
 	return (
 		<div
-			data-v7="lane"
+			data-match="lane"
 			className={cn('relative flex min-w-0 flex-col justify-center gap-3.5', list && 'gap-2.25')}
 		>
 			<span
-				data-v7="zone"
+				data-match="zone"
 				className={cn('text-fine font-person text-ink-3', list ? 'mt-1.75' : 'absolute -top-7.75')}
 			>
 				{name}
@@ -217,7 +217,7 @@ export function ArchMap({
 
 	if (list)
 		return (
-			<div data-v7="map" className="flex-1 border-y border-line bg-bg px-4.5 py-2.5 map-dots">
+			<div data-match="map" className="flex-1 border-y border-line bg-bg px-4.5 py-2.5 map-dots">
 				{lanes.map((l) => (
 					<LaneBox key={l.key} name={l.name} list>
 						{l.parts.map((p) => (
@@ -232,7 +232,7 @@ export function ArchMap({
 		// biome-ignore lint/a11y/useSemanticElements: a drawing of parts and lines, not a form; a fieldset would bring a form's meaning.
 		<div
 			ref={box}
-			data-v7="map"
+			data-match="map"
 			role="group"
 			aria-label="The app's parts and what reaches what"
 			className={cn(
@@ -266,7 +266,7 @@ export function ArchMap({
 				<LaneBox name="Traffic">
 					<div
 						ref={ref('visitors')}
-						data-v7="visitors"
+						data-match="visitors"
 						className="relative flex flex-col items-center gap-1 rounded-11 border border-line-strong bg-surface p-3 text-center shadow-panel"
 					>
 						<Glyph name="globe" size="sm" className="text-brand" />

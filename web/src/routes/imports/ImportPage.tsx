@@ -56,7 +56,7 @@ export function ImportPage({ id }: { id: string }) {
 	const back = (
 		<Go
 			href={`/${ws}/imports`}
-			data-v7="back"
+			data-match="back"
 			className="mb-4 inline-flex items-center gap-1.5 text-more text-ink-2 hover:text-ink"
 		>
 			<Glyph name="left" size="sm" />
@@ -110,7 +110,7 @@ function Progress({ m, step }: { m: Move; step: number }) {
 	const cancelled = m.state === 'cancelled'
 	const copied = m.items.filter((i) => i.serviceId && i.sizeBytes > 0 && i.copiedAt)
 	return (
-		<Block title="Migration progress" aside v7="progress">
+		<Block title="Migration progress" aside match="progress">
 			{!cancelled && (
 				<ol aria-label="Steps">
 					{MOVE_STEPS.map((s, i) => (
@@ -137,7 +137,7 @@ function Progress({ m, step }: { m: Move; step: number }) {
 						...copied.map((i) => [i.name, mb(i.sizeBytes)] as [string, ReactNode]),
 					]}
 				/>
-				<p data-v7="started" className="mt-3.5 text-more leading-start text-ink-2">
+				<p data-match="started" className="mt-3.5 text-more leading-start text-ink-2">
 					Started {when(m.createdAt)}. Every step is in Activity.
 				</p>
 			</div>
@@ -153,7 +153,7 @@ function SourceReport({ m, open }: { m: Move; open: boolean }) {
 		<Fold
 			title={`Source report · ${m.items.length} ${m.items.length === 1 ? 'item' : 'items'}`}
 			open={open}
-			v7="report"
+			match="report"
 		>
 			<ul aria-label="Source report">
 				{items.map((i, n) => {

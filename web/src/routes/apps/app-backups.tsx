@@ -49,7 +49,7 @@ export function Moments({
 		return <p className="py-3 text-ink-2">Its backups could not be read. {runs.error.message}</p>
 	if (!runs.data) return <p className="py-3 text-ink-3">Reading its backups…</p>
 	return (
-		<div data-v7="moments">
+		<div data-match="moments">
 			{runs.data.length === 0 ? (
 				<p className="py-3 text-ink-3">No backup yet. Back up now makes the first.</p>
 			) : (
@@ -57,12 +57,12 @@ export function Moments({
 					{runs.data.map((r) => (
 						<li
 							key={r.id}
-							data-v7="moment"
+							data-match="moment"
 							className="flex min-h-13 items-center justify-between gap-4.5 border-line py-2 not-first:border-t max-page:flex-wrap"
 						>
 							<span className="min-w-0 flex-1">
 								<span title={r.finishedAt ?? r.queuedAt}>{ago(r.finishedAt ?? r.queuedAt)}</span>
-								<span data-v7="s7-sh" className="block text-note leading-sh text-ink-3">
+								<span data-match="s7-sh" className="block text-note leading-sh text-ink-3">
 									{momentWords(r)}
 									{r.trigger === 'manual' ? ' · by hand' : ''}
 									{r.kept ? ' · kept for good' : ''}

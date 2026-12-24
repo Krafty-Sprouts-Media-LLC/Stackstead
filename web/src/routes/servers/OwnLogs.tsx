@@ -148,7 +148,7 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 				</>
 			}
 			label={title}
-			v7="own-log"
+			match="own-log"
 			className="overflow-hidden"
 			action={
 				<div className="flex min-w-0 flex-wrap items-center gap-2 @max-stage-s:w-full">
@@ -198,7 +198,7 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 					{live && (
 						<button
 							type="button"
-							data-v7="btn-pause"
+							data-match="btn-pause"
 							className={buttonVariants({ variant: 'outline', size: 'sm' })}
 							onClick={() => setFrozen(frozen ? null : { key: viewKey, rows: all })}
 						>
@@ -275,7 +275,7 @@ export function OwnLogs({ of, who, file }: { of: OwnLogOf; who: string; file: st
 			<div
 				role="log"
 				aria-label="Lines"
-				data-v7="own-stream"
+				data-match="own-stream"
 				// The lines scroll by themselves, so a keyboard must be able to reach them.
 				// biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region needs a tab stop.
 				tabIndex={0}

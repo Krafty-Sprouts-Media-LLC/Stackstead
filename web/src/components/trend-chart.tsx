@@ -141,10 +141,10 @@ export function TrendChart({
 	const x = at == null || n < 2 ? 0 : (at / (n - 1)) * 100
 	return (
 		<div
-			data-v7="graph"
+			data-match="graph"
 			className="mx-5.5 mt-7 mb-8.5 flex min-h-graph flex-1 gap-2.75 text-mini text-ink-3 tabular-nums @max-dash-m/page:mx-4"
 		>
-			<div data-v7="axis" aria-hidden className="-my-2 flex flex-col justify-between text-right">
+			<div data-match="axis" aria-hidden className="-my-2 flex flex-col justify-between text-right">
 				{ticks.map((t) => (
 					<span key={t}>{fmt(t)}</span>
 				))}
@@ -191,10 +191,10 @@ export function TrendChart({
 							vectorEffect="non-scaling-stroke"
 						/>
 					))}
-					{line && <path data-v7="under" d={trendArea(values, min, top, quiet)} fill={`url(#${id}-under)`} />}
+					{line && <path data-match="under" d={trendArea(values, min, top, quiet)} fill={`url(#${id}-under)`} />}
 					{before && (
 						<path
-							data-v7="compare"
+							data-match="compare"
 							d={trendPath(before, min, top, beforeQuiet)}
 							fill="none"
 							className="stroke-compare"
@@ -224,7 +224,7 @@ export function TrendChart({
 				{marks.map((m) => (
 					<i
 						key={m.key}
-						data-v7="mark"
+						data-match="mark"
 						data-tip={m.tip}
 						className={cn('mark-time absolute inset-y-0', m.bad ? 'text-err' : 'text-ok')}
 						style={{ left: `${m.x.toFixed(2)}%` }}

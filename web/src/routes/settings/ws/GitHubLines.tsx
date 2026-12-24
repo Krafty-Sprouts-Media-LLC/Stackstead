@@ -1,4 +1,4 @@
-// The workspace's Settings, GitHub (redesign/v6 settings.js, workspace.git):
+// The workspace's Settings, GitHub (the v6 drawing settings.js, workspace.git):
 // which accounts are connected, and Share more repositories. Connecting the
 // GitHub App to the installation, replacing it, and unlinking an account open
 // in a side panel.

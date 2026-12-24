@@ -118,7 +118,7 @@ export function DeployTarget({
 	if (at && chosen)
 		return (
 			<div
-				data-v7="target-chosen"
+				data-match="target-chosen"
 				className="flex min-w-0 items-center gap-3.25 rounded-11 border border-brand-edge bg-brand-soft px-3 py-2.5"
 			>
 				<AppTile name={at.app} pick />

@@ -1,5 +1,5 @@
-// The New menu (redesign/v6 app.js chrome(), ruling 2026-11-26), V7's + beside Find
-// (redesign/v7 views/side7.js): a flat list of what a
+// The New menu (the v6 drawing app.js chrome(), ruling 2026-11-26), V7's + beside Find
+// (the v7 drawing views/side7.js): a flat list of what a
 // person can make from anywhere: App, Server, and Database for an app (any engine
 // offered). An item the person may not use stays, greyed, with who can; one that needs a
 // server first says so. Each item opens its dialog or its page. Services, Compose files,
@@ -116,7 +116,7 @@ export function NewMenu({ variant, folded = false }: { variant?: 'rail' | 'page'
 								title={folded ? undefined : 'Create an app, a server or a database'}
 								data-tip={folded ? 'Create' : undefined}
 								data-tip-side="right"
-								data-v7="add"
+								data-match="add"
 								className={cn(
 									'relative mt-1.25 mb-3 flex min-h-9.5 shrink-0 items-center gap-4.25 whitespace-nowrap rounded-9 border border-rail-edge bg-rail-hover px-2.5 text-ui font-nav-on text-rail-bright transition-colors hover:bg-rail-hover-2 short:min-h-8.5 short:mb-2.5',
 									folded ? 'w-10 overflow-hidden' : 'w-full',
@@ -133,7 +133,7 @@ export function NewMenu({ variant, folded = false }: { variant?: 'rail' | 'page'
 						render={
 							<button
 								type="button"
-								data-v7="create"
+								data-match="create"
 								title="Create an app, a server or a database"
 								className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-8 bg-brand px-3 text-ui font-nav-on whitespace-nowrap text-brand-ink shadow-primary transition-colors hover:bg-brand-2"
 							/>

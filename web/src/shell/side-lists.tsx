@@ -178,7 +178,7 @@ export function PinButton({ ws, id, name }: { ws: string; id: string; name: stri
 			aria-pressed={on}
 			aria-label={label}
 			data-tip={label}
-			data-v7={on ? 'app-pin-on' : 'app-pin'}
+			data-match={on ? 'app-pin-on' : 'app-pin'}
 			onClick={() => toggle(id)}
 			className="aria-pressed:border-transparent aria-pressed:bg-brand-soft aria-pressed:text-brand"
 		>
@@ -199,7 +199,7 @@ export function PinnedApps({ ws, compact }: { ws: string; compact: boolean }) {
 	return (
 		<>
 			<div
-				data-v7="pins-h"
+				data-match="pins-h"
 				className={cn(
 					'mt-2.5 flex h-11.25 shrink-0 items-center justify-between gap-0 border-t pt-1.25 border-rail-line text-cap-s font-semibold tracking-rail-cap text-rail-label uppercase short:h-9.5',
 					compact ? 'w-10 pr-2.5' : 'pr-2.5',
@@ -241,7 +241,7 @@ export function PinnedApps({ ws, compact }: { ws: string; compact: boolean }) {
 						aria-label={compact ? `${a.p.name}, ${a.deploying ? 'deploying' : a.word}` : undefined}
 						data-tip={compact ? `${a.p.name}, ${a.deploying ? 'deploying' : a.word}` : undefined}
 						data-tip-side="right"
-						data-v7={here ? 'pin-on' : 'pin'}
+						data-match={here ? 'pin-on' : 'pin'}
 						className={cn(
 							RAIL_ROW,
 							'min-h-8.5 gap-4 px-2.5 py-1 short:min-h-8 shorter:min-h-7.5',
@@ -316,7 +316,7 @@ export function PinChooser({
 						type="button"
 						aria-pressed={on}
 						onClick={() => toggle(a.p.id)}
-						data-v7={on ? 'pin-choice-on' : 'pin-choice'}
+						data-match={on ? 'pin-choice-on' : 'pin-choice'}
 						className="mb-1 flex min-h-13.25 w-full items-center gap-3.25 rounded-11 border border-transparent px-3 py-2 text-left font-name text-ink hover:bg-fill aria-pressed:border-brand-edge aria-pressed:bg-brand-soft"
 					>
 						<AppTile name={a.p.name} pick />

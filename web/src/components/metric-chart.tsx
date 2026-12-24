@@ -1,4 +1,4 @@
-// v6's time chart (redesign/v6 chart(): a brand line over a soft fill, a faint
+// v6's time chart (the v6 drawing chart(): a brand line over a soft fill, a faint
 // hairline and an ink reading chip on hover, 11.5px labels in ink-3) on
 // Recharts (decision 0007), for any number of series. Null samples stay null, so the line breaks where data is missing and
 // an outage never looks like zero; accessibilityLayer lets keyboard users step

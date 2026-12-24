@@ -1,5 +1,5 @@
 // The terminal on screen takes the drawing's green for a coloured prompt from the theme's
-// --term-ok (redesign/v7 .t7-in .g), not from a colour written in the code.
+// --term-ok (the v7 drawing .t7-in .g), not from a colour written in the code.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const opened: { theme: Record<string, string> }[] = []

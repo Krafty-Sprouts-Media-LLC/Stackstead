@@ -180,7 +180,7 @@ export function AppsBody({
 		)
 	if (layout === 'cards')
 		return (
-			<div data-v7="cards" className="grid grid-cols-cards border-t border-line">
+			<div data-match="cards" className="grid grid-cols-cards border-t border-line">
 				{shown.map((a) => (
 					<Go
 						key={a.side.p.id}
@@ -219,7 +219,7 @@ export function AppsBody({
 	return (
 		<div>
 			<div
-				data-v7="row-labels"
+				data-match="row-labels"
 				className={cn(row, 'min-h-9.25 bg-bg text-tag font-medium text-ink-3 @max-row-xs:text-row-xs')}
 			>
 				<span>{col('App', 'name')}</span>
@@ -234,7 +234,7 @@ export function AppsBody({
 				<Go
 					key={a.side.p.id}
 					href={a.href}
-					data-v7="row"
+					data-match="row"
 					className={cn(row, 'group min-h-15 py-2.25 text-note text-ink-2 @max-row-xs:text-tag')}
 				>
 					<span className="flex min-w-0 items-center gap-2.5 @max-perf-s:gap-1.75">

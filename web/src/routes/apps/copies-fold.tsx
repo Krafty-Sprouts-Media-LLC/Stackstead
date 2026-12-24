@@ -41,7 +41,7 @@ export function CopiesFold({
 	const open2 = open ?? waiting.length > 0
 	return (
 		<details
-			data-v7="copies"
+			data-match="copies"
 			open={open2}
 			onToggle={(e) => onOpen((e.target as HTMLDetailsElement).open)}
 			className="group min-w-0 rounded-card max-page:rounded-13 border border-line bg-surface px-5.5 py-3.5 shadow-panel @max-dash-m/page:px-4"

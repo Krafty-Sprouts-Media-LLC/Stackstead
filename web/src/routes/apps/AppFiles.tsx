@@ -185,7 +185,7 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 	const info = (outside.length > 0 || place) && (
 		<section
 			aria-label="How its files are kept"
-			data-v7="fileinfo"
+			data-match="fileinfo"
 			className="flex flex-wrap items-center gap-4 rounded-card border border-line bg-surface px-5.5 py-4 shadow-panel max-page:rounded-13 @max-dash-m/page:px-4"
 		>
 			{place && (
@@ -196,14 +196,14 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 			{outside.map((x) => (
 				<div
 					key={x.id}
-					data-v7="f7-ext"
+					data-match="f7-ext"
 					className="flex min-w-0 flex-1 basis-60 items-start gap-2.25 text-more"
 				>
 					<Glyph name="cloud" size="sm" className="mt-0.75 flex-none text-ink-3" />
 					<div className="min-w-0">
 						<h2 className="font-name">{x.name}, off the server</h2>
 						<p className="mt-1 text-note text-ink-3">
-							<span data-v7="f7-ext-where">{x.where}</span>. Browse it in its own dashboard; {p.name} reaches
+							<span data-match="f7-ext-where">{x.where}</span>. Browse it in its own dashboard; {p.name} reaches
 							it with its{' '}
 							<Link
 								to="/$ws/apps/$id/$section"
@@ -218,7 +218,7 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 				</div>
 			))}
 			{place && (
-				<p data-v7="f7-kept" className="min-w-0 flex-1 basis-60 text-note leading-normal text-ink-3">
+				<p data-match="f7-kept" className="min-w-0 flex-1 basis-60 text-note leading-normal text-ink-3">
 					Kept through every deploy{backup.kept}. Reached by a small helper that mounts only that folder, as
 					the app’s own user, so it works while the app is stopped.
 				</p>
@@ -250,7 +250,7 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 	else main = <FolderView key={place.name} ws={w.id} place={place} dev={dev} backup={backup} />
 
 	return (
-		<div data-v7="files" className="grid min-w-0 grid-cols-1 gap-4">
+		<div data-match="files" className="grid min-w-0 grid-cols-1 gap-4">
 			{places.length > 0 && (
 				<Places cap={`On ${server}`}>
 					{places.map((x) => (
@@ -275,16 +275,16 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 function Nothing({ title, words }: { title: string; words: string }) {
 	return (
 		<section
-			data-v7="f7-empty"
+			data-match="f7-empty"
 			className="flex items-start gap-3.5 rounded-card border border-line bg-surface px-5.5 py-8.5 shadow-panel max-page:rounded-13 @max-dash-m/page:px-4"
 		>
 			<Glyph name="files" className="mt-0.5 text-ink-3" />
 			<div>
-				<p data-v7="f7-empty-t" className="font-semibold">
+				<p data-match="f7-empty-t" className="font-semibold">
 					{title}
 				</p>
 				{words && (
-					<p data-v7="f7-empty-c" className="mt-1 max-w-160 text-ui text-ink-2">
+					<p data-match="f7-empty-c" className="mt-1 max-w-160 text-ui text-ink-2">
 						{words}
 					</p>
 				)}
@@ -496,22 +496,22 @@ function FolderView({
 
 	return (
 		<section
-			data-v7="f7-main"
+			data-match="f7-main"
 			className="min-w-0 rounded-card border border-line bg-surface shadow-panel max-page:rounded-13"
 			aria-label={`Files in ${place.name}`}
 		>
 			<div
-				data-v7="f7-bar"
+				data-match="f7-bar"
 				className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5.5 py-3.75 @max-dash-m/page:px-4"
 			>
 				<nav
-					data-v7="fl-crumbs"
+					data-match="fl-crumbs"
 					aria-label="Folder"
 					className="flex min-w-0 flex-wrap items-center gap-1.5 text-ui"
 				>
 					<button
 						type="button"
-						data-v7={segs.length ? 'crumb-link' : 'crumb'}
+						data-match={segs.length ? 'crumb-link' : 'crumb'}
 						onClick={() => go('')}
 						className={cn(
 							'font-mono text-mono',
@@ -526,7 +526,7 @@ function FolderView({
 							<span className="text-ink-3">/</span>
 							<button
 								type="button"
-								data-v7={i < segs.length - 1 ? 'crumb-link' : 'crumb'}
+								data-match={i < segs.length - 1 ? 'crumb-link' : 'crumb'}
 								onClick={() => go(segs.slice(0, i + 1).join('/'))}
 								className={cn(
 									'font-mono text-mono',
@@ -539,12 +539,12 @@ function FolderView({
 						</span>
 					))}
 				</nav>
-				<span data-v7="f7-path" className="font-mono text-mono text-note text-ink-3 wrap-anywhere">
+				<span data-match="f7-path" className="font-mono text-mono text-note text-ink-3 wrap-anywhere">
 					{place.path}
 					{path ? `/${path}` : ''}
 				</span>
 				<span className="flex-1" />
-				<label data-v7="f7-q" className="relative block w-f7-q">
+				<label data-match="f7-q" className="relative block w-f7-q">
 					<Glyph
 						name="search"
 						size="sm"
@@ -563,7 +563,7 @@ function FolderView({
 						<Button
 							size="sm"
 							variant="outline"
-							data-v7="btn-folder"
+							data-match="btn-folder"
 							onClick={() => {
 								setNaming({ was: null, name: '' })
 								say('New folder', 'Type its name in the row that appears.', 'brand')
@@ -572,7 +572,7 @@ function FolderView({
 							<Glyph name="plus" size="sm" />
 							New folder
 						</Button>
-						<Button size="sm" data-v7="btn-upload" onClick={() => picker.current?.click()}>
+						<Button size="sm" data-match="btn-upload" onClick={() => picker.current?.click()}>
 							<Glyph name="upload" size="sm" />
 							Upload
 						</Button>
@@ -589,16 +589,16 @@ function FolderView({
 					</>
 				)}
 			</div>
-			<div data-v7="f7-grid" className={cn('grid grid-cols-1 align-start', opened && 'f7:grid-cols-f7-open')}>
+			<div data-match="f7-grid" className={cn('grid grid-cols-1 align-start', opened && 'f7:grid-cols-f7-open')}>
 				{/* biome-ignore lint/a11y/noStaticElementInteractions: dropping files is a shortcut for Upload. */}
 				<div
-					data-v7="f7-table"
+					data-match="f7-table"
 					className="min-w-0 border-t border-line"
 					onDragOver={(e) => writable && e.preventDefault()}
 					onDrop={drop}
 				>
 					<div
-						data-v7="f7-head"
+						data-match="f7-head"
 						aria-hidden="true"
 						className="grid min-h-9.5 grid-cols-f7 items-center gap-3.5 border-b border-line bg-fill px-5.5 text-fine font-medium text-ink-3 @max-dash-m/page:px-4"
 					>
@@ -609,7 +609,7 @@ function FolderView({
 					</div>
 					{naming?.was === null && <Row on={false}>{nameRow(null)}</Row>}
 					{folder.isError ? (
-						<p data-v7="f7-error" role="alert" className="px-4.5 py-7 text-center text-err-ink">
+						<p data-match="f7-error" role="alert" className="px-4.5 py-7 text-center text-err-ink">
 							Could not open {path ? path : place.name}.{' '}
 							{folder.error instanceof Error ? folder.error.message : 'The control server did not answer.'}{' '}
 							Nothing was changed.
@@ -626,7 +626,7 @@ function FolderView({
 								) : (
 									<button
 										type="button"
-										data-v7="f7-name"
+										data-match="f7-name"
 										onClick={() =>
 											e.kind === 'dir' ? go(inFolder(path, e.name)) : setOpen(open === e.name ? null : e.name)
 										}
@@ -647,19 +647,19 @@ function FolderView({
 										</span>
 									</button>
 								)}
-								<span data-v7="f7-size" className="tabular-nums">
+								<span data-match="f7-size" className="tabular-nums">
 									{e.kind === 'dir' ? '' : sizeWords(e.size)}
 								</span>
-								<span data-v7="f7-changed" className="max-rail:hidden">
+								<span data-match="f7-changed" className="max-rail:hidden">
 									{daysAgo(e.changed)}
 								</span>
-								<span data-v7="f7-acts" className="flex justify-end gap-0.5">
+								<span data-match="f7-acts" className="flex justify-end gap-0.5">
 									{dev && (
 										<button
 											type="button"
 											data-tip={`Download${e.kind === 'dir' ? ' as .tar.gz' : ''}`}
 											aria-label={`Download ${e.name}`}
-											data-v7="f7-dl"
+											data-match="f7-dl"
 											onClick={() => download(e)}
 											className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
 										>
@@ -672,7 +672,7 @@ function FolderView({
 												type="button"
 												aria-label="More"
 												aria-expanded={menu === e.name}
-												data-v7="f7-more"
+												data-match="f7-more"
 												onClick={(ev) => {
 													ev.stopPropagation()
 													setMenu(menu === e.name ? null : e.name)
@@ -684,7 +684,7 @@ function FolderView({
 											{menu === e.name && (
 												<div
 													role="menu"
-													data-v7="menu"
+													data-match="menu"
 													className="absolute top-8.5 right-0 z-40 min-w-55 rounded-13 bg-surface p-1.5 shadow-float"
 												>
 													<MenuItem
@@ -708,7 +708,7 @@ function FolderView({
 							</Row>
 						))
 					) : (
-						<p data-v7="f7-none" className="px-4.5 py-7 text-center text-ink-3">
+						<p data-match="f7-none" className="px-4.5 py-7 text-center text-ink-3">
 							{find ? 'Nothing here matches.' : 'This folder is empty. Drop files here, or Upload.'}
 						</p>
 					)}
@@ -732,7 +732,7 @@ function FolderView({
 				)}
 			</div>
 			<p
-				data-v7="f7-foot"
+				data-match="f7-foot"
 				className="border-t border-line px-5.5 py-3 text-note text-ink-3 @max-dash-m/page:px-4"
 			>
 				{writable ? 'Drop files anywhere on the list to upload them here. ' : ''}
@@ -795,11 +795,11 @@ export function wentThrough(sent: string[], of: number) {
 	return `${list} ${sent.length === 1 ? 'was' : 'were'} uploaded; the other ${of - sent.length === 1 ? 'one was' : `${of - sent.length} were`} not.`
 }
 
-/** One line of the folder (redesign/v7 .f7-row). */
+/** One line of the folder (the v7 drawing .f7-row). */
 function Row({ on, first, children }: { on: boolean; first?: boolean; children: ReactNode }) {
 	return (
 		<div
-			data-v7={on ? 'f7-row-on' : 'f7-row'}
+			data-match={on ? 'f7-row-on' : 'f7-row'}
 			className={cn(
 				'grid min-h-13 grid-cols-f7 items-center gap-3.5 border-t border-line px-5.5 text-more text-ink-2 hover:bg-fill @max-dash-m/page:px-4',
 				first && 'border-t-0',
@@ -811,7 +811,7 @@ function Row({ on, first, children }: { on: boolean; first?: boolean; children: 
 	)
 }
 
-/** One choice in a line's menu (redesign/v7 .menu button). */
+/** One choice in a line's menu (the v7 drawing .menu button). */
 function MenuItem({
 	icon,
 	bad,
@@ -827,7 +827,7 @@ function MenuItem({
 		<button
 			type="button"
 			role="menuitem"
-			data-v7="menu-item"
+			data-match="menu-item"
 			onClick={onClick}
 			className={cn(
 				'group/item flex min-h-8.5 w-full items-center gap-2.25 rounded-8 px-2.5 py-1.25 text-left text-ui',
@@ -840,7 +840,7 @@ function MenuItem({
 	)
 }
 
-/** A file opened beside the list (redesign/v7 .f7-open): a text file to edit and save, or a download. */
+/** A file opened beside the list (the v7 drawing .f7-open): a text file to edit and save, or a download. */
 function OpenFile({
 	ws,
 	place,
@@ -920,7 +920,7 @@ function OpenFile({
 		body = (
 			<>
 				<textarea
-					data-v7="f7-edit"
+					data-match="f7-edit"
 					spellCheck={false}
 					readOnly={!writable}
 					aria-label={`Contents of ${entry.name}`}
@@ -929,28 +929,28 @@ function OpenFile({
 					className="min-h-55 w-full resize-y rounded-10 border border-line bg-side p-3 font-mono text-note leading-edit text-ink"
 				/>
 				{stale && (
-					<p data-v7="f7-stale" role="alert" className="text-note text-err-ink">
+					<p data-match="f7-stale" role="alert" className="text-note text-err-ink">
 						{entry.name} changed since you opened it, so your text was not saved over it. Reload shows it as
 						it is now; copy your change first if you want to keep it.
 					</p>
 				)}
 				<div className="flex flex-wrap items-center gap-1.5">
 					{writable && !stale && (
-						<Button size="sm" data-v7="btn-save" disabled={busy} onClick={save}>
+						<Button size="sm" data-match="btn-save" disabled={busy} onClick={save}>
 							Save
 						</Button>
 					)}
 					{writable && stale && (
-						<Button size="sm" data-v7="btn-reload" onClick={reload}>
+						<Button size="sm" data-match="btn-reload" onClick={reload}>
 							Reload
 						</Button>
 					)}
-					<Button size="sm" variant="ghost" data-v7="btn-dl-text" onClick={onDownload}>
+					<Button size="sm" variant="ghost" data-match="btn-dl-text" onClick={onDownload}>
 						<Glyph name="download" size="sm" />
 						Download
 					</Button>
 					{writable && (
-						<span data-v7="f7-save-note" className="text-note text-ink-3">
+						<span data-match="f7-save-note" className="text-note text-ink-3">
 							The part reads it at once.
 						</span>
 					)}
@@ -960,11 +960,11 @@ function OpenFile({
 	else
 		body = (
 			<>
-				<p data-v7="f7-not-text" className="text-note text-ink-3">
+				<p data-match="f7-not-text" className="text-note text-ink-3">
 					{big ? 'Over 1 MB, so it is not shown here.' : 'Not text, so it is not shown here.'}
 				</p>
 				<div>
-					<Button size="sm" variant="outline" data-v7="btn-dl-file" onClick={onDownload}>
+					<Button size="sm" variant="outline" data-match="btn-dl-file" onClick={onDownload}>
 						<Glyph name="download" size="sm" />
 						Download
 					</Button>
@@ -973,11 +973,11 @@ function OpenFile({
 		)
 	return (
 		<aside
-			data-v7="f7-open"
+			data-match="f7-open"
 			aria-label={entry.name}
 			className="grid content-start gap-2.5 border-t border-line px-5.5 py-3.5 @max-dash-m/page:px-4 f7:border-l"
 		>
-			<div data-v7="f7-oh" className="flex flex-wrap items-center gap-2">
+			<div data-match="f7-oh" className="flex flex-wrap items-center gap-2">
 				<Glyph name="braces" size="sm" />
 				<b className="font-mono text-mono">{entry.name}</b>
 				<span className="text-note text-ink-3">
@@ -987,7 +987,7 @@ function OpenFile({
 				<button
 					type="button"
 					aria-label="Close"
-					data-v7="f7-close"
+					data-match="f7-close"
 					onClick={onClose}
 					className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
 				>

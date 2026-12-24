@@ -87,7 +87,7 @@ function StepBar({
 	children: ReactNode
 }) {
 	return (
-		<Panel v7="steps" label="How far it is" className="my-5 p-5.5 max-page:p-4">
+		<Panel match="steps" label="How far it is" className="my-5 p-5.5 max-page:p-4">
 			<ol aria-label="Steps" className="my-3.5 flex flex-wrap gap-3">
 				{STEPS.map((s, i) => {
 					const past = i < at || finished
@@ -95,7 +95,7 @@ function StepBar({
 					return (
 						<li
 							key={s}
-							data-v7={now ? 'step-now' : 'step'}
+							data-match={now ? 'step-now' : 'step'}
 							aria-current={now ? 'step' : undefined}
 							aria-label={past ? `${s}, done` : undefined}
 							className={cn(
@@ -141,19 +141,19 @@ function SettingsBack({ x }: { x: Restore }) {
 	const sub = 'text-note text-ink-3'
 	if (!x.settings)
 		return (
-			<p className={sub} data-v7="todo-sub">
+			<p className={sub} data-match="todo-sub">
 				{what}
 			</p>
 		)
 	if (x.settings.length === 0)
 		return (
-			<p className={sub} data-v7="todo-sub">
+			<p className={sub} data-match="todo-sub">
 				The backup’s settings are the same as today’s, so nothing changes.
 			</p>
 		)
 	return (
 		<>
-			<p className={sub} data-v7="todo-sub">
+			<p className={sub} data-match="todo-sub">
 				The backup’s settings differ from today’s in{' '}
 				{x.settings.length === 1 ? 'one place' : `${x.settings.length} places`}:
 			</p>
@@ -327,7 +327,7 @@ export function RestorePage({ id }: { id: string }) {
 			<header className="flex flex-wrap items-start justify-between gap-3.5">
 				<div className="min-w-0">
 					<div
-						data-v7="h1"
+						data-match="h1"
 						className="flex flex-wrap items-center gap-3 text-page font-hello tracking-title8"
 					>
 						<h1 className="break-words">Restore {name}</h1>
@@ -335,7 +335,7 @@ export function RestorePage({ id }: { id: string }) {
 							<StateWord tone={tone}>{label}</StateWord>
 						</span>
 					</div>
-					<p data-v7="lead" className="mt-1.5 text-ink-2">
+					<p data-match="lead" className="mt-1.5 text-ink-2">
 						From the backup of {when(x.pointAt)}. {lead}
 					</p>
 				</div>
@@ -378,7 +378,7 @@ export function RestorePage({ id }: { id: string }) {
 			)}
 
 			<div className="mt-1.5 grid grid-cols-1 gap-10 @min-restore-s/page:grid-cols-restore-s @min-restore/page:grid-cols-restore @min-restore/page:gap-14">
-				<Panel v7="restore-main" label="What is restored" className="p-5.5 max-page:p-4">
+				<Panel match="restore-main" label="What is restored" className="p-5.5 max-page:p-4">
 					<section aria-label="The test copy">
 						<H2 hint="A copy of the service on the restored data, beside the live one, at its own address. It is removed when you apply or discard.">
 							The test copy
@@ -386,7 +386,7 @@ export function RestorePage({ id }: { id: string }) {
 						{copyUp ? (
 							<ul className="mt-1.5">
 								<li
-									data-v7="line"
+									data-match="line"
 									className="flex min-h-13 items-center gap-3.5 py-2.5 @max-restore-s/page:flex-wrap"
 								>
 									<GlobeIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
@@ -495,7 +495,7 @@ export function RestorePage({ id }: { id: string }) {
 
 					{(x.state === 'ready' || x.state === 'applying') && (
 						<>
-							<section aria-label="What to put back" className="mt-11" data-v7="put-back">
+							<section aria-label="What to put back" className="mt-11" data-match="put-back">
 								<H2 hint="The parts chosen when the restore started. Apply puts back all of them.">
 									What to put back
 								</H2>
@@ -504,21 +504,21 @@ export function RestorePage({ id }: { id: string }) {
 										<li
 											key={p}
 											className="flex items-start gap-3 border-line py-3 not-first:border-t"
-											data-v7="todo"
+											data-match="todo"
 										>
 											<span
-												data-v7="tick"
+												data-match="tick"
 												className="mt-px grid size-4.5 shrink-0 place-items-center rounded-5 border border-brand bg-brand text-center text-knob transition-bg"
 												aria-hidden="true"
 											>
 												<CheckIcon className="size-3.5" strokeWidth={2.6} />
 											</span>
 											<div className="min-w-0">
-												<p data-v7="todo-title">{partWords(p)}</p>
+												<p data-match="todo-title">{partWords(p)}</p>
 												{p === 'settings' ? (
 													<SettingsBack x={x} />
 												) : (
-													<p className="text-note text-ink-3" data-v7="todo-sub">
+													<p className="text-note text-ink-3" data-match="todo-sub">
 														{p === 'volumes'
 															? 'Its files become the backup’s'
 															: 'Its data becomes the backup’s'}
@@ -533,7 +533,7 @@ export function RestorePage({ id }: { id: string }) {
 								</p>
 							</section>
 
-							<section aria-label="What Apply changes" className="mt-11" data-v7="apply-changes">
+							<section aria-label="What Apply changes" className="mt-11" data-match="apply-changes">
 								<H2>What Apply changes</H2>
 								<dl className="mt-1.5">
 									{(
@@ -558,7 +558,7 @@ export function RestorePage({ id }: { id: string }) {
 										<div
 											key={k}
 											className="flex items-baseline justify-between gap-4 border-line py-2.25 not-first:border-t"
-											data-v7="kv"
+											data-match="kv"
 										>
 											<dt className="shrink-0 text-ink-3">{k}</dt>
 											<dd className="min-w-0 text-right font-medium">{v}</dd>
@@ -576,13 +576,13 @@ export function RestorePage({ id }: { id: string }) {
 				</Panel>
 
 				<aside
-					data-v7="restore-side"
+					data-match="restore-side"
 					className="min-w-0 divide-y divide-line rounded-card border border-line bg-surface p-5.5 max-page:rounded-13 max-page:p-4"
 					aria-label="About this restore"
 				>
 					<div className="pb-3.5">
 						<p
-							data-v7="side-label"
+							data-match="side-label"
 							className="mb-0.75 flex items-center gap-1.25 text-more leading-4.5 font-badge-s text-ink-3"
 						>
 							Backup
