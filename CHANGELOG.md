@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.4] - 2026-12-24
+
+Bug fixes: links on other copies, held deploys, and previews. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **A deploy held for an address inside a default** (#1692), such as `${SITE_URL:-${PUBLIC_URL}}`, says the app has no address.
