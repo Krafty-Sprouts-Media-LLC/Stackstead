@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.3] - 2026-12-24
+
+Bug fixes: app addresses, the copy a page opens on, server figures and alerts. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **An app's pages open on production** (#2219). With another copy whose name sorts before it, such as `develop` or `pr-12`, Variables, Logs, Settings and the other tabs opened on that copy instead, and the Overview named it above production's own figures.
