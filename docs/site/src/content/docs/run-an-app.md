@@ -177,6 +177,17 @@ Pick the part in **Settings**, then open **Memory, CPU & copies**:
 - **No downtime**: on by default, so the new copy starts next to the old one. Turn it off only for apps that must never run twice, such as one using a SQLite file or a lock. Then Stackstead stops the old copy before starting the new one: a few seconds of downtime on each deploy.
 - **Time to finish before stopping** (under **Health & restarts**): how long a copy gets to finish open requests after it is asked to stop, before it is stopped hard. 30 s by default.
 
+## Stop and start an app
+
+**Owners and admins** can stop an app without deleting it: open the app, press the **More** button (the three dots), and choose **Stop**. To stop one part only, use its own settings, **Danger zone**.
+
+- Every part stops, the databases last. Each has its own stop time, up to 2 minutes, to finish.
+- Settings, variables, files, databases, addresses and backups are kept.
+- Visitors see "This site is not running right now." The site is not checked, and no alert says it is down.
+- Nothing starts it by itself: not a push, a new image, a deploy from CI, a schedule or a restart of the server. A deploy is refused and says why.
+
+**Start** takes the place of **Deploy** while the app is stopped. The app comes back as it ran before; changes waiting for a deploy still wait. If something was pushed while it was stopped, choose **Deploy** after it has started.
+
 ## Published ports
 
 Web traffic reaches the app through its address. For traffic that is not web, such as SMTP or MQTT, **Settings, Visitors** lists **Published ports**: ports opened on the server straight to the part, around the web proxy. Ports 80 and 443 belong to the web proxy; add an address instead on the **Addresses** tab (**Its addresses**, **Open Addresses**).

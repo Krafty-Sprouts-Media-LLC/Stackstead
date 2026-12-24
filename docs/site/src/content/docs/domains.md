@@ -97,7 +97,8 @@ It counts the addresses of the apps you can see. When Stackstead cannot read the
 - **Password**: when the app has a password, an address answers only to visitors who give it, and a password on the app protects its temporary address too, or the site would be open there. In an address's menu, **No password on this address** opens that one address on purpose; it then says *No password, on purpose*, and is recorded in Activity.
 - **Largest upload**: each address takes requests of up to 100 MB. Under the table, choose a larger limit (up to 1 GB) for an app that takes big uploads or imports. It applies to every address at once.
 - **Only this path** (under **More options** when adding an address): with `/api`, only addresses under `/api` reach this part. One address can be shared by parts of the same app this way: `count.example.com` on `web`, and `count.example.com` with only `/ingest` on `jobs`. The longest path wins, and the rest of the address goes to the part with no path. They share one certificate and one DNS record. An address can't be shared with another app.
-- **Remove** in an address's menu stops it reaching the app at once. Its DNS record is left as it is: remove it where the domain's DNS is kept. Its certificate is no longer renewed.
+- **Change the address** in the main domain's menu: add the new one, which becomes main, then remove the old one once the new one works.
+- **Remove** in an address's menu stops it reaching the app at once. Its DNS record is left as it is: remove it where the domain's DNS is kept. Its certificate is no longer renewed. Removing the main domain makes the app's next one main, or its Stackstead address.
 
 ## Connect Cloudflare
 
@@ -140,5 +141,7 @@ It says *Apps now get addresses under apps.example.com, for example web.apps.exa
 | `This token cannot edit DNS for example.com. Create one with Zone, DNS, Edit.` | Stackstead could not make records. | Add **Zone, DNS, Edit** to the token. |
 | `An app domain needs the Cloudflare connector (Settings, General), for its wildcard certificate.` | The app domain was not set. | Connect Cloudflare first. |
 | `apps.example.com is not in a domain connected to Cloudflare. Connect its zone in Settings, General first.` | The token does not cover that zone. | Use a token that covers it, then try again. |
+
+A site behind Cloudflare's proxy that answers **525** or **526** has no valid certificate on the server. Connect its Cloudflare zone (see [Connect Cloudflare](#connect-cloudflare)), or set its record to DNS only until the certificate is made.
 
 More in [Troubleshooting](/troubleshooting/).

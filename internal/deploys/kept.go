@@ -9,6 +9,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
@@ -66,12 +67,18 @@ func refuseKeptDirect(ctx context.Context, q db.Querier, req Request) error {
 		return err
 	}
 	became, ok := kept[*req.ServiceID]
-	if !ok {
-		return nil
-	}
 	s, err := services.Get(ctx, q, req.Actor, req.WorkspaceID, *req.ServiceID)
+	if errors.Is(err, projects.ErrNotFound) && !ok {
+		return nil // said where its parts are read
+	}
 	if err != nil {
 		return err
+	}
+	if !ok {
+		if s.Kind != services.KindDatabase && Stopped(s) {
+			return stoppedWords(ctx, q, s)
+		}
+		return nil
 	}
 	return keptRefusal(s.Name, became)
 }
@@ -84,8 +91,11 @@ func leaveKeptOut(ctx context.Context, q db.Querier, svcs []services.Service) ([
 		ids = append(ids, s.ID)
 	}
 	kept, err := KeptConverted(ctx, q, ids)
-	if err != nil || len(kept) == 0 {
+	if err != nil {
 		return svcs, err
+	}
+	if len(kept) == 0 {
+		return leaveStoppedOut(ctx, q, svcs)
 	}
 	out := make([]services.Service, 0, len(svcs))
 	var first services.Service
@@ -101,7 +111,7 @@ func leaveKeptOut(ctx context.Context, q db.Querier, svcs []services.Service) ([
 	if len(out) == 0 {
 		return nil, keptRefusal(first.Name, kept[first.ID])
 	}
-	return out, nil
+	return leaveStoppedOut(ctx, q, out)
 }
 
 // keptErr is the refusal of a deploy of kept parts only: the same invalid

@@ -231,6 +231,37 @@ function api(extra: Record<string, Reply | ((b: unknown) => Reply)> = {}) {
 }
 
 describe("an app's Overview, v10", () => {
+	// #2192: the menu stops the app after a question, and a stopped app has Start in Deploy's place.
+	it('stops the app from its menu, then offers Start', async () => {
+		let status = 'running'
+		const calls = api({
+			[`GET ${W}/projects/p1/map?env=e1`]: () => ({
+				body: { ...map, parts: map.parts.map((x) => ({ ...x, status })) },
+			}),
+			[`POST ${W}/environments/e1/stop`]: () => {
+				status = 'stopped'
+				return { body: { ok: true } }
+			},
+			[`POST ${W}/environments/e1/start`]: () => {
+				status = 'running'
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w1/apps/p1')
+		await screen.findAllByText('book.example.com')
+		await userEvent.click(screen.getByRole('button', { name: 'More' }))
+		expect(await screen.findByRole('menuitem', { name: 'Delete' })).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('menuitem', { name: 'Stop' }))
+		const ask = await screen.findByRole('alertdialog')
+		expect(ask).toHaveTextContent('databases, addresses and backups are kept')
+		await userEvent.click(within(ask).getByRole('button', { name: 'Stop Booking' }))
+		const start = await screen.findByRole('button', { name: 'Start' })
+		expect(screen.queryByRole('button', { name: /^Deploy/ })).not.toBeInTheDocument()
+		await userEvent.click(start)
+		await waitFor(() => expect(calls.some((c) => c.path.endsWith('/environments/e1/start'))).toBe(true))
+		expect(await screen.findByRole('button', { name: /^Deploy/ })).toBeInTheDocument()
+	})
+
 	it('puts what needs you first, as flat strips with the fix inside', async () => {
 		api({ [`GET ${W}/alerts?state=open`]: { body: { alerts: [alert] } } })
 		renderAt('/w1/apps/p1')

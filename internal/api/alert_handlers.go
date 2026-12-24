@@ -182,6 +182,10 @@ func (s *server) alertCount(w http.ResponseWriter, r *http.Request) {
 const checkScope = `from uptime_checks c join services sv on sv.id = c.service_id join environments en on en.id = sv.environment_id
 	where c.workspace_id = $1 and ($2::bool or en.project_id = any($3))`
 
+// noServerCert says the server's web proxy has no certificate that works for
+// a check's address (#2023).
+const noServerCert = `exists (select 1 from domains d where d.service_id = c.service_id and lower(d.host) = lower(c.address) and coalesce(d.cert ->> 'lastError', '') <> '')`
+
 func (s *server) listUptime(w http.ResponseWriter, r *http.Request) {
 	all, ids, err := s.visible(r)
 	if err != nil {
@@ -191,7 +195,8 @@ func (s *server) listUptime(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rows, err := s.Pool.Query(ctx, `select c.id, c.address, c.path, c.word, c.service_id, sv.name, c.cert_expires_at,
 			lr.at, lr.up, lr.status, lr.ms, lr.error,
-			exists (select 1 from alerts a where a.kind = 'site-down' and a.subject_id = c.id and a.state = 'open')
+			exists (select 1 from alerts a where a.kind = 'site-down' and a.subject_id = c.id and a.state = 'open'),
+			`+noServerCert+`, coalesce((sv.live_settings ->> 'paused')::boolean, false)
 		from uptime_checks c join services sv on sv.id = c.service_id join environments en on en.id = sv.environment_id
 		left join lateral (select at, up, status, ms, error from uptime_results where check_id = c.id order by at desc limit 1) lr on true
 		where c.workspace_id = $1 and ($2::bool or en.project_id = any($3))
@@ -212,14 +217,16 @@ func (s *server) listUptime(w http.ResponseWriter, r *http.Request) {
 		var up *bool
 		var status, ms *int
 		var lastErr *string
-		var down bool
-		if err := rows.Scan(&id, &address, &path, &word, &svc, &svcName, &certEnds, &at, &up, &status, &ms, &lastErr, &down); err != nil {
+		var down, noCert, stopped bool
+		if err := rows.Scan(&id, &address, &path, &word, &svc, &svcName, &certEnds, &at, &up, &status, &ms, &lastErr, &down, &noCert, &stopped); err != nil {
 			rows.Close()
 			WriteError(w, err, s.Logf)
 			return
 		}
 		state := "unknown"
 		switch {
+		case stopped:
+			state = "stopped" // someone stopped its part (#2192): not checked
 		case down:
 			state = "down"
 		case up != nil && *up:
@@ -228,7 +235,7 @@ func (s *server) listUptime(w http.ResponseWriter, r *http.Request) {
 			state = "failing" // one failure, being checked again
 		}
 		list = append(list, row{id: id, m: map[string]any{"id": id, "address": address, "path": path, "word": word, "serviceId": svc,
-			"serviceName": svcName, "certExpiresAt": certEnds, "state": state, "lastAt": at, "lastStatus": status, "lastMs": ms,
+			"serviceName": svcName, "certExpiresAt": certEnds, "certMissing": noCert, "state": state, "lastAt": at, "lastStatus": status, "lastMs": ms,
 			"lastError": lastErr, "days": []map[string]any{}}})
 	}
 	rows.Close()
@@ -282,8 +289,9 @@ func (s *server) getUptimeCheck(w http.ResponseWriter, r *http.Request) {
 	var address, path, word, svcName string
 	var svc uuid.UUID
 	var certEnds *time.Time
-	if err := s.Pool.QueryRow(ctx, `select c.address, c.path, c.word, c.service_id, sv.name, c.cert_expires_at `+checkScope+` and c.id = $4`,
-		workspaceFrom(r), all, ids, id).Scan(&address, &path, &word, &svc, &svcName, &certEnds); err != nil {
+	var noCert bool
+	if err := s.Pool.QueryRow(ctx, `select c.address, c.path, c.word, c.service_id, sv.name, c.cert_expires_at, `+noServerCert+` `+checkScope+` and c.id = $4`,
+		workspaceFrom(r), all, ids, id).Scan(&address, &path, &word, &svc, &svcName, &certEnds, &noCert); err != nil {
 		WriteError(w, errNotFound, s.Logf)
 		return
 	}
@@ -325,7 +333,7 @@ func (s *server) getUptimeCheck(w http.ResponseWriter, r *http.Request) {
 		incidents = append(incidents, map[string]any{"startedAt": started, "endedAt": ended, "cause": cause})
 	}
 	writeJSON(w, 200, map[string]any{"id": id, "address": address, "path": path, "word": word, "serviceId": svc, "serviceName": svcName,
-		"certExpiresAt": certEnds, "results": results, "incidents": incidents})
+		"certExpiresAt": certEnds, "certMissing": noCert, "results": results, "incidents": incidents})
 }
 
 func (s *server) listCheckins(w http.ResponseWriter, r *http.Request) {

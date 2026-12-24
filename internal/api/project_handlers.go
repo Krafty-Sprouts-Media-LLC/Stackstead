@@ -34,6 +34,10 @@ func (s *server) mountProjects(h func(string, http.HandlerFunc)) {
 	// 202: the parts restart one at a time in the background; Activity says how it went.
 	h("POST /api/v1/workspaces/{ws}/services/{id}/restart", act("service.restart", 202, map[string]string{"id": "serviceId"}))
 	h("POST /api/v1/workspaces/{ws}/environments/{id}/restart", act("environment.restart", 202, map[string]string{"id": "environmentId"}))
+	for _, what := range []string{"stop", "start"} { // an app's copy, or one part (#2192)
+		h("POST /api/v1/workspaces/{ws}/environments/{id}/"+what, act("environment."+what, 200, map[string]string{"id": "environmentId"}))
+		h("POST /api/v1/workspaces/{ws}/services/{id}/"+what, act("service."+what, 200, map[string]string{"id": "serviceId"}))
+	}
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/group", act("service.set_group", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/required-vars", act("service.set_required_vars", 200, map[string]string{"id": "serviceId"}))
 	h("PUT /api/v1/workspaces/{ws}/groups/{id}/release", act("group.set_release", 200, map[string]string{"id": "groupId"}))
@@ -71,8 +75,8 @@ func (s *server) runWithPath(w http.ResponseWriter, r *http.Request, name string
 func serviceSummary(x services.Service) map[string]any {
 	status := x.Status
 	switch {
-	case x.Kind == services.KindDatabase && x.Settings.Paused && !x.Settings.Held:
-		status = "stopped" // stopped from its Settings (#1034)
+	case x.Settings.Paused && !x.Settings.Held:
+		status = "stopped" // someone stopped it (#1034, #2192)
 	case x.Settings.Paused && x.Settings.Held, x.LiveSettings != nil && x.LiveSettings.Paused:
 		// Held by Stackstead (an upgrade, an import, a conversion, a
 		// switch), as the app's map says (#1716).

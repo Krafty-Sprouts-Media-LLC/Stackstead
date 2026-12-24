@@ -10,7 +10,7 @@
 // switch "No password on this address" in its menu.
 
 import { useQueries } from '@tanstack/react-query'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { MapPart } from '@/api/app-map'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
@@ -180,7 +180,8 @@ export function waitWords(a: Address | undefined): {
 		return {
 			intro:
 				a.dns.state === 'proxied-cloudflare'
-					? `${a.host} already goes through Cloudflare’s proxy: nothing to add.`
+					? // The proof over port 80 can fail behind the proxy; through DNS it does not (#2023).
+						`${a.host} already goes through Cloudflare’s proxy: nothing to add. If the certificate is not made in a few minutes, connect its Cloudflare zone in Settings, General, or set its record to DNS only until it is.`
 					: `${a.host}’s DNS already points to this server: nothing to add.`,
 			record: null,
 			copy: null,
@@ -243,6 +244,9 @@ export function AppDomains({
 	const [checking, setChecking] = useState<string | null>(null)
 	const [menu, setMenu] = useState<string | null>(null)
 	const [removing, setRemoving] = useState<Line | null>(null)
+	// The main domain being changed for another (#2005): the new one is added first, then this one goes.
+	const [changing, setChanging] = useState<Line | null>(null)
+	const addBox = useRef<HTMLInputElement>(null)
 	const [view, setView] = useState<'public' | 'internal'>('public')
 
 	useEffect(() => {
@@ -345,6 +349,24 @@ export function AppDomains({
 				: 'Stackstead’s proxy applies it at once. No deploy.',
 		)
 
+	/** What visitors land on once l, a main domain, is gone: as the server chooses it (promoteNext). */
+	const nextMain = (l: Line) => {
+		const rest = lines.filter((x) => x.part.id === l.part.id && fullName(x.a) !== fullName(l.a))
+		return (
+			rest.find((x) => x.a.kind === 'own' && !pathOf(x.a) && !x.a.host.startsWith('*.')) ??
+			rest.find((x) => x.a.kind === 'temporary')
+		)?.a.host
+	}
+
+	const change = (l: Line) => {
+		setChanging(l)
+		setPartPick(l.part.id)
+		setMakeMain(true)
+		setChecking(null)
+		// The add row comes back when a domain was being waited for.
+		setTimeout(() => addBox.current?.focus())
+	}
+
 	const setLimit = async (bytes: number) => {
 		try {
 			await Promise.all(
@@ -379,6 +401,7 @@ export function AppDomains({
 				},
 			})
 			setHost('')
+			setChanging(null)
 			setOnly('')
 			setWww(false)
 			setHttps(true)
@@ -423,6 +446,7 @@ export function AppDomains({
 						className="flex flex-wrap items-center gap-x-4.5 gap-y-3 border-t border-line px-4.5 py-3 @max-stage-s:gap-2.5"
 					>
 						<input
+							ref={addBox}
 							aria-label="Add a domain"
 							placeholder="Add a domain: app.example.com"
 							autoComplete="off"
@@ -526,6 +550,22 @@ export function AppDomains({
 									</Tick>
 								</div>
 							</div>
+						)}
+						{changing && (
+							<p className="w-full text-note text-ink-2">
+								Add the new address here. Visitors to {changing.a.host} are sent to it once it works; then
+								remove {changing.a.host}.{' '}
+								<button
+									type="button"
+									className="font-medium text-brand hover:underline"
+									onClick={() => {
+										setChanging(null)
+										setMakeMain(null)
+									}}
+								>
+									Keep {changing.a.host}
+								</button>
+							</p>
 						)}
 						{error && (
 							<div className="w-full">
@@ -638,6 +678,18 @@ export function AppDomains({
 										>
 											<Glyph name="copy" size="sm" />
 										</button>
+										{/* A main domain can be changed or removed like any other (#2005). */}
+										{admin && own && !pathOf(a) && (
+											<RowMenu open={menu === key} set={(o) => setMenu(o ? key : null)}>
+												<MenuItem icon="pencil" onClick={() => change(l)}>
+													Change the address
+												</MenuItem>
+												<div className="my-1.25 h-px bg-line" />
+												<MenuItem icon="trash" bad onClick={() => setRemoving(l)}>
+													Remove
+												</MenuItem>
+											</RowMenu>
+										)}
 									</>
 								) : owner && a.kind === 'kept' ? (
 									<Button size="sm" variant="ghost" onClick={() => setRemoving(l)}>
@@ -650,70 +702,50 @@ export function AppDomains({
 												Make main
 											</Button>
 										)}
-										<span className="relative">
-											<button
-												type="button"
-												aria-label="More"
-												aria-expanded={menu === key}
-												onClick={(e) => {
-													e.stopPropagation()
-													setMenu(menu === key ? null : key)
-												}}
-												className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
-											>
-												<Glyph name="more" />
-											</button>
-											{menu === key && (
-												<div
-													role="menu"
-													data-v7="menu"
-													className="absolute top-8.5 right-0 z-40 w-max min-w-55 rounded-13 bg-surface p-1.5 shadow-float"
+										<RowMenu open={menu === key} set={(o) => setMenu(o ? key : null)}>
+											{pathOf(a) ? (
+												<MenuItem icon="copy" onClick={() => copy(`https://${fullName(a)}`)}>
+													Copy the address
+												</MenuItem>
+											) : (
+												<MenuItem
+													icon="arrow"
+													onClick={() => void setRole(l, role === 'redirect' ? 'serves' : 'redirect')}
 												>
-													{pathOf(a) ? (
-														<MenuItem icon="copy" onClick={() => copy(`https://${fullName(a)}`)}>
-															Copy the address
-														</MenuItem>
-													) : (
-														<MenuItem
-															icon="arrow"
-															onClick={() => void setRole(l, role === 'redirect' ? 'serves' : 'redirect')}
-														>
-															{role === 'redirect'
-																? 'Serve the app here too'
-																: 'Send visitors to the main address'}
-														</MenuItem>
-													)}
-													{canSwitch && own && (
-														<MenuItem
-															icon={own.noPassword ? 'lock' : 'globe'}
-															checked={!!own.noPassword}
-															onClick={() =>
-																void run(
-																	`/domains/${own.id}/no-password`,
-																	{ on: !own.noPassword },
-																	own.noPassword
-																		? `${a.host} asks for the app’s password again`
-																		: `${a.host} has no password now`,
-																	own.noPassword
-																		? 'Like the other addresses.'
-																		: 'On purpose: anyone with the address can open it. The other addresses keep the app’s password.',
-																)
-															}
-														>
-															No password on this address
-														</MenuItem>
-													)}
-													{own && (
-														<>
-															<div className="my-1.25 h-px bg-line" />
-															<MenuItem icon="trash" bad onClick={() => setRemoving(l)}>
-																Remove
-															</MenuItem>
-														</>
-													)}
-												</div>
+													{role === 'redirect'
+														? 'Serve the app here too'
+														: 'Send visitors to the main address'}
+												</MenuItem>
 											)}
-										</span>
+											{canSwitch && own && (
+												<MenuItem
+													icon={own.noPassword ? 'lock' : 'globe'}
+													checked={!!own.noPassword}
+													onClick={() =>
+														void run(
+															`/domains/${own.id}/no-password`,
+															{ on: !own.noPassword },
+															own.noPassword
+																? `${a.host} asks for the app’s password again`
+																: `${a.host} has no password now`,
+															own.noPassword
+																? 'Like the other addresses.'
+																: 'On purpose: anyone with the address can open it. The other addresses keep the app’s password.',
+														)
+													}
+												>
+													No password on this address
+												</MenuItem>
+											)}
+											{own && (
+												<>
+													<div className="my-1.25 h-px bg-line" />
+													<MenuItem icon="trash" bad onClick={() => setRemoving(l)}>
+														Remove
+													</MenuItem>
+												</>
+											)}
+										</RowMenu>
 									</>
 								) : null
 							}
@@ -958,7 +990,7 @@ export function AppDomains({
 						? `Visitors to it get nothing from ${app} any more. Links to it stop working; the part keeps its own address.`
 						: removing && lines.some((l) => l.a.host === removing.a.host && l.a !== removing.a)
 							? `Visitors to it get nothing from ${removing.part.name} any more. The rest of ${removing.a.host} is not touched.`
-							: `Visitors to it get nothing from ${app} any more. Its DNS record is left as it is; remove it where the domain’s DNS is kept.`
+							: `${removing && roleOf(removing.a) === 'main' && nextMain(removing) ? `${nextMain(removing)} becomes the main address of ${removing.part.name}. ` : ''}Visitors to it get nothing from ${app} any more. Its DNS record is left as it is; remove it where the domain’s DNS is kept.`
 				}
 				action="Remove"
 				onConfirm={async () => {
@@ -974,7 +1006,15 @@ export function AppDomains({
 					if (removing?.a.kind !== 'own') return
 					await api(`${wsPath(w.id)}/domains/${removing.a.id}`, { method: 'DELETE' })
 					const shared = lines.some((l) => l.a.host === removing.a.host && l.a !== removing.a)
-					say(`${fullName(removing.a)} removed`, shared ? undefined : 'Its certificate is no longer renewed.')
+					const next = roleOf(removing.a) === 'main' ? nextMain(removing) : undefined
+					say(
+						`${fullName(removing.a)} removed`,
+						next
+							? `${next} is the main address now.`
+							: shared
+								? undefined
+								: 'Its certificate is no longer renewed.',
+					)
 					await refresh()
 				}}
 			/>
@@ -987,6 +1027,43 @@ const PANEL = '@container min-w-0 rounded-card border border-line bg-surface sha
 
 /** A field of More options, as the add row's own. */
 const FIELD = 'h-9 rounded-9 bg-surface px-2.75 shadow-edge transition-edge outline-none focus:shadow-focus'
+
+/** The … of an address's row. */
+function RowMenu({
+	open,
+	set,
+	children,
+}: {
+	open: boolean
+	set: (open: boolean) => void
+	children: ReactNode
+}) {
+	return (
+		<span className="relative">
+			<button
+				type="button"
+				aria-label="More"
+				aria-expanded={open}
+				onClick={(e) => {
+					e.stopPropagation()
+					set(!open)
+				}}
+				className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+			>
+				<Glyph name="more" />
+			</button>
+			{open && (
+				<div
+					role="menu"
+					data-v7="menu"
+					className="absolute top-8.5 right-0 z-40 w-max min-w-55 rounded-13 bg-surface p-1.5 shadow-float"
+				>
+					{children}
+				</div>
+			)}
+		</span>
+	)
+}
 
 /** One yes or no of More options. */
 function Tick({ on, set, children }: { on: boolean; set: (on: boolean) => void; children: ReactNode }) {

@@ -38,7 +38,7 @@ func postgres(t *testing.T, d *docker.Driver, run string) func(ctx context.Conte
 	}
 	name := "ss-test-pg-" + run
 	t.Cleanup(func() {
-		_, _ = raw.ContainerRemove(context.Background(), name, client.ContainerRemoveOptions{Force: true})
+		_, _ = raw.ContainerRemove(context.Background(), name, client.ContainerRemoveOptions{Force: true, RemoveVolumes: true})
 		_ = raw.Close()
 	})
 	c, err := raw.ContainerCreate(ctx, client.ContainerCreateOptions{Name: name, Config: &container.Config{Image: "postgres:18",
