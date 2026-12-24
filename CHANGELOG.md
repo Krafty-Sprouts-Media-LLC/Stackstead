@@ -11,14 +11,23 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### Changes
 
-- **Stop and Start an app** (#2192), or one part of it, from its menu or its settings. Its files, databases, settings, addresses and backups are kept, visitors are told the site is not running, and only Start runs it again. Before, **Stop or delete** could only delete.
-- **A main domain can be changed or removed** from its own menu (#2005). Removing it says which address becomes the main one.
-- **A scheduled part shows its runs** (#2003): the last one, the next one, and the output of one that failed. Before, it said Failing, with no numbers and no way to its output.
-- **A site behind Cloudflare that answers 525** says why and what to do (#2023), and its certificate is read on your server, not from Cloudflare.
 - **Deploy only tagged versions** (#1843): give an app a pattern such as `v*` in **Settings**, **Code & build**, and only a tag that matches it builds and deploys. A push alone then does nothing, so a private repository spends no GitHub minutes on it. Without a pattern, every push deploys, as before. For an app that builds on GitHub, choose **Open the pull request again** afterwards and merge it.
 - **What each app keeps on a server's disk** (#2193): the largest are named under **Disk space**, and **See each app** lists every one, with its volumes and databases, and what deleted apps left. The helper must be updated first.
 - **Older images of your apps** that Stackstead has no record of downloading, such as those of deploys that failed before 2.20.1, are listed apart, and removed only when you say so (#2083).
 - **A server that has used all of Docker's address ranges** still starts new apps (#2026): Stackstead then gives a network a small range of its own.
+
+## [2.21.0] - 2026-12-24
+
+Stop and start an app, and fixes for main domains, scheduled parts, Cloudflare's 525 and the terminal. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+### Changes
+
+- **Stop and Start an app** (#2192), or one part of it, from its menu or its settings. Its files, databases, settings, addresses and backups are kept, visitors are told the site is not running, and only Start runs it again. Before, **Stop or delete** could only delete.
+- **A main domain can be changed or removed** from its own menu (#2005). Removing it says which address becomes the main one.
+- **A scheduled part shows its runs** (#2003): the last one, the next one, and the output of one that failed. Before, it said Failing, with no numbers and no way to its output.
+- **A site behind Cloudflare that answers 525** says why and what to do (#2023), and its certificate is read on your server, not from Cloudflare.
 - **The terminal's cursor** no longer sits in the middle of the first prompt (#2191).
 
 ## [2.20.2] - 2026-12-24
