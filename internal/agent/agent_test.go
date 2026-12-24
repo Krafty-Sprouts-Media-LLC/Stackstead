@@ -784,6 +784,55 @@ func TestRun_AHungDockerStopsHeartbeating(t *testing.T) {
 	}
 }
 
+// #2002: a listing that never answers costs one round of figures, not the
+// server's own figures from then on.
+func TestRun_AHungDockerDoesNotStopTheFigures(t *testing.T) {
+	// The report has its own limit, and figures are sent after it.
+	oldS, oldA := agent.SampleTimeout, agent.ActualTimeout
+	agent.SampleTimeout, agent.ActualTimeout = 200*time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() { agent.SampleTimeout, agent.ActualTimeout = oldS, oldA })
+	d := &slowList{fakeDocker: newFakeDocker(), release: make(chan struct{})} // honours ctx
+	var once sync.Once
+	t.Cleanup(func() { once.Do(func() { close(d.release) }) })
+	d.hang.Store(true)
+	b, id := runWithDocker(t, d)
+	waitFor(t, "the server's figures while Docker hangs", 10*time.Second, func() bool {
+		var n int
+		_ = b.pool.QueryRow(context.Background(), `select count(*) from server_metrics where server_id = $1`, id).Scan(&n)
+		return n > 0
+	})
+}
+
+// askedProxy counts how often it is asked how it is doing.
+type askedProxy struct {
+	agent.ProxyApplier
+	asked atomic.Int32
+}
+
+func (p *askedProxy) State(context.Context) (bool, string, []proto.CertState) {
+	p.asked.Add(1)
+	return true, "", nil
+}
+
+// #2002: a report with no listing is not sent, so nothing else is asked for it.
+func TestActualWithin_AsksNothingMoreWithoutAListing(t *testing.T) {
+	d := &slowList{fakeDocker: newFakeDocker(), release: make(chan struct{})}
+	rec, err := agent.NewReconciler(d, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &askedProxy{}
+	rec.Proxy = p
+	d.hang.Store(true)
+	if _, ok := rec.ActualWithin(context.Background(), 20*time.Millisecond, time.Second); ok || p.asked.Load() != 0 {
+		t.Fatalf("ok = %v, proxy asked %d times; want neither", ok, p.asked.Load())
+	}
+	d.hang.Store(false)
+	if _, ok := rec.ActualWithin(context.Background(), time.Second, time.Second); !ok || p.asked.Load() != 1 {
+		t.Fatalf("ok = %v, proxy asked %d times; want one report", ok, p.asked.Load())
+	}
+}
+
 // stoppedList is a Docker that answers at once that it is not running, as a
 // stopped dockerd does (#1961).
 type stoppedList struct {

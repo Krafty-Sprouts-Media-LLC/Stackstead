@@ -143,7 +143,7 @@ func planMove(ctx context.Context, q db.Querier, r Resolver, ws, project, to uui
 			return plan, nil, err
 		}
 		for _, s := range parts {
-			if s.Kind != services.KindApp || s.Settings.Port == 0 || s.Settings.Schedule != "" {
+			if !hasAddress(s) {
 				continue
 			}
 			places = append(places, partPlace{svc: s, copyName: c.name, ip: addr, beforeSlot: c.before, afterSlot: c.after})
@@ -341,7 +341,7 @@ func keptHost(label, appDomain string, ip net.IP) string {
 
 // keptHosts are the kept addresses s answers at beside its own (#1351).
 func keptHosts(ctx context.Context, q db.Querier, s services.Service) []string {
-	if s.Kind != services.KindApp || s.Settings.Port == 0 || s.Settings.Schedule != "" {
+	if !hasAddress(s) {
 		return nil
 	}
 	labels := keptLabels(ctx, q, s)

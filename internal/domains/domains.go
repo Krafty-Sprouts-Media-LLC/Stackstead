@@ -118,7 +118,7 @@ func Temporary(ctx context.Context, q db.Querier, s services.Service) string {
 // TemporaryRecord is TemporaryWithNote, and the app-domain name whose
 // record the owner removed at Cloudflare, to offer adding it back (#1249).
 func TemporaryRecord(ctx context.Context, q db.Querier, s services.Service) (host, note, addBack string) {
-	if s.Kind != services.KindApp || s.Settings.Port == 0 || s.Settings.Schedule != "" {
+	if !hasAddress(s) {
 		return "", "", ""
 	}
 	slot, ip, _ := where(ctx, q, s)

@@ -6,6 +6,7 @@ package alerts_test
 
 import (
 	"context"
+	"math"
 	"math/rand/v2"
 	"strings"
 	"testing"
@@ -312,6 +313,22 @@ func TestGrowthUncappedCopiesShareTheServer(t *testing.T) {
 				t.Fatalf("words: %q", what)
 			}
 		}
+	}
+}
+
+// A copy that fills and levels off is no part of what runs its server out:
+// beside two of them, a slow leak five days away stays quiet (#1387).
+func TestGrowthLeavesOutCopiesThatLevelOff(t *testing.T) {
+	t0 := day0.Add(24 * time.Hour)
+	w := newRWorld(t)
+	report := w.memServer(t, w.server, "edge-01", 16<<30, 10<<30)
+	fills := func(at time.Time) float64 { return 500 + 1500*(1-math.Exp(-max(since(at, t0), 0)/4)) }
+	for name, mb := range map[string]func(time.Time) float64{copy1: leaksFrom(t0), copy2: fills, copy3: fills} {
+		w.copyRows(t, copyRun{container: name, started: day0, to: t0.Add(13 * time.Hour), mb: mb})
+	}
+	if at := w.checks(t, day0, t0.Add(12*time.Hour), report); !at.IsZero() {
+		what, _ := w.words(t, alerts.KindMemoryGrowing)
+		t.Fatalf("opened at %s: %q", at, what)
 	}
 }
 

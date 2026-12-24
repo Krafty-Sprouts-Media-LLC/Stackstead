@@ -10,7 +10,7 @@ import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from 'react'
 import { alertsQuery } from '@/api/alerts'
 import { appMapQuery } from '@/api/app-map'
-import { type Project, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
+import { copyNamed, mainEnv, type Project, projectsQuery, workspaceDeploymentsQuery } from '@/api/apps'
 import { controlInfoQuery } from '@/api/updates'
 import { useMe } from '@/auth/session'
 import { Dot, type DotTone } from '@/components/dot'
@@ -290,11 +290,11 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 	const settings = !!useShownSettings().menu
 	const list = projects.data ?? []
 	const app = list.find((p) => p.slug === id || p.id === id)
-	const env = app?.environments.find((e) => e.production) ?? app?.environments[0]
+	const env = app && mainEnv(app)
 	const name = app?.name ?? (projects.data ? 'Not found' : '')
 	const search = useRouterState({ select: (r) => r.location.search as { env?: string; part?: string } })
 	const asked = search.env
-	const copy = app?.environments.find((e) => e.name === asked) ?? env
+	const copy = app && copyNamed(app, asked)
 	const shownEnv = copy?.name
 	const role = useMe().data?.workspaces.find((x) => x.id === ws || x.uuid === ws || x.slug === ws)?.role
 	const dev = !!role && atLeast(role, 'developer')
@@ -319,7 +319,7 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 				line={shownEnv}
 				options={list.map((p: Project) => {
 					const slug = p.slug ?? p.id
-					const main = p.environments.find((e) => e.production) ?? p.environments[0]
+					const main = mainEnv(p)
 					return {
 						key: p.id,
 						name: p.name,

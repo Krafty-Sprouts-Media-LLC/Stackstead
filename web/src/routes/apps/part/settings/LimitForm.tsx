@@ -6,7 +6,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { toast } from 'sonner'
-import type { Project } from '@/api/apps'
+import { mainEnv, type Project } from '@/api/apps'
 import { addLimit, changeLimit, type LimitBody, type LimitMeasure } from '@/api/limits'
 import { FormError } from '@/auth/layout'
 import { Choice } from '@/components/form'
@@ -40,10 +40,10 @@ const MEASURES: Record<LimitMeasure, { noun: string; pick: string; unit: string 
 
 const PART_MEASURES: LimitMeasure[] = ['cpu_pct', 'mem_pct']
 
-/** A limit's draft with nothing chosen yet: the app's first copy, requests above, 5 minutes. */
+/** A limit's draft with nothing chosen yet: the app's main copy, requests above, 5 minutes. */
 export function emptyLimit(p: Project, environmentId?: string): LimitDraft {
 	return {
-		environmentId: environmentId ?? p.environments[0]?.id ?? '',
+		environmentId: environmentId ?? mainEnv(p)?.id ?? '',
 		serviceId: null,
 		measure: 'requests',
 		direction: 'above',

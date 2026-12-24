@@ -8,7 +8,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { alertsQuery } from '@/api/alerts'
 import { appMapQuery, DATA_ROLES } from '@/api/app-map'
-import { type Environment, type Project, workspaceDeploymentsQuery } from '@/api/apps'
+import { copyNamed, type Environment, type Project, workspaceDeploymentsQuery } from '@/api/apps'
 import { restartEnvironment } from '@/api/restart'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Dot, type DotTone } from '@/components/dot'
@@ -72,7 +72,7 @@ export function AppTop({
 	const navigate = useNavigate()
 	const assistant = useOptionalAssistant()
 	const envs = p.environments
-	const current = envs.find((e) => e.name === env) ?? envs[0]
+	const current = copyNamed(p, env)
 	const map = useQuery(appMapQuery(w.id, p.id, current?.id))
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const alerts = useQuery(alertsQuery(w.id))

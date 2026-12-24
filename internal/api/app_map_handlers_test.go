@@ -448,6 +448,11 @@ func TestAppMapJobRuns(t *testing.T) {
 	if parts["web"]["lastRun"] != nil || parts["web"]["nextRun"] != nil {
 		t.Fatalf("web = %v, want no runs: it is not scheduled", parts["web"])
 	}
+	// A schedule saved and not deployed does not make what runs a job (#1763).
+	mustExec(t, e, `update services set live_settings = settings, settings = settings || '{"schedule": "0 5 * * *"}' where environment_id = $1 and name = 'web'`, envID)
+	if _, out = e.do(c, "GET", base+"/projects/"+project+"/map", nil); mapParts(t, out)["web"]["nextRun"] != nil {
+		t.Fatalf("web = %v, want no next run before the schedule is deployed", mapParts(t, out)["web"])
+	}
 }
 
 // #814: a part with a port and no domain of its own is reached by its

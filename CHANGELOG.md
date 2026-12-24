@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- **An app's pages open on production** (#2219). With another copy whose name sorts before it, such as `develop` or `pr-12`, Variables, Logs, Settings and the other tabs opened on that copy instead, and the Overview named it above production's own figures.
+- **The assistant knows which server you are looking at** (#2220) when you ask from a server's page.
+- **A running app keeps its address until you deploy** (#1763). Saving a schedule for it, or taking its port away, took its Stackstead address and DNS record down at once, before any deploy. The app map also showed it as a scheduled job already.
+- **One container that levels off no longer hides or raises a growth alert for the others on its server** (#1387).
+- **A Docker that hangs no longer stops a server's processor, memory and disk figures for good** (#2002), and the helper's report no longer waits on the proxy and the builder as well.
+- **Times such as "60 minutes ago" and "48 hours ago" read "1 hour ago" and "2 days ago"** (#2002).
+- **A one-line command taken from another service of a Compose file with `extends`** (#1451) keeps a value that holds spaces in one piece.
+
 ## [3.1.2] - 2026-12-24
 
 Bug fixes: Compose imports, a server's security updates, and messages. Update with the **Update** button; helpers update themselves.

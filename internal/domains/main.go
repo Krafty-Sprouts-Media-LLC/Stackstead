@@ -249,7 +249,7 @@ func registerMainAddress(reg *actions.Registry, push func(context.Context, uuid.
 			}
 			var summary string
 			if in.ID == uuid.Nil {
-				if s.Kind != services.KindApp || s.Settings.Port == 0 || s.Settings.Schedule != "" {
+				if !hasAddress(s) {
 					return actions.Result{}, actions.Invalid(s.Name + " has no Stackstead address: it needs a port, in its settings.")
 				}
 				host = "its Stackstead address"
