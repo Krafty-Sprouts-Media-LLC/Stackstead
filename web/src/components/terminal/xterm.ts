@@ -9,6 +9,13 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { themeColour } from './colour'
 
+/**
+ * Narrower than this is a page still settling, not a terminal (a 320 px phone has over 25). xterm keeps
+ * its cursor inside a narrower screen and does not move it back when the screen widens, so one fit to
+ * such a box leaves the cursor in the middle of the prompt (#2191).
+ */
+export const MIN_COLS = 20
+
 /** What the page needs from the terminal on screen. */
 export type Screen = {
 	write: (data: string) => void
@@ -16,8 +23,8 @@ export type Screen = {
 	onData: (cb: (data: string) => void) => void
 	/** Sees each key first; return false to keep it from the shell. */
 	onKey: (cb: (e: KeyboardEvent) => boolean) => void
-	/** Fits the terminal to its box; returns its size. */
-	fit: () => { cols: number; rows: number }
+	/** Fits the terminal to its box; returns its size, or null while the box is too narrow to be real. */
+	fit: () => { cols: number; rows: number } | null
 	focus: () => void
 	hasSelection: () => boolean
 	getSelection: () => string
@@ -91,9 +98,11 @@ export function makeScreen(el: HTMLElement): Screen {
 		onKey: (cb) => term.attachCustomKeyEventHandler(cb),
 		fit: () => {
 			try {
+				const to = fit.proposeDimensions()
+				if (!to || !(to.cols >= MIN_COLS)) return null
 				fit.fit()
 			} catch {
-				// not laid out yet
+				return null // not laid out yet
 			}
 			return { cols: term.cols, rows: term.rows }
 		},
