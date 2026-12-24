@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils'
 import { hueOf, type OrbitPart } from '@/routes/apps/orbit'
 import { InsidePanel } from '@/routes/apps/part/database/Inside'
 import { mysqlLike } from '@/routes/apps/part/database/queries'
+import { LastRuns } from '@/routes/apps/part/LastRuns'
 import { fmt, PartIcon, partState, peakLine } from '@/routes/apps/parts-map'
 
 const BTN = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong bg-surface')
@@ -78,7 +79,9 @@ export function PartInspector({
 	}, [looking])
 	const st = partState(part)
 	const own = !part.outside
-	const day = useQuery({ ...serviceMetricsQuery(ws, part.id, '24h'), enabled: own })
+	// A scheduled part is up only for a run: its runs say how it does, not its CPU or memory (#2003).
+	const job = own && part.role === 'job'
+	const day = useQuery({ ...serviceMetricsQuery(ws, part.id, '24h'), enabled: own && !job })
 	const db = part.kind === 'database'
 	const look = canLookInside(part, developer, owner)
 	const q = encodeURIComponent(part.name) + (env ? `&env=${encodeURIComponent(env)}` : '')
@@ -121,7 +124,7 @@ export function PartInspector({
 			<dl className="px-5.5 @max-dash-m/page:px-4">
 				{part.outside ? (
 					<Row name="Provider">{part.where ?? 'Off the server'}</Row>
-				) : (
+				) : job ? null : (
 					<>
 						<Row name="CPU">{sampled ? `${Math.round(part.cpuPct ?? 0)}%` : <NotRead />}</Row>
 						<Row name="Memory">{sampled || part.memBytes ? memory : <NotRead />}</Row>
@@ -141,7 +144,13 @@ export function PartInspector({
 				)}
 			</dl>
 
-			{own && (
+			{job && (
+				<div className="px-5.5 @max-dash-m/page:px-4">
+					<LastRuns ws={ws} part={part} href={tab('deployments')} />
+				</div>
+			)}
+
+			{own && !job && (
 				<div
 					style={{ '--hue': hueOf(part) } as CSSProperties}
 					className="mx-5.5 mt-3 mb-0.5 @max-dash-m/page:mx-4"

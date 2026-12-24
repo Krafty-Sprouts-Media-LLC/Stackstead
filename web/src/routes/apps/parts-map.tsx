@@ -74,11 +74,19 @@ export function troubleNote(p: ShownPart, tone: DotTone): string | undefined {
 	return undefined
 }
 
-/** A scheduled job whose container is up only for a run: between runs it waits (#1712). */
-const waits = (p: MapPart) => p.role === 'job' && p.status === 'running'
+/** What an alert or a failed deploy turns a part's status into (shownParts). */
+const MARKED = ['failed', 'warning']
+
+/**
+ * A scheduled job whose container is up only for a run: between runs it waits (#1712). One whose last
+ * run failed is no part that keeps failing, whatever its alert says (#2003).
+ */
+const waits = (p: MapPart) =>
+	p.role === 'job' &&
+	(p.status === 'running' || (MARKED.includes(p.status) && !!p.lastRun && !ranOk(p.lastRun)))
 
 /** A run went well: by how it ended, else by its exit code (#1716). */
-const ranOk = (r: NonNullable<MapPart['lastRun']>) =>
+export const ranOk = (r: NonNullable<MapPart['lastRun']>) =>
 	r.outcome ? r.outcome === 'succeeded' : r.exitCode === 0
 
 /**
@@ -86,7 +94,7 @@ const ranOk = (r: NonNullable<MapPart['lastRun']>) =>
  * skipped run first ("Run skipped 2 min ago; last run OK 3 h ago; …"): the one
  * before was still going, or the app was moving (#1716).
  */
-function runLine(p: MapPart): string {
+export function runLine(p: MapPart): string {
 	const r = p.lastRun
 	const last = !r
 		? 'Not run yet'
@@ -111,7 +119,10 @@ function runLine(p: MapPart): string {
 /** A part's state in a word, and its tone. */
 export function partState(p: MapPart): { word: string; tone: DotTone } {
 	// A failed last run is amber, even with its alert snoozed (#1716).
-	if (waits(p)) return { word: 'Waits', tone: p.lastRun && !ranOk(p.lastRun) ? 'warn' : 'ok' }
+	if (waits(p))
+		return p.lastRun && !ranOk(p.lastRun)
+			? { word: p.lastRun.outcome === 'timed out' ? 'Last run timed out' : 'Last run failed', tone: 'warn' }
+			: { word: 'Waits', tone: 'ok' }
 	switch (p.status) {
 		case 'running':
 			return { word: 'Running', tone: 'ok' }
