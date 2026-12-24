@@ -56,11 +56,11 @@ func RenderWorkflow(ctx context.Context, q db.Querier, a actions.Actor, ws, proj
 	var private = true
 	_ = q.QueryRow(ctx, `select private from github_repositories where installation_id = $1 and repo_id = $2`,
 		plan.InstallationID, plan.RepoID).Scan(&private)
-	in := WorkflowInput{Public: !private, App: plan.Project.Slug, Branch: plan.Environment.GitBranch, ControlURL: controlURL}
+	in := WorkflowInput{Public: !private, App: plan.Project.BuildSlug, Branch: plan.Environment.GitBranch, ControlURL: controlURL}
 	if arch == "arm64" {
 		in.Platform = "linux/arm64"
 	}
-	wf := Workflow{Path: WorkflowFile(plan.Project.Slug), Repo: plan.Repo, Branch: in.Branch, Platform: in.Platform, Parts: []string{}}
+	wf := Workflow{Path: WorkflowFile(plan.Project.BuildSlug), Repo: plan.Repo, Branch: in.Branch, Platform: in.Platform, Parts: []string{}}
 	for _, s := range plan.Parts {
 		g := s.Source.Git
 		in.Parts = append(in.Parts, BuildPart{Name: s.Name, Image: plan.Images[s.ID], Dockerfile: g.Dockerfile, Context: g.Context, Target: g.Target, Args: g.BuildArgs})
@@ -115,7 +115,7 @@ func (d BuildDeps) setUp(ctx context.Context, tx pgx.Tx, c actions.Call) (action
 	// GitHub's own sign-in for the run. What GitHub is asked for here is the
 	// branch, the file and the pull request.
 	res, err := d.GitHub.PublishWorkflow(ctx, plan.InstallationID, plan.Repo, github.WorkflowPull{
-		Base: wf.Branch, Path: wf.Path, Content: wf.Content, Head: github.BuildBranchFor(p.Slug),
+		Base: wf.Branch, Path: wf.Path, Content: wf.Content, Head: github.BuildBranchFor(p.BuildSlug),
 		Title:   "Build " + p.Name + " on GitHub with Stackstead",
 		Message: "Build on GitHub: the workflow Stackstead writes",
 		Body: "Stackstead builds " + p.Name + " here, on GitHub, instead of on its server.\n\n" +
@@ -129,7 +129,7 @@ func (d BuildDeps) setUp(ctx context.Context, tx pgx.Tx, c actions.Call) (action
 	if err != nil {
 		return actions.Result{}, actions.Invalid("GitHub did not take it: " + err.Error() + ". Nothing was changed in Stackstead; the branch or pull request may be partly there, and setting up again finishes it.")
 	}
-	if _, err := tx.Exec(ctx, `update projects set build_repo_id = $3, build_pr_url = coalesce(nullif($4, ''), build_pr_url) where workspace_id = $1 and id = $2`,
+	if _, err := tx.Exec(ctx, `update projects set build_slug = coalesce(build_slug, slug), build_repo_id = $3, build_pr_url = coalesce(nullif($4, ''), build_pr_url) where workspace_id = $1 and id = $2`,
 		c.WorkspaceID, p.ID, plan.RepoID, res.URL); err != nil {
 		return actions.Result{}, err
 	}
@@ -141,7 +141,7 @@ func (d BuildDeps) setUp(ctx context.Context, tx pgx.Tx, c actions.Call) (action
 		summary += ": the workflow is a pull request, " + res.URL + ". Nothing builds on GitHub until it is merged."
 	}
 	return actions.Result{
-		Output: map[string]any{"pullRequestUrl": res.URL, "pullRequestNumber": res.Number, "unchanged": res.Unchanged, "branch": github.BuildBranchFor(p.Slug),
+		Output: map[string]any{"pullRequestUrl": res.URL, "pullRequestNumber": res.Number, "unchanged": res.Unchanged, "branch": github.BuildBranchFor(p.BuildSlug),
 			"baseBranch": wf.Branch, "workflowPath": wf.Path, "repo": plan.Repo, "parts": wf.Parts},
 		Activity: activity.Entry{Summary: summary, TargetKind: "project", TargetID: p.ID.String()},
 	}, nil

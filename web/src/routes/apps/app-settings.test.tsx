@@ -523,6 +523,27 @@ describe("an app's Settings with its groups and parts in the column", () => {
 		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
 	})
 
+	// #2184: the address carries the app's short name, so a rename moves the page.
+	it('renaming the app moves the page to its new address, on the same section', async () => {
+		let app = { name: 'Telema', slug: 'telema' }
+		api([web], {
+			[`GET ${W}/projects`]: () => ({ body: { projects: [{ ...project([web]), ...app }] } }),
+			[`PATCH ${W}/projects/${project([web]).id}`]: (b) => {
+				app = { name: (b as { name: string }).name, slug: 'harbour-tables' }
+				return { body: { ok: true, slug: app.slug } }
+			},
+		})
+		const router = renderAt('/w1/apps/telema/settings?sec=general')
+		const box = await screen.findByRole('textbox', { name: 'App name' })
+		await userEvent.clear(box)
+		await userEvent.type(box, 'Harbour Tables')
+		await userEvent.click(screen.getByRole('button', { name: /^Save/ }))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/apps/harbour-tables/settings'))
+		expect(router.state.location.search).toMatchObject({ sec: 'general' })
+		expect(await screen.findByRole('textbox', { name: 'App name' })).toHaveValue('Harbour Tables')
+		expect(screen.queryByText('App not found')).not.toBeInTheDocument()
+	})
+
 	// #1920: the address names the part open, so a rename moves it.
 	it('renaming a part keeps the page on that part, under its new name', async () => {
 		let name = 'Web'

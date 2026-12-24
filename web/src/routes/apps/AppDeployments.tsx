@@ -313,14 +313,17 @@ function Requests({
 									key={t.id}
 									className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line px-5.5 py-3.5 first:border-t-0 @max-dash-m/page:px-4"
 								>
-									<span className="w-24 shrink-0 text-more font-medium text-ink">
+									<span
+										title={t.startedBy || undefined}
+										className="w-44 shrink-0 truncate text-more font-medium text-ink"
+									>
 										{t.startedBy || FROM[t.source] || t.source}
 									</span>
 									<span className="w-20 shrink-0 text-more text-ink-2">
 										{OUTCOME[t.outcome] ?? t.outcome}
 									</span>
 									<span className="min-w-0 flex-deploy-words text-more text-ink-2 wrap-anywhere">
-										{localUtcClocks(t.reason, t.at)}
+										{localUtcClocks(t.reason.replace(/@sha256:[0-9a-f]{64}/g, ''), t.at)}
 										{t.parts.length > 0 && (
 											<span className="text-ink-3">
 												{' '}

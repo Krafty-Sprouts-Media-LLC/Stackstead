@@ -2155,6 +2155,74 @@ describe('Add an app, memory against the measured room (#2050)', () => {
 	})
 })
 
+// #2186: an app that prints how to set it up says so in its release step, which is not the last step.
+describe('Add an app, once the first deploy is live', () => {
+	it('shows what the release step printed on its own, and the whole deploy in the log', async () => {
+		const step = (key: string, n: number) => ({
+			key,
+			state: 'succeeded',
+			startedAt: `2026-12-23T20:04:0${n}Z`,
+			runAt: `2026-12-23T20:04:0${n}Z`,
+			finishedAt: `2026-12-23T20:04:0${n + 1}Z`,
+		})
+		const log = (key: string, text: string) => ({
+			[`GET /api/v1/workspaces/w1/deployments/d1/steps/${key}/log`]: { text },
+		})
+		api({
+			'POST /api/v1/workspaces/w1/apps': {
+				body: {
+					projectId: 'p1',
+					environmentId: 'e1',
+					groupId: 'g1',
+					serviceIds: ['v1'],
+					databaseIds: [],
+					services: { app: 'v1' },
+				},
+			},
+			'POST /api/v1/workspaces/w1/groups/g1/deploy': { body: { deploymentId: 'd1' } },
+			'GET /api/v1/workspaces/w1/deployments/d1': {
+				body: {
+					id: 'd1',
+					status: 'succeeded',
+					log: '',
+					services: [
+						{ id: 'v1', name: 'web' },
+						{ id: 'v2', name: 'worker' },
+					],
+					images: {},
+				},
+			},
+			'GET /api/v1/workspaces/w1/deployments/d1/steps': {
+				body: { steps: [step('release', 1), step('start:v1', 2), step('start:v2', 3), step('stop', 4)] },
+			},
+			...log(
+				'release',
+				'20:04:01  Open https://shop.example.com/admin/setup and enter this setup code:\n20:04:01  ABCD-1234\n',
+			),
+			...log('start:v1', '20:04:02  web is healthy\n'),
+			...log('start:v2', '20:04:03  worker is up\n'),
+			...log('stop', '20:04:04  Stopping the old copies of web\n'),
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		await userEvent.type(await screen.findByLabelText(/FAL_KEY/), 'k')
+		await deployHere()
+		const said = await screen.findByRole('region', { name: /^What .* said$/ })
+		expect(said).toHaveTextContent('ABCD-1234')
+		expect(within(said).getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+		const box = screen.getByRole('log', { name: 'Deploy log' })
+		for (const line of [
+			'── Release step',
+			'20:04:01 ABCD-1234',
+			'── Start and check · web',
+			'── Start and check · worker',
+			'20:04:03 worker is up',
+			'── Stop the old version',
+		])
+			await waitFor(() => expect(box).toHaveTextContent(line))
+	})
+})
+
 describe('Add an app, the build log of the first deploy (#1796)', () => {
 	const at = (key: string, state: string, n: number) => ({
 		key,

@@ -89,7 +89,7 @@ func PlanBuild(ctx context.Context, q db.Querier, a actions.Actor, ws, project u
 	}
 	plan.Owner = strings.ToLower(owner)
 	for _, s := range plan.Parts {
-		img, err := ImageName(owner, p.Slug, s.Name)
+		img, err := ImageName(owner, p.BuildSlug, s.Name)
 		if err != nil {
 			return BuildPlan{}, actions.Invalid("The image name of " + s.Name + " cannot be made: " + err.Error() + ".")
 		}
@@ -153,7 +153,7 @@ func RegisterBuildActions(reg *actions.Registry, d BuildDeps) {
 				}
 				plan = BuildPlan{Project: p, Parts: services.BuiltFromGit(all)}
 			}
-			if _, err := tx.Exec(ctx, `update projects set build_where = $3 where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID, in.Where); err != nil {
+			if _, err := tx.Exec(ctx, `update projects set build_where = $3, build_slug = case when $3 = 'github' then coalesce(build_slug, slug) end where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID, in.Where); err != nil {
 				return actions.Result{}, err
 			}
 			var summary string

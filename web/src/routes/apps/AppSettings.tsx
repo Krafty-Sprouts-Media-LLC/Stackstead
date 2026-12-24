@@ -918,9 +918,9 @@ export function AppSettingsPane({
 			value: p.name,
 			readonly: notAdmin,
 			apply: 'now',
-			tip: 'What everyone sees. Renaming changes nothing that runs; its address does not change with it.',
+			tip: 'What everyone sees. Renaming changes nothing that runs. Its page here moves to the new name.',
 			save: async (x) => {
-				await api(`/api/v1/workspaces/${w.id}/projects/${p.id}`, {
+				const now = await api<{ slug?: string }>(`/api/v1/workspaces/${w.id}/projects/${p.id}`, {
 					method: 'PATCH',
 					body: { name: String(x) },
 				})
@@ -929,6 +929,15 @@ export function AppSettingsPane({
 					// Its chosen icon is found by its name.
 					qc.invalidateQueries({ queryKey: ['icons', w.id] }),
 				])
+				// The address carries the short name (#2184): move to the new one, replacing the dead
+				// address so Back does not return to it, on the section and the copy that were open.
+				if (now.slug && now.slug !== p.slug)
+					await navigate({
+						to: '/$ws/apps/$id/$section',
+						params: { ws: w.id, id: now.slug, section: 'settings' },
+						search: (prev: Record<string, unknown>) => prev,
+						replace: true,
+					})
 			},
 		},
 		{
