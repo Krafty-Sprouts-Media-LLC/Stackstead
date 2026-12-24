@@ -4,7 +4,7 @@
 // the page itself only lays them out.
 import { queryOptions } from '@tanstack/react-query'
 import { api } from '@/api/client'
-import { isBuiltTag, updateWords, versionLabel } from '@/lib/version'
+import { updateWords } from '@/lib/version'
 import { wsPath } from '@/routes/services/queries'
 
 /** How one part did in a deploy (deploys/entries.go PartState). */
@@ -141,51 +141,6 @@ export const canRollBack = (e: Entry) =>
 	!e.versionLive &&
 	e.source !== 'git'
 
-/** The short form of a version: the commit, or the digest's first 7 after its prefix. */
-export function shortVersion(v: PartVersion | null, fallbackTag = ''): string {
-	if (!v) return fallbackTag
-	if (v.commit) return v.commit.slice(0, 7)
-	// A built part's tag is its sha, <sha>@sha256:...: the sha is its version, not the digest.
-	if (isBuiltTag(v.tag)) return versionLabel(v.tag)
-	const d = v.digest ?? ''
-	return d.length > 7 ? d.slice(7, 14) : versionLabel(v.tag)
-}
-
-/** The version an entry is named by: its commit and message, or its tag and the digest's short form. */
-export function entryTitle(e: Entry, _appName: string): string {
-	if (e.commit) return `${e.commit.slice(0, 7)} ${e.commitMessage}`.trim()
-	if (e.label) return e.label
-	// A database's tag is pinned as tag@digest (#734): show its tag and short digest, never the raw digest (#812).
-	const v = e.parts.find((p) => p.version)?.version ?? null
-	const pinned = e.tag.includes('@') || !v?.digest ? e.tag : `${e.tag}@${v.digest}`
-	return versionLabel(pinned)
-}
-
-/** One part's chip: its tone for the colour, and its words. */
-export function partChip(
-	p: PartResult,
-	prevName: string,
-): { tone: 'ok' | 'bad' | 'run' | 'wait'; word: string } {
-	switch (p.state) {
-		case 'live':
-			return { tone: 'ok', word: 'live' }
-		case 'started':
-			return { tone: 'run', word: 'started' }
-		case 'starting':
-			return { tone: 'run', word: 'starting' }
-		case 'failed':
-			return { tone: 'bad', word: 'failed its health check' }
-		case 'kept':
-			return { tone: 'wait', word: 'kept its version before' }
-		case 'notStarted':
-			return { tone: 'wait', word: 'not started' }
-		case 'cancelled':
-			return { tone: 'wait', word: 'cancelled' }
-		default:
-			return { tone: 'wait', word: prevName ? `waits for ${prevName}` : 'waiting' }
-	}
-}
-
 /** The line that says how an entry ended, and its tone. */
 export function entryWord(e: Entry): { text: string; tone: 'ok' | 'bad' | 'warn' | 'run' | 'off' } {
 	if (e.live) return { text: 'Live now', tone: 'ok' }
@@ -215,11 +170,6 @@ export function rollbackLine(e: Entry, whenOf: (iso: string) => string): string 
 /** The deployment to explain for a deploy: the first part that failed, not one that worked. */
 export function failedDeploymentId(e: Entry): string {
 	return e.parts.find((p) => p.state === 'failed')?.deploymentId ?? e.deploymentIds[0]
-}
-
-/** What a part's version shows in full on hover: the digest, or the commit. */
-export function fullVersion(v: PartVersion | null): string {
-	return v?.digest || v?.commit || ''
 }
 
 /** What the page knows about how a part gets new versions (its source, and the registry watches). */

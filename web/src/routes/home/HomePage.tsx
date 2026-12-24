@@ -3,7 +3,7 @@
 // totals, Performance, what needs attention, the apps, recent activity and the
 // servers. A wide panel and a narrow one share a row. No number is made up: a piece the API does
 // not give yet is left out (issues labelled task). Before v10 Home was v7's control-system page
-// (redesign/v7 views/home7.js); everything it said and could do is kept, in these panels. A
+// (the v7 drawing views/home7.js); everything it said and could do is kept, in these panels. A
 // workspace whose first app has not deployed yet gets the first run instead (FirstRun.tsx).
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
@@ -444,14 +444,14 @@ export function HomePage() {
 	return (
 		<div className="@container/page tracking-body">
 			<header
-				data-v7="title"
+				data-match="title"
 				className="relative z-4 mb-5.5 flex flex-wrap max-page:mb-4 items-center justify-between gap-3"
 			>
 				<h1 className="flex items-center gap-3.75 text-page font-title8 tracking-title8 max-page:text-page-s">
 					Overview
 					{ov && !overview.isError && (
 						<span
-							data-v7="live"
+							data-match="live"
 							className="inline-flex items-center gap-1 text-fine leading-tight font-live tracking-none text-ink-3 @max-title-s/page:hidden"
 						>
 							<i aria-hidden className="mx-1.25 inline-block size-1.75 rounded-pill bg-ok shadow-live" />
@@ -468,7 +468,7 @@ export function HomePage() {
 			<p className="sr-only" aria-live="polite">
 				{headline(items.length, unread.length > 0, looking && !items.length, list.length)}
 			</p>
-			<div data-v7="dash" className="grid min-w-0 grid-cols-1 gap-5 max-page:gap-3.75">
+			<div data-match="dash" className="grid min-w-0 grid-cols-1 gap-5 max-page:gap-3.75">
 				{rowsOf().map((row) =>
 					'one' in row ? (
 						<div key={row.one} className="grid min-w-0">
@@ -477,7 +477,7 @@ export function HomePage() {
 					) : (
 						<div
 							key={`${row.wide}-${row.narrow}`}
-							data-v7="pair"
+							data-match="pair"
 							className={cn(
 								'grid min-w-0 gap-5 @max-dash-m/page:gap-3.5 max-page:gap-3.75',
 								row.narrowFirst

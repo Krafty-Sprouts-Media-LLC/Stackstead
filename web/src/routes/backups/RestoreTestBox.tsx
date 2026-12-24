@@ -81,7 +81,7 @@ const TONE = {
 /** The panel both states share (redesign/v10 .nightly81). */
 function Box({ title, state, children }: { title: ReactNode; state: string; children: ReactNode }) {
 	return (
-		<Panel title={title} label="Restore test" v7="restore-test">
+		<Panel title={title} label="Restore test" match="restore-test">
 			<p
 				data-state={state}
 				className="px-5.5 pb-4.25 text-more leading-relaxed text-ink-3 @max-dash-m/page:px-4"

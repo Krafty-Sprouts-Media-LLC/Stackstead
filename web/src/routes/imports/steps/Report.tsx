@@ -1,13 +1,13 @@
-// Step 2, v6: the report, before anything moves. Each Dokploy item, what it
-// becomes, and one of four grades with its note. The report is kept after
-// the move, to read or download.
+// Step 2 (redesign/v10-refresh migrations.js), before anything moves: how much
+// comes over, or, into an app, which Dokploy item fills each of its parts.
+// Each thing with its grade is in the page's source report.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { type AppPart, type Grade, type Move, type Pairing, reportURL, step } from '@/api/imports'
+import { type AppPart, type Grade, type Move, type Pairing, step } from '@/api/imports'
 import { FormError } from '@/auth/layout'
-import { MORE, Section } from '@/components/section'
-import { Table } from '@/components/table'
+import { Glyph } from '@/components/glyph'
 import { Button } from '@/components/ui/button'
+import { Bar, Block, PICK } from '../pieces'
 
 export const GRADES: { grade: Grade; word: string }[] = [
 	{ grade: 'comes', word: 'Comes over' },
@@ -18,7 +18,8 @@ export const GRADES: { grade: Grade; word: string }[] = [
 
 export const gradeWord = (g: Grade) => GRADES.find((x) => x.grade === g)?.word ?? g
 
-const BECOMES: Record<string, string> = {
+/** What a Dokploy item becomes here. */
+export const BECOMES: Record<string, string> = {
 	app: 'An app',
 	database: 'A managed database',
 	compose: 'Services from its Compose file',
@@ -39,19 +40,19 @@ function PairedCopy({ ws, m }: { ws: string; m: Move }) {
 		onSuccess: () => qc.invalidateQueries({ queryKey: ['imports', ws, m.id] }),
 	})
 	return (
-		<Section title={`${m.projectName} is paired with Dokploy`}>
-			<div className="flex flex-wrap items-center gap-3">
-				<p className="min-w-0 flex-1 text-ink-2">
-					The copy has not started. It copies while the app keeps running on Dokploy.
-				</p>
+		<Block
+			title={`${m.projectName} is paired with Dokploy`}
+			lead="The copy has not started. It copies while the app keeps running on Dokploy."
+			match="stage"
+		>
+			<Bar>
 				<Button disabled={go.isPending} onClick={() => go.mutate()}>
-					Copy
+					<Glyph name="copy" size="sm" />
+					Copy and compare
 				</Button>
-			</div>
-			<div className="pt-2">
-				<FormError>{go.error?.message}</FormError>
-			</div>
-		</Section>
+			</Bar>
+			<FormError>{go.error?.message}</FormError>
+		</Block>
 	)
 }
 
@@ -107,34 +108,34 @@ function IntoReport({ ws, m }: { ws: string; m: Move }) {
 	const schedules = pairings.filter((p) => p.itemKind === 'schedule')
 	const missing = plan.data?.missingVariables ?? []
 	return (
-		<Section
-			title={`Pair ${m.projectName}'s parts with Dokploy`}
-			note="Each part of the app is filled from the Dokploy item it is paired with. What is not paired stays behind on Dokploy, untouched."
+		<Block
+			title="Match the databases"
+			lead={`Choose which part of ${m.projectName} each Dokploy item fills. What fills nothing stays on Dokploy, untouched.`}
+			match="stage"
 		>
-			<div className="grid gap-3">
+			<div className="mt-4 grid gap-4">
 				{plan.isPending && <p className="text-ink-2">Reading the Dokploy project…</p>}
 				<FormError>{plan.error?.message}</FormError>
 				<FormError>{go.error?.message}</FormError>
-				<ul className="divide-y divide-line" aria-label="Pairings">
+				<ul className="grid gap-4" aria-label="Pairings">
 					{pairable.map((p) => (
-						<li key={p.itemKey} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
-							<span className="min-w-0 break-all sm:min-w-48">
-								<b className="font-medium">{p.itemName}</b>
+						<li key={p.itemKey} className="grid gap-1.75">
+							<span className="text-more break-words">
+								<b className="font-name">{p.itemName}</b>
 								<span className="text-ink-3"> · {p.itemKind}</span>
 							</span>
-							<span className="text-ink-3">fills</span>
 							<select
 								aria-label={`What ${p.itemName} fills`}
-								className="h-8 max-w-full rounded-lg border border-line bg-surface px-2 text-ui"
+								className={PICK}
 								value={chosen[p.itemKey] ?? ''}
 								onChange={(e) => setChoice({ ...chosen, [p.itemKey]: e.target.value })}
 							>
-								<option value="">Nothing: leave it behind</option>
+								<option value="">Nothing: leave it on Dokploy</option>
 								{parts
 									.filter((x) => fits(x, p.itemKind))
 									.map((x) => (
 										<option key={x.serviceId} value={x.serviceId}>
-											{x.name}
+											Fills {x.name}
 										</option>
 									))}
 							</select>
@@ -171,13 +172,14 @@ function IntoReport({ ws, m }: { ws: string; m: Move }) {
 						})}
 					</ul>
 				)}
-				<div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-					<Button disabled={go.isPending || plan.isPending} onClick={() => go.mutate()}>
-						Use these and copy
-					</Button>
-				</div>
 			</div>
-		</Section>
+			<Bar>
+				<Button disabled={go.isPending || plan.isPending} onClick={() => go.mutate()}>
+					<Glyph name="copy" size="sm" />
+					Copy and compare
+				</Button>
+			</Bar>
+		</Block>
 	)
 }
 
@@ -190,51 +192,26 @@ function MakeReport({ ws, m }: { ws: string; m: Move }) {
 		},
 		onSuccess: () => qc.invalidateQueries({ queryKey: ['imports', ws, m.id] }),
 	})
-	const rows = [...m.items].sort(
-		(a, b) => GRADES.findIndex((g) => g.grade === a.grade) - GRADES.findIndex((g) => g.grade === b.grade),
-	)
 	return (
-		<Section title={`${m.projectName}: ${m.items.length} things found`}>
-			<div className="grid gap-3">
-				<div className="flex flex-wrap gap-x-4 gap-y-1 text-ink-2">
-					{GRADES.map((g) => (
-						<span key={g.grade}>{`${g.word} ${m.items.filter((i) => i.grade === g.grade).length}`}</span>
-					))}
-				</div>
-				<FormError>{go.error?.message}</FormError>
-				<Table
-					rows={rows}
-					rowKey={(i) => i.id}
-					empty="Nothing here yet."
-					cols={[
-						{
-							id: 'what',
-							h: 'In Dokploy',
-							cell: (i) => (
-								<span className="break-all">
-									<b className="font-medium">{i.name}</b> <span className="text-ink-3">{i.kind}</span>
-								</span>
-							),
-						},
-						{
-							id: 'becomes',
-							h: 'Becomes',
-							cell: (i) =>
-								i.grade === 'stays' ? 'Left behind' : (BECOMES[i.becomes] ?? 'Copied with its service'),
-						},
-						{ id: 'grade', h: 'Grade', cell: (i) => gradeWord(i.grade) },
-						{ id: 'note', h: 'Note', cell: (i) => <span className="text-ink-2">{i.note}</span> },
-					]}
-				/>
-				<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-					<a className={MORE} href={reportURL(ws, m.id)}>
-						Download the report
-					</a>
-					<Button disabled={go.isPending} onClick={() => go.mutate()}>
-						Make {m.projectName} and copy
-					</Button>
-				</div>
-			</div>
-		</Section>
+		<Block
+			title={`${m.items.length} ${m.items.length === 1 ? 'thing' : 'things'} found`}
+			lead={`Read the source report below. Then ${m.projectName} is made here and its data copied, while it keeps running on Dokploy.`}
+			match="stage"
+		>
+			<ul className="mt-4 flex flex-wrap gap-2 text-more text-ink-2">
+				{GRADES.map((g) => (
+					<li key={g.grade} className="rounded-7 bg-fill px-2.25 py-0.75">
+						{`${g.word} ${m.items.filter((i) => i.grade === g.grade).length}`}
+					</li>
+				))}
+			</ul>
+			<Bar>
+				<Button disabled={go.isPending} onClick={() => go.mutate()}>
+					<Glyph name="copy" size="sm" />
+					Make {m.projectName} and copy
+				</Button>
+			</Bar>
+			<FormError>{go.error?.message}</FormError>
+		</Block>
 	)
 }

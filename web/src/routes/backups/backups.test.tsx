@@ -1,4 +1,4 @@
-// Backups, one page (redesign/v6): one line per app, opening its parts'
+// Backups, one page (the v6 drawing): one line per app, opening its parts'
 // backups in place; viewers read but can't act; restore tests show the last
 // result (Phase 8 rest). Storages and the recovery key are in Settings,
 // Backups: a storage is unusable until its test passes, a storage near its

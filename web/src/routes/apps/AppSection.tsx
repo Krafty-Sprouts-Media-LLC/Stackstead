@@ -31,7 +31,7 @@ import { TerminalTab } from '@/routes/apps/part/Terminal'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** A section of an app. */
-/** An app's tabs other than its Overview (redesign/v6 apps.js APP_TABS). Backups are on the Backups page, each app's line opening in place. */
+/** An app's tabs other than its Overview (the v6 drawing apps.js APP_TABS). Backups are on the Backups page, each app's line opening in place. */
 export const APP_SECTIONS = [
 	'deployments',
 	'environments',

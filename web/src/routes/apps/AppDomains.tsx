@@ -14,7 +14,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { MapPart } from '@/api/app-map'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { Confirm7 } from '@/components/confirm7'
+import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
 import { Cells, DataRow } from '@/components/data-row'
 import { Glyph, type GlyphName } from '@/components/glyph'
@@ -71,7 +71,7 @@ export function dnsNote(a: Address): string | undefined {
 	return a.note
 }
 
-/** A part's icon (redesign/v7 partIcon), by what it does. */
+/** A part's icon (the v7 drawing partIcon), by what it does. */
 const ICON: Record<MapPart['role'], GlyphName> = {
 	web: 'globe',
 	worker: 'cog',
@@ -326,7 +326,7 @@ export function AppDomains({
 				{' '}
 				<button
 					type="button"
-					data-v7="dm7-add-back"
+					data-match="dm7-add-back"
 					className="font-medium text-brand hover:underline"
 					onClick={() => void addBack(a.addBack ?? '')}
 				>
@@ -428,16 +428,16 @@ export function AppDomains({
 	const warn = words.line.tone === 'warn'
 
 	const outside = target ? (
-		<section aria-label="From the internet" data-v7="dm7-sec" className={PANEL}>
+		<section aria-label="From the internet" data-match="dm7-sec" className={PANEL}>
 			<SecH
 				title="From the internet"
 				n={lines.length}
 				note={`Reach ${web.map((p) => p.name).join(' and ')} over HTTPS`}
 			/>
-			<div data-v7="dm7-table">
+			<div data-match="dm7-table">
 				{admin && !pending && (
 					<form
-						data-v7="dm7-add"
+						data-match="dm7-add"
 						aria-label="Add a domain"
 						onSubmit={(e) => {
 							e.preventDefault()
@@ -478,7 +478,7 @@ export function AppDomains({
 								{target?.name}
 							</span>
 						) : (
-							<label data-v7="dm7-chk" className="inline-flex items-center gap-2 text-more text-ink-2">
+							<label data-match="dm7-chk" className="inline-flex items-center gap-2 text-more text-ink-2">
 								<input
 									type="checkbox"
 									checked={makeMain}
@@ -576,10 +576,10 @@ export function AppDomains({
 				)}
 				{pending && checking && (
 					<div
-						data-v7="dm7-wait"
+						data-match="dm7-wait"
 						className="grid grid-cols-dm7-wait align-start gap-4.5 border-t border-line bg-brand-soft px-4.5 py-3.5 @max-dm7:grid-cols-1"
 					>
-						<div data-v7="dm7-a" className="flex min-w-0 items-start gap-2.5">
+						<div data-match="dm7-a" className="flex min-w-0 items-start gap-2.5">
 							<span className="mt-0.75 inline-flex shrink-0 text-brand">
 								<Glyph
 									name={found ? 'check' : warn ? 'warn' : 'spin'}
@@ -589,11 +589,11 @@ export function AppDomains({
 							</span>
 							<b className="block font-semibold break-all">{checking}</b>
 						</div>
-						<div data-v7="dm7-rec" className="grid gap-2 text-ui">
+						<div data-match="dm7-rec" className="grid gap-2 text-ui">
 							<p>{bold(words.intro, checking)}</p>
 							{words.record && (
 								<div
-									data-v7="dm7-cmd"
+									data-match="dm7-cmd"
 									className="flex items-center gap-3 rounded-12 bg-term px-3.5 py-3 font-mono text-more leading-cmd text-term-ink"
 								>
 									<span className="flex-1 overflow-x-auto whitespace-pre">{words.record}</span>
@@ -604,7 +604,7 @@ export function AppDomains({
 								</div>
 							)}
 							<p
-								data-v7="dm7-line"
+								data-match="dm7-line"
 								className={cn('text-note', found ? 'text-ok-ink' : warn ? 'text-warn-ink' : 'text-ink-3')}
 							>
 								{words.line.text}
@@ -625,7 +625,7 @@ export function AppDomains({
 					return (
 						<DataRow
 							key={key}
-							v7="dm7-row"
+							match="dm7-row"
 							label={fullName(a)}
 							host={fullName(a)}
 							icon={own?.noPassword ? 'globe' : pointsHere(a) ? 'globe' : 'warn'}
@@ -649,7 +649,7 @@ export function AppDomains({
 									{own?.wwwRedirect ? ` · www.${a.host} sends here` : ''}
 									{own?.noPassword ? ' · No password, on purpose' : ''}
 									{dnsNote(a) && (a.kind !== 'own' || pointsHere(a)) && (
-										<span data-v7="dm7-note" className="block text-warn-ink">
+										<span data-match="dm7-note" className="block text-warn-ink">
 											{dnsNote(a)}
 											{addBackFor(a)}
 										</span>
@@ -813,7 +813,7 @@ export function AppDomains({
 					)
 				})}
 				<div
-					data-v7="dm7-foot"
+					data-match="dm7-foot"
 					className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 rounded-b-card max-page:rounded-b-13 border-t border-line bg-side px-5.5 py-3.75 @max-history:px-4"
 				>
 					<span className="inline-flex items-center gap-1 text-note text-ink-3">
@@ -842,7 +842,7 @@ export function AppDomains({
 			</div>
 		</section>
 	) : (
-		<div data-v7="dm7-empty" className={cn(PANEL, 'flex items-start gap-3.5 p-5.5 text-ink-2')}>
+		<div data-match="dm7-empty" className={cn(PANEL, 'flex items-start gap-3.5 p-5.5 text-ink-2')}>
 			<Glyph name="globe" />
 			<p>
 				<b className="text-ink">{app} is not reached from the internet</b>, so it has no address there. A part
@@ -853,13 +853,13 @@ export function AppDomains({
 
 	const shown = parts.filter((p) => p.kind !== 'outside' || p.outside)
 	const inside = (
-		<section aria-label="Inside the server" data-v7="dm7-sec" className={PANEL}>
+		<section aria-label="Inside the server" data-match="dm7-sec" className={PANEL}>
 			<SecH
 				title="Inside the server"
 				n={shown.length}
 				note={`How ${app}’s parts reach each other, by name${server ? `, on ${server}` : ''}`}
 			/>
-			<div data-v7="dm7-table">
+			<div data-match="dm7-table">
 				{shown.map((p) => {
 					const by = shown.filter((q) => q.reaches.includes(p.id)).map((q) => q.name)
 					const addr = p.outside ? '' : p.port ? `${privateName(p.name)}:${p.port}` : ''
@@ -867,7 +867,7 @@ export function AppDomains({
 						<article
 							key={p.id}
 							aria-label={p.name}
-							data-v7="dm7-private"
+							data-match="dm7-private"
 							className="border-t border-line px-5.5 py-4.5 max-page:px-4"
 						>
 							<Cells
@@ -894,7 +894,7 @@ export function AppDomains({
 										) : addr ? (
 											<>
 												<code
-													data-v7="dm7-pa"
+													data-match="dm7-pa"
 													className="rounded-6 bg-fill px-2 py-0.5 font-mono text-note break-all"
 												>
 													{addr}
@@ -955,8 +955,8 @@ export function AppDomains({
 	)
 
 	return (
-		<div data-v7="dm7" className="@container grid min-h-0 gap-4.25">
-			<div data-v7="dm7-bar" className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+		<div data-match="dm7" className="@container grid min-h-0 gap-4.25">
+			<div data-match="dm7-bar" className="flex min-w-0 flex-wrap items-center justify-between gap-3">
 				<Seg
 					label="Which addresses"
 					value={view}
@@ -981,7 +981,7 @@ export function AppDomains({
 				)}
 			</div>
 			{view === 'public' ? outside : inside}
-			<Confirm7
+			<Confirm
 				open={!!removing}
 				onOpenChange={(o) => !o && setRemoving(null)}
 				title={`Remove ${removing ? fullName(removing.a) : 'the domain'}?`}
@@ -1055,7 +1055,7 @@ function RowMenu({
 			{open && (
 				<div
 					role="menu"
-					data-v7="menu"
+					data-match="menu"
 					className="absolute top-8.5 right-0 z-40 w-max min-w-55 rounded-13 bg-surface p-1.5 shadow-float"
 				>
 					{children}
@@ -1080,11 +1080,11 @@ function Tick({ on, set, children }: { on: boolean; set: (on: boolean) => void; 
 	)
 }
 
-/** A section's heading (redesign/v7 .sec-h .h2): its name and count, and a quiet line at its right. */
+/** A section's heading (the v7 drawing .sec-h .h2): its name and count, and a quiet line at its right. */
 function SecH({ title, n, note }: { title: string; n: number; note: string }) {
 	return (
 		<div
-			data-v7="sec-h"
+			data-match="sec-h"
 			className="flex flex-wrap items-center justify-between gap-3 px-5.5 py-4 @max-history:px-4"
 		>
 			<h2 className="flex items-center gap-1.75 text-h2 leading-snug font-panel tracking-panel">
@@ -1121,7 +1121,7 @@ function MenuItem({
 	)
 	if (checked === undefined)
 		return (
-			<button type="button" role="menuitem" data-v7="menu-item" onClick={onClick} className={look}>
+			<button type="button" role="menuitem" data-match="menu-item" onClick={onClick} className={look}>
 				{inner}
 			</button>
 		)
@@ -1130,7 +1130,7 @@ function MenuItem({
 			type="button"
 			role="menuitemcheckbox"
 			aria-checked={checked}
-			data-v7="menu-item"
+			data-match="menu-item"
 			onClick={onClick}
 			className={look}
 		>

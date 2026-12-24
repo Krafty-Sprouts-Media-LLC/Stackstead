@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api } from '@/api/client'
 import type { Server } from '@/api/types'
-import { Confirm7 } from '@/components/confirm7'
+import { Confirm } from '@/components/confirm'
 import { Glyph } from '@/components/glyph'
 import { Panel, StateBadge } from '@/components/panel'
 import { say } from '@/components/toast7'
@@ -67,13 +67,13 @@ export function DiskRing({
 	let at = 0
 	return (
 		<div
-			data-v7="disk-in"
+			data-match="disk-in"
 			className="flex flex-1 items-center justify-center flex-col gap-3.75 px-5 py-3.5 @max-host-l:flex-row @max-host-l:gap-3 @max-host-m:gap-7.5 @max-host-s:gap-4.5 @max-host-s:px-3.5 @max-host-xs:flex-col"
 		>
 			<div
 				role="img"
 				aria-label={`${name} disk: ${groups.map((g) => `${g.name} ${gb(g.bytes)}`).join(', ')}, ${gb(free)} free`}
-				data-v7="disk-ring"
+				data-match="disk-ring"
 				className="relative flex size-32 shrink-0 flex-col items-center justify-center @max-host-l:size-27"
 			>
 				<svg viewBox="0 0 120 120" aria-hidden className="absolute inset-0 -rotate-90 fill-none">
@@ -103,7 +103,7 @@ export function DiskRing({
 				<small className="relative text-mini text-ink-2">free of {gb(total)}</small>
 			</div>
 			<ul
-				data-v7="disk-legend"
+				data-match="disk-legend"
 				className="m-0 grid w-full min-w-0 list-none grid-cols-2 gap-x-4.5 gap-y-2.25 p-0 @max-host-l:grid-cols-1 @max-host-l:gap-y-1.5 @max-host-m:grid-cols-2 @max-host-m:gap-x-7 @max-host-m:gap-y-3 @max-host-s:grid-cols-1"
 			>
 				{groups.map((g) => (
@@ -222,7 +222,7 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 	return (
 		<Panel
 			title="Disk space"
-			v7="disk"
+			match="disk"
 			className="flex flex-col"
 			action={online && s.latest && <DiskBadge used={used} total={total} />}
 		>
@@ -289,7 +289,8 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 					</footer>
 				</>
 			)}
-			<Confirm7
+			<Confirm
+				destructive={false}
 				open={asking}
 				onOpenChange={setAsking}
 				title={`Clear ${gb(askedBytes)} on ${s.name}?`}
@@ -317,7 +318,7 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 						</li>
 					))}
 				</ul>
-			</Confirm7>
+			</Confirm>
 		</Panel>
 	)
 }

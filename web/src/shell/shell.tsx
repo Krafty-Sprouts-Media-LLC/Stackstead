@@ -5,7 +5,7 @@
 // the menu's button, the workspace (switch it, its settings, people and access), where you are,
 // what is deploying, Search anything (Ctrl K), light or dark, the bell, and Ask AI (Ctrl J). Below
 // 1001 px the menu slides in over a veil, the keyboard stays in it, and Escape closes it.
-// Before v10 the frame was V7's (redesign/v7 views/side7.js); the pull request for #2046 step 2
+// Before v10 the frame was V7's (the v7 drawing views/side7.js); the pull request for #2046 step 2
 // says where each of its entries went. Tokens only: src/test/drift.test.ts holds this file to it.
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
@@ -105,13 +105,13 @@ function WorkspaceSwitcher({ current }: { current?: MyWorkspace }) {
 					<button
 						type="button"
 						aria-label={`Workspace: ${current.name}. Switch workspace`}
-						data-v7="org"
+						data-match="org"
 						className="flex min-h-8.5 max-w-full min-w-0 shrink items-center justify-center gap-2.25 max-page:gap-1.5 rounded-8 text-center text-more font-nav-on text-ink transition-colors hover:bg-fill"
 					/>
 				}
 			>
 				<WorkspaceLogo name={current.name} className="size-6.75 rounded-7" />
-				<span data-v7="ws-name" className="min-w-0 truncate max-page:max-w-41" title={current.name}>
+				<span data-match="ws-name" className="min-w-0 truncate max-page:max-w-41" title={current.name}>
 					{current.name}
 				</span>
 				<Glyph name="expand" className="size-3.75 shrink-0 text-ink-3" />
@@ -269,13 +269,13 @@ function TopBar({
 	const dark = resolvedTheme === 'dark'
 	return (
 		<header
-			data-v7="top"
+			data-match="top"
 			className="relative z-20 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-surface px-gutter tracking-body short:h-14.5 shorter:h-13.5 max-page:h-13.75 max-page:gap-0.75"
 		>
 			<button
 				type="button"
 				id="menu-button"
-				data-v7="tool"
+				data-match="tool"
 				onClick={onMenu}
 				aria-label="Menu"
 				aria-expanded={menuOpen}
@@ -289,7 +289,7 @@ function TopBar({
 			<WorkspaceSwitcher current={current} />
 			<nav
 				aria-label="You are here"
-				data-v7="crumbs"
+				data-match="crumbs"
 				className="flex min-w-0 items-center gap-3 text-more text-ink-2 max-page:hidden"
 			>
 				<Crumbs ws={inUrl} path={path} />
@@ -302,7 +302,7 @@ function TopBar({
 							? `/${inUrl.id}/apps/${running[0].projectId}/deployments`
 							: `/${inUrl.id}/deployments`
 					}
-					data-v7="livepill"
+					data-match="livepill"
 					className="inline-flex h-7 shrink-0 items-center gap-1.75 rounded-pill bg-brand-soft px-2.75 text-note font-medium whitespace-nowrap text-brand max-bk:hidden"
 				>
 					<Dot tone="run" />
@@ -312,14 +312,14 @@ function TopBar({
 			{inUrl && (
 				<button
 					type="button"
-					data-v7="search"
+					data-match="search"
 					onClick={onFind}
 					className="flex min-h-8.5 w-68.5 min-w-8 shrink items-center justify-center gap-2.25 rounded-8 bg-bg pr-2 pl-3 text-note text-ink-3 shadow-line transition-colors hover:text-ink max-page:w-8 max-page:bg-transparent max-page:p-0 max-page:text-ink-2 max-page:shadow-off"
 				>
 					<Glyph name="search" className="size-3.75 shrink-0" />
 					<span className="min-w-0 truncate text-left max-page:sr-only">Search anything...</span>
 					<kbd
-						data-v7="kbd"
+						data-match="kbd"
 						className="ml-auto shrink-0 rounded-4 border border-line bg-surface px-1.25 py-0.5 font-sans text-kbd-s leading-font font-medium text-ink-3 max-page:hidden"
 					>
 						{shortcutLabel()}
@@ -354,7 +354,7 @@ function AssistantButton() {
 			onClick={a.toggle}
 			aria-pressed={a.open}
 			title={`Ask the assistant (${shortcutLabel().slice(0, -1)}J)`}
-			data-v7="ask"
+			data-match="ask"
 			className="inline-flex min-h-8.5 shrink-0 items-center justify-center gap-1.75 rounded-8 bg-brand-soft px-3 text-more font-nav-on text-brand transition-colors hover:bg-brand hover:text-brand-ink aria-pressed:bg-brand aria-pressed:text-brand-ink max-page:w-8 max-page:bg-transparent max-page:px-0"
 		>
 			<Glyph name="sparkle" className="size-4" />
@@ -455,7 +455,7 @@ function useRest(on: boolean) {
 	useLayoutEffect(() => {
 		if (!rested) return
 		const look = (e: PointerEvent) => {
-			const strip = document.querySelector('[data-v7="side"]')
+			const strip = document.querySelector('[data-match="side"]')
 			if (strip?.contains(e.target as Node) || strip?.querySelector('[aria-expanded="true"]')) return
 			setRested(false)
 		}
@@ -581,7 +581,7 @@ function Frame({ children }: { children: ReactNode }) {
 		return () => window.removeEventListener('keydown', onKey)
 	}, [ws])
 	return (
-		<div className="flex h-svh overflow-hidden bg-bg">
+		<div className="flex h-svh overflow-clip bg-bg">
 			{open && (
 				<button
 					type="button"
@@ -601,11 +601,11 @@ function Frame({ children }: { children: ReactNode }) {
 					try {
 						keyboard = (e.target as HTMLElement).matches(':focus-visible')
 					} catch {}
-					if (compact && keyboard && e.target.closest('[data-v7="side"]')) setFocusIn(true)
+					if (compact && keyboard && e.target.closest('[data-match="side"]')) setFocusIn(true)
 				}}
 				onBlur={(e) => {
 					if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusIn(false)
-					else if (!(e.relatedTarget as HTMLElement | null)?.closest('[data-v7="side"]')) setFocusIn(false)
+					else if (!(e.relatedTarget as HTMLElement | null)?.closest('[data-match="side"]')) setFocusIn(false)
 				}}
 				className={cn(
 					'fixed inset-y-0 left-0 z-50 flex h-svh shrink-0 -translate-x-full shadow-pop transition-all duration-200 data-open:translate-x-0 max-side:invisible max-side:data-open:visible side:sticky side:top-0 side:translate-x-0 side:shadow-none',
@@ -641,7 +641,7 @@ function Frame({ children }: { children: ReactNode }) {
 					{/* The page area scrolls, not the window: the scroll bar sits beside the dock (v6 app.css .scroll). */}
 					<main ref={main} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
 						<div
-							data-v7="page"
+							data-match="page"
 							className="mx-auto w-full max-w-page px-4 pt-5.5 pb-30 page:px-page page:pt-8"
 						>
 							<OpenFind value={ws ? find : null}>{children}</OpenFind>

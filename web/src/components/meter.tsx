@@ -1,4 +1,4 @@
-// v6's meter (redesign/v6 .meter): a thin bar for a share, warn at 80% and err at 90%.
+// v6's meter (the v6 drawing .meter): a thin bar for a share, warn at 80% and err at 90%.
 import { cn } from '@/lib/utils'
 
 /** A share as a bar; the label names it for screen readers. */

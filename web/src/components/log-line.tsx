@@ -42,7 +42,7 @@ export function LogLine({
 		// biome-ignore lint/a11y/noStaticElementInteractions: the arrow button is the way in for a keyboard.
 		// biome-ignore lint/a11y/useKeyWithClickEvents: as above.
 		<div
-			data-v7={old ? 'log-line-old' : `log-line-${level}`}
+			data-match={old ? 'log-line-old' : `log-line-${level}`}
 			onClick={() => !window.getSelection()?.toString() && onOpen()}
 			className={cn(
 				'grid cursor-pointer items-baseline gap-3 px-5.5 py-1.75 hover:bg-console-hover @max-dash-m/page:px-4 @max-stage:gap-x-2.5 @max-stage:gap-y-1',
@@ -77,7 +77,7 @@ export function LogLine({
 				{level}
 			</em>
 			<span
-				data-v7="log-words"
+				data-match="log-words"
 				className={cn(
 					'min-w-0 @max-stage:col-span-full @max-stage:row-start-2',
 					times && who !== undefined && '@max-stage-s:row-start-3',

@@ -201,7 +201,7 @@ describe('no Databases pages', () => {
 			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
 		})
 		const router = renderAt(`${SETTINGS}?sec=parts`)
-		// Its parts ends with Add a part (redesign/v7 settings7.js s7Parts); a database is one of its choices.
+		// Its parts ends with Add a part (the v7 drawing settings7.js s7Parts); a database is one of its choices.
 		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
 		await userEvent.click(
 			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),

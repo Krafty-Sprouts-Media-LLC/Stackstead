@@ -1,4 +1,4 @@
-// v6's state dot (redesign/v6/app.css .dot): a small round mark whose colour is
+// v6's state dot (the v6 drawing, app.css .dot): a small round mark whose colour is
 // the state, pulsing while something runs.
 import { cn } from '@/lib/utils'
 

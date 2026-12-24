@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 /** The row, headed by a few words ("On apps-01"); `quiet` keeps the words for screen readers. */
 export function Places({ cap, quiet, children }: { cap: string; quiet?: boolean; children: ReactNode }) {
 	return (
-		<fieldset aria-label={cap} data-v7="places" className="flex min-w-0 flex-wrap items-center gap-1.75">
+		<fieldset aria-label={cap} data-match="places" className="flex min-w-0 flex-wrap items-center gap-1.75">
 			{!quiet && (
 				<span aria-hidden="true" className="mr-2 text-ui font-name text-ink-2 @max-history/page:w-full">
 					{cap}
@@ -49,7 +49,7 @@ export function PlaceButton({
 			aria-pressed={on}
 			disabled={disabled}
 			onClick={onClick}
-			data-v7={on ? 'place-on' : 'place'}
+			data-match={on ? 'place-on' : 'place'}
 			className={cn(
 				'flex min-h-9 max-w-full items-center gap-2.25 rounded-8 border border-line-strong bg-surface px-3 py-1.75 text-left text-more text-ink-2 transition-rail hover:text-ink',
 				'aria-pressed:bg-brand-soft aria-pressed:font-semibold aria-pressed:text-brand',
@@ -95,11 +95,14 @@ export function TermDesk({
 }) {
 	return (
 		<div className="@container min-w-0">
-			<div data-v7="term-desk" className="grid grid-cols-desk align-start gap-4.5 @max-cells-m:grid-cols-1">
+			<div
+				data-match="term-desk"
+				className="grid grid-cols-desk align-start gap-4.5 @max-cells-m:grid-cols-1"
+			>
 				<div className="grid min-w-0 grid-cols-1 gap-4">{children}</div>
 				<Panel
 					label="Quick commands"
-					v7="commands"
+					match="commands"
 					className="pb-2"
 					title={
 						<>
@@ -117,7 +120,7 @@ export function TermDesk({
 						<button
 							key={t.command}
 							type="button"
-							data-v7="command"
+							data-match="command"
 							onClick={() => onTry(t.command)}
 							className="group mx-2 grid w-shelf grid-cols-try gap-x-2.5 gap-y-1.25 rounded-8 p-3 text-left wrap-anywhere transition-bg hover:bg-brand-soft"
 						>

@@ -244,7 +244,7 @@ export function InlineValue({
 	return (
 		<button
 			type="button"
-			data-v7="inline"
+			data-match="inline"
 			aria-label={cta === 'Change' ? `Change ${label}` : `${cta}: ${label}`}
 			aria-describedby={describedBy ? `${id} ${describedBy}` : id}
 			onClick={onChange}
@@ -323,7 +323,7 @@ function Control({ l, describedBy }: { l: Line; describedBy?: string }) {
 			const max = l.max ?? 99
 			if (off) return <span className="tabular-nums">{n}</span>
 			return (
-				<span data-v7="s7-stepper" className="inline-flex items-center gap-0.5">
+				<span data-match="s7-stepper" className="inline-flex items-center gap-0.5">
 					<Button
 						size="icon-sm"
 						variant="ghost"
@@ -409,7 +409,7 @@ export function LineRow({
 	return (
 		<div
 			data-line=""
-			data-v7="field"
+			data-match="field"
 			className={cn(
 				'flex items-center justify-between gap-4',
 				!beside && '@max-tool:flex-col @max-tool:items-start @max-tool:gap-2.5',
@@ -424,7 +424,7 @@ export function LineRow({
 					{tip && sub && <InfoHint text={tip} />}
 				</span>
 				{(sub || tip) && (
-					<span data-v7="field-help" className={HELP}>
+					<span data-match="field-help" className={HELP}>
 						{sub ?? tip}
 					</span>
 				)}
@@ -459,7 +459,7 @@ export function SettingLine({ l, first }: { l: Line; first?: boolean }) {
 		<div
 			id={`set-${l.k}`}
 			data-line=""
-			data-v7="field"
+			data-match="field"
 			className={cn(
 				'grid grid-cols-field items-center gap-4',
 				small ? '@max-tool:grid-cols-field-sw' : '@max-tool:grid-cols-1 @max-tool:gap-2.5',
@@ -473,7 +473,7 @@ export function SettingLine({ l, first }: { l: Line; first?: boolean }) {
 					{tip && <InfoHint text={tip} />}
 					{waits && (
 						<small
-							data-v7="field-waits"
+							data-match="field-waits"
 							className="rounded-5 bg-fill px-1.25 py-0.5 text-kbd-s leading-snug text-ink-2"
 						>
 							{waits}
@@ -489,18 +489,18 @@ export function SettingLine({ l, first }: { l: Line; first?: boolean }) {
 					)}
 				</span>
 				{help && (
-					<span data-v7="field-help" className={HELP}>
+					<span data-match="field-help" className={HELP}>
 						{help}
 					</span>
 				)}
 				{l.note && (
-					<span id={noteId} data-v7="field-note" className={cn(HELP, 'wrap-anywhere')}>
+					<span id={noteId} data-match="field-note" className={cn(HELP, 'wrap-anywhere')}>
 						{l.note}
 					</span>
 				)}
 			</div>
 			<div
-				data-v7="field-value"
+				data-match="field-value"
 				className={cn(
 					'flex max-w-value min-w-0 flex-wrap items-center justify-end gap-2',
 					!small && '@max-tool:max-w-full @max-tool:justify-start',

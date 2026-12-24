@@ -127,7 +127,7 @@ The list is in groups:
 
 | Group | What it is |
 |---|---|
-| **Needs a value** | Names the app cannot deploy without: the Compose file marked them required (`${NAME:?why}`) or a value points at one that is empty. A deploy from the dashboard waits until each has a value. |
+| **Needs a value** | Names the app cannot deploy without: the Compose file marked them required (`${NAME:?why}`) or a value points at one that is empty. A deploy from the dashboard waits until each has a value. **Not needed** takes a name off a part's list when the app has stopped using it. |
 | **Yours** | Values you or Add an app set. |
 | **Set by Stackstead** | Made from the app's parts and addresses, read only: `PUBLIC_URL`, the address of each database (`DATABASE_URL`, `REDIS_URL`) and the `STACKSTEAD_*` names. They follow by themselves: move the database and `DATABASE_URL` follows. |
 | **Kept from .env.example** | Values your app's example file gave. Change one if it is wrong for this server. |
@@ -271,7 +271,7 @@ Owners and admins add one with **Add a copy** at the foot of that list (**Add a 
 - Databases in the copy start new and empty.
 - **Start as** **Empty** gives a copy with no parts.
 
-Promoting a whole copy to production, shown as **Promote** with **Coming soon**, is not built yet. To send a version you tested on staging to production, open production's **Deploy** dialog, choose **Deploy a tag**, and type the same tag.
+Promoting a whole copy to production, shown as **Promote** with **Coming soon**, is not built yet. One part can be promoted: on staging's **Deployments**, choose **Promote**, the part, and where it goes. The exact version you tested goes live there; that copy keeps its own variables, addresses and settings.
 
 ### Which copy is production
 

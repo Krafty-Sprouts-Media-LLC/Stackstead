@@ -549,7 +549,7 @@ describe('the top bar, v10 (redesign/v10 workspace.js top8)', () => {
 		expect(await within(crumbs).findByText('control-01')).toBeInTheDocument()
 		expect(screen.queryByText('This page is unavailable')).not.toBeInTheDocument()
 		expect(
-			within(document.querySelector('header[data-v7="top"]') as HTMLElement)
+			within(document.querySelector('header[data-match="top"]') as HTMLElement)
 				.getByTitle('Alerts')
 				.closest('a'),
 		).toHaveAttribute('href', '/w1/alerts')

@@ -1,4 +1,4 @@
-// v6's section (redesign/v6 .sec, .sec-h, .h2): a heading with an optional
+// v6's section (the v6 drawing .sec, .sec-h, .h2): a heading with an optional
 // count and ⓘ hint, an action at its right, and its body.
 import { createContext, type ReactNode, useContext } from 'react'
 import { InfoHint } from '@/components/hint'

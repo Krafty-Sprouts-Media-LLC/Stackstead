@@ -179,8 +179,8 @@ export function ActivityPage() {
 	return (
 		<div className="@container/page tracking-body">
 			<PageHead title="Activity" />
-			<Panel label="Activity" v7="journal" className="overflow-hidden">
-				<PanelBar v7="journal-head">
+			<Panel label="Activity" match="journal" className="overflow-hidden">
+				<PanelBar match="journal-head">
 					<div className="flex min-w-0 flex-wrap items-center gap-2 @max-perf-s:w-full">
 						<FindBox
 							label="Search activity"
@@ -244,7 +244,7 @@ export function ActivityPage() {
 					days.map((d) => (
 						<section key={d.head} aria-label={d.head}>
 							<h2
-								data-v7="journal-day"
+								data-match="journal-day"
 								className="border-t border-line bg-fill px-5.5 py-2.5 text-fine font-name text-ink-2 @max-dash-m/page:px-4"
 							>
 								{d.head}
@@ -278,7 +278,7 @@ const FIELD =
 function Line({ a, name, at }: { a: ActivityItem; name: string; at: Place }) {
 	return (
 		<li
-			data-v7="journal-row"
+			data-match="journal-row"
 			className="grid grid-cols-journal items-center gap-3 border-t border-line px-5.5 py-4.25 text-ui wrap-anywhere @max-dash-m/page:px-4 @max-perf-s:grid-cols-journal-s @max-perf-s:gap-x-2.5 @max-perf-s:gap-y-1.5"
 		>
 			<time

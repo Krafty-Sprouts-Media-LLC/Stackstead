@@ -62,7 +62,7 @@ export function makeScreen(el: HTMLElement): Screen {
 		painted = painted.parentElement
 	const css = getComputedStyle(painted ?? el)
 	const green = themeColour('--term-ok')
-	// The box's own type (redesign/v7 .t7-box): its family, size and line height come from the
+	// The box's own type (the v7 drawing .t7-box): its family, size and line height come from the
 	// box's classes (font-mono, text-more, leading-term), not from numbers written here.
 	const box = getComputedStyle(el)
 	const size = Number.parseFloat(box.fontSize)
@@ -76,7 +76,7 @@ export function makeScreen(el: HTMLElement): Screen {
 		...(size > 0 && line > 0 && { lineHeight: rowFactor(el, box.fontFamily, size, line / size) }),
 		scrollback: 5000,
 		// The words in the box's own colour, not the panel's inherited ink; the prompt's green
-		// is the drawing's (redesign/v7 .t7-in .g), from the theme's --term-ok.
+		// is the drawing's (the v7 drawing .t7-in .g), from the theme's --term-ok.
 		theme: {
 			background: css.backgroundColor,
 			foreground: box.color,

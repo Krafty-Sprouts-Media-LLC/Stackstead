@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { type StagedChange, serviceQuery, stagedQuery } from '@/api/apps'
 import { ApplyError, applyProposal, type Proposal, setProposalState } from '@/api/assistant'
-import { Confirm7 } from '@/components/confirm7'
+import { Confirm } from '@/components/confirm'
 import { Go } from '@/components/link'
 import { Seg } from '@/components/seg'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -197,7 +197,8 @@ function ChangeCard({ p, conversationId }: { p: Proposal; conversationId?: strin
 				</Button>
 			</div>
 			{ask && (
-				<Confirm7
+				<Confirm
+					destructive={false}
 					open
 					onOpenChange={(o) => !o && setAsk(null)}
 					title={dialogTitle}

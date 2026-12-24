@@ -54,7 +54,7 @@ export function TerminalBox({
 	intro: (o: Opened) => string
 	/** Names the terminal for screen readers: "Terminal in web". */
 	label: string
-	/** What the bar names at its left (redesign/v7 .t7-who): the server or part the shell is in. */
+	/** What the bar names at its left (the v7 drawing .t7-who): the server or part the shell is in. */
 	who?: ReactNode
 	/** Gets a function that types a command at the prompt without running it. */
 	typeRef?: RefObject<((text: string) => void) | null>
@@ -191,7 +191,7 @@ export function TerminalBox({
 		return () => el.removeEventListener('paste', onPaste, true)
 	}, [paste, t.state.phase])
 
-	// Ended: its sentence is the box's last, quiet line (redesign/v7 tabTerminal7: "The session
+	// Ended: its sentence is the box's last, quiet line (the v7 drawing tabTerminal7: "The session
 	// ended. Open a new one."), under what was on screen, which stays to be copied.
 	const closedWords = t.state.phase === 'closed' ? t.state.words : null
 	const said = useRef<string | null>(null)
@@ -217,7 +217,7 @@ export function TerminalBox({
 	return (
 		<section
 			aria-label={label}
-			data-v7="t7-panel"
+			data-match="t7-panel"
 			className={cn(
 				'flex min-w-0 flex-col overflow-hidden rounded-panel bg-term shadow-term',
 				short ? 'h-shell rounded-card! max-page:rounded-13!' : 'h-term min-h-term',
@@ -228,7 +228,7 @@ export function TerminalBox({
 			}}
 		>
 			<div
-				data-v7="t7-top"
+				data-match="t7-top"
 				className={cn(
 					'flex flex-wrap items-center gap-3 border-b border-term-line text-note leading-bar text-term-bar',
 					short ? 'px-4.5 py-3' : 'px-3.5 py-2.25',
@@ -236,31 +236,31 @@ export function TerminalBox({
 			>
 				{who}
 				{t.state.phase === 'closed' ? (
-					<span data-v7="t7-st">
+					<span data-match="t7-st">
 						<span className="text-term-off" aria-hidden="true">
 							○
 						</span>{' '}
 						Session ended
 					</span>
 				) : open ? (
-					<span data-v7="t7-st">
+					<span data-match="t7-st">
 						<span className="text-term-ok" aria-hidden="true">
 							●
 						</span>{' '}
 						Connected · closes after {minutes} minutes without input
 					</span>
 				) : (
-					<span data-v7="t7-st" role="status">
+					<span data-match="t7-st" role="status">
 						Connecting…
 					</span>
 				)}
 				<span className="flex-1" />
-				<button type="button" data-v7="t7-b" className={bar} onClick={() => screen.current?.clear()}>
+				<button type="button" data-match="t7-b" className={bar} onClick={() => screen.current?.clear()}>
 					Clear
 				</button>
 				{/* Ended, the bar keeps Clear alone, as drawn: Enter in the box opens a new session. */}
 				{t.state.phase !== 'closed' && (
-					<button type="button" data-v7="t7-b-end" className={bar} onClick={t.end} disabled={!open}>
+					<button type="button" data-match="t7-b-end" className={bar} onClick={t.end} disabled={!open}>
 						End
 					</button>
 				)}
@@ -312,8 +312,8 @@ export function TerminalBox({
 			<div className="relative flex min-h-0 flex-1 flex-col">
 				{never ? (
 					// Focusable, so Enter here opens a new session, as it does in an ended terminal.
-					<div data-v7="t7-box" className={box} tabIndex={reopen ? 0 : undefined}>
-						<p role="status" data-v7="t7-t" className="whitespace-pre-wrap text-term-quiet">
+					<div data-match="t7-box" className={box} tabIndex={reopen ? 0 : undefined}>
+						<p role="status" data-match="t7-t" className="whitespace-pre-wrap text-term-quiet">
 							{closedWords}
 						</p>
 					</div>
@@ -321,7 +321,7 @@ export function TerminalBox({
 					<div
 						role="application"
 						aria-label="Terminal"
-						data-v7="t7-box"
+						data-match="t7-box"
 						className={box}
 						onContextMenu={(e) => {
 							e.preventDefault()
@@ -337,7 +337,7 @@ export function TerminalBox({
 					</div>
 				)}
 				{t.state.phase === 'closed' && !never && (
-					<p role="status" data-v7="t7-sr" className="sr-only">
+					<p role="status" data-match="t7-sr" className="sr-only">
 						{closedWords}
 					</p>
 				)}

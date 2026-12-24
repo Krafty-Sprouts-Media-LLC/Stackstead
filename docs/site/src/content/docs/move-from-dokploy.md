@@ -17,7 +17,9 @@ description: Move a Dokploy project onto a Stackstead server, service by service
 
 ## 1. Connect
 
-Open **Moving in from Dokploy** (from **Add an app**, choose **Dokploy**), and choose **Start a move**. Paste Dokploy's address and the API key, choose the project and the server it moves to.
+Open **Dokploy migrations** (from **Add an app**, choose **Dokploy**), and choose **Start a move**. In the panel that opens, paste Dokploy's address and the API key and choose **Connect**, then choose the project and its destination server, and **Review project**.
+
+The move has a page of its own. **Migration progress** beside it says which of the five steps you are on; you can leave and come back, and every move is listed under **Dokploy migrations**.
 
 Stackstead then shows, for each Dokploy server the project uses, one line to run there as root. It adds a key that only your Stackstead server can use (it is limited to that server's address), for this move only, with no terminal and no forwarding. The line that removes it is shown beside it; Stackstead runs it for you when you finish.
 
@@ -29,28 +31,28 @@ ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 
 Confirm only if they match. If the identity ever changes during the move, the move stops and copies nothing.
 
-## 2. Read the report
+## 2. Review the source
 
-Stackstead reads the project and grades every item:
+Stackstead reads the project and grades every item under **Source report**:
 
 - **Comes over:** made in Stackstead as it is (an app, a Postgres or Redis database with its name, user and password, a volume).
 - **With a note:** comes over with one thing to know, such as an app Dokploy builds with Nixpacks, which runs the image Dokploy last built until you switch it to Railpack.
 - **Data needs a step:** MySQL, MariaDB, MongoDB and LibSQL come over as apps on the same image, their files copied with the database stopped at the switch. Stackstead backs them up as files, not as a dump.
 - **Stays behind:** not copied, with the reason: unused volumes, Dokploy's own backup schedules, domain extras Stackstead does not have, schedules that run on the Dokploy server itself.
 
-You can download the report as plain text. It never holds a password or a variable's value.
+**Download report** gives it as plain text. It never holds a password or a variable's value.
 
 Apps keep answering to their Dokploy names, so an app that connects to `postgres://shop:pw@shop-db-x8k2:5432/shop` works unchanged.
 
 ## 3. Copy
 
-Choose **Make <project name> and copy** under **The report**. Stackstead makes the project and its environments, staged, then copies each service's data straight from the Dokploy server to yours: databases first (Postgres by a dump, Redis by its saved file), then volumes and folders (a Compose stack's named volumes included), then the images Dokploy built. Only the services with a domain start, on temporary addresses, so you can try them; workers and scheduled jobs wait for their switch, so nothing runs twice. Dokploy still serves every visitor.
+Choose **Make <project name> and copy**. Stackstead makes the project and its environments, staged, then copies each service's data straight from the Dokploy server to yours: databases first (Postgres by a dump, Redis by its saved file), then volumes and folders (a Compose stack's named volumes included), then the images Dokploy built. Only the services with a domain start, on temporary addresses, so you can try them; workers and scheduled jobs wait for their switch, so nothing runs twice. Dokploy still serves every visitor.
 
-Each copy is counted on both sides (rows per table, newest row, files and their size), for information.
+Each copy is counted on both sides (rows per table, newest row, files and their size), shown under **Verify the copy**, for information.
 
 ## 4. Switch
 
-Choose what to switch. Switch an app together with its databases: Stackstead refuses to move an app ahead of the database it writes to. The confirmation says what stops and about how long, from the first copy's speed.
+Under **Switch services**, choose **Choose what to switch** and tick the services. Switch an app together with its databases: Stackstead refuses to move an app ahead of the database it writes to. The confirmation says what stops and about how long, from the first copy's speed.
 
 In order, Stackstead:
 

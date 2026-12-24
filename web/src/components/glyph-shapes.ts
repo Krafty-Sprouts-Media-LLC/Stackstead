@@ -1,4 +1,4 @@
-// The drawing's line icons (redesign/v7/icons.js), shape for shape, generated from it.
+// The drawing's line icons (the v7 drawing, icons.js), shape for shape, generated from it.
 // Shapes follow Lucide (ISC licence).
 export const GLYPHS = {
 	home: [
@@ -1081,5 +1081,8 @@ export const GLYPHS = {
 		['path', { d: 'M6 13A8 8 0 1 1 16 19M9 20l-3-1' }],
 	],
 	rise: [['path', { d: 'M5 19 19 5M6 5h13v13' }]],
+	dokploy: [
+		['path', { d: 'M3 6l8-4 9 5-8 5-9-5zm0 4 9 5 9-5v4l-9 5-9-5z', fill: 'currentColor', stroke: 'none' }],
+	],
 	fall: [['path', { d: 'M5 5l14 14M6 19h13V6' }]],
 } as const satisfies Record<string, readonly (readonly [string, Record<string, string>])[]>

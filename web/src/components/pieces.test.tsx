@@ -3,7 +3,6 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { Empty } from '@/components/empty'
-import { Figures } from '@/components/figures'
 import { appHue, Lane } from '@/components/lane'
 import { Meter } from '@/components/meter'
 import { Problem } from '@/components/problem'
@@ -31,25 +30,6 @@ function SizePick() {
 }
 
 const wrap = (ui: React.ReactNode) => render(<TooltipProvider>{ui}</TooltipProvider>)
-
-describe('Figures', () => {
-	it('shows each label, value, unit and note, with a live dot when live', () => {
-		wrap(
-			<Figures
-				items={[
-					{ label: 'Requests, last minute', value: '362', live: true, note: 'All apps' },
-					{ label: 'Failed', value: '0.18', unit: '%', hint: 'Answers of 500 and above.' },
-				]}
-			/>,
-		)
-		const first = screen.getByText('Requests, last minute').closest('div') as HTMLElement
-		expect(within(first).getByText('362')).toBeInTheDocument()
-		expect(within(first).getByText('All apps')).toBeInTheDocument()
-		expect(first.querySelector('[data-live]')).not.toBeNull()
-		expect(screen.getByText('%')).toBeInTheDocument()
-		expect(screen.getByRole('note', { name: 'Answers of 500 and above.' })).toBeInTheDocument()
-	})
-})
 
 describe('Problem', () => {
 	it('shows the title, the cause and its actions', () => {

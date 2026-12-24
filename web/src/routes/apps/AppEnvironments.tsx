@@ -63,7 +63,7 @@ export function AppEnvironments({
 	return (
 		<div className="grid gap-5.5">
 			<Panel
-				v7="copies"
+				match="copies"
 				label="Copies"
 				title="Copies"
 				count={envs.length}
@@ -104,7 +104,7 @@ export function AppEnvironments({
 					return (
 						<DataRow
 							key={e.id}
-							v7="copy"
+							match="copy"
 							label={e.name}
 							icon={isProduction(e) ? 'layers' : 'branch'}
 							tint={isProduction(e)}
@@ -134,7 +134,7 @@ export function AppEnvironments({
 										<Button
 											size="sm"
 											disabled
-											title="Promoting a whole copy is coming soon. A part is promoted from its deploys."
+											title="Promoting a whole copy is coming soon. One part is promoted from Deployments."
 										>
 											Promote
 											<span className="text-tag font-normal">Coming soon</span>

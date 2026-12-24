@@ -95,7 +95,7 @@ export function MemoryPanel({
 	return (
 		<Panel
 			title="Memory allocation"
-			v7="allocation"
+			match="allocation"
 			action={
 				!none && (
 					<span className="text-more text-ink-2 tabular-nums">
@@ -111,7 +111,7 @@ export function MemoryPanel({
 					<div
 						role="img"
 						aria-label={`${name} memory: ${slices.map((s) => `${s.name} ${mem(s.bytes)}`).join(', ')}`}
-						data-v7="memory-bar"
+						data-match="memory-bar"
 						className="mx-5.5 mt-2 mb-4 flex h-9 gap-0.5 overflow-hidden rounded-8 @max-dash-m/page:mx-4"
 					>
 						{slices.map((s) => (
@@ -124,7 +124,7 @@ export function MemoryPanel({
 						))}
 					</div>
 					<ul
-						data-v7="memory-legend"
+						data-match="memory-legend"
 						className="m-0 grid list-none grid-cols-memory gap-x-5.5 gap-y-2.5 px-5.5 pt-1.5 pb-5 @max-dash-m/page:px-4"
 					>
 						{slices.map((s) => {
@@ -171,7 +171,7 @@ export function CapacityPlanner({ room }: { room: number | null }) {
 	return (
 		<Panel
 			title="Capacity planner"
-			v7="planner"
+			match="planner"
 			action={<Glyph name="cpu" className="text-brand" aria-hidden="true" />}
 		>
 			<div className="px-5.5 pb-5 @max-dash-m/page:px-4">
@@ -212,7 +212,7 @@ export function CapacityPlanner({ room }: { room: number | null }) {
 						<output
 							aria-live="polite"
 							htmlFor={`${id}-n ${id}-m`}
-							data-v7="estimate"
+							data-match="estimate"
 							className="my-4 grid gap-0.75 rounded-10 bg-fill px-3.5 py-2.75 text-more"
 						>
 							{ok ? (

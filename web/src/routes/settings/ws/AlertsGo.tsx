@@ -1,4 +1,4 @@
-// The workspace's Settings, Where alerts go (redesign/v6 settings.js,
+// The workspace's Settings, Where alerts go (the v6 drawing settings.js,
 // workspace.notify), with who hears about which alert (alert routing, issue
 // 426): first where an outage goes right now, in one sentence (in the
 // warning colour when it reaches nobody); then each channel with its state

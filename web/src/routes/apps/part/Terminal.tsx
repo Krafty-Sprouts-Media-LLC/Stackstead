@@ -28,7 +28,7 @@ export function opens(p: Pick<MapPart, 'role' | 'engine'>) {
 	return p.role === 'database' ? 'psql' : p.role === 'cache' ? 'redis-cli' : 'shell'
 }
 
-/** The drawing's icon for what a part does (redesign/v7 partIcon). */
+/** The drawing's icon for what a part does (the v7 drawing partIcon). */
 export function partGlyph(p: Pick<MapPart, 'role' | 'outside'>): GlyphName {
 	const by: Record<MapPart['role'], GlyphName> = {
 		web: 'globe',
@@ -47,7 +47,7 @@ export function partGlyph(p: Pick<MapPart, 'role' | 'outside'>): GlyphName {
 const canOpen = (p: MapPart) => p.status !== 'stopped' && p.status !== 'paused' && p.status !== 'new'
 
 /**
- * The commands to try for a part (redesign/v7 T7_TRY): a database's tables,
+ * The commands to try for a part (the v7 drawing T7_TRY): a database's tables,
  * databases and the rows of one of its tables; a cache's memory, keys and
  * whether it answers; otherwise what runs, memory, disk, variables, and the
  * part's own health check when it answers one over HTTP.
@@ -198,7 +198,10 @@ export function TerminalTab({
 				label={`Terminal in ${chosen.name}`}
 				typeRef={type}
 				who={
-					<span data-v7="t7-who" className="inline-flex min-w-0 flex-wrap items-center gap-2 text-term-who">
+					<span
+						data-match="t7-who"
+						className="inline-flex min-w-0 flex-wrap items-center gap-2 text-term-who"
+					>
 						<Glyph name={partGlyph(chosen)} size="sm" />
 						<b className="font-semibold">{chosen.name}</b>
 						{of > 1 && (

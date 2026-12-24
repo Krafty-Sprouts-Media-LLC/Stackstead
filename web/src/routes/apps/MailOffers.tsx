@@ -50,7 +50,7 @@ export function MailOffers({
 	const offers = q.data ?? []
 	if (offers.length === 0) return null
 	return (
-		<Panel label="Mail" title="Mail" v7="way-block">
+		<Panel label="Mail" title="Mail" match="way-block">
 			<div className="px-5.5 pb-5.5 max-page:px-4">
 				<p className="mb-3 text-more text-ink-3">
 					Mail set up once for the workspace, instead of in each app.

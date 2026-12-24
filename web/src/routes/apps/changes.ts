@@ -1,5 +1,5 @@
 // The logic behind the changes-waiting bar and its Review (#951, drawing
-// redesign/v6/views/changes2.js): which staged changes are the person's, an
+// the v6 drawing, views/changes2.js): which staged changes are the person's, an
 // app that was never deployed, the words for each part's effect, and the
 // follow of a deploy the bar handed the changes to. The pieces that draw it
 // are in part/StagedBar.tsx, so this file has no layout, only what is true.

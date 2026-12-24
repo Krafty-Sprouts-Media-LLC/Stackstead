@@ -42,7 +42,7 @@ export function ServersPage() {
 	const appHref = (id: string) => `/${w.id}/apps/${byId.get(id)?.p.slug ?? id}`
 	const stateOf = (s: Server) => serverState(s, 'row', diskForecast(alerts.data, s.id))
 	const add = canAdd && (
-		<Go href={`/${w.id}/new/server`} data-v7="add" className={buttonVariants()}>
+		<Go href={`/${w.id}/new/server`} data-match="add" className={buttonVariants()}>
 			<Glyph name="plus" />
 			Add a server
 		</Go>
@@ -85,7 +85,7 @@ export function ServersPage() {
 									href={appHref(a.projectId)}
 									aria-label={a.name}
 									data-tip={a.name}
-									data-v7="card-app"
+									data-match="card-app"
 								>
 									<AppTile name={a.name} row />
 								</Go>
@@ -153,7 +153,7 @@ export function ServersPage() {
 	return (
 		<div className="@container/page tracking-body">
 			<header
-				data-v7="title"
+				data-match="title"
 				className="mb-5.5 flex flex-wrap items-center justify-between gap-3 max-page:mb-4"
 			>
 				<h1 className="text-page font-title8 tracking-title8 max-page:text-page-s">Servers</h1>
@@ -164,11 +164,11 @@ export function ServersPage() {
 				<Panel
 					title="Servers"
 					count={servers.isSuccess ? cards.length : undefined}
-					v7="fleet"
+					match="fleet"
 					className="overflow-hidden"
 					action={
 						list.length > 0 && (
-							<p data-v7="sum" className="text-note text-ink-3">
+							<p data-match="sum" className="text-note text-ink-3">
 								{apps != null && `${apps} ${apps === 1 ? 'app' : 'apps'} · `}
 								{mem(inUse)} of {mem(memory)} memory in use
 								{needYou > 0 && (
@@ -208,7 +208,7 @@ export function ServersPage() {
 					</Panel>
 				)}
 				{list.length > 0 && (
-					<Panel title="Apps by server" v7="where" action={<Jump href={`/${w.id}/apps`}>All apps</Jump>}>
+					<Panel title="Apps by server" match="where" action={<Jump href={`/${w.id}/apps`}>All apps</Jump>}>
 						{ov.isError ? (
 							<p className="px-5.5 pb-5 text-ink-2 @max-dash-m/page:px-4">
 								What runs here could not be read. {ov.error.message}

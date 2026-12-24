@@ -29,17 +29,17 @@ export function MachineHead({
 	actions?: ReactNode
 }) {
 	return (
-		<header data-v7="app-head" className="flex flex-wrap items-center justify-between gap-2.75">
-			<div data-v7="app-id" className="flex min-w-0 items-center gap-3.5 max-md:items-start">
+		<header data-match="app-head" className="flex flex-wrap items-center justify-between gap-2.75">
+			<div data-match="app-id" className="flex min-w-0 items-center gap-3.5 max-md:items-start">
 				<ServerMark
 					name={name}
-					v7="machine-mark"
+					match="machine-mark"
 					className="size-12 self-start rounded-13 max-md:size-9 max-md:rounded-11"
 					glyph="size-6 max-md:size-5"
 				/>
 				<div className="min-w-0">
 					<h1
-						data-v7="h1"
+						data-match="h1"
 						className="flex min-w-0 flex-wrap items-center gap-2.25 text-page font-hello tracking-title8 break-words"
 					>
 						<span className="min-w-0 wrap-anywhere">{name}</span>{' '}
@@ -47,12 +47,12 @@ export function MachineHead({
 							{state.word}
 						</StateBadge>
 					</h1>
-					<div data-v7="app-meta" className="mt-1.25 flex flex-wrap gap-x-2 gap-y-1 text-more text-ink-2">
+					<div data-match="app-meta" className="mt-1.25 flex flex-wrap gap-x-2 gap-y-1 text-more text-ink-2">
 						{meta}
 					</div>
 					{notes}
 					{checks.length > 0 && (
-						<p data-v7="checks" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-note">
+						<p data-match="checks" className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-note">
 							{checks.map(([n, tone, words]) => (
 								<span key={n} className="inline-flex items-center gap-1.5">
 									<Dot tone={tone} />

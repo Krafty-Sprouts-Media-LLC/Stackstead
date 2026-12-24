@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Limit } from '@/api/limits'
 import type { ServiceMetrics } from '@/api/observe'
-import { findSpike, suggestLimit } from '@/routes/apps/part/spike'
+import { findSpike } from '@/routes/apps/part/spike'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -14,19 +14,6 @@ afterEach(() => localStorage.clear())
 const W = '/api/v1/workspaces/w1'
 
 describe('the spike rule', () => {
-	it('median 300 and a spike of 850 suggests 580', () => {
-		expect(suggestLimit([300, 300, 290, 310, 300, 850, 300, 300, 310], 'requests')).toBe(580)
-	})
-	it('median 5 and a spike of 15 is under the floor: nothing', () => {
-		expect(suggestLimit([5, 5, 6, 4, 5, 15, 5, 5], 'requests')).toBeNull()
-	})
-	it('a chart without a spike suggests nothing', () => {
-		expect(suggestLimit([300, 310, 320, 330], 'requests')).toBeNull()
-	})
-	it('response time rounds to 50 ms and memory to 5%', () => {
-		expect(suggestLimit([200, 220, 210, 1200, 200], 'response_ms')).toBe(700)
-		expect(suggestLimit([40, 41, 40, 95, 40], 'mem_pct')).toBe(70)
-	})
 	it('knows when the newest reading is back', () => {
 		expect(findSpike([300, 850, 300], 'requests')?.wentBack).toBe(true)
 		expect(findSpike([300, 300, 850], 'requests')?.wentBack).toBe(false)

@@ -1,4 +1,4 @@
-// v6's problem row (redesign/v6 .prob): what is wrong, its cause in one or two
+// v6's problem row (the v6 drawing .prob): what is wrong, its cause in one or two
 // sentences, and the fix as buttons right under it, done where it stands. It is
 // an article named by its title, so a list of them reads well aloud.
 import { CircleAlertIcon, LightbulbIcon, TriangleAlertIcon } from 'lucide-react'

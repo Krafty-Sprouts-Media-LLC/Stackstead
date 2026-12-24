@@ -19,6 +19,7 @@
 /dist/
 # Every npm install folder, wherever it is (web, docs/site, docs/prototype/*).
 node_modules/
+node_modules
 docs/site/dist/
 docs/site/.astro/
 web/dist/*
@@ -29,7 +30,5 @@ coverage.out
 # Moved to the private repository Krafty-Sprouts-Media-LLC/stackstead-private (2026-12-09).
 /docs/notes/
 /redesign/*
-!/redesign/v6/
-!/redesign/v7/
 !/redesign/v10/
 !/redesign/v10-refresh/

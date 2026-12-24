@@ -86,7 +86,7 @@ describe('a kept address', () => {
 			},
 		})
 		renderAt('/w1/apps/p1/domains')
-		const row = (await screen.findByText(/^Kept address/)).closest('[data-v7="dm7-row"]') as HTMLElement
+		const row = (await screen.findByText(/^Kept address/)).closest('[data-match="dm7-row"]') as HTMLElement
 		expect(row).toHaveAttribute('data-host', 'web-live.203-0-113-7.sslip.io')
 		expect(within(row).queryByRole('button', { name: 'Make main' })).toBeNull()
 		await userEvent.click(within(row).getByRole('button', { name: 'Remove' }))
@@ -98,7 +98,7 @@ describe('a kept address', () => {
 	it.each(['admin', 'developer'])('as %s, it shows and cannot be removed', async (role) => {
 		api(role)
 		renderAt('/w1/apps/p1/domains')
-		const row = (await screen.findByText(/^Kept address/)).closest('[data-v7="dm7-row"]') as HTMLElement
+		const row = (await screen.findByText(/^Kept address/)).closest('[data-match="dm7-row"]') as HTMLElement
 		expect(within(row).queryByRole('button', { name: 'Remove' })).toBeNull()
 		expect(within(row).queryByRole('button', { name: /more|actions/i })).toBeNull()
 	})

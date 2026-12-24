@@ -257,7 +257,7 @@ function Overview({ checks, error, range }: { checks: Check[]; error?: string; r
 		<div className="grid min-w-0 grid-cols-1 gap-4.75 max-page:gap-3.75">
 			<Go
 				href={settings('updates')}
-				data-v7="up-link"
+				data-match="up-link"
 				className="flex flex-wrap items-center gap-2.75 rounded-card border border-line bg-surface px-6 py-4.5 text-brand shadow-panel hover:bg-bg max-page:rounded-13"
 			>
 				<Glyph name="layers" />
@@ -320,7 +320,7 @@ function Overview({ checks, error, range }: { checks: Check[]; error?: string; r
 				/>
 				<Panel
 					title="Disk space"
-					v7="disk"
+					match="disk"
 					className="flex flex-col"
 					action={now && <DiskBadge used={now.diskUsedBytes} total={mc?.diskTotalBytes ?? 0} />}
 				>
@@ -342,7 +342,7 @@ function Overview({ checks, error, range }: { checks: Check[]; error?: string; r
 			<Panel
 				title="Managed servers"
 				count={servers.data?.length}
-				v7="looks"
+				match="looks"
 				className="overflow-hidden"
 				action={
 					<Go
@@ -371,7 +371,7 @@ function Overview({ checks, error, range }: { checks: Check[]; error?: string; r
 							key={s.id}
 							href={`/${w.id}/servers/${s.name}`}
 							aria-label={`${s.name}, ${st.word}`}
-							data-v7="looks-row"
+							data-match="looks-row"
 							className="group flex items-center gap-2.75 border-t border-line px-5.25 py-3.25 text-more hover:bg-sunken @max-host-s:flex-wrap @max-host-s:px-3.5"
 						>
 							<span

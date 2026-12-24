@@ -810,7 +810,7 @@ describe('backups inside the app', () => {
 	})
 })
 
-// #1306: the preview rules are lines of Copies & previews (redesign/v7
+// #1306: the preview rules are lines of Copies & previews (the v7 drawing
 // envs7.js previewsInSettings); off, only the switch shows.
 describe("an app's preview rules", () => {
 	const RULES = {

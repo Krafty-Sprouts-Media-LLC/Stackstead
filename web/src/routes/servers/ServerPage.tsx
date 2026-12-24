@@ -259,7 +259,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 				<Panel
 					title="Hosted apps"
 					count={ov.isSuccess ? apps.length : undefined}
-					v7="usage"
+					match="usage"
 					className="overflow-hidden"
 					action={
 						apps.length > 0 && (
@@ -291,7 +291,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 					{shown.length > 0 && (
 						<div
 							aria-hidden
-							data-v7="usage-labels"
+							data-match="usage-labels"
 							className={cn(ROW, 'border-t-0 bg-bg py-2.5 text-fine font-back text-ink-2 @max-host-s:hidden')}
 						>
 							<span>App</span>
@@ -311,7 +311,7 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 						)
 						const capped = limit > 0 && !noLimit
 						return (
-							<article key={a.projectId} aria-label={a.name} data-v7="usage-row" className={ROW}>
+							<article key={a.projectId} aria-label={a.name} data-match="usage-row" className={ROW}>
 								<Go
 									href={`/${w.id}/apps/${appKey(a.projectId)}`}
 									className="flex min-w-0 items-center gap-2.75 hover:text-brand"

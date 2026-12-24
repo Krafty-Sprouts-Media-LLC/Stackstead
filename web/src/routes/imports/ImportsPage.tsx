@@ -1,113 +1,205 @@
-// Moving in from Dokploy, v6 (redesign/v3/import-dokploy-2.html), step 1: the
-// owner's moves, and connecting to a Dokploy with an API key that is only
-// read, then choosing its project and the Stackstead server it moves to.
+// Moves from Dokploy (redesign/v10-refresh migrations.js #/moves): each project's move and where it
+// is, how a move works beside them, and Start a move in a side panel: Dokploy's address and an API
+// key, then its project and the Stackstead server it moves to. For an app
+// made by Add an app (?into=), the page is that form: its data comes from Dokploy.
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
-import { ChevronRightIcon } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { projectsQuery } from '@/api/apps'
-import { choose, connect, type DokployProject, movesQuery } from '@/api/imports'
+import { choose, connect, type DokployProject, type MoveSummary, movesQuery } from '@/api/imports'
 import { FormError } from '@/auth/layout'
-import type { DotTone } from '@/components/dot'
 import { Field } from '@/components/form'
+import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { Section } from '@/components/section'
-import { StateWord } from '@/components/state'
+import { Amount, StateBadge } from '@/components/panel'
+import { SidePanel } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
 import { when } from '@/lib/format'
-import { AppTile } from '@/routes/apps/app-header'
 import { serversQuery } from '@/routes/servers/queries'
 import { useWorkspace } from '@/workspace'
+import { Bar, Block, hostOf, MoveGrid, MovePage, Note, PICK, Small, Unit } from './pieces'
 
-const STATE: Record<string, [DotTone, string]> = {
-	connected: ['run', 'Moving'],
-	planned: ['run', 'Moving'],
-	copying: ['run', 'Moving'],
-	finished: ['ok', 'Done'],
+/** Where a move is, as its badge says it. */
+const STATE: Record<string, ['ok' | 'run' | 'off', string]> = {
+	connected: ['run', 'Connect'],
+	planned: ['run', 'Review source'],
+	copying: ['run', 'Copy and switch'],
+	done: ['run', 'Ready to finish'],
+	finished: ['ok', 'Finished'],
 	cancelled: ['off', 'Cancelled'],
 }
-/** Where a move is, in its line's words (v6 moves.js). */
-const WHERE: Record<string, string> = {
-	connected: 'Connect: confirm the Dokploy server',
-	planned: 'The report: read it, then copy',
-	copying: 'Copying, then switching one service at a time',
-	cancelled: 'Cancelled; its keys are forgotten',
-}
 
-function Header({ title, desc }: { title: string; desc: string }) {
-	return (
-		<header className="min-w-0">
-			<h1 className="text-title font-semibold tracking-tight break-words">{title}</h1>
-			<p className="mt-1.5 text-ink-2">{desc}</p>
-		</header>
-	)
-}
+const LEAD = 'Review a project, check its data and move one service at a time.'
 
 export function ImportsPage({ into }: { into?: string }) {
 	const w = useWorkspace()
 	const ws = w?.id ?? ''
-	const moves = useQuery({ ...movesQuery(ws), enabled: !!ws })
-	if (w && w.role !== 'owner')
+	const owner = w?.role === 'owner'
+	const moves = useQuery({ ...movesQuery(ws), enabled: !!ws && owner && !into })
+	const [starting, setStarting] = useState(false)
+	if (w && !owner) return <MovePage title="Dokploy migrations" lead="Only owners move projects in." />
+	if (into)
 		return (
-			<div className="mx-auto max-w-270 py-3">
-				<Header title="Moving in from Dokploy" desc="Only owners move projects in." />
-			</div>
+			<MovePage
+				title="Bring its data from Dokploy"
+				lead="The app is made and its databases are waiting. Its data is copied while the app keeps running on Dokploy."
+			>
+				<MoveGrid side={<HowItWorks />}>
+					<Block title="Connect to your Dokploy">
+						<div className="mt-4">
+							<Connect ws={ws} into={into}>
+								{(foot) => <Bar>{foot}</Bar>}
+							</Connect>
+						</div>
+					</Block>
+				</MoveGrid>
+			</MovePage>
 		)
 	return (
-		<div className="mx-auto grid max-w-270 gap-10 py-3">
-			<Header
-				title={into ? 'Bring its data from Dokploy' : 'Moving in from Dokploy'}
-				desc={
-					into
-						? "The app is made and its databases are waiting. Connect Dokploy, choose the project the app runs in there, and pair its databases with the app's parts. The data is copied while the app keeps running on Dokploy."
-						: 'Your apps come over with their data, run on temporary addresses first, and switch one at a time. Dokploy keeps running until you let it go.'
-				}
-			/>
-			{!into && !!moves.data?.length && (
-				<section aria-label="Your moves">
-					<h2 className="text-h2 font-semibold tracking-h2">Your moves</h2>
-					<ul className="mt-1.5 divide-y divide-line">
-						{moves.data.map((m) => {
-							const s = STATE[m.state] ?? ['off', m.state]
-							return (
-								<li key={m.id}>
-									<Go
-										href={`/${ws}/imports/${m.id}`}
-										className="-mx-3 flex min-h-13 items-center gap-3.5 rounded-xl px-3 py-2.5 transition-colors hover:bg-fill"
-									>
-										<AppTile name={m.projectName || 'Dokploy'} small />
-										<span className="min-w-0 flex-1">
-											<span className="block">
-												<b className="font-medium">{m.projectName || m.dokployUrl}</b>{' '}
-												<span className="text-note break-all text-ink-3">from {m.dokployUrl}</span>
-											</span>
-											<span className="block text-note text-ink-3">
-												{m.state === 'finished'
-													? `Moved${m.finishedAt ? ` ${when(m.finishedAt)}` : ''}. Dokploy let go.`
-													: (WHERE[m.state] ?? m.state)}
-											</span>
-										</span>
-										<StateWord tone={s[0]}>{s[1]}</StateWord>
-										<ChevronRightIcon className="size-4 shrink-0 text-ink-3" aria-hidden="true" />
-									</Go>
-								</li>
-							)
-						})}
-					</ul>
-				</section>
-			)}
-			<Connect ws={ws} into={into} />
-		</div>
+		<MovePage
+			title="Dokploy migrations"
+			lead={LEAD}
+			action={
+				<Button onClick={() => setStarting(true)}>
+					<Glyph name="plus" size="sm" />
+					Start a move
+				</Button>
+			}
+		>
+			<MoveGrid side={<HowItWorks />}>
+				<Block
+					title="Projects"
+					flush
+					match="moves"
+					badge={
+						moves.data && (
+							<span className="-my-0.5">
+								<Amount>{moves.data.length}</Amount>
+							</span>
+						)
+					}
+				>
+					{moves.data?.length ? (
+						<ul>
+							{moves.data.map((m) => (
+								<Row key={m.id} ws={ws} m={m} />
+							))}
+						</ul>
+					) : (
+						<p className="border-t border-line px-pad10 py-6.25 text-center text-ink-3">
+							{moves.isError
+								? `The moves could not be read. ${moves.error.message}`
+								: moves.isPending
+									? 'Looking for moves…'
+									: 'No project has been moved yet.'}
+						</p>
+					)}
+				</Block>
+			</MoveGrid>
+			{starting && <StartPanel ws={ws} onClose={() => setStarting(false)} />}
+		</MovePage>
 	)
 }
 
-/** Step 1: connect, then choose the project and the server. */
-function Connect({ ws, into }: { ws: string; into?: string }) {
+function Row({ ws, m }: { ws: string; m: MoveSummary }) {
+	const [tone, word] = STATE[m.state] ?? ['off', m.state]
+	const host = hostOf(m.dokployUrl)
+	return (
+		<li>
+			<Go
+				href={`/${ws}/imports/${m.id}`}
+				data-match="move"
+				className="flex items-center gap-3.25 border-t border-line px-pad10 py-5 hover:bg-bg hover:text-brand max-page:px-4 @max-fold/page:flex-wrap @max-move-xs/page:gap-2.25"
+			>
+				<span
+					aria-hidden
+					data-match="move-tile"
+					className="grid size-10.5 shrink-0 place-items-center rounded-12 bg-brand-soft text-brand @max-move-xs/page:hidden"
+				>
+					<Glyph name="dokploy" />
+				</span>
+				<span className="min-w-27.5 flex-1">
+					<b data-match="move-name" className="font-move break-words">
+						{m.projectName || host}
+					</b>
+					<Small className="mt-0.75">
+						{m.projectName ? `${host} · ` : ''}
+						{m.finishedAt ? `Finished ${when(m.finishedAt)}` : `Started ${when(m.createdAt)}`}
+					</Small>
+				</span>
+				<StateBadge tone={tone}>{word}</StateBadge>
+				<Glyph name="right" size="sm" className="shrink-0 text-brand" />
+			</Go>
+		</li>
+	)
+}
+
+function HowItWorks() {
+	return (
+		<Block title="How a move works" aside match="how">
+			<ul>
+				<Unit icon="search" name="Review">
+					See what comes over and match databases.
+				</Unit>
+				<Unit icon="copy" name="Verify">
+					Compare row and file counts before switching.
+				</Unit>
+				<Unit icon="route" name="Switch">
+					One service at a time, with its DNS records.
+				</Unit>
+			</ul>
+			<Note icon="lock">
+				Your sites keep running on Dokploy until you switch each one. The API key is kept encrypted and
+				deleted when the move ends.
+			</Note>
+		</Block>
+	)
+}
+
+function StartPanel({ ws, onClose }: { ws: string; onClose: () => void }) {
+	return (
+		<Connect ws={ws}>
+			{(foot, body) => (
+				<SidePanel
+					open
+					onOpenChange={(o) => !o && onClose()}
+					icon="dokploy"
+					context="From Dokploy"
+					title="Start a move"
+					footer={
+						<>
+							<Button variant="outline" onClick={onClose}>
+								Close
+							</Button>
+							<span className="ml-auto">{foot}</span>
+						</>
+					}
+				>
+					{body}
+				</SidePanel>
+			)}
+		</Connect>
+	)
+}
+
+/**
+ * Connect, then choose the project and the server. `children` places the button that goes on, and
+ * the form too when it takes it (a side panel has its buttons at its foot).
+ */
+function Connect({
+	ws,
+	into,
+	children,
+}: {
+	ws: string
+	into?: string
+	children: (foot: ReactNode, body: ReactNode) => ReactNode
+}) {
 	const navigate = useNavigate()
 	// Into an app, the move carries the app's own name.
 	const projects = useQuery({ ...projectsQuery(ws), enabled: !!ws && !!into })
 	const app = projects.data?.find((p) => p.id === into)
-	const servers = useQuery({ ...serversQuery(ws), enabled: !!ws })
+	const servers = useQuery({ ...serversQuery(ws), enabled: !!ws && !into })
 	const [url, setUrl] = useState('')
 	const [key, setKey] = useState('')
 	const [found, setFound] = useState<{ id: string; version: string; projects: DokployProject[] } | null>(null)
@@ -129,89 +221,68 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 		onSuccess: () => navigate({ href: `/${ws}/imports/${found?.id}` }),
 		onError: (e: Error) => setError(e.message),
 	})
-	if (!found)
-		return (
-			<Section
-				title={into ? 'Connect to your Dokploy' : 'Start a move'}
-				note="Nothing in Dokploy is changed. Your sites keep running there until you switch each one."
-			>
-				<form
-					className="grid max-w-xl gap-4"
-					onSubmit={(e) => {
-						e.preventDefault()
-						connecting.mutate()
-					}}
-				>
-					<Field
-						label="Dokploy's address"
-						value={url}
-						onChange={setUrl}
-						placeholder="https://dokploy.example.com"
-						required
-					/>
-					<Field
-						label="API key"
-						secret
-						value={key}
-						onChange={setKey}
-						required
-						hint="From Dokploy, Settings, Profile, API. Stackstead only reads with it; it is kept encrypted and deleted when the move ends. The key can also change Dokploy, so you may make one just for this move."
-					/>
-					<FormError>{error}</FormError>
-					<div>
-						<Button type="submit" disabled={connecting.isPending}>
-							Connect, reading only
-						</Button>
-					</div>
-				</form>
-				{!into && (
-					<p className="mt-3 text-note text-ink-3">
-						Coolify and CapRover come later. A Compose file is added from{' '}
-						<Go href={`/${ws}/new/app`} className="font-medium text-brand hover:underline">
-							Add an app
-						</Go>
-						.
-					</p>
-				)}
-			</Section>
-		)
-	const picked = found.projects.find((p) => p.id === project)
-	return (
-		<Section
-			title={`Connected to Dokploy ${found.version}`}
-			hint="Choose the project to move, and the Stackstead server it moves to."
+	const picked = found?.projects.find((p) => p.id === project)
+	const body = !found ? (
+		<form
+			id="dokploy-connect"
+			className="grid gap-4.5"
+			onSubmit={(e) => {
+				e.preventDefault()
+				connecting.mutate()
+			}}
 		>
-			<div className="grid max-w-xl gap-4">
-				<fieldset className="grid min-w-0 gap-1.5">
-					<legend className="mb-1.5 text-ui font-medium">Project</legend>
-					{found.projects.map((p) => (
-						<label key={p.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-							<input
-								type="radio"
-								name="project"
-								value={p.id}
-								checked={project === p.id}
-								className="accent-brand"
-								onChange={() => {
-									setProject(p.id)
-									setName(p.name.toLowerCase())
-								}}
-							/>
-							{p.name}
-							<span className="text-ink-3">
-								on {p.servers.map((s) => s.name).join(', ') || 'no server yet'}
-							</span>
-						</label>
-					))}
-				</fieldset>
-				{!into && (
+			<Field
+				label="Dokploy address"
+				value={url}
+				onChange={setUrl}
+				placeholder="https://dokploy.example.com"
+				required
+			/>
+			<Field
+				label="API key"
+				secret
+				value={key}
+				onChange={setKey}
+				required
+				hint="In Dokploy: Settings, Profile, API. It is kept encrypted and deleted when the move ends. It can also change Dokploy, so you may make one just for this move."
+			/>
+			<FormError>{error}</FormError>
+			<Note icon="shield">
+				Stackstead reads your projects with the key, and stops a service on Dokploy only when you switch it.
+			</Note>
+		</form>
+	) : (
+		<div className="grid gap-4.5">
+			<p className="text-ink-2">Connected to Dokploy {found.version}.</p>
+			<fieldset className="grid min-w-0 gap-1.5">
+				<legend className="mb-1.5 text-ui font-medium">Project</legend>
+				{found.projects.map((p) => (
+					<label key={p.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+						<input
+							type="radio"
+							name="project"
+							value={p.id}
+							checked={project === p.id}
+							className="accent-brand"
+							onChange={() => {
+								setProject(p.id)
+								setName(p.name.toLowerCase())
+							}}
+						/>
+						{p.name}
+						<span className="text-ink-3">
+							on {p.servers.map((s) => s.name).join(', ') || 'no server yet'}
+						</span>
+					</label>
+				))}
+				{found.projects.length === 0 && <p className="text-ink-3">This Dokploy has no projects.</p>}
+			</fieldset>
+			{!into && (
+				<>
+					<Field label="Name here" value={name} onChange={setName} />
 					<label className="grid gap-1.5">
-						<span className="text-ui font-medium">Moves to</span>
-						<select
-							className="h-8 rounded-lg border border-line bg-surface px-2 text-ui"
-							value={server}
-							onChange={(e) => setServer(e.target.value)}
-						>
+						<span className="text-ui font-medium">Destination server</span>
+						<select className={PICK} value={server} onChange={(e) => setServer(e.target.value)}>
 							<option value="">Choose a server</option>
 							{(servers.data ?? []).map((s) => (
 								<option key={s.id} value={s.id}>
@@ -223,18 +294,29 @@ function Connect({ ws, into }: { ws: string; into?: string }) {
 							A Stackstead server, never the Dokploy server itself.
 						</span>
 					</label>
-				)}
-				{!into && <Field label="Name here" value={name} onChange={setName} />}
-				<FormError>{error}</FormError>
-				<div>
-					<Button
-						disabled={!picked || (!server && !into) || choosing.isPending}
-						onClick={() => choosing.mutate()}
-					>
-						Show the SSH line
-					</Button>
-				</div>
-			</div>
-		</Section>
+				</>
+			)}
+			<FormError>{error}</FormError>
+		</div>
+	)
+	const foot = !found ? (
+		<Button type="submit" form="dokploy-connect" disabled={connecting.isPending}>
+			Connect
+			<Glyph name="arrow" size="sm" />
+		</Button>
+	) : (
+		<Button disabled={!picked || (!server && !into) || choosing.isPending} onClick={() => choosing.mutate()}>
+			Review project
+			<Glyph name="arrow" size="sm" />
+		</Button>
+	)
+	// On a page of its own the form stands above its button.
+	return into ? (
+		<>
+			{body}
+			{children(foot, body)}
+		</>
+	) : (
+		children(foot, body)
 	)
 }

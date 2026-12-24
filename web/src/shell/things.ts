@@ -79,11 +79,6 @@ const ROOT: Record<ThingKind, string> = {
 /** Kinds with sections but no item: one per workspace. */
 const SINGLE = new Set<ThingKind>(['settings'])
 
-/** The address of a thing's section: /<ws>/servers/<id>/<section>, or /<ws>/settings/<section>. */
-export function sectionPath(ws: string, kind: ThingKind, id: string | undefined, section: string): string {
-	return SINGLE.has(kind) ? `/${ws}/${ROOT[kind]}/${section}` : `/${ws}/${ROOT[kind]}/${id}/${section}`
-}
-
 /** Which thing an address is in, if any: ["server", "s1", "settings"]. */
 export function thingAt(path: string): { kind: ThingKind; id?: string; section?: string } | undefined {
 	const parts = path.split('/').filter(Boolean)

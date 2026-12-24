@@ -1,4 +1,4 @@
-// The changes-waiting bar and its Review (#951, drawn in redesign/v6/views/changes2.js).
+// The changes-waiting bar and its Review (#951, drawn in the v6 drawing, views/changes2.js).
 // One slim light line over the page: a dot, "3 changes waiting · Variables,
 // Settings", Review, Deploy. Only the person's changes count; an app never
 // deployed says so instead. Review is a side panel: the changes by part, each

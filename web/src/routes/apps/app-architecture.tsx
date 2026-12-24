@@ -118,7 +118,7 @@ export function Architecture({
 	return (
 		<div ref={box} className="min-w-0">
 			<Panel
-				v7="architecture"
+				match="architecture"
 				className="flex h-full min-h-auto flex-col"
 				label="Architecture"
 				title="Architecture"

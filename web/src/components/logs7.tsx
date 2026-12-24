@@ -110,14 +110,14 @@ export function LogChart({
 		: to
 	return (
 		<>
-			<div data-v7="l7-chart" className="flex h-11 items-end gap-0.75 px-3.5 pt-3">
+			<div data-match="l7-chart" className="flex h-11 items-end gap-0.75 px-3.5 pt-3">
 				{buckets.map((b, i) => {
 					const end = i + 1 < buckets.length ? buckets[i + 1].at : (chartTo ?? b.at)
 					return (
 						<button
 							key={b.at}
 							type="button"
-							data-v7="l7-bar"
+							data-match="l7-bar"
 							data-tip={`${b.matches} lines${b.errors ? `, ${b.errors} errors` : ''}`}
 							aria-label={`${b.matches} lines`}
 							className="relative h-bar flex-1 overflow-hidden rounded-t-3 rounded-b-1 bg-fill-2 transition-bg hover:bg-line-strong"
@@ -135,7 +135,7 @@ export function LogChart({
 				})}
 			</div>
 			<div
-				data-v7="l7-axis"
+				data-match="l7-axis"
 				className="flex justify-between border-b border-line px-3.5 pt-1 pb-2.5 text-mini text-ink-3"
 			>
 				{chartFrom && chartTo && (
@@ -179,7 +179,7 @@ export function LogFoot({
 }) {
 	return (
 		<div
-			data-v7="l7-foot"
+			data-match="l7-foot"
 			className={cn(
 				'flex flex-wrap items-center gap-2.5 border-t border-line px-3 py-2 text-note text-ink-3',
 				className,
@@ -203,7 +203,7 @@ export function LogFoot({
 			<span className="flex-1" />
 			<button
 				type="button"
-				data-v7="l7-tg"
+				data-match="l7-tg"
 				className="h-7 rounded-7 px-2.5 text-note text-ink-2 hover:bg-fill hover:text-ink"
 				onClick={() => setNewest((v) => !v)}
 			>
@@ -212,7 +212,7 @@ export function LogFoot({
 			<button
 				type="button"
 				aria-pressed={wrap}
-				data-v7={wrap ? 'l7-tg-on' : 'l7-tg'}
+				data-match={wrap ? 'l7-tg-on' : 'l7-tg'}
 				className={cn(
 					'h-7 rounded-7 px-2.5 text-note text-ink-2 hover:bg-fill hover:text-ink',
 					wrap && 'bg-fill font-medium text-ink',
@@ -224,7 +224,7 @@ export function LogFoot({
 			<button
 				type="button"
 				aria-pressed={times}
-				data-v7={times ? 'l7-tg-on' : 'l7-tg'}
+				data-match={times ? 'l7-tg-on' : 'l7-tg'}
 				className={cn(
 					'h-7 rounded-7 px-2.5 text-note text-ink-2 hover:bg-fill hover:text-ink',
 					times && 'bg-fill font-medium text-ink',

@@ -36,7 +36,7 @@ export function ServerCards({ cards }: { cards: ServerCard[] }) {
 				<article
 					key={c.key}
 					aria-label={c.name}
-					data-v7="server"
+					data-match="server"
 					className="min-w-0 px-5.5 py-4.75 shadow-cell-r @max-dash-m/page:px-4"
 				>
 					{c.href ? (
@@ -82,7 +82,7 @@ export function ServerCards({ cards }: { cards: ServerCard[] }) {
 export function LoadLine({ of, name, pct }: { of: string; name: string; pct: number }) {
 	return (
 		<span
-			data-v7="load"
+			data-match="load"
 			className="mt-3.25 grid grid-cols-load items-center gap-2 text-fine text-ink-2 tabular-nums"
 		>
 			{name}
@@ -141,7 +141,7 @@ const CELL =
 export function ServerMap({ hosts, addHref }: { hosts: MapHost[]; addHref?: string }) {
 	return (
 		<div
-			data-v7="map"
+			data-match="map"
 			className="server-dots rounded-b-card border-t border-line px-5.5 py-4.5 @max-dash-m/page:px-4"
 		>
 			{hosts.map((s) => (
@@ -150,17 +150,17 @@ export function ServerMap({ hosts, addHref }: { hosts: MapHost[]; addHref?: stri
 					aria-label={s.name}
 					className="grid grid-cols-host items-center gap-8 py-2.5 @max-perf-s:grid-cols-1 @max-perf-s:gap-3.5"
 				>
-					<Go href={s.href} data-v7="map-host" className={cn(CELL, 'flex-wrap bg-brand-soft text-brand')}>
+					<Go href={s.href} data-match="map-host" className={cn(CELL, 'flex-wrap bg-brand-soft text-brand')}>
 						<ServerTile name={s.name} />
 						<b className="min-w-0 flex-1 truncate font-name" title={s.name}>
 							{s.name}
 						</b>
 						<small className="block w-full text-tag font-normal text-ink-2">{s.line}</small>
 					</Go>
-					<div data-v7="map-apps" className="host-line relative grid grid-cols-hosted gap-2.25">
+					<div data-match="map-apps" className="host-line relative grid grid-cols-hosted gap-2.25">
 						{s.apps.length ? (
 							s.apps.map((a) => (
-								<Go key={a.key} href={a.href} data-v7="map-app" className={cn(CELL, 'flex-wrap pr-6.25')}>
+								<Go key={a.key} href={a.href} data-match="map-app" className={cn(CELL, 'flex-wrap pr-6.25')}>
 									<AppTile name={a.name} row />
 									<b className="min-w-0 flex-1 truncate font-name" title={a.name}>
 										{a.name}
@@ -173,7 +173,7 @@ export function ServerMap({ hosts, addHref }: { hosts: MapHost[]; addHref?: stri
 								</Go>
 							))
 						) : addHref ? (
-							<Go href={addHref} data-v7="map-add" className={CELL}>
+							<Go href={addHref} data-match="map-add" className={CELL}>
 								<Glyph name="plus" size="sm" />
 								Add an app
 							</Go>

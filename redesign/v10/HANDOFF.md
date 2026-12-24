@@ -1,6 +1,6 @@
 # Building the dashboard to v10
 
-For whoever builds it, a person or an agent. **v10 replaces v7** (owner, 2026-12-22): it is the one drawing new screen work follows. v6 and v7 stay in the repository only for the checks of pages not rebuilt yet, and go when the last one is.
+For whoever builds it, a person or an agent. v10 is the one drawing screen work follows (owner, 2026-12-22). **Every page was rebuilt to it by 3.0.0**; the older drawings, v6 and v7, are in this repository's history up to 2.23.0.
 
 Open `redesign/v10/stackstead-v10.html?now=1` in a browser; it works offline. **Always with `?now=1`**: that is the drawing with only what Stackstead has. Without it, the drawing also shows what is planned. `IMPLEMENTATION.md` says how each piece behaves, `AGENTS.md` (repository root) how work is done here, and issue #2046 holds the plan. Where they disagree, this file wins for the redesign.
 
@@ -16,9 +16,9 @@ Open `redesign/v10/stackstead-v10.html?now=1` in a browser; it works offline. **
 8. **Light, dark, 390 px to 1920 px, keyboard only, reduced motion.** All of them, on every page.
 9. **Tokens and shared pieces only.** Colours, sizes and corners come from `web/src/styles.css`; shared pieces live in `web/src/components/`. Do not copy the drawing's CSS or its class names. `web/src/test/drift.test.ts` enforces it.
 
-## The order
+## The order it was built in
 
-One pull request at a time, each a release of its own, so the dashboard is never half in one look for long.
+Done, 2.4 to 3.0.0. One pull request at a time, each a release of its own.
 
 | Step | What | Done when |
 |---|---|---|
@@ -29,13 +29,13 @@ One pull request at a time, each a release of its own, so the dashboard is never
 | 5. Servers | The list, a server, the control server, Add a server | |
 | 6. Settings | App, server, workspace, control server | |
 | 7. The rest | Apps, Add an app, Deployments, Backups and restores, Alerts, Activity, Addresses, imports, signing in | |
-| 8. Goodbye v7 | Delete `redesign/v6`, `redesign/v7`, their specs and checks | No page names v7 |
+| 8. Goodbye v7 | The older drawings, their specs and checks deleted; the check opens menus, side panels and questions | Done in 3.0.0 |
 
 **Step 1 decides everything after it.** Get it right before any page: it is reviewed and released on its own.
 
 ## Step 1: the tokens
 
-`web/src/styles.css`, the same names the screens already use. In the **same** pull request give `redesign/v7/app.css` the same values for the names it shares, so the pages still held to v7 keep being compared like with like.
+`web/src/styles.css`, the same names the screens already use.
 
 | Token | Light | Dark | In the drawing |
 |---|---|---|---|
@@ -119,14 +119,14 @@ npm run check && npm run typecheck && npx vitest run
 node redesign/v10/truth.cjs          # from the repository root: the drawing says nothing untrue
 ```
 
-**Every rebuilt page is measured against v10.** Its spec in `web/e2e/v7/` gets `drawing: 'v10'`, v10's selectors, and `data-v7="<name>"` on the live elements (the attribute's name stays until step 8). It then compares styles, words, icons and order at 1440, 1920 and 390 wide:
+**Every rebuilt page is measured against v10.** Its spec in `web/e2e/match/` names its drawing (`v10` or `v10-refresh`), v10's selectors, and `data-match="<name>"` on the live elements. What it opens is a state made with `opens()` (`opened.mjs`): a menu, a side panel or a question. It then compares styles, words, icons and order at 1440, 1920 and 390 wide:
 
 ```
 go run ./tools/task dev-db && go run ./tools/task dev     # the dashboard on sample data, :5173
 python3 -m http.server 5320 --bind 127.0.0.1 -d redesign  # the drawings
-cd web && node e2e/v7-match.mjs <page>                    # and again with THEME=dark
+cd web && node e2e/match.mjs <page>                    # and again with THEME=dark
 ```
 
-A difference kept on purpose goes in the spec's `deliberate`, with its reason. A page with no spec today (Servers, Backups, Alerts, Activity, Apps, Deployments, imports, signing in) gets one when it is rebuilt.
+A difference kept on purpose goes in the spec's `deliberate`, with its reason. `node e2e/gaps.mjs` lists what the drawing has and the live page lacks; CI prints it in a full run's summary.
 
 In the pull request: pictures of the page in light, dark and at 390 px beside the drawing, what moved where (rule 3), and the checks' result. If the drawing is wrong, fix the drawing in the same pull request and say so; never make the page differ silently.

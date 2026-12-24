@@ -259,13 +259,13 @@ function View({ d, steps, read, now }: { d: Pipeline; steps: Step[]; read: boole
 	}
 
 	return (
-		<div data-v7="deploy" className="@container/page grid grid-cols-1 gap-5 pb-3 tracking-body">
+		<div data-match="deploy" className="@container/page grid grid-cols-1 gap-5 pb-3 tracking-body">
 			<header className="mb-1 flex flex-wrap items-center justify-between gap-3.5">
 				<h1 className={H1}>Deployment</h1>
 				<Jump href={`${appPage}${envQuery}`}>History</Jump>
 			</header>
 
-			<Panel label="This deployment" v7="release">
+			<Panel label="This deployment" match="release">
 				<header className="flex flex-wrap items-center gap-x-3.5 gap-y-3 px-5.5 py-5 @max-dash-m/page:px-4">
 					<AppTile name={appName ?? name} head />
 					<div className="min-w-0 flex-1 basis-52">
@@ -276,7 +276,7 @@ function View({ d, steps, read, now }: { d: Pipeline; steps: Step[]; read: boole
 							<StateBadge tone={badge}>{state}</StateBadge>
 						</h2>
 						{known ? (
-							<p data-v7="deploy-title" className="mt-1.25 text-more wrap-anywhere text-ink-2">
+							<p data-match="deploy-title" className="mt-1.25 text-more wrap-anywhere text-ink-2">
 								{heading}
 							</p>
 						) : (
@@ -383,7 +383,7 @@ function View({ d, steps, read, now }: { d: Pipeline; steps: Step[]; read: boole
 				said={saidStep}
 			/>
 
-			<Panel title="Details" v7="details">
+			<Panel title="Details" match="details">
 				<div className="grid gap-4.5 border-t border-line px-5.5 py-4.5 @max-dash-m/page:px-4">
 					{said && <p className="max-w-180 text-sline text-ink-2">{said}</p>}
 					<dl className="m-0 grid grid-cols-facts gap-x-6 gap-y-4">

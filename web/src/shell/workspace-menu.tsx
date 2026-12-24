@@ -39,7 +39,7 @@ function Count({ n, tone, compact }: { n?: number; tone: Tone; compact: boolean 
 		)
 	return (
 		<span
-			data-v7={tone === 'live' ? 'count-brand' : `count-${tone === 'alert' ? 'err' : 'warn'}`}
+			data-match={tone === 'live' ? 'count-brand' : `count-${tone === 'alert' ? 'err' : 'warn'}`}
 			className={cn(
 				'ml-auto min-w-5.25 rounded-6 px-1 text-center text-tag font-semibold tabular-nums',
 				tone === 'alert'
@@ -88,7 +88,7 @@ function AreaLink({
 			params={{ ws }}
 			activeOptions={{ exact: area.to === '/$ws' }}
 			className={cn(RAIL_ROW, compact && 'w-10 overflow-hidden')}
-			data-v7={here ? 'nav-on' : 'nav-a'}
+			data-match={here ? 'nav-on' : 'nav-a'}
 			aria-current={here ? 'page' : undefined}
 			aria-label={compact ? said : undefined}
 			data-tip={compact ? said : undefined}
@@ -125,7 +125,7 @@ export function WorkspaceMenu({
 	return (
 		<nav
 			aria-label="Stackstead"
-			data-v7="side"
+			data-match="side"
 			{...rest}
 			data-compact={compact || undefined}
 			data-wide={wide || undefined}
@@ -140,7 +140,7 @@ export function WorkspaceMenu({
 					to="/$ws"
 					params={{ ws }}
 					aria-label={`${current.name}: Overview`}
-					data-v7="brand"
+					data-match="brand"
 					className="flex min-h-16 shrink-0 items-center gap-3.5 px-1.25 text-wordmark font-tile tracking-wordmark whitespace-nowrap text-rail-bright short:min-h-14.5 shorter:min-h-13.5 max-page:min-h-13.75"
 				>
 					<BrandMark />
@@ -158,7 +158,7 @@ export function WorkspaceMenu({
 			{current && (
 				<>
 					<div
-						data-v7="rail"
+						data-match="rail"
 						className={cn(
 							'flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:none]',
 							!folded && 'pt-2',
@@ -190,7 +190,7 @@ export function WorkspaceMenu({
 						<PinnedApps ws={ws} compact={folded} />
 					</div>
 					<div
-						data-v7="foot"
+						data-match="foot"
 						className="shrink-0 overflow-x-hidden overflow-y-auto border-t border-rail-line py-2 short:py-1.25"
 					>
 						<ControlRow ws={ws} compact={folded} />

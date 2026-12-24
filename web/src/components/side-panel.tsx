@@ -29,7 +29,7 @@ export function PanelHeading({
 }) {
 	return (
 		<header
-			data-v7="slide-head"
+			data-match="slide-head"
 			className="flex flex-none items-center gap-3.5 border-b border-line bg-surface px-slide py-5.25 max-sm:gap-2.5 max-sm:py-3.75"
 		>
 			<span
@@ -40,7 +40,7 @@ export function PanelHeading({
 			</span>
 			<div className="min-w-0 wrap-anywhere">
 				{context && <div className="text-note text-ink-3">{context}</div>}
-				<div className="mt-0.5 text-slide font-title8 tracking-slide max-sm:text-door-brand-s">{title}</div>
+				<div className="mt-0.5 text-slide font-title8 tracking-slide max-sm:text-slide-s">{title}</div>
 			</div>
 			<div className="ml-auto flex flex-none items-center gap-1">{close}</div>
 		</header>
@@ -91,13 +91,16 @@ export function SidePanel({
 				overlayClassName={
 					beside ? 'bg-transparent supports-backdrop-filter:backdrop-blur-none' : 'bg-slide-veil'
 				}
-				className={cn('w-full gap-0 tracking-body', wide ? 'sm:max-w-3xl' : 'sm:max-w-131')}
+				className={cn(
+					'w-full gap-0 overflow-hidden leading-start tracking-body shadow-slide',
+					wide ? 'sm:max-w-3xl' : 'sm:max-w-131',
+				)}
 			>
 				<PanelHeading
 					icon={icon}
 					context={context}
 					title={
-						<SheetTitle className="text-slide font-title8 tracking-slide max-sm:text-door-brand-s">
+						<SheetTitle className="text-slide font-title8 tracking-slide max-sm:text-slide-s">
 							{title}
 						</SheetTitle>
 					}
@@ -112,7 +115,7 @@ export function SidePanel({
 					}
 				/>
 				<div
-					data-v7="slide-body"
+					data-match="slide-body"
 					className="scroll-thin @container min-h-0 flex-1 overflow-y-auto overscroll-contain p-slide"
 				>
 					{description && <SheetDescription className="mb-4 leading-normal">{description}</SheetDescription>}
@@ -120,7 +123,7 @@ export function SidePanel({
 				</div>
 				{footer && (
 					<SheetFooter
-						data-v7="slide-foot"
+						data-match="slide-foot"
 						className="mt-0 flex-none flex-row flex-wrap items-center justify-start gap-2.5 border-t border-line bg-surface px-slide py-4"
 					>
 						{footer}

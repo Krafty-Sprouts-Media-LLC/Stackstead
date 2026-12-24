@@ -112,7 +112,7 @@ export function AppsPage() {
 		.sort((a, b) => Number(!needsYou(a)) - Number(!needsYou(b)) || (b.rpm ?? 0) - (a.rpm ?? 0))
 	const admin = atLeast(w.role, 'admin')
 	const add = admin && (
-		<Go href={`/${w.id}/new/app`} data-v7="add" className={buttonVariants()}>
+		<Go href={`/${w.id}/new/app`} data-match="add" className={buttonVariants()}>
 			<Glyph name="plus" />
 			Add an app
 		</Go>
@@ -138,7 +138,7 @@ export function AppsPage() {
 			<PageHead title="Apps" count={projects.isSuccess ? list.length : undefined}>
 				<div className="flex items-center gap-2">
 					{list.length > 0 && (
-						<Button variant="outline" onClick={() => setPinning(true)} data-v7="pins-btn">
+						<Button variant="outline" onClick={() => setPinning(true)} data-match="pins-btn">
 							<Glyph name="pin" size="sm" />
 							<span className="max-sm:sr-only">Manage pins</span>
 						</Button>
@@ -170,8 +170,8 @@ export function AppsPage() {
 					{add && <div className="mt-4">{add}</div>}
 				</Panel>
 			) : (
-				<Panel label="Apps" v7="inventory" className="overflow-hidden">
-					<PanelBar v7="inventory-head">
+				<Panel label="Apps" match="inventory" className="overflow-hidden">
+					<PanelBar match="inventory-head">
 						<Seg
 							label="Show"
 							value={scope}
@@ -220,7 +220,7 @@ export function AppsPage() {
 						/>
 					)}
 					<footer
-						data-v7="sum"
+						data-match="sum"
 						className="border-t border-line px-5.5 py-3 text-note text-ink-3 @max-dash-m/page:px-4"
 					>
 						{parts} {parts === 1 ? 'part' : 'parts'}

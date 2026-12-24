@@ -16,7 +16,7 @@ export function PageHead({
 }) {
 	return (
 		<header
-			data-v7="title"
+			data-match="title"
 			className="mb-5.5 flex flex-wrap items-center justify-between gap-3 max-page:mb-4"
 		>
 			<h1 className="flex items-center gap-3.75 text-page font-title8 tracking-title8 max-page:text-page-s">
@@ -32,7 +32,7 @@ export function PageHead({
 export function PanelNote({ children, status }: { children: ReactNode; status?: boolean }) {
 	return (
 		<div
-			data-v7="note"
+			data-match="note"
 			role={status ? 'status' : undefined}
 			className="border-t border-line px-3.75 py-6.25 text-center text-ink-3"
 		>
@@ -42,10 +42,10 @@ export function PanelNote({ children, status }: { children: ReactNode; status?: 
 }
 
 /** A panel's bar of filters and tools, in place of a heading (redesign/v10 .panel8>header with a .switch8). */
-export function PanelBar({ children, v7 }: { children: ReactNode; v7?: string }) {
+export function PanelBar({ children, match }: { children: ReactNode; match?: string }) {
 	return (
 		<header
-			data-v7={v7}
+			data-match={match}
 			className="flex min-h-16.25 flex-wrap items-center justify-between gap-2.5 px-5.5 py-3.25 max-page:min-h-14.25 @max-dash-m/page:px-4"
 		>
 			{children}

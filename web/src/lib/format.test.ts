@@ -19,7 +19,7 @@ describe('when', () => {
 	it('says today, yesterday, then the date', () => {
 		expect(when(new Date(2026, 10, 24, 11, 37).toISOString(), now)).toBe('today 11:37')
 		expect(when(new Date(2026, 10, 23, 6, 50).toISOString(), now)).toBe('yesterday 06:50')
-		// Within the week, the weekday (redesign/v7 when()); older, the date.
+		// Within the week, the weekday (the v7 drawing when()); older, the date.
 		expect(when(new Date(2026, 10, 20, 9, 5).toISOString(), now)).toBe(
 			`${new Date(2026, 10, 20).toLocaleDateString([], { weekday: 'short' })} 09:05`,
 		)

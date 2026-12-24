@@ -1,4 +1,4 @@
-// The pieces a Metrics chart is made of, V7 (redesign/v7 .m7-card): one chart card with its
+// The pieces a Metrics chart is made of, V7 (the v7 drawing .m7-card): one chart card with its
 // words, the dashed second line and the deploys marked on it, and the readings the cards share
 // (units, time axis, deploy marks). The app's charts and each part's own charts both use them,
 // so the two halves of the Metrics page look the same.
@@ -64,7 +64,7 @@ export function marksOf(deploys: Entry[], from: number, to: number) {
 
 export type Mark = ReturnType<typeof marksOf>[number]
 
-/** One chart card (redesign/v7 .m7-card): its words, the chart, the dashed second line, the deploys. */
+/** One chart card (the v7 drawing .m7-card): its words, the chart, the dashed second line, the deploys. */
 export function Card({
 	k,
 	v,
@@ -81,7 +81,7 @@ export function Card({
 	axis,
 	marks,
 	legend,
-	v7,
+	match,
 }: {
 	k: string
 	v: string
@@ -99,37 +99,37 @@ export function Card({
 	axis: [string, string, string]
 	marks: Mark[]
 	legend?: [string, string]
-	v7: string
+	match: string
 }) {
 	const H = 132
 	const all = [...values, ...(prev ?? [])].filter((x): x is number => x != null)
 	const max = Math.max(0, ...all, floor ?? 0, limit ?? 0) * 1.18 || 1
 	return (
 		<article
-			data-v7={v7}
+			data-match={match}
 			className={cn(
 				'flex min-w-0 flex-col rounded-card border border-line bg-surface px-5 pt-4.5 pb-4 shadow-panel',
 				bad && 'border-err',
 			)}
 		>
-			<header data-v7="m7-card-h" className="min-h-23">
-				<p data-v7="m7-k" className="text-note font-medium text-ink-3">
+			<header data-match="m7-card-h" className="min-h-23">
+				<p data-match="m7-k" className="text-note font-medium text-ink-3">
 					{k}
 				</p>
 				<p
-					data-v7="m7-v"
+					data-match="m7-v"
 					className={cn('mt-1 text-figure font-semibold tracking-figure tabular-nums', bad && 'text-err-ink')}
 				>
 					{v}
 					{unit && <small className="ml-1.5 text-more font-medium tracking-normal text-ink-3">{unit}</small>}
 				</p>
 				{n && (
-					<p data-v7="m7-n" className={cn('mt-1.25 text-note', bad ? 'text-err-ink' : 'text-ink-3')}>
+					<p data-match="m7-n" className={cn('mt-1.25 text-note', bad ? 'text-err-ink' : 'text-ink-3')}>
 						{n}
 					</p>
 				)}
 			</header>
-			<div data-v7="m7-plot" className="relative mt-auto pt-3">
+			<div data-match="m7-plot" className="relative mt-auto pt-3">
 				<Chart7
 					name={k}
 					values={values}
@@ -160,7 +160,7 @@ export function Card({
 					</svg>
 				)}
 				<div
-					data-v7="m7-marks"
+					data-match="m7-marks"
 					className="pointer-events-none absolute inset-x-0 top-3"
 					style={{ height: H }}
 				>
@@ -178,7 +178,7 @@ export function Card({
 				</div>
 			</div>
 			{legend && (
-				<p data-v7="m7-legend" className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-fine text-ink-3">
+				<p data-match="m7-legend" className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-fine text-ink-3">
 					<span className="inline-flex items-center gap-1.5">
 						<i className="inline-block w-3.5 border-t-2 border-brand" />
 						{legend[0]}
@@ -213,7 +213,7 @@ export function SpikeStrip({
 }) {
 	return (
 		<div
-			data-v7="m7-spike"
+			data-match="m7-spike"
 			className="flex flex-wrap items-center gap-3 rounded-12 bg-brand-soft px-4 py-3 text-ui"
 		>
 			<Glyph name="sparkle" size="sm" className="text-brand" />
@@ -224,7 +224,7 @@ export function SpikeStrip({
 			{onSuggest && (
 				<button
 					type="button"
-					data-v7="m7-spike-btn"
+					data-match="m7-spike-btn"
 					className={buttonVariants({ variant: 'outline', size: 'sm' })}
 					onClick={onSuggest}
 				>

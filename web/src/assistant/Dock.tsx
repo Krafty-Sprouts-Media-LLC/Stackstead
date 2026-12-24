@@ -253,11 +253,6 @@ type Suggestion = { id: string; title: string; why: string }
 /** Suggestions waiting for an OK. The control server does not send them yet, so this stays empty. */
 const SUGGESTIONS: Suggestion[] = []
 
-/** How many suggestions wait for an OK; the sidebar's count reads it. */
-export function waitingCount(): number {
-	return SUGGESTIONS.length
-}
-
 /** The first questions offered above the box: about the page on screen, or the workspace. */
 function chipsFor(subject: Subject | null): string[] {
 	if (subject?.chips) return subject.chips

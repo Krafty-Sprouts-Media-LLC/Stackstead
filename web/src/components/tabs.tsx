@@ -1,4 +1,4 @@
-// v6's page tabs (redesign/v6 .tabs): the sections of one area, under its
+// v6's page tabs (the v6 drawing .tabs): the sections of one area, under its
 // header, the current one underlined (V7 .tabs: 40px tall, a 2px bar under the current one).
 // The frame's second column lists the same sections (components/frame-sections.tsx, v10): where it
 // stands beside the page the tabs step aside, and below 1001 px, where it is in the menu, they stay.

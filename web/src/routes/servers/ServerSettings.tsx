@@ -1,4 +1,4 @@
-// A server's Settings on the v6 settings engine (redesign/v6 settings.js,
+// A server's Settings on the v6 settings engine (the v6 drawing settings.js,
 // SETTINGS.server): Disk & clean-up, Proxy & certificates, Security,
 // Builds (moved here from their own tab) and Danger zone. Security holds
 // the owners' switch for terminals on the server (Phase 9). Each line saves by

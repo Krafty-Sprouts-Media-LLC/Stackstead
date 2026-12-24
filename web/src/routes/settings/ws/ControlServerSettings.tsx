@@ -1,4 +1,4 @@
-// The control server's Settings tab (redesign/v6 settings.js, control; the
+// The control server's Settings tab (the v6 drawing settings.js, control; the
 // owner's ruling, 2026-11-23): its updates, its address, what it keeps, its
 // own backup, everyone on the installation and every workspace. On the
 // control server's page (ControlPage.tsx); instance admins only.

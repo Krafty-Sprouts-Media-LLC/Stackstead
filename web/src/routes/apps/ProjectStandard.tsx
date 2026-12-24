@@ -140,14 +140,14 @@ export function ProjectStandard({
 					Back to {appName}
 				</Go>
 			)}
-			<h2 data-v7="way-title" className="mt-3 mb-5.5 text-page font-hello tracking-title8">
+			<h2 data-match="way-title" className="mt-3 mb-5.5 text-page font-hello tracking-title8">
 				Setup checklist
 			</h2>
 			<div className="grid grid-cols-machine items-start gap-4.75 *:min-w-0 @max-desk:grid-cols-1">
 				<div className="grid min-w-0 grid-cols-1 content-start gap-4.5">
 					<Panel
 						label="How far it is"
-						v7="way-score"
+						match="way-score"
 						className="flex items-center gap-4.25 p-5.5 max-page:p-4"
 					>
 						<Ring done={done} of={todo.length} />
@@ -336,7 +336,7 @@ function Block({
 		<Panel
 			label={title}
 			count={count}
-			v7="way-block"
+			match="way-block"
 			title={
 				<>
 					{title}

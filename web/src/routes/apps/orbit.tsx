@@ -192,7 +192,7 @@ export function Orbit({
 		<button
 			key={hub.id}
 			{...press(hub)}
-			data-v7="orbit-core"
+			data-match="orbit-core"
 			style={hue(hub)}
 			className={cn(
 				'group relative flex flex-col items-center rounded-16 outline-offset-6',
@@ -248,7 +248,7 @@ export function Orbit({
 			<button
 				key={p.id}
 				{...press(p)}
-				data-v7="orbit-part"
+				data-match="orbit-part"
 				style={hue(p)}
 				className={cn(
 					'relative isolate flex min-w-0 flex-col gap-1.25 overflow-hidden rounded-14 border border-line-strong bg-surface text-left shadow-xs transition-orbit hover:border-hue hover:shadow-hue aria-pressed:border-hue aria-pressed:shadow-hue',
@@ -304,7 +304,7 @@ export function Orbit({
 	return (
 		<div
 			ref={board}
-			data-v7="orbit"
+			data-match="orbit"
 			data-paused={paused}
 			className={cn(
 				'relative isolate flex flex-1 flex-col justify-between border-y border-line orbit-ground',
@@ -363,7 +363,7 @@ export function Orbit({
 
 			<div
 				data-orbit-key={incoming ? 'visitors' : undefined}
-				data-v7="orbit-visitors"
+				data-match="orbit-visitors"
 				className={cn(
 					'absolute left-1/2 flex min-h-0 -translate-x-1/2 items-center justify-center gap-1.75 rounded-30 border border-line-strong bg-surface px-3.25 py-1.75 text-fine leading-4.5 whitespace-nowrap shadow-panel @max-orbit-s:px-1.5 @max-orbit-s:py-1.5 @max-orbit-s:text-mini @max-orbit-s:gap-1',
 					shape.radial ? 'top-5.5 @max-orbit-s:top-3' : 'top-3.75',
@@ -429,7 +429,7 @@ export function Orbit({
 				shape.rows.map((row, i) => (
 					<div
 						key={row[0].id}
-						data-v7="orbit-row"
+						data-match="orbit-row"
 						style={{ '--n': row.length } as CSSProperties}
 						className={cn(
 							'grid grid-cols-row-n items-center justify-items-center gap-3.5 @max-orbit-m:gap-2 @max-orbit-s:gap-1.25',

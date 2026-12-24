@@ -2,7 +2,7 @@ import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
-// V7's buttons (redesign/v7 app.css .btn and its kinds) in v10's colours (#2046 step 1): no border, an
+// V7's buttons (the v7 drawing app.css .btn and its kinds) in v10's colours (#2046 step 1): no border, an
 // inset outline on the plain one, the brand colour for the primary, nothing for ghost; 34, 30 and
 // 26 px high with 13.5, 13 and 12.5 px text and 9, 8 and 7 px corners; the
 // background, outline and colour move in .14s, a press shrinks it to .97, and

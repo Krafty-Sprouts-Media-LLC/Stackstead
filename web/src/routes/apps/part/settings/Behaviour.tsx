@@ -1,5 +1,5 @@
 // Deploy behaviour of a service: the deploy group panel (#891, redesigned in
-// #1805 to redesign/v7/views/group7.js). Three sections in the order of what a
+// #1805 to the v7 drawing, views/group7.js). Three sections in the order of what a
 // person wants: how new versions arrive (a push, a new image, or CI), what
 // deploys together (the parts, the name, leaving), and the commands around a
 // deploy. Each section has one Save that says what it saved. The services in a

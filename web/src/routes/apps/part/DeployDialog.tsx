@@ -340,69 +340,79 @@ export function DeployDialog({
 	)
 }
 
-/** Deploys the exact image this service runs to the same-named service of another environment. */
+/** Deploys the exact image one part runs to the same-named part of another environment. */
 export function PromoteDialog({
 	open,
 	onOpenChange,
-	serviceId,
-	serviceName,
+	parts,
 	from,
 	targets,
 	onDone,
 }: {
 	open: boolean
 	onOpenChange: (o: boolean) => void
-	serviceId: string
-	serviceName: string
+	/** The parts of this environment that run a version of their own. */
+	parts: { id: string; name: string }[]
 	from: string
-	/** The other environments of the same project. */
+	/** The other environments of the same app, production first. */
 	targets: Environment[]
 	onDone?: () => void
 }) {
 	const w = useCurrentWorkspace()
 	const refresh = useRefreshService()
+	const [part, setPart] = useState(parts[0]?.id ?? '')
 	const [to, setTo] = useState(targets[0]?.id ?? '')
-	const env = targets.find((e) => e.id === to)
-	const match = env?.services.find((s) => s.name === serviceName)
+	const chosen = parts.find((x) => x.id === part) ?? parts[0]
+	const env = targets.find((e) => e.id === to) ?? targets[0]
+	const match = env?.services.find((s) => s.name === chosen?.name)
 	return (
 		<Confirm
 			open={open}
 			onOpenChange={onOpenChange}
 			destructive={false}
-			title={`Promote ${serviceName} to another environment`}
+			title={`Promote ${chosen?.name} to ${env?.name}?`}
 			desc={
 				<span className="block space-y-3">
 					<span className="block">
-						Deploys the exact image {from} runs, so what you tested is what goes live. Only the image changes:
-						the other environment keeps its own variables, domains and settings, and its release step runs
-						first while its old version keeps serving.
+						Deploys the exact version {from} runs, so what you tested is what goes live. Only the version
+						changes: {env?.name} keeps its own variables, addresses and settings.
 					</span>
 					<span className="flex flex-wrap items-center gap-2">
+						{parts.length > 1 && (
+							<Pick
+								label="Part to promote"
+								value={chosen?.id ?? ''}
+								onChange={setPart}
+								options={parts.map((x) => [x.id, x.name])}
+								className="w-44"
+							/>
+						)}
 						<span className="text-ink">To</span>
 						<Pick
 							label="Environment to promote to"
-							value={to}
+							value={env?.id ?? ''}
 							onChange={setTo}
 							options={targets.map((e) => [e.id, e.name])}
-							className="w-48"
+							className="w-44"
 						/>
 					</span>
 					{env && !match && (
 						<span className="block text-ink">
-							<ToneWord tone="err">Cannot promote</ToneWord> {env.name} has no service called {serviceName}.
-							Add it there first, then promote.
+							<ToneWord tone="err">Cannot promote</ToneWord> {env.name} has no part called {chosen?.name}. Add
+							it there first, then promote.
 						</span>
 					)}
 				</span>
 			}
 			action={env ? `Promote to ${env.name}` : 'Promote'}
+			blocked={!match}
 			onConfirm={async () => {
-				if (!env) return
-				await api(`${wsPath(w.id)}/services/${serviceId}/promote`, {
+				if (!env || !chosen) return
+				await api(`${wsPath(w.id)}/services/${chosen.id}/promote`, {
 					method: 'POST',
 					body: { toEnvironmentId: env.id },
 				})
-				toast.success(`Promoting ${serviceName} to ${env.name}.`)
+				toast.success(`Promoting ${chosen.name} to ${env.name}.`)
 				await refresh(w.id)
 				onDone?.()
 			}}

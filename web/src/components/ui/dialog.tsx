@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
-import { cn } from "cn"
+import { cn } from "@/lib/utils"
 
 import { Glyph, type GlyphName } from "@/components/glyph"
 import { Button } from "@/components/ui/button"
@@ -181,7 +181,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
       data-slot="dialog-title"
       className={cn(
         icon
-          ? "text-slide font-title8 tracking-slide max-sm:text-door-brand-s"
+          ? "text-slide font-title8 tracking-slide max-sm:text-slide-s"
           : "cn-font-heading text-base leading-none font-medium",
         className
       )}

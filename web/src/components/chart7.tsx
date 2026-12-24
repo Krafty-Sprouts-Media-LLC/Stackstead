@@ -1,4 +1,4 @@
-// V7's line chart (redesign/v7 app.js chart(), .chart in app.css): one series as a
+// V7's line chart (the v7 drawing app.js chart(), .chart in app.css): one series as a
 // 1.6px line over a soft fill, a part's limit as a red dashed line, three labels
 // under it, and, while the pointer is on it, a hairline with the point's value
 // and time ("Point at a line for its value"). A gap (null) breaks the
@@ -80,7 +80,7 @@ export function Chart7({
 	const v = hover == null ? null : values[hover]
 	return (
 		<div
-			data-v7="chart"
+			data-match="chart"
 			className={cn('relative w-full', className)}
 			onPointerMove={empty ? undefined : move}
 			onPointerLeave={() => setHover(null)}
@@ -147,7 +147,7 @@ export function Chart7({
 				</>
 			)}
 			{axis && (
-				<div data-v7="axis" className="mt-1.5 flex justify-between text-tag text-ink-3">
+				<div data-match="axis" className="mt-1.5 flex justify-between text-tag text-ink-3">
 					<span>{axis[0]}</span>
 					<span>{axis[1]}</span>
 					<span>{axis[2]}</span>

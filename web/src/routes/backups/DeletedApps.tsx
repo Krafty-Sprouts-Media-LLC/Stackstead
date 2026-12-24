@@ -182,7 +182,7 @@ export function DeletedApps({ ws, admin }: { ws: string; admin: boolean }) {
 	if (apps.length === 0) return null
 	return (
 		<>
-			<Panel title="Deleted apps" count={apps.length} v7="deleted">
+			<Panel title="Deleted apps" count={apps.length} match="deleted">
 				<ul className="m-0 list-none p-0">
 					{apps.map((a) => (
 						<li key={a.id} className="border-t border-line px-5.5 py-3.75 @max-dash-m/page:px-4">

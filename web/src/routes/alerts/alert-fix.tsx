@@ -1,4 +1,4 @@
-// An alert's fix in place (#850; redesign/v7 views/home.js problemHTML): the choice
+// An alert's fix in place (#850; the v7 drawing views/home.js problemHTML): the choice
 // and the button right under the alert, doing the real change, on Alerts and Home.
 // A part that ran out of memory: "Give it" a size from the ones its server has room
 // for, then "Apply and restart". A build killed for memory: "Give builds 2 GB and
@@ -12,7 +12,7 @@ import { toast } from 'sonner'
 import { type Alert, applyFix, type AlertFix as Fix, FixError } from '@/api/alerts'
 import { type StagedChange, serviceQuery, stagedQuery } from '@/api/apps'
 import type { Role } from '@/api/types'
-import { Confirm7 } from '@/components/confirm7'
+import { Confirm } from '@/components/confirm'
 import { Go } from '@/components/link'
 import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
@@ -93,7 +93,8 @@ export function AlertFix({ ws, alert, fix }: { ws: string; alert: Alert; fix: Fi
 		? `Give ${fix.service} ${mem(size * MB)} and restart it`
 		: `Give builds ${mem(size * MB)} and retry`
 	const question = ask && (
-		<Confirm7
+		<Confirm
+			destructive={false}
 			open
 			onOpenChange={(o) => !o && setAsk(null)}
 			title={title}

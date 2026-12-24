@@ -58,7 +58,7 @@ export function Timeline({
 	return (
 		<Panel
 			title="Timeline"
-			v7="timeline"
+			match="timeline"
 			className="flex flex-col"
 			action={<span className="text-note text-ink-3">Last {range}</span>}
 		>
@@ -68,7 +68,7 @@ export function Timeline({
 						{onPick ? (
 							<button
 								type="button"
-								data-v7="moment"
+								data-match="moment"
 								aria-pressed={chosen === m.key}
 								data-tip="Show the log around it"
 								className={cn(row, 'hover:bg-fill aria-pressed:bg-brand-soft')}

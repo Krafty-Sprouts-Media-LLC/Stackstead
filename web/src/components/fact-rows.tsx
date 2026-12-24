@@ -6,11 +6,11 @@ import { cn } from '@/lib/utils'
 /** The list; a long value wraps beside its name. On a page of its own (strong) the values stand out more. */
 export function FactRows({ rows, strong }: { rows: [string, ReactNode][]; strong?: boolean }) {
 	return (
-		<dl data-v7="facts" className="rounded-12 border border-line bg-bg px-4 py-1.5 overflow-hidden">
+		<dl data-match="facts" className="rounded-12 border border-line bg-bg px-4 py-1.5 overflow-hidden">
 			{rows.map(([k, v]) => (
 				<div
 					key={k}
-					data-v7="fact"
+					data-match="fact"
 					className={cn(
 						'flex text-more items-start justify-between gap-3.5 border-line py-2.75 not-first:border-t',
 					)}

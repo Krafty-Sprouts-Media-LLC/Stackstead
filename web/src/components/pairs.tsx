@@ -1,4 +1,4 @@
-// v6's label and value pairs (redesign/v6 .blk rows): one a line, the label
+// v6's label and value pairs (the v6 drawing .blk rows): one a line, the label
 // quiet on the left, the value on the right, split by a line.
 import type { ReactNode } from 'react'
 

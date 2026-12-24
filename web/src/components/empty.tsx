@@ -1,4 +1,4 @@
-// v6's empty state (redesign/v6 app.css .empty): what is missing and the step
+// v6's empty state (the v6 drawing app.css .empty): what is missing and the step
 // that fixes it, centred, quiet, with no box around it.
 import type { ReactNode } from 'react'
 

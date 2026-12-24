@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
-import { Confirm7 } from '@/components/confirm7'
+import { Confirm } from '@/components/confirm'
 import { Button } from '@/components/ui/button'
 
 export type BuildWhere = 'github' | 'server'
@@ -147,7 +147,7 @@ export function BuildSetUp({
 	})
 	const url = opened ?? pullRequestUrl
 	return (
-		<div className="grid gap-2" data-v7="build-setup">
+		<div className="grid gap-2" data-match="build-setup">
 			{setUp && <p className="font-medium">The workflow is set up</p>}
 			{url && <PullRequestLink url={url} />}
 			{can && (
@@ -240,7 +240,8 @@ export function WhereItBuilds({
 					onChanged={onChanged}
 				/>
 			)}
-			<Confirm7
+			<Confirm
+				destructive={false}
 				open={ask}
 				onOpenChange={setAsk}
 				title={github ? 'Build on this server again?' : 'Build on GitHub?'}

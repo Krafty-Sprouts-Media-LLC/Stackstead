@@ -23,7 +23,7 @@ export function asOf(readAt: number, now = Date.now()): string {
 	return `as of ${Math.round(s / 3600)} h ago`
 }
 
-/** Memory as V7's lists say it (redesign/v7 fmtMb): "512 MB" below a gigabyte, else gigabytes to one decimal, a whole one without it: "2 GB", "1.5 GB". */
+/** Memory as V7's lists say it (the v7 drawing fmtMb): "512 MB" below a gigabyte, else gigabytes to one decimal, a whole one without it: "2 GB", "1.5 GB". */
 export function mem(bytes: number): string {
 	const mb = bytes / 1024 ** 2
 	return mb >= 1000 ? `${+(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`
@@ -54,7 +54,7 @@ export function rate(bytesPerSec: number): string {
 	return `${Math.round(bits / 1e3)} kb/s`
 }
 
-/** How long ago, as V7's lists say it (redesign/v7 agoText): "just now", "5 min ago", "3 h ago", "2 d ago". */
+/** How long ago, as V7's lists say it (the v7 drawing agoText): "just now", "5 min ago", "3 h ago", "2 d ago". */
 export function agoShort(iso: string, now = Date.now()): string {
 	const s = Math.max(0, (now - Date.parse(iso)) / 1000)
 	if (s < 45) return 'just now'
@@ -103,7 +103,7 @@ export function day(iso: string, now = new Date()): string {
 }
 
 /**
- * Every date and time the dashboard writes for an event, as the drawings do (redesign/v7 when()),
+ * Every date and time the dashboard writes for an event, as the drawings do (the v7 drawing when()),
  * 24-hour, in the viewer's time zone. Past: "today 11:37", "yesterday 06:50", "Thu 10:35" within the
  * week, else "Nov 28 10:35". Future: "today 18:00", "tomorrow 03:00", else the date ("Dec 12 03:00"),
  * never a weekday. A date (not a weekday) in another year carries the year ("Nov 28 2025 10:35"). A bad date is "".

@@ -1,21 +1,13 @@
-// v6's confirmation box (redesign/v6 .dlg: a 17px title, the words in ink-2,
-// Cancel and the action at the right) and a compact select, shared by about
-// 30 screens.
-// Confirm waits for the action: it shows a spinner, and the server's message
-// if the action fails, instead of closing as if it had worked.
+// The question before an action (redesign/v10-refresh interiors.css .dlg, .decision82): an icon, red
+// when something is lost, the title, the words, Cancel and the action at the right, in a 440px box
+// over a dimmed page; and a compact select. Every question in the dashboard is this one.
+// Confirm waits for the action: it shows a spinner, and the server's message if the action fails,
+// instead of closing as if it had worked. Focus starts on Cancel.
+import { AlertDialog } from '@base-ui/react/alert-dialog'
 import { type ReactNode, useRef, useState } from 'react'
 import { FormError } from '@/auth/layout'
 import { copyQuietly } from '@/components/copy'
 import { Glyph } from '@/components/glyph'
-import {
-	AlertDialog,
-	AlertDialogCancel,
-	AlertDialogContent,
-	AlertDialogDescription,
-	AlertDialogFooter,
-	AlertDialogHeader,
-	AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -43,6 +35,7 @@ export function Confirm({
 	title,
 	desc,
 	body,
+	children,
 	action,
 	typed,
 	blocked = false,
@@ -54,6 +47,8 @@ export function Confirm({
 	title: ReactNode
 	desc: ReactNode
 	body?: ReactNode
+	/** The same place as body, for what is long. */
+	children?: ReactNode
 	action: string
 	typed?: string
 	blocked?: boolean
@@ -81,88 +76,120 @@ export function Confirm({
 		onOpenChange(o)
 	}
 	return (
-		<AlertDialog open={open} onOpenChange={close}>
-			<AlertDialogContent className="gap-0 rounded-2xl p-5.5 sm:max-w-md">
-				<AlertDialogHeader className="gap-2 text-left sm:place-items-start">
-					<AlertDialogTitle className="text-head font-semibold tracking-tight">{title}</AlertDialogTitle>
-					<AlertDialogDescription className="text-ui text-ink-2">{desc}</AlertDialogDescription>
-				</AlertDialogHeader>
-				{body}
-				{typed && (
-					<div className="mt-4 grid gap-1.5">
-						<div className="flex items-baseline gap-2">
-							<label htmlFor="confirm-typed" className="text-ui">
-								Type{' '}
-								{/* A span, not a button: a button inside the label would take the
-									    label's place as its control. Click, Enter and Space copy. */}
-								{/* biome-ignore lint/a11y/useSemanticElements: see above. */}
-								<span
-									role="button"
-									tabIndex={0}
-									title="Copy"
-									onClick={copyName}
-									onKeyDown={(e) => {
-										if (e.key === 'Enter' || e.key === ' ') {
-											e.preventDefault()
-											copyName()
-										}
-									}}
-									className="group inline-flex cursor-pointer items-center gap-1 rounded-md font-mono font-medium hover:bg-fill focus-visible:outline-2 focus-visible:outline-brand"
-								>
-									{typed}
-									<Glyph
-										name="copy"
-										size="sm"
-										className="size-3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
-									/>
-								</span>{' '}
-								to confirm
-							</label>
-							<span
-								role="status"
-								className={cn('text-note', copied === 'no' ? 'text-warn-ink' : 'text-ok-ink')}
-							>
-								{copied === 'yes'
-									? 'Copied'
-									: copied === 'no'
-										? 'Could not copy; select the name and copy it'
-										: ''}
-							</span>
-						</div>
-						<Input
-							id="confirm-typed"
-							value={text}
-							onChange={(e) => setText(e.target.value)}
-							autoComplete="off"
-							className="font-mono"
-						/>
-					</div>
-				)}
-				<FormError>{error}</FormError>
-				<AlertDialogFooter className="m-0 mt-5 border-0 bg-transparent p-0">
-					<AlertDialogCancel variant="ghost">Cancel</AlertDialogCancel>
-					<Button
-						variant={destructive ? 'destructive' : 'default'}
-						disabled={!ok || busy || blocked}
-						onClick={async () => {
-							setBusy(true)
-							setError('')
-							try {
-								await onConfirm()
-								close(false)
-							} catch (err) {
-								setError(err instanceof Error ? err.message : 'Something went wrong. Try again.')
-							} finally {
-								setBusy(false)
-							}
-						}}
+		<AlertDialog.Root open={open} onOpenChange={close}>
+			<AlertDialog.Portal>
+				{/* On the layer every panel, list and tip shares, so what opens last, a list inside this box too, is on top.
+				    A click beside the box is Cancel, unless a name is being typed. */}
+				<AlertDialog.Backdrop
+					data-match="veil"
+					onClick={() => !busy && !typed && close(false)}
+					className="fixed inset-0 z-50 animate-veil bg-veil motion-reduce:animate-none"
+				/>
+				<AlertDialog.Popup
+					data-match="dlg"
+					className="fixed top-1/2 left-1/2 z-50 max-h-dlg w-dlg -translate-x-1/2 -translate-y-1/2 animate-dlg overflow-auto rounded-card border border-line bg-surface p-6 tracking-body wrap-anywhere text-ink shadow-ask outline-none motion-reduce:animate-none max-page:rounded-13"
+				>
+					<span
+						aria-hidden
+						data-match="dlg-icon"
+						className={cn(
+							'mb-3.5 inline-grid size-10 place-items-center rounded-11',
+							destructive ? 'bg-err-soft text-err-ink' : 'bg-brand-soft text-brand',
+						)}
 					>
-						{busy && <Spinner data-icon="inline-start" />}
-						{action}
-					</Button>
-				</AlertDialogFooter>
-			</AlertDialogContent>
-		</AlertDialog>
+						<Glyph name={destructive ? 'alert' : 'info'} />
+					</span>
+					<AlertDialog.Title data-match="dlg-h" className="text-ask font-panel tracking-ask">
+						{title}
+					</AlertDialog.Title>
+					<AlertDialog.Description
+						render={<div />}
+						data-match="dlg-p"
+						className="mt-2 leading-lost text-ink-2"
+					>
+						{desc}
+					</AlertDialog.Description>
+					{body}
+					{children}
+					{typed && (
+						<div className="mt-4 grid gap-1.5">
+							<div className="flex items-baseline gap-2">
+								<label htmlFor="confirm-typed" className="text-ui">
+									Type{' '}
+									{/* A span, not a button: a button inside the label would take the
+									    label's place as its control. Click, Enter and Space copy. */}
+									{/* biome-ignore lint/a11y/useSemanticElements: see above. */}
+									<span
+										role="button"
+										tabIndex={0}
+										title="Copy"
+										onClick={copyName}
+										onKeyDown={(e) => {
+											if (e.key === 'Enter' || e.key === ' ') {
+												e.preventDefault()
+												copyName()
+											}
+										}}
+										className="group inline-flex cursor-pointer items-center gap-1 rounded-md font-mono font-medium hover:bg-fill focus-visible:outline-2 focus-visible:outline-brand"
+									>
+										{typed}
+										<Glyph
+											name="copy"
+											size="sm"
+											className="size-3 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+										/>
+									</span>{' '}
+									to confirm
+								</label>
+								<span
+									role="status"
+									className={cn('text-note', copied === 'no' ? 'text-warn-ink' : 'text-ok-ink')}
+								>
+									{copied === 'yes'
+										? 'Copied'
+										: copied === 'no'
+											? 'Could not copy; select the name and copy it'
+											: ''}
+								</span>
+							</div>
+							<Input
+								id="confirm-typed"
+								value={text}
+								onChange={(e) => setText(e.target.value)}
+								autoComplete="off"
+								className="font-mono"
+							/>
+						</div>
+					)}
+					<FormError>{error}</FormError>
+					<div
+						data-match="dlg-acts"
+						className="mt-5 flex flex-wrap justify-end gap-2.25 border-t border-line pt-4"
+					>
+						<AlertDialog.Close render={<Button variant="ghost" />}>Cancel</AlertDialog.Close>
+						<Button
+							variant={destructive ? 'destructive' : 'default'}
+							disabled={!ok || busy || blocked}
+							onClick={async () => {
+								setBusy(true)
+								setError('')
+								try {
+									await onConfirm()
+									close(false)
+								} catch (err) {
+									setError(err instanceof Error ? err.message : 'Something went wrong. Try again.')
+								} finally {
+									setBusy(false)
+								}
+							}}
+						>
+							{busy && <Spinner data-icon="inline-start" />}
+							{action}
+						</Button>
+					</div>
+				</AlertDialog.Popup>
+			</AlertDialog.Portal>
+		</AlertDialog.Root>
 	)
 }
 

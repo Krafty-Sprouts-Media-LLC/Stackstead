@@ -1,4 +1,4 @@
-// The pieces of an app's Overview, V7 version c (redesign/v7 views/apps.js
+// The pieces of an app's Overview, V7 version c (the v7 drawing views/apps.js
 // tabOverview, envs7.js env7Overview, approved 2026-11-30): the line about a copy
 // that differs from production; What happened, deploys, problems and backups in
 // one line of time; and the cells of What it is made of (code, server, backups,
@@ -7,26 +7,18 @@ import { useQuery } from '@tanstack/react-query'
 import { GitBranchIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Alert } from '@/api/alerts'
-import { type Environment, serviceQuery, type WorkspaceDeployment } from '@/api/apps'
+import type { Environment, WorkspaceDeployment } from '@/api/apps'
 import { coverageQuery } from '@/api/backups'
-import { FactCell } from '@/components/facts-strip'
 import { Glyph, type GlyphName } from '@/components/glyph'
-import { InfoHint } from '@/components/hint'
 import { Go } from '@/components/link'
 import { Jump, Panel, SymbolTile } from '@/components/panel'
 import { Button } from '@/components/ui/button'
 import { agoTiny, when } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { deployVersion, updateWords, versionLabel } from '@/lib/version'
+import { deployVersion, updateWords } from '@/lib/version'
 import { differsFromProduction, isProduction } from '@/routes/apps/env-switch'
-import { memWords } from '@/routes/apps/overview-how'
 import { alertStrip } from '@/routes/apps/trouble'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
-import { serversQuery } from '@/routes/servers/queries'
 import { serviceVarsQuery } from '@/routes/services/queries'
-
-/** A brand link under a fact. */
-const LINK = 'font-medium text-brand hover:underline hover:underline-offset-3'
 
 /**
  * One line per copy that runs another version than production (V7 env7Overview):
@@ -72,7 +64,7 @@ export function CopiesLines({
 					<Button
 						size="sm"
 						disabled
-						title="Promoting a whole copy is coming soon. A part is promoted from its deploys."
+						title="Promoting a whole copy is coming soon. One part is promoted from Deployments."
 					>
 						Promote
 						<span className="text-tag font-normal">Coming soon</span>
@@ -196,12 +188,12 @@ export function WhatHappened({
 	return (
 		<Panel
 			title="What happened"
-			v7="timeline"
+			match="timeline"
 			action={<Jump href={`/${ws}/apps/${app}/deployments`}>Every deploy</Jump>}
 		>
 			<ol className="timeline m-0 list-none px-5.5 pb-3.5 @max-dash-m/page:px-4 @max-row-xs:pb-2">
 				{moments.map((m) => (
-					<li key={m.key} data-v7="moment" className="relative">
+					<li key={m.key} data-match="moment" className="relative">
 						<Go href={m.href} className="group flex items-start gap-2.75 pt-2.5 pb-3.5">
 							<SymbolTile name={m.icon} tone={m.tone} round />
 							<span className="grid min-w-0 flex-1">
@@ -221,186 +213,6 @@ export function WhatHappened({
 				)}
 			</ol>
 		</Panel>
-	)
-}
-
-/** Where the code comes from: the repository of the app's main part and its branch, or its image. */
-export function CodeFact({ ws, mainId, branch }: { ws: string; mainId?: string; branch?: string }) {
-	const s = useQuery({ ...serviceQuery(ws, mainId ?? ''), enabled: !!mainId })
-	const git = s.data?.source?.active === 'git' ? s.data.source.git : undefined
-	if (!git?.fullName)
-		return (
-			<FactCell
-				label="Image"
-				value={
-					<span className="font-mono">
-						{s.data ? `${s.data.image} · ${versionLabel(s.data.tag ?? '')}` : '…'}
-					</span>
-				}
-				note="Deployed from its image; no branch to push to."
-			/>
-		)
-	return (
-		<FactCell
-			label="Code"
-			value={git.fullName}
-			note={
-				branch ? (
-					<>
-						Deploys on every push to <code className="rounded-sm bg-fill-2 px-1 font-mono">{branch}</code>
-					</>
-				) : (
-					'Deploys only when you press Deploy'
-				)
-			}
-		/>
-	)
-}
-
-/** The server, and the app's memory limits against the server's memory. */
-export function ServerFact({
-	ws,
-	server,
-	serverId,
-	held,
-}: {
-	ws: string
-	server: string
-	serverId: string
-	held: number
-}) {
-	const servers = useQuery(serversQuery(ws))
-	const total = servers.data?.find((x) => x.id === serverId)?.memTotalBytes
-	return (
-		<FactCell
-			label="Server"
-			value={
-				<Go href={`/${ws}/servers/${server}`} className="hover:text-brand">
-					{server}
-				</Go>
-			}
-			note={
-				held ? `${memWords(held)} limits${total ? ` of ${memWords(total)}` : ''}` : 'No memory figures yet'
-			}
-		/>
-	)
-}
-
-/** The app's backups: when the last good copy was made, how they are kept, and Back up now. */
-export function BackupsFact({
-	ws,
-	projectId,
-	env,
-	appName,
-}: {
-	ws: string
-	projectId: string
-	env?: string
-	appName: string
-}) {
-	const cov = useQuery(coverageQuery(ws))
-	const mine = (cov.data ?? []).filter((c) => c.projectId === projectId && (!env || c.env === env))
-	const last = mine
-		.map((c) => c.lastOk)
-		.filter((t): t is string => !!t)
-		.sort()
-		.at(-1)
-	if (mine.length === 0)
-		return (
-			<FactCell label="Backups" value="Nothing to back up" note={`${appName} keeps no data on the server`} />
-		)
-	return (
-		<FactCell
-			label="Backups"
-			value={last ? `Last good copy ${when(last)}` : 'No backup yet'}
-			note={
-				<>
-					{mine[0]?.policy ? `${mine[0].policy[0].toUpperCase()}${mine[0].policy.slice(1)} · ` : ''}
-					<BackUpNow
-						ws={ws}
-						parts={mine}
-						name={appName}
-						seeHref={`/${ws}/backups?app=${projectId}`}
-						button={(b) => (
-							<button type="button" className={LINK} disabled={b.disabled} onClick={b.onClick}>
-								{b.label}
-							</button>
-						)}
-					/>
-				</>
-			}
-		/>
-	)
-}
-
-/** The variables the app's main part gets: how many, and how many are empty. */
-export function VariablesFact({ ws, app, mainId }: { ws: string; app: string; mainId?: string }) {
-	const vars = useQuery({ ...serviceVarsQuery(ws, mainId ?? ''), enabled: !!mainId })
-	const all = vars.data ?? []
-	const empty = all.filter((v) => !v.secret && v.value === '').length
-	return (
-		<FactCell
-			label="Variables"
-			value={
-				<Go href={`/${ws}/apps/${app}/variables`} className="hover:text-brand">
-					{vars.data ? `${all.length} set` : '…'}
-				</Go>
-			}
-			note={vars.data && (empty ? <span className="text-warn-ink">{empty} empty</span> : 'None empty')}
-		/>
-	)
-}
-
-/**
- * The Stackstead way, the strip's last cell (V7, approved 2026-11-30): To do left
- * and exceptions, opening the way page, and the next To do (or the first
- * exception kept on purpose when nothing is left).
- */
-export function WayFact({
-	href,
-	appName,
-	of,
-	left,
-	exceptions,
-	next,
-	keep,
-}: {
-	href: string
-	appName: string
-	of: number
-	left: number
-	exceptions: number
-	/** The first To do not done yet. */
-	next?: string
-	/** The first exception, when nothing is left to do. */
-	keep?: string
-}) {
-	return (
-		<FactCell
-			label={
-				<span className="inline-flex items-center gap-1.5">
-					The Stackstead way
-					<InfoHint
-						text={`How ${appName} fits what Stackstead expects of an app, and what Stackstead does for it. Something to finish once, not to watch, so it is here and not a tab.`}
-					/>
-				</span>
-			}
-			value={
-				<Go href={href} className={cn('hover:text-brand')}>
-					{left ? `${left} To do left` : 'Follows it'}
-					{exceptions > 0 && `, ${exceptions} ${exceptions === 1 ? 'exception' : 'exceptions'}`}
-				</Go>
-			}
-			note={
-				left > 0 && next
-					? `Next: ${next}`
-					: keep
-						? `Kept on purpose: ${keep}`
-						: of > 0
-							? `${of} of ${of} done`
-							: undefined
-			}
-		/>
 	)
 }
 
@@ -459,7 +271,7 @@ export function QuickLinks({
 		way?.left && way.next ? `Next: ${way.next}` : way?.keep ? `Kept on purpose: ${way.keep}` : undefined
 	const envQ = q ? `${q.slice(1)}&` : ''
 	return (
-		<div data-v7="quick" className="flex flex-wrap items-center gap-x-6 gap-y-3 px-1.5">
+		<div data-match="quick" className="flex flex-wrap items-center gap-x-6 gap-y-3 px-1.5">
 			<span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
 				<Jump href={`${base}/way${q}`}>{wayWords}</Jump>
 				{wayNote && <span className="max-w-80 truncate text-note text-ink-3">{wayNote}</span>}

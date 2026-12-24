@@ -1,7 +1,7 @@
 // The head of one server's page, the same on each of its tabs: its name and
 // state, its facts in a line (apps, address), its Terminal and Add app on the Overview, Show install
 // command while it waits for its helper, what its helper says is wrong on the other tabs, and the
-// tabs Overview, Logs (the helper's own log, #880), Terminal and Settings (redesign/v6 views/servers.js).
+// tabs Overview, Logs (the helper's own log, #880), Terminal and Settings (the v6 drawing views/servers.js).
 import { useQuery } from '@tanstack/react-query'
 import { type Alert, alertsQuery } from '@/api/alerts'
 import { overviewQuery } from '@/api/overview'
