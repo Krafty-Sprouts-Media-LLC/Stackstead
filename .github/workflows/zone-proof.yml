@@ -1,0 +1,35 @@
+name: zone-proof (temporary)
+on:
+  push:
+    branches: [tmp/zone-proof]
+permissions:
+  contents: read
+jobs:
+  deploys:
+    name: ${{ matrix.v.name }} ${{ matrix.n }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+        v:
+          - { name: fixed, ref: a9157c2dbe4858bd850ef687884f5950fd67be15 }
+          - { name: main, ref: 9bc48f1fce9a4ceff79d417e8ba522eab161d51e }
+          - { name: before, ref: 97abbc73595b79ea393dd6f09b2a119400edfa46 }
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ matrix.v.ref }}", fetch-depth: 0 }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod, cache: false }
+      - run: go test -race -count=1 -timeout 20m ./internal/deploys
+  planted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: a9157c2dbe4858bd850ef687884f5950fd67be15 }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod, cache: false }
+      - run: sed -i '/^func utcWhen/s/t.UTC()/t/' internal/deploys/engine.go && git diff
+      - run: go vet ./internal/deploys && go test -race -count=1 -run 'TestRollback_RedeploysSnapshot|TestRestore_StopsAppsAndOffersRollback' ./internal/deploys
