@@ -114,6 +114,8 @@ type leaseEnded struct {
 	MoveID string    `json:"moveId"`
 	Why    string    `json:"why"`
 	ByHand time.Time `json:"byHand,omitempty"`
+	// Armed is when the quiet time that ended was started: which one it was.
+	Armed time.Time `json:"armed,omitzero"`
 }
 
 // leaseView is what others read of the lease without waiting for it.
@@ -155,6 +157,14 @@ func (r *Reconciler) loadLease() error {
 		r.Logf("could not read the earlier ended moves, so they are forgotten: %v", err)
 		r.endedPast = nil
 	}
+	if l.MoveID != "" && l.MoveID == r.ended.MoveID && !r.ended.Armed.IsZero() && l.Armed.Equal(r.ended.Armed) {
+		// It ended, and the helper stopped before its file went (#1525). The
+		// same move's quiet time, started again since, has its own Armed.
+		if err := os.Remove(filepath.Join(r.StateDir, leaseFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			r.Logf("could not remove the ended quiet time from disk: %v", err)
+		}
+		l = moveLease{}
+	}
 	if l.MoveID == "" {
 		r.noteLease()
 		return nil
@@ -176,11 +186,13 @@ func (r *Reconciler) saveLease() error {
 // dropLease ends the lease: its file goes, and why it ended is kept for
 // the control server's next question.
 func (r *Reconciler) dropLease(why string) {
+	// Kept first: a crash between the two leaves a lease whose end is known,
+	// which loadLease drops, never an end nobody knows (#1525).
+	if err := r.setEnded(leaseEnded{MoveID: r.lease.MoveID, Why: why, ByHand: r.lease.ByHand, Armed: r.lease.Armed}); err != nil {
+		r.Logf("could not keep how the quiet time ended: %v", err)
+	}
 	if err := os.Remove(filepath.Join(r.StateDir, leaseFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		r.Logf("could not remove the ended quiet time from disk: %v", err)
-	}
-	if err := r.setEnded(leaseEnded{MoveID: r.lease.MoveID, Why: why, ByHand: r.lease.ByHand}); err != nil {
-		r.Logf("could not keep how the quiet time ended: %v", err)
 	}
 	r.lease = nil
 	r.noteLease()
@@ -475,6 +487,7 @@ func (r *Reconciler) moveQuiet(ctx context.Context, j proto.Job) proto.JobResult
 				if err := r.setEnded(leaseEnded{MoveID: q.MoveID, Why: cmpOr(q.Why, "Stackstead ended the quiet time.")}); err != nil {
 					return fail("Could not keep that the move ended: " + err.Error())
 				}
+				r.noteLease() // the next hello says it too (#1525)
 			}
 			res.MoveQuiet.Undone = true
 			return res

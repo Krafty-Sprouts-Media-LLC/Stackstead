@@ -269,7 +269,11 @@ func TestSkippedRunAndBaseNameTheBackupThatHeldTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The server is online, so the run is not freed as dropped; the queued one
-	// waits 12 hours for it (#2082), the base backup 2.
+	// waits 12 hours for it (#2082), and so does the base backup (#2237).
+	x.tick(t, at(6, 0))
+	if b := x.bases(t, g.ID); len(b) != 1 || b[0].Status != "queued" {
+		t.Fatalf("after 3 hours behind a running backup: %+v", b)
+	}
 	x.tick(t, at(15, 30))
 	for _, run := range x.runs(t, x.app) {
 		if run.ID == queued.ID && run.Reason != "Skipped: ingenuary's database backup had been running on main-01 since 03:00 UTC and kept the server busy for over 12 hours, so this backup could not start." {

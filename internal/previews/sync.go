@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -200,16 +201,34 @@ func takeOver(ctx context.Context, q db.Querier, project uuid.UUID, installation
 	return pgconn.CommandTag{}, err
 }
 
+// commentEvery is how often the comments due are looked for.
+const commentEvery = 5 * time.Second
+
 // Run follows pull requests until ctx ends: the nudged ones every few
-// seconds, and the waiting ones and lapses every 15 seconds.
+// seconds, and the waiting ones and lapses every 15 seconds. The comments on
+// pull requests are written beside them: a GitHub that does not answer holds up
+// no preview (#1432).
 func (e *Engine) Run(ctx context.Context) {
+	var beside sync.WaitGroup
+	defer beside.Wait()
+	beside.Go(func() {
+		t := time.NewTicker(commentEvery)
+		defer t.Stop()
+		for {
+			e.Comments(ctx)
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	})
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
 	last := time.Time{}
 	for {
 		e.SyncDue(ctx)
 		e.CopiesDue(ctx)
-		e.Comments(ctx)
 		if time.Since(last) >= 15*time.Second {
 			if err := e.Tick(ctx); err != nil {
 				e.logf("previews: %v", err)

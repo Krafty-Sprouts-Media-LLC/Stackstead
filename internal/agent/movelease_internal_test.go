@@ -731,3 +731,26 @@ func TestMoveHoldKeepsTheHelperVersion(t *testing.T) {
 		t.Fatal("not held with a damaged move record")
 	}
 }
+
+// #1525: the helper stops between keeping how a move ended and removing its
+// lease. It starts again knowing the end, with no lease, and holds nothing.
+func TestAnEndKeptBeforeTheLeaseWentIsKnown(t *testing.T) {
+	w := newLeaseWorld(t)
+	w.arm()
+	w.r.leaseMu.Lock()
+	err := w.r.setEnded(leaseEnded{MoveID: w.r.lease.MoveID, Why: "committed", Armed: w.r.lease.Armed})
+	w.r.leaseMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.restart()
+	if w.r.lease != nil || w.r.MoveHold() != "" {
+		t.Fatalf("still held after the end was kept: %+v", w.r.lease)
+	}
+	if _, err := os.Stat(filepath.Join(w.r.StateDir, leaseFile)); !os.IsNotExist(err) {
+		t.Fatalf("the ended lease is still on disk: %v", err)
+	}
+	if res := w.job(proto.MoveQuietUndo, proto.MoveQuietJob{}); res.OK || !res.MoveQuiet.Committed {
+		t.Fatalf("a late undo: %+v", res)
+	}
+}
