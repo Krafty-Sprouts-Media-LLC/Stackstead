@@ -404,17 +404,25 @@ jobs:
           go-version-file: go.mod
           # The rolling cache below keeps the build and test cache instead.
           cache: false
+      # The downloaded modules, one copy for every shard: kept with each
+      # shard's own cache below, they filled GitHub's 10 GB and pushed out the
+      # caches the next run needed. The rest shard uses nearly all of them, so
+      # it saves them (its last step).
+      - uses: actions/cache/restore@v6
+        id: modules
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
       # The build and test cache, saved after every run and restored from the
       # newest one of this shard: unchanged packages reuse their test result.
       - uses: actions/cache@v6
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-test-${{ matrix.shard.name }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          path: ~/.cache/go-build
+          key: go-build-${{ matrix.shard.name }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
           restore-keys: |
-            go-test-${{ matrix.shard.name }}-${{ hashFiles('go.sum') }}-
-            go-test-${{ matrix.shard.name }}-
+            go-build-${{ matrix.shard.name }}-${{ hashFiles('go.sum') }}-
+            go-build-${{ matrix.shard.name }}-
       # The Railpack archive the helper's Docker test fetches from GitHub, kept
       # between runs so a slow GitHub cannot fail the test (#187). The helper
       # still checks its checksum.
@@ -444,6 +452,11 @@ jobs:
           PKGS: ${{ matrix.shard.pkgs }}
           EXCEPT: ${{ matrix.shard.except }}
           HALF: ${{ matrix.shard.half }}
+      - uses: actions/cache/save@v6
+        if: matrix.shard.name == 'rest' && steps.modules.outputs.cache-hit != 'true'
+        with:
+          path: ~/go/pkg/mod
+          key: go-mod-${{ hashFiles('go.sum') }}
   install-script:
     needs: changes
     if: needs.changes.outputs.install == 'true'
