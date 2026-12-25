@@ -43,7 +43,9 @@ If it says "It takes longer than usual", the clear is still going: Activity says
 
 Under the bar, owners and admins see one line such as "12 volumes nothing uses, 4.3 GB. Review". These are often left behind by an image that keeps a folder (a `VOLUME` line) when nothing named it, or by other software such as Dokploy or Docker Compose.
 
-A volume is listed only when no container mounts it, no Swarm service names it, it is not Stackstead's own, and no part, backup, restore point, restore or database upgrade names it. If Stackstead cannot check any of that, it lists nothing.
+A volume is listed only when no container mounts it, no Swarm service names it, it is not one Stackstead uses, and no part, backup, restore point, restore or database upgrade names it. If Stackstead cannot check any of that, it lists nothing.
+
+What a deleted app left, or an app that moved to another server, is listed too, with the app's name when it is known. Its backups in your storage are not touched. While a move can still go back, its volumes are not listed.
 
 1. Choose **Review**. The panel lists them largest first, with each one's size, what it seems to hold, when it was made and when it last changed, and its labels.
 2. For each, choose **Keep** to take it off the list for good (undo it from **Kept**), or tick it to remove it.

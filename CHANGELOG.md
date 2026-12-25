@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.5] - 2026-12-25
+
+A server's page can now remove what a deleted or moved app left behind. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **What a deleted or moved app left on a server can be removed** (#2225). The server's page counted it under Apps' data and offered nothing. It is now in Review, with the app's name when it is known; nothing goes unless you tick and confirm it. It shows once the server's helper has updated.
+
 ## [3.1.4] - 2026-12-24
 
 Bug fixes: links on other copies, held deploys, and previews. Update with the **Update** button; helpers update themselves.

@@ -63,6 +63,9 @@ type VolumeList struct {
 	// read, nothing may be offered.
 	ServicesUnread string `json:"servicesUnread,omitempty"`
 	ServicesRead   bool   `json:"servicesRead,omitempty"`
+	// Leftovers says this helper can remove a volume of Stackstead's own that
+	// a deleted or moved app left (VolumeSeen.Left); older ones refuse.
+	Leftovers bool `json:"leftovers,omitempty"`
 	// Projects are the Compose projects and Swarm stacks that some
 	// container, running or stopped, or Swarm service still carries the
 	// label of: an app of another tool not in it is stopped.
@@ -83,6 +86,9 @@ type ImageKeeps struct {
 type VolumeSeen struct {
 	Name string `json:"name"`
 	Size int64  `json:"size"`
+	// Left: the control server says it is a deleted or moved app's, so it may
+	// go although it carries Stackstead's label.
+	Left bool `json:"left,omitempty"`
 }
 
 // VolumeRemoved is one volume's result. Helper -> brain.

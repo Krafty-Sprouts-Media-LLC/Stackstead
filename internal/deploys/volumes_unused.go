@@ -3,7 +3,8 @@ package deploys
 // Volumes nothing uses on a server (#227, design 0018, part 3): the
 // helper's list of every volume, sorted by what Stackstead knows. A volume
 // is offered only when no container mounts it and no Swarm service names
-// it, it is not Stackstead's (by its label or a name Stackstead uses),
+// it, it is not Stackstead's (by its label or a name Stackstead uses) unless
+// a deleted or moved app left it (leftBy),
 // nothing Stackstead keeps names it, it is not held back as maybe a stopped
 // part's data, and nobody marked it Keep. Any lookup that fails offers
 // nothing: an unknown answer is never read as unused.
@@ -72,11 +73,15 @@ func (e *Engine) UnusedVolumes(ctx context.Context, serverID uuid.UUID) (servers
 	if err := rows.Err(); err != nil {
 		return servers.VolumesView{}, err
 	}
-	return sortVolumes(name, *res.VolumeList, o, named, kept), nil
+	left, err := leftBy(ctx, e.d.Pool, serverID, res.VolumeList.Volumes)
+	if err != nil {
+		return servers.VolumesView{}, err
+	}
+	return sortVolumes(name, *res.VolumeList, o, named, kept, left), nil
 }
 
 // sortVolumes puts each volume the helper listed where the panel shows it.
-func sortVolumes(server string, l proto.VolumeList, o volumeOwners, named map[string]string, kept map[string]bool) servers.VolumesView {
+func sortVolumes(server string, l proto.VolumeList, o volumeOwners, named map[string]string, kept map[string]bool, left map[string]string) servers.VolumesView {
 	view := servers.VolumesView{At: l.At, Unused: []servers.UnusedVolume{}, Held: []servers.UnusedVolume{}, Kept: []servers.UnusedVolume{}}
 	if why := swarmBlock(server, l); why != "" {
 		view.Blocked = why
@@ -96,14 +101,17 @@ func sortVolumes(server string, l proto.VolumeList, o volumeOwners, named map[st
 		running[p] = true
 	}
 	for _, v := range l.Volumes {
-		if len(v.MountedBy) > 0 || v.InService || managedVolume(v.Labels) || slices.Contains(ownVolumeNames, v.Name) {
+		if len(v.MountedBy) > 0 || v.InService || managedVolume(v.Labels) && left[v.Name] == "" || slices.Contains(ownVolumeNames, v.Name) {
 			continue
 		}
-		if _, ok := named[v.Name]; ok {
+		if why, ok := named[v.Name]; ok && (left[v.Name] == "" || why != namedByBackup && why != namedByPoint) {
 			continue
 		}
 		u := servers.UnusedVolume{Name: v.Name, Size: v.Size, Guess: v.Guess, CreatedAt: v.CreatedAt, Labels: v.Labels,
-			Removable: v.Size >= 0 && v.Guess != "Unknown"}
+			Left: left[v.Name], Removable: v.Size >= 0 && v.Guess != "Unknown"}
+		if u.Left != "" && !l.Leftovers {
+			continue // an older helper would refuse it: offered once it has updated
+		}
 		if !v.Changed.IsZero() {
 			at := v.Changed
 			u.Changed = &at

@@ -83,7 +83,7 @@ func (r *Reconciler) VolumeList(ctx context.Context, images []string) (proto.Vol
 	if !ok {
 		return proto.VolumeList{}, errNoVolumes
 	}
-	out := proto.VolumeList{At: r.Now().UTC(), Volumes: []proto.VolumeInfo{}}
+	out := proto.VolumeList{At: r.Now().UTC(), Volumes: []proto.VolumeInfo{}, Leftovers: true}
 	inService, stacks, err := r.swarmVolumes(ctx, d, &out)
 	if err != nil {
 		return out, err
@@ -243,7 +243,7 @@ func (r *Reconciler) VolumeRemoveUnused(ctx context.Context, seen []proto.Volume
 		case i < 0:
 			no(s.Name, "it is already gone")
 			continue
-		case docker.Managed(facts.Volumes[i].Labels):
+		case docker.Managed(facts.Volumes[i].Labels) && (!s.Left || facts.Volumes[i].Labels["stackstead.environment"] == ""):
 			no(s.Name, "it is Stackstead's")
 			continue
 		case slices.Contains(own, s.Name):
