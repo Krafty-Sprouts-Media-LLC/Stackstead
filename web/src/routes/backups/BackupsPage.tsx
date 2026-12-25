@@ -12,6 +12,7 @@ import { projectsQuery } from '@/api/apps'
 import {
 	type BackupNight,
 	coverageQuery,
+	missedWords,
 	nightsQuery,
 	policiesQuery,
 	type ServiceCoverage,
@@ -67,10 +68,6 @@ type Scope = 'all' | 'database' | 'volume'
 
 /** One app's backed-up parts. */
 type AppLine = { id: string; name: string; parts: ServiceCoverage[] }
-
-/** What was missed of a night's backups, in words: "3 failed, 64 skipped". */
-const missedWords = (n: BackupNight) =>
-	[n.failed && `${n.failed} failed`, n.skipped && `${n.skipped} skipped`].filter(Boolean).join(', ')
 
 /** The last 14 nights, oldest first: all good, any failed or skipped, or none. */
 function nights(list: BackupNight[]) {
