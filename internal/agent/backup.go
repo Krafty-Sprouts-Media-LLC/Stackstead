@@ -329,7 +329,7 @@ func resticMessage(err error) string {
 			if json.Unmarshal([]byte(last), &m) == nil && m.Type == "exit_error" && strings.TrimSpace(m.Message) != "" {
 				last = strings.TrimSpace(m.Message)
 			}
-			return strings.TrimPrefix(last, "Fatal: ")
+			return storageWords(strings.TrimPrefix(last, "Fatal: "))
 		}
 		return fmt.Sprintf("restic ended with exit code %d.", ee.Code)
 	}
