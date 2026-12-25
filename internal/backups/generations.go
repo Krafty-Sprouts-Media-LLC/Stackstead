@@ -377,7 +377,9 @@ func (s *Scheduler) queueBases(ctx context.Context, now time.Time) error {
 
 const genColsG = `g.id, g.workspace_id, g.service_id, g.storage_id, g.timeline, g.prefix, g.start_reason, g.started_at, g.ended_at, coalesce(g.end_reason, ''), g.removed_at`
 
-// skipStaleBases skips base backups that waited over 2 hours, fails ones
+// skipStaleBases skips base backups that waited too long (over 2 hours for a
+// server that is away, busyWait for one that is online: it waits behind every
+// backup of the night, #2237), fails ones
 // whose server dropped mid-run, and fails ones a previous control server
 // left running (restarted is true only then).
 func (s *Scheduler) skipStaleBases(ctx context.Context, now time.Time) error {
@@ -391,14 +393,25 @@ func (s *Scheduler) skipStaleBases(ctx context.Context, now time.Time) error {
 		return err
 	}
 	for _, server := range stale {
+		cutoff := now.Add(-staleAfter)
 		busy := "Skipped: the server was busy or offline for over 2 hours, so this base backup did not start."
+		if server != nil {
+			away, err := s.awaySince(ctx, *server)
+			if err != nil {
+				return err
+			}
+			if s.d.online(*server) || away.After(cutoff) {
+				cutoff = now.Add(-busyWait)
+				busy = "Skipped: the server was busy with other backups for over 12 hours, so this base backup could not start."
+			}
+		}
 		if server != nil && s.d.online(*server) {
 			if held := s.d.heldBy(ctx, *server); held != "" {
 				busy = "Skipped: " + held + ", so this base backup could not start."
 			}
 		}
 		if _, err := s.d.Pool.Exec(ctx, `update pitr_base_backups set status = 'skipped', finished_at = $1, reason = $3
-			where status = 'queued' and queued_at < $2 and server_id is not distinct from $4`, now, now.Add(-staleAfter), busy, server); err != nil {
+			where status = 'queued' and queued_at < $2 and server_id is not distinct from $4`, now, cutoff, busy, server); err != nil {
 			return err
 		}
 	}

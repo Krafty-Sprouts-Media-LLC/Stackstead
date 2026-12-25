@@ -410,3 +410,41 @@ func TestDailyCheck_RateLimitHoldsTheInstallation(t *testing.T) {
 		t.Fatalf("asked %d times at the rate limit, want 1", len(l.asked))
 	}
 }
+
+// A GitHub that does not answer about a comment holds up no pull request's
+// preview (#1432).
+func TestComment_AHangingOneHoldsUpNoPreview(t *testing.T) {
+	fl := following(t)
+	ctx, stop := context.WithCancel(context.Background())
+	asked := make(chan struct{}, 1)
+	fl.eng.Comment = func(ctx context.Context, _, _ int64, _ int, _ int64, _ string) (int64, error) {
+		select {
+		case asked <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return 0, ctx.Err()
+	}
+	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.deliver(t, 12)
+	done := make(chan struct{})
+	go func() { defer close(done); fl.eng.Run(ctx) }()
+	defer func() { stop(); <-done }()
+	select {
+	case <-asked:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the comment was never written")
+	}
+	if _, err := fl.pool.Exec(ctx, `update previews set sync_due = true, title = 'old' where number = 12`); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		var due bool
+		_ = fl.pool.QueryRow(ctx, `select sync_due from previews where number = 12`).Scan(&due)
+		if !due {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatal("the pull request was not read while a comment hung")
+}

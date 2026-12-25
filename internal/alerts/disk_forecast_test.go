@@ -76,6 +76,9 @@ func TestDiskFullIn(t *testing.T) {
 		// Growth on 3 days of 7, at a real pace, is still a forecast: the 2 biggest steps are left
 		// out of the pace, the rest stand.
 		{"growth on 3 days of 7", []float64{100, 190, 190, 190, 280, 280, 370, 370}, 28, true},
+		// #2077: up with deploys, down with the clean-up, flat over the week: not filling.
+		{"up and down", []float64{300, 360, 305, 365, 300, 362, 303, 361}, 0, false},
+		{"up two days, down one", []float64{300, 330, 360, 302, 331, 361, 303, 330}, 0, false},
 		// Two big jumps (two first builds) in a week, the rest flat: not steady growth.
 		{"two first builds then flat", []float64{300, 300, 480, 480, 480, 700, 700, 700}, 0, false},
 	} {

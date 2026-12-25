@@ -2,8 +2,9 @@ package alerts
 
 // When a disk will be full (Phase 8, usual levels, design section 4, rule 4):
 // at its pace over the last 7 days, from its daily averages of what is kept
-// (the disk used less the build cache). A day that shrank (a cleanup) is left
-// out of the pace rather than cancelling the growth around it.
+// (the disk used less the build cache). A day that shrank counts too: a disk that
+// goes up with deploys and down with the clean-up is not filling (#2077). Only the
+// one biggest cleanup is left out, so it does not hide the growth around it.
 //
 // A one-off step is not a pace (#1798): an app's first build, or a new app on an
 // older server, leaves images kept for rollback that would read as steady
@@ -20,7 +21,7 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -35,11 +36,12 @@ const (
 	diskUrgentDays  = 3  // Wake me
 	diskClearDays   = 21 // clears beyond this, under diskClearPct
 	diskClearPct    = 90
-	diskMinHistory  = 4 // full days of history before there is a pace
-	diskMinPoints   = 3 // finished days with a figure, of those
-	diskTrimTop     = 2 // the biggest daily steps left out of the pace
-	diskTrimFromN   = 5 // ... when there are at least this many steps (else one)
-	diskTrimMinStep = 3 // ... and none under this many steps
+	diskMinHistory  = 4   // full days of history before there is a pace
+	diskMinPoints   = 3   // finished days with a figure, of those
+	diskTrimTop     = 2   // the biggest daily steps left out of the pace
+	diskTrimFromN   = 5   // ... when there are at least this many steps (else one)
+	diskTrimMinStep = 3   // ... and none under this many steps
+	diskSteadyDays  = 365 // a pace that takes longer than this is no pace
 )
 
 // DiskState is what a forecast can say.
@@ -176,18 +178,15 @@ func fullIn(ctx context.Context, q db.Querier, kind, subject string, total int64
 		used = &u
 	}
 	// A step is per day: across a day with no rows it is spread over the days it spans.
-	var steps, all []float64
+	var all []float64
 	n := 0
 	for i := 1; i < len(kept); i++ {
 		n++
 		gap := days[i].Sub(days[i-1]).Hours() / 24
-		d := (kept[i] - kept[i-1]) / gap
-		all = append(all, d)
-		if d >= 0 {
-			steps = append(steps, d)
-		}
+		all = append(all, (kept[i]-kept[i-1])/gap)
 	}
-	sort.Float64s(steps)
+	steps := slices.Clone(all)
+	slices.Sort(steps)
 	drop := 1
 	if n >= diskTrimFromN {
 		drop = diskTrimTop
@@ -196,6 +195,9 @@ func fullIn(ctx context.Context, q db.Querier, kind, subject string, total int64
 		drop = 0
 	}
 	var perDay float64
+	if n >= diskTrimFromN && steps[0] < 0 {
+		steps = steps[1:]
+	}
 	if drop < len(steps) {
 		var grew float64
 		for _, d := range steps[:len(steps)-drop] {
@@ -217,6 +219,9 @@ func fullIn(ctx context.Context, q db.Querier, kind, subject string, total int64
 		return DiskForecast{State: DiskSteady}, nil
 	}
 	left := math.Max(float64(total)-*used, 0)
+	if left/perDay > diskSteadyDays {
+		return DiskForecast{State: DiskSteady}, nil
+	}
 	return DiskForecast{State: DiskFilling, Days: left / perDay}, nil
 }
 

@@ -7,6 +7,13 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- **A GitHub that does not answer no longer holds up previews** (#1432): the comments on pull requests are written beside them.
+- **Going back to any second opens on a server with many backups too** (#2237). PostgreSQL's base backup gave up after 2 hours behind the night's other backups; it now waits its turn.
+- **"Full in about N days" counts the days a disk shrank too** (#2077). A disk that goes up with deploys and down with the clean-up no longer reads as filling, and no longer raises an alert.
+- **How a move ended is no longer lost** (#1525) when a server's helper stops at that very moment.
+
 ## [3.1.6] - 2026-12-25
 
 Backups: a lost one is taken again the same night, and clean-ups and updates no longer get in their way. Update with the **Update** button; helpers update themselves.
