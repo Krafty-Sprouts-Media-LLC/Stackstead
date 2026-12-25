@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
@@ -904,4 +905,31 @@ func removedOf(out []byte) []string {
 		}
 	}
 	return names
+}
+
+// backupHoldMost is how long a running backup may keep a new version waiting:
+// a server that always has one still updates.
+const backupHoldMost = 2 * time.Hour
+
+// BackupHold answers whether a new version should wait for the backup, restore
+// or clean-up that runs now. It is asked each time the version is offered, and
+// counts backupHoldMost from the first time it said to wait.
+func (r *Reconciler) BackupHold(now func() time.Time) func() string {
+	var mu sync.Mutex
+	var since time.Time
+	return func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(r.backupSlot) == 0 && len(r.restoreSlot) == 0 {
+			since = time.Time{}
+			return ""
+		}
+		if since.IsZero() {
+			since = now()
+		}
+		if now().Sub(since) >= backupHoldMost {
+			return ""
+		}
+		return "A backup runs on this server, so the helper updates once it is done."
+	}
 }

@@ -249,6 +249,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	up := Updater{BinPath: o.BinPath, HTTP: httpClient(tlsCfg)}
 	if o.Reconciler != nil {
 		up.Held = o.Reconciler.MoveHold
+		up.Busy = o.Reconciler.BackupHold(time.Now)
 	}
 	trial := o.BinPath != "" && up.OnTrial()
 	connected := make(chan struct{}, 1)

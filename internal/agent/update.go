@@ -36,6 +36,10 @@ type Updater struct {
 	// update or a going back in the middle of a move could leave a helper
 	// that knows nothing of it (#1408 item 6). Empty when it may change.
 	Held func() string
+	// Busy, when set, says why a new version should wait a while: a backup
+	// runs, which the restart would cut short (#2234). It never holds a going
+	// back.
+	Busy func() string
 }
 
 // Install downloads the version, checks it, and puts it in place, keeping
@@ -43,6 +47,11 @@ type Updater struct {
 func (u Updater) Install(ctx context.Context, up proto.Update) error {
 	if why := u.held(); why != "" {
 		return &HeldError{Why: why}
+	}
+	if u.Busy != nil {
+		if why := u.Busy(); why != "" {
+			return &HeldError{Why: why}
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()

@@ -976,6 +976,7 @@ func (s *Scheduler) removeDeleted(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	var unfinished error
 	for _, a := range list {
 		rows, err := s.d.Pool.Query(ctx, `select storage_id, array_agg(distinct service_id), array_agg(id),
 				coalesce(array_agg(snapshot_id order by snapshot_id) filter (where pinned and snapshot_id <> ''), '{}')
@@ -1000,7 +1001,7 @@ func (s *Scheduler) removeDeleted(ctx context.Context, now time.Time) error {
 		var removed int
 		for _, b := range batches {
 			if err := s.forgetParts(ctx, a.ws, b.storage, b.services, b.pinned); err != nil {
-				s.d.logf("backups: removing the backups of the deleted app %s did not finish: %v", a.name, err)
+				unfinished = fmt.Errorf("removing the backups of the deleted app %s did not finish: %w", a.name, err)
 				continue
 			}
 			if _, err := s.d.Pool.Exec(ctx, `delete from deleted_app_points where workspace_id = $1 and deleted_app_id = $2 and id = any($3)`,
@@ -1023,7 +1024,7 @@ func (s *Scheduler) removeDeleted(ctx context.Context, now time.Time) error {
 			return err
 		}
 	}
-	return nil
+	return unfinished
 }
 
 // lateOfDeleted takes a restore point made by run r after its part was

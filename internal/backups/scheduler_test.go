@@ -1147,3 +1147,59 @@ func TestScheduleLeavesAPartNeverDeployed(t *testing.T) {
 		t.Fatalf("runs after its first deploy = %d, want 1: its first point at once", n)
 	}
 }
+
+// #2233: a backup lost to a restart, or skipped, is taken again the same night,
+// a while later and not for ever; one that failed by itself is not.
+func TestALostBackupIsMadeUpForTheSameNight(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	x.tick(t, at(4, 0))
+	x.s.Wait()
+	count := func() (n int) {
+		t.Helper()
+		if err := x.pool.QueryRow(ctx, `select count(*) from backup_runs where service_id = $1 and trigger = 'schedule'`, x.app).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	first := count()
+	lose := func(at time.Time, status, reason string) {
+		t.Helper()
+		if _, err := x.pool.Exec(ctx, `update backup_runs set status = $2, reason = $3, finished_at = $4 where service_id = $1`, x.app, status, reason, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const restarted = "The control server restarted during this backup, so its result was lost. It is tried again by itself."
+	lose(at(4, 10), "failed", "The volumes backup failed: no space left.")
+	x.tick(t, at(5, 0))
+	x.s.Wait()
+	if n := count(); n != first {
+		t.Fatalf("one that failed by itself was queued again: %d runs, had %d", n, first)
+	}
+	lose(at(4, 10), "failed", restarted)
+	x.tick(t, at(4, 30))
+	x.s.Wait()
+	if n := count(); n != first {
+		t.Fatalf("made up for too soon: %d runs", n)
+	}
+	x.tick(t, at(4, 41))
+	x.s.Wait()
+	if n := count(); n != 2*first {
+		t.Fatalf("after a restart: %d runs, want %d", n, 2*first)
+	}
+	// It succeeded: nothing more.
+	x.tick(t, at(5, 30))
+	x.s.Wait()
+	if n := count(); n != 2*first {
+		t.Fatalf("after it succeeded: %d runs, want %d", n, 2*first)
+	}
+	// Lost each time: three more tries at most.
+	for i := range 6 {
+		lose(at(6+i, 0), "skipped", "Skipped: the server was busy.")
+		x.tick(t, at(6+i, 45))
+		x.s.Wait()
+	}
+	if n := count(); n != 4*first {
+		t.Fatalf("lost every time: %d runs, want %d", n, 4*first)
+	}
+}

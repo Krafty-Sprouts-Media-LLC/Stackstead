@@ -260,9 +260,9 @@ func (s *slotJobs) RunJob(ctx context.Context, server uuid.UUID, j proto.Job, lo
 func slotWords(cause error, what string, limit time.Duration) string {
 	switch {
 	case errors.Is(cause, errSlotOffline):
-		return "The server went offline during this " + what + ", so its result was lost. The next run does it again."
+		return "The server went offline during this " + what + ", so its result was lost. It is tried again by itself."
 	case errors.Is(cause, errSlotLost):
-		return "The server's helper reconnected during this " + what + ", and a job does not survive that, so its result was lost. The next run does it again."
+		return "The server's helper reconnected during this " + what + ", and a job does not survive that, so its result was lost. It is tried again by itself."
 	}
 	return fmt.Sprintf("This %s did not finish within %s, so it was stopped and the server's backup slot was freed. The next run tries again.", what, proto.LimitWords(limit))
 }
