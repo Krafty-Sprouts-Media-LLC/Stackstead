@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.6] - 2026-12-25
+
+Backups: a lost one is taken again the same night, and clean-ups and updates no longer get in their way. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **A backup that was skipped or cut short is taken again the same night** (#2233), 30 minutes later and up to three times, instead of the next night.
