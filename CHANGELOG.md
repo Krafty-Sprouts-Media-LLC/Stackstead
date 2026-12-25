@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.8] - 2026-12-25
+
+Bug fixes: the Backups page, storage errors, and addresses that are not set up. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **A name that points at a server but is not set up there answers "not found"** (#2249), such as a `www` address without its switch. Before, it answered as a working site with an empty page.
