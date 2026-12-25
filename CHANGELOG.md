@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.9] - 2026-12-25
+
+www sends visitors to your site, and the Overview says how the last backups went. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **www sends visitors to your site** (#2267), and the other way round. Turn it on for an address you already have in its **…** menu; an address says when its www name points to the server and leads nowhere, with **Send it here** beside it. A site you add now has it from the start, unless you leave it out.
