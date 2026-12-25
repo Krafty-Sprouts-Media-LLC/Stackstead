@@ -7,6 +7,15 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.9] - 2026-12-25
+
+www sends visitors to your site, and the Overview says how the last backups went. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **www sends visitors to your site** (#2267), and the other way round. Turn it on for an address you already have in its **…** menu; an address says when its www name points to the server and leads nowhere, with **Send it here** beside it. A site you add now has it from the start, unless you leave it out.
+- **The Overview's Last backup says what happened** (#2253): how many failed or were skipped, and "Backing up now" only while one runs.
+
 ## [3.1.8] - 2026-12-25
 
 Bug fixes: the Backups page, storage errors, and addresses that are not set up. Update with the **Update** button; helpers update themselves.

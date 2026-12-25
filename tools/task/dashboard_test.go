@@ -83,11 +83,16 @@ func TestCIHelperShardHasAShortTimeout(t *testing.T) {
 	if !strings.Contains(ci, "-timeout ${{ matrix.shard.timeout }}") {
 		t.Fatal("go test does not take its timeout from the shard")
 	}
-	m := regexp.MustCompile(`name: helper\n\s+pkgs: [^\n]+\n\s+p: 1\n(?:\s+#[^\n]*\n)*\s+timeout: (\d+)m`).FindStringSubmatch(ci)
-	if m == nil {
-		t.Fatal("the helper shard has no timeout")
+	shards := regexp.MustCompile(`- name: (helper[^\n]*)\n((?:\s+[a-z#][^\n]*\n)*?)\s+timeout: (\d+)m`).FindAllStringSubmatch(ci, -1)
+	if len(shards) == 0 || len(shards) != strings.Count(ci, "- name: helper") {
+		t.Fatalf("%d helper shards have a timeout, want every one of %d", len(shards), strings.Count(ci, "- name: helper"))
 	}
-	if n, _ := strconv.Atoi(m[1]); n > 20 {
-		t.Fatalf("helper shard timeout is %d minutes, want 20 or less", n)
+	for _, m := range shards {
+		if n, _ := strconv.Atoi(m[3]); n > 20 {
+			t.Errorf("%s shard timeout is %d minutes, want 20 or less", m[1], n)
+		}
+		if !strings.Contains(m[2], "p: 1\n") {
+			t.Errorf("%s shard must run one package at a time: its tests share one Docker", m[1])
+		}
 	}
 }
