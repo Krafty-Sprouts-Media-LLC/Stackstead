@@ -10,10 +10,10 @@ import { useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { projectsQuery } from '@/api/apps'
 import {
-	type BackupRun,
+	type BackupNight,
 	coverageQuery,
+	nightsQuery,
 	policiesQuery,
-	runsQuery,
 	type ServiceCoverage,
 	storagesQuery,
 	testsQuery,
@@ -68,27 +68,21 @@ type Scope = 'all' | 'database' | 'volume'
 /** One app's backed-up parts. */
 type AppLine = { id: string; name: string; parts: ServiceCoverage[] }
 
-/** The last 14 nights, oldest first: every scheduled run of that day, all good, any failed, or none. */
-function nights(runs: BackupRun[]) {
+/** What was missed of a night's backups, in words: "3 failed, 64 skipped". */
+const missedWords = (n: BackupNight) =>
+	[n.failed && `${n.failed} failed`, n.skipped && `${n.skipped} skipped`].filter(Boolean).join(', ')
+
+/** The last 14 nights, oldest first: all good, any failed or skipped, or none. */
+function nights(list: BackupNight[]) {
 	const start = new Date()
 	start.setHours(0, 0, 0, 0)
-	return Array.from({ length: 14 }, (_, i) => {
-		const from = start.getTime() - (13 - i) * DAY
-		const day = runs.filter((r) => {
-			const t = new Date(r.queuedAt).getTime()
-			return r.trigger === 'schedule' && t >= from && t < from + DAY
-		})
-		const failed = day.filter((r) => r.status === 'failed').length
-		const ok = day.filter((r) => r.status === 'succeeded').length
-		const label = dayLabel(new Date(from).toISOString())
+	return list.map((n, i) => {
+		const label = dayLabel(new Date(start.getTime() - (list.length - 1 - i) * DAY).toISOString())
+		const bad = missedWords(n)
 		return {
 			label,
-			tone: failed ? 'err' : ok ? 'ok' : 'off',
-			say: failed
-				? `${label}: ${failed} failed`
-				: ok
-					? `${label}: all ${ok} finished`
-					: `${label}: nothing ran`,
+			tone: bad ? 'err' : n.ok ? 'ok' : 'off',
+			say: `${label}: ${bad || (n.ok ? `all ${n.ok} finished` : 'nothing ran')}`,
 		} as const
 	})
 }
@@ -127,7 +121,7 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 	const coverage = useQuery(coverageQuery(w.id))
 	const policies = useQuery(policiesQuery(w.id))
 	const storages = useQuery(storagesQuery(w.id))
-	const runs = useQuery(runsQuery(w.id, { limit: 500 }))
+	const byNight = useQuery(nightsQuery(w.id))
 	const tests = useQuery(testsQuery(w.id))
 	// A part's engine and version (PostgreSQL 18), as v6 names it, from the app's services.
 	const projects = useQuery(projectsQuery(w.id))
@@ -171,14 +165,10 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 
 	const def = (policies.data ?? []).find((p) => p.isDefault)
 	const ready = (storages.data ?? []).filter((s) => s.ready)
-	const list = (runs.data ?? []).filter((r) => r.trigger === 'schedule')
-	const lastNight = list.filter((r) => r.finishedAt && Date.now() - new Date(r.queuedAt).getTime() < DAY)
-	const finished = lastNight.reduce<string | null>(
-		(m, r) => (r.finishedAt && (!m || r.finishedAt > m) ? r.finishedAt : m),
-		null,
-	)
+	const last = byNight.data?.last ?? { ok: 0, failed: 0, skipped: 0 }
+	const lastMissed = missedWords(last)
 	const used = ready.reduce((n, s) => n + s.usedBytes, 0)
-	const ns = nights(runs.data ?? [])
+	const ns = nights(byNight.data?.nights ?? Array(14).fill({ ok: 0, failed: 0, skipped: 0 }))
 	const missed = ns.filter((n) => n.tone === 'err').length
 
 	const apps = new Map<string, AppLine>()
@@ -235,7 +225,6 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 	}
 	const lastOkOf = (a: AppLine) =>
 		a.parts.reduce<string | null>((m, p) => (p.lastOk && (!m || p.lastOk > m) ? p.lastOk : m), null)
-	const failedLast = lastNight.filter((r) => r.status === 'failed').length
 	const openApp = withData.find((a) => !!app && (app === a.id || app === appKey(a.id)))
 	const partName = (p: ServiceCoverage) => {
 		const x = summary.get(p.serviceId)
@@ -257,9 +246,9 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 						title={def?.every === 'hour' ? 'Hourly backups' : 'Nightly backups'}
 						match="nightly"
 						action={
-							lastNight.length > 0 && (
-								<StateBadge tone={failedLast > 0 ? 'err' : 'ok'}>
-									{failedLast > 0 ? `${failedLast} failed last night` : 'All finished last night'}
+							(last.ok > 0 || lastMissed) && (
+								<StateBadge tone={lastMissed ? 'err' : 'ok'}>
+									{lastMissed ? `${lastMissed} last night` : 'All finished last night'}
 								</StateBadge>
 							)
 						}
@@ -292,11 +281,13 @@ export function BackupsPage({ app, part }: { app?: string; part?: string }) {
 							<p>
 								The last 14 nights:{' '}
 								{missed
-									? `${missed} with a failure.`
+									? `${missed} with a backup missed.`
 									: ns.some((n) => n.tone === 'ok')
 										? 'none missed.'
 										: 'nothing has run yet.'}
-								{finished && failedLast === 0 && ` Last night every one finished by ${clock(finished)}.`}
+								{last.finishedAt &&
+									!lastMissed &&
+									` Last night every one finished by ${clock(last.finishedAt)}.`}
 							</p>
 							<p>{sentence}</p>
 							{ready.length > 0 && (

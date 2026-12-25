@@ -1043,7 +1043,7 @@ func TestBackupRetentionWithoutRemovalsReportsNone(t *testing.T) {
 }
 
 // With --json, restic says a fatal error as a JSON line: the person reads
-// its message, not the JSON (#1206 review).
+// its message in words, not the JSON (#1206 review).
 func TestRetentionFailureSaysResticsMessage(t *testing.T) {
 	h := newHelperWorld(t)
 	h.f.answer = func(args []string, _ []byte) (string, error) {
@@ -1057,7 +1057,7 @@ func TestRetentionFailureSaysResticsMessage(t *testing.T) {
 	}
 	res := h.job(proto.JobBackup, proto.BackupJob{Parts: []string{"settings"}, Settings: []byte("{}"), Tags: []string{"service:svc1"},
 		Keep: &proto.Retention{Daily: 7}})
-	if !res.OK || res.Detail != "Retention did not run: unable to create lock in backend: repository is already locked" {
+	if !res.OK || res.Detail != "Retention did not run: another backup or clean-up is using the storage; it is tried again" {
 		t.Fatalf("result = %+v", res)
 	}
 }
