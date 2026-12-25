@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.7] - 2026-12-25
+
+Bug fixes: false disk warnings, PostgreSQL's going back to any second, previews and moves. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **A GitHub that does not answer no longer holds up previews** (#1432): the comments on pull requests are written beside them.
