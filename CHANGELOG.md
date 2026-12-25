@@ -19,6 +19,7 @@ Bug fixes: false disk warnings, PostgreSQL's going back to any second, previews 
 
 ### Fixes
 
+- **A deleted app's last backup is no longer left in your storage** (#2257) when it ended just as the app's backups were being removed.
 - **A GitHub that does not answer no longer holds up previews** (#1432): the comments on pull requests are written beside them.
 - **Going back to any second opens on a server with many backups too** (#2237). PostgreSQL's base backup gave up after 2 hours behind the night's other backups; it now waits its turn.
 - **"Full in about N days" counts the days a disk shrank too** (#2077). A disk that goes up with deploys and down with the clean-up no longer reads as filling, and no longer raises an alert.
