@@ -16,6 +16,8 @@
 # - The match check (match, 4 shards) compares only the pages a pull
 #   request's changed files can affect, and every page on a push or a Release
 #   pull request (see match-pick's comment).
+# - The Ubuntu packages Playwright's browser needs are kept between runs
+#   (.github/actions/kept-fonts), because their mirror is sometimes very slow.
 # - Go's build and test cache is kept between runs (one per shard, newest
 #   first), so packages whose code did not change reuse their earlier result.
 # - Tags do not run CI again: the release workflow waits for this run on the
@@ -55,6 +57,7 @@ jobs:
           filters: |
             ci: &ci
               - .github/workflows/**
+              - .github/actions/**
             go:
               - *ci
               - "**/*.go"
@@ -181,6 +184,8 @@ jobs:
       - if: env.PAGES != ''
         uses: actions/checkout@v7
       - if: env.PAGES != ''
+        uses: ./.github/actions/kept-fonts
+      - if: env.PAGES != ''
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -273,6 +278,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/kept-fonts
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
