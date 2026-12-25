@@ -6,7 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
-import { projectsQuery } from '@/api/apps'
+import { copyQuery, projectsQuery } from '@/api/apps'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
 import { Glyph } from '@/components/glyph'
@@ -140,6 +140,7 @@ function NewService({
 				app={app?.slug ?? app?.id ?? ''}
 				envId={envId}
 				envName={env?.name}
+				keep={app ? copyQuery(app, env) : ''}
 				serverId={env?.serverId}
 				groupId={appGroup}
 				close={close}
@@ -191,11 +192,14 @@ function FromImage({
 	ws,
 	envId,
 	envName,
+	keep,
 	serverId,
 	groupId,
 	close,
 	back,
 }: {
+	/** What keeps a link on this copy (copyQuery). */
+	keep: string
 	/** The app the new part is in. */
 	app: string
 	ws: string
@@ -299,7 +303,9 @@ function FromImage({
 					<Button
 						onClick={() => {
 							close()
-							navigate({ href: `/${ws}/apps/${app}/settings?part=${encodeURIComponent(made.name)}` })
+							navigate({
+								href: `/${ws}/apps/${app}/settings?part=${encodeURIComponent(made.name)}${keep && `&${keep}`}`,
+							})
 						}}
 					>
 						Open {made.name}

@@ -19,7 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { clockWhen } from '@/lib/format'
 import { couldWords, type GroupValues, readsWords, shareWith, stopsWords } from '@/routes/apps/app-values'
-import { useAppKey } from '@/routes/apps/PartChoice'
+import { useAppKey, usePartHref } from '@/routes/apps/PartChoice'
 import { Labelled } from '@/routes/apps/part/settings/words'
 import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { useCurrentWorkspace } from '@/workspace'
@@ -215,6 +215,7 @@ export function DeployBehaviour({ s, onClose }: { s: Service; onClose?: () => vo
 	const projects = useQuery(projectsQuery(w.id))
 	const refresh = useRefreshService()
 	const appKey = useAppKey()
+	const settings = usePartHref(s.id)
 	const env = projects.data?.flatMap((p) => p.environments).find((e) => e.id === s.environmentId)
 	const peers = env?.services ?? []
 	const members = s.groupId ? peers.filter((x) => x.groupId === s.groupId) : []
@@ -264,7 +265,7 @@ export function DeployBehaviour({ s, onClose }: { s: Service; onClose?: () => vo
 	const differs = repoChanged || pattern.trim() !== savedPattern || every !== goEvery(s.group?.watchEvery)
 	const problem = patternProblem(pattern)
 	const tokensHref = `/${w.id}/settings/account`
-	const codeHref = `/${w.id}/apps/${appKey(s.projectId)}/settings?part=${encodeURIComponent(s.name)}&sec=code`
+	const codeHref = `${settings ?? `/${w.id}/apps/${appKey(s.projectId)}/settings?part=${encodeURIComponent(s.name)}`}&sec=code`
 	const stopWatching = (
 		<Button
 			size="sm"

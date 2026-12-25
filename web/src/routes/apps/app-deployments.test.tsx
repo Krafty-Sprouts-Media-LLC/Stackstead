@@ -3,7 +3,8 @@
 // are grouped by day with All / Code / Settings; each row opens its deployment.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => {
@@ -363,6 +364,14 @@ describe('Deployments tab, the roll back question from a link', () => {
 			'true',
 		)
 		await waitFor(() => expect(document.activeElement).toBe(panel))
+	})
+
+	it('?roll= for a deploy no longer listed says so (#1469)', async () => {
+		api('developer', [code, settings])
+		const said = vi.spyOn(toast, 'message').mockReturnValue(1)
+		renderAt('/w1/apps/telema/deployments?roll=gone')
+		await waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringMatching(/not in this list any more/)))
+		expect(screen.queryByRole('region', { name: 'Roll back' })).toBeNull()
 	})
 })
 

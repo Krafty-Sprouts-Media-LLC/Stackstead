@@ -312,7 +312,10 @@ function Box({ close }: { close: () => void }) {
 			]
 			for (const h of logHits ?? []) {
 				const from = h.newestAt
-				const href = `/${id}/apps/${encodeURIComponent(h.appSlug)}/logs?part=${encodeURIComponent(h.partName)}&q=${encodeURIComponent(typed)}&from=${encodeURIComponent(from)}`
+				const logs =
+					partHref(projects.data, id, h.part, 'logs') ??
+					`/${id}/apps/${encodeURIComponent(h.appSlug)}/logs?part=${encodeURIComponent(h.partName)}`
+				const href = `${logs}&q=${encodeURIComponent(typed)}&from=${encodeURIComponent(from)}`
 				logOpts.push({
 					key: `log-${h.part}`,
 					group: 'logs',

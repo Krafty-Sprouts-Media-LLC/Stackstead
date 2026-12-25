@@ -8,7 +8,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { ExternalLinkIcon, XIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
-import { projectsQuery } from '@/api/apps'
+import { copyQuery, projectsQuery } from '@/api/apps'
 import { controlInfoQuery } from '@/api/updates'
 import {
 	type CheckState,
@@ -145,10 +145,11 @@ export function AddressesPage({ open, needs }: { open?: string; needs?: boolean 
 	}
 
 	// A check is for a part, and the part is in an app.
-	const appOf = new Map<string, { id: string; name: string; slug?: string }>()
+	const appOf = new Map<string, { id: string; name: string; slug?: string; keep: string }>()
 	for (const p of projects.data ?? [])
 		for (const e of p.environments)
-			for (const s of e.services) appOf.set(s.id, { id: p.id, name: p.name, slug: p.slug })
+			for (const s of e.services)
+				appOf.set(s.id, { id: p.id, name: p.name, slug: p.slug, keep: copyQuery(p, e) })
 	const [find, setFind] = useState('')
 	const query = find.trim().toLowerCase()
 	const nameOf = (c: UptimeCheck) => appOf.get(c.serviceId)?.name ?? c.serviceName
@@ -251,7 +252,7 @@ function Host({
 	onOpen,
 }: {
 	c: UptimeCheck
-	app?: { id: string; name: string; slug?: string }
+	app?: { id: string; name: string; slug?: string; keep: string }
 	name: string
 	kind: string
 	/** Its DNS, when that does not point here. */
@@ -362,7 +363,9 @@ function Host({
 				<Opened
 					c={c}
 					kind={kind}
-					manage={app ? `/${w.id}/apps/${app.slug ?? app.id}/domains` : undefined}
+					manage={
+						app ? `/${w.id}/apps/${app.slug ?? app.id}/domains${app.keep && `?${app.keep}`}` : undefined
+					}
 					close={onOpen}
 				/>
 			)}

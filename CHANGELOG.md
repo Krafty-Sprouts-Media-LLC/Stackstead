@@ -7,6 +7,18 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.4] - 2026-12-24
+
+Bug fixes: links on other copies, held deploys, and previews. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **A deploy held for an address inside a default** (#1692), such as `${SITE_URL:-${PUBLIC_URL}}`, says the app has no address.
+- **A preview's comment on its pull request is tried again** (#1432) when GitHub was down or busy.
+- **A roll back link to a deploy no longer listed says so** (#1469) instead of doing nothing.
+- **Links on a copy that is not production stay on that copy** (#2223): All metrics, Every deploy, All its variables, Open Addresses, a log search's results and others opened production's page instead.
+- **Add, on an app's Addresses with nothing typed,** puts the cursor in the box instead of doing nothing (#2223).
+
 ## [3.1.3] - 2026-12-24
 
 Bug fixes: app addresses, the copy a page opens on, server figures and alerts. Update with the **Update** button; helpers update themselves.
