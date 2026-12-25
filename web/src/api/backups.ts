@@ -284,6 +284,10 @@ export interface BackupNight {
 	finishedAt?: string
 }
 
+/** What was missed of a night's backups, in words: "3 failed, 64 skipped". */
+export const missedWords = (n: BackupNight) =>
+	[n.failed && `${n.failed} failed`, n.skipped && `${n.skipped} skipped`].filter(Boolean).join(', ')
+
 /** GET /workspaces/{ws}/backups/nights: the last 14 days, oldest first, and the last 24 hours. */
 export const nightsQuery = (ws: string) => {
 	const today = new Date()

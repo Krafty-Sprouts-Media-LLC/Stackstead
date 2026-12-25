@@ -59,6 +59,20 @@ export function cleanPath(path: string): string {
 	const p = path.trim().replace(/^\/+|\/+$/g, '')
 	return p ? `/${p}` : ''
 }
+
+/** The other www name of a host: www.example.com for example.com, and the other way round. */
+const otherName = (host: string) => (host.startsWith('www.') ? host.slice(4) : `www.${host}`)
+
+/**
+ * Whether a typed host is a site's own name (example.com, example.com.ng) or its www name, and not a
+ * part of one such as app.example.com: only a site has visitors who type www (#2267). A guess for the
+ * box's first state; the server knows every ending.
+ */
+export function isSiteName(host: string): boolean {
+	const bare = host.replace(/^www\./, '')
+	return /^[a-z0-9-]+\.([a-z]{2,}|(com|co|org|net|gov|edu|ac)\.[a-z]{2})$/.test(bare)
+}
+
 /** The limits drawn: 10 MB, 40 MB, 100 MB (the standard, sent as 0) and 1 GB. */
 const LIMITS = [10 * MB, 40 * MB, 0, 1024 * MB]
 
@@ -130,6 +144,14 @@ export function httpsWords(a: Address, now = Date.now()): string {
 	const left = Math.floor((Date.parse(a.cert.notAfter) - now) / 86_400_000)
 	if (left < 0) return 'Ran out'
 	return `${left} day${left === 1 ? '' : 's'} left`
+}
+
+/** What to say of a domain's other www name: it leads nowhere, or has no DNS yet. */
+export function twinNote(t: { host: string; on: boolean; here: boolean; proxied: boolean }): string {
+	if (!t.on) return t.here ? `${t.host} points here too, but leads nowhere.` : ''
+	return t.here || t.proxied
+		? ''
+		: `${t.host} does not point to this server yet. Add the same DNS record for it.`
 }
 
 /** Whether an own domain's DNS sends visitors to this server. */
@@ -234,7 +256,7 @@ export function AppDomains({
 	// More options (#2093): only a path of the host, www, http, a password, Cloudflare's proxy.
 	const [more, setMore] = useState(false)
 	const [only, setOnly] = useState('')
-	const [www, setWww] = useState(false)
+	const [wwwPick, setWww] = useState<boolean | null>(null)
 	const [https, setHttps] = useState(true)
 	const [proxied, setProxied] = useState(false)
 	const [user, setUser] = useState('')
@@ -283,6 +305,9 @@ export function AppDomains({
 	const typed = typedAddress(host)
 	// A path typed after the host counts as Only this path.
 	const path = typed.path || cleanPath(only)
+	// On for a site's own name, unless its other www name is an address already or someone said no.
+	const www =
+		wwwPick ?? (isSiteName(typed.host) && !path && !lines.some((l) => l.a.host === otherName(typed.host)))
 	const waiting = checking ? lines.find((l) => l.a.host === checking) : undefined
 	const several = web.length > 1
 
@@ -308,6 +333,23 @@ export function AppDomains({
 			say('Nothing was changed', e instanceof Error ? e.message : 'Try again.', 'bad')
 		}
 	}
+
+	/** The switch that sends a domain's other www name here, and what it says (#2267). */
+	const setTwin = (own: Extract<Address, { kind: 'own' }>, on: boolean) =>
+		run(
+			`/domains/${own.id}/www`,
+			{ on },
+			on
+				? `${otherName(own.host)} sends visitors to ${own.host}`
+				: `${otherName(own.host)} no longer sends visitors here`,
+			on ? 'Its certificate is made once it points to the server, usually within a minute.' : undefined,
+		)
+	const twinItem = (own: Extract<Address, { kind: 'own' }>) =>
+		own.twin && (
+			<MenuItem icon="globe" checked={own.twin.on} onClick={() => void setTwin(own, !own.twin?.on)}>
+				Send {own.twin.host} here too
+			</MenuItem>
+		)
 
 	/** The one action an address offers once its DNS record was removed at Cloudflare (#1249). */
 	const addBack = (host: string) =>
@@ -404,7 +446,7 @@ export function AppDomains({
 			setHost('')
 			setChanging(null)
 			setOnly('')
-			setWww(false)
+			setWww(null)
 			setHttps(true)
 			setProxied(false)
 			setUser('')
@@ -502,6 +544,18 @@ export function AppDomains({
 							<Glyph name="plus" size="sm" />
 							{busy ? 'Adding…' : 'Add'}
 						</Button>
+						{www && typed.host.includes('.') && (
+							<p className="w-full text-note text-ink-3">
+								{otherName(typed.host)} will send visitors here too, once it points to the server.{' '}
+								<button
+									type="button"
+									className="font-medium text-brand hover:underline"
+									onClick={() => setWww(false)}
+								>
+									Leave it out
+								</button>
+							</p>
+						)}
 						{more && (
 							<div className="grid w-full gap-3 rounded-12 bg-surface p-3.5 text-more shadow-edge">
 								<label className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -543,7 +597,7 @@ export function AppDomains({
 										Send http to https
 									</Tick>
 									<Tick on={www} set={setWww}>
-										Send www here too
+										Send {typed.host.startsWith('www.') ? otherName(typed.host) : 'www'} here too
 									</Tick>
 									<Tick on={proxied} set={setProxied}>
 										Through Cloudflare’s proxy
@@ -647,12 +701,29 @@ export function AppDomains({
 										: a.kind === 'kept'
 											? 'Kept address · before the bare address followed production'
 											: 'Stackstead address'}
-									{own?.wwwRedirect ? ` · www.${a.host} sends here` : ''}
+									{own?.wwwRedirect ? ` · ${otherName(a.host)} sends here` : ''}
 									{own?.noPassword ? ' · No password, on purpose' : ''}
 									{dnsNote(a) && (a.kind !== 'own' || pointsHere(a)) && (
 										<span data-match="dm7-note" className="block text-warn-ink">
 											{dnsNote(a)}
 											{addBackFor(a)}
+										</span>
+									)}
+									{own?.twin && twinNote(own.twin) && (
+										<span className={cn('block', own.twin.on ? 'text-ink-3' : 'text-warn-ink')}>
+											{twinNote(own.twin)}
+											{!own.twin.on && admin && (
+												<>
+													{' '}
+													<button
+														type="button"
+														className="font-medium text-brand hover:underline"
+														onClick={() => void setTwin(own, true)}
+													>
+														Send it here
+													</button>
+												</>
+											)}
 										</span>
 									)}
 								</>
@@ -685,6 +756,7 @@ export function AppDomains({
 												<MenuItem icon="pencil" onClick={() => change(l)}>
 													Change the address
 												</MenuItem>
+												{twinItem(own)}
 												<div className="my-1.25 h-px bg-line" />
 												<MenuItem icon="trash" bad onClick={() => setRemoving(l)}>
 													Remove
@@ -718,6 +790,7 @@ export function AppDomains({
 														: 'Send visitors to the main address'}
 												</MenuItem>
 											)}
+											{own && twinItem(own)}
 											{canSwitch && own && (
 												<MenuItem
 													icon={own.noPassword ? 'lock' : 'globe'}

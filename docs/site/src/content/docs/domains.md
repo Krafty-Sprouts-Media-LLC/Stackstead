@@ -40,6 +40,15 @@ The temporary address redirects once your domain is main, so links, cookies and 
 
 Any address can be made main with **Make main** in its row, the temporary address too; the one that was main then redirects to it. In an address's menu, **Send visitors to the main address** and **Serve the app here too** switch it between redirecting and serving. A change applies at once; the app's `PUBLIC_URL` follows with its next deploy.
 
+### www and the bare name
+
+People type both `www.example.com` and `example.com`. When you add a site's own name, its other name sends visitors to it too: `www.example.com` answers with a redirect to `example.com`, or the other way round when you add the www name. Choose **Leave it out** if you don't want that.
+
+- **For an address you already have**, open its **…** menu and turn on **Send www.example.com here too**. It works at once, with no deploy.
+- **The other name needs its own DNS record**, the same as the first one's. Until it points to the server, the address says so.
+- **When it points here and leads nowhere**, the address says that too, with **Send it here** beside it.
+- A name such as `app.example.com` gets no www name by itself. A www name you added as an address of its own does what that address says.
+
 ## What every address gets
 
 Stackstead's proxy answers every address with HTTPS, compresses what it sends (zstd or gzip), and adds the standard security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Strict-Transport-Security`). An app that sends one of these headers itself keeps its own. Uploads are limited to 100 MB. So an app needs no nginx of its own in front of it.

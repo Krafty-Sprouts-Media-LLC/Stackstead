@@ -174,6 +174,11 @@ export type Address =
 			host: string
 			forceHttps: boolean
 			wwwRedirect: boolean
+			/**
+			 * Its other www name (#2267): whether it sends visitors here, and where its DNS points. None for a
+			 * name nobody types www before, or when that name is an address of its own.
+			 */
+			twin?: { host: string; on: boolean; here: boolean; proxied: boolean }
 			basicAuthUser?: string
 			pathPrefix?: string
 			// Its upload limit in bytes; absent is the standard 100 MB (#726).
