@@ -77,6 +77,34 @@ func TestVolumeRemoveUnusedChecksEachAgain(t *testing.T) {
 	}
 }
 
+// #2225: one a deleted app left goes when the control server says so, but
+// never Stackstead's own, one the server is still asked to have, or one in use.
+func TestVolumeRemoveLeftByAnApp(t *testing.T) {
+	app := map[string]string{docker.LabelManaged: "true", "stackstead.environment": "e"}
+	f := &volFake{swarm: "inactive", facts: docker.VolumeFacts{Volumes: []docker.VolumeFact{
+		{Name: "gone", Mountpoint: volDir(t, 100), Labels: app},
+		{Name: "used", Mountpoint: volDir(t, 100), Labels: app, MountedBy: []string{"web-1"}},
+		{Name: "asked", Mountpoint: volDir(t, 100), Labels: app},
+		{Name: "own", Mountpoint: volDir(t, 100), Labels: map[string]string{docker.LabelManaged: "true"}},
+	}}}
+	r := &Reconciler{Driver: f}
+	r.desired = proto.Desired{Volumes: []proto.Volume{{Name: "asked"}}}
+	var seen []proto.VolumeSeen
+	for _, n := range []string{"gone", "used", "asked", "own"} {
+		seen = append(seen, proto.VolumeSeen{Name: n, Size: 100, Left: true})
+	}
+	got := r.VolumeRemoveUnused(context.Background(), seen)
+	want := []string{"", "a container mounts it: web-1", "a part, backup, restore or move names it", "it is Stackstead's"}
+	for i, g := range got {
+		if g.Why != want[i] || g.Removed != (want[i] == "") {
+			t.Errorf("%s: %+v, want why %q", g.Name, g, want[i])
+		}
+	}
+	if len(f.removed) != 1 || f.removed[0] != "gone" {
+		t.Fatalf("removed %v", f.removed)
+	}
+}
+
 func TestVolumeRemoveUnusedHoldsBackInASwarm(t *testing.T) {
 	for _, c := range []struct {
 		state   string

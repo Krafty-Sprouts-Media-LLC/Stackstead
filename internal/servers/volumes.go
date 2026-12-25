@@ -51,6 +51,9 @@ type UnusedVolume struct {
 	// Held says whose data it may be ("may be shop-db's data, stopped
 	// since 2 Oct").
 	Held string `json:"held,omitempty"`
+	// Left says which deleted or moved app left it ("left by Blog, deleted
+	// 20 Dec"): Stackstead's own volume, which no app here has any more.
+	Left string `json:"left,omitempty"`
 	// Removable is false when its size or folder could not be read: the
 	// helper could not check it again.
 	Removable bool `json:"removable"`
@@ -134,6 +137,7 @@ func registerVolumes(reg *actions.Registry, d ActionDeps) {
 			}
 			var seen []proto.VolumeSeen
 			for _, v := range in.Volumes {
+				v.Left = false // the control server says, never the caller
 				if v.Name == "" || v.Size < 0 {
 					return actions.Result{}, actions.Invalid("Each volume to remove needs its name and the size you saw.")
 				}
@@ -204,6 +208,7 @@ func (d ActionDeps) removeVolumes(name string, c actions.Call, s Server, seen []
 		case !view.Unused[i].Removable:
 			record("Did not remove the volume " + shortVolume(v.Name) + " on " + s.Name + ": its size could not be checked again.")
 		default:
+			v.Left = view.Unused[i].Left != ""
 			send = append(send, v)
 		}
 	}

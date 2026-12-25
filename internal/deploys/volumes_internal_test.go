@@ -115,7 +115,7 @@ func TestSortVolumes(t *testing.T) {
 			{Name: "named", Size: 70},
 			{Name: "kept", Size: 80, Guess: "Unknown"},
 		}}
-	v := sortVolumes("edge-01", l, o, map[string]string{"named": "a backup"}, map[string]bool{"kept": true})
+	v := sortVolumes("edge-01", l, o, map[string]string{"named": "a backup"}, map[string]bool{"kept": true}, nil)
 	names := func(us []servers.UnusedVolume) (out []string) {
 		for _, u := range us {
 			out = append(out, u.Name)
@@ -136,11 +136,11 @@ func TestSortVolumes(t *testing.T) {
 	}
 	// A Swarm worker offers nothing, and says why.
 	l.Swarm, l.Worker = "active", true
-	if v := sortVolumes("edge-01", l, o, nil, nil); len(v.Unused) != 0 || v.Blocked != "edge-01 is a Swarm worker, so Stackstead cannot see which volumes its services use. Nothing is offered for removal here." || v.NothingMounts != 10+20+40+5+60+70+80 {
+	if v := sortVolumes("edge-01", l, o, nil, nil, nil); len(v.Unused) != 0 || v.Blocked != "edge-01 is a Swarm worker, so Stackstead cannot see which volumes its services use. Nothing is offered for removal here." || v.NothingMounts != 10+20+40+5+60+70+80 {
 		t.Fatalf("worker: %+v", v)
 	}
 	l.Worker, l.Swarm = false, "locked"
-	if v := sortVolumes("edge-01", l, o, nil, nil); !strings.HasPrefix(v.Blocked, "edge-01 is in a Swarm that is locked") {
+	if v := sortVolumes("edge-01", l, o, nil, nil, nil); !strings.HasPrefix(v.Blocked, "edge-01 is in a Swarm that is locked") {
 		t.Fatalf("locked: %s", v.Blocked)
 	}
 }
@@ -218,5 +218,28 @@ func TestPreviewVolumesNeverOffered(t *testing.T) {
 	got := f.candidates("/var/lib/postgresql/data")
 	if len(got) != 1 || got[0].Name != anonName("b") {
 		t.Fatalf("offered %+v", got)
+	}
+}
+
+// #2225: Stackstead's own volumes are offered only when a deleted or moved app
+// left them, whatever backups name them, and never to a helper that would refuse.
+func TestSortVolumesLeftByAnApp(t *testing.T) {
+	own := map[string]string{"stackstead.managed": "true", "stackstead.environment": uuid.NewString()}
+	l := proto.VolumeList{Swarm: proto.SwarmInactive, Leftovers: true, Volumes: []proto.VolumeInfo{
+		{Name: "gone", Size: 27, Labels: own, Guess: "Files"},
+		{Name: "backed-up", Size: 5, Labels: own, Guess: "Files"},
+		{Name: "restoring", Size: 4, Labels: own, Guess: "Files"},
+		{Name: "in-use", Size: 3, Labels: own, Guess: "Files", MountedBy: []string{"web"}},
+		{Name: "here", Size: 2, Labels: own, Guess: "Files"},
+	}}
+	left := map[string]string{"gone": "left by Blog", "backed-up": "left by Blog", "restoring": "left by Blog", "in-use": "left by Blog"}
+	named := map[string]string{"backed-up": namedByBackup, "restoring": "a restore"}
+	v := sortVolumes("edge-01", l, volumeOwners{}, named, nil, left)
+	if len(v.Unused) != 2 || v.Unused[0].Name != "gone" || v.Unused[1].Name != "backed-up" || v.Unused[0].Left != "left by Blog" || !v.Unused[0].Removable {
+		t.Fatalf("unused: %+v", v.Unused)
+	}
+	l.Leftovers = false
+	if v := sortVolumes("edge-01", l, volumeOwners{}, named, nil, left); len(v.Unused) != 0 {
+		t.Fatalf("an older helper: %+v", v.Unused)
 	}
 }
