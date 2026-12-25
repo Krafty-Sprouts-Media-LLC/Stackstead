@@ -38,8 +38,13 @@ var dev = actions.Actor{Kind: actions.ActorPerson, Label: "dev@example.com", Rol
 
 func setup(t *testing.T) *fixture {
 	t.Helper()
+	return setupOn(t, dbtest.New(t))
+}
+
+// setupOn is setup on a pool the test made itself.
+func setupOn(t *testing.T, pool *pgxpool.Pool) *fixture {
+	t.Helper()
 	ctx := context.Background()
-	pool := dbtest.New(t)
 	box, _ := secrets.LoadOrCreateKey(filepath.Join(t.TempDir(), "k"))
 	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
 	srv := uuid.Must(uuid.NewV7())

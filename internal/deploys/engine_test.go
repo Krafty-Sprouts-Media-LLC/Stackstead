@@ -442,8 +442,7 @@ func TestDeploy_LogMasksSecrets(t *testing.T) {
 }
 
 func TestRollback_RedeploysSnapshot(t *testing.T) {
-	inZone(t, time.FixedZone("WAT", 3600)) // the database hands times back in the server's zone (#1806)
-	f := setup(t)
+	f := setupInZone(t, time.FixedZone("WAT", 3600)) // the database hands times back in the server's zone (#1806)
 	e, h := newEngine(t, f)
 	ctx := context.Background()
 	v1 := f.deploy(t, e, deploys.Request{ServiceID: &f.web, Tag: "v1", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
