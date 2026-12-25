@@ -132,8 +132,7 @@ func TestPipeline_BigDatabaseAsksContinueOrCancel(t *testing.T) {
 }
 
 func TestRestore_StopsAppsAndOffersRollback(t *testing.T) {
-	inZone(t, time.FixedZone("WAT", 3600)) // the database hands times back in the server's zone (#1806)
-	f := setup(t)
+	f := setupInZone(t, time.FixedZone("WAT", 3600)) // the database hands times back in the server's zone (#1806)
 	e, h := newEngine(t, f)
 	pg, _ := f.withDatabases(t)
 	g := f.group(t, []string{"migrate"}, f.web)
