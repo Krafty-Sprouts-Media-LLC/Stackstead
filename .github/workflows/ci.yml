@@ -213,6 +213,10 @@ jobs:
           tail -5 /tmp/dev.log
       - name: Compare the live pages with the drawing
         if: env.PAGES != ''
+        env:
+          # Screens compared at once. Most of a screen's time is fixed waits
+          # for the page to settle, so three fit the runner's four cores.
+          SCREENS: 3
         run: node e2e/match.mjs $PAGES
         working-directory: web
       # What the drawing has and the live pages lack: a list to read in the run's summary, never a failure.
