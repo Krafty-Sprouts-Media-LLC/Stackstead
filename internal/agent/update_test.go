@@ -117,6 +117,21 @@ func TestUpdate_HeldKeepsTheVersion(t *testing.T) {
 	}
 }
 
+// A running backup holds a new version, never a going back (#2234).
+func TestUpdate_BusyWaitsButGoesBack(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "stackstead-agent")
+	_ = os.WriteFile(bin, []byte("new helper"), 0o755)
+	_ = os.WriteFile(bin+".previous", []byte("old helper"), 0o755)
+	u := agent.Updater{BinPath: bin, HTTP: http.DefaultClient, Busy: func() string { return "A backup runs." }}
+	err := u.Install(context.Background(), proto.Update{Version: "v9", URL: binaryServer(t, "newer"), SHA256: sum("newer")})
+	if he := new(*agent.HeldError); !errors.As(err, he) {
+		t.Fatalf("Install while busy = %v", err)
+	}
+	if err := u.Restore(); err != nil {
+		t.Fatalf("Restore while busy = %v", err)
+	}
+}
+
 // TestUpdate_HoldDuringDownload: a move that begins while the new version
 // downloads still keeps the helper as it is (review of #1598).
 func TestUpdate_HoldDuringDownload(t *testing.T) {
