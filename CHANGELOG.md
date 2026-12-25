@@ -7,12 +7,23 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.8] - 2026-12-25
+
+Bug fixes: the Backups page, storage errors, and addresses that are not set up. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **A name that points at a server but is not set up there answers "not found"** (#2249), such as a `www` address without its switch. Before, it answered as a working site with an empty page.
+- **A storage's refusal is said in plain words** (#2245), such as "the storage refused this access key", instead of the backup tool's own text with addresses and empty fields.
+- **Backups says how many were missed last night** (#2244), skipped ones too, and shows all of the last 14 nights. Before, a night when most were skipped read "All finished", and with many apps only the last few nights were real.
+
 ## [3.1.7] - 2026-12-25
 
 Bug fixes: false disk warnings, PostgreSQL's going back to any second, previews and moves. Update with the **Update** button; helpers update themselves.
 
 ### Fixes
 
+- **A deleted app's last backup is no longer left in your storage** (#2257) when it ended just as the app's backups were being removed.
 - **A GitHub that does not answer no longer holds up previews** (#1432): the comments on pull requests are written beside them.
 - **Going back to any second opens on a server with many backups too** (#2237). PostgreSQL's base backup gave up after 2 hours behind the night's other backups; it now waits its turn.
 - **"Full in about N days" counts the days a disk shrank too** (#2077). A disk that goes up with deploys and down with the clean-up no longer reads as filling, and no longer raises an alert.

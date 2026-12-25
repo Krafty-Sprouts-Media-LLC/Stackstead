@@ -276,6 +276,29 @@ export const runsQuery = (ws: string, filter: { service?: string; status?: strin
 	})
 }
 
+/** How a night's backups ended: each part counted once, by its success if it had one that night (#2244). */
+export interface BackupNight {
+	ok: number
+	failed: number
+	skipped: number
+	finishedAt?: string
+}
+
+/** GET /workspaces/{ws}/backups/nights: the last 14 days, oldest first, and the last 24 hours. */
+export const nightsQuery = (ws: string) => {
+	const today = new Date()
+	today.setHours(0, 0, 0, 0)
+	const from = today.toISOString()
+	return queryOptions({
+		queryKey: ['backups', ws, 'nights', from],
+		queryFn: () =>
+			api<{ nights: BackupNight[]; last: BackupNight }>(
+				`${base(ws)}/nights?today=${encodeURIComponent(from)}`,
+			),
+		refetchInterval: 15_000,
+	})
+}
+
 /** One restore-test result as the Backups page shows it. */
 export interface RestoreTestLast {
 	/** The part's service. Absent from older servers. */
