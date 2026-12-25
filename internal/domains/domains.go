@@ -782,6 +782,7 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 
 	registerMainAddress(reg, push)
 	registerNoPassword(reg, push)
+	registerWWW(reg, push)
 	registerAddBack(reg, d)
 
 	// An address's upload limit (#726): how big a request's body may be.

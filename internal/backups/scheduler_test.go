@@ -1203,3 +1203,46 @@ func TestALostBackupIsMadeUpForTheSameNight(t *testing.T) {
 		t.Fatalf("lost every time: %d runs, want %d", n, 4*first)
 	}
 }
+
+// #2244: a night counts each part once, by how it ended: skipped is a miss,
+// one made up for is not, and nobody sees another workspace's.
+func TestNightsCountWhatWasMissed(t *testing.T) {
+	x := newSched(t)
+	ctx := context.Background()
+	other := x.service(t, "shop-worker")
+	today := at(0, 0)
+	run := func(svc uuid.UUID, part, status string, at time.Time) {
+		t.Helper()
+		if _, err := x.pool.Exec(ctx, `insert into backup_runs (id, workspace_id, service_id, storage_id, server_id, part, status, trigger, queued_at, finished_at)
+			values ($1, $2, $3, $4, $5, $6, $7, 'schedule', $8, $8)`, uuid.New(), x.ws, svc, x.st, x.server, part, status, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run(x.app, "settings", "skipped", at(3, 0))
+	run(x.app, "settings", "succeeded", at(4, 0)) // made up for
+	run(x.app, "volumes", "succeeded", at(3, 0))
+	run(x.app, "volumes", "failed", at(5, 0)) // one good one is enough
+	run(other, "settings", "failed", at(3, 0))
+	run(other, "settings", "skipped", at(6, 0))
+	run(other, "volumes", "failed", at(3, 0))
+	run(x.app, "settings", "succeeded", at(3, 0).AddDate(0, 0, -13))
+	run(x.app, "settings", "failed", at(3, 0).AddDate(0, 0, -14)) // too old
+	nights, last, err := backups.Nights(ctx, x.pool, x.ws, admin, today, at(12, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := nights[len(nights)-1]
+	if len(nights) != 14 || n.OK != 2 || n.Failed != 1 || n.Skipped != 1 || n.FinishedAt == nil || !n.FinishedAt.Equal(at(6, 0)) {
+		t.Fatalf("tonight = %+v of %d", n, len(nights))
+	}
+	if last.OK != 2 || last.Failed != 1 || last.Skipped != 1 {
+		t.Fatalf("the last day = %+v", last)
+	}
+	if nights[0].OK != 1 || nights[0].Failed != 0 || nights[5] != (backups.Night{}) {
+		t.Fatalf("13 days ago %+v, 8 days ago %+v", nights[0], nights[5])
+	}
+	nights, last, err = backups.Nights(ctx, x.pool, uuid.New(), admin, today, at(12, 0))
+	if err != nil || last != (backups.Night{}) || nights[13] != (backups.Night{}) {
+		t.Fatalf("another workspace: %+v %+v %v", nights[13], last, err)
+	}
+}
