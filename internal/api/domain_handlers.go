@@ -37,6 +37,8 @@ func (s *server) mountDomains(h func(string, http.HandlerFunc)) {
 	h("PUT /api/v1/workspaces/{ws}/services/{id}/stackstead-address/role", act("domain.set_role", 200, map[string]string{"id": "serviceId"}))
 	// The switch "No password on this address" (#1181), body {"on": bool}.
 	h("PUT /api/v1/workspaces/{ws}/domains/{id}/no-password", act("domain.no_password", 200, map[string]string{"id": "id"}))
+	// Its other www name sends visitors here too (#2267), body {"on": bool}.
+	h("PUT /api/v1/workspaces/{ws}/domains/{id}/www", act("domain.www", 200, map[string]string{"id": "id"}))
 	// A DNS record the owner removed at Cloudflare, managed and made again
 	// (#1249), body {"host": name}.
 	h("POST /api/v1/workspaces/{ws}/dns-records/add-back", act("dns.add_back", 200, nil))
@@ -134,6 +136,11 @@ func (s *server) serviceAddresses(w http.ResponseWriter, r *http.Request) {
 			item["recordWait"] = wait
 		}
 		item["managed"] = managed(d.Host)
+		tctx, tcancel := context.WithTimeout(ctx, 3*time.Second)
+		if tw := domains.TwinOf(tctx, s.Pool, net.DefaultResolver, x.WorkspaceID, d, ours); tw != nil {
+			item["twin"] = tw
+		}
+		tcancel()
 		// Why its record in Cloudflare is not Stackstead's, such as one the
 		// owner changed there (#1245).
 		if note := domains.RecordNote(ctx, s.Pool, x.WorkspaceID, d.Host); note != "" {

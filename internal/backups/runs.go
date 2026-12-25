@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -280,4 +281,75 @@ func SavedOf(ctx context.Context, q db.Querier, runID uuid.UUID) (proto.BackupSa
 		}
 	}
 	return s, true, nil
+}
+
+// Night is how a day's scheduled backups ended, each part in each storage
+// counted once: by its success when it had one, so a run made up for later is
+// no miss, else by its last run (#2244).
+type Night struct {
+	OK      int `json:"ok"`
+	Failed  int `json:"failed"`
+	Skipped int `json:"skipped"`
+	// FinishedAt is when the last of them ended.
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+}
+
+// NightCount is how many nights Nights gives.
+const NightCount = 14
+
+// Nights are the last NightCount days' backups of the apps a person sees,
+// oldest first; today is when the person's day began. last is the 24 hours
+// before now.
+func Nights(ctx context.Context, q db.Querier, ws uuid.UUID, actor actions.Actor, today, now time.Time) (nights []Night, last Night, err error) {
+	list, err := projects.List(ctx, q, actor, ws)
+	if err != nil {
+		return nil, last, err
+	}
+	ids := make([]uuid.UUID, len(list))
+	for i, p := range list {
+		ids[i] = p.ID
+	}
+	nights = make([]Night, NightCount)
+	rows, err := q.Query(ctx, `with run as (
+			select r.service_id, r.storage_id, r.part, r.status, r.finished_at, r.queued_at,
+				floor(extract(epoch from r.queued_at - $3::timestamptz) / 86400)::int + $4 as day
+			from backup_runs r join services s on s.id = r.service_id join environments e on e.id = s.environment_id
+			where r.workspace_id = $1 and e.project_id = any($2) and r.trigger = 'schedule'
+				and r.status in ('succeeded', 'failed', 'skipped') and r.queued_at >= least($3::timestamptz - ($4 || ' days')::interval, $5::timestamptz - interval '1 day')),
+		ended as (
+			(select distinct on (day, service_id, storage_id, part) day, status, finished_at from run
+				order by day, service_id, storage_id, part, (status = 'succeeded') desc, queued_at desc)
+			union all
+			(select distinct on (service_id, storage_id, part) -1, status, finished_at from run where queued_at > $5::timestamptz - interval '1 day'
+				order by service_id, storage_id, part, (status = 'succeeded') desc, queued_at desc))
+		select day, status::text, count(*), max(finished_at) from ended where day between -1 and $4 group by 1, 2`,
+		ws, ids, today, NightCount-1, now)
+	if err != nil {
+		return nil, last, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var day, n int
+		var status string
+		var at *time.Time
+		if err := rows.Scan(&day, &status, &n, &at); err != nil {
+			return nil, last, err
+		}
+		x := &last
+		if day >= 0 {
+			x = &nights[day]
+		}
+		switch status {
+		case RunSucceeded:
+			x.OK += n
+		case RunFailed:
+			x.Failed += n
+		case RunSkipped:
+			x.Skipped += n
+		}
+		if at != nil && (x.FinishedAt == nil || at.After(*x.FinishedAt)) {
+			x.FinishedAt = at
+		}
+	}
+	return nights, last, rows.Err()
 }

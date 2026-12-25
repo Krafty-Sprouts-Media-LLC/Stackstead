@@ -3,6 +3,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
+import { isSiteName, twinNote } from '@/routes/apps/AppDomains'
 import { ME, mockApi, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
@@ -84,6 +85,8 @@ function api(role: string, addresses: object[]) {
 		},
 		[`GET ${W}/services/v1/addresses`]: { body: { appHasPassword: false, addresses } },
 		[`DELETE ${W}/domains/d1`]: { body: { ok: true } },
+		[`PUT ${W}/domains/d1/www`]: { body: { on: true } },
+		[`POST ${W}/services/v1/domains`]: { status: 201, body: { id: 'd9', host: 'example.com' } },
 	})
 }
 
@@ -138,5 +141,66 @@ describe('a main domain', () => {
 		expect(
 			within(await row('shop.example.com')).queryByRole('button', { name: 'More' }),
 		).not.toBeInTheDocument()
+	})
+})
+
+// #2267: the other www name of a site.
+describe('the www name', () => {
+	const twin = (on: boolean, here: boolean) => ({ host: 'www.example.com', on, here, proxied: false })
+
+	it('that leads nowhere is said, and sent here with one press', async () => {
+		const calls = api('admin', [{ ...own('d1', 'example.com', 'main'), twin: twin(false, true) }])
+		renderAt('/w1/apps/shop/domains')
+		const line = await row('example.com')
+		expect(
+			within(line).getByText(/www\.example\.com points here too, but leads nowhere\./),
+		).toBeInTheDocument()
+		await userEvent.click(within(line).getByRole('button', { name: 'Send it here' }))
+		await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ on: true }))
+	})
+
+	it('is a switch in the menu of a domain that is there', async () => {
+		const calls = api('admin', [
+			{ ...own('d1', 'example.com', 'main'), wwwRedirect: true, twin: twin(true, true) },
+		])
+		renderAt('/w1/apps/shop/domains')
+		const line = await row('example.com')
+		expect(within(line).getByText(/www\.example\.com sends here/)).toBeInTheDocument()
+		await userEvent.click(within(line).getByRole('button', { name: 'More' }))
+		const item = within(line).getByRole('menuitemcheckbox', { name: 'Send www.example.com here too' })
+		expect(item).toHaveAttribute('aria-checked', 'true')
+		await userEvent.click(item)
+		await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ on: false }))
+	})
+
+	it('a developer reads it and cannot change it', async () => {
+		api('developer', [{ ...own('d1', 'example.com', 'main'), twin: twin(false, true) }])
+		renderAt('/w1/apps/shop/domains')
+		const line = await row('example.com')
+		expect(within(line).getByText(/leads nowhere/)).toBeInTheDocument()
+		expect(within(line).queryByRole('button', { name: 'Send it here' })).toBeNull()
+	})
+
+	it.each([
+		['comes with a new site', false],
+		['can be left out of a new site', true],
+	])('%s', async (_, leave) => {
+		const calls = api('admin', [{ host: TEMP, kind: 'temporary', role: 'main', note: 'for testing' }])
+		renderAt('/w1/apps/shop/domains')
+		await userEvent.type(await screen.findByPlaceholderText(/Add a domain/), 'example.com')
+		expect(screen.getByText(/www\.example\.com will send visitors here too/)).toBeInTheDocument()
+		if (leave) await userEvent.click(screen.getByRole('button', { name: 'Leave it out' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+		await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+		const sent = calls.find((c) => c.method === 'POST')?.body as { wwwRedirect?: boolean }
+		expect(sent.wwwRedirect).toBe(leave ? undefined : true)
+	})
+
+	it('is for a site, not a part of one', () => {
+		expect(['example.com', 'www.example.com', 'example.com.ng'].every(isSiteName)).toBe(true)
+		expect(['app.example.com', 'example', 'www.app.example.com'].some(isSiteName)).toBe(false)
+		expect(twinNote(twin(true, false))).toMatch(/does not point to this server yet/)
+		expect(twinNote({ ...twin(true, false), proxied: true })).toBe('')
+		expect(twinNote(twin(false, false))).toBe('')
 	})
 })

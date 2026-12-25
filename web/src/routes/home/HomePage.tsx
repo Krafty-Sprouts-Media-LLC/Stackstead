@@ -9,7 +9,7 @@ import { useQueries, useQuery } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { alertCountQuery, alertsQuery } from '@/api/alerts'
 import { type Project, projectsQuery, stagedQuery, workspaceDeploymentsQuery } from '@/api/apps'
-import { coverageQuery, runsQuery } from '@/api/backups'
+import { coverageQuery, missedWords, nightsQuery, runsQuery } from '@/api/backups'
 import { api } from '@/api/client'
 import { controlMachineQuery } from '@/api/control'
 import { type Overview, overviewQuery } from '@/api/overview'
@@ -86,6 +86,7 @@ export function HomePage() {
 	const activity = useQuery(recentActivity(w.id))
 	const uptime = useQuery(uptimeQuery(w.id))
 	const runs = useQuery(runsQuery(w.id, { limit: 300 }))
+	const night = useQuery(nightsQuery(w.id))
 	const control = useQuery(controlInfoQuery)
 	const machine = useQuery({ ...controlMachineQuery, enabled: admin })
 	const updates = useQuery({
@@ -174,12 +175,15 @@ export function HomePage() {
 	// Backups: what the last 24 hours did ("last night", wherever the viewer is).
 	const lastDay = (runs.data ?? []).filter((r) => Date.now() - Date.parse(r.queuedAt) < 86_400_000)
 	const backedUp = (coverage.data ?? []).filter((c) => c.kind !== 'platform')
-	const lastBackup = (runs.data ?? [])
-		.filter((r) => r.status === 'succeeded' && r.finishedAt)
-		.map((r) => r.finishedAt as string)
+	// Every app's own newest one: the runs read are only the newest few hundred (#2253).
+	const lastBackup = backedUp
+		.map((c) => c.lastOk)
+		.concat((runs.data ?? []).map((r) => (r.status === 'succeeded' ? r.finishedAt : null)))
+		.filter((t): t is string => !!t)
 		.sort()
 		.at(-1)
 	// A clock time only while it is today's news; an older one says how long ago it was.
+	const missed = night.data ? missedWords(night.data.last) : ''
 	const lastWhen = !lastBackup
 		? '—'
 		: Date.now() - Date.parse(lastBackup) < 86_400_000
@@ -192,21 +196,25 @@ export function HomePage() {
 				? { value: '—', note: 'Looking…' }
 				: coverage.isSuccess && backedUp.length === 0
 					? { value: '—', note: 'No backups are set up yet' }
-					: lastDay.some((r) => r.status === 'failed')
+					: !missed && lastDay.some((r) => r.status === 'failed')
 						? {
 								value: lastWhen,
 								note: 'Something failed in the last 24 hours',
 								warn: true,
 							}
-						: lastDay.some((r) => r.status === 'succeeded')
-							? { value: lastWhen, note: 'All finished' }
-							: lastDay.length
-								? { value: lastWhen, note: 'Backing up now' }
-								: {
-										value: lastWhen,
-										note: 'Nothing backed up in the last 24 hours',
-										warn: true,
-									}
+						: missed
+							? { value: lastWhen, note: `${missed} in the last 24 hours`, warn: true }
+							: lastDay.some((r) => r.status === 'succeeded')
+								? { value: lastWhen, note: 'All finished' }
+								: lastDay.some((r) => r.status === 'running')
+									? { value: lastWhen, note: 'Backing up now' }
+									: lastDay.some((r) => r.status === 'queued')
+										? { value: lastWhen, note: 'Waiting to start', warn: true }
+										: {
+												value: lastWhen,
+												note: 'Nothing backed up in the last 24 hours',
+												warn: true,
+											}
 
 	const totals: Total[] = [
 		{

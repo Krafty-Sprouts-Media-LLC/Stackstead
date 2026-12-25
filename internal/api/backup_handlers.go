@@ -42,6 +42,7 @@ func (s *server) mountBackups(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/workspaces/{ws}/services/{id}/backup/run", act("backup.run", 200, map[string]string{"id": "serviceId"}))
 	h("GET /api/v1/workspaces/{ws}/backups/coverage", ws(s.backupCoverage))
 	h("GET /api/v1/workspaces/{ws}/backups/runs", ws(s.backupRuns))
+	h("GET /api/v1/workspaces/{ws}/backups/nights", ws(s.backupNights))
 	h("POST /api/v1/workspaces/{ws}/backups/runs/{id}/keep", act("backup.keep", 200, map[string]string{"id": "runId"}))
 	h("POST /api/v1/workspaces/{ws}/backups/key/show", act("backup.key.show", 200, nil))
 	s.mountBackupKeyChange(h)
@@ -123,6 +124,23 @@ func (s *server) backupRuns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"runs": list})
+}
+
+// backupNights is how the last nights' backups ended (#2244). today, when the
+// reader's day began, sets where one night ends and the next begins; without
+// it, midnight UTC.
+func (s *server) backupNights(w http.ResponseWriter, r *http.Request) {
+	now := s.Now()
+	today := now.UTC().Truncate(24 * time.Hour)
+	if t, err := time.Parse(time.RFC3339, r.URL.Query().Get("today")); err == nil && !t.After(now) && now.Sub(t) < 26*time.Hour {
+		today = t
+	}
+	nights, last, err := backups.Nights(r.Context(), s.Pool, workspaceFrom(r), actorFrom(r), today, now)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"nights": nights, "last": last})
 }
 
 // backupPolicyLowering says whether saving a policy with the keeps given

@@ -8,3 +8,4 @@ domains.md: My Profile  # Cloudflare's own dashboard, not Stackstead's
 install-control-server.md: Set up Stackstead  # the page title is built from the product name (SetupPage.tsx)
 run-an-app.md: Open booking-worker  # the button is built from the part's name
 databases.md: Use web's database  # the choice is built from the other part's name (database/Settings.tsx, #2010)
+domains.md: Send www.example.com here too  # the switch is built from the address's name (AppDomains.tsx, #2267)
