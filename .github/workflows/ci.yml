@@ -97,7 +97,7 @@ jobs:
   # side panels and questions each page opens. Its screenshots are kept with the run.
   #
   # Split over 4 shards (match-shard), each on its own runner, so a full run
-  # takes about 10 minutes instead of 30. One job (match-pick) lists the pull
+  # takes about 5 minutes instead of 30. One job (match-pick) lists the pull
   # request's files once and chooses the pages with web/e2e/match/select.mjs, then
   # shares them out by cost (screens: states times widths); each shard gets its
   # list and its log says which pages it was given and why. Every page is
@@ -190,15 +190,27 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - if: env.PAGES != ''
-        run: npm ci
-        working-directory: web
-      - if: env.PAGES != ''
-        run: npx playwright-core install --with-deps chromium
-        working-directory: web
+      # The browser, the database's image and the control server need nothing
+      # from each other, so they are fetched and built side by side. The two
+      # steps after this one then find them ready.
+      - name: Get the browser, the database and the control server ready
+        if: env.PAGES != ''
+        run: |
+          (cd web && npm ci && npx playwright-core install --with-deps chromium) > /tmp/web.log 2>&1 & web=$!
+          docker compose -f deploy/dev/compose.yml pull --quiet > /tmp/db.log 2>&1 & db=$!
+          go build -o .dev/bin/brain ./cmd/brain
+          wait $db || { cat /tmp/db.log; exit 1; }
+          wait $web || { cat /tmp/web.log; exit 1; }
+          tail -3 /tmp/web.log
       - name: Start the dev database
         if: env.PAGES != ''
-        run: go run ./tools/task dev-db
+        run: |
+          go run ./tools/task dev-db
+          # Wait until it answers: the control server stops when it does not.
+          for i in $(seq 1 60); do
+            docker compose -f deploy/dev/compose.yml exec -T postgres pg_isready -q -h 127.0.0.1 -U stackstead && break
+            sleep 1
+          done
       - name: Start the dashboard on the dev seed, and the drawing
         if: env.PAGES != ''
         run: |
@@ -213,14 +225,19 @@ jobs:
           tail -5 /tmp/dev.log
       - name: Compare the live pages with the drawing
         if: env.PAGES != ''
+        env:
+          # Screens compared at once. Most of a screen's time is fixed waits
+          # for the page to settle, so three fit the runner's four cores.
+          SCREENS: 3
         run: node e2e/match.mjs $PAGES
         working-directory: web
       # What the drawing has and the live pages lack: a list to read in the run's summary, never a failure.
+      # Shard 4 usually finishes first.
       - name: List what the drawing has and the dashboard lacks
-        if: always() && env.PAGES != '' && matrix.shard == 1 && startsWith(env.WHY, 'full run')
+        if: always() && env.PAGES != '' && matrix.shard == 4 && startsWith(env.WHY, 'full run')
         continue-on-error: true
         run: |
-          { echo "### In the drawing, not on the live page"; echo; echo "Sample data and renamed controls show here too."; CHROME="$(node -p "require('playwright-core').chromium.executablePath()")" timeout 600 node e2e/gaps.mjs; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### In the drawing, not on the live page"; echo; echo "Sample data and renamed controls show here too."; CHROME="$(node -p "require('playwright-core').chromium.executablePath()")" timeout 600 node e2e/gaps.mjs; } | tee -a "$GITHUB_STEP_SUMMARY"
         working-directory: web
       - if: always() && env.PAGES != ''
         uses: actions/upload-artifact@v4
