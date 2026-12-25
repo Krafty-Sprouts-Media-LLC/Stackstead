@@ -1068,7 +1068,20 @@ func (s *Scheduler) lateOfDeleted(ctx context.Context, r Run, snap string, bytes
 	if volumes == nil {
 		volumes = []string{}
 	}
-	if _, err := s.d.Pool.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at, queued_at)
+	// Behind the app's row lock, as finishRemoved: without it the removal could
+	// end between the two statements here, with this point listed and nobody
+	// left to remove it.
+	tx, err := s.d.Pool.Begin(ctx)
+	if err != nil {
+		s.d.logf("backups: run %s ended after its part was deleted: %v", r.ID, err)
+		return
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := tx.QueryRow(ctx, `select state from deleted_apps where id = $1 for update`, app).Scan(&state); err != nil {
+		s.d.logf("backups: run %s ended after its part was deleted: %v", r.ID, err)
+		return
+	}
+	if _, err := tx.Exec(ctx, `insert into deleted_app_points (id, deleted_app_id, workspace_id, service_id, storage_id, part, snapshot_id, bytes, volumes, finished_at, queued_at)
 		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		on conflict (id) do update set volumes = excluded.volumes where deleted_app_points.volumes = '{}'`,
 		r.ID, app, r.WorkspaceID, r.ServiceID, r.StorageID, r.Part, snap, bytes, volumes, s.d.now(), r.QueuedAt); err != nil {
@@ -1079,7 +1092,10 @@ func (s *Scheduler) lateOfDeleted(ctx context.Context, r Run, snap string, bytes
 	// 30 days ended meanwhile): the removal runs again and takes this point
 	// too. One being removed now waits for it: finishRemoved waits until no
 	// point is left.
-	tag, err := s.d.Pool.Exec(ctx, `update deleted_apps set state = 'removing', removed_at = null where id = $1 and state = 'removed'`, app)
+	tag, err := tx.Exec(ctx, `update deleted_apps set state = 'removing', removed_at = null where id = $1 and state = 'removed'`, app)
+	if err == nil {
+		err = tx.Commit(ctx)
+	}
 	if err != nil {
 		s.d.logf("backups: run %s ended after its part was deleted: %v", r.ID, err)
 		return
@@ -1188,6 +1204,11 @@ func (d *Deps) finishRemoved(ctx context.Context, id, ws uuid.UUID, name string,
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// The row first, in a statement of its own, so the next one sees a point
+	// added by whoever held it.
+	if _, err := tx.Exec(ctx, `select 1 from deleted_apps where id = $1 for update`, id); err != nil {
+		return err
+	}
 	// Not while a point is still listed: one that arrived late (a backup
 	// that ended after the delete) waits for the next removal (#1174).
 	tag, err := tx.Exec(ctx, `update deleted_apps set state = 'removed', removed_at = $2 where id = $1 and state = 'removing'
