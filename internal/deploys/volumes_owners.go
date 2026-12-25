@@ -7,12 +7,14 @@ package deploys
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
@@ -256,6 +258,50 @@ func coveredBy(folder string, vols []services.Volume) string {
 	return ""
 }
 
+// What namedBy says of a volume only a backup names. A backup is a copy in
+// the storage, never the volume itself, so it does not hold a leftover back.
+const (
+	namedByBackup = "a backup"
+	namedByPoint  = "a deleted app's restore point"
+)
+
+// leftBy says, for each of Stackstead's own volumes among vols that no app on
+// server has any more, which app left it: one deleted, or one that now runs
+// on another server with its move over (#2225). A volume of a copy that still
+// runs here is never among them, whether or not a part names it.
+func leftBy(ctx context.Context, q db.Querier, server uuid.UUID, vols []proto.VolumeInfo) (map[string]string, error) {
+	out := map[string]string{}
+	for _, v := range vols {
+		env, err := uuid.Parse(v.Labels["stackstead.environment"])
+		if err != nil || !managedVolume(v.Labels) || len(v.MountedBy) > 0 || v.InService || v.Labels[proto.LabelPreview] != "" || v.Labels["stackstead.restore"] != "" {
+			continue
+		}
+		var app, to string
+		var here, moving bool
+		err = q.QueryRow(ctx, `select p.name, sv.name, e.server_id = $2, exists (select 1 from moves m where m.environment_id = e.id and m.ended_at is null)
+			from environments e join projects p on p.id = e.project_id join servers sv on sv.id = e.server_id where e.id = $1`, env, server).Scan(&app, &to, &here, &moving)
+		switch {
+		case err == nil && !here && !moving:
+			out[v.Name] = "left by " + app + ", which runs on " + to + " now"
+		case errors.Is(err, pgx.ErrNoRows):
+			var at time.Time
+			err = q.QueryRow(ctx, `select a.name, a.deleted_at from deleted_app_points dp join deleted_apps a on a.id = dp.deleted_app_id
+				where $1 = any(dp.volumes) order by a.deleted_at desc limit 1`, v.Name).Scan(&app, &at)
+			switch {
+			case err == nil:
+				out[v.Name] = "left by " + app + ", deleted " + at.Format("2 Jan")
+			case errors.Is(err, pgx.ErrNoRows):
+				out[v.Name] = "left by a deleted app"
+			default:
+				return nil, err
+			}
+		case err != nil:
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // namedBy is what Stackstead keeps that names each volume on the server:
 // parts' volumes (draft and live, adopted among them), recorded anonymous
 // volumes of parts that exist, backups, deleted apps' restore points,
@@ -295,10 +341,10 @@ func (o volumeOwners) namedBy(ctx context.Context, q db.Querier, vols []proto.Vo
 		}
 		var why string
 		err := q.QueryRow(ctx, `select case
-				when exists (select 1 from backup_runs where $1 = any(volumes)) then 'a backup'
-				when exists (select 1 from deleted_app_points where $1 = any(volumes)) then 'a deleted app''s restore point'
 				when exists (select 1 from restores where position($2 in detail::text) > 0 or position($2 in copies::text) > 0) then 'a restore'
 				when exists (select 1 from database_upgrade_runs where position($2 in detail::text) > 0) then 'a database upgrade'
+				when exists (select 1 from backup_runs where $1 = any(volumes)) then '`+namedByBackup+`'
+				when exists (select 1 from deleted_app_points where $1 = any(volumes)) then '`+strings.ReplaceAll(namedByPoint, "'", "''")+`'
 				else '' end`, v.Name, fmt.Sprintf("%q", v.Name)).Scan(&why)
 		if err != nil {
 			return nil, err

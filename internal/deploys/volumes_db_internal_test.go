@@ -2,6 +2,7 @@ package deploys
 
 import (
 	"context"
+	"maps"
 	"testing"
 	"time"
 
@@ -133,5 +134,44 @@ func TestNoteVolumesOnlyForTheServersWorkspace(t *testing.T) {
 	_ = pool.QueryRow(ctx, `select count(*) filter (where server_id = $1), count(*) filter (where server_id = $2) from part_volumes_seen`, serverB, serverA).Scan(&fromB, &fromA)
 	if fromB != 0 || fromA != 1 {
 		t.Fatalf("rows from B %d, from A %d; want only A's own", fromB, fromA)
+	}
+}
+
+// #2225: which app left each of Stackstead's own volumes on a server.
+func TestLeftByInDB(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "A")
+	a, b, project, here, moved, moving := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`insert into servers (id, workspace_id, name) values ($1, $3, 'edge-01'), ($2, $3, 'edge-02')`, a, b, ws.ID)
+	exec(`insert into projects (id, workspace_id, name) values ($1, $2, 'Shop')`, project, ws.ID)
+	exec(`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $4, $5, 'one', $6), ($2, $4, $5, 'two', $7), ($3, $4, $5, 'three', $7)`,
+		here, moved, moving, ws.ID, project, a, b)
+	exec(`insert into moves (id, workspace_id, environment_id, from_server, to_server, state, ended_at) values ($1, $2, $3, $4, $5, 'done', now())`, uuid.New(), ws.ID, moved, a, b)
+	exec(`insert into moves (id, workspace_id, environment_id, from_server, to_server, state) values ($1, $2, $3, $4, $5, 'switched')`, uuid.New(), ws.ID, moving, a, b)
+	vol := func(name string, env uuid.UUID, more ...string) proto.VolumeInfo {
+		l := map[string]string{"stackstead.managed": "true", "stackstead.environment": env.String()}
+		for _, k := range more {
+			l[k] = "true"
+		}
+		return proto.VolumeInfo{Name: name, Labels: l}
+	}
+	mounted := vol("mounted", uuid.New())
+	mounted.MountedBy = []string{"x"}
+	got, err := leftBy(ctx, pool, a, []proto.VolumeInfo{vol("here", here), vol("moved", moved), vol("moving", moving), vol("gone", uuid.New()),
+		vol("preview", uuid.New(), proto.LabelPreview), vol("restore", uuid.New(), "stackstead.restore"), mounted,
+		{Name: "proxy", Labels: map[string]string{"stackstead.managed": "true"}}, {Name: "other"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"moved": "left by Shop, which runs on edge-02 now", "gone": "left by a deleted app"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("left = %v, want %v", got, want)
 	}
 }

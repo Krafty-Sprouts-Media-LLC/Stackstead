@@ -32,6 +32,8 @@ export type UnusedVolume = {
 	stopped?: boolean
 	/** Whose data it may be: "may be shop-db's data, stopped since 2 Oct". */
 	held?: string
+	/** Which deleted or moved app left it: "left by Blog, deleted 20 Dec". */
+	left?: string
 	removable: boolean
 }
 
@@ -62,7 +64,8 @@ const count = (n: number) => `${n} ${n === 1 ? 'volume' : 'volumes'}`
 /** The size of the volumes nothing uses: its own group in the bar, taken out of "Other". */
 export function unusedBytes(v: VolumesView | undefined): number {
 	if (!v) return 0
-	return v.blocked ? (v.nothingMounts ?? 0) : total(v.unused)
+	// What a deleted or moved app left is counted under Apps' data (#2225).
+	return v.blocked ? (v.nothingMounts ?? 0) : total(v.unused.filter((x) => !x.left))
 }
 
 /** The bar's name for that group. */
@@ -78,7 +81,7 @@ function appWords(v: UnusedVolume): string {
 
 /** One volume as the confirm names it, with what goes with it. */
 export function removeWords(v: UnusedVolume): string {
-	const what = [appWords(v), v.guess, size(bytes(v))].filter(Boolean).join(', ')
+	const what = [appWords(v), v.left, v.guess, size(bytes(v))].filter(Boolean).join(', ')
 	const after = !v.app
 		? ''
 		: v.stopped
@@ -213,7 +216,7 @@ function Review({ ws, s, v }: { ws: string; s: Server; v: VolumesView }) {
 										.filter(Boolean)
 										.join(' · ')}
 								</div>
-								{x.held && <div className="text-note text-ink-3">{x.held}</div>}
+								{(x.held || x.left) && <div className="text-note text-ink-2">{x.held ?? x.left}</div>}
 								{!x.removable && show === 'unused' && (
 									<div className="text-note text-ink-3">
 										Its folder could not be read, so it cannot be checked again before it goes.
