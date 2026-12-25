@@ -2,7 +2,7 @@
 // worked out from real data and shown with its fix and "Ask why"; the totals, Performance, the
 // apps, the activity and the servers come from the API; an empty workspace gets the first run; a source that cannot be read says so, and no traffic is
 // never a made-up number.
-import { screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Alert } from '@/api/alerts'
@@ -850,6 +850,45 @@ describe('Home, backups and certificates', () => {
 		renderAt('/w1')
 		const totals = await region('Workspace totals')
 		expect(await within(totals).findByText('All finished')).toBeInTheDocument()
+	})
+
+	it('backups that wait are not being made, and skipped ones are said (#2253)', async () => {
+		const at = new Date(Date.now() - 3 * 3_600_000).toISOString()
+		const old = new Date(Date.now() - 3 * 86_400_000).toISOString()
+		const today = new Date()
+		today.setHours(0, 0, 0, 0)
+		const nights = `GET ${W}/backups/nights?today=${encodeURIComponent(today.toISOString())}`
+		const cover = {
+			[`GET ${W}/backups/coverage`]: {
+				body: {
+					services: [{ serviceId: 's1', service: 'booking-api', kind: 'app', state: 'late', lastOk: old }],
+				},
+			},
+		}
+		const run = (status: string) => ({
+			[`GET ${W}/backups/runs?limit=300`]: {
+				body: { runs: [{ id: 'r1', serviceId: 's1', status, queuedAt: at, finishedAt: null }] },
+			},
+		})
+		const last = (skipped: number) => ({
+			[nights]: { body: { nights: [], last: { ok: 2, failed: 0, skipped } } },
+		})
+		const said = async (words: string) => {
+			const totals = await region('Workspace totals')
+			expect(await within(totals).findByText(words)).toBeInTheDocument()
+			expect(within(totals).getByText('3d ago')).toBeInTheDocument()
+		}
+		api({ ...cover, ...run('queued'), ...last(0) })
+		renderAt('/w1')
+		await said('Waiting to start')
+		cleanup()
+		api({ ...cover, ...run('running'), ...last(0) })
+		renderAt('/w1')
+		await said('Backing up now')
+		cleanup()
+		api({ ...cover, ...run('succeeded'), ...last(64) })
+		renderAt('/w1')
+		await said('64 skipped in the last 24 hours')
 	})
 
 	it('an old backup says how long ago it was, never only a clock time', async () => {
