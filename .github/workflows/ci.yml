@@ -18,6 +18,10 @@
 #   pull request (see match-pick's comment).
 # - Go's build and test cache is kept between runs (one per shard, newest
 #   first), so packages whose code did not change reuse their earlier result.
+# - A part that already passed on exactly these files (CHANGELOG.md aside) is
+#   not run again on a pull request or a release branch: a fix's pull request,
+#   its merge into the release branch, the changelog commit and the Release
+#   pull request all hold the same code. main always runs everything itself.
 # - Tags do not run CI again: the release workflow waits for this run on the
 #   same commit and reuses its result.
 name: ci
@@ -27,8 +31,10 @@ on:
   pull_request:
     branches: [main]
 # The token is read-only: the `changes` job lists a pull request's files, which
-# needs pull-requests: read when the repository's default token is restricted.
+# needs pull-requests: read when the repository's default token is restricted,
+# and actions: read to see which parts already passed on the same files.
 permissions:
+  actions: read
   contents: read
   pull-requests: read
 concurrency:
@@ -42,11 +48,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
-      go: ${{ steps.f.outputs.go }}
-      web: ${{ steps.f.outputs.web }}
-      docs: ${{ steps.f.outputs.docs }}
-      install: ${{ steps.f.outputs.install }}
-      match: ${{ steps.f.outputs.match }}
+      go: ${{ steps.f.outputs.go == 'true' && steps.seen.outputs.go != 'true' }}
+      web: ${{ steps.f.outputs.web == 'true' && steps.seen.outputs.web != 'true' }}
+      docs: ${{ steps.f.outputs.docs == 'true' && steps.seen.outputs.docs != 'true' }}
+      install: ${{ steps.f.outputs.install == 'true' && steps.seen.outputs.install != 'true' }}
+      match: ${{ steps.f.outputs.match == 'true' && steps.seen.outputs.match != 'true' }}
+      files: ${{ steps.files.outputs.key }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
@@ -91,6 +98,33 @@ jobs:
             install:
               - *ci
               - "internal/install/**"
+      # One name for everything checked out. A pull request is checked out
+      # merged into its base, so this is what the tests really see. Only
+      # CHANGELOG.md is left out: no job reads it.
+      - name: Name these files
+        id: files
+        run: echo "key=$(git ls-tree -r HEAD | grep -vP '\tCHANGELOG\.md$' | sha256sum | cut -c1-40)" >> "$GITHUB_OUTPUT"
+      # The job `passed` leaves a small file named after each part that passed
+      # and the files it passed on. main never reuses one, so every release
+      # still gets a complete run of its own and keeps the Go cache that pull
+      # requests start from fresh; nor does a run someone starts again by hand.
+      # A file left by a fork's pull request does not count. If GitHub cannot
+      # answer, everything runs.
+      - name: Parts that already passed on these files
+        id: seen
+        if: github.ref != 'refs/heads/main' && github.run_attempt == 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          FILES: ${{ steps.files.outputs.key }}
+        run: |
+          for part in go web docs install match; do
+            run=$(gh api "repos/$REPO/actions/artifacts?name=ci-passed-$part-$FILES&per_page=20" \
+              --jq '[.artifacts[] | select(.expired | not) | .workflow_run | select(.repository_id == .head_repository_id)] | first | .id // empty') || run=""
+            [ -n "$run" ] || continue
+            echo "$part=true" >> "$GITHUB_OUTPUT"
+            echo "- $part: already passed on exactly these files in [an earlier run](https://github.com/$REPO/actions/runs/$run)" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
   # The match check (web/e2e/match.mjs): the drawing (redesign/v10 and
   # redesign/v10-refresh, served as files) beside the live dashboard on the dev
   # seed, at 1440, 1920 and 390 wide, compared style by style, with the menus,
@@ -431,3 +465,52 @@ jobs:
       - uses: actions/checkout@v7
       - name: No InsecureSkipVerify outside tests
         run: "! grep -rn --include='*.go' --exclude='*_test.go' InsecureSkipVerify ."
+  # Leaves a small file for each part that ran and passed, named after the files
+  # it passed on, for `changes` to find (see "Parts that already passed"). The
+  # match check counts only when every page was compared.
+  passed:
+    needs: [changes, match-pick, match-shard, v10-drawing, web-check, web-test, docs, go-lint, go-test, install-script]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FILES: ${{ needs.changes.outputs.files }}
+    steps:
+      - run: echo "$FILES" > passed.txt
+      - if: needs.go-lint.result == 'success' && needs.go-test.result == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-passed-go-${{ env.FILES }}
+          path: passed.txt
+          retention-days: 7
+          overwrite: true
+      - if: needs.v10-drawing.result == 'success' && needs.web-check.result == 'success' && needs.web-test.result == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-passed-web-${{ env.FILES }}
+          path: passed.txt
+          retention-days: 7
+          overwrite: true
+      - if: needs.docs.result == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-passed-docs-${{ env.FILES }}
+          path: passed.txt
+          retention-days: 7
+          overwrite: true
+      - if: needs.install-script.result == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-passed-install-${{ env.FILES }}
+          path: passed.txt
+          retention-days: 7
+          overwrite: true
+      - if: needs.match-shard.result == 'success' && startsWith(needs.match-pick.outputs.why, 'full run')
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-passed-match-${{ env.FILES }}
+          path: passed.txt
+          retention-days: 7
+          overwrite: true
