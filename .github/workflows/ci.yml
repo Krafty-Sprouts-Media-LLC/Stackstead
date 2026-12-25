@@ -352,26 +352,47 @@ jobs:
       fail-fast: false
       matrix:
         shard:
-          # -p 1: the helper tests heal Docker, which removes every Stackstead
+          # The helper tests heal Docker, which removes every Stackstead
           # container it does not expect, including other packages' test
-          # containers. They are the only tests that drive the real Docker.
-          - name: helper
-            pkgs: ./internal/agent/...
+          # containers: -p 1, and nothing else on their runners. They are the
+          # only tests that drive the real Docker. The helper's own package is
+          # the longest, so two jobs share its tests: every second one each
+          # (`half`), from the names in its files, so a new test always lands
+          # in one of them.
+          #
+          # The helper job once hung for 49 minutes with no log (#972). It
+          # normally takes under 5, so a hang fails at 15 with a goroutine
+          # dump that names the stuck test.
+          - name: helper 1
+            pkgs: ./internal/agent
+            half: 1
             p: 1
-            # The helper job once hung for 49 minutes with no log (#972). It
-            # normally takes about 6, so a hang fails at 15 with a goroutine
-            # dump that names the stuck test.
+            timeout: 15m
+          - name: helper 2
+            pkgs: ./internal/agent
+            half: 2
+            p: 1
+            timeout: 15m
+          - name: helper docker
+            pkgs: ./internal/agent/...
+            except: /internal/agent$
+            p: 1
             timeout: 15m
           - name: api
             pkgs: ./internal/api/...
             p: 1
             timeout: 30m
-          - name: backups-deploys
-            pkgs: ./internal/backups/... ./internal/deploys/...
+          - name: backups
+            pkgs: ./internal/backups/...
             p: 2
             timeout: 30m
+          - name: deploys
+            pkgs: ./internal/deploys/... ./internal/install/... ./internal/previews/... ./cmd/...
+            p: 4
+            timeout: 30m
           - name: rest
-            pkgs: rest
+            pkgs: ./...
+            except: /internal/(agent|api|backups|deploys|install|previews)(/|$)|/cmd/
             p: 4
             timeout: 30m
     steps:
@@ -398,23 +419,31 @@ jobs:
       # between runs so a slow GitHub cannot fail the test (#187). The helper
       # still checks its checksum.
       - name: Railpack cache folder
-        if: matrix.shard.name == 'helper'
+        if: startsWith(matrix.shard.name, 'helper')
         run: |
           mkdir -p -m 755 "$RUNNER_TEMP/stackstead-tools"
           echo "STACKSTEAD_TEST_TOOLS_DIR=$RUNNER_TEMP/stackstead-tools" >> "$GITHUB_ENV"
       - uses: actions/cache@v6
-        if: matrix.shard.name == 'helper'
+        if: startsWith(matrix.shard.name, 'helper')
         with:
           path: ${{ runner.temp }}/stackstead-tools
           key: railpack-tools-${{ hashFiles('internal/agent/railpack.go') }}
           restore-keys: railpack-tools-
       - name: go test
         run: |
-          pkgs="${{ matrix.shard.pkgs }}"
-          if [ "$pkgs" = rest ]; then
-            pkgs=$(go list ./... | grep -v -E '/internal/(agent|api|backups|deploys)(/|$)')
+          pkgs=$(go list $PKGS)
+          if [ -n "$EXCEPT" ]; then pkgs=$(echo "$pkgs" | grep -v -E "$EXCEPT"); fi
+          run=()
+          if [ -n "$HALF" ]; then
+            names=$(grep -ohE '^func (Test|Example|Fuzz)[A-Za-z0-9_]*' $PKGS/*_test.go | awk -v half="$HALF" '$2 != "TestMain" && NR % 2 == half % 2 { print $2 }' | paste -sd '|')
+            [ -n "$names" ]
+            run=(-run "^($names)\$")
           fi
-          go test -race -p ${{ matrix.shard.p }} -timeout ${{ matrix.shard.timeout }} $pkgs
+          go test -race -p ${{ matrix.shard.p }} -timeout ${{ matrix.shard.timeout }} "${run[@]}" $pkgs
+        env:
+          PKGS: ${{ matrix.shard.pkgs }}
+          EXCEPT: ${{ matrix.shard.except }}
+          HALF: ${{ matrix.shard.half }}
   install-script:
     needs: changes
     if: needs.changes.outputs.install == 'true'
