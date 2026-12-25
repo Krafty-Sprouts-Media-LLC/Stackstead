@@ -251,8 +251,12 @@ func TestCountPartsWithoutBuckets(t *testing.T) {
 // (JSON grows control characters sixfold); the next page carries on where it
 // stopped, so no line is skipped.
 func TestSearchPageFitsTheReadLimit(t *testing.T) {
+	// Each page holds about ten lines this long and every page reads the whole
+	// day again, so the time grows with the square of this: 60 lines make
+	// several pages in seconds, 600 took ten minutes under -race.
+	const total = 60
 	var lines []string
-	for i := range 600 {
+	for i := range total {
 		lines = append(lines, fmt.Sprintf("%04d %s", i, strings.Repeat("\x01", proto.LogLineMax-8)))
 	}
 	s := filled(t, lines...)
@@ -261,7 +265,8 @@ func TestSearchPageFitsTheReadLimit(t *testing.T) {
 	s.SearchTimeout = 10 * time.Minute
 	q := query("")
 	seen := map[string]bool{}
-	for pages := 0; ; pages++ {
+	pages := 0
+	for ; ; pages++ {
 		p, err := s.Search(context.Background(), q)
 		if err != nil {
 			t.Fatal(err)
@@ -278,8 +283,11 @@ func TestSearchPageFitsTheReadLimit(t *testing.T) {
 		}
 		q.Cursor = p.Next
 	}
-	if len(seen) != 600 {
-		t.Fatalf("paged through %d of 600 lines", len(seen))
+	if pages < 3 {
+		t.Fatalf("%d lines came in %d pages: too few to test paging", total, pages+1)
+	}
+	if len(seen) != total {
+		t.Fatalf("paged through %d of %d lines", len(seen), total)
 	}
 }
 

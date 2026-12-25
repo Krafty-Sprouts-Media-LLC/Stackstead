@@ -151,7 +151,9 @@ func TestCLIScriptChecksTheDownloadAndRefusesPlainHTTP(t *testing.T) {
 		t.Fatalf("plain http = %v: %s", err, out)
 	}
 	// Asked for by name, it goes on (and fails only at the unreachable download).
-	if _, out, _ := run(far, "STACKSTEAD_ALLOW_HTTP=1"); strings.Contains(out, "is not https") || !strings.Contains(out, "Downloading") {
+	// The proxy is a port nobody listens on, so the download fails at once:
+	// without it, connecting to an address that never answers took two minutes.
+	if _, out, _ := run(far, "STACKSTEAD_ALLOW_HTTP=1", "http_proxy=http://127.0.0.1:1", "no_proxy="); strings.Contains(out, "is not https") || !strings.Contains(out, "Downloading") {
 		t.Fatalf("plain http allowed by name: %s", out)
 	}
 }
