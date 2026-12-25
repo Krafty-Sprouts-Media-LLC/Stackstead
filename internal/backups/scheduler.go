@@ -105,6 +105,61 @@ type Scheduler struct {
 	// withheld holds the runs whose PostgreSQL dump was not asked of an old
 	// helper (#1561 item 1), as job decided it.
 	withheld sync.Map
+	// besides are the steps that wait on a server, each run beside the
+	// round, one at a time (aside).
+	besideMu sync.Mutex
+	besides  map[string]*beside
+}
+
+// beside is one such step: whether it runs now, and when it may start again
+// after it failed.
+type beside struct {
+	running bool
+	next    time.Time
+}
+
+// besideAgain is how long a step that failed waits before it is tried again:
+// each try takes a server's one backup slot.
+const besideAgain = 10 * time.Minute
+
+// aside runs fn beside the round, never in it: it waits for a server's slot
+// and for the storage's lock, and no backup of any server started meanwhile
+// (#2232).
+func (s *Scheduler) aside(name string, fn func(context.Context, time.Time) error) func(context.Context, time.Time) error {
+	return func(ctx context.Context, now time.Time) error {
+		s.besideMu.Lock()
+		defer s.besideMu.Unlock()
+		if s.besides == nil {
+			s.besides = map[string]*beside{}
+		}
+		b := s.besides[name]
+		if b == nil {
+			b = &beside{}
+			s.besides[name] = b
+		}
+		if b.running || now.Before(b.next) {
+			return nil
+		}
+		b.running = true
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			err := fn(ctx, now)
+			s.besideMu.Lock()
+			defer s.besideMu.Unlock()
+			b.running, b.next = false, time.Time{}
+			if err != nil {
+				// With no server to ask, none was held up: again next round.
+				if !errors.Is(err, errNoHolderNow) {
+					b.next = s.d.now().Add(besideAgain)
+				}
+				if ctx.Err() == nil {
+					s.d.logf("backups: %s: %v", name, err)
+				}
+			}
+		}()
+		return nil
+	}
 }
 
 // NewScheduler makes the scheduler; "Back up now" kicks it.
@@ -156,7 +211,7 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	// (review of #1369).
 	started := s.d.now()
 	if _, err := s.d.Pool.Exec(ctx, `update backup_runs set status = 'failed', finished_at = $1,
-		reason = 'The control server restarted during this backup, so its result was lost. The next run backs it up again.'
+		reason = 'The control server restarted during this backup, so its result was lost. It is tried again by itself.'
 		where status = 'running'`, s.d.now()); err != nil {
 		return err
 	}
@@ -224,14 +279,14 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"removing old generations of changes", s.dropOldGenerations},
 		{"checking that changes are sent", s.checkSending},
 		{"removing moments no longer listed", s.dropOldMoments},
-		{"removing old undo points", s.forgetUndo},
-		{"removing deleted apps' backups", s.removeDeleted},
+		{"removing old undo points", s.aside("undo", s.forgetUndo)},
+		{"removing deleted apps' backups", s.aside("deleted", s.removeDeleted)},
 		{"pruning storages", s.prune},
 		{"checking restore points against their storages", s.reconcile},
 		{"looking for late backups", s.late},
 		{"handing off restore tests", s.startRestoreTests},
 		{"removing old test copies", s.d.cleanCopies},
-		{"removing volumes left on servers", s.d.retryRemovals},
+		{"removing volumes left on servers", s.aside("volumes", s.d.retryRemovals)},
 		{"removing data replaced over 7 days ago", s.d.removeReplaced},
 	} {
 		if err := step.fn(ctx, now); err != nil {
@@ -338,9 +393,54 @@ func (s *Scheduler) queueDue(ctx context.Context, now time.Time) error {
 			return err
 		}
 		if done {
+			if err := s.makeUp(ctx, a, slot, now); err != nil {
+				return err
+			}
 			continue
 		}
 		if _, err := s.queue(ctx, a, "schedule", now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A run skipped, or cut short through no fault of its own, is made up for in
+// the same slot instead of the next night (#2233): at most madeUpTimes, each
+// makeUpAfter the last ended.
+const (
+	madeUpTimes = 3
+	makeUpAfter = 30 * time.Minute
+)
+
+// lostRun is SQL true of a run r that never got to its end: skipped, or cut
+// short by a restart, a reconnect or a server that went away.
+const lostRun = `(r.status = 'skipped' or r.status = 'failed' and (r.reason like 'The control server restarted during this%'
+	or r.reason like 'The server went offline during this%' or r.reason like 'The server''s helper reconnected during this%'))`
+
+// makeUp queues again the parts of a whose every run since slot was lost.
+func (s *Scheduler) makeUp(ctx context.Context, a attached, slot, now time.Time) error {
+	rows, err := s.d.Pool.Query(ctx, `select r.part::text, r.storage_id from backup_runs r
+		where r.service_id = $1 and r.trigger = 'schedule' and r.queued_at >= $2
+		group by 1, 2 having bool_and(`+lostRun+`) and count(*) <= $3 and max(r.finished_at) <= $4`, a.service, slot, madeUpTimes, now.Add(-makeUpAfter))
+	if err != nil {
+		return err
+	}
+	type lost struct {
+		Part    string
+		Storage uuid.UUID
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[lost])
+	if err != nil {
+		return err
+	}
+	want := a.wanted()
+	for _, l := range list {
+		if !slices.Contains(want, l.Part) || !slices.Contains(a.policy.StorageIDs, l.Storage) {
+			continue // no longer backed up, or not there
+		}
+		r := Run{WorkspaceID: a.ws, ServiceID: a.service, StorageID: l.Storage, ServerID: a.server, Part: l.Part, Trigger: "schedule", QueuedAt: now}
+		if _, err := QueueRun(ctx, s.d.Pool, &r); err != nil {
 			return err
 		}
 	}
@@ -459,7 +559,7 @@ func (s *Scheduler) freeDropped(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	const why = "The server went offline during this backup, so its result was lost. The next run backs it up again."
+	const why = "The server went offline during this backup, so its result was lost. It is tried again by itself."
 	for _, server := range servers {
 		if s.d.online(server) {
 			continue

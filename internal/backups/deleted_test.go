@@ -435,7 +435,9 @@ func TestDeleteBackupsNowRemovesThemAtOnce(t *testing.T) {
 	if len(a) != 1 || !strings.Contains(a[0].Summary, "as asked") {
 		t.Fatalf("activity = %+v", a)
 	}
-	// The storage frees their space at once, not at its weekly clean-up.
+	// The storage frees their space in the next round, not at its weekly
+	// clean-up: the removal ran beside this one (#2232).
+	x.tick(t, x.now.Add(time.Minute))
 	var pruned *time.Time
 	_ = x.pool.QueryRow(context.Background(), `select pruned_at from backup_storages where id = $1`, x.st).Scan(&pruned)
 	if pruned == nil || !pruned.Equal(x.now) {
