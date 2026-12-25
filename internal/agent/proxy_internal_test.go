@@ -33,6 +33,17 @@ func caddyJSON(t *testing.T, c proto.ProxyConfig) map[string]any {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
+	// Each server's last word is the 404 for what no route takes: checked
+	// here, and left out of what each test compares.
+	for _, name := range []string{"http", "https"} {
+		srv := dig(m, "apps", "http", "servers", name).(map[string]any)
+		routes := srv["routes"].([]any)
+		last := routes[len(routes)-1].(map[string]any)
+		if h := last["handle"].([]any)[0].(map[string]any); last["match"] != nil || h["status_code"] != float64(404) {
+			t.Fatalf("%s: the last route is %v, want the 404 for everything else", name, last)
+		}
+		srv["routes"] = routes[:len(routes)-1]
+	}
 	return m
 }
 
@@ -392,6 +403,11 @@ func TestProxy_LoadsIntoRealCaddy(t *testing.T) {
 			t.Errorf("HTTPS with the password = %v %v, want 200", r, err)
 		}
 	}()
+	unknown, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:18080/", nil)
+	unknown.Host = "nothing.localhost"
+	if r, err := http.DefaultClient.Do(unknown); err != nil || r.StatusCode != http.StatusNotFound {
+		t.Errorf("a name that is not set up = %v %v, want 404", r, err)
+	}
 	req, _ := http.NewRequest(http.MethodGet, "http://127.0.0.1:18080/", nil)
 	req.Host = "whoami.localhost"
 	var resp *http.Response

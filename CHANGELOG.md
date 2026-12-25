@@ -7,6 +7,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixes
+
+- **A name that points at a server but is not set up there answers "not found"** (#2249), such as a `www` address without its switch. Before, it answered as a working site with an empty page.
+- **A storage's refusal is said in plain words** (#2245), such as "the storage refused this access key", instead of the backup tool's own text with addresses and empty fields.
+- **Backups says how many were missed last night** (#2244), skipped ones too, and shows all of the last 14 nights. Before, a night when most were skipped read "All finished", and with many apps only the last few nights were real.
+
 ## [3.1.7] - 2026-12-25
 
 Bug fixes: false disk warnings, PostgreSQL's going back to any second, previews and moves. Update with the **Update** button; helpers update themselves.

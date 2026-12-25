@@ -704,7 +704,7 @@ func (w *WALG) configFile(env []string) (path string, plain []string, done func(
 // lastLine is the last line of out that says something, at most 400 bytes.
 func lastLine(out string) string {
 	lines := strings.Split(strings.TrimSpace(out), "\n")
-	msg := strings.TrimSpace(lines[len(lines)-1])
+	msg := storageWords(strings.TrimSpace(lines[len(lines)-1]))
 	if len(msg) > 400 {
 		msg = msg[len(msg)-400:]
 	}

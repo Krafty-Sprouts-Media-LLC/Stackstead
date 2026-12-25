@@ -126,6 +126,23 @@ describe('Backups', () => {
 		expect(within(list).getByText(/not in every storage/)).toBeInTheDocument()
 	})
 
+	it('a night when backups were skipped is not one that finished (#2244)', async () => {
+		const none = { ok: 0, failed: 0, skipped: 0 }
+		const good = { ok: 20, failed: 0, skipped: 0, finishedAt: '2026-12-24T04:56:00Z' }
+		const nights = [...Array(12).fill(none), good, { ok: 2, failed: 3, skipped: 64 }]
+		const today = new Date()
+		today.setHours(0, 0, 0, 0)
+		const at = encodeURIComponent(today.toISOString())
+		api('owner', { [`GET ${W}/backups/nights?today=${at}`]: { body: { nights, last: nights[13] } } })
+		renderAt('/w1/backups')
+		expect(await screen.findByText('3 failed, 64 skipped last night')).toBeInTheDocument()
+		expect(screen.getByText(/The last 14 nights: 1 with a backup missed\./)).toBeInTheDocument()
+		const bars = within(screen.getByRole('list', { name: 'The last 14 nights' })).getAllByRole('listitem')
+		expect(bars[13].getAttribute('aria-label')).toMatch(/: 3 failed, 64 skipped$/)
+		expect(bars[12].getAttribute('aria-label')).toMatch(/: all 20 finished$/)
+		expect(bars[0].getAttribute('aria-label')).toMatch(/: nothing ran$/)
+	})
+
 	it('the 14 nights with where backups go beside the restore test, then one row per app', async () => {
 		api('owner')
 		renderAt('/w1/backups')
