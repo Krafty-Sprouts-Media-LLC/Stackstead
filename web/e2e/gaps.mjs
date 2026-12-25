@@ -72,6 +72,12 @@ for (const side of ['d', 'l']) {
 					? `http://localhost:5320/v10-refresh/stackstead-v10-refresh.html#/${d}`
 					: `http://localhost:5173/krafty-sprouts-media${l}`,
 			)
+			// Its first heading, then the usual wait: four pages loading together may take longer than one.
+			await p
+				.locator('h1,h2,h3')
+				.first()
+				.waitFor({ timeout: 10000 })
+				.catch(() => {})
 			await p.waitForTimeout(side === 'd' ? 900 : 2000)
 			out[n][side] = await p.evaluate(words)
 		}
