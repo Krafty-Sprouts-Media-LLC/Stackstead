@@ -242,6 +242,7 @@ func TestDailyCheck_CatchesAMissedClose(t *testing.T) {
 	l := &lister{etag: `"e1"`}
 	fl.eng.Open = l.list
 	fl.gh.prs[12] = open(12, "aaaaaaa1")
+	fl.gh.prs[13] = open(13, "bbbbbbb1")
 	fl.deliver(t, 12)
 	fl.deliver(t, 13)
 	// #12 closed on GitHub; the delivery never came.
