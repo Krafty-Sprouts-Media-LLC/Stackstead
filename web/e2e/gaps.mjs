@@ -36,8 +36,7 @@ const P = {
 	moves: ['moves', '/imports'],
 }
 const only = process.argv.slice(2)
-const c = await b.newContext({ viewport: { width: 1440, height: 1400 } }),
-	p = await c.newPage()
+const c = await b.newContext({ viewport: { width: 1440, height: 1400 } })
 // The words on every button, link and tab on screen, and every panel's heading.
 const words = () => {
 	const t = (e) =>
@@ -47,8 +46,13 @@ const words = () => {
 	return { h: g('h1,h2,h3'), act: g('button,a,[role=tab],[role=radio],summary') }
 }
 const out = {}
+// Almost all the time is waiting for a page to settle, so four are read at once.
+const TOGETHER = 4
+const names = Object.keys(P).filter((n) => !only.length || n === 'home' || only.includes(n))
+for (const n of names) out[n] = {}
 for (const side of ['d', 'l']) {
 	if (side === 'l') {
+		const p = await c.newPage()
 		await p.goto('http://localhost:5173/')
 		await p
 			.getByRole('button', { name: /^Sign in as/ })
@@ -56,18 +60,24 @@ for (const side of ['d', 'l']) {
 			.click({ timeout: 15000 })
 			.catch(() => {})
 		await p.waitForTimeout(2000)
+		await p.close()
 	}
-	for (const [n, [d, l]] of Object.entries(P)) {
-		if (only.length && n !== 'home' && !only.includes(n)) continue
-		await p.goto(
-			side === 'd'
-				? `http://localhost:5320/v10-refresh/stackstead-v10-refresh.html#/${d}`
-				: `http://localhost:5173/krafty-sprouts-media${l}`,
-		)
-		await p.waitForTimeout(side === 'd' ? 900 : 2000)
-		out[n] ??= {}
-		out[n][side] = await p.evaluate(words)
+	const queue = [...names]
+	const read = async () => {
+		const p = await c.newPage()
+		for (let n = queue.shift(); n; n = queue.shift()) {
+			const [d, l] = P[n]
+			await p.goto(
+				side === 'd'
+					? `http://localhost:5320/v10-refresh/stackstead-v10-refresh.html#/${d}`
+					: `http://localhost:5173/krafty-sprouts-media${l}`,
+			)
+			await p.waitForTimeout(side === 'd' ? 900 : 2000)
+			out[n][side] = await p.evaluate(words)
+		}
+		await p.close()
 	}
+	await Promise.all(Array.from({ length: TOGETHER }, read))
 }
 const norm = (s) =>
 	s

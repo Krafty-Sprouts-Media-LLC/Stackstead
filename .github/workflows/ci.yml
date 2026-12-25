@@ -190,12 +190,18 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - if: env.PAGES != ''
-        run: npm ci
-        working-directory: web
-      - if: env.PAGES != ''
-        run: npx playwright-core install --with-deps chromium
-        working-directory: web
+      # The browser, the database's image and the control server need nothing
+      # from each other, so they are fetched and built side by side. The two
+      # steps after this one then find them ready.
+      - name: Get the browser, the database and the control server ready
+        if: env.PAGES != ''
+        run: |
+          (cd web && npm ci && npx playwright-core install --with-deps chromium) > /tmp/web.log 2>&1 & web=$!
+          docker compose -f deploy/dev/compose.yml pull --quiet > /tmp/db.log 2>&1 & db=$!
+          go build -o .dev/bin/brain ./cmd/brain
+          wait $db || { cat /tmp/db.log; exit 1; }
+          wait $web || { cat /tmp/web.log; exit 1; }
+          tail -3 /tmp/web.log
       - name: Start the dev database
         if: env.PAGES != ''
         run: go run ./tools/task dev-db
@@ -224,7 +230,7 @@ jobs:
         if: always() && env.PAGES != '' && matrix.shard == 1 && startsWith(env.WHY, 'full run')
         continue-on-error: true
         run: |
-          { echo "### In the drawing, not on the live page"; echo; echo "Sample data and renamed controls show here too."; CHROME="$(node -p "require('playwright-core').chromium.executablePath()")" timeout 600 node e2e/gaps.mjs; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### In the drawing, not on the live page"; echo; echo "Sample data and renamed controls show here too."; CHROME="$(node -p "require('playwright-core').chromium.executablePath()")" timeout 600 node e2e/gaps.mjs; } | tee -a "$GITHUB_STEP_SUMMARY"
         working-directory: web
       - if: always() && env.PAGES != ''
         uses: actions/upload-artifact@v4
