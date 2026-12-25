@@ -378,8 +378,15 @@ jobs:
             except: /internal/agent$
             p: 1
             timeout: 15m
-          - name: api
-            pkgs: ./internal/api/...
+          # The API's tests are one long package too, shared the same way.
+          - name: api 1
+            pkgs: ./internal/api
+            half: 1
+            p: 1
+            timeout: 30m
+          - name: api 2
+            pkgs: ./internal/api
+            half: 2
             p: 1
             timeout: 30m
           - name: backups
@@ -392,7 +399,7 @@ jobs:
             timeout: 30m
           - name: rest
             pkgs: ./...
-            except: /internal/(agent|api|backups|deploys|install|previews)(/|$)|/cmd/
+            except: /internal/(agent|backups|deploys|install|previews)(/|$)|/internal/api$|/cmd/
             p: 4
             timeout: 30m
     steps:
