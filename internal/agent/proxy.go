@@ -470,6 +470,12 @@ func redirect(location string) obj {
 	return obj{"handler": "static_response", "status_code": 308, "headers": obj{"Location": []string{location}}}
 }
 
+// notHere answers 404 to whatever no route before it took.
+func notHere() obj {
+	return obj{"handle": []any{obj{"handler": "static_response", "status_code": 404,
+		"headers": obj{"Content-Type": []string{"text/plain; charset=utf-8"}}, "body": "Nothing is set up at this address."}}}
+}
+
 // moved answers 301 to the same path and query on host: an address that is
 // not the app's main one (#1089, #1161). host is checked by redirectHost.
 func moved(host string) obj {
@@ -642,6 +648,9 @@ func buildCaddyConfig(c proto.ProxyConfig, ports Ports) ([]byte, error) {
 		httpsRoutes = append([]any{dash}, httpsRoutes...)
 		httpRoutes = append([]any{obj{"match": []any{obj{"host": c.DashboardHosts, "path": onlyPaths}}, "handle": []any{redirect("https://{http.request.host}{http.request.uri}")}, "terminal": true}}, httpRoutes...)
 	}
+	// What no route takes is not a site: without a last word Caddy answers 200
+	// with nothing in it (#2249).
+	httpsRoutes, httpRoutes = append(httpsRoutes, notHere()), append(httpRoutes, notHere())
 	slices.Sort(skip)
 	skip = slices.Compact(skip)
 
