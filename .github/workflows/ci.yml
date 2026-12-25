@@ -204,7 +204,13 @@ jobs:
           tail -3 /tmp/web.log
       - name: Start the dev database
         if: env.PAGES != ''
-        run: go run ./tools/task dev-db
+        run: |
+          go run ./tools/task dev-db
+          # Wait until it answers: the control server stops when it does not.
+          for i in $(seq 1 60); do
+            docker compose -f deploy/dev/compose.yml exec -T postgres pg_isready -q -h 127.0.0.1 -U stackstead && break
+            sleep 1
+          done
       - name: Start the dashboard on the dev seed, and the drawing
         if: env.PAGES != ''
         run: |
