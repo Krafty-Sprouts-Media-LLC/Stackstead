@@ -21,6 +21,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -258,6 +259,7 @@ func TestReplacedVolumeStillNamedIsKept(t *testing.T) {
 	if err := a.pool.QueryRow(context.Background(), `select settings->'volumes'->0->>'name' from services where id = $1`, a.notes).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
+	full := deploys.VolumeName(a.env, before)
 	id := a.ready(t, []string{"volumes"})
 	a.apply(t, id)
 	if _, err := a.pool.Exec(context.Background(), `update services set settings = jsonb_set(settings, '{volumes,0,name}', to_jsonb($2::text)) where id = $1`, a.notes, before); err != nil {
@@ -266,8 +268,8 @@ func TestReplacedVolumeStillNamedIsKept(t *testing.T) {
 	a.tick(t, a.now.Add(8*24*time.Hour))
 	a.d.WaitRestores()
 	for _, j := range a.f.sent {
-		if j.Kind == proto.JobVolumeRemove && slices.Contains(j.Backup.Volumes, before) {
-			t.Fatalf("removed %s, which the settings name again", before)
+		if j.Kind == proto.JobVolumeRemove && slices.Contains(j.Backup.Volumes, full) {
+			t.Fatalf("removed %s, which the settings name again", full)
 		}
 	}
 }
@@ -948,5 +950,125 @@ func TestApplyAndUndoRefusedBeforeAnythingChangesWhenTheDeployWouldBe(t *testing
 	refuse = false
 	if _, err := a.exec(t, admin, "backup.restore.apply", map[string]any{"id": id}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// removedVolumes are the volumes servers were asked to remove.
+func (a *applyWorld) removedVolumes() []string {
+	a.f.mu.Lock()
+	defer a.f.mu.Unlock()
+	var out []string
+	for _, j := range a.f.sent {
+		if j.Kind == proto.JobVolumeRemove {
+			out = append(out, j.Backup.Volumes...)
+		}
+	}
+	return out
+}
+
+// #2270: a restore of only a database's settings leaves its data alone: the
+// live database keeps its volume, and what the settings from then say of the
+// data (an older volume's name, an older version) is not put back.
+func TestSettingsOnlyRestoreKeepsTheDatabasesData(t *testing.T) {
+	a := newApplyWorld(t)
+	ctx := context.Background()
+	if _, err := a.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{database,timeline}', '"now"'),
+		live_settings = jsonb_set(live_settings, '{database,timeline}', '"now"') where id = $1`, a.db); err != nil {
+		t.Fatal(err)
+	}
+	answer := a.f.answer
+	a.f.answer = func(s uuid.UUID, j proto.Job) (proto.JobResult, bool) {
+		if j.Kind == proto.JobBackupRestore && j.Backup.Into == nil {
+			return proto.JobResult{ID: j.ID, OK: true, Backup: &proto.BackupResult{
+				Settings: []byte(`{"settings":{"memoryBytes":1073741824,"volumes":[{"name":"pgdata-old","path":"/var/lib/postgresql/data"}],
+					"database":{"engine":"postgres","version":"16","user":"notes","dbName":"notes","timeline":"then"}}}`)}}, true
+		}
+		return answer(s, j)
+	}
+	id := a.start(t, map[string]any{"serviceId": a.db, "parts": []string{"settings"}})["id"].(uuid.UUID)
+	got := a.restore(t, id)
+	if len(got.Deploys) != 0 {
+		t.Fatalf("it would deploy %v", got.Deploys)
+	}
+	for _, c := range got.Settings {
+		if c.Target != "memoryBytes" && !strings.Contains(strings.ToLower(c.Target), "memory") {
+			t.Errorf("before Apply it shows %+v, which it does not put back", c)
+		}
+	}
+	if got = a.apply(t, id); got.State != "applied" {
+		t.Fatalf("restore = %+v", got)
+	}
+	if len(a.deployed) != 0 {
+		t.Fatalf("the live database was deployed: %v", a.deployed)
+	}
+	var st struct {
+		MemoryBytes int64 `json:"memoryBytes"`
+		Volumes     []struct{ Name string }
+		Database    databases.Settings
+	}
+	if err := json.Unmarshal([]byte(a.settings(t, a.db)), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.MemoryBytes != 1<<30 {
+		t.Fatalf("the restored setting is missing: %+v", st)
+	}
+	if len(st.Volumes) != 1 || st.Volumes[0].Name != "pgdata" || st.Database.Version != "18" || st.Database.Timeline != "now" {
+		t.Fatalf("the settings from then moved the database off its data: %+v", st)
+	}
+	a.d.WaitRestores()
+	gone := a.removedVolumes()
+	if slices.Contains(gone, deploys.VolumeName(a.env, "pgdata")) {
+		t.Fatalf("the live volume was removed: %v", gone)
+	}
+	if !slices.ContainsFunc(gone, func(v string) bool { return strings.HasPrefix(v, deploys.VolumeName(a.env, "pgdata-r")) }) {
+		t.Fatalf("the test copy's empty volume was left on the server: %v", gone)
+	}
+}
+
+// #2269: the deploy that switches to the restored data failed and nobody
+// pressed Undo. While the app still runs on its old data, both stay and Undo
+// works; once it runs on the restored data, that data is never cleaned up.
+func TestRestoredDataTheSettingsNameIsNeverRemoved(t *testing.T) {
+	a := newApplyWorld(t)
+	ctx := context.Background()
+	id := a.ready(t, []string{"volumes"})
+	a.d.Deploy = func(context.Context, uuid.UUID, actions.Actor, []uuid.UUID) error {
+		return errors.New("the deploy failed: image pull")
+	}
+	if got := a.apply(t, id); got.State != "failed" {
+		t.Fatalf("state = %s", got.State)
+	}
+	rounds := func(days int) {
+		for range 3 {
+			a.tick(t, a.now.Add(time.Duration(days)*24*time.Hour))
+			a.d.WaitRestores()
+		}
+	}
+	rounds(8)
+	if gone := a.removedVolumes(); len(gone) != 0 {
+		t.Fatalf("removed %v while the app runs on the old data and its settings name the restored", gone)
+	}
+	if s := a.restore(t, id).State; s != "failed" {
+		t.Fatalf("state = %s, want failed: Undo is still possible", s)
+	}
+	// It is deployed by hand: the restored data is live.
+	if _, err := a.pool.Exec(ctx, `update services set live_settings = settings where restore_of is null`); err != nil {
+		t.Fatal(err)
+	}
+	rounds(8)
+	gone := a.removedVolumes()
+	for _, v := range gone {
+		if strings.Contains(v, "-r") {
+			t.Fatalf("removed the live restored volume %s", v)
+		}
+	}
+	if !slices.Contains(gone, deploys.VolumeName(a.env, "data")) || !slices.Contains(gone, deploys.VolumeName(a.env, "pgdata")) {
+		t.Fatalf("the replaced volumes were not removed: %v", gone)
+	}
+	if s := a.restore(t, id).State; s != "failed" {
+		t.Fatalf("state = %s: a test copy was said to be removed", s)
+	}
+	if _, err := a.exec(t, developer, "backup.restore.discard", map[string]any{"id": id}); err == nil {
+		t.Fatal("the live data could be discarded")
 	}
 }

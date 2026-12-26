@@ -2020,7 +2020,7 @@ func (r *deployRun) steps(ctx context.Context) error {
 	// address carries without the user ever having signed in from the app's
 	// network (#1825): a failing release step or health check says so (#1869).
 	unproved := map[string][]string{}
-	job := func(kind proto.JobKind, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error) {
+	jobIn := func(ctx context.Context, kind proto.JobKind, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error) {
 		res, err := e.job(ctx, server, proto.Job{ID: uuid.NewString(), Kind: kind, Service: ds, Auth: ds.Auth, Old: old, Timeout: timeout})
 		if err != nil {
 			if ctx.Err() != nil {
@@ -2048,6 +2048,9 @@ func (r *deployRun) steps(ctx context.Context) error {
 			return res, stepError{string(kind), msg}
 		}
 		return res, nil
+	}
+	job := func(kind proto.JobKind, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error) {
+		return jobIn(ctx, kind, ds, old, timeout)
 	}
 
 	stopAfter := func(rev int64, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error) {
@@ -2267,7 +2270,11 @@ func (r *deployRun) steps(ctx context.Context) error {
 	if len(rels) > 0 {
 		// After, once the deploy ends, whether it worked or not, so what
 		// Before began (maintenance mode) always ends (#732).
-		defer func() { _ = r.runHook(bg, job, rels, "after") }() // its failure is on its own step
+		// Sent though the deploy was cancelled or replaced meanwhile (#2274).
+		after := func(kind proto.JobKind, ds proto.DesiredService, old []string, timeout time.Duration) (proto.JobResult, error) {
+			return jobIn(bg, kind, ds, old, timeout)
+		}
+		defer func() { _ = r.runHook(bg, after, rels, "after") }() // its failure is on its own step
 		if err := r.runHook(ctx, job, rels, "before"); err != nil {
 			return err
 		}

@@ -58,23 +58,14 @@ func (x Restore) putBack() []member {
 	return out
 }
 
-// skipped are the members unticked at Apply.
-func (x Restore) skipped() []member {
-	var out []member
-	for _, m := range x.detail.Members {
-		if slices.Contains(x.detail.Skip, m.Live) {
-			out = append(out, m)
-		}
-	}
-	return out
-}
-
 // switching are the members whose live service moves to restored volumes:
-// an app whose files were restored, and every database.
+// an app whose files were restored, and a database whose data was. One of
+// which only the settings were restored keeps its data where it is (#2270):
+// its copy's volume is empty.
 func (x Restore) switching() []member {
 	var out []member
 	for _, m := range x.putBack() {
-		if m.Kind == "database" || m.Points[PartVolumes] != "" {
+		if m.Kind == "database" && (m.Points[PartDatabase] != "" || m.PITR != nil) || m.Points[PartVolumes] != "" {
 			out = append(out, m)
 		}
 	}
@@ -477,24 +468,23 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 			return
 		}
 	}
-	// The restored volumes of a part left unticked are never used: they go
-	// now, so they don't fill the disk (never one a put-back part uses).
-	if skipped := x.skipped(); len(skipped) > 0 {
-		using := map[string]bool{}
-		for _, to := range x.renames() {
-			using[to] = true
-		}
-		var vols []string
-		for _, m := range skipped {
-			for _, v := range m.Volumes {
-				if !using[v] {
-					vols = append(vols, v)
-				}
+	// The restored volumes of a part left unticked, or whose data was not
+	// restored, are never used: they go now, so they don't fill the disk
+	// (never one a put-back part uses).
+	using := map[string]bool{}
+	for _, to := range x.renames() {
+		using[to] = true
+	}
+	var unused []string
+	for _, m := range x.detail.Members {
+		for _, v := range m.Volumes {
+			if !using[v] {
+				unused = append(unused, v)
 			}
 		}
-		slices.Sort(vols)
-		d.removeVolumes(ctx, x.WorkspaceID, x.detail.Server, slices.Compact(vols))
 	}
+	slices.Sort(unused)
+	d.removeVolumes(ctx, x.WorkspaceID, x.detail.Server, slices.Compact(unused))
 	// 5. Restored settings come back as changes waiting to deploy.
 	if restored != nil {
 		var env uuid.UUID
@@ -504,12 +494,12 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 			renamed, _, err = renameVolumes(restored, env, x.renames())
 		}
 		if err == nil {
-			// The data volume holds every database the part has now (the
-			// restore made those missing from the backup), so its list never
-			// shrinks with settings from before one was added (#733).
-			var now []string
-			_ = d.Pool.QueryRow(ctx, `select coalesce(array(select jsonb_array_elements_text(settings->'database'->'databases')), '{}') from services where id = $1`, main.Live).Scan(&now)
-			renamed = keepDatabases(renamed, now)
+			var today []byte
+			if err = d.Pool.QueryRow(ctx, `select settings from services where id = $1`, main.Live).Scan(&today); err == nil && main.Kind == "database" {
+				renamed, err = keepData(renamed, today)
+			}
+		}
+		if err == nil {
 			_, err = d.Pool.Exec(ctx, `update services set settings = $2 where id = $1`, main.Live, renamed)
 		}
 		if err != nil {
@@ -517,10 +507,14 @@ func (d *Deps) apply(ctx context.Context, id uuid.UUID, actor actions.Actor) {
 		}
 	}
 	d.setState(ctx, id, RestoreApplied, "")
+	replaced := "The data it replaced is kept 7 days for Undo."
+	if len(x.detail.Replaced) == 0 {
+		replaced = "Its data was left as it is; the restored settings wait for the next deploy."
+	}
 	_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &x.WorkspaceID, ActorKind: string(actor.Kind), ActorID: actorID(actor),
 		ActorLabel: actor.Label, Action: "backup.restore.apply", TargetKind: "service", TargetID: x.ServiceID.String(),
-		Summary: fmt.Sprintf("Restored %s from %s. The data it replaced is kept 7 days for Undo.", strings.Join(memberNames(x), " and "),
-			x.PointAt.UTC().Format("2 Jan 15:04 UTC"))})
+		Summary: fmt.Sprintf("Restored %s from %s. %s", strings.Join(memberNames(x), " and "),
+			x.PointAt.UTC().Format("2 Jan 15:04 UTC"), replaced)})
 }
 
 // mayDeploy refuses an apply or an undo whose deploy would be refused out
@@ -745,15 +739,30 @@ func (d *Deps) removeReplaced(ctx context.Context, now time.Time) error {
 		list = append(list, x)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	for _, x := range list {
-		vols := x.detail.Replaced
+		vols, ws, server := x.detail.Replaced, x.WorkspaceID, x.detail.Server
+		// A part still names or runs on it: the switching deploy failed and it
+		// runs on its old data (#2269), or its settings were put back by hand
+		// (#602). Both volumes stay, and Undo with them, until none does.
+		unused, err := d.unusedVolumes(ctx, ws, server, vols)
+		if err != nil {
+			return err
+		}
+		if len(unused) < len(vols) {
+			continue
+		}
 		x.detail.Replaced = nil
 		x.detail.Previous = nil // Undo is no longer possible
+		// A failed one whose parts were deployed since: the restored data is
+		// theirs now, never a test copy to clean up (#2269).
+		x.detail.InUse = x.State == RestoreFailed
 		if _, err := d.Pool.Exec(ctx, `update restores set detail = $2 where id = $1`, x.ID, mustJSON(x.detail)); err != nil {
 			return err
 		}
-		ws, server := x.WorkspaceID, x.detail.Server
-		vols, err := d.notNamed(ctx, ws, vols)
+		vols, err = d.notNamed(ctx, ws, vols)
 		if err != nil {
 			return err
 		}
@@ -1062,32 +1071,55 @@ func restoreServices(x Restore) []uuid.UUID {
 	return ids
 }
 
-// keepDatabases adds to settings' list of a PostgreSQL part's other
-// databases each of now it lacks (#733); other settings are as they are.
-func keepDatabases(settings []byte, now []string) []byte {
-	if len(now) == 0 {
-		return settings
+// keepData returns a database's restored settings with what belongs to the
+// data it has now, which they never change: its volumes (the backup may name
+// one an earlier restore or upgrade replaced, #2270), its version, its user
+// and first database, and its history's name. Its list of other databases
+// never shrinks, since its volume holds every one it has now (#733).
+func keepData(settings, today []byte) ([]byte, error) {
+	var out, now map[string]json.RawMessage
+	if err := json.Unmarshal(settings, &out); err != nil {
+		return nil, err
 	}
-	var top map[string]json.RawMessage
-	if json.Unmarshal(settings, &top) != nil || len(top["database"]) == 0 {
-		return settings
+	if err := json.Unmarshal(today, &now); err != nil {
+		return nil, err
 	}
-	var dbs map[string]json.RawMessage
-	if json.Unmarshal(top["database"], &dbs) != nil {
-		return settings
+	keep := func(to, from map[string]json.RawMessage, names ...string) {
+		for _, n := range names {
+			if v, ok := from[n]; ok {
+				to[n] = v
+			} else {
+				delete(to, n)
+			}
+		}
 	}
-	var list []string
-	_ = json.Unmarshal(dbs["databases"], &list)
-	for _, n := range now {
+	keep(out, now, "volumes")
+	if len(out["database"]) == 0 || len(now["database"]) == 0 {
+		keep(out, now, "database")
+		return json.Marshal(out)
+	}
+	var db, dbNow map[string]json.RawMessage
+	if err := json.Unmarshal(out["database"], &db); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(now["database"], &dbNow); err != nil {
+		return nil, err
+	}
+	keep(db, dbNow, "engine", "version", "base", "user", "dbName", "timeline")
+	var list, listNow []string
+	_ = json.Unmarshal(db["databases"], &list)
+	_ = json.Unmarshal(dbNow["databases"], &listNow)
+	for _, n := range listNow {
 		if !slices.Contains(list, n) {
 			list = append(list, n)
 		}
 	}
-	dbs["databases"], _ = json.Marshal(list)
-	top["database"], _ = json.Marshal(dbs)
-	out, err := json.Marshal(top)
-	if err != nil {
-		return settings
+	if len(list) > 0 {
+		db["databases"], _ = json.Marshal(list)
 	}
-	return out
+	var err error
+	if out["database"], err = json.Marshal(db); err != nil {
+		return nil, err
+	}
+	return json.Marshal(out)
 }

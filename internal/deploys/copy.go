@@ -44,6 +44,10 @@ func copyEnv(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions.Call, f
 	if err != nil {
 		return actions.Result{}, nil, err
 	}
+	// It builds what the original builds: the same branch, or tags (#2273).
+	if _, err := tx.Exec(ctx, `update environments e set git_branch = f.git_branch, deploy_tags = f.deploy_tags from environments f where e.id = $1 and f.id = $2`, env, from.ID); err != nil {
+		return actions.Result{}, nil, err
+	}
 	if preview {
 		// Marked before anything is in it; never production (00108, 00110).
 		if _, err := tx.Exec(ctx, `update environments set pull_request = $2 where id = $1`, env, o.pullRequest); err != nil {
@@ -137,9 +141,16 @@ func copyEnv(ctx context.Context, tx pgx.Tx, box *secrets.Box, c actions.Call, f
 			group = newGroup[*s.GroupID]
 		}
 		b, _ := json.Marshal(settings)
-		if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, group_id, image, tag, settings) values ($1, $2, $3, 'app', $4, $5, $6, $7, $8)`,
-			id, c.WorkspaceID, env, s.Name, group, s.Image, s.Tag, b); err != nil {
+		if _, err := tx.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, group_id, image, tag, settings, source, source_access_lost_at)
+			select $1, $2, $3, 'app', $4, $5, $6, $7, $8, source, source_access_lost_at from services where id = $9`,
+			id, c.WorkspaceID, env, s.Name, group, s.Image, s.Tag, b, s.ID); err != nil {
 			return actions.Result{}, nil, err
+		}
+		if o.outside {
+			// None of the app's values reach an outside pull request's build.
+			if _, err := tx.Exec(ctx, `update services set source = source #- '{git,buildArgs}' #- '{git,secretBuildArgs}' where id = $1`, id); err != nil {
+				return actions.Result{}, nil, err
+			}
 		}
 		copied = append(copied, s.Name)
 	}

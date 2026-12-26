@@ -47,7 +47,7 @@ If a switch to Git fails because there is no Dockerfile, Stackstead offers **Bui
 
 ## The branch each environment follows
 
-Each environment follows one branch: `main` unless an owner or admin changes **Git branch** on the environment. A push to that branch deploys the environment's services that build from Git. Production can follow `main` while staging follows `develop`.
+Each environment follows one branch: `main` unless an owner or admin changes **Git branch** on the environment. A push to that branch deploys the environment's services that build from Git. Production can follow `main` while staging follows `develop`. A copy of an environment starts with the same repository, branch and tags as the original, so a push deploys both until you change its **Git branch**.
 
 ### Deploy only tagged versions
 
