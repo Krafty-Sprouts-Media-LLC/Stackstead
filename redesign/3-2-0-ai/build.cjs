@@ -1,0 +1,11 @@
+// Puts the 3.2.0 AI pages into the packed v10 drawing: node redesign/3-2-0-ai/build.cjs
+const fs=require('node:fs'),path=require('node:path')
+const here=f=>fs.readFileSync(path.join(__dirname,f),'utf8')
+const base=fs.readFileSync(path.join(__dirname,'../v10-refresh/stackstead-v10-refresh.html'),'utf8')
+const start='<script>startWorkspace()</script>',at=base.lastIndexOf(start)
+if(at<0||!base.includes('"#/server/apps-01")'))throw Error('The v10 drawing has changed.')
+let html=base.slice(0,at)+'<script>\n'+here('ai.js').replace(/<\/script/gi,'<\\/script')+'\n</script>\n'+base.slice(at)
+html=html.replace('"#/server/apps-01")','"#/ai")')
+ .replace('</head>',()=>'<style>'+here('ai.css')+'</style></head>')
+ .replace(/<title>[^<]*<\/title>/,()=>'<title>Stackstead 3.2.0: the AI acts, and asks first</title>\n<meta name="claude:search" content="A clickable drawing of Stackstead’s AI pages. An AI asks for a change and the person approves or declines it; other tabs connect Claude, ChatGPT or an editor over MCP, set what the AI may do, and list what it did. Sample data only.">')
+fs.writeFileSync(path.join(__dirname,'index.html'),html)
