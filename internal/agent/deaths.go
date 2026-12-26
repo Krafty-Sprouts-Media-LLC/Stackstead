@@ -45,8 +45,20 @@ func (r *Reconciler) died(c proto.ContainerState, at time.Time, stopped bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	d := proto.Death{ServiceID: c.ServiceID, Container: c.Name, At: at, ExitCode: c.ExitCode, ExitUnknown: !stopped}
-	if e, ok := r.exits[c.Name]; ok && at.Sub(e.at) < exitFresh && e.at.Sub(at) < exitFresh {
+	es := slices.DeleteFunc(r.exits[c.Name], func(e exitInfo) bool { return at.Sub(e.at) >= exitFresh || e.at.Sub(at) >= exitFresh })
+	if len(es) > 0 {
+		// A restart takes the oldest exit no death took yet, so several in a
+		// row each keep their own time; a copy found stopped, the last.
+		e, rest := es[0], es[1:]
+		if stopped {
+			e, rest = es[len(es)-1], nil
+		}
 		d.ExitCode, d.OOMKilled, d.At, d.ExitUnknown = e.code, e.oom, e.at, false
+		es = rest
+	}
+	if len(es) > 0 {
+		r.exits[c.Name] = es
+	} else {
 		delete(r.exits, c.Name)
 	}
 	r.deaths = append(r.deaths, d)
@@ -79,7 +91,10 @@ func (r *Reconciler) takeOwnStop(name string) bool {
 }
 
 // noteRestarts records a death for each restart Docker made since the last
-// look at a running copy. The first look only sets the baseline.
+// look at a running copy. The first look at a copy made before this helper
+// started only sets the baseline: the helper before it reported those. One
+// made since counts from its start, so a copy that crashes several times in
+// its first seconds is not missed (#2461).
 func (r *Reconciler) noteRestarts(cs []proto.ContainerState, at time.Time) {
 	r.mu.Lock()
 	seen := map[string]bool{}
@@ -87,6 +102,9 @@ func (r *Reconciler) noteRestarts(cs []proto.ContainerState, at time.Time) {
 	for _, c := range cs {
 		seen[c.Name] = true
 		prev, ok := r.restarts[c.Name]
+		if !ok && c.CreatedAt.After(r.began) {
+			ok = true
+		}
 		r.restarts[c.Name] = c.Restarts
 		for i := prev; ok && i < c.Restarts; i++ {
 			deaths = append(deaths, c)
@@ -98,8 +116,9 @@ func (r *Reconciler) noteRestarts(cs []proto.ContainerState, at time.Time) {
 		}
 	}
 	r.mu.Unlock()
-	for _, c := range deaths {
-		r.died(c, at, false)
+	for i, c := range deaths {
+		// Stored by part, copy and time: two found at one look are not one.
+		r.died(c, at.Add(time.Duration(i)*time.Millisecond), false)
 	}
 }
 
@@ -114,14 +133,16 @@ func (r *Reconciler) Exited(e docker.Exit) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.exits == nil {
-		r.exits = map[string]exitInfo{}
+		r.exits = map[string][]exitInfo{}
 	}
-	for name, x := range r.exits { // forget what no death took
-		if e.At.Sub(x.at) > exitFresh {
+	for name, xs := range r.exits { // forget what no death took
+		if xs = slices.DeleteFunc(xs, func(x exitInfo) bool { return e.At.Sub(x.at) > exitFresh }); len(xs) > 0 {
+			r.exits[name] = xs
+		} else {
 			delete(r.exits, name)
 		}
 	}
-	r.exits[e.Container] = exitInfo{code: e.ExitCode, oom: e.OOMKilled, at: e.At}
+	r.exits[e.Container] = append(r.exits[e.Container], exitInfo{code: e.ExitCode, oom: e.OOMKilled, at: e.At})
 }
 
 // TakeDeaths returns the deaths recorded since the last call.

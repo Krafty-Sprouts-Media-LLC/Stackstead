@@ -170,7 +170,8 @@ type Reconciler struct {
 	deaths        []proto.Death                      // copies that died, not yet reported
 	stopped       []proto.StoppedCopy                // last lines of copies that stopped, not yet reported (#960)
 	restarts      map[string]int                     // running copies: Docker's restart count at the last look
-	exits         map[string]exitInfo                // copies: how each last ended, from Docker's events
+	began         time.Time                          // when this helper started: a copy made since then has no restarts it already reported
+	exits         map[string][]exitInfo              // copies: how each ended lately, oldest first, from Docker's events
 	ownStops      map[string]bool                    // copies Stackstead stopped on purpose, not yet removed (#1052)
 	io            map[string]ioMark                  // running copies: byte totals at the last sample
 	ownContainers []proto.OwnPart                    // the proxy's and the builder's use at the last Containers reading (#781)
@@ -219,7 +220,7 @@ type Reconciler struct {
 // NewReconciler loads the saved desired state, images and unreported runs.
 func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 	r := &Reconciler{
-		Driver: d, StateDir: stateDir, Now: time.Now, Logf: func(string, ...any) {},
+		Driver: d, StateDir: stateDir, Now: time.Now, Logf: func(string, ...any) {}, began: time.Now(),
 		holds: map[string]hold{}, images: map[string]bool{}, made: map[string]time.Time{}, running: map[string]bool{},
 		checked: map[string]time.Time{}, runsOut: make(chan struct{}, 1), appliedCh: make(chan struct{}),
 		restarts: map[string]int{}, io: map[string]ioMark{}, ownDigests: map[string]bool{},

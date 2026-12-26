@@ -1,0 +1,63 @@
+/* Variables, one row for each name (#2478, #2479): tokens of the v10 drawing only. */
+.list48{margin-top:16px;overflow:hidden}
+.list48>header{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.list48>header .find48{flex:1;min-width:200px;position:relative;display:block}
+.find48 .i{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--ink-3)}
+.find48 .input.input{width:100%;padding-left:34px!important}
+.more48 .i{transition:transform .15s}
+.more48[aria-expanded=true] .i{transform:rotate(180deg)}
+.variableDesk10:has(.list48){display:block}
+.values48 code{justify-self:start;max-width:100%}
+.add48,.line48{display:grid;grid-template-columns:minmax(190px,1fr) minmax(0,1.3fr) minmax(140px,190px) 84px;gap:6px 18px;align-items:center;padding:11px 22px}
+.add48{border-top:1px solid var(--line);background:var(--fill)}
+.add48 .btn{justify-self:end}
+.head48{padding:11px 22px;border-top:1px solid var(--line);background:var(--fill);color:var(--ink-3);font-size:13px}
+.head48 b{color:var(--ink);font-weight:600;margin-right:4px}
+.head48 small{margin-left:10px;font-size:12.5px}
+.name48{border-top:1px solid var(--line);position:relative}
+.line48{min-height:54px}
+.n48{min-width:0}
+.n48 b{font-size:13px;font-weight:500;overflow-wrap:anywhere;color:var(--ink)}
+.n48 small{display:block;font-size:12.5px;color:var(--ink-3);margin-top:2px}
+.dot48{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--brand);margin:0 8px 2px 0}
+.v48,.values48 code{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v48 code,.values48 code{font:13px var(--mono);color:var(--ink)}
+.none48{color:var(--ink-3);font-style:italic}
+.more48{display:inline-flex;align-items:center;gap:5px;color:var(--brand);font-weight:550;font-size:13px}
+.who48{font-size:13px;color:var(--ink-2)}
+.who48.off{color:var(--ink-3)}
+.a48{display:flex;justify-content:flex-end;align-items:center;gap:2px}
+.a48 [data-act=edit48]{color:var(--brand)}
+.lock48{color:var(--ink-3);padding:0 9px}
+.values48{list-style:none;margin:0 22px 13px;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.values48 li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;gap:14px;align-items:center;padding:8px 8px 8px 14px;min-height:44px;font-size:13px}
+.values48 li+li{border-top:1px solid var(--line)}
+.to48{color:var(--ink-2)}
+.fix48{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 22px 13px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);font-size:13px;color:var(--ink)}
+.fix48 span{flex:1;min-width:220px}
+.fix48 .i,.top48 .i{color:var(--warn-t);flex:none}
+.top48{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:16px;padding:15px 20px;border-radius:var(--radius8);background:var(--warn-soft)}
+.top48 div{flex:1;min-width:240px}
+.top48 b{font-weight:600}
+.top48 p{margin:3px 0 0;font-size:13px;color:var(--ink-2);overflow-wrap:anywhere}
+.staged48:before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 2px 2px 0;background:var(--warn)}
+.wait48{color:var(--warn-t)}
+.nothing48{padding:26px;text-align:center;color:var(--ink-3)}
+.ask48{list-style:none;padding:0;margin:14px 0}
+.ask48 label,.for48 label{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+.ask48 b{font:500 13px var(--mono)}
+.ask48 small,.for48 small{margin-left:auto;color:var(--ink-3);font-size:12.5px}
+.f48,.for48 legend{display:block;font-weight:550;margin-bottom:7px}
+.for48{border:0;padding:0;margin:18px 0 10px}
+#ev48{width:100%}
+@media(max-width:760px){
+ .add48{grid-template-columns:1fr;padding-inline:16px}
+ .add48 .btn{justify-self:start}
+ .line48{grid-template-columns:minmax(0,1fr) auto;padding-inline:16px}
+ .line48 .n48{grid-column:1}.line48 .a48{grid-column:2;grid-row:1}
+ .line48 .v48,.line48 .w48{grid-column:1/-1}
+ .head48{padding-inline:16px}
+ .fix48,.values48{margin-inline:16px}
+ .values48 li{grid-template-columns:minmax(0,1fr) auto}
+ .values48 .to48{grid-column:1/-1}
+}

@@ -215,7 +215,8 @@ export function PartPanel({
 					</div>
 				</div>
 			)}
-			{db && (
+			{/* ClickHouse's own numbers are not read yet (#2072): nothing says they will show. */}
+			{db && part.engine !== 'clickhouse' && (
 				<DatabaseNumbers ws={ws} id={part.id} redis={part.role === 'cache'} statements={pg} admin={admin} />
 			)}
 			{db && <UpdateLine ws={ws} id={part.id} name={part.name} redis={part.role === 'cache'} admin={admin} />}

@@ -38,11 +38,15 @@ test('a release pull request runs every page', () => {
 })
 
 test("a page's own route file picks only that page", () => {
-	assert.deepEqual(pick(['web/src/routes/apps/AppVariables.tsx']), ['variables'])
+	assert.deepEqual(pick(['web/src/routes/apps/AppFiles.tsx']), ['files'])
+	// Variables is held to two drawings: its list, and what stands beside it.
+	for (const f of ['AppVariables.tsx', 'variable-rows.tsx', 'variable-names.ts'])
+		assert.deepEqual(pick([`web/src/routes/apps/${f}`]), ['variables', 'variable-needs'], f)
+	assert.deepEqual(pick(['redesign/variables/index.html']), ['variables'])
+	assert.deepEqual(pick(['redesign/app-settings/index.html']), ['settings'])
 	// Metrics and Logs are one page in two orders.
 	assert.deepEqual(pick(['web/src/routes/apps/AppDiagnostics.tsx']), ['logs', 'metrics'])
 	assert.deepEqual(pick(['web/src/routes/home/FirstRun.tsx']), ['home-empty'])
-	assert.deepEqual(pick(['web/src/routes/apps/AppFiles.tsx']), ['files'])
 })
 
 test("a page's spec file and drawing view pick that page", () => {
@@ -114,6 +118,7 @@ test('a fixture imported by several specs picks every page importing it', () => 
 test('the pages of two changed files add up', () => {
 	assert.deepEqual(pick(['web/src/routes/apps/AppVariables.tsx', 'web/e2e/match/environments.mjs']), [
 		'variables',
+		'variable-needs',
 		'environments',
 	])
 })

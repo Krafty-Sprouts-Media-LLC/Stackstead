@@ -75,219 +75,226 @@ type Options struct {
 // AutomaticFunc gives a part's automatic values, read in tx.
 type AutomaticFunc func(ctx context.Context, tx pgx.Tx, wsID, serviceID uuid.UUID) (map[string]Automatic, error)
 
+// setInput is what variable.set takes.
+type setInput struct {
+	EnvironmentID uuid.UUID
+	ServiceID     *uuid.UUID
+	Name          string
+	Value         string
+	Secret        bool
+	AsFile        string
+	LimitedTo     []uuid.UUID
+	// LimitedToWas, when sent, is the parts the form showed: only what the
+	// person changed from it is applied, so a part that joined the app since
+	// keeps the value (#1244).
+	LimitedToWas *[]uuid.UUID
+	// Expand, when sent, says whether references are filled in. The dashboard
+	// sends none: it is worked out (#1197).
+	Expand *bool
+}
+
 // RegisterActions adds the variable actions to reg.
 func RegisterActions(reg *actions.Registry, box *secrets.Box, opts ...Options) {
 	var o Options
 	if len(opts) > 0 {
 		o = opts[0]
 	}
-	reg.Register(actions.Definition{
-		Name: "variable.set", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
-		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
-			var in struct {
-				EnvironmentID uuid.UUID
-				ServiceID     *uuid.UUID
-				Name          string
-				Value         string
-				Secret        bool
-				AsFile        string
-				LimitedTo     []uuid.UUID
-				// LimitedToWas, when sent, is the parts the form showed: only
-				// what the person changed from it is applied, so a part that
-				// joined the app since keeps the value (#1244).
-				LimitedToWas *[]uuid.UUID
-				// Expand, when sent, says whether references are filled in.
-				// The dashboard sends none: it is worked out (#1197).
-				Expand *bool
+	set := func(ctx context.Context, tx pgx.Tx, c actions.Call, in setInput) (actions.Result, error) {
+		env, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, in.EnvironmentID)
+		if err != nil {
+			return actions.Result{}, err
+		}
+		name := strings.TrimSpace(in.Name)
+		if !varName.MatchString(name) {
+			return actions.Result{}, actions.Invalid("Use letters, digits and underscores for the variable name, starting with a letter or underscore, for example SMTP_HOST.")
+		}
+		// Stackstead's own names are its to set: one typed by a person
+		// would quietly replace what it sets (#529).
+		if strings.HasPrefix(strings.ToUpper(name), "STACKSTEAD_") {
+			return actions.Result{}, actions.Invalid("Names starting with STACKSTEAD_ are set by Stackstead itself. Choose another name.")
+		}
+		if len(in.Value) > MaxValue {
+			return actions.Result{}, actions.Invalid("A variable can hold at most 64 KB. Put larger files in a volume.")
+		}
+		if in.AsFile != "" && (!strings.HasPrefix(in.AsFile, "/") || path.Clean(in.AsFile) != in.AsFile || in.AsFile == "/") {
+			return actions.Result{}, actions.Invalid("The file path must be a full path inside the app, for example /run/secrets/db_password.")
+		}
+		inEnv := func(id uuid.UUID) error {
+			var ok bool
+			if err := tx.QueryRow(ctx, `select exists (select 1 from services where workspace_id = $1 and environment_id = $2 and id = $3)`, c.WorkspaceID, env.ID, id).Scan(&ok); err != nil {
+				return err
 			}
-			if err := c.Decode(&in); err != nil {
+			if !ok {
+				return actions.Invalid("A variable can only be given to services in its own environment.")
+			}
+			return nil
+		}
+		if in.ServiceID != nil {
+			if len(in.LimitedTo) > 0 {
+				return actions.Result{}, actions.Invalid("Only shared variables can be limited to some services.")
+			}
+			if err := inEnv(*in.ServiceID); err != nil {
 				return actions.Result{}, err
 			}
-			env, err := projects.GetEnvironment(ctx, tx, c.Actor, c.WorkspaceID, in.EnvironmentID)
+			if err := guardDatabase(ctx, tx, c, in.ServiceID, name); err != nil {
+				return actions.Result{}, err
+			}
+		}
+		for _, id := range in.LimitedTo {
+			if err := inEnv(id); err != nil {
+				return actions.Result{}, err
+			}
+		}
+		slices.SortFunc(in.LimitedTo, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+		meta := Meta{Secret: in.Secret, AsFile: in.AsFile, LimitedTo: slices.Compact(in.LimitedTo), Version: 1}
+		if in.Expand != nil {
+			meta.Expand = *in.Expand
+		}
+
+		var id uuid.UUID
+		var nextRaw, liveRaw, nextSealed, liveSealed []byte
+		// Locked, so a part joining or leaving the app meanwhile is not
+		// undone by this write (#1244).
+		err = tx.QueryRow(ctx, `select id, next, live, next_value_sealed, live_value_sealed from variables where workspace_id = $1 and environment_id = $2 and service_id is not distinct from $3 and name = $4 for update`,
+			c.WorkspaceID, env.ID, in.ServiceID, name).Scan(&id, &nextRaw, &liveRaw, &nextSealed, &liveSealed)
+		// kept says why a value with a reference is kept as typed, for
+		// the screen: a secret, a file, as it was before, or a name
+		// nothing here sets (#1216).
+		kept := ""
+		work := func(was bool) (bool, error) {
+			switch {
+			// A file (a config or a template) is never filled in unless
+			// asked, or it was before (#1216).
+			case in.AsFile != "" && !was:
+				kept = "file"
+				return false, nil
+			case in.Secret && !was:
+				kept = "secret"
+				return false, nil
+			}
+			ok, err := worksOut(ctx, tx, o.Automatic, c.WorkspaceID, env.ID, in.ServiceID, meta.LimitedTo, name, in.Value, in.Secret, was)
+			if !ok {
+				kept = "unknown"
+			}
+			return ok, err
+		}
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			if in.Expand == nil {
+				if meta.Expand, err = work(false); err != nil {
+					return actions.Result{}, err
+				}
+			}
+			id = uuid.Must(uuid.NewV7())
+			sealed, err := box.Seal([]byte(in.Value), aad(id))
 			if err != nil {
 				return actions.Result{}, err
 			}
-			name := strings.TrimSpace(in.Name)
-			if !varName.MatchString(name) {
-				return actions.Result{}, actions.Invalid("Use letters, digits and underscores for the variable name, starting with a letter or underscore, for example SMTP_HOST.")
+			mb, _ := json.Marshal(meta)
+			if _, err := tx.Exec(ctx, `insert into variables (id, workspace_id, environment_id, service_id, name, next, next_value_sealed) values ($1, $2, $3, $4, $5, $6, $7)`,
+				id, c.WorkspaceID, env.ID, in.ServiceID, name, mb, sealed); err != nil {
+				return actions.Result{}, err
 			}
-			// Stackstead's own names are its to set: one typed by a person
-			// would quietly replace what it sets (#529).
-			if strings.HasPrefix(strings.ToUpper(name), "STACKSTEAD_") {
-				return actions.Result{}, actions.Invalid("Names starting with STACKSTEAD_ are set by Stackstead itself. Choose another name.")
-			}
-			if len(in.Value) > MaxValue {
-				return actions.Result{}, actions.Invalid("A variable can hold at most 64 KB. Put larger files in a volume.")
-			}
-			if in.AsFile != "" && (!strings.HasPrefix(in.AsFile, "/") || path.Clean(in.AsFile) != in.AsFile || in.AsFile == "/") {
-				return actions.Result{}, actions.Invalid("The file path must be a full path inside the app, for example /run/secrets/db_password.")
-			}
-			inEnv := func(id uuid.UUID) error {
-				var ok bool
-				if err := tx.QueryRow(ctx, `select exists (select 1 from services where workspace_id = $1 and environment_id = $2 and id = $3)`, c.WorkspaceID, env.ID, id).Scan(&ok); err != nil {
-					return err
+		case err != nil:
+			return actions.Result{}, err
+		default:
+			// What is staged wins over what is live: a change already
+			// waiting says whether the value is filled in, and what it was.
+			was, before := false, []byte(nil)
+			for i, raw := range [][]byte{nextRaw, liveRaw} {
+				var m Meta
+				if raw == nil || json.Unmarshal(raw, &m) != nil {
+					continue
 				}
-				if !ok {
-					return actions.Invalid("A variable can only be given to services in its own environment.")
+				if m.Version >= meta.Version {
+					meta.Version = m.Version + 1
 				}
-				return nil
+				if i == 0 || nextRaw == nil {
+					was = was || m.Expand
+					before = [][]byte{nextSealed, liveSealed}[i]
+					// Where a shared value goes (#1244). An edit that says
+					// nothing keeps its parts: it never gives a limited
+					// value to every part. A form's list changes only what
+					// the person changed, so a part that joined the app
+					// since keeps it.
+					sameReach := true
+					if in.ServiceID == nil {
+						switch {
+						case in.LimitedToWas != nil:
+							sameReach = sameParts(meta.LimitedTo, *in.LimitedToWas)
+							if len(meta.LimitedTo) > 0 {
+								meta.LimitedTo = changedFrom(m.LimitedTo, *in.LimitedToWas, meta.LimitedTo)
+								if len(meta.LimitedTo) == 0 {
+									return actions.Result{}, actions.Invalid("The parts " + name + " is for changed while it was open. Open it again, then save.")
+								}
+							}
+						case in.LimitedTo == nil:
+							meta.LimitedTo = m.LimitedTo
+						default:
+							sameReach = sameParts(meta.LimitedTo, m.LimitedTo)
+						}
+					}
+					// Still the app's value, which joining and leaving its
+					// group follow, only while a person has not chosen its
+					// parts by hand. One added again after its removal was
+					// staged is a new value.
+					meta.ForApp = m.ForApp && i == 0 && in.ServiceID == nil && sameReach
+				}
 			}
-			if in.ServiceID != nil {
-				if len(in.LimitedTo) > 0 {
-					return actions.Result{}, actions.Invalid("Only shared variables can be limited to some services.")
+			// An edit that says nothing about filling in keeps the value's
+			// meaning (#1216): one saved with a ${ in it stays as it was,
+			// filled in while its references are still known (#1197), or
+			// kept as typed. Only a value that had no ${ before is worked
+			// out as a new one, and the screen says which.
+			if in.Expand == nil {
+				// Kept as it was only while it refers to the same names: a
+				// reference changed (a typo fixed) is worked out anew.
+				had := false
+				if before != nil {
+					if v, err := box.Open(before, aad(id)); err == nil {
+						had = strings.Contains(string(v), "${") && sameReferences(string(v), in.Value)
+					}
 				}
-				if err := inEnv(*in.ServiceID); err != nil {
-					return actions.Result{}, err
-				}
-				if err := guardDatabase(ctx, tx, c, in.ServiceID, name); err != nil {
-					return actions.Result{}, err
-				}
-			}
-			for _, id := range in.LimitedTo {
-				if err := inEnv(id); err != nil {
-					return actions.Result{}, err
-				}
-			}
-			slices.SortFunc(in.LimitedTo, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
-			meta := Meta{Secret: in.Secret, AsFile: in.AsFile, LimitedTo: slices.Compact(in.LimitedTo), Version: 1}
-			if in.Expand != nil {
-				meta.Expand = *in.Expand
-			}
-
-			var id uuid.UUID
-			var nextRaw, liveRaw, nextSealed, liveSealed []byte
-			// Locked, so a part joining or leaving the app meanwhile is not
-			// undone by this write (#1244).
-			err = tx.QueryRow(ctx, `select id, next, live, next_value_sealed, live_value_sealed from variables where workspace_id = $1 and environment_id = $2 and service_id is not distinct from $3 and name = $4 for update`,
-				c.WorkspaceID, env.ID, in.ServiceID, name).Scan(&id, &nextRaw, &liveRaw, &nextSealed, &liveSealed)
-			// kept says why a value with a reference is kept as typed, for
-			// the screen: a secret, a file, as it was before, or a name
-			// nothing here sets (#1216).
-			kept := ""
-			work := func(was bool) (bool, error) {
 				switch {
-				// A file (a config or a template) is never filled in unless
-				// asked, or it was before (#1216).
-				case in.AsFile != "" && !was:
-					kept = "file"
-					return false, nil
-				case in.Secret && !was:
-					kept = "secret"
-					return false, nil
-				}
-				ok, err := worksOut(ctx, tx, o.Automatic, c.WorkspaceID, env.ID, in.ServiceID, meta.LimitedTo, name, in.Value, in.Secret, was)
-				if !ok {
-					kept = "unknown"
-				}
-				return ok, err
-			}
-			switch {
-			case errors.Is(err, pgx.ErrNoRows):
-				if in.Expand == nil {
-					if meta.Expand, err = work(false); err != nil {
+				case had && !was:
+					meta.Expand, kept = false, "before"
+				default:
+					if meta.Expand, err = work(was); err != nil {
 						return actions.Result{}, err
 					}
 				}
-				id = uuid.Must(uuid.NewV7())
-				sealed, err := box.Seal([]byte(in.Value), aad(id))
-				if err != nil {
-					return actions.Result{}, err
-				}
-				mb, _ := json.Marshal(meta)
-				if _, err := tx.Exec(ctx, `insert into variables (id, workspace_id, environment_id, service_id, name, next, next_value_sealed) values ($1, $2, $3, $4, $5, $6, $7)`,
-					id, c.WorkspaceID, env.ID, in.ServiceID, name, mb, sealed); err != nil {
-					return actions.Result{}, err
-				}
-			case err != nil:
+			}
+			sealed, err := box.Seal([]byte(in.Value), aad(id))
+			if err != nil {
 				return actions.Result{}, err
-			default:
-				// What is staged wins over what is live: a change already
-				// waiting says whether the value is filled in, and what it was.
-				was, before := false, []byte(nil)
-				for i, raw := range [][]byte{nextRaw, liveRaw} {
-					var m Meta
-					if raw == nil || json.Unmarshal(raw, &m) != nil {
-						continue
-					}
-					if m.Version >= meta.Version {
-						meta.Version = m.Version + 1
-					}
-					if i == 0 || nextRaw == nil {
-						was = was || m.Expand
-						before = [][]byte{nextSealed, liveSealed}[i]
-						// Where a shared value goes (#1244). An edit that says
-						// nothing keeps its parts: it never gives a limited
-						// value to every part. A form's list changes only what
-						// the person changed, so a part that joined the app
-						// since keeps it.
-						sameReach := true
-						if in.ServiceID == nil {
-							switch {
-							case in.LimitedToWas != nil:
-								sameReach = sameParts(meta.LimitedTo, *in.LimitedToWas)
-								if len(meta.LimitedTo) > 0 {
-									meta.LimitedTo = changedFrom(m.LimitedTo, *in.LimitedToWas, meta.LimitedTo)
-									if len(meta.LimitedTo) == 0 {
-										return actions.Result{}, actions.Invalid("The parts " + name + " is for changed while it was open. Open it again, then save.")
-									}
-								}
-							case in.LimitedTo == nil:
-								meta.LimitedTo = m.LimitedTo
-							default:
-								sameReach = sameParts(meta.LimitedTo, m.LimitedTo)
-							}
-						}
-						// Still the app's value, which joining and leaving its
-						// group follow, only while a person has not chosen its
-						// parts by hand. One added again after its removal was
-						// staged is a new value.
-						meta.ForApp = m.ForApp && i == 0 && in.ServiceID == nil && sameReach
-					}
-				}
-				// An edit that says nothing about filling in keeps the value's
-				// meaning (#1216): one saved with a ${ in it stays as it was,
-				// filled in while its references are still known (#1197), or
-				// kept as typed. Only a value that had no ${ before is worked
-				// out as a new one, and the screen says which.
-				if in.Expand == nil {
-					// Kept as it was only while it refers to the same names: a
-					// reference changed (a typo fixed) is worked out anew.
-					had := false
-					if before != nil {
-						if v, err := box.Open(before, aad(id)); err == nil {
-							had = strings.Contains(string(v), "${") && sameReferences(string(v), in.Value)
-						}
-					}
-					switch {
-					case had && !was:
-						meta.Expand, kept = false, "before"
-					default:
-						if meta.Expand, err = work(was); err != nil {
-							return actions.Result{}, err
-						}
-					}
-				}
-				sealed, err := box.Seal([]byte(in.Value), aad(id))
-				if err != nil {
-					return actions.Result{}, err
-				}
-				mb, _ := json.Marshal(meta)
-				if _, err := tx.Exec(ctx, `update variables set next = $3, next_value_sealed = $4, updated_at = now() where workspace_id = $1 and id = $2`,
-					c.WorkspaceID, id, mb, sealed); err != nil {
-					return actions.Result{}, err
-				}
 			}
-			kind := "variable"
-			if in.Secret {
-				kind = "secret"
+			mb, _ := json.Marshal(meta)
+			if _, err := tx.Exec(ctx, `update variables set next = $3, next_value_sealed = $4, updated_at = now() where workspace_id = $1 and id = $2`,
+				c.WorkspaceID, id, mb, sealed); err != nil {
+				return actions.Result{}, err
 			}
-			return actions.Result{
-				Output: map[string]any{"id": id, "version": meta.Version, "expand": meta.Expand, "kept": keptWhy(kept, meta.Expand, in.Value)},
-				Activity: activity.Entry{Summary: "Set " + kind + " " + name + " for " + where(ctx, tx, c.WorkspaceID, in.ServiceID, env.Name) + ". It takes effect with the next deploy.",
-					TargetKind: "variable", TargetID: id.String()},
-			}, nil
+		}
+		kind := "variable"
+		if in.Secret {
+			kind = "secret"
+		}
+		return actions.Result{
+			Output: map[string]any{"id": id, "version": meta.Version, "expand": meta.Expand, "kept": keptWhy(kept, meta.Expand, in.Value)},
+			Activity: activity.Entry{Summary: "Set " + kind + " " + name + " for " + where(ctx, tx, c.WorkspaceID, in.ServiceID, env.Name) + ". It takes effect with the next deploy.",
+				TargetKind: "variable", TargetID: id.String()},
+		}, nil
+	}
+	reg.Register(actions.Definition{
+		Name: "variable.set", Risk: actions.RiskMedium, MinRole: tenancy.RoleDeveloper,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in setInput
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			return set(ctx, tx, c, in)
 		},
 	})
+	registerByName(reg, box, set)
 
 	// variable.share_with lets a part read shared values a person limited to
 	// other parts: what joining the app's group never does by itself, since
@@ -373,12 +380,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, opts ...Options) {
 			if err := guardDatabase(ctx, tx, c, x.ServiceID, x.Name); err != nil {
 				return actions.Result{}, err
 			}
-			if x.Live == nil {
-				_, err = tx.Exec(ctx, `delete from variables where workspace_id = $1 and id = $2`, c.WorkspaceID, x.ID)
-			} else {
-				_, err = tx.Exec(ctx, `update variables set next = null, next_value_sealed = null, updated_at = now() where workspace_id = $1 and id = $2`, c.WorkspaceID, x.ID)
-			}
-			if err != nil {
+			if err := remove(ctx, tx, c.WorkspaceID, x); err != nil {
 				return actions.Result{}, err
 			}
 			return actions.Result{

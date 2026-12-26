@@ -114,7 +114,7 @@ function api(role: Role, projects: Project[], extra: Record<string, Reply | ((b:
 }
 
 describe('project sections (backups, shared variables, settings)', () => {
-	it('variables: one list, secrets as dots, a part-only one labelled, and a new one is staged for every part', async () => {
+	it('variables: one list, secrets as dots, a part’s own one too, and a new one is staged for every part', async () => {
 		const calls = api('developer', [booking], {
 			'GET /api/v1/workspaces/w1/environments/e1/variables': {
 				body: {
@@ -141,9 +141,10 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(
 			within(screen.getByText('APP_ENV').closest('li') as HTMLElement).getByText('production'),
 		).toBeInTheDocument()
-		// One list: a part's own variable is here too, labelled with its part (#900).
+		// One list: a part's own variable is here too (#900). web is the one part that reads variables,
+		// so what it alone has is what every part has (#2478).
 		const only = (await screen.findByText('ONLY_WEB')).closest('li') as HTMLElement
-		expect(within(only).getByText(/ only$/)).toBeInTheDocument()
+		expect(within(only).getByText('Every part')).toBeInTheDocument()
 		await userEvent.type(screen.getByLabelText('Name'), 'TZ')
 		await userEvent.type(screen.getByLabelText('Value'), 'Europe/Berlin')
 		await userEvent.click(screen.getByRole('button', { name: 'Add' }))
