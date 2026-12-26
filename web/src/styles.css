@@ -1105,6 +1105,13 @@
 @utility grid-cols-ai-did {
 	grid-template-columns: auto minmax(0, 1fr) auto;
 }
+/* An app's Settings (redesign/app-settings settings.css): the parts across the top, and what to do. */
+@utility grid-cols-parts {
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+@utility grid-cols-tasks {
+	grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+}
 @utility grid-cols-address-s {
 	grid-template-columns: auto minmax(0, 1fr) auto;
 }

@@ -29,7 +29,6 @@ import {
 	DatabaseIcon,
 	GitBranchIcon,
 	GlobeIcon,
-	LayersIcon,
 	PlayIcon,
 	RocketIcon,
 	SettingsIcon,
@@ -53,27 +52,24 @@ import {
 import { coverageQuery, policiesQuery, type ServiceCoverage } from '@/api/backups'
 import { api } from '@/api/client'
 import { pitrQuery, windowLine } from '@/api/pitr'
+import { restartEnvironment, restartService } from '@/api/restart'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
 import { Empty } from '@/components/empty'
-import { Glyph, type GlyphName } from '@/components/glyph'
-import { Go } from '@/components/link'
-import { Jump, Panel, StateBadge } from '@/components/panel'
-import { orderParts } from '@/components/part-pick'
+import type { GlyphName } from '@/components/glyph'
 import { SidePanel } from '@/components/side-panel'
 import { Button } from '@/components/ui/button'
-import { ago } from '@/lib/format'
-import { deployVersion, isBuiltTag, versionLabel } from '@/lib/version'
+import { isBuiltTag, versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { CopyNotice } from '@/routes/apps/AppTop'
 import { LastBackup, Moments } from '@/routes/apps/app-backups'
 import { LetterMark } from '@/routes/apps/app-header'
-import { frontPart } from '@/routes/apps/app-state'
 import { WhereItBuilds } from '@/routes/apps/build-where'
 import { DeleteAppDialog, untilDay } from '@/routes/apps/DeleteAppDialog'
 import { joinNames } from '@/routes/apps/deploy-words'
 import { EnvSwitch, liveCommits } from '@/routes/apps/env-switch'
+import { type MemoryOf, MemoryPanel } from '@/routes/apps/memory-panel'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { partHref as partHrefOf } from '@/routes/apps/PartChoice'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
@@ -90,8 +86,10 @@ import { DeployBehaviour, splitCommand } from '@/routes/apps/part/settings/Behav
 import { imageFolderLines } from '@/routes/apps/part/settings/ImageFolders'
 import { useAppNotify } from '@/routes/apps/part/settings/Notify'
 import { SourceSection } from '@/routes/apps/part/settings/Source'
-import { partState } from '@/routes/apps/parts-map'
+import { PartBar } from '@/routes/apps/part-bar'
 import { usePreviewLines } from '@/routes/apps/preview-rules'
+import { SettingsBoard, type Task } from '@/routes/apps/settings-board'
+import { arrange, placeOf } from '@/routes/apps/settings-words'
 import { type StopTarget, useStop } from '@/routes/apps/stop-app'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { keepWords, scheduleWords } from '@/routes/backups/shared'
@@ -99,8 +97,6 @@ import { useRefreshService, wsPath } from '@/routes/services/queries'
 import { InlineValue, type Line, SettingLine, type SettingsSection } from '@/routes/settings/engine'
 import { useIconLine } from '@/routes/settings/IconEditor'
 import type { NewToken } from '@/routes/settings/queries'
-import { SettingsAside } from '@/routes/settings/settings-aside'
-import { SettingsPane } from '@/routes/settings/settings-pane'
 import { atLeast, type MyWorkspace, useCurrentWorkspace } from '@/workspace'
 
 /** "5m0s", "300s", "1h" → seconds. */
@@ -892,6 +888,7 @@ export function AppSettingsPane({
 	env,
 	sec,
 	part,
+	line,
 }: {
 	p: Project
 	env: Environment
@@ -899,6 +896,8 @@ export function AppSettingsPane({
 	sec?: string
 	/** The part chosen, by name or id, from the address (?part=); none is The app. */
 	part?: string
+	/** One setting to bring into view (?set=). */
+	line?: string
 }) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
@@ -927,6 +926,8 @@ export function AppSettingsPane({
 	const [addingCopy, setAddingCopy] = useState(false)
 	const previews = usePreviewLines(w.id, p, admin)
 	const [addingPart, setAddingPart] = useState(false)
+	const [moreMemory, setMoreMemory] = useState(false)
+	const [restarting, setRestarting] = useState<{ id?: string; name: string } | null>(null)
 	const iconLine = useIconLine(
 		{ kind: 'app', id: p.id, name: p.name },
 		(cls) => <LetterMark name={p.name} className={cls} />,
@@ -1018,7 +1019,7 @@ export function AppSettingsPane({
 		tip: 'Removes the app and all its parts in one step, after you type its name. It asks whether to keep its backups for 30 days or delete them now. Volumes are kept. To remove one part, choose it in the menu.',
 	}
 	generalLines.splice(1, 0, iconLine.line)
-	const envQ = env.name && p.environments.length > 1 ? `?env=${encodeURIComponent(env.name)}` : ''
+	const _envQ = env.name && p.environments.length > 1 ? `?env=${encodeURIComponent(env.name)}` : ''
 	const where0 = env.name && p.environments.length > 1 ? `env=${encodeURIComponent(env.name)}&` : ''
 	const deleteConfirm = (
 		<>
@@ -1053,9 +1054,10 @@ export function AppSettingsPane({
 		</>
 	)
 	const ran = env.services.filter((x) => x.status !== 'new')
+	const appIsStopped = ran.length > 0 && ran.every((x) => x.status === 'stopped')
 	const appStop = stopLine(
 		{ of: 'environments', id: env.id, name: p.environments.length > 1 ? `${p.name} (${env.name})` : p.name },
-		ran.length > 0 && ran.every((x) => x.status === 'stopped'),
+		appIsStopped,
 		'Every part stops and visitors are told the site is not running. Settings, files, databases, addresses and backups are kept.',
 	)
 	const dangerGroup = group(
@@ -1082,13 +1084,6 @@ export function AppSettingsPane({
 		})
 	const sectionHref = (id: string, s?: { name: string }) =>
 		`${base}/settings?${where0}${s ? `part=${encodeURIComponent(s.name)}&` : ''}sec=${id}`
-	const of = {
-		title: 'App settings',
-		name: p.name,
-		heading: 'App settings',
-		own: { name: `All of ${p.name}`, sub: 'Settings of the whole app', app: p.name },
-		back: { name: `Back to ${p.name}`, href: `${base}${envQ}` },
-	}
 	const switcher = p.environments.length > 1 && (
 		<EnvSwitch
 			envs={p.environments}
@@ -1110,11 +1105,17 @@ export function AppSettingsPane({
 	/** Only the app's own Settings: its name and Delete, whatever its parts are. */
 	const ownOnly = (head: ReactNode) => (
 		<>
-			<SettingsPane
-				of={of}
-				sections={[...general(), ...dangerGroup]}
-				current={sec}
-				hrefFor={(id) => sectionHref(id)}
+			<SettingsBoard
+				name={p.name}
+				bar={null}
+				tasks={[]}
+				sections={arrange('app', [...general(), ...dangerGroup])}
+				everywhere={arrange('app', [...general(), ...dangerGroup]).map((s) => ({
+					...s,
+					whose: p.name,
+					href: sectionHref(s.id),
+				}))}
+				current={placeOf('app', sec)}
 				switcher={switcher}
 				notice={
 					<>
@@ -1250,53 +1251,6 @@ export function AppSettingsPane({
 				: []
 		}),
 	]
-	// The app's parts, each opening its own settings (redesign/v10 inventoryPrefs82, .paths82).
-	const partRows = orderParts(
-		all.map((x) => ({ id: x.id, name: x.name, runsCode: x.kind !== 'database' })),
-	).map((o) => {
-		const s = all.find((x) => x.id === o.id) as Service
-		const st = partState({ status: s.status } as MapPart)
-		const limit = Math.round((s.settings.memoryBytes ?? 0) / MB)
-		return (
-			<Go
-				key={s.id}
-				href={partHref(s)}
-				data-match="paths-row"
-				className="grid min-h-14 grid-cols-paths items-center gap-3 px-5.5 py-3.5 text-more transition-colors not-first:border-t not-first:border-line hover:bg-fill hover:text-brand @max-tool:grid-cols-paths-s @max-tool:gap-2 max-page:px-4"
-			>
-				<Glyph name={partGlyph(s)} className="size-4.5 text-brand" />
-				<span className="grid min-w-0 gap-0.5">
-					<b className="font-medium wrap-anywhere">{s.name}</b>
-					<small className="text-fine text-ink-3">{PART_WHAT[partKindOf(s)]}</small>
-				</span>
-				<span className="text-fine text-ink-3 tabular-nums @max-tool:hidden">
-					{limit > 0 ? `${fmtMb(limit)} limit` : 'No limit'}
-				</span>
-				<StateBadge tone={st.tone}>{st.word}</StateBadge>
-				<Glyph name="right" size="sm" className="text-ink-3" />
-			</Go>
-		)
-	})
-	const partsList = (
-		<div className="-mx-5.5 max-page:-mx-4">
-			{dev && (
-				<div
-					data-match="parts-add"
-					className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-sunken px-5.5 py-4 max-page:px-4"
-				>
-					<span className="grid gap-0.5 text-more">
-						<b className="font-medium">{env.serverName}</b>
-						<small className="text-fine text-ink-3">{env.name}</small>
-					</span>
-					<Button size="sm" onClick={() => setAddingPart(true)}>
-						<Glyph name="plus" size="sm" />
-						Add a part
-					</Button>
-				</div>
-			)}
-			{partRows}
-		</div>
-	)
 	// Other copies of the app, like staging, then the preview rules (the v7 drawing envs7.js
 	// "Copies & previews"). A pull request's preview is not counted as a copy.
 	const ownCopies = p.environments.filter((e) => e.pullRequest == null)
@@ -1317,7 +1271,6 @@ export function AppSettingsPane({
 		...group('deploys', 'Deploy behaviour', RocketIcon, buildLines?.deploys ?? []),
 		...group('backups', 'Backups', ShieldIcon, backupLines),
 		...group('notify', 'Notifications', BellIcon, notify),
-		...group('parts', 'Manage parts', LayersIcon, [], { custom: partsList }),
 		...dangerGroup,
 	]
 
@@ -1520,183 +1473,157 @@ export function AppSettingsPane({
 		chosen && !(sec === 'code' && partKindOf(chosen) === 'code' && !ownBuild(chosen, build, onGH))
 			? chosen
 			: undefined
-	const shown = sel ? partSections(sel) : appSections
-	// A part with its own build keeps its own Code & build and Deploy behaviour.
-	const ownGroups = sel && ownBuild(sel, build, onGH) && (sec === 'code' || sec === 'deploys')
-	const wanted = ownGroups ? sec : ((sel ? LEGACY.part : LEGACY.app)[sec ?? ''] ?? sec)
-	const current = shown.some((x) => x.id === wanted) ? (wanted as string) : (shown[0]?.id ?? 'general')
+	const current = placeOf(sel ? 'part' : 'app', (sel ? LEGACY.part : LEGACY.app)[sec ?? ''] ?? sec)
 
-	// The search and Changed only look at the app and every part, each hit named for whose it is.
-	const named = (owner: Service | undefined, secs: SettingsSection[]) =>
-		said(owner ? partKindOf(owner) : 'app', secs).map((x) => ({
+	// The page's own groups, words and order (settings-words.ts); an app with one part shows that
+	// part's settings with its own, as there is nothing to choose.
+	const appShown = arrange('app', appSections)
+	const partShown = (s: Service) =>
+		arrange('part', partSections(s)).map((x) => ({
 			...x,
-			id: `${owner?.id ?? 'app'}:${x.id}`,
-			whose: owner?.name ?? p.name,
-			lines: (x.lines ?? []).map((l) => (owner ? { ...l, scope: owner.name } : l)),
-			href: sectionHref(x.id, owner),
+			lines: (x.lines ?? []).map((l) => ({ ...l, scope: s.name })),
 		}))
-	const everywhere = [...named(undefined, appSections), ...all.flatMap((s) => named(s, partSections(s)))]
-	const parts = orderParts(
-		env.services.map((x) => ({ id: x.id, name: x.name, runsCode: x.kind !== 'database' })),
-	).flatMap((o) => {
-		const x = env.services.find((y) => y.id === o.id)
-		const read = all.find((y) => y.id === o.id)
-		if (!x) return []
-		const st = partState({ status: x.status } as MapPart)
-		return [
-			{
-				id: x.id,
-				name: x.name,
-				href: `${base}/settings?${where0}part=${encodeURIComponent(x.name)}`,
-				icon: read ? partGlyph(read) : ('box' as const),
-				tone: st.tone,
-				word: st.word,
-				current: x.id === sel?.id,
-			},
-		]
-	})
-	// A part's lines are named for it, so a change says "Web · Start command".
-	const sections = sel
-		? shown.map((x) => ({ ...x, lines: (x.lines ?? []).map((l) => ({ ...l, scope: sel.name })) }))
-		: shown
+	const alone = all.length === 1 && env.services.length === 1 ? all[0] : undefined
+	const together = (s: Service) => {
+		const own = partShown(s).filter((x) => x.id !== 'danger' && !appShown.some((y) => y.id === x.id))
+		return [...appShown.slice(0, 2), ...own, ...appShown.slice(2)]
+	}
+	const sections = alone ? together(alone) : sel ? partShown(sel) : appShown
 
-	// What these settings belong to, beside them (redesign/v10 context82).
-	const partMap = sel && map.data?.parts.find((x) => x.id === sel.id)
-	const address = frontPart(map.data?.parts ?? [])?.domains[0]
-	const live = (deps.data ?? []).find(
-		(d) => d.projectId === p.id && d.environmentId === env.id && d.status === 'succeeded',
-	)
-	const repo = build && fromGit(build, onGH) ? build.source?.git.fullName : undefined
-	const aside = sel ? (
-		<SettingsAside
-			title={sel.name}
-			icon={partGlyph(sel)}
-			links={[
-				...(partKindOf(sel) === 'database'
-					? [
-							{
-								name: 'Look inside',
-								value: 'Browse its data',
-								href: `${base}/database?${where0}part=${encodeURIComponent(sel.name)}`,
-								icon: 'database' as const,
-							},
-						]
-					: []),
-				{
-					value: 'View logs',
-					href: `${base}/logs?${where0}part=${encodeURIComponent(sel.name)}`,
-					icon: 'logs',
-				},
-				{ name: 'App', value: p.name, href: `${base}/settings${envQ}`, icon: 'gear' },
-			]}
-		>
-			<div className="grid gap-2 border-b border-line px-5.5 py-4.5 text-fine text-ink-3 max-page:px-4">
-				<StateBadge tone={partState({ status: sel.status } as MapPart).tone}>
-					{partState({ status: sel.status } as MapPart).word}
-				</StateBadge>
-				<p className="wrap-anywhere">{partWords(sel)}</p>
-				{!!partMap?.memBytes && !!sel.settings.memoryBytes && (
-					<p>
-						{memWords(partMap.memBytes)} of {memWords(sel.settings.memoryBytes)} memory
-					</p>
-				)}
-			</div>
-		</SettingsAside>
-	) : (
-		<SettingsAside
-			title="Environment"
-			icon="layers"
-			links={[
-				{
-					name: 'Server',
-					value: env.serverName ?? 'Not chosen',
-					href: env.serverName
-						? `/${w.id}/servers/${encodeURIComponent(env.serverName)}`
-						: `/${w.id}/servers`,
-					icon: 'server',
-				},
-				// Until its parts are read, no address is said to be missing.
-				...(map.data
-					? [
-							{
-								name: 'Primary address',
-								value: address ?? 'Private',
-								href: `${base}/domains${envQ}`,
-								icon: 'globe' as const,
-							},
-						]
-					: []),
-				...(build
-					? [
-							{
-								name: repo ? 'Repository' : 'Image',
-								value: repo ?? build.image,
-								href: sectionHref('code'),
-								icon: repo ? ('github' as const) : ('box' as const),
-							},
-						]
-					: []),
-				...(live
-					? [
-							{
-								name: 'Live deployment',
-								value: `${deployVersion(live)} · ${ago(live.createdAt)}`,
-								href: `/${w.id}/deployments/${live.id}`,
-								icon: 'rocket' as const,
-							},
-						]
-					: []),
-				...(backups.loading || backups.failed
-					? []
-					: [
-							{
-								name: 'Backups',
-								value: kept.length
-									? `${kept.length} ${kept.length === 1 ? 'part' : 'parts'} protected`
-									: 'No plan yet',
-								href: sectionHref('backups'),
-								icon: 'database' as const,
-							},
-						]),
-			]}
-		/>
-	)
+	// The search and Only what I changed look at the app and every part, each hit named for whose it is.
+	const named = (o: Service | undefined, secs: SettingsSection[]) =>
+		said(o ? partKindOf(o) : 'app', secs).map((x) => ({
+			...x,
+			id: `${o?.id ?? 'app'}:${x.id}`,
+			whose: o?.name ?? p.name,
+			href: sectionHref(x.id, o),
+		}))
+	const everywhere = alone
+		? named(undefined, sections)
+		: [...named(undefined, appShown), ...all.flatMap((s) => named(s, partShown(s)))]
+
+	// The parts as the app's map has them; until it is read, by their names alone.
+	const mapParts: MapPart[] =
+		map.data?.parts ??
+		env.services.map(
+			(x) =>
+				({
+					id: x.id,
+					name: x.name,
+					kind: x.kind === 'database' ? 'database' : 'app',
+					role: x.kind === 'database' ? 'database' : 'web',
+					status: x.status,
+					memBytes: 0,
+				}) as MapPart,
+		)
+
+	// --- What people come to do ----------------------------------------------
+	const memory: MemoryOf[] = all.flatMap((s) => {
+		const part = mapParts.find((x) => x.id === s.id)
+		const line = partSections(s)
+			.flatMap((x) => x.lines ?? [])
+			.find((l) => l.k === 'memory' || l.k === 'mem')
+		return part && line?.save ? [{ part, line: { ...line, scope: s.name } }] : []
+	})
+	const onePart = sel ?? alone
+	const isData = !!sel && partKindOf(sel) !== 'code'
+	const it = sel ? sel.name : all.length > 1 ? 'the whole app' : 'it'
+	const stopped = sel ? env.services.find((x) => x.id === sel.id)?.status === 'stopped' : appIsStopped
+	const at = (tab: string) =>
+		`${base}/${tab}?${where0}${sel ? `part=${encodeURIComponent(sel.name)}` : ''}`.replace(/[?&]$/, '')
+	const mapped = onePart && mapParts.find((x) => x.id === onePart.id)
+	const tasks: Task[] = [
+		...(memory.some((m) => !sel || m.part.id === sel.id)
+			? [
+					{
+						icon: 'chart' as const,
+						name: sel ? `Give ${sel.name} more memory` : 'Give it more memory',
+						says:
+							mapped?.memBytes && mapped.limitBytes
+								? `It uses ${memWords(mapped.memBytes)} of ${memWords(mapped.limitBytes)}`
+								: all.length > 1 && !sel
+									? 'Choose which part needs it'
+									: 'When it is slow or stops by itself',
+						run: () => setMoreMemory(true),
+					},
+				]
+			: []),
+		...(isData
+			? []
+			: [
+					{ icon: 'globe' as const, name: 'Add an address', says: 'Opens Addresses', href: at('domains') },
+					{
+						icon: 'lock' as const,
+						name: 'Change a password or key',
+						says: 'Opens Variables',
+						href: at('variables'),
+					},
+					{
+						icon: 'clock' as const,
+						name: 'Go back to an earlier version',
+						says: 'Opens Deployments',
+						href: at('deployments'),
+					},
+				]),
+		...(!sel || isData
+			? [
+					{
+						icon: 'download' as const,
+						name: 'Bring back older data',
+						says: 'From one of its backups',
+						href: backupsHref(sel),
+					},
+				]
+			: []),
+		...(admin && (sel ? sel.status !== 'new' : ran.length > 0)
+			? [
+					{
+						icon: 'refresh' as const,
+						name: `Restart ${it}`,
+						says: 'Offline for a few seconds',
+						run: () => setRestarting({ id: sel?.id, name: sel?.name ?? p.name }),
+						disabled: stopped,
+					},
+				]
+			: []),
+		...(dev && !sel
+			? [
+					{
+						icon: 'plus' as const,
+						name: 'Add a part',
+						says: 'A database, a worker, another site',
+						run: () => setAddingPart(true),
+					},
+				]
+			: []),
+	]
 
 	return (
 		<>
-			<SettingsPane
-				of={
-					sel
-						? {
-								title: `${sel.name} settings`,
-								name: sel.name,
-								heading: sel.name,
-								own: { name: sel.name, sub: `One part of ${p.name}`, icon: partGlyph(sel) },
-								back: of.back,
-								up: { name: `All of ${p.name}`, href: `${base}/settings${envQ}` },
-							}
-						: of
+			<SettingsBoard
+				name={onePart?.name ?? p.name}
+				bar={
+					<PartBar
+						app={p.name}
+						parts={mapParts}
+						current={sel?.id}
+						href={(x) =>
+							`${base}/settings?${where0}${x ? `part=${encodeURIComponent(x.name)}` : ''}`.replace(
+								/[?&]$/,
+								'',
+							)
+						}
+					/>
 				}
+				tasks={tasks}
 				sections={sections}
-				current={sec ? current : undefined}
-				hrefFor={(id) => sectionHref(id, sel)}
-				parts={parts}
 				everywhere={everywhere}
+				current={sec ? current : undefined}
+				line={line}
 				switcher={switcher}
 				notice={
 					<>
 						{copyNotice}
-						{sel && (
-							// Which of the two these settings are of: the app's look the same (#2196).
-							<p className="mb-4 text-ui text-ink-2">
-								These settings are for <b className="font-semibold text-ink">{sel.name}</b> only. For the
-								whole app, open{' '}
-								<Go href={`${base}/settings${envQ}`} className="font-medium text-brand hover:underline">
-									App settings
-								</Go>
-								.
-							</p>
-						)}
 						{failed.length > 0 && (
 							<div className="mb-5">
 								<FormError>{failed.join(' ')}</FormError>
@@ -1704,25 +1631,24 @@ export function AppSettingsPane({
 						)}
 					</>
 				}
-				aside={aside}
-				more={
-					!sel && (
-						<Panel
-							match="paths"
-							label="App parts"
-							count={all.length}
-							title={
-								<>
-									<Glyph name="layers" className="size-4.5 shrink-0 text-brand" />
-									App parts
-								</>
-							}
-							action={<Jump href={sectionHref('parts')}>Manage parts</Jump>}
-						>
-							<div className="border-t border-line">{partRows}</div>
-						</Panel>
-					)
+			/>
+			<MemoryPanel app={p.name} of={memory} first={sel?.id} open={moreMemory} onOpenChange={setMoreMemory} />
+			<Confirm
+				open={!!restarting}
+				onOpenChange={(o) => !o && setRestarting(null)}
+				title={`Restart ${restarting?.name ?? 'it'}?`}
+				desc={
+					restarting?.id
+						? 'Only this part restarts. It is offline for a few seconds; nothing is lost.'
+						: 'Every part restarts, one after another. It may be offline for a few seconds; nothing is lost.'
 				}
+				action="Restart"
+				destructive={false}
+				onConfirm={async () => {
+					if (!restarting) return
+					await (restarting.id ? restartService(w.id, restarting.id) : restartEnvironment(w.id, env.id))
+					toast.success(`Restarting ${restarting.name}`)
+				}}
 			/>
 			<SidePanel
 				open={!!sheet}
@@ -1813,28 +1739,6 @@ export function AppSettingsPane({
 			{dev && <NewServiceDialog envId={env.id} open={addingPart} onOpenChange={setAddingPart} />}
 		</>
 	)
-}
-
-/** A part's icon (the v7 drawing partIcon): a cache, a database, one that answers visitors, or one that works. */
-function partGlyph(s: Service): GlyphName {
-	if (partKindOf(s) === 'database') return /redis|valkey/i.test(s.image) ? 'zap' : 'database'
-	return (s.settings.port ?? 0) > 0 ? 'globe' : 'cog'
-}
-
-/** What a part does, under its name in the list of the app's parts. */
-const PART_WHAT: Record<PartKind, string> = {
-	code: 'Runs its code',
-	database: 'Keeps its data',
-	data: 'Plain data',
-}
-
-/** What a part is, in a few words, for the list of the app's parts. */
-function partWords(s: Service): string {
-	const k = partKindOf(s)
-	if (k === 'database') return 'Keeps its data'
-	if (k === 'data') return 'Plain data'
-	const mem = Math.round((s.settings.memoryBytes ?? 0) / MB)
-	return mem ? `Runs its code · ${fmtMb(mem)}` : 'Runs its code'
 }
 
 /** Its published ports: a short count, with each as a note under the label (#1808). */
