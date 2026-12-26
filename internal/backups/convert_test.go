@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -1052,5 +1053,60 @@ func TestOwnerLetsAHoldGoWithNoConversionWaiting(t *testing.T) {
 	c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
 	if _, err := call(owner); err == nil || !strings.Contains(err.Error(), "under way") {
 		t.Fatalf("while a conversion runs: %v", err)
+	}
+}
+
+// #2272: the server is away when a switched conversion is finished: its apps
+// start once it answers, not only at someone's next deploy.
+func TestConvertFinishesOnceTheServerAnswers(t *testing.T) {
+	for _, restarted := range []bool{false, true} {
+		t.Run(map[bool]string{false: "during the run", true: "after a restart"}[restarted], func(t *testing.T) {
+			c := newConvertWorld(t)
+			ctx := context.Background()
+			st := c.start(t, map[string][]uuid.UUID{"wordpress": {c.site}})
+			away := true
+			c.d.Push = func(context.Context, uuid.UUID) error {
+				if away && c.paused(t, c.part) {
+					return errors.New("the server is not connected")
+				}
+				return nil
+			}
+			c.d.RunConvert(ctx, st)
+			if restarted {
+				// The control server stopped before it recorded the end.
+				if _, err := c.pool.Exec(ctx, `update mysql_conversions set state = 'running', ended_at = null, kept_until = null, detail = detail - 'finishLeft' where id = $1`, st.RunID); err != nil {
+					t.Fatal(err)
+				}
+				c.d.ConvertLeftovers(ctx)
+			}
+			if state, _ := c.run(t); state != "passed" {
+				t.Fatalf("state = %s", state)
+			}
+			if !c.paused(t, c.site) {
+				t.Fatal("the site was started without its server")
+			}
+			var summary string
+			_ = c.pool.QueryRow(ctx, `select summary from activity where action = 'database.convert' order by id desc limit 1`).Scan(&summary)
+			if !strings.Contains(summary, "once its server answers") {
+				t.Errorf("Activity does not say its apps wait: %s", summary)
+			}
+			if err := c.d.RetryWritable(ctx); err != nil || !c.paused(t, c.site) {
+				t.Fatalf("still away: %v", err)
+			}
+			away = false
+			if err := c.d.RetryWritable(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if c.paused(t, c.site) || !c.paused(t, c.part) {
+				t.Fatal("the site is still stopped, or the old part started")
+			}
+			// Once: an app someone stops later stays stopped.
+			if _, err := c.pool.Exec(ctx, `update services set live_settings = live_settings || '{"paused": true}' where id = $1`, c.site); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.d.RetryWritable(ctx); err != nil || !c.paused(t, c.site) {
+				t.Fatalf("started again: %v", err)
+			}
+		})
 	}
 }

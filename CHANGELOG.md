@@ -7,6 +7,23 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.2.1] - 2026-12-26
+
+Fixes for restores, database upgrades, copies of an environment, cancelled deploys and moves from Dokploy. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **Restoring only a database's settings leaves its data alone** (#2270). It moved the live database to a new, empty volume. The restored settings also no longer name an older volume or version than the one it runs on.
+- **Restored data is never cleaned up while an app uses it** (#2269). When the deploy that switches to restored data failed and nobody pressed Undo, the data could be removed after 7 days. Undo now stays for as long as the app still runs on its old data.
+- **A database upgrade stops every app that uses it, or does not start** (#2328). If the list of apps could not be read in full, one could go on writing and lose what it wrote.
+- **Apps start again after Make it a managed database** (#2272), once their server answers, when it was away at the end.
+- **A server is never told to run half of its apps** (#2277). A database error while Stackstead read the list could stop the others until the next deploy.
+- **A copy of an environment builds from Git like the original** (#2273): the same repository, branch and tags. **A push to that branch now deploys such a copy too.** Change its **Git branch** if you want another. Copies you made before keep what they have.
+- **The After command always runs once Before has** (#2274), also when the deploy is cancelled or replaced. The app could stay in maintenance mode.
+- **Moving from Dokploy:** files go into the volume the app really mounts, whatever its name (#2275), and a project with a database and a scheduled job can be switched (#2276).
+- **Make it a managed database opens from the dashboard** (#2271). It said "We couldn't find that".
+- **A failed deploy's cause is read safely** whatever the app writes in its last lines.
+
 ## [3.2.0] - 2026-12-26
 
 The AI can make changes, and asks you before each one. Clients connect by signing in. Update with the **Update** button; helpers update themselves.

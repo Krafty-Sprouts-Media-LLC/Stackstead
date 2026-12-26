@@ -82,17 +82,12 @@ func (s *server) convertLook(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
-	ws, err := uuid.Parse(r.PathValue("ws"))
-	if err != nil {
-		WriteError(w, errNotFound, s.Logf)
-		return
-	}
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		WriteError(w, errNotFound, s.Logf)
 		return
 	}
-	look, err := s.Backups.ConvertLook(r.Context(), ws, id)
+	look, err := s.Backups.ConvertLook(r.Context(), workspaceFrom(r), id)
 	if err != nil {
 		WriteError(w, err, s.Logf)
 		return

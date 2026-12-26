@@ -170,6 +170,10 @@ func (e *Engine) buildDesired(ctx context.Context, q db.Querier, serverID uuid.U
 		envs = append(envs, x)
 	}
 	rows.Close()
+	// A list cut off midway would tell the server to stop what is not in it (#2277).
+	if err := rows.Err(); err != nil {
+		return d, err
+	}
 	volumes := map[string]bool{}
 	nets := map[string]bool{}
 	// Parts someone stopped (#2192): not run, but their addresses stay with

@@ -118,6 +118,9 @@ type restoreDetail struct {
 	// Move is the move these copies are for (#546): they run on the server
 	// it moves to, and only the move removes them.
 	Move *uuid.UUID `json:"move,omitempty"`
+	// InUse marks a failed restore whose settings had switched, once Undo is
+	// over: the live parts run on its data, so it is never discarded (#2269).
+	InUse bool `json:"inUse,omitempty"`
 }
 
 // Restore is one restore as people see it. The password is never here.
@@ -200,7 +203,14 @@ func GetRestore(ctx context.Context, q db.Querier, ws, id uuid.UUID) (Restore, e
 	if len(x.detail.BackupSettings) > 0 && len(x.detail.Members) > 0 {
 		var today json.RawMessage
 		if err := q.QueryRow(ctx, `select settings from services where id = $1`, x.detail.Members[0].Live).Scan(&today); err == nil {
-			x.Settings = settingsChanges(today, x.detail.BackupSettings)
+			back := x.detail.BackupSettings
+			if x.detail.Members[0].Kind == "database" {
+				// What Apply puts back (#2270).
+				if back, err = keepData(back, today); err != nil {
+					return x, err
+				}
+			}
+			x.Settings = settingsChanges(today, back)
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return x, err
 		}
@@ -466,6 +476,9 @@ func registerRestoreActions(reg *actions.Registry, d *Deps) {
 			if len(x.detail.Previous) > 0 {
 				return actions.Result{}, actions.Invalid("This restore already switched live services to the restored data, so discarding it would delete that data. Use Undo to put them back.")
 			}
+			if x.detail.InUse {
+				return actions.Result{}, actions.Invalid("The live services run on this restore's data now, so there is nothing to discard.")
+			}
 			// Also while it prepares or checks: Stop (#866).
 			ok, err := claim(ctx, tx, x.ID, RestoreDiscarded, d.now(), RestoreReady, RestoreFailed, RestorePreparing, RestoreChecking)
 			if err != nil {
@@ -496,7 +509,7 @@ func registerRestoreActions(reg *actions.Registry, d *Deps) {
 // unless the new state is applying; ok is false when it was not there.
 func claim(ctx context.Context, q db.Querier, id uuid.UUID, to string, now time.Time, from ...string) (bool, error) {
 	tag, err := q.Exec(ctx, `update restores set state = $2, error = '', updated_at = $3 where id = $1 and state = any($4)
-		and ($2 = 'applying' or not (detail ? 'previous'))`, id, to, now, from)
+		and ($2 = 'applying' or not (detail ? 'previous')) and not coalesce((detail->>'inUse')::boolean, false)`, id, to, now, from)
 	if err != nil {
 		return false, err
 	}
@@ -956,6 +969,11 @@ func (d *Deps) discard(ctx context.Context, id uuid.UUID) {
 	if d.Push != nil {
 		_ = d.Push(ctx, x.detail.Server)
 	}
+	// Never one a live part names, now its copies are gone, whatever the restore says (#2269).
+	if vols, err = d.unusedVolumes(ctx, x.WorkspaceID, x.detail.Server, vols); err != nil {
+		d.logf("backups: restore %s: kept its volumes, as Stackstead could not check who uses them: %v", id, err)
+		vols = nil
+	}
 	d.removeVolumes(ctx, x.WorkspaceID, x.detail.Server, vols)
 }
 
@@ -1124,6 +1142,9 @@ func (d *Deps) cleanCopies(ctx context.Context, now time.Time) error {
 		list = append(list, o)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	for _, o := range list {
 		ok, err := claim(ctx, d.Pool, o.id, RestoreDiscarded, now, RestoreReady, RestoreFailed)
 		if err != nil {

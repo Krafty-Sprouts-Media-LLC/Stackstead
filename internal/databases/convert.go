@@ -125,6 +125,9 @@ type ConvertDetail struct {
 	// helper may still hold it stopped; a release-only job is sent until
 	// the helper says it is let go (#1574).
 	ReleaseLeft bool `json:"releaseLeft,omitempty"`
+	// FinishLeft: it switched, but its server could not be told, so its apps
+	// are still held stopped; it is finished once the server answers (#2272).
+	FinishLeft bool `json:"finishLeft,omitempty"`
 }
 
 // ReleaseHold is a release of a held part the action approved, for the

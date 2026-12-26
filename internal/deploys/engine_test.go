@@ -90,6 +90,9 @@ func newHelper() *fakeHelper {
 func (h *fakeHelper) Send(ctx context.Context, server uuid.UUID, typ string, body any) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if err := ctx.Err(); err != nil && typ == proto.TypeJob {
+		return err // as the real one does
+	}
 	switch typ {
 	case proto.TypeDesired:
 		if h.desiredErr != nil {
