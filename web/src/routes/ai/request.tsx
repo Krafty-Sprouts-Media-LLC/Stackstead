@@ -7,9 +7,10 @@ import { toast } from 'sonner'
 import { type AIRequest, approveRequest, declineRequest, undoRequest } from '@/api/ai'
 import { ApiError } from '@/api/client'
 import { FormError } from '@/auth/layout'
+import { useMe } from '@/auth/session'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { noAutofill } from '@/components/secret-input'
+import { SecretInput } from '@/components/secret-input'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -31,7 +32,7 @@ export function Rows({ rows, narrow }: { rows: AIRequest['rows']; narrow?: boole
 					key={i}
 					className={cn(
 						'grid gap-x-3 gap-y-0.75 px-3.25 py-2.25 not-first:border-t not-first:border-line',
-						!narrow && 'sm:grid-cols-[minmax(110px,190px)_1fr]',
+						!narrow && 'sm:grid-cols-ai-change',
 					)}
 				>
 					<dt className="text-ink-3 wrap-anywhere">{x.label}</dt>
@@ -162,6 +163,7 @@ export function RequestBody({
 		onSettled: settled,
 	})
 	const who = whoAsks(r)
+	const me = useMe().data?.user.email
 	if (r.state === 'running') return <Steps r={r} />
 	if (r.state === 'failed')
 		return (
@@ -176,7 +178,8 @@ export function RequestBody({
 		return (
 			<>
 				<Note tone={r.undoneAt ? 'off' : 'ok'}>
-					<b className="font-name">{r.undoneAt ? 'Undone.' : 'Done.'}</b> Approved by {r.decidedBy}
+					<b className="font-name">{r.undoneAt ? 'Undone.' : 'Done.'}</b> Approved by{' '}
+					{r.decidedBy === me ? 'you' : r.decidedBy}
 					{r.decidedAt && `, ${when(r.decidedAt)}`}.
 				</Note>
 				{r.canUndo && !r.undoneAt && r.mayDecide && (
@@ -194,7 +197,7 @@ export function RequestBody({
 				<b className="font-name">
 					{
 						{
-							declined: `Declined by ${r.decidedBy}.`,
+							declined: `Declined by ${r.decidedBy === me ? 'you' : r.decidedBy}.`,
 							withdrawn: `${who} took it back.`,
 							expired: 'Nobody decided it in a week, so it ended.',
 						}[r.state]
@@ -245,17 +248,15 @@ export function RequestBody({
 							key={n}
 							className={cn(
 								'grid items-center gap-2.5 rounded-lg border border-line-strong px-3.25 py-2.75',
-								!narrow && 'sm:grid-cols-[1fr_minmax(180px,280px)]',
+								!narrow && 'sm:grid-cols-ai-secret',
 							)}
 						>
 							<label htmlFor={`${id}-${n}`} className="min-w-0 text-more">
 								<b className="font-name wrap-anywhere">{n}</b>
 								<small className="block text-note text-ink-3">Type it here. The AI never sees it.</small>
 							</label>
-							<Input
-								{...noAutofill}
+							<SecretInput
 								id={`${id}-${n}`}
-								type="password"
 								value={secrets[n] ?? ''}
 								onChange={(e) => setSecrets((s) => ({ ...s, [n]: e.target.value }))}
 							/>
@@ -338,6 +339,7 @@ export function RequestCard({
 	onAsk?: () => void
 }) {
 	const id = useId()
+	const me = useMe().data?.user.email
 	return (
 		<article
 			aria-labelledby={id}
@@ -358,7 +360,7 @@ export function RequestCard({
 				<b className="font-name text-ink">{whoAsks(r)}</b>
 				<span title={when(r.createdAt)}>
 					asks · {agoTiny(r.createdAt)}
-					{r.source === 'mcp' && r.person && ` · for ${r.person}`}
+					{r.source === 'mcp' && r.person && r.person !== me && ` · for ${r.person}`}
 				</span>
 				{r.project && !narrow && (
 					<Go

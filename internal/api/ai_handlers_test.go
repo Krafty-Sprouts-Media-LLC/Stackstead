@@ -701,3 +701,37 @@ func TestAI_WhatFailsIsPutBack(t *testing.T) {
 		t.Fatalf("memory = %d after it failed", b)
 	}
 }
+
+// A connection that sees only some apps asks about those alone.
+func TestAI_AKeyForSomeAppsAsksAboutThoseOnly(t *testing.T) {
+	e := newHealthyEnv(t)
+	c, ws := e.admin()
+	project, _, _, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	if code, out := e.do(c, "POST", base+"/projects", map[string]any{"name": "Hidden"}); code != 201 {
+		t.Fatalf("another app = %d %v", code, out)
+	}
+	e.do(c, "PUT", base+"/mcp", map[string]any{"enabled": true})
+	code, out := e.do(c, "POST", base+"/tokens", map[string]any{"name": "some", "scope": "mcp", "projectIds": []any{project}, "mayAsk": true})
+	if code != 200 {
+		t.Fatalf("key = %d %v", code, out)
+	}
+	cs := e.aiClient(t, out["token"].(string))
+	if _, text, ok := aiCall(t, cs, "request_changes", ask("restart", map[string]any{"app": "Hidden"})); ok {
+		t.Fatalf("asked about an app it does not see: %s", text)
+	}
+	if _, text, ok := aiCall(t, cs, "request_changes", ask("set_server", map[string]any{"server": "nope", "name": "x"})); ok || strings.Contains(text, "main-01") {
+		t.Fatalf("asked about a server, or read its name: %s", text)
+	}
+	if _, text, ok := aiCall(t, cs, "request_changes", ask("set_branch", map[string]any{"app": "Booking", "branch": "next"})); !ok {
+		t.Fatalf("its own app: %s", text)
+	}
+	// Narrowed to looking, its next call is refused.
+	id := out["id"].(string)
+	if code, out := e.do(c, "PUT", base+"/tokens/"+id+"/access", map[string]any{"projectIds": []any{project}, "mayAsk": false}); code != 200 {
+		t.Fatalf("change access = %d %v", code, out)
+	}
+	if _, text, ok := aiCall(t, cs, "request_changes", ask("set_branch", map[string]any{"app": "Booking", "branch": "later"})); ok || !strings.Contains(text, "only looks") {
+		t.Fatalf("after narrowing it: %s", text)
+	}
+}

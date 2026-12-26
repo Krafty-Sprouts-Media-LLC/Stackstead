@@ -1,7 +1,7 @@
 // AI (redesign/3-2-0-ai): what AIs ask to change and wait for, how one connects, what it may ask
 // for, and what it did. The AI never acts by itself: every change waits here for a person.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
 	aiChangesQuery,
@@ -13,6 +13,7 @@ import {
 } from '@/api/ai'
 import { lookedAt, mcpCallsQuery } from '@/api/mcp'
 import { useOptionalAssistant } from '@/assistant/useAssistant'
+import { useMe } from '@/auth/session'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { PageHead, PanelBar, PanelNote } from '@/components/page-head'
@@ -41,17 +42,23 @@ export function AIPage({ tab }: { tab?: AITab }) {
 	const w = useCurrentWorkspace()
 	const requests = useQuery(aiRequestsQuery(w.id))
 	const waiting = (requests.data ?? []).filter((r) => r.state === 'waiting').length
+	const tabs = useRef<HTMLElement>(null)
+	// On a phone the row scrolls: the tab that is open is always in sight.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: when the tab changes
+	useEffect(() => {
+		tabs.current?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+	}, [tab])
 	return (
 		<div className="@container/page tracking-body">
 			<PageHead title="AI" />
-			<nav aria-label="AI" className="-mt-1 mb-5 flex gap-1 overflow-x-auto border-b border-line">
+			<nav ref={tabs} aria-label="AI" className="-mt-1 mb-5 flex gap-1 overflow-x-auto border-b border-line">
 				{TABS.map(([k, label]) => (
 					<Go
 						key={k}
 						href={`/${w.id}/ai${k ? `/${k}` : ''}`}
 						aria-current={k === (tab ?? '') ? 'page' : undefined}
 						className={cn(
-							'-mb-px flex items-center gap-2 border-b-2 px-3 py-2.5 font-name whitespace-nowrap max-sm:px-1.75 max-sm:text-more',
+							'-mb-px flex items-center gap-2 border-b-2 px-3 py-2.5 font-name whitespace-nowrap max-sm:px-1.25 max-sm:text-more',
 							k === (tab ?? '') ? 'border-brand text-brand' : 'border-transparent text-ink-2 hover:text-ink',
 						)}
 					>
@@ -246,6 +253,7 @@ function MayTab() {
 function DidTab() {
 	const w = useCurrentWorkspace()
 	const settled = useSettled(w.id)
+	const me = useMe().data?.user.email
 	const [show, setShow] = useState<'changes' | 'all'>('changes')
 	const requests = useQuery(aiHistoryQuery(w.id))
 	const calls = useQuery({ ...mcpCallsQuery(w.id), enabled: show === 'all' })
@@ -286,7 +294,7 @@ function DidTab() {
 					{list.map(({ at, key, r, c }) => (
 						<li
 							key={key}
-							className="grid grid-cols-[auto_1fr_auto] items-center gap-3.5 border-t border-line px-5.5 py-3.25 max-sm:px-4"
+							className="grid grid-cols-ai-did items-center gap-3.5 border-t border-line px-5.5 py-3.25 max-sm:px-4"
 						>
 							{r?.project ? (
 								<AppTile name={r.project} mark />
@@ -299,7 +307,7 @@ function DidTab() {
 									{r
 										? `${whoAsks(r)} · ${agoTiny(at)}${
 												r.decidedBy
-													? ` · ${r.state === 'declined' ? 'declined' : 'approved'} by ${r.decidedBy}`
+													? ` · ${r.state === 'declined' ? 'declined' : 'approved'} by ${r.decidedBy === me ? 'you' : r.decidedBy}`
 													: ''
 											}`
 										: `${c.client || c.key} · ${agoTiny(at)}`}

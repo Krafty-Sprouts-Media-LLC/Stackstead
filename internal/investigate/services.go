@@ -27,6 +27,7 @@ import (
 type ServiceLine struct {
 	ID          uuid.UUID `json:"id"`
 	Name        string    `json:"name"`
+	App         string    `json:"app"`
 	Environment string    `json:"environment"`
 	Kind        string    `json:"kind"`
 	State       string    `json:"state"`
@@ -117,7 +118,7 @@ func (d Deps) reasonCleaner(ctx context.Context, tx pgx.Tx, c actions.Call, svc 
 func registerServices(reg *actions.Registry, d Deps) {
 	reg.RegisterQuery(actions.Query{
 		Name:        "list_services",
-		Description: "List the projects' environments and services you can see, each with its state and kind (app or database). Start here to find a service's name.",
+		Description: "List the services (an app's parts and databases) you can see, each with its app, environment, state and kind. Start here to find an app's and a service's name.",
 		MinRole:     tenancy.RoleViewer, Input: struct{}{},
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (any, error) {
 			list, err := visibleServices(ctx, tx, c)
@@ -128,7 +129,7 @@ func registerServices(reg *actions.Registry, d Deps) {
 			for _, t := range list {
 				var state string
 				_ = tx.QueryRow(ctx, `select status from services where id = $1`, t.ID).Scan(&state)
-				out = append(out, ServiceLine{ID: t.ID, Name: t.Name, Environment: t.Environment, Kind: t.Kind, State: state})
+				out = append(out, ServiceLine{ID: t.ID, Name: t.Name, App: t.App, Environment: t.Environment, Kind: t.Kind, State: state})
 			}
 			return map[string]any{"services": out}, nil
 		},

@@ -153,7 +153,7 @@ describe('Waiting for you', () => {
 		)
 		expect((await card('Failed')).getByText(/It was put back/)).toBeVisible()
 		const c = await card('Done')
-		expect(c.getByText(/Approved by k@example.com/)).toBeVisible()
+		expect(c.getByText(/Approved by/)).toBeVisible()
 		await userEvent.click(c.getByRole('button', { name: 'Undo' }))
 		await waitFor(() => expect(calls.some((x) => x.path.endsWith('/c/undo'))).toBe(true))
 	})

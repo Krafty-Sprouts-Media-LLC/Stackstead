@@ -12,7 +12,14 @@ describe('AI clients on the installation', () => {
 		const calls = mockApi({
 			'GET /api/v1/setup/status': { body: { needed: false } },
 			'GET /api/v1/me': { body: ME },
-			[`GET ${W}/mcp`]: { body: { enabled: true, installationEnabled: true, address: 'https://panel.example.com/mcp', canSwitch: true } },
+			[`GET ${W}/mcp`]: {
+				body: {
+					enabled: true,
+					installationEnabled: true,
+					address: 'https://panel.example.com/mcp',
+					canSwitch: true,
+				},
+			},
 			'PUT /api/v1/platform/mcp': { body: { enabled: false } },
 		})
 		renderAt('/w1/control/settings?sec=ai')

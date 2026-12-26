@@ -443,7 +443,7 @@ function Connected() {
 					{list.map((t) => (
 						<li
 							key={t.id}
-							className="grid items-center gap-x-3.5 gap-y-2 border-t border-line px-5.5 py-3.25 max-sm:px-4 sm:grid-cols-[1fr_1fr_auto]"
+							className="grid items-center gap-x-3.5 gap-y-2 border-t border-line px-5.5 py-3.25 max-sm:px-4 sm:grid-cols-ai-client"
 						>
 							<div className="min-w-0">
 								<b className="block font-name wrap-anywhere">{t.name}</b>

@@ -111,6 +111,16 @@ func (e *alreadyError) Error() string { return e.msg }
 
 func already(format string, a ...any) error { return &alreadyError{fmt.Sprintf(format, a...)} }
 
+// everything refuses a call that sees only some apps, for a change that is
+// about none of them: a server, a new app, a move.
+func (p *Plan) everything(ctx context.Context) error {
+	all, _, err := projects.VisibleTo(ctx, p.tx, p.call)
+	if err == nil && !all {
+		err = actions.Invalid("This needs a connection that sees every app; this one sees only some.")
+	}
+	return err
+}
+
 // words joins names as people say them: a, b and c.
 func words(names []string) string {
 	switch len(names) {

@@ -72,3 +72,15 @@ func TestHandler_EmbeddedDistLoads(t *testing.T) {
 		t.Fatal("no handler for the embedded dashboard")
 	}
 }
+
+// The dashboard is never shown inside another page, and a well-known address
+// it does not have is not answered with a page (#334).
+func TestDashboardIsNotFramed(t *testing.T) {
+	h := handlerFS(fstest.MapFS{"index.html": {Data: []byte("<html>")}})
+	if code, _, hd := get(t, h, "GET", "/connect-ai"); code != 200 || hd.Get("X-Frame-Options") != "DENY" || hd.Get("Content-Security-Policy") != "frame-ancestors 'none'" {
+		t.Fatalf("page = %d %v", code, hd)
+	}
+	if code, _, _ := get(t, h, "GET", "/.well-known/openid-configuration"); code != 404 {
+		t.Fatalf("a well-known address it does not have = %d", code)
+	}
+}

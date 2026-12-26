@@ -145,6 +145,9 @@ type server struct {
 
 // server finds a server by name or id.
 func (p *Plan) server(ctx context.Context, name string) (server, error) {
+	if err := p.everything(ctx); err != nil {
+		return server{}, err
+	}
 	rows, err := p.tx.Query(ctx, `select id, name from servers where workspace_id = $1 and removed_at is null order by lower(name)`, p.call.WorkspaceID)
 	if err != nil {
 		return server{}, err
@@ -288,6 +291,8 @@ func snoozeAlert(ctx context.Context, p *Plan, in snoozeInput) error {
 		if _, err := p.part(ctx, PartInput{App: s.ProjectID.String(), Environment: envName(ctx, p.tx, s.EnvironmentID), Part: s.ID.String()}); err != nil {
 			return err
 		}
+	} else if err := p.everything(ctx); err != nil {
+		return err
 	}
 	if in.Until == "mute" {
 		p.title("Mute the alert “%s”", title)
@@ -371,6 +376,9 @@ type dokployInput struct {
 }
 
 func moveFromDokploy(ctx context.Context, p *Plan, in dokployInput) error {
+	if err := p.everything(ctx); err != nil {
+		return err
+	}
 	var id uuid.UUID
 	var project *uuid.UUID
 	var name, state string

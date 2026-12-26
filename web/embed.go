@@ -42,6 +42,12 @@ func handlerFS(fsys fs.FS) http.Handler {
 			_, _ = w.Write([]byte(`{"error":{"code":"not_found","message":"There is no such API address. Check the path and version (/api/v1/...)."}}`))
 			return
 		}
+		if strings.HasPrefix(p, "/.well-known/") {
+			// Programs look here for documents that exist or not: an AI client
+			// finds how to sign in this way (#334), and must not be given a page.
+			http.NotFound(w, r)
+			return
+		}
 		name := strings.TrimPrefix(p, "/")
 		if name != "" && name != "index.html" {
 			if _, err := fs.Stat(fsys, name); err == nil {
@@ -65,6 +71,11 @@ func handlerFS(fsys fs.FS) http.Handler {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
+		// Never inside another page: a person approves changes here, and must
+		// see what they press.
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "same-origin")
 		_, _ = w.Write(index)
 	})
 }

@@ -52,6 +52,7 @@ function api(
 		'GET /api/v1/me': { body: { user: ME.user, workspaces: [{ id: 'w1', name: 'Harbour & Pine', role }] } },
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
 		[`GET ${W}/alerts/count`]: { body: { open: 1, outage: 1 } },
+		[`GET ${W}/ai/requests`]: { body: { requests: [] } },
 		[`GET ${W}/alerts?state=open`]: {
 			body: {
 				alerts: [
