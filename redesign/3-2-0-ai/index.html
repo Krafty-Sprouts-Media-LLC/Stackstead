@@ -17019,8 +17019,8 @@ ICONS.undo32='<path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12" transform="translat
 const tabs32=[['','Waiting for you'],['connect','Connect'],['may','What it may do'],['did','What it did']]
 VIEWS.ai=()=>{
  const tab=R.id||''
- const page={'' :waitPage32,connect:connectPage32,may:mayPage32,did:didPage32}[tab]||waitPage32
- return title8('AI')+`<nav class="tabs32" aria-label="AI">${tabs32.map(([k,l])=>`<a href="#/ai${k?'/'+k:''}" ${k===tab?'aria-current="page"':''}>${l}${!k&&waiting32().length?amount8(waiting32().length):''}</a>`).join('')}</nav>${page()}
+ const page=tab==='connect'?connectPage32():tab==='may'?mayPage32():tab==='did'?didPage32():waitPage32()
+ return title8('AI')+`<nav class="tabs32" aria-label="AI">${tabs32.map(([k,l])=>`<a href="#/ai${k?'/'+k:''}" ${k===tab?'aria-current="page"':''}>${l}${!k&&waiting32().length?amount8(waiting32().length):''}</a>`).join('')}</nav>${page}
  <aside class="demo32" aria-label="Try the drawing"><b>Try the drawing</b>${button10('new32','A new request arrives','','sm')}<button class="btn sm" data-act="fail32" aria-pressed="${ai32.fail}">Next approval fails${ai32.fail?': on':''}</button>${button10('reset32','Start again','','sm ghost')}</aside>`
 }
 function waitPage32(){
