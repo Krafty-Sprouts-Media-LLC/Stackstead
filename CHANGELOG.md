@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.10] - 2026-12-26
+
+The .env file shows every variable, and an app's page shows its own storage and version. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **The .env file shows every variable** (#2449). With every part picked it was empty when the variables went to some parts only, as in most apps with several parts. It is now grouped by where each variable goes, and saving keeps each there.
