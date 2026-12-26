@@ -107,7 +107,7 @@ function api(inGroup: boolean, extra: Record<string, Reply | ((b: unknown) => Re
 	})
 }
 
-/** Opens the deploy group panel from Settings, Deploy behaviour. */
+/** Opens the deploy group panel from Settings, New versions. */
 async function openPanel() {
 	renderAt('/w1/apps/p1/settings?sec=deploys')
 	await userEvent.click(

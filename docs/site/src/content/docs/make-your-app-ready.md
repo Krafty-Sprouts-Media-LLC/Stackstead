@@ -131,7 +131,7 @@ These are set by a person (developers and up), in [Add an app](/add-an-app/) or 
 
 - The repository and branch, or the image.
 - **Health check**: **A path answers (http)**, with the app's health path and port; for a part with no port, **A command exits with 0** or **Stays up 10 seconds (weak)** (rule 2).
-- **Release step**: the database-changes command, on the app's deploy group: Add an app asks for it under **Release step**, and later it is **Settings**, **Deploy behaviour**, **Release command** (see [Databases](/databases/#run-migrations-with-the-release-step)).
+- **Release step**: the database-changes command, on the app's deploy group: Add an app asks for it under **Release step**, and later it is **Settings**, **New versions**, **Command to run before each new version** (see [Databases](/databases/#run-migrations-with-the-release-step)).
 - Its database parts (PostgreSQL, Redis), linked to the app.
 - Variables the app needs that Stackstead doesn't set, marked secret where they are.
 - Volumes, if the app keeps files.

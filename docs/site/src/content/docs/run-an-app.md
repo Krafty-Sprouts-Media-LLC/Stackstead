@@ -25,9 +25,11 @@ An app is what you add and look after in the dashboard: its parts (the web side,
 2. Under **Where its code is**, choose **GitHub**, **Docker image**, **Compose**, or **Dokploy**. For GitHub, pick the repository. For an image or a Compose file, enter the source and choose **Read it**. From Dokploy opens the Moves page in Stackstead.
 3. Read what Stackstead proposes, change what you want different, and choose **Deploy**. [Add an app](/add-an-app/) goes through every step.
 
-The app's page opens as **Overview**, with **Deployments**, **Metrics**, **Logs**, **Terminal**, **Files**, **Variables**, **Addresses** and **Settings** in the app's own menu beside it (as tabs on a phone or a narrow window).
+The app's page opens as **Overview**, with **Deployments**, **Metrics**, **Logs**, **Terminal**, **Files** and **Database** in the app's own menu beside it, and under **Change it** its **Settings**, **Environments**, **Setup checklist**, **Variables** and **Addresses** (on a phone or a narrow window most of them are tabs, and the menu has them all).
 
-Overview puts first what needs you, as a warning with its fix, under the app's name and state. Below it, **Architecture** draws the app's parts and the links between them (a part links to another when its variables name it), as **Orbit**, **Map** or **List** (Orbit draws up to ten parts; a bigger app opens on List). Orbit's moving dots show links, not requests: **Pause animation** stops them, and they start stopped when your device asks for reduced motion. Choosing a part shows it beside the drawing with its CPU, memory and last 10 minutes; **Details** opens everything about it, such as **How to connect**, **Look inside** for a database, its backups and what changed. An app shows its first letter until you give it an icon: **Settings**, **App icon**, **Change** (owners and admins). The pin beside **Deploy** keeps the app in the menu under **Pinned apps**; the **+** there, or **Manage pins** on **Apps**, lists every app to pin. Below the drawing are the setup and backup links, **Copies and previews**, **Performance** and **What happened**.
+An app with more than one part shows its parts across the top of **Settings**, **Logs**, **Metrics**, **Terminal**, **Variables** and **Database**. Choose one there and the page is about that part; **All of** the app is the first choice where a page can show them together. The part stays chosen as you go from one of these pages to the next.
+
+Overview puts first what needs you, as a warning with its fix, under the app's name and state. Below it, **Architecture** draws the app's parts and the links between them (a part links to another when its variables name it), as **Orbit**, **Map** or **List** (Orbit draws up to ten parts; a bigger app opens on List). Orbit's moving dots show links, not requests: **Pause animation** stops them, and they start stopped when your device asks for reduced motion. Choosing a part shows it beside the drawing with its CPU, memory and last 10 minutes; **Details** opens everything about it, such as **How to connect**, **Look inside** for a database, its backups and what changed. An app shows its first letter until you give it an icon: **Settings**, **Icon**, **Change** (owners and admins). The pin beside **Deploy** keeps the app in the menu under **Pinned apps**; the **+** there, or **Manage pins** on **Apps**, lists every app to pin. Below the drawing are the setup and backup links, **Copies and previews**, **Performance** and **What happened**.
 
 ### Add a part from an image
 
@@ -112,18 +114,19 @@ Only one deploy of a part runs at a time. A second one waits, and the trigger lo
 
 ## Settings
 
-**Settings** shows one group at a time. The groups are in the menu beside the page (on a phone, press the group's name to open it), in one box with **Stop or delete** last. Under it are the app's parts: choose one for settings of its own, and the box is that part's. **Back to** the app is at the top of the menu.
+**Settings** is one page. What people most often come to do is first: give it more memory, add an address, change a password or key, go back to an earlier version, bring back older data, restart, stop. Under it is every setting in plain words. Settings few people need are folded in their group, under a line that ends in "for experts", each with its technical name (**Also called**).
 
-- **Search all settings** looks through the app and every part at once; **Open** on a result goes to its group.
-- **Changed only** shows what differs from its default, with **Reset** beside each.
+- **All of** the app has what its parts share: its name and icon (**About this app**), **New versions**, **Backups** and **Tell me when**. Choose a part at the top for what is its own: its **Size**, **Checking that it works**, **How it runs**. **Delete** is last.
+- **What do you want to change?** finds a setting by its plain name or its technical one, in the app and every part at once.
+- **Only what I changed** shows what differs from its default, with **Reset** beside each.
 - **Next deployment** or **Restarts part** beside a setting says when a change takes effect. Without either, it applies at once.
-- The app's name and description are under **General**: change them, then **Save changes**.
+- Copies of the app and previews are on **Environments**, addresses on **Addresses**, and passwords and keys on **Variables**.
 
 ## Variables
 
-The **Variables** tab lists every variable the app gets. A part picker above it shows what one part really gets: the shared variables that reach it and its own, its own winning over a shared one with the same name. Beside it, choose a **List** or a **.env file**, and **Find a variable** searches the list. **All**, **Secrets** and **Pending** (changes that wait for a deploy) narrow it; a dot marks a secret.
+The **Variables** tab lists every variable the app gets. Choose a part across the top to see what it really gets: the shared variables that reach it and its own, its own winning over a shared one with the same name. Under it, choose a **List** or a **.env file**, and **Find a variable** searches the list. **All**, **Secrets** and **Pending** (changes that wait for a deploy) narrow it; a dot marks a secret.
 
-With **Every part** picked, the **.env file** shows every variable with a plain value, grouped under headings that say where each goes, such as `# Every part` or `# Only web, worker`. Change a value and it changes there; a new line goes to the parts its heading names. A file pasted without headings changes the values of the names it has and never where they go; its new names go to every part. A line you take out stays as it is: remove a variable in the list. Secrets are never in the file.
+With **All of** the app chosen, the **.env file** shows every variable with a plain value, grouped under headings that say where each goes, such as `# Every part` or `# Only web, worker`. Change a value and it changes there; a new line goes to the parts its heading names. A file pasted without headings changes the values of the names it has and never where they go; its new names go to every part. A line you take out stays as it is: remove a variable in the list. Secrets are never in the file.
 
 The list is in groups:
 
@@ -142,7 +145,7 @@ Passwords and keys are kept as secrets: shown only as set, hidden from logs and 
 
 ## Health checks
 
-The health check decides when a new version is ready; visitors switch only after it passes. Set it under **Settings, Health & restarts**, in **Health check**:
+The health check decides when a new version is ready; visitors switch only after it passes. Set it in the part's **Settings**, under **Checking that it works**, in **How Stackstead checks it**:
 
 | Choice | It passes when |
 |---|---|
@@ -154,34 +157,34 @@ The health check decides when a new version is ready; visitors switch only after
 
 A new part starts with **Stays up 10 seconds (weak)**: a version that starts but cannot answer requests still goes live. Use **A path answers (http)** for anything with a web side.
 
-**Wait for a new version at most** is how long a new version may take to pass before the deploy fails: 5 min by default.
+**Time it gets to start** (for experts) is how long a new version may take to pass before the deploy fails: 5 min by default.
 
 ## Start after other parts
 
-A part can wait for others to be healthy before it starts. In the part's **Settings**, under **Health & restarts**, **Start after** lists the parts it waits for.
+A part can wait for others to be healthy before it starts. In the part's **Settings**, under **Checking that it works**, open the lines for experts: **Start it after** lists the parts it waits for.
 
 - When they deploy together, the part's new copies start only once those parts' new copies pass their health check. In an app's deploy, the parts it waits for deploy first.
 - If one never gets healthy, the part does not start, and the deploy says which part it waited for.
 - Parts that wait for each other are refused at the checks.
-- A Compose file's `depends_on` with `condition: service_healthy` is read as **Start after** when you import it ([Compose](/compose/)). A plain `depends_on`, and one on a database Stackstead runs (which is healthy before any part starts), orders nothing.
+- A Compose file's `depends_on` with `condition: service_healthy` is read as **Start it after** when you import it ([Compose](/compose/)). A plain `depends_on`, and one on a database Stackstead runs (which is healthy before any part starts), orders nothing.
 - The waited-for part needs a real health check (not **Stays up 10 seconds (weak)**) for "healthy" to mean something.
 
 ## Copies and graceful stop
 
-Pick the part in **Settings**, then open **Memory, CPU & copies**:
+Choose the part at the top of **Settings**. These are under **Size** and **How it runs**, some of them folded for experts:
 
-- **Copies**: more copies share traffic and keep the app up during restarts. Up to 20.
-- **CPU limit**, and **Memory**. If the app goes over its memory limit, it is restarted.
-- **Shared memory**: the size of `/dev/shm`, Docker's 64 MB unless you choose more. Headless Chrome (Puppeteer, Playwright) needs more, often 1 GB. It counts toward the memory limit.
-- **Volumes**: the list says each volume and where it is mounted. Parts of one copy that name the same volume share it; one mounted **read-only** can only read it, so one part can write a folder the others only read. Volumes and read-only come from Add an app, a Compose file (`:ro`), or the assistant.
+- **Copies running at once**: more copies share traffic and keep the app up during restarts. Up to 20.
+- **Memory**, and **Processor**. If the part goes over its memory, it is restarted. **Give it more memory** at the top of Settings shows what it uses now and at its highest beside the choices.
+- **Memory for a built-in browser**: the size of `/dev/shm`, Docker's 64 MB unless you choose more. Headless Chrome (Puppeteer, Playwright) needs more, often 1 GB. It counts toward the memory limit.
+- **Folders it keeps**: the list says each volume and where it is mounted. Parts of one copy that name the same volume share it; one mounted **read-only** can only read it, so one part can write a folder the others only read. Volumes and read-only come from Add an app, a Compose file (`:ro`), or the assistant.
   - **Sharing, for apps with workers.** A web part, its workers and its scheduler can name the same volume (say `media`) and see the same files. A volume is kept on a server, so the parts that share one must run on the same server. A part with more than one copy that writes to a volume gets a warning at deploy: most apps expect to be the only writer.
   - **Backups and restores.** Each part backs up the volumes it has, so a shared volume is in each of their backups; the files are sent once, since only changes are sent. Restoring one part's volume and applying it switches every part that shares the volume, and the dialog names them first.
-- **No downtime**: on by default, so the new copy starts next to the old one. Turn it off only for apps that must never run twice, such as one using a SQLite file or a lock. Then Stackstead stops the old copy before starting the new one: a few seconds of downtime on each deploy.
-- **Time to finish before stopping** (under **Health & restarts**): how long a copy gets to finish open requests after it is asked to stop, before it is stopped hard. 30 s by default.
+- **Change versions without a break**: on by default, so the new copy starts next to the old one. Turn it off only for apps that must never run twice, such as one using a SQLite file or a lock. Then Stackstead stops the old copy before starting the new one: a few seconds of downtime on each deploy.
+- **Time to finish before it stops**: how long a copy gets to finish open requests after it is asked to stop, before it is stopped hard. 30 s by default.
 
 ## Stop and start an app
 
-**Owners and admins** can stop an app without deleting it: open the app, press the **More** button (the three dots), and choose **Stop**. To stop one part only, choose it in the app's **Settings**, then **Stop** under its last group.
+**Owners and admins** can stop an app without deleting it: open the app, press the **More** button (the three dots), and choose **Stop**; **Stop the whole app** at the top of its **Settings** does the same. To stop one part only, choose it at the top of **Settings**, then **Stop** beside the other things to do.
 
 - Every part stops, the databases last. Each has its own stop time, up to 2 minutes, to finish.
 - Settings, variables, files, databases, addresses and backups are kept.
@@ -192,7 +195,7 @@ Pick the part in **Settings**, then open **Memory, CPU & copies**:
 
 ## Published ports
 
-Web traffic reaches the app through its address. For traffic that is not web, such as SMTP or MQTT, **Settings, Visitors** lists **Published ports**: ports opened on the server straight to the part, around the web proxy. Ports 80 and 443 belong to the web proxy; add an address instead on the **Addresses** tab (**Its addresses**, **Open Addresses**).
+Web traffic reaches the app through its address. For traffic that is not web, such as SMTP or MQTT, the part's **Settings**, **How it runs**, has **Doors that are not a website** among its lines for experts: ports opened on the server straight to the part, around the web proxy. Ports 80 and 443 belong to the web proxy; add an address instead on the **Addresses** tab (**Its addresses**, **Open Addresses**).
 
 ## Logs
 
@@ -200,18 +203,18 @@ The **Logs** page is one stream of the app's output, newest line first, with its
 
 - **Search logs**: matched as it is written, never as a pattern. Press Enter.
 - **When**: **Live** (new lines as they happen, with **Pause**), **The last hour**, **The last 24 hours** or **The last 7 days**. Choose a bar above the lines to see only its time; **Full range** goes back.
-- **Part**, with counts. All parts are shown until you choose one, so a worker's lines and the web part's read together, each line named for its part.
+- **The parts across the top**. All of the app is shown until you choose one, so a worker's lines and the web part's read together, each line named for its part. A part that wrote errors in what is shown says how many.
 - **Level**: **Errors**, **Warnings** or **Info**, guessed from the words in each line.
 
 **Save search** keeps a search with its part and level in your browser, up to five per app; **Clear** takes the filters off. Choose a line for **Log context**: the lines around it, with **Copy link**, **Copy lines** and **Ask why**. Lines from a copy that has since stopped are kept and marked. The download button copies or saves what is shown. Servers keep each app's output for 14 days (up to 500 MB a day per app). A link from an alert opens the page at the moment the problem started. **Search anything** (Ctrl K) searches the last 24 hours of every app's logs from three characters.
 
-Performance, the timeline and each part's use are under the lines: it is the same page as **Metrics**, with the logs first.
+Performance, the timeline and each part's use are under the lines. Choose a stop or a deploy there, or a point on the chart, and the lines show the five minutes either side of it.
 
 Secret values are replaced with `••••` before they leave the control server. Viewers do not get this page: output can contain personal data or secrets the app prints.
 
 ## Files
 
-The **Files** tab shows what is kept in each of the app's volumes, the places its data lives between deploys. The volumes come first; choose one to open its folders.
+The **Files** tab shows what is kept in each of the app's volumes, the places its data lives between deploys. With more than one, they are across the top; choose one to open its folders.
 
 - **Anyone who sees the app** lists names, kinds and sizes. Nothing inside a file is shown to them.
 - **Developers and up** open text files (up to 1 MB), save changes in place, make folders, rename and delete. They also **upload** a file of any size and **download** a file, or a folder as a `.tar.gz`. Each change is in Activity with its volume and path, never its contents. A download is not recorded in Activity.
@@ -242,9 +245,8 @@ The port is open only while SFTP is on. A firewall in front of the server, such 
 The **Metrics** page puts what happened beside the numbers:
 
 - **Performance**: requests, response time, error rate, uptime and memory over 1 hour, 24 hours, 7 days or 30 days. A deploy or a stop is a mark on the chart.
-- **Timeline**: the deploys and the copies that stopped in that time, with their exit code. Choose one, or a point on the chart, and the logs below show the five minutes either side of it.
-- **Logs**: the same lines as the **Logs** page.
-- **Resource use by part**: each part's CPU, its memory against its limit, and its restarts today. Open a part's charts for its CPU and memory with the highest reading beside the average, so a short spike still shows on a long range, and for a part with a site its client (4xx) and server (5xx) errors and its response times (the median and the slowest 5%).
+- **Timeline**: the deploys and the copies that stopped in that time, with their exit code. Choose one, or a point on the chart, and **Logs** opens at that moment.
+- **Resource use by part**: each part's CPU, its memory against its limit, and its restarts today. Choose a part, here or across the top, for its own charts: its CPU and memory with the highest reading beside the average, so a short spike still shows on a long range, and for a part with a site its client (4xx) and server (5xx) errors and its response times (the median and the slowest 5%).
 
 Charts keep a point a minute for 7 days and a point an hour for 30 days. The dashed line is the time before: the same hour yesterday, or the 24 hours, 7 days or 30 days before. It answers "is this normal?". Choose its name under the chart to hide it.
 
@@ -264,7 +266,7 @@ Each deployment keeps a snapshot of its image and settings, so any of them can b
 
 An app can have more than one copy of itself, such as production and staging, each with its own addresses, variables and private network on one server. The copy switch under the app's name lists them: each says which branch it follows and which commit is live. Choose one and every tab shows that copy.
 
-**Every copy and preview**, under **Copies and previews** on Overview, opens the app's **Environments**: every copy, with its state, branch, live commit, address and server, and the app's previews from pull requests with their rules.
+**Every copy and preview**, under **Copies and previews** on Overview, opens the app's **Environments**: every copy, with its state, branch, live commit, address and server, and the app's previews from pull requests. **Change** beside the previews opens their rules: whether each pull request gets one, what it is copied from, its password, how many at once.
 
 Owners and admins add one with **Add a copy** at the foot of that list (**Add a copy, like staging** while the app has only production).
 
@@ -281,7 +283,7 @@ Production is a **stored mark** on the app, not a name. The copy with the globe 
 
 - **A new app's first copy** is production. Apps that existed before kept the copy that was named `production`, or else their oldest copy, so nothing changed for them.
 - **If the production copy is deleted**, the mark moves to the app's oldest remaining copy.
-- **Only an owner moves it:** **Settings, Notifications, Production is**, choose the copy. Admins and developers see it and the words "Only an owner changes it." Choosing the copy that already is production changes nothing. Activity records the change.
+- **Only an owner moves it:** **Settings**, **Tell me when**, and among its lines for experts **Which copy is the real one**, choose the copy. Admins and developers see it and the words "Only an owner changes it." Choosing the copy that already is production changes nothing. Activity records the change.
 
 What the mark decides: whose outages wake people (every other copy is quiet unless you make it **as loud as production**, see [Alerts](/alerts-and-uptime/)), which copy **Run it anyway** treats as production in a terminal ([Terminals](/terminals/)), which copy Logs and a deleted app's restore open first, and which copy the copy switch puts first.
 
@@ -289,7 +291,7 @@ What the mark decides: whose outages wake people (every other copy is quiet unle
 
 A part with a schedule is not kept running: it starts for each run and stops when the command exits.
 
-1. In **Settings**, choose the part, and under **How it runs** set **Run on a schedule**.
+1. In **Settings**, choose the part at the top, and under **How it runs** set **Run it only at certain times**.
 2. Write a five-field cron, like `0 3 * * *` for every day at 03:00 UTC. Schedules are always read in UTC, whatever the server's own time zone.
 3. The change is staged. Deploy it.
 

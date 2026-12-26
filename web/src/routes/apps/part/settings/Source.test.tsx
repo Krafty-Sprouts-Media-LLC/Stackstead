@@ -1,4 +1,4 @@
-// "Where app comes from" (#885): the panel opened from Settings, Code & build.
+// "Where app comes from" (#885): the panel opened from Settings, New versions.
 // Picking an image shows the image and its tag in the panel and changes nothing
 // until Save; Deploy now appears only after a save that left an image set; the
 // repository rows show owner/name with the branch under it.
@@ -99,7 +99,7 @@ function api(active: 'registry' | 'git', extra: Record<string, Reply | ((b: unkn
 	})
 }
 
-/** Opens the Source panel from Settings, Code & build. */
+/** Opens the Source panel from Settings, New versions. */
 async function openPanel() {
 	renderAt('/w1/apps/p1/settings?sec=code')
 	await userEvent.click(await screen.findByRole('button', { name: 'Change Comes from' }))

@@ -239,7 +239,7 @@ describe("An app's limits in Notifications", () => {
 	it('shows each limit as a line, with Change and Remove, and Add a limit', async () => {
 		api('developer', limits)
 		renderAt('/w1/apps/telema/settings?sec=notify')
-		const sec = await screen.findByRole('region', { name: 'Notifications' })
+		const sec = await screen.findByRole('region', { name: 'Tell me when' })
 		expect(
 			await within(sec).findByText('Requests above 580 a minute for 5 minutes, Tell me today'),
 		).toBeInTheDocument()
@@ -257,7 +257,7 @@ describe("An app's limits in Notifications", () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?sec=notify')
-		const sec = await screen.findByRole('region', { name: 'Notifications' })
+		const sec = await screen.findByRole('region', { name: 'Tell me when' })
 		await userEvent.click(await within(sec).findByRole('button', { name: 'Add a limit' }))
 		const dialog = await screen.findByRole('dialog')
 		expect(within(dialog).getByLabelText('Limit')).toHaveValue('')
@@ -358,7 +358,7 @@ describe('Move production', () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?sec=notify')
-		const sec = await screen.findByRole('region', { name: 'Notifications' })
+		const sec = await screen.findByRole('region', { name: 'Tell me when' })
 		await userEvent.click(await within(sec).findByRole('button', { name: 'Move production' }))
 		const dialog = await screen.findByRole('dialog')
 		expect(await within(dialog).findByText(/Point it to web-production.shop.app first/)).toBeInTheDocument()
@@ -373,7 +373,7 @@ describe('Move production', () => {
 	it('below owner, production is shown and not moved', async () => {
 		api('admin', two)
 		renderAt('/w1/apps/telema/settings?sec=notify')
-		const sec = await screen.findByRole('region', { name: 'Notifications' })
+		const sec = await screen.findByRole('region', { name: 'Tell me when' })
 		expect(await within(sec).findByText('production')).toBeInTheDocument()
 		expect(within(sec).queryByRole('button', { name: 'Move production' })).not.toBeInTheDocument()
 	})
@@ -392,7 +392,7 @@ describe('Move production', () => {
 		}
 		api('owner', one)
 		renderAt('/w1/apps/telema/settings?sec=notify')
-		const sec = await screen.findByRole('region', { name: 'Notifications' })
+		const sec = await screen.findByRole('region', { name: 'Tell me when' })
 		expect(await within(sec).findByText('None')).toBeInTheDocument()
 		expect(within(sec).getByRole('button', { name: 'Move production' })).toBeInTheDocument()
 	})

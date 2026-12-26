@@ -255,7 +255,7 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		WriteError(w, err, s.Logf)
 		return
 	} else if on {
-		WriteError(w, &Error{Status: http.StatusConflict, Code: "builds_on_github", Message: app + " builds on GitHub, so its production parts are deployed by its GitHub workflow, which signs in with GitHub. Remove the Stackstead deploy step that uses this token, or change where the app builds (Settings, Code & build)."}, s.Logf)
+		WriteError(w, &Error{Status: http.StatusConflict, Code: "builds_on_github", Message: app + " builds on GitHub, so its production parts are deployed by its GitHub workflow, which signs in with GitHub. Remove the Stackstead deploy step that uses this token, or change where the app builds (Settings, New versions)."}, s.Logf)
 		return
 	}
 	s.runDeploy(w, r, t.WorkspaceID, actor, in, &t, wait)

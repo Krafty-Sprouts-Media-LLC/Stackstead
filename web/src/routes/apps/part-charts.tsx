@@ -1,13 +1,11 @@
-// One part's own charts on the Metrics tab, V7: the part pills, then cards in the same style as
+// One part's own charts on the Metrics tab, V7: cards in the same style as
 // the page's top half (metric-card.tsx), read over the page's one time control. A part gets
 // the charts it has: requests, failures and response time only when it is reached over HTTP,
 // else one plain line says why; CPU and memory always, memory against the same limit
 // "Resource use by part" shows.
-import { useNavigate } from '@tanstack/react-router'
 import type { MapPart } from '@/api/app-map'
 import type { ServiceMetrics } from '@/api/observe'
 import type { MetricsRange } from '@/api/types'
-import { Seg } from '@/components/seg'
 import { when } from '@/lib/format'
 import type { Entry } from '@/routes/apps/deploy-entries'
 import {
@@ -28,36 +26,24 @@ import { findSpike, type LimitMeasure } from '@/routes/apps/part/spike'
 /** The part's charts. `m` is the page's reading of this part over its range; `against` draws the dashed earlier line. */
 export function PartCharts({
 	part,
-	parts,
 	m,
 	range,
 	against,
 	deploys,
-	href,
 	environmentId,
 	canSet,
 	onSuggest,
 }: {
 	part: MapPart
-	/** Every part with charts, for the pills. */
-	parts: MapPart[]
 	m: ServiceMetrics | undefined
 	range: MetricsRange
 	against: boolean
 	deploys: Entry[]
-	/** The Metrics tab's address, to choose another part (?part=). */
-	href: string
 	environmentId?: string
 	/** Whether this person may suggest an alert (a developer or more). */
 	canSet: boolean
 	onSuggest: (d: LimitDraft) => void
 }) {
-	const navigate = useNavigate()
-	const go = (name: string) => {
-		const u = new URL(href, 'http://x')
-		u.searchParams.set('part', name)
-		navigate({ href: `${u.pathname}${u.search}` })
-	}
 	const axis = axisOf(range)
 	const at = atOf(m)
 	const to = m?.times.length ? Date.parse(m.times[m.times.length - 1]) : Date.now()
@@ -82,8 +68,8 @@ export function PartCharts({
 	const p50 = last(m?.p50Ms?.avg)
 	const p95 = last(m?.p95Ms?.avg)
 	const stops = m?.deaths ?? []
-	// A spike on a chart of this part: what happened and Suggest an alert. The page's top half
-	// already says it for the site's requests, so those are not said twice.
+	// A spike on a chart of this part: what happened and Suggest an alert. The page itself
+	// says it for the site's requests, so those are not said twice.
 	const topWeb = part.role === 'web' && part.public
 	const readings: Partial<Record<LimitMeasure, (number | null)[]>> = {
 		requests: topWeb ? [] : perMin(req?.sum),
@@ -106,20 +92,7 @@ export function PartCharts({
 
 	return (
 		<section data-match="m7-part-sec" aria-label={`${part.name}, its own`}>
-			<div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
-				<h2 className="flex items-center gap-1.75 text-h2 leading-snug font-panel tracking-panel">
-					{part.name}, its own
-				</h2>
-				{parts.length > 1 && (
-					<Seg
-						label="Part"
-						small
-						value={part.name}
-						options={parts.map((p) => [p.name, p.name] as [string, string])}
-						onChange={go}
-					/>
-				)}
-			</div>
+			<h2 className="mb-3.5 text-h2 leading-snug font-panel tracking-panel">{part.name}, its own</h2>
 			{m && !req && (
 				<p data-match="m7-nohttp" className="mb-3.5 text-ui text-ink-3">
 					{part.name} is not reached over the web, so it has no request, failure or response time charts.

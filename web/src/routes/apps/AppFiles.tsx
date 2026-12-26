@@ -1,6 +1,6 @@
 // An app's Files, v10 (redesign/v10 interiors.js tabFiles7 over v7's tools7.js), on the
 // Files API (#815, internal/api/files_handlers.go): the folders the app keeps on its
-// server (its parts' volumes) as buttons in a row; the chosen one in a panel with find,
+// server (its parts' volumes) across the top, as every page chooses; the chosen one in a panel with find,
 // New folder and Upload; a file opens beside the list (a text file to edit and save).
 // Deleting asks first, and so does an upload that would replace a file. Under it, a panel
 // with SFTP for that volume (SftpCard.tsx), a part whose files are off the server, and
@@ -36,11 +36,11 @@ import {
 import { Confirm } from '@/components/confirm'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
-import { PlaceButton, Places } from '@/components/places'
 import { say } from '@/components/toast7'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { clock, day, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { Choice, ChoiceBar, ChoiceMark } from '@/routes/apps/part-bar'
 import { envVarsQuery } from '@/routes/services/queries'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 import { SftpCard } from './SftpCard'
@@ -251,19 +251,24 @@ export function AppFiles({ p, env }: { p: Project; env: Environment | undefined 
 
 	return (
 		<div data-match="files" className="grid min-w-0 grid-cols-1 gap-4">
-			{places.length > 0 && (
-				<Places cap={`On ${server}`}>
+			{places.length > 1 && (
+				<ChoiceBar label="Which files" bare>
 					{places.map((x) => (
-						<PlaceButton
+						<Choice
 							key={x.name}
 							on={x.name === place?.name}
-							mark={<Glyph name="files" size="sm" />}
+							mark={
+								<ChoiceMark>
+									<Glyph name="files" size="sm" className="text-brand" />
+								</ChoiceMark>
+							}
 							name={x.name}
-							mono
 							onClick={() => setChosen(x.name)}
-						/>
+						>
+							<span className="truncate">On {server}</span>
+						</Choice>
 					))}
-				</Places>
+				</ChoiceBar>
 			)}
 			{main}
 			{info}

@@ -13,6 +13,9 @@ export interface InsideTable {
 	sizeBytes: number
 	rows: number
 	estimated: boolean
+	/** The table as SQL names it, quoted, and its columns in order; helpers before 3.3.0 send neither (#2467). */
+	from?: string
+	columns?: { name: string; type: string; key?: boolean }[]
 }
 
 /** A question's answer. `error` is the database's own words; rows' null is NULL. */

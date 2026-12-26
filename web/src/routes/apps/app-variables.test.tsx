@@ -197,7 +197,14 @@ describe('what the list says', () => {
 		api('developer')
 		await open()
 		expect(screen.getAllByText('worker has its own').length).toBeGreaterThan(0)
-		await userEvent.click(screen.getByRole('radio', { name: 'worker' }))
+		// Only the parts that read variables are offered: the database is not.
+		const bar = within(screen.getByRole('navigation', { name: 'Which part' }))
+		expect(bar.getAllByRole('link').map((a) => a.querySelector('b')?.textContent)).toEqual([
+			'All of Telema',
+			'web',
+			'worker',
+		])
+		await userEvent.click(bar.getByRole('link', { name: /^worker/ }))
 		await screen.findByText('Its own, over the shared value')
 		expect(screen.getAllByText('LOG_LEVEL')).toHaveLength(1)
 		expect(screen.getByText('debug')).toBeInTheDocument()
@@ -663,7 +670,9 @@ describe('Edit as .env', () => {
 	it('in one part’s view, saves a changed shared value as that part’s own', async () => {
 		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
 		await open()
-		await userEvent.click(screen.getByRole('radio', { name: 'web' }))
+		await userEvent.click(
+			within(screen.getByRole('navigation', { name: 'Which part' })).getByRole('link', { name: /^web/ }),
+		)
 		await userEvent.click(screen.getByRole('radio', { name: '.env file' }))
 		const box = screen.getByRole('textbox', { name: 'The .env file' })
 		await userEvent.clear(box)

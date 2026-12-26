@@ -360,7 +360,7 @@ const projectRoute = createRoute({
 })
 
 /** An app's tabs only developers and above open (they show output, secrets or controls). */
-const DEV_TABS = new Set(['logs', 'terminal', 'variables', 'domains', 'settings'])
+const DEV_TABS = new Set(['logs', 'terminal', 'database', 'variables', 'domains', 'settings'])
 
 const projectSectionRoute = createRoute({
 	getParentRoute: () => wsRoute,

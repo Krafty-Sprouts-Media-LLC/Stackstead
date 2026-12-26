@@ -99,7 +99,7 @@ Some alerts take no cause, because what happened is the cause: a disk filling up
 
 ## Your own limits
 
-An app's **Settings, Notifications** can hold limits you set: "Requests above 400 a minute for 5 minutes, Tell me today". Choose **Add a limit**, or **Suggest an alert** on a spike in Metrics.
+An app's **Settings**, **Tell me when** can hold limits you set (**My own alerts**): "Requests above 400 a minute for 5 minutes, Tell me today". Choose **Add a limit**, or **Suggest an alert** on a spike in Metrics.
 
 - **What to watch:** requests a minute, response time (half answer within), errors (the share of requests that fail with a server error), CPU or memory (a part's share of its limit). Requests, response time and errors are added up over the app's parts that serve a site, so the copy needs one.
 - **Which copy:** the one its Metrics tab showed, production by default. An alert about another copy names it ("Telema's requests on staging went above 400 a minute").
@@ -125,13 +125,13 @@ Not every alert is worth waking someone. Each one has a **level**:
 
 **Quiet hours.** Choose a window, such as 23:00 to 07:00, in your time zone. During it, Tell me today waits; at the end, what is still going on is sent once, as one message: "Overnight: 2 problems still going on". What started and ended during the night sends nothing. Wake me always comes through.
 
-**An app.** In an app's **Settings, Notifications**:
+**An app.** In an app's **Settings**, **Tell me when**:
 
-- **This app matters less**: its outages wait for the morning like Tell me today. Data at risk still wakes. For a side project whose downtime can wait.
-- **Also tell**: people for whom this app's alerts are theirs.
-- **Production is**: the copy whose outages wake people. It is a stored mark, not a name: only an owner moves it, and renaming a copy never does (see [Copies of an app](/run-an-app/#which-copy-is-production)). Every other copy (staging, a preview) is **quiet** by default and waits for the morning; you can make one **as loud as production**.
+- **It can wait for the morning**: its outages wait for the morning like Tell me today. Data at risk still wakes. For a side project whose downtime can wait.
+- **Who else is told**: people for whom this app's alerts are theirs.
+- **Which copy is the real one** (among the lines for experts): the copy whose outages wake people. It is a stored mark, not a name: only an owner moves it, and renaming a copy never does (see [Copies of an app](/run-an-app/#which-copy-is-production)). Every other copy (staging, a preview) is **quiet** by default and waits for the morning; you can make one **as loud as production**.
 
-**Where an outage goes now** is said in one sentence at the top of **Where alerts go** and of each app's Notifications. When an outage would reach nobody, it says so in the warning colour, and Overview lists it under what needs you.
+**Where an outage goes now** is said in one sentence at the top of **Where alerts go** and in each app's **Tell me when**. When an outage would reach nobody, it says so in the warning colour, and Overview lists it under what needs you.
 
 ## Quiet an alert, or turn a rule off
 
@@ -162,6 +162,6 @@ Stackstead knows when its own scheduled services run. A job that runs **inside**
 - **A channel shows Paused:** its reason is beside it (a refused token or password, a removed bot). Put it right in the side panel, then **Send test**.
 - **A slow site or a failed deploy arrived in the morning, not at night:** that is quiet hours. Only Wake me comes through at night.
 - **No "slower than usual" or "visitors stop coming" yet:** an hour needs 2 weeks of history first. Until then Slow and Errors use the fixed numbers, and Visitors stop coming is off.
-- **A staging outage did not wake you:** copies other than production are quiet by default. Make it **as loud as production** in the app's Settings, Notifications.
+- **A staging outage did not wake you:** copies other than production are quiet by default. Make it **as loud as production** in the app's **Settings**, **Tell me when**.
 - **An address shows Not checked:** it is on a private network, or the control server was cut off at the time.
 - **A check-in shows Missed though the job ran:** check the job calls the URL with `curl -fsS`, and that the server running it can reach the control server's address.

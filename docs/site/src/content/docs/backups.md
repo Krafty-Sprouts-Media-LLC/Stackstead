@@ -227,7 +227,7 @@ Stackstead checks that your backups can be restored, by itself. Each week (or mo
 
 ## When you delete an app
 
-Deleting an app (its **Settings**, **Stop or delete**, **Delete**) asks what happens to its backups. Nothing else in Stackstead brings back a deleted app, so the default keeps them.
+Deleting an app (**Delete** at the end of its **Settings**) asks what happens to its backups. Nothing else in Stackstead brings back a deleted app, so the default keeps them.
 
 - **Keep its backups for 30 days** (the default). The dialog says until when. **Backups** lists the deleted app under **Deleted apps** until then, with **Restore into a new app**. After 30 days its restore points are deleted from the storage, and Activity says so.
 - **Delete its backups now.** A second step names every restore point that goes (how many, how big, of which parts, in which storage) before anything is deleted. They are removed from the storage within a minute, and the storage frees their space at once. They cannot be restored afterwards.

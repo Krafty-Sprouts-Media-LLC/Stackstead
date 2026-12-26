@@ -53,6 +53,10 @@ export interface Line {
 	note?: ReactNode
 	/** Said under its name in place of `tip`, such as where a value comes from. */
 	hint?: ReactNode
+	/** The names developers know it by: found by the search, and said on a line for experts. */
+	also?: string
+	/** Folded under "for experts" on an app's Settings (settings-board.tsx). */
+	expert?: boolean
 	/** Move the value down when it needs more room than the label can spare. */
 	wrapValue?: boolean
 	/** For custom: the right-hand side. */

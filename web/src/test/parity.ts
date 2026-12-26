@@ -44,6 +44,7 @@ export const PARITY: Screen[] = [
 		files: [
 			'routes/apps/AppSection.tsx',
 			'routes/apps/AppTop.tsx',
+			'routes/apps/AppDatabase.tsx',
 			'routes/apps/AppDeployments.tsx',
 			'routes/apps/AppEnvironments.tsx',
 			'routes/apps/ProjectStandard.tsx',

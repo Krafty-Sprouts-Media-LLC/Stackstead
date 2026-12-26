@@ -1,22 +1,22 @@
-// An app's Terminal (redesign/v10-refresh refresh-tools.js termDesk10): the app's parts on its server as
-// buttons in a row with their state and what opens in each (a shell, psql or redis-cli; a stopped part
+// An app's Terminal (redesign/v10-refresh refresh-tools.js termDesk10): the app's parts on its server
+// across the top (part-bar.tsx) with what opens in each (a shell, psql or redis-cli; a stopped part
 // cannot be chosen), the terminal under them, with Copy 1, Copy 2 for a part that runs several copies, and
 // beside it quick commands for that kind of part (one press types one at the prompt, it does not run) and
 // what is kept. The part chosen is kept in the address as ?part=. Parts off the server (R2) are not
 // listed: there is nothing to open a shell in.
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { appMapQuery, type MapPart } from '@/api/app-map'
 import { type Environment, type Project, serviceQuery } from '@/api/apps'
 import { insideTablesQuery } from '@/api/inside'
-import { Dot } from '@/components/dot'
 import { Empty } from '@/components/empty'
 import { Glyph, type GlyphName } from '@/components/glyph'
-import { PlaceButton, Places, TermDesk, type Try } from '@/components/places'
+import { partHref } from '@/components/part-pick'
+import { TermDesk, type Try } from '@/components/places'
 import { Seg } from '@/components/seg'
 import { TerminalBox } from '@/components/terminal/Terminal'
 import type { Opened } from '@/components/terminal/useTerminal'
+import { PartBar } from '@/routes/apps/part-bar'
 import { partState } from '@/routes/apps/parts-map'
 import { useCurrentWorkspace } from '@/workspace'
 
@@ -100,7 +100,6 @@ export function TerminalTab({
 	href: string
 }) {
 	const w = useCurrentWorkspace()
-	const navigate = useNavigate()
 	const map = useQuery(appMapQuery(w.id, p.id, env?.id))
 	const parts = (map.data?.parts ?? []).filter((x) => !x.outside)
 	const open = parts.filter(canOpen)
@@ -130,11 +129,6 @@ export function TerminalTab({
 			<Empty title="Nothing is running" text="Nothing is running, so there is nothing to open a shell in." />
 		)
 
-	const go = (name: string) => {
-		const u = new URL(href, 'http://x')
-		u.searchParams.set('part', name)
-		navigate({ href: `${u.pathname}${u.search}` })
-	}
 	const set = svc.data?.liveSettings ?? svc.data?.settings
 	const health =
 		set?.health.kind === 'http'
@@ -163,7 +157,7 @@ export function TerminalTab({
 		const n = o.of ?? of
 		return `A shell inside ${chosen.name}${n > 1 ? `, copy ${o.copy ?? copy} of ${n}` : ''}. Type help.`
 	}
-	return (
+	const desk = (
 		<TermDesk
 			tries={tries}
 			onTry={(c) => type.current?.(c)}
@@ -175,20 +169,6 @@ export function TerminalTab({
 				</>
 			}
 		>
-			<Places cap="Connect to" quiet>
-				{parts.map((x) => (
-					<PlaceButton
-						key={x.id}
-						large
-						on={x.id === chosen.id}
-						disabled={!canOpen(x)}
-						mark={<Dot tone={partState(x).tone} />}
-						name={x.name}
-						end={canOpen(x) ? opens(x) : 'not running'}
-						onClick={() => go(x.name)}
-					/>
-				))}
-			</Places>
 			<TerminalBox
 				key={query}
 				short
@@ -218,5 +198,22 @@ export function TerminalTab({
 				}
 			/>
 		</TermDesk>
+	)
+	return (
+		<>
+			<PartBar
+				app={p.name}
+				parts={parts}
+				current={chosen.id}
+				href={(x) => partHref(href, x?.name)}
+				all={false}
+				may={canOpen}
+				says={(x) => ({
+					text: !canOpen(x) ? 'Not running' : opens(x) === 'shell' ? 'Opens a shell' : `Opens ${opens(x)}`,
+					tone: partState(x).tone,
+				})}
+			/>
+			{desk}
+		</>
 	)
 }

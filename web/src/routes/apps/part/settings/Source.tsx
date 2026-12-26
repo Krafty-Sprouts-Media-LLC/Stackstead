@@ -1,4 +1,4 @@
-// Where app comes from (#885): the panel opened from Settings, Code & build,
+// Where app comes from (#885): the panel opened from Settings, New versions,
 // rebuilt to the v6 settings layout. One column: the source (its GitHub
 // repository, or a ready-made image with its image, tag and registry login),
 // then how a repository is built, then Save at the bottom. Nothing changes

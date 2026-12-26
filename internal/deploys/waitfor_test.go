@@ -201,7 +201,7 @@ func TestDeploy_WaitIsSaid(t *testing.T) {
 	for _, want := range []string{
 		"web waits for installer to be healthy",
 		"Warning: web waits for installer, which has no health check, so healthy only means it kept running for 10 seconds",
-		"Warning: web's Start after names ghost, which is no part of this environment, so it does not wait for it",
+		"Warning: web's Start it after names ghost, which is no part of this environment, so it does not wait for it",
 	} {
 		if !strings.Contains(log, want) {
 			t.Fatalf("log lacks %q:\n%s", want, log)

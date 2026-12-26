@@ -219,7 +219,7 @@ export function AppEnvironments({
 					)
 				})}
 			</Panel>
-			<PreviewsSection ws={w.id} p={p} admin={admin} base={base} settings={`${base}/settings?sec=copies`} />
+			<PreviewsSection ws={w.id} p={p} admin={admin} base={base} />
 		</div>
 	)
 }

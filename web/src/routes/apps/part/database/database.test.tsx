@@ -201,8 +201,8 @@ describe('no Databases pages', () => {
 			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
 		})
 		const router = renderAt(`${SETTINGS}?sec=parts`)
-		// Its parts ends with Add a part (the v7 drawing settings7.js s7Parts); a database is one of its choices.
-		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		// Add a part is one of the things to do at the top; a database is one of its choices.
+		await userEvent.click(await screen.findByRole('button', { name: /^Add a part/ }, { timeout: 5000 }))
 		await userEvent.click(
 			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
 		)
@@ -225,7 +225,7 @@ describe('no Databases pages', () => {
 			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
 		})
 		renderAt(`${SETTINGS}?sec=parts`)
-		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		await userEvent.click(await screen.findByRole('button', { name: /^Add a part/ }, { timeout: 5000 }))
 		await userEvent.click(
 			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
 		)
@@ -251,7 +251,7 @@ describe('no Databases pages', () => {
 			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
 		})
 		renderAt(`${SETTINGS}?sec=parts`)
-		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		await userEvent.click(await screen.findByRole('button', { name: /^Add a part/ }, { timeout: 5000 }))
 		await userEvent.click(
 			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
 		)
@@ -287,7 +287,7 @@ describe('no Databases pages', () => {
 			[`POST ${W}/environments/e1/databases`]: { status: 201, body: { id: 'd1' } },
 		})
 		renderAt(`${SETTINGS}?sec=parts`)
-		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		await userEvent.click(await screen.findByRole('button', { name: /^Add a part/ }, { timeout: 5000 }))
 		await userEvent.click(
 			await within(await screen.findByRole('dialog')).findByRole('button', { name: /^Database/ }),
 		)
@@ -314,7 +314,7 @@ describe('no Databases pages', () => {
 	it('developers add a part, but a database is only for owners and admins', async () => {
 		api('developer', PG)
 		renderAt(`${SETTINGS}?sec=parts`)
-		await userEvent.click(await screen.findByRole('button', { name: 'Add a part' }, { timeout: 5000 }))
+		await userEvent.click(await screen.findByRole('button', { name: /^Add a part/ }, { timeout: 5000 }))
 		const dialog = await screen.findByRole('dialog')
 		expect(within(dialog).queryByRole('button', { name: /^Database/ })).not.toBeInTheDocument()
 	})
@@ -436,7 +436,7 @@ describe("a database part's Settings", () => {
 	it('lists linked parts with the variable each gets, and links another', async () => {
 		const calls = api('owner', PG, { [`POST ${W}/databases/d1/link`]: { body: { ok: true } } })
 		renderAt(`${SETTINGS}?part=app-db&sec=users`)
-		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
+		const linked = await screen.findByRole('region', { name: 'Who can use it' }, { timeout: 5000 })
 		// #837: one line per part, linked or not, with the variable it gets.
 		const web = await within(linked).findByRole('combobox', { name: 'web: app-db' })
 		expect(web).toHaveTextContent('Gets DATABASE_URL')
@@ -475,7 +475,7 @@ describe("a database part's Settings", () => {
 			},
 		)
 		renderAt(`${SETTINGS}?part=app-db&sec=users`)
-		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
+		const linked = await screen.findByRole('region', { name: 'Who can use it' }, { timeout: 5000 })
 		expect(
 			await within(linked).findByText('Signs in as its own user, on its own database shop_worker'),
 		).toBeInTheDocument()
@@ -504,7 +504,7 @@ describe("a database part's Settings", () => {
 			[`GET ${W}/databases/d1/links`]: { body: { links: [WEB_LINK, WORKER_LINK] } },
 		})
 		renderAt(`${SETTINGS}?part=app-db&sec=users`)
-		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
+		const linked = await screen.findByRole('region', { name: 'Who can use it' }, { timeout: 5000 })
 		expect(await within(linked).findByText('Gets DATABASE_URL at its next deploy')).toBeInTheDocument()
 		// Not linked before a deploy takes it back at once, with no question.
 		await userEvent.click(within(linked).getByRole('combobox', { name: 'worker: app-db' }))
@@ -530,7 +530,7 @@ describe("a database part's Settings", () => {
 			[`GET ${W}/databases/d1/links`]: { body: { links: [WEB_LINK, WORKER_LINK] } },
 		})
 		renderAt(`${SETTINGS}?part=app-db&sec=users`)
-		const linked = await screen.findByRole('region', { name: 'Who reaches it' }, { timeout: 5000 })
+		const linked = await screen.findByRole('region', { name: 'Who can use it' }, { timeout: 5000 })
 		await userEvent.click(await within(linked).findByRole('combobox', { name: 'worker: app-db' }))
 		await userEvent.click(await screen.findByRole('option', { name: 'Not linked' }))
 		await waitFor(() =>

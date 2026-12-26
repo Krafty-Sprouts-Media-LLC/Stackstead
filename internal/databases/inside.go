@@ -21,7 +21,11 @@ import (
 )
 
 // ErrInsideForbidden means this person may not look inside this database.
-var ErrInsideForbidden = errors.New("Only owners and admins can look inside this database. An admin can allow developers in the database's settings, under From your computer.") //nolint:staticcheck // a sentence for people
+var ErrInsideForbidden = errors.New("Only owners and admins can look inside this database. An admin can allow developers in the database's Settings: Developers may open it from their computer.") //nolint:staticcheck // a sentence for people
+
+// ErrInsideAdminsOnly is ErrInsideForbidden for ClickHouse, whose settings
+// have no From your computer to allow developers in.
+var ErrInsideAdminsOnly = errors.New("Only owners and admins can look inside this database.") //nolint:staticcheck // a sentence for people
 
 // MaxQueryText is the longest question accepted, and recorded.
 const MaxQueryText = 20000
@@ -40,13 +44,13 @@ type Inside struct {
 }
 
 // LookInside checks that the caller may look inside the database id and
-// that it is PostgreSQL, and finds its server.
+// that it is PostgreSQL or ClickHouse (#2467), and finds its server.
 func LookInside(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (Inside, error) {
 	return lookInside(ctx, tx, c, id, false)
 }
 
 // LookInsideForChanges is LookInside for Database changes, which MariaDB and
-// MySQL have too (decision 0020 section 3); their tables and questions do not.
+// MySQL have too (decision 0020 section 3) and ClickHouse does not.
 func LookInsideForChanges(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (Inside, error) {
 	return lookInside(ctx, tx, c, id, true)
 }
@@ -57,9 +61,17 @@ func lookInside(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID, ch
 		return Inside{}, err
 	}
 	if !CanLookInside(c.Actor.Role, d) {
+		if d.Engine == ClickHouse {
+			return Inside{}, ErrInsideAdminsOnly
+		}
 		return Inside{}, ErrInsideForbidden
 	}
-	if d.Engine != Postgres && (!changes || !MySQLLike(d.Engine)) {
+	// Changes are for PostgreSQL, MariaDB and MySQL; tables and questions for PostgreSQL and ClickHouse.
+	can := d.Engine == Postgres || d.Engine == ClickHouse
+	if changes {
+		can = d.Engine == Postgres || MySQLLike(d.Engine)
+	}
+	if !can {
 		return Inside{}, actions.Invalid(s.Name + " is " + EngineName(d.Engine) + ". Its Terminal tab opens its own client.")
 	}
 	in := Inside{Service: s, Ref: *Ref(s.ID.String(), d)}

@@ -1105,6 +1105,13 @@
 @utility grid-cols-ai-did {
 	grid-template-columns: auto minmax(0, 1fr) auto;
 }
+/* An app's Settings (redesign/app-settings settings.css): the parts across the top, and what to do. */
+@utility grid-cols-parts {
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+@utility grid-cols-tasks {
+	grid-template-columns: repeat(auto-fill, minmax(232px, 1fr));
+}
 @utility grid-cols-address-s {
 	grid-template-columns: auto minmax(0, 1fr) auto;
 }
@@ -1191,6 +1198,13 @@
 }
 /* An app on a server: its name, its CPU, its memory, its parts, its logs (redesign/v10 .usage81). */
 /* An app's tool pages (redesign/v10-refresh refresh.css): a page beside its shelf, and an address's facts. */
+/* An app's Database: its tables beside the one chosen, and how tall a grid grows before it scrolls (redesign/v10-refresh database.css). */
+@utility grid-cols-db {
+	grid-template-columns: clamp(195px, 19%, 248px) minmax(0, 1fr);
+}
+@utility max-h-db {
+	max-height: max(400px, 59vh);
+}
 @utility grid-cols-desk {
 	grid-template-columns: minmax(0, 1fr) 288px;
 }

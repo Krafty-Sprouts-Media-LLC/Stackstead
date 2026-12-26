@@ -53,15 +53,20 @@ end $$;
 /* stackstead */ alter role ` + ReaderRole + ` set idle_in_transaction_session_timeout = '30s';
 `
 
-// listTables is every table, largest first (at most 100), with an exact
-// count under a million rows and PostgreSQL's estimate above.
+// listTables is every table, largest first (at most 100), with its columns,
+// an exact count under a million rows and PostgreSQL's estimate above.
 const listTables = `/* stackstead */ select coalesce(json_agg(x order by x."sizeBytes" desc), '[]') from (
   select case when t.nspname = 'public' then t.relname else t.nspname || '.' || t.relname end as name,
          t.size as "sizeBytes",
          case when t.reltuples >= 1000000 then t.reltuples::bigint
               else (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', t.nspname, t.relname), false, true, '')))[1]::text::bigint end as rows,
-         t.reltuples >= 1000000 as estimated
-  from (select n.nspname, c.relname, c.reltuples, pg_total_relation_size(c.oid) as size
+         t.reltuples >= 1000000 as estimated,
+         format('%I.%I', t.nspname, t.relname) as "from",
+         (select json_agg(json_build_object('name', a.attname, 'type', format_type(a.atttypid, a.atttypmod),
+                   'key', coalesce(a.attnum = any(k.indkey), false)) order by a.attnum)
+          from pg_attribute a left join pg_index k on k.indrelid = a.attrelid and k.indisprimary
+          where a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped) as columns
+  from (select c.oid, n.nspname, c.relname, c.reltuples, pg_total_relation_size(c.oid) as size
         from pg_class c join pg_namespace n on n.oid = c.relnamespace
         where c.relkind in ('r', 'p') and not c.relispartition
           and n.nspname not in ('pg_catalog', 'information_schema') and n.nspname !~ '^pg_toast'
@@ -118,8 +123,11 @@ func (r *Reconciler) dbQuery(ctx context.Context, j proto.Job) proto.JobResult {
 		res.DBQuery = mysqlChangeQuery(ctx, ex, name, q.Database.Engine, q.SQL, q.Mode == proto.DBQueryTry, changeTimeout(q.TimeoutMs))
 		return res
 	}
+	if q != nil && q.Database.Engine == proto.EngineClickHouse {
+		return r.clickHouseInside(ctx, j, res, fail)
+	}
 	if q == nil || q.Database.Engine != "postgres" {
-		return fail("Only a PostgreSQL database can be looked inside.")
+		return fail("Only a PostgreSQL or ClickHouse database can be looked inside.")
 	}
 	ex, ok := r.Driver.(ContainerExec)
 	if !ok {

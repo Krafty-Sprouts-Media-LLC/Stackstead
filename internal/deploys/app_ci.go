@@ -57,7 +57,7 @@ func AppBuiltParts(ctx context.Context, q db.Querier, a actions.Actor, ws, proje
 	built := services.BuiltFromGit(all)
 	for _, s := range built {
 		if s.Source.Active == services.SourceGit {
-			return p, nil, actions.Invalid(s.Name + " still builds on the server, so the workflow does not build it. Set up Build on GitHub again (Settings, Code & build) to add it to the workflow.")
+			return p, nil, actions.Invalid(s.Name + " still builds on the server, so the workflow does not build it. Set up Build on GitHub again (Settings, New versions) to add it to the workflow.")
 		}
 	}
 	if len(built) == 0 {
@@ -86,7 +86,7 @@ func OnGitHub(ctx context.Context, q db.Querier, ws uuid.UUID, svcs []services.S
 type NotOnGitHubError struct{ App string }
 
 func (e *NotOnGitHubError) Error() string {
-	return e.App + " builds on its server, so it deploys on a push. Change where it builds to GitHub (Settings, Code & build), or remove the Stackstead deploy step from your workflow."
+	return e.App + " builds on its server, so it deploys on a push. Change where it builds to GitHub (Settings, New versions), or remove the Stackstead deploy step from your workflow."
 }
 
 // requestApp is deploy.request for an app: one deployment for each deploy

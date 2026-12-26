@@ -295,6 +295,7 @@ func Run(ctx context.Context, o RunOptions) error {
 	changed := make(chan struct{}, 1) // the control server set a new interval
 	go func() {                       // sample whether or not the control server is reachable
 		for {
+			began := time.Now()
 			if m, err := o.Collector.Sample(ctx); err == nil {
 				if rec != nil {
 					sctx, cancel := context.WithTimeout(ctx, SampleTimeout)
@@ -323,7 +324,9 @@ func Run(ctx context.Context, o RunOptions) error {
 			case <-ctx.Done():
 				return
 			case <-changed:
-			case <-time.After(time.Duration(interval.Load())):
+			// Counted from when the round began, so a slow one is not followed
+			// by the whole wait as well (#2464); never without a rest.
+			case <-time.After(nextSample(time.Duration(interval.Load()), time.Since(began))):
 			}
 		}
 	}()
@@ -942,4 +945,10 @@ func helperCaps(rec *Reconciler, dockerVersion string) *proto.HelperCaps {
 		PreviewWalls:    previews,
 		PreviewBuilder:  previews && rec.PreviewBuilder != nil,
 		SFTP:            rec != nil}
+}
+
+// nextSample is how long to rest after a round that took took: what is left
+// of the interval, and at least a fifth of it.
+func nextSample(interval, took time.Duration) time.Duration {
+	return max(interval-took, interval/5)
 }

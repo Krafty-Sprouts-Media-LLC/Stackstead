@@ -90,6 +90,42 @@ func TestLookInsideWhoMayAndWhatIsRecorded(t *testing.T) {
 	}
 }
 
+// #2467: ClickHouse's tables and questions are read as PostgreSQL's are; its
+// data cannot be changed here.
+func TestLookInsideClickHouseReadsOnly(t *testing.T) {
+	jobs := &fakeInside{}
+	e := newServerEnvChange(t, nil, func(d *api.Deps) { d.LogJobs = jobs })
+	c, ws := e.admin()
+	_, env, _, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	_, d := e.do(c, "POST", base+"/environments/"+env+"/databases", map[string]any{"name": "events", "engine": "clickhouse", "version": proto.ClickHouseVersions[0]})
+	inside := base + "/services/" + d["id"].(string) + "/inside"
+	if code, out := e.do(c, "GET", inside+"/tables", nil); code != 200 {
+		t.Fatalf("tables = %d %v", code, out)
+	}
+	if code, out := e.do(c, "POST", inside+"/query", map[string]any{"sql": "SELECT 1"}); code != 200 {
+		t.Fatalf("query = %d %v", code, out)
+	}
+	jobs.mu.Lock()
+	n, last := len(jobs.jobs), jobs.jobs[len(jobs.jobs)-1]
+	jobs.mu.Unlock()
+	if last.DBQuery.Database.Engine != "clickhouse" || last.DBQuery.Mode != proto.DBQueryRead {
+		t.Fatalf("job = %+v", last.DBQuery)
+	}
+	if code, out := e.do(c, "POST", inside+"/changes", nil); code != 422 {
+		t.Fatalf("changes = %d %v", code, out)
+	}
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	if code, out := e.do(dev, "POST", inside+"/query", map[string]any{"sql": "SELECT 1"}); code != 403 {
+		t.Fatalf("developer = %d %v", code, out)
+	}
+	jobs.mu.Lock()
+	defer jobs.mu.Unlock()
+	if len(jobs.jobs) != n {
+		t.Fatal("a refused change reached the server")
+	}
+}
+
 func TestLookInsideRedisRefused(t *testing.T) {
 	e := newServerEnvChange(t, nil, func(d *api.Deps) { d.LogJobs = &fakeInside{} })
 	c, ws := e.admin()

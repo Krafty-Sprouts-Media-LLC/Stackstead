@@ -7,14 +7,16 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
-import { appMapQuery } from '@/api/app-map'
+import { appMapQuery, DATA_ROLES } from '@/api/app-map'
 import { copyNamed, copyQuery, type Project, projectsQuery, serviceQuery } from '@/api/apps'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
+import { partHref } from '@/components/part-pick'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { AddEnvironmentPanel } from '@/routes/apps/AddEnvironment'
+import { AppDatabase } from '@/routes/apps/AppDatabase'
 import { AppDeployments } from '@/routes/apps/AppDeployments'
 import { AppDiagnostics } from '@/routes/apps/AppDiagnostics'
 import { AppDomains } from '@/routes/apps/AppDomains'
@@ -23,11 +25,13 @@ import { AppFiles } from '@/routes/apps/AppFiles'
 import { AppSettingsPane } from '@/routes/apps/AppSettings'
 import { AppTop } from '@/routes/apps/AppTop'
 import { AppVariables } from '@/routes/apps/AppVariables'
+import { AppTabs } from '@/routes/apps/app-header'
 import { EnvironmentBranch } from '@/routes/apps/EnvironmentBranch'
 import { partsOf as servicesOf } from '@/routes/apps/PartChoice'
 import { ProjectStandard } from '@/routes/apps/ProjectStandard'
 import { RunsTab } from '@/routes/apps/part/Runs'
 import { TerminalTab } from '@/routes/apps/part/Terminal'
+import { PartBar, standIn, stateOnly } from '@/routes/apps/part-bar'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** A section of an app. */
@@ -39,6 +43,7 @@ export const APP_SECTIONS = [
 	'logs',
 	'terminal',
 	'files',
+	'database',
 	'variables',
 	'domains',
 	'settings',
@@ -55,6 +60,7 @@ const TOOLS: Partial<Record<Tab, string>> = {
 	logs: 'Logs',
 	terminal: 'Terminal',
 	files: 'Files',
+	database: 'Database',
 	variables: 'Variables',
 	domains: 'Addresses',
 }
@@ -70,6 +76,7 @@ const V7_TABS = new Set<string>([
 	'variables',
 	'terminal',
 	'files',
+	'database',
 	'domains',
 	'settings',
 ])
@@ -193,7 +200,7 @@ function AppSectionView({
 	const [deployingApp, setDeployingApp] = useState(false)
 	const partsOf = useQuery({
 		...appMapQuery(w.id, p.id, current?.id),
-		enabled: ['variables', 'domains', 'metrics', 'logs'].includes(section) && !!current,
+		enabled: ['variables', 'domains', 'metrics', 'logs', 'database'].includes(section) && !!current,
 	})
 
 	const base0 = `/${w.id}/apps/${p.slug ?? p.id}`
@@ -201,8 +208,24 @@ function AppSectionView({
 	const base = `${base0}/${section}`
 	const here = current && p.environments.length > 1 ? `${base}?env=${encodeURIComponent(current.name)}` : base
 
-	// Settings has a heading of its own (redesign/v10 preferences.js).
-	if (section === 'settings' && current) return <AppSettingsPane p={p} env={current} sec={sec} part={part} />
+	// Settings has a heading of its own, under the app's own menu, which never changes (#2463).
+	if (section === 'settings' && current)
+		return (
+			<>
+				{/* On a phone the tabs are first on the page: no room over them, and some under. */}
+				<div className="-mt-6.5 mb-5 side:m-0">
+					<AppTabs
+						ws={w.id}
+						app={p.slug ?? p.id}
+						current="settings"
+						memberRole={w.role}
+						query={keep && `?${keep}`}
+						part={part}
+					/>
+				</div>
+				<AppSettingsPane p={p} env={current} sec={sec} part={part} />
+			</>
+		)
 
 	return (
 		// The app's header spans V7's page width; a tab keeps v6's width until its V7 page is built.
@@ -210,6 +233,7 @@ function AppSectionView({
 			<AppTop
 				p={p}
 				env={env}
+				part={part}
 				tab={section}
 				tool={TOOLS[section]}
 				deployOpen={deployingApp}
@@ -273,20 +297,44 @@ function AppSectionView({
 						<AppFiles p={p} env={current} />
 					</div>
 				)}
+				{section === 'database' &&
+					(partsOf.data ? (
+						<AppDatabase
+							ws={w.id}
+							app={p.name}
+							parts={partsOf.data.parts}
+							part={part}
+							href={here}
+							terminalHref={`${base0}/terminal${keep && `?${keep}`}`}
+							developer={atLeast(w.role, 'developer')}
+							owner={w.role === 'owner'}
+						/>
+					) : (
+						<p role="status" className="text-ink-3">
+							{partsOf.isError
+								? 'Its databases could not be read. Try again in a moment.'
+								: 'Looking for its databases…'}
+						</p>
+					))}
 				{section === 'variables' && current && (
-					<div className="grid">
+					<div className="grid grid-cols-1">
+						{/* Only the parts that run code read variables here; a database's own are on its page. */}
+						<PartBar
+							app={p.name}
+							parts={(partsOf.data?.parts ?? standIn(current)).filter((x) => !DATA_ROLES.includes(x.role))}
+							current={part}
+							href={(x) => partHref(here, x?.name)}
+							allSays="Every part that reads them"
+							says={partsOf.data ? undefined : stateOnly}
+						/>
 						<AppVariables
 							app={p.name}
 							envId={current.id}
+							part={part}
 							parts={
 								partsOf.data?.parts.filter((x) => x.kind !== 'outside') ??
 								// Until the app's map is read, the environment's own parts stand in.
-								servicesOf(current, true).map((x) => ({
-									id: x.id,
-									name: x.name,
-									kind: x.kind === 'database' ? 'database' : 'app',
-									role: x.kind === 'database' ? 'database' : 'web',
-								}))
+								standIn(current)
 							}
 						/>
 					</div>
