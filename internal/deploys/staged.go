@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -68,13 +69,7 @@ func fields(s services.Settings) map[string]json.RawMessage {
 // from before: a restore shows the backup's settings against today's with it.
 func SettingChanges(before, after services.Settings) []StagedChange {
 	next, live := fields(after), fields(before)
-	keys := make([]string, 0, len(next)+len(live))
-	for k := range next {
-		keys = append(keys, k)
-	}
-	for k := range live {
-		keys = append(keys, k)
-	}
+	keys := slices.AppendSeq(slices.Collect(maps.Keys(next)), maps.Keys(live))
 	slices.Sort(keys)
 	var out []StagedChange
 	for _, k := range slices.Compact(keys) {
