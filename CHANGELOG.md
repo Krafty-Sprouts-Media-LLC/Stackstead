@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.3.2] - 2026-12-26
+
+Variables has one row for each name, and says when a value you set is not used. Update with the **Update** button; helpers update themselves.
+
 ### New
 
 - **Variables has one row for each name** (#2478). It says who reads the value in a few words, or how many values there are when parts read different ones; open it to see each with its parts. Changing a value asks which parts get it, so one change can reach all of them.
