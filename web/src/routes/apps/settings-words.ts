@@ -251,7 +251,6 @@ const APP_PLACES: Place[] = [
 	{ from: ['code', 'deploys'], id: 'code', name: 'New versions', glyph: 'rocket' },
 	{ from: ['backups'], id: 'backups', name: 'Backups', glyph: 'download' },
 	{ from: ['notify'], id: 'notify', name: 'Tell me when', glyph: 'bell' },
-	{ from: ['copies'], id: 'copies', name: 'Copies and previews', glyph: 'layers' },
 	{ from: ['danger'], id: 'danger', name: '', glyph: 'alert' },
 ]
 const PART_PLACES: Place[] = [

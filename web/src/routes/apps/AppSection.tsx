@@ -7,10 +7,11 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
-import { appMapQuery } from '@/api/app-map'
+import { appMapQuery, DATA_ROLES } from '@/api/app-map'
 import { copyNamed, copyQuery, type Project, projectsQuery, serviceQuery } from '@/api/apps'
 import { FormError } from '@/auth/layout'
 import { Empty } from '@/components/empty'
+import { partHref } from '@/components/part-pick'
 import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -29,6 +30,7 @@ import { partsOf as servicesOf } from '@/routes/apps/PartChoice'
 import { ProjectStandard } from '@/routes/apps/ProjectStandard'
 import { RunsTab } from '@/routes/apps/part/Runs'
 import { TerminalTab } from '@/routes/apps/part/Terminal'
+import { PartBar, standIn, stateOnly } from '@/routes/apps/part-bar'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 /** A section of an app. */
@@ -212,6 +214,7 @@ function AppSectionView({
 					current="settings"
 					memberRole={w.role}
 					query={keep && `?${keep}`}
+					part={part}
 				/>
 				<AppSettingsPane p={p} env={current} sec={sec} part={part} />
 			</>
@@ -223,6 +226,7 @@ function AppSectionView({
 			<AppTop
 				p={p}
 				env={env}
+				part={part}
 				tab={section}
 				tool={TOOLS[section]}
 				deployOpen={deployingApp}
@@ -287,19 +291,24 @@ function AppSectionView({
 					</div>
 				)}
 				{section === 'variables' && current && (
-					<div className="grid">
+					<div className="grid grid-cols-1">
+						{/* Only the parts that run code read variables here; a database's own are on its page. */}
+						<PartBar
+							app={p.name}
+							parts={(partsOf.data?.parts ?? standIn(current)).filter((x) => !DATA_ROLES.includes(x.role))}
+							current={part}
+							href={(x) => partHref(here, x?.name)}
+							allSays="Every part that reads them"
+							says={partsOf.data ? undefined : stateOnly}
+						/>
 						<AppVariables
 							app={p.name}
 							envId={current.id}
+							part={part}
 							parts={
 								partsOf.data?.parts.filter((x) => x.kind !== 'outside') ??
 								// Until the app's map is read, the environment's own parts stand in.
-								servicesOf(current, true).map((x) => ({
-									id: x.id,
-									name: x.name,
-									kind: x.kind === 'database' ? 'database' : 'app',
-									role: x.kind === 'database' ? 'database' : 'web',
-								}))
+								standIn(current)
 							}
 						/>
 					</div>

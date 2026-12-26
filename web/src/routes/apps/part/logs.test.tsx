@@ -10,6 +10,9 @@ afterEach(() => localStorage.clear())
 
 const W = '/api/v1/workspaces/w1'
 
+/** A part in the choice at the top of the page, once it says what is given. */
+const inBar = (name: string, says = '') => screen.findByRole('link', { name: new RegExp(`^${name} ${says}`) })
+
 const WEB = {
 	id: 'web1',
 	name: 'Web',
@@ -129,7 +132,7 @@ describe('Logs: Every part', () => {
 		const calls = api()
 		mockProjectSearch(calls)
 		renderAt('/w1/apps/telema/logs?part=all')
-		expect(await screen.findByRole('option', { name: 'Worker (13, 12 errors)' })).toBeTruthy()
+		expect(await inBar('Worker', '12 errors')).toBeTruthy()
 		expect(calls.some((c) => c.path.startsWith(`${W}/projects/p1/logs?`))).toBe(true)
 		await screen.findByRole('button', { name: '11 lines' })
 		const bars = document.querySelectorAll<HTMLElement>('[data-match="l7-bar"]')
@@ -142,9 +145,8 @@ describe('Logs: Every part', () => {
 	it('choosing a part shows only that part', async () => {
 		mockProjectSearch(api())
 		renderAt('/w1/apps/telema/logs?part=all')
-		await screen.findByRole('option', { name: 'Worker (13, 12 errors)' })
-		fireEvent.change(screen.getByLabelText('Part'), { target: { value: 'worker1' } })
-		await waitFor(() => expect(screen.getByLabelText('Part')).toHaveValue('worker1'))
+		await userEvent.click(await inBar('Worker', '12 errors'))
+		await waitFor(async () => expect(await inBar('Worker')).toHaveAttribute('aria-current', 'true'))
 	})
 
 	it('clicking a bar searches only its minutes', async () => {
@@ -262,7 +264,7 @@ describe('Logs: Pause, line context and saved searches (#974)', () => {
 		fireEvent.click(await screen.findByRole('button', { name: 'Pause' }))
 		expect(screen.getByRole('button', { name: /Resume/ })).toBeTruthy()
 		expect(await screen.findByText(/timeout waiting for Redis/)).toBeTruthy()
-		fireEvent.change(screen.getByLabelText('Part'), { target: { value: 'web1' } })
+		await userEvent.click(await inBar('Web'))
 		expect(await screen.findByText('GET /health 200')).toBeTruthy()
 		expect(screen.queryByText(/timeout waiting for Redis/)).toBeNull()
 		expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy()
@@ -316,9 +318,9 @@ describe('Logs: Pause, line context and saved searches (#974)', () => {
 		api()
 		mockSearches({ [`${W}/projects/p1/logs?`]: projectPage, [`${W}/services/worker1/logs?`]: webOnly })
 		renderAt('/w1/apps/telema/logs?part=Worker')
-		expect(await screen.findByRole('option', { name: 'Worker (13, 12 errors)' })).toBeTruthy()
-		expect(screen.getByLabelText('Part')).toHaveValue('worker1')
-		expect(screen.getByRole('option', { name: 'Web (0)' })).toBeTruthy()
+		expect(await inBar('Worker', '12 errors')).toHaveAttribute('aria-current', 'true')
+		// No errors: its state, as everywhere else.
+		expect(await inBar('Web', 'Running')).toBeTruthy()
 	})
 
 	it('shows the part and the level on every line', async () => {
@@ -483,8 +485,8 @@ describe('Logs: copies that stopped (#960)', () => {
 		})
 		renderAt('/w1/apps/telema/logs?part=all')
 		await waitFor(() => expect(screen.getAllByText('retrying')).toHaveLength(2))
-		// 13 the server counted, the second 'retrying', and the line saying where the copy stopped.
-		expect(await screen.findByRole('option', { name: 'Worker (15, 13 errors)' })).toBeTruthy()
+		// 12 the server counted, and the line saying where the copy stopped.
+		expect(await inBar('Worker', '13 errors')).toBeTruthy()
 	})
 
 	it("shows only the chosen part's stopped copies", async () => {
@@ -519,9 +521,9 @@ describe('Logs: copies that stopped (#960)', () => {
 			[`${W}/projects/p1/logs?`]: projectPage,
 		})
 		renderAt('/w1/apps/telema/logs?part=all')
-		expect(await screen.findByRole('option', { name: 'Web (1, 1 error)' })).toBeTruthy()
+		expect(await inBar('Web', '1 error')).toBeTruthy()
 		await userEvent.type(screen.getByLabelText('Search logs'), 'timeout{Enter}')
-		expect(await screen.findByRole('option', { name: 'Web (0)' })).toBeTruthy()
+		expect(await inBar('Web', 'Running')).toBeTruthy()
 	})
 })
 

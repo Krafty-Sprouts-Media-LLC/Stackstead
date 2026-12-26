@@ -9,6 +9,7 @@ import { sectionIcon, useFrameSections } from '@/components/frame-sections'
 import { IconMark, useIcon } from '@/components/icon-mark'
 import { appHue, hueStyle } from '@/components/lane'
 import { Go } from '@/components/link'
+import { partHref } from '@/components/part-pick'
 import { cn } from '@/lib/utils'
 import { atLeast } from '@/workspace'
 
@@ -89,12 +90,16 @@ export function AppTile({
 /** The sections listed under Change it in the frame's column. */
 const SETUP = new Set(['environments', 'way', 'variables', 'domains', 'settings'])
 
+/** The sections with the choice of a part at their top (part-bar.tsx). */
+const BY_PART = new Set(['settings', 'logs', 'metrics', 'terminal', 'variables'])
+
 export function AppTabs({
 	ws,
 	app,
 	current,
 	memberRole,
 	query = '',
+	part,
 	deploying = false,
 	marks,
 }: {
@@ -105,6 +110,8 @@ export function AppTabs({
 	memberRole: Role
 	/** The environment shown, as "?env=staging", so every tab keeps it (empty for production). */
 	query?: string
+	/** The part chosen, kept from one page that shows a part to the next (#2463). */
+	part?: string
 	/** A deploy of the app is running; a dot on the Deployments tab. */
 	deploying?: boolean
 	/** The tabs with changes waiting for a deploy get a dot (#951). */
@@ -128,8 +135,11 @@ export function AppTabs({
 	const listing = all.filter(([, , may]) => may)
 	// The row over a narrow page keeps to what is used most: these two are in the column (V7's ruling).
 	const tabs = listing.filter(([id]) => id !== 'environments' && id !== 'way')
-	const href = (id: string) => `${id === 'overview' ? project : `${project}/${id}`}${query}`
-	// The frame's column lists the same sections, the setup ones under Configuration (v10 resource82).
+	const href = (id: string) => {
+		const to = `${id === 'overview' ? project : `${project}/${id}`}${query}`
+		return BY_PART.has(id) ? partHref(to, part) : to
+	}
+	// The frame's column lists the same sections, the setup ones under Change it (#2463).
 	const listed = useFrameSections({
 		label: 'App sections',
 		items: listing.map(([id, name]) => {

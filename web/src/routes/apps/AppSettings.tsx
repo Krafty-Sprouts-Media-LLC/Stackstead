@@ -1,19 +1,14 @@
-// An app's Settings (redesign/v10 preferences.js; the split between the app and its parts is the
-// owner's, 2026-11-29). One group a page, on the shared Settings page (settings-pane.tsx); the
-// address carries the part and the group (?part=<name>&sec=<group>), and the frame's column lists
-// the groups and the parts.
-// - The app keeps only what every part shares: General, Code & build (one build for every part),
-//   Copies & previews, Deploy behaviour, Backups (the plan it follows, with a link to change it),
-//   Notifications, Manage parts, and one Delete in the Danger zone.
-// - A part has only its own groups. One that runs code: How it runs, Health & restarts, Memory, CPU
-//   & copies, Visitors, Danger zone. A database: Engine & version, Memory & CPU, Who reaches it,
-//   Backups (a link), Danger zone. Plain data: Image, Backups, Danger zone.
-// - One home per setting: addresses on Addresses, branch on Environments, backups on Backups, the
-//   registry login in the workspace; here a line links there.
+// An app's Settings (redesign/app-settings, #2463): one page. The part is chosen across the top
+// (part-bar.tsx, ?part=<name>), what people come to do stands under it, and then every group, open
+// (settings-board.tsx). ?sec=<group> goes to one group.
+// - The app keeps only what every part shares; a part has only its own. An app with one part shows both.
+// - This file reads and saves the settings, in the groups the server knows them by. settings-words.ts
+//   gives each its plain name, its place and whether it is for experts.
+// - One home per setting: addresses on Addresses, passwords and keys on Variables, copies and previews
+//   on Environments, the plan on Backups, the registry login in the workspace.
 // - A line the server cannot do yet is not drawn (no "Coming soon").
-// - The search and Changed only look at the app and every part at once, each hit named "Web /
-//   Health & restarts"; a part's change that waits for a deploy is named for its part
-//   ("Web · Start command").
+// - The search and Only what I changed look at the app and every part at once, each hit named for its
+//   part; a part's change that waits for a deploy is named for its part ("Web · Start command").
 // Each line saves by itself: lines that wait for a deploy are staged, and the bar over the page says
 // how many wait and deploys them (issue 457). Each part's lines come from partLines (databaseLines
 // for a database).
@@ -24,7 +19,6 @@ import {
 	ActivityIcon,
 	BellIcon,
 	BoxIcon,
-	CopyIcon,
 	CpuIcon,
 	DatabaseIcon,
 	GitBranchIcon,
@@ -88,7 +82,6 @@ import { imageFolderLines } from '@/routes/apps/part/settings/ImageFolders'
 import { useAppNotify } from '@/routes/apps/part/settings/Notify'
 import { SourceSection } from '@/routes/apps/part/settings/Source'
 import { PartBar } from '@/routes/apps/part-bar'
-import { usePreviewLines } from '@/routes/apps/preview-rules'
 import { SettingsBoard, type Task } from '@/routes/apps/settings-board'
 import { arrange, isStop, placeOf, withoutStop } from '@/routes/apps/settings-words'
 import { type StopTarget, useStop } from '@/routes/apps/stop-app'
@@ -802,7 +795,6 @@ const LEGACY: Record<string, Record<string, string>> = {
 		notifications: 'notify',
 		health: 'parts',
 		addresses: 'parts',
-		previews: 'copies',
 		jobs: 'parts',
 		links: 'parts',
 		users: 'parts',
@@ -922,7 +914,6 @@ export function AppSettingsPane({
 	const stopDb = useStopDatabase(w.id, p.name, () => refresh(w.id, undefined, env.id))
 	const [deletingApp, setDeletingApp] = useState(false)
 	const [addingCopy, setAddingCopy] = useState(false)
-	const previews = usePreviewLines(w.id, p, admin)
 	const [addingPart, setAddingPart] = useState(false)
 	const [moreMemory, setMoreMemory] = useState(false)
 	const [restarting, setRestarting] = useState<{ id?: string; name: string } | null>(null)
@@ -1260,23 +1251,10 @@ export function AppSettingsPane({
 				: []
 		}),
 	]
-	// Other copies of the app, like staging, then the preview rules (the v7 drawing envs7.js
-	// "Copies & previews"). A pull request's preview is not counted as a copy.
-	const ownCopies = p.environments.filter((e) => e.pullRequest == null)
-	const copiesLine: Line = {
-		k: 'copies',
-		label: 'Copies',
-		type: 'action',
-		cta: 'Add a copy',
-		hint: `${ownCopies.length} ${ownCopies.length === 1 ? 'copy' : 'copies'}: ${ownCopies.map((e) => e.name).join(', ')}`,
-		tip: 'A copy, like staging, follows its own branch with its own parts, data and address. Switch between them beside the app’s name.',
-		readonly: admin ? undefined : 'Only an owner or admin adds a copy.',
-		run: admin ? () => setAddingCopy(true) : undefined,
-	}
+	// Copies of the app and the rules for previews are on Environments, their one home (#2463).
 	const appSections: SettingsSection[] = [
 		...general(),
 		...group('code', 'Code & build', GitBranchIcon, buildLines?.code ?? []),
-		...group('copies', 'Copies & previews', CopyIcon, [copiesLine, ...previews.lines]),
 		...group('deploys', 'Deploy behaviour', RocketIcon, buildLines?.deploys ?? []),
 		...group('backups', 'Backups', ShieldIcon, backupLines),
 		...group('notify', 'Notifications', BellIcon, notify),
@@ -1757,7 +1735,6 @@ export function AppSettingsPane({
 			{admin && (
 				<AddEnvironmentDialog ws={w.id} p={p} from={env} open={addingCopy} onOpenChange={setAddingCopy} />
 			)}
-			{previews.dialog}
 			{dev && <NewServiceDialog envId={env.id} open={addingPart} onOpenChange={setAddingPart} />}
 		</>
 	)

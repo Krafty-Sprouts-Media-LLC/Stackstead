@@ -158,7 +158,6 @@ describe("an app's Settings on one page", () => {
 			'New versions',
 			'Backups',
 			'Tell me when',
-			'Copies and previews',
 			'Delete Telema',
 		])
 		expect(document.body.textContent).not.toContain('Coming soon')
@@ -209,7 +208,6 @@ describe("an app's Settings on one page", () => {
 			'How it runs',
 			'Backups',
 			'Tell me when',
-			'Copies and previews',
 			'Delete Telema',
 		])
 		expect(screen.queryByRole('navigation', { name: 'Which part' })).not.toBeInTheDocument()
@@ -848,8 +846,8 @@ describe('backups inside the app', () => {
 	})
 })
 
-// #1306: the preview rules are lines of Copies & previews (the v7 drawing
-// envs7.js previewsInSettings); off, only the switch shows.
+// #1306: the preview rules are on Environments, under Change (their one home, #2463); off, only
+// the switch shows.
 describe("an app's preview rules", () => {
 	const RULES = {
 		projectId: 'p1',
@@ -870,8 +868,10 @@ describe("an app's preview rules", () => {
 				return { body: { ok: true, username: 'preview', password: 'pw-shown-once-123' } }
 			},
 		})
-		renderAt('/w1/apps/telema/settings?sec=copies')
-		const sec = await screen.findByRole('region', { name: 'Copies and previews' })
+		renderAt('/w1/apps/telema/environments')
+		const previews = await screen.findByRole('region', { name: 'Previews' })
+		await userEvent.click(await within(previews).findByRole('button', { name: 'Change' }))
+		const sec = await screen.findByRole('region', { name: 'How previews work' })
 		const sw = await within(sec).findByRole('switch', { name: 'A preview for each pull request' })
 		expect(within(sec).queryByText('Password on every preview')).toBeNull()
 		await userEvent.click(sw)
@@ -896,8 +896,10 @@ describe("an app's preview rules", () => {
 				body: { username: 'preview', password: 'pw-revealed-456' },
 			},
 		})
-		renderAt('/w1/apps/telema/settings?sec=copies')
-		const sec = await screen.findByRole('region', { name: 'Copies and previews' })
+		renderAt('/w1/apps/telema/environments')
+		const previews = await screen.findByRole('region', { name: 'Previews' })
+		await userEvent.click(await within(previews).findByRole('button', { name: 'Change' }))
+		const sec = await screen.findByRole('region', { name: 'How previews work' })
 		const line = (await within(sec).findByText('The preview password')).closest('[id]') as HTMLElement
 		await userEvent.click(within(line).getByRole('button', { name: 'Show' }))
 		expect(await screen.findByText('pw-revealed-456')).toBeInTheDocument()

@@ -20,7 +20,7 @@ import { Confirm } from '@/components/confirm'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { Panel } from '@/components/panel'
-import { EVERY_PART, PartPick, type PickPart } from '@/components/part-pick'
+import { EVERY_PART } from '@/components/part-pick'
 import { noAutofill } from '@/components/secret-input'
 import { Seg } from '@/components/seg'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -779,11 +779,14 @@ export function AppVariables({
 	app = 'The app',
 	envId,
 	parts,
+	part,
 }: {
 	/** The app's name, as the page says it ("before Telema can deploy"). */
 	app?: string
 	envId: string
 	parts: PartRef[]
+	/** The part whose own list is shown, from the address (?part=); the whole app's when absent. */
+	part?: string
 }) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
@@ -800,7 +803,8 @@ export function AppVariables({
 	const per = useQueries({ queries: codeParts.map((p) => serviceVarsQuery(w.id, p.id)) })
 	const read = useQueries({ queries: codeParts.map((p) => serviceQuery(w.id, p.id)) })
 
-	const [view, setView] = useState(EVERY_PART)
+	// The part chosen at the top of the page; one that keeps data has none of its own here.
+	const view = (part && codeParts.find((p) => p.name === part || p.id === part)?.id) || EVERY_PART
 	const [shown, setShown] = useState<Record<string, string>>({})
 	const [editing, setEditing] = useState<string | null>(null)
 	const [removing, setRemoving] = useState<VarEntry | null>(null)
@@ -819,7 +823,6 @@ export function AppVariables({
 	if (q.isError) return <p className="text-ink-3">The variables could not be read. {q.error.message}</p>
 
 	const mailParts = codeParts.filter((p) => p.kind === 'app' && (view === EVERY_PART || p.id === view))
-	const pickParts: PickPart[] = codeParts.map((p) => ({ id: p.id, name: p.name, runsCode: true }))
 	// A database's own settings are on its page, not in this list.
 	const all = (q.data ?? []).filter((v) => !(v.serviceId && dataIds.has(v.serviceId)))
 	const rows = view === EVERY_PART ? all : partView(all, view)
@@ -1428,15 +1431,6 @@ export function AppVariables({
 	return (
 		<div data-match="v7v" className="@container min-h-0">
 			<div data-match="var-bar" className="flex flex-wrap items-center justify-between gap-1.75">
-				<PartPick
-					label="Part"
-					parts={pickParts}
-					value={view}
-					onChange={(v) => {
-						setView(v)
-						setEdited(null)
-					}}
-				/>
 				<Seg
 					label="Show as"
 					small

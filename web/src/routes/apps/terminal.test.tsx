@@ -1,4 +1,4 @@
-// An app's Terminal tab, V7 (the v7 drawing tabTerminal7): the parts in the rail
+// An app's Terminal tab, V7 (the v7 drawing tabTerminal7): the parts across the top
 // with what opens in each (a stopped one cannot be chosen), the commands to
 // try for that kind of part (typed, not run), the note of where it opens
 // (without the files sentence for a database), Copy 1 / Copy 2 for a part
@@ -89,10 +89,12 @@ describe("an app's Terminal tab", () => {
 			part('db', 'orders-db', 'database', 'running', 'postgres'),
 		])
 		renderAt('/w1/apps/telema/terminal')
-		const rows = within(await screen.findByRole('group', { name: 'Connect to' })).getAllByRole('button')
-		expect(rows.map((r) => r.textContent)).toEqual(['web shell', 'worker not running', 'orders-db psql'])
-		expect(rows[0]).toHaveAttribute('aria-pressed', 'true')
-		expect(rows[1]).toBeDisabled()
+		const bar = within(await screen.findByRole('navigation', { name: 'Which part' }))
+		// One part at a time: the whole app is not a choice here.
+		expect(bar.queryByText('All of Telema')).toBeNull()
+		expect(bar.getByRole('link', { name: 'web Opens a shell' })).toHaveAttribute('aria-current', 'true')
+		expect(bar.getByRole('button', { name: 'worker Not running' })).toBeDisabled()
+		expect(bar.getByRole('link', { name: 'orders-db Opens psql' })).toBeInTheDocument()
 		expect(
 			screen.getByText(
 				'It opens inside the running part on apps-01. Everything typed is in Activity. A command that deletes data is stopped and asks first. Files changed here are gone at the next deploy.',
@@ -118,7 +120,7 @@ describe("an app's Terminal tab", () => {
 	it('choosing a part opens a terminal in it; a command to try is typed, not run', async () => {
 		api([part('w1p', 'web', 'app', 'running'), part('w2p', 'worker', 'app', 'running')])
 		renderAt('/w1/apps/telema/terminal')
-		await userEvent.click(await screen.findByRole('button', { name: /^worker/ }))
+		await userEvent.click(await screen.findByRole('link', { name: /^worker/ }))
 		expect(FakeSocket.last().url).toContain('part=worker')
 		FakeSocket.last().emit({ type: 'opened', as: 'root', closesAfter: 900 })
 		await userEvent.click(await screen.findByRole('button', { name: /^free -m/ }))
