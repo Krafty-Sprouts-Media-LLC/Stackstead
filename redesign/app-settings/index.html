@@ -17055,7 +17055,7 @@ function memRow47(a,r,flash){
 function line47(a,p,r,flash){
  if(r.kind==='mem')return memRow47(a,r,flash===r.id)
  const own=r.app?null:p,v=value47(a,own,r),x=pendOf47(a,own,r.id),now=x?x.to:v,id='c47-'+(own?own.id:'')+'-'+r.id,at=`data-a="${(own?own.id:'')+'|'+r.id}"`
- const c={
+ const c=new Map(Object.entries({
   text:()=>`<input class="input" id="${id}" data-ch="set47" ${at} value="${esc(now)}" placeholder="${esc(r.ph||'')}" autocomplete="off">`,
   pick:()=>`<select class="input" id="${id}" data-ch="set47" ${at}>${r.options.map(o=>`<option ${o===now?'selected':''}>${esc(o)}</option>`).join('')}</select>`,
   toggle:()=>`<button class="sw ${now?'on':''}" id="${id}" role="switch" aria-checked="${!!now}" aria-label="${esc(r.label)}" data-act="flip47" ${at}></button>`,
@@ -17064,7 +17064,7 @@ function line47(a,p,r,flash){
   icon:()=>`<span class="ico47">${mark8(a)}</span>${button10('editMark82','Change',identityFor82('app',a).key,'sm')}`,
   form:()=>`<span class="say47">${esc(now)}</span>${button10('form47',r.cta,(own?own.id:'')+'|'+r.id,'sm')}`,
   act:()=>`<span class="say47">${esc(now)}</span>${button10(r.act,r.cta,r.arg||(p?p.id:''),'sm')}`
- }[r.kind]()
+ })).get(r.kind)?.()??""
  const lab=['text','pick'].includes(r.kind)?`<label for="${id}">${esc(r.label)}</label>`:`<b>${esc(r.label)}</b>`
  return `<div class="row47 ${x?'on47':''} ${flash===r.id?'flash47':''}" id="r47-${r.id}"><div>${lab}${r.hint||r.tech&&r.adv?`<small>${esc(r.hint||'')}${r.tech&&r.adv?` <span class="tech47">Also called: ${esc(r.tech.toLowerCase().replace('cpu','CPU').replace(/\bci\b/,'CI'))}.</span>`:''}</small>`:''}</div><div class="ctl47 ${r.kind}">${c}</div></div>`
 }
@@ -17243,7 +17243,7 @@ ACT.stopgo47=()=>{const a=appOf(R.id),p=chosen47(a),l=p?[p]:parts47(a),n=(p||a).
 ACT.again47=()=>{const a=appOf(R.id),p=chosen47(a),n=(p||a).name;run47('refresh','Restarting '+n,where47(a),['Stop it','Start it','Check that it works'],n+' was restarted.')}
 ACT.restore47=()=>{location.hash='#/restore/'+R.id}
 ACT.add47=()=>newPart10(appOf(R.id))
-ACT.do47=k=>({mem:()=>memTask47(appOf(R.id),chosen47(appOf(R.id))||undefined),addr:ACT.addr47,var:ACT.var47,pass:ACT.pass47,back:ACT.back47,backup:ACT.backup47,restore:ACT.restore47,again:ACT.again47,stop:ACT.stop47,add:ACT.add47})[k]()
+ACT.do47=k=>new Map(Object.entries({mem:()=>memTask47(appOf(R.id),chosen47(appOf(R.id))||undefined),addr:ACT.addr47,var:ACT.var47,pass:ACT.pass47,back:ACT.back47,backup:ACT.backup47,restore:ACT.restore47,again:ACT.again47,stop:ACT.stop47,add:ACT.add47})).get(k)?.()
 ACT.del47=()=>{const a=appOf(R.id),p=chosen47(a),n=(p||a).name;openWork10('alert','Delete '+n+'?',where47(a),`<p>${p?(data47(p)?'Its data is deleted, and the app stops working without it.':'Only this part is deleted.'):'All '+parts47(a).length+' of its parts and its data are deleted.'} A last backup is kept for 30 days.</p>`+entry10('dn47','Type '+n+' to be sure','',n),close10()+button10('delgo47','Delete it','','danger'))}
 ACT.delgo47=()=>{const a=appOf(R.id),p=chosen47(a),n=(p||a).name;if($('#dn47').value.trim()!==n)return problem10('Type '+n+' exactly.');work10.close()
  if(p){const i=a.parts.indexOf(p);a.parts.splice(i,1);s47.part[a.id]='all';go('app/'+a.id+'/settings');render();return toast('Deleted '+n,'A last backup is kept for 30 days.','ok',()=>{a.parts.splice(i,0,p);render()})}
