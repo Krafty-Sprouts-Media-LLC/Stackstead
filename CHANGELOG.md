@@ -7,6 +7,13 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### New
+
+- **An app can update itself, with no token to make or paste** (#2473). For an app with an Update button of its own, such as Teme: open its **Settings**, **New versions**, and on **This app may update itself** choose the part that does the updating (Teme's is `updater`), then deploy once. The part gets a deploy token for this app and nothing else. It belongs to nobody, so it keeps working when people leave, and it ends as soon as you choose **No**.
+- **A Compose file can say it** with `self-update` in a service's `x-stackstead` block, so the app has it from the start.
+
+**What to do:** nothing. Apps that already update with a token you made keep working. To switch one, choose its part as above, remove a token variable you set on that part yourself, deploy, and revoke the old token.
+
 ## [3.3.0] - 2026-12-26
 
 An app's settings on one page in plain words, one place to choose a part, and a Database page that opens ClickHouse too. Update with the **Update** button; helpers update themselves.
