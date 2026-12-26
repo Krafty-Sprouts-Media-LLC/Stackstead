@@ -93,9 +93,7 @@ func ByWebhookSecret(ctx context.Context, q db.Querier, box *secrets.Box, target
 	var list []cand
 	for rows.Next() {
 		var c cand
-		t := &c.t
-		if err := rows.Scan(&t.ID, &t.WorkspaceID, &t.UserID, &t.Name, &t.Scope, &t.TargetID, &t.ExpiresAt, &t.LastUsedAt, &t.CreatedAt,
-			&t.AllProjects, &t.ProjectIDs, &t.Logs, &t.HasWebhookSecret, &t.AddressUsedAt, &c.sealed); err != nil {
+		if err := rows.Scan(append(c.t.fields(), &c.sealed)...); err != nil {
 			rows.Close()
 			return Token{}, err
 		}
