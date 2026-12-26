@@ -131,6 +131,10 @@ function Browser({ ws, id, name }: { ws: string; id: string; name: string }) {
 	const tables = q.data.tables
 	const table = tables.find((t) => t.name === picked) ?? tables[0]
 	const shown = tables.filter((t) => t.name.toLowerCase().includes(find.trim().toLowerCase()))
+	// "shop." before every name says nothing in the narrow list: it is left out there.
+	const first = tables[0]?.name ?? ''
+	const lead = first.slice(0, first.indexOf('.') + 1)
+	const same = lead && tables.every((t) => t.name.startsWith(lead)) ? lead.length : 0
 	// A database with no table yet can still be asked in SQL.
 	const view = table ? mode : 'sql'
 	const example = table ? `SELECT * FROM ${fromOf(table)} LIMIT 100;` : 'SELECT 1;'
@@ -156,7 +160,7 @@ function Browser({ ws, id, name }: { ws: string; id: string; name: string }) {
 								className="mb-0.5 flex min-h-9.5 w-full items-center gap-2.25 rounded-8 px-2.5 text-left text-ui text-ink-2 hover:bg-fill aria-pressed:bg-brand-soft aria-pressed:font-semibold aria-pressed:text-brand"
 							>
 								<span className="min-w-0 flex-1 truncate" title={t.name}>
-									{t.name}
+									{t.name.slice(same)}
 								</span>
 								<small className="text-fine tabular-nums">{COMPACT.format(t.rows)}</small>
 							</button>
@@ -407,8 +411,8 @@ function Ask({
 }
 
 const HEAD =
-	'sticky top-0 z-1 border-y border-line bg-fill px-4 py-2.25 text-note font-medium whitespace-nowrap text-ink-3'
-const CELL = 'border-b border-line px-4 py-2.75 whitespace-nowrap'
+	'sticky top-0 z-1 border-y border-line bg-fill px-4 py-2.25 align-middle text-note font-medium whitespace-nowrap text-ink-3'
+const CELL = 'border-b border-line px-4 py-2.75 align-middle whitespace-nowrap'
 
 const Null = () => <em className="font-mono text-fine text-ink-3">NULL</em>
 
@@ -479,7 +483,7 @@ function Grid({
 											setSort(sort?.col === i ? { col: i, down: !sort.down } : { col: i, down: false })
 											setAt({ page: 0, find, by })
 										}}
-										className="inline-flex items-center gap-1.5 hover:text-brand"
+										className="flex items-center gap-1.5 hover:text-brand"
 									>
 										{keys.has(c) && <Glyph name="key" size="sm" />}
 										{c}
@@ -501,7 +505,7 @@ function Grid({
 												type="button"
 												aria-label={`Open row ${from + i + 1}`}
 												onClick={() => setOpen(r)}
-												className="inline-flex max-w-help items-center gap-1.25 text-brand hover:underline"
+												className="flex max-w-help items-center gap-1.25 text-brand hover:underline"
 											>
 												<Glyph name="right" size="sm" className="shrink-0" />
 												<span className="truncate">{v ?? <Null />}</span>

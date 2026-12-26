@@ -212,14 +212,17 @@ function AppSectionView({
 	if (section === 'settings' && current)
 		return (
 			<>
-				<AppTabs
-					ws={w.id}
-					app={p.slug ?? p.id}
-					current="settings"
-					memberRole={w.role}
-					query={keep && `?${keep}`}
-					part={part}
-				/>
+				{/* On a phone the tabs are first on the page: no room over them, and some under. */}
+				<div className="-mt-6.5 mb-5 side:m-0">
+					<AppTabs
+						ws={w.id}
+						app={p.slug ?? p.id}
+						current="settings"
+						memberRole={w.role}
+						query={keep && `?${keep}`}
+						part={part}
+					/>
+				</div>
 				<AppSettingsPane p={p} env={current} sec={sec} part={part} />
 			</>
 		)
