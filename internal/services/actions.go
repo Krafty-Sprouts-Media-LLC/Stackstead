@@ -224,6 +224,10 @@ func RegisterActions(reg *actions.Registry) {
 				// Unmarshal reuses a slice's backing array: before keeps its own.
 				before.Volumes, before.ImageFolders = slices.Clone(before.Volumes), slices.Clone(before.ImageFolders)
 				before.Command, before.Entrypoint = slices.Clone(before.Command), slices.Clone(before.Entrypoint)
+				if u := before.SelfUpdate; u != nil {
+					kept := *u // Unmarshal writes through the pointer, too
+					before.SelfUpdate = &kept
+				}
 				for i := range before.ImageFolders {
 					before.ImageFolders[i].Ask = slices.Clone(before.ImageFolders[i].Ask)
 				}

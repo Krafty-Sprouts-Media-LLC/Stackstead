@@ -5,7 +5,9 @@ package secrets
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -25,7 +27,17 @@ const keySize = 32
 
 // Box seals and opens data with one master key.
 type Box struct {
-	aead cipher.AEAD
+	aead   cipher.AEAD
+	derive []byte
+}
+
+// Derive is 32 bytes only this master key gives for label, the same each
+// time: for a secret that is worked out when needed rather than kept. label
+// starts with what it is for, so two uses never share one.
+func (b *Box) Derive(label string) []byte {
+	m := hmac.New(sha256.New, b.derive)
+	m.Write([]byte(label))
+	return m.Sum(nil)
 }
 
 // LoadOrCreateKey reads the 32-byte master key at path, creating it (mode 0600,
@@ -58,7 +70,10 @@ func LoadOrCreateKey(path string) (*Box, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Box{aead: aead}, nil
+	// A key of its own for Derive, so the sealing key is used for sealing only.
+	sub := hmac.New(sha256.New, key)
+	sub.Write([]byte("stackstead: derived secrets"))
+	return &Box{aead: aead, derive: sub.Sum(nil)}, nil
 }
 
 // Seal encrypts plaintext. aad names what the data is for (for example "totp:<user id>"),

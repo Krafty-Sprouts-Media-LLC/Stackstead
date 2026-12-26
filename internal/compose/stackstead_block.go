@@ -28,6 +28,7 @@ type stacksteadBlock struct {
 	Group       string
 	ReleaseStep string
 	Schedule    string // five-field cron, read in UTC, as the Schedule setting (#1426)
+	SelfUpdate  string // the variable a part that updates its app reads its deploy token from (#2473)
 }
 
 // readBlocks reads every service's x-stackstead block from the file. A key
@@ -92,6 +93,13 @@ func readBlocks(p *ImportPlan, file []byte) map[string]stacksteadBlock {
 					continue
 				}
 				b.Schedule = c
+			case "self-update":
+				s, ok := v.(string)
+				if !ok || !services.ValidVariable(strings.TrimSpace(s)) {
+					p.note(Warn, "%s: x-stackstead: self-update must be the name of the variable it reads its deploy token from, such as %s; it was not applied.", name, services.SelfUpdateVariable)
+					continue
+				}
+				b.SelfUpdate = strings.TrimSpace(s)
 			default:
 				p.note(Warn, "%s: x-stackstead: %s is not known; it was not applied.", name, k)
 			}
@@ -126,6 +134,10 @@ func applyBlocks(p *ImportPlan, file []byte) {
 		if b.Schedule != "" {
 			ps.Settings.Schedule = b.Schedule
 			p.note(Info, "%s: runs on a schedule (%s, UTC), from its x-stackstead block: it starts for each run, and is not kept running.", ps.Name, b.Schedule)
+		}
+		if b.SelfUpdate != "" {
+			ps.Settings.SelfUpdate = &services.SelfUpdate{Variable: b.SelfUpdate}
+			p.note(Info, "%s: updates this app by itself, from its x-stackstead block: it gets a deploy token for this app only, in %s.", ps.Name, b.SelfUpdate)
 		}
 		if b.Group == "" {
 			if b.ReleaseStep != "" {
