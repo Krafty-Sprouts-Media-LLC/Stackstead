@@ -114,7 +114,7 @@ Only one deploy of a part runs at a time. A second one waits, and the trigger lo
 
 ## Settings
 
-**Settings** is one page. What people most often come to do is first: give it more memory, add an address, change a password or key, go back to an earlier version, bring back older data, restart, stop. Under it is every setting in plain words. Settings few people need are folded under **Show … for experts** in their group, each with its technical name (**Also called**).
+**Settings** is one page. What people most often come to do is first: give it more memory, add an address, change a password or key, go back to an earlier version, bring back older data, restart, stop. Under it is every setting in plain words. Settings few people need are folded in their group, under a line that ends in "for experts", each with its technical name (**Also called**).
 
 - **All of** the app has what its parts share: its name and icon (**About this app**), **New versions**, **Backups** and **Tell me when**. Choose a part at the top for what is its own: its **Size**, **Checking that it works**, **How it runs**. **Delete** is last.
 - **What do you want to change?** finds a setting by its plain name or its technical one, in the app and every part at once.
