@@ -255,7 +255,7 @@ func (e *Engine) registerBatchActions(reg *actions.Registry) {
 			}
 			if loop := WaitLoop(waits); len(loop) > 0 {
 				return actions.Result{}, actions.Invalid("Its parts wait for each other to be healthy (" + strings.Join(loop, " waits for ") +
-					"), so none of them could ever start. In Settings, Deploy behaviour, take one of them off another's Start after.")
+					"), so none of them could ever start. In one part's Settings, Checking that it works, take another off Start it after.")
 			}
 			// One call for the whole deploy: its parts are locked together,
 			// in one sorted order, so two deploys sharing a part (a linked

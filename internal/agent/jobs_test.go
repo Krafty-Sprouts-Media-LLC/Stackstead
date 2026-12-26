@@ -267,7 +267,7 @@ func TestJobs_NeverAnsweringCopySaysWhyItWasStopped(t *testing.T) {
 		"web did not answer on port 3000 at / within 5 min",
 		"Stackstead stopped it while it was still running",
 		`Its last line was "[telema] Running prisma migrate deploy"`,
-		"Release command (Settings, Deploy behaviour)",
+		"Release command (Settings, New versions)",
 	} {
 		if res.OK || !strings.Contains(res.Message, want) {
 			t.Fatalf("message %q lacks %q", res.Message, want)

@@ -1,8 +1,8 @@
 // The column of the app or server on screen, v10 (redesign/v10 navigation.js resource82,
 // navigation.css .local82): back to all of them; its name, which switches to another one at the
 // same section; its sections, as its page lists them in its tabs (frame-sections.tsx), the setup
-// ones under Configuration; then, for a server, the apps on it, and for an app the server it
-// runs on, with its parts and its database above. One deployment has its app and the app's other recent ones. The control server has its own
+// ones under Change it; then, for a server, the apps on it, and for an app the server it runs on,
+// with its database above. An app's parts are chosen on its pages (part-bar.tsx, #2463), not here. One deployment has its app and the app's other recent ones. The control server has its own
 // sections and nothing to switch to.
 // Tokens only: src/test/drift.test.ts holds this file to it.
 import { useQuery } from '@tanstack/react-query'
@@ -18,15 +18,14 @@ import { FindBox } from '@/components/find-box'
 import { type FrameSection, useShownSections, useShownSettings } from '@/components/frame-sections'
 import { Glyph } from '@/components/glyph'
 import { ServerMark } from '@/components/icon-mark'
+import { partHref } from '@/components/part-pick'
 import { SettingsMenu } from '@/components/settings-menu'
 import { SidePanel } from '@/components/side-panel'
 import { agoTiny } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
 import { AppTile } from '@/routes/apps/app-header'
-import { hubOf } from '@/routes/apps/orbit-shape'
-import { canLookInside } from '@/routes/apps/part-inspector'
-import { fmt, PartIcon, partState, type ShownPart } from '@/routes/apps/parts-map'
+import { canLookInside } from '@/routes/apps/part/database/look'
 import { shownParts } from '@/routes/apps/trouble'
 import { pipelineQuery, replacedIds } from '@/routes/deployments/model'
 import { serversQuery } from '@/routes/servers/queries'
@@ -202,7 +201,7 @@ function Sections({
 			{after}
 			{setup.length > 0 && (
 				<h3 data-match="local-h" className={HEAD}>
-					Configuration
+					Change it
 				</h3>
 			)}
 			{setup.map((s) => (
@@ -214,76 +213,6 @@ function Sections({
 
 /** The section an address names, kept when switching (Overview has none). */
 const keepSection = (section?: string) => (section ? `/${section}` : '')
-
-/**
- * The app's parts at the foot of its menu (redesign/v10-refresh navigation.js partList82): each with
- * its state and the memory it uses. Pressing one shows it on the Overview. Manage parts is for those
- * who may change them.
- */
-function PartList({
-	home,
-	q,
-	parts,
-	manage,
-	overview,
-	picked,
-}: {
-	/** The app's own address. */
-	home: string
-	/** The copy shown, as "env=staging&", when it is not the first. */
-	q: string
-	parts: ShownPart[]
-	manage: boolean
-	/** The Overview is on screen: the part it shows is lit. */
-	overview: boolean
-	picked?: string
-}) {
-	const here = overview
-		? (parts.find((p) => p.id === picked || p.name === picked) ?? hubOf(parts))?.id
-		: undefined
-	return (
-		<>
-			<h3 data-match="parts-h" className={HEAD}>
-				Parts <span className="text-mini tracking-normal">{parts.length}</span>
-				{manage && (
-					<HrefLink
-						href={`${home}/settings?${q}sec=parts`}
-						aria-label="Manage parts"
-						data-tip="Manage parts"
-						className="-mr-1 ml-auto p-1 hover:text-brand"
-					>
-						<Glyph name="sliders" size="sm" />
-					</HrefLink>
-				)}
-			</h3>
-			{parts.map((p) => {
-				const st = partState(p)
-				const word = p.outside ? 'External' : (p.why ?? st.word)
-				// Memory while it runs and was measured; else its state in a word.
-				const note = p.outside ? 'External' : st.tone === 'ok' && p.memBytes ? fmt(p.memBytes) : st.word
-				return (
-					<HrefLink
-						key={p.id}
-						href={`${home}?${q}part=${encodeURIComponent(p.id)}`}
-						aria-label={`${p.name}, ${word}`}
-						data-tip={`${p.name} · ${word}`}
-						data-match="part-item"
-						className={cn(
-							ITEM,
-							'min-h-8.5 gap-2.25 text-more short:min-h-7.75 shorter:min-h-7.25',
-							p.id === here && 'bg-fill font-item-on text-ink',
-						)}
-					>
-						<Dot tone={p.outside ? 'off' : st.tone} className="mx-0.75 size-1.75" />
-						<PartIcon role={p.role} className="size-3.75 shrink-0" />
-						<span className="min-w-0 flex-1 truncate">{p.name}</span>
-						<small className={cn(ITEM_NOTE, !p.outside && st.tone === 'err' && 'text-err-ink')}>{note}</small>
-					</HrefLink>
-				)
-			})}
-		</>
-	)
-}
 
 function AppColumn({ ws, id, section }: { ws: string; id: string; section?: string }) {
 	const projects = useQuery({ ...projectsQuery(ws), enabled: !!ws })
@@ -309,7 +238,9 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 	)
 	const home = `/${ws}/apps/${app?.slug ?? app?.id ?? id}`
 	const q = asked && copy && copy.id !== env?.id ? `env=${encodeURIComponent(copy.name)}&` : ''
-	const db = parts.find((p) => canLookInside(p, dev, role === 'owner'))
+	// Its Database page, on the database chosen on the page shown when that is one it opens.
+	const databases = parts.filter((p) => canLookInside(p, dev, role === 'owner'))
+	const db = databases.find((p) => p.name === search.part || p.id === search.part)
 	return (
 		<>
 			<Back href={`/${ws}/apps`}>All apps</Back>
@@ -338,10 +269,11 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 					// The addresses of this copy, its temporary one included, as the map has them.
 					counts={{ domains: parts.reduce((n, p) => n + p.domains.length, 0) }}
 					after={
-						db && (
+						databases.length > 0 && (
 							<HrefLink
-								href={`${home}?${q}part=${encodeURIComponent(db.id)}&look=1`}
-								data-match="item"
+								href={partHref(`${home}/database${q && `?${q}`}`.replace(/&$/, ''), db?.name)}
+								current={section === 'database'}
+								data-match={section === 'database' ? 'item-on' : 'item'}
 								className={ITEM}
 							>
 								<Glyph name="database" className={ITEM_ICON} />
@@ -350,9 +282,6 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 						)
 					}
 				/>
-				{parts.length > 0 && !settings && (
-					<PartList home={home} q={q} parts={parts} manage={dev} overview={!section} picked={search.part} />
-				)}
 			</nav>
 			{env?.serverName && !settings && (
 				<HrefLink

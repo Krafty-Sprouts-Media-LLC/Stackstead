@@ -6,7 +6,7 @@
 // side. Output is masked on the control server.
 import { useQuery } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
-import { type FormEvent, Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { type FormEvent, Fragment, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { type Environment, type Project, type ServiceSummary, serviceQuery } from '@/api/apps'
 import {
 	type KeptLine,
@@ -145,6 +145,7 @@ export function AppLogs({
 	href,
 	ask,
 	onFull,
+	bar,
 }: {
 	project: Project
 	env: Environment | undefined
@@ -156,6 +157,8 @@ export function AppLogs({
 	ask?: LogAsk
 	/** The moment chosen on the page was let go. */
 	onFull?: () => void
+	/** The choice of a part over the log, given how many errors a part wrote in what is shown. */
+	bar?: (errors: (id: string) => number) => ReactNode
 }) {
 	const w = useCurrentWorkspace()
 	const assistant = useOptionalAssistant()
@@ -388,21 +391,12 @@ export function AppLogs({
 			err: (c?.errors ?? 0) + extra.filter((r) => r.level === 'error').length,
 		}
 	}
-	const totals = services.reduce(
-		(t, s) => {
-			const c = partCount(s.id)
-			return { n: t.n + c.n, err: t.err + c.err }
-		},
-		{ n: 0, err: 0 },
-	)
 	const levels = {
 		all: source.length,
 		error: source.filter((r) => r.level === 'error').length,
 		warn: source.filter((r) => r.level === 'warn').length,
 		info: source.filter((r) => levelOf(r) === 'info').length,
 	}
-
-	const choose = (v: string) => onPart(v === EVERY_PART ? EVERY_PART : byName(v))
 
 	const submit = (e: FormEvent) => {
 		e.preventDefault()
@@ -438,8 +432,7 @@ export function AppLogs({
 	const read = !!page.data || neverRan
 	const search = { query, level, part: chosen?.name ?? EVERY_PART }
 	const plain = !query && level === 'all' && every
-	const counts = (n: number, err = 0) =>
-		read ? ` (${n}${err ? `, ${err} ${err === 1 ? 'error' : 'errors'}` : ''})` : ''
+	const counts = (n: number) => (read ? ` (${n})` : '')
 	const near = (r: Row) => {
 		const mine = all.filter((x) => x.partId === r.partId)
 		const i = mine.findIndex((x) => x.at === r.at && x.text === r.text)
@@ -459,7 +452,7 @@ export function AppLogs({
 			question,
 		)
 
-	return (
+	const panel = (
 		<Panel
 			title={<>Logs {read && (rows.length > 0 || missing.length === 0) && <Amount>{rows.length}</Amount>}</>}
 			label="Logs"
@@ -580,23 +573,6 @@ export function AppLogs({
 					{time === 'range' && <option value="range">A chosen time</option>}
 				</select>
 				<select
-					aria-label="Part"
-					value={chosen?.id ?? EVERY_PART}
-					onChange={(e) => choose(e.target.value)}
-					className={SELECT}
-				>
-					<option value={EVERY_PART}>All parts{counts(totals.n, totals.err)}</option>
-					{services.map((s) => {
-						const c = partCount(s.id)
-						return (
-							<option key={s.id} value={s.id}>
-								{s.name}
-								{counts(c.n, c.err)}
-							</option>
-						)
-					})}
-				</select>
-				<select
 					aria-label="Level"
 					value={level}
 					onChange={(e) => setLevel(e.target.value as Level)}
@@ -626,7 +602,7 @@ export function AppLogs({
 						setText('')
 						setQuery('')
 						setLevel('all')
-						if (!every) choose(EVERY_PART)
+						if (!every) onPart(EVERY_PART)
 						if (time === 'range') widen()
 					}}
 				>
@@ -802,6 +778,12 @@ export function AppLogs({
 				onClose={() => setContext(null)}
 			/>
 		</Panel>
+	)
+	return (
+		<>
+			{bar?.((id) => (read ? partCount(id).err : 0))}
+			{panel}
+		</>
 	)
 }
 

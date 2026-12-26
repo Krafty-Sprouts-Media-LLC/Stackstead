@@ -22,7 +22,7 @@ import {
 	type PerfRange,
 } from '@/routes/home/overview-performance'
 
-const RANGES: [PerfRange, string][] = [
+export const RANGES: [PerfRange, string][] = [
 	['1h', '1h'],
 	['24h', '24h'],
 	['7d', '7d'],

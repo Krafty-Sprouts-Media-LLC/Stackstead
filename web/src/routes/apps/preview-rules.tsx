@@ -1,6 +1,5 @@
-// An app's preview rules as lines of its Settings group "Copies & previews"
-// (the v7 drawing environments.js previewSettings, placed by envs7.js
-// previewsInSettings; #1306, decision 0019). Only what the server does is
+// An app's preview rules as setting lines, opened by Change beside its previews on Environments
+// (the v7 drawing environments.js previewSettings; #1306, decision 0019; their one home, #2463). Only what the server does is
 // drawn: the switch, the copy they come from, when they go, the password,
 // how many at once and pull requests from outside. "Which parts" and
 // "Sleep" are not built, so they are not drawn. Owners and admins change

@@ -29,7 +29,7 @@ GitHub sends the app's pushes to one address, so it has to know where your contr
 
 ## Point a service at a repository
 
-Open the app, then **Settings**. Under **Code & build**, on the **Comes from** line, choose **Change** and pick **Its GitHub repository**.
+Open the app, then **Settings**. Under **New versions**, on the **Where the code comes from** line, choose **Change** and pick **Its GitHub repository**.
 
 - **Repository**: one the workspace's GitHub accounts share.
 - **Dockerfile** and **Build folder**: where the Dockerfile is, and what the build sees (`.` is the whole repository).
@@ -51,7 +51,7 @@ Each environment follows one branch: `main` unless an owner or admin changes **G
 
 ### Deploy only tagged versions
 
-By default every push to the branch deploys. To push freely and deploy only the versions you choose, owners and admins open the app, **Settings**, **Code & build**, and give **Deploy only tagged versions** a pattern, such as `v*`. Then:
+By default every push to the branch deploys. To push freely and deploy only the versions you choose, owners and admins open the app, **Settings**, **New versions**, and among its lines for experts give **Only marked versions** a pattern, such as `v*`. Then:
 
 - Pushing a tag that matches, such as `v1.4.0`, builds and deploys its commit. A push alone does nothing.
 - The tag must be on a commit of the branch the environment follows, and not older than what runs. To go back to an older version, roll back from the dashboard.

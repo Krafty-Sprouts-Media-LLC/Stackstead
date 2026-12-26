@@ -48,7 +48,6 @@ export function ResourceUse({
 	metrics,
 	day,
 	cpus,
-	detail,
 	chartsOf,
 	settingsHref,
 	onLogs,
@@ -59,8 +58,6 @@ export function ResourceUse({
 	day: Map<string, ServiceMetrics | undefined>
 	/** How many CPUs the server has. */
 	cpus?: number
-	/** The part whose own charts are open. */
-	detail?: string
 	/** The address of a part's own charts. */
 	chartsOf: (name: string) => string
 	settingsHref: string
@@ -94,8 +91,7 @@ export function ResourceUse({
 						<div className="grid min-w-0 justify-items-start gap-0.5 @max-stage:col-span-full">
 							<Go
 								href={chartsOf(p.name)}
-								aria-current={detail === p.name ? 'true' : undefined}
-								className="flex max-w-full items-center gap-1.75 font-name hover:text-brand aria-current:text-brand"
+								className="flex max-w-full items-center gap-1.75 font-name hover:text-brand"
 							>
 								<Glyph name={ICON[p.role]} size="sm" />
 								<span className="min-w-0 wrap-anywhere">{p.name}</span>

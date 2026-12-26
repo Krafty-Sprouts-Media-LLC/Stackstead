@@ -5,31 +5,21 @@
 // whole part under the pair (part-panel.tsx): every link, Restart, how to connect, a database's
 // own numbers, users, updates and going back in time, and Look inside where its engine has it.
 import { useQuery } from '@tanstack/react-query'
-import { type CSSProperties, useEffect, useState } from 'react'
-import type { MapPart } from '@/api/app-map'
+import { type CSSProperties, useState } from 'react'
 import { serviceMetricsQuery } from '@/api/observe'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { MiniLine } from '@/components/mini-line'
 import { Jump, Panel, StateBadge } from '@/components/panel'
 import { Seg } from '@/components/seg'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { hueOf, type OrbitPart } from '@/routes/apps/orbit'
-import { InsidePanel } from '@/routes/apps/part/database/Inside'
-import { mysqlLike } from '@/routes/apps/part/database/queries'
+import { canLookInside } from '@/routes/apps/part/database/look'
 import { LastRuns } from '@/routes/apps/part/LastRuns'
 import { fmt, PartIcon, partState, peakLine } from '@/routes/apps/parts-map'
 
 const BTN = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong bg-surface')
-
-/** Where a database's own tools are: PostgreSQL's Look inside for developers, MariaDB's and MySQL's for owners. */
-export function canLookInside(p: MapPart, developer: boolean, owner: boolean): 'pg' | 'my' | null {
-	if (p.kind !== 'database' || p.role !== 'database') return null
-	if (mysqlLike(p.engine)) return owner ? 'my' : null
-	if (p.engine === 'clickhouse') return null
-	return developer ? 'pg' : null
-}
 
 /** One line of the part's figures. */
 function Row({ name, children }: { name: string; children: React.ReactNode }) {
@@ -45,7 +35,6 @@ function Row({ name, children }: { name: string; children: React.ReactNode }) {
 export function PartInspector({
 	ws,
 	app,
-	appName,
 	part,
 	parts,
 	onSelect,
@@ -54,12 +43,10 @@ export function PartInspector({
 	developer,
 	owner,
 	env,
-	look: looking,
 }: {
 	ws: string
 	/** The app's address name, for its tabs. */
 	app: string
-	appName: string
 	part: OrbitPart
 	parts: OrbitPart[]
 	onSelect: (id: string) => void
@@ -69,14 +56,8 @@ export function PartInspector({
 	owner: boolean
 	/** The environment shown, by name, when it is not the first: every link keeps it. */
 	env?: string
-	/** Look inside is open from the start: the app's menu asked for its database. */
-	look?: boolean
 }) {
 	const [measure, setMeasure] = useState<'cpu' | 'mem'>('cpu')
-	const [inside, setInside] = useState(false)
-	useEffect(() => {
-		if (looking) setInside(true)
-	}, [looking])
 	const st = partState(part)
 	const own = !part.outside
 	// A scheduled part is up only for a run: its runs say how it does, not its CPU or memory (#2003).
@@ -203,10 +184,10 @@ export function PartInspector({
 				className="mt-auto flex flex-wrap items-center gap-2.25 px-5.5 py-3.5 text-note text-ink-2 @max-dash-m/page:px-4"
 			>
 				{look && (
-					<Button size="sm" onClick={() => setInside(true)}>
+					<Go href={tab('database')} className={buttonVariants({ size: 'sm' })}>
 						<Glyph name="database" size="sm" data-icon="inline-start" />
 						Look inside
-					</Button>
+					</Go>
 				)}
 				{part.outside ? (
 					developer && (
@@ -241,17 +222,6 @@ export function PartInspector({
 					</button>
 				)}
 			</footer>
-			{look && (
-				<InsidePanel
-					ws={ws}
-					id={part.id}
-					title={`${appName}’s ${look === 'my' ? (part.engine === 'mysql' ? 'MySQL' : 'MariaDB') : 'PostgreSQL'}`}
-					mysql={look === 'my'}
-					owner={owner}
-					open={inside}
-					onOpenChange={setInside}
-				/>
-			)}
 		</Panel>
 	)
 }

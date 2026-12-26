@@ -51,7 +51,12 @@ export const OWNS = {
 	files: ['web/src/routes/apps/AppFiles.tsx', 'web/src/routes/apps/SftpCard.tsx'],
 	variables: ['web/src/routes/apps/AppVariables.tsx'],
 	addresses: ['web/src/routes/apps/AppDomains.tsx'],
-	settings: ['web/src/routes/apps/AppSettings.tsx', 'web/src/routes/settings/settings-aside.tsx'],
+	settings: [
+		'web/src/routes/apps/AppSettings.tsx',
+		'web/src/routes/apps/settings-board.tsx',
+		'web/src/routes/apps/settings-words.ts',
+		'web/src/routes/apps/part-bar.tsx',
+	],
 	'ws-settings': ['web/src/routes/settings/ws/WorkspaceSettings.tsx'],
 	'server-settings': ['web/src/routes/servers/ServerSettings.tsx'],
 	'control-settings': [
@@ -119,9 +124,14 @@ const SPEC_DIR = 'web/e2e/match/'
 
 /**
  * The drawings a page can be compared with, and the widths each is reviewed at. v10 draws phones too.
- * v10-refresh is the owner's later drawing of some of v10's pages (2026-12-23), packed into one file.
+ * v10-refresh is the owner's later drawing of some of v10's pages (2026-12-23), packed into one file;
+ * app-settings is that file with an app's settings drawn again (2026-12-26, #2463).
  */
-const WIDTHS = { v10: [1440, 1920, 390], 'v10-refresh': [1440, 1920, 390] }
+const WIDTHS = {
+	v10: [1440, 1920, 390],
+	'v10-refresh': [1440, 1920, 390],
+	'app-settings': [1440, 1920, 390],
+}
 
 /** The drawing a page is held to, as its spec names it. None, or an unknown one, stops the run. */
 export function drawingOf(page) {
@@ -137,6 +147,7 @@ export const drawingPage = (page) =>
 	({
 		v10: `v10/index.html?now=1${process.env.THEME === 'dark' ? '&theme=dark' : ''}`,
 		'v10-refresh': `v10-refresh/stackstead-v10-refresh.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
+		'app-settings': `app-settings/index.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
 	})[drawingOf(page)]
 
 /** The widths a page is compared at: its own, else its drawing's. */

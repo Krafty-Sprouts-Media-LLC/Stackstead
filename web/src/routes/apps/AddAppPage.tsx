@@ -1559,7 +1559,7 @@ function Choose({
 					{release.trim() && releaseElsewhere(proposal.releaseIn, parts) && (
 						<span className="text-warn-ink">{plain(releaseElsewhere(proposal.releaseIn, parts))} </span>
 					)}
-					Leave it empty for none; change it later in Settings, Deploy behaviour.
+					Leave it empty for none; change it later in Settings, New versions.
 				</p>
 			</Sec>
 
@@ -1693,7 +1693,7 @@ function Choose({
 					title="Where it builds"
 					icon="hammer"
 					match="where"
-					sub="Settings, Code & build changes it later."
+					sub="Settings, New versions changes it later."
 				>
 					<div role="radiogroup" aria-label="Where it builds" className="mt-3 grid gap-2">
 						{(
@@ -1747,7 +1747,7 @@ function Choose({
 									Deploys again on every push to <code className={CODE}>{proposal.repo?.defaultBranch}</code>
 								</>
 							}
-							note="Change it later in the app's Settings, Code & build."
+							note="Change it later in the app's Settings, New versions."
 							on
 						/>
 					)}

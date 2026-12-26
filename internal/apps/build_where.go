@@ -85,7 +85,7 @@ func PlanBuild(ctx context.Context, q db.Querier, a actions.Actor, ws, project u
 	plan.Repo, plan.RepoID, plan.InstallationID = g.FullName, g.RepoID, g.InstallationID
 	owner, _, ok := strings.Cut(g.FullName, "/")
 	if !ok || owner == "" {
-		return BuildPlan{}, actions.Invalid("The repository of " + p.Name + " has no owner Stackstead can read. Choose it again in Settings, Code & build.")
+		return BuildPlan{}, actions.Invalid("The repository of " + p.Name + " has no owner Stackstead can read. Choose it again in Settings, New versions.")
 	}
 	plan.Owner = strings.ToLower(owner)
 	for _, s := range plan.Parts {

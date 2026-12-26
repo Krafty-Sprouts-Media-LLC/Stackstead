@@ -96,7 +96,7 @@ export const metrics7 = tool(
 		{ name: 'perf-head', draw: '.perf8 > header' },
 		{ name: 'timeline', draw: '.incident81' },
 		{ name: 'timeline-head', draw: '.incident81 > header' },
-		{ name: 'logs', data: NO_TRAFFIC, draw: '.logs81' },
+		// Its log is on Logs alone since #2463 (redesign/app-settings): Metrics has charts only.
 		{ name: 'usage', data: NO_TRAFFIC, draw: '.usage81' },
 		{ name: 'usage-head', draw: '.usage81 > header' },
 	],
@@ -125,8 +125,7 @@ export const terminal7 = tool(
 	'term-desk',
 	[
 		{ name: 'term-desk', draw: '.termdesk10', skip: WIDTH },
-		{ name: 'place-on', draw: '.termTargets10 .l7-f.on' },
-		{ name: 'place', draw: '.termTargets10 .l7-f:not(.on)' },
+		// Its parts are the choice every page has at its top (#2463), held to its drawing on Settings.
 		{ name: 't7-panel', draw: '.t7-panel' },
 		{ name: 't7-box', draw: '.t7-box' },
 		{ name: 'commands', draw: '.termShelf10' },

@@ -309,7 +309,7 @@ func fromGroups(p *Proposal) bool {
 	if len(names) > 1 {
 		w := "The Compose file names " + quoteAll(names) + " as deploy groups. " + p.Name + " gets one group, so all its parts deploy together."
 		if len(steps) > 1 {
-			w += " Their release steps differ (" + quoteAll(steps) + "), so none is set: choose one below, or set one later in Settings, Deploy behaviour."
+			w += " Their release steps differ (" + quoteAll(steps) + "), so none is set: choose one below, or set one later in Settings, New versions."
 		}
 		p.Warnings = append(p.Warnings, w)
 	}

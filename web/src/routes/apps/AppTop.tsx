@@ -14,6 +14,7 @@ import { useOptionalAssistant } from '@/assistant/useAssistant'
 import { Dot, type DotTone } from '@/components/dot'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
+import { partHref } from '@/components/part-pick'
 import { Button } from '@/components/ui/button'
 import {
 	DropdownMenu,
@@ -51,6 +52,7 @@ const ago = (iso: string) => {
 export function AppTop({
 	p,
 	env,
+	part,
 	tab,
 	deployOpen,
 	onDeployOpen,
@@ -58,6 +60,8 @@ export function AppTop({
 }: {
 	p: Project
 	env?: string
+	/** The part chosen on this page, which the other pages open with. */
+	part?: string
 	tab: string
 	/**
 	 * A page of the app that is a tool of its own (redesign/v10 .toolhead82): its name is the heading,
@@ -193,7 +197,7 @@ export function AppTop({
 							deployButton
 						) : dev ? (
 							<Go
-								href={`${base}/settings${q}`}
+								href={partHref(`${base}/settings${q}`, part)}
 								className="inline-flex h-8.5 items-center gap-1.75 rounded-9 border border-line-strong bg-surface px-3 text-ui font-medium hover:bg-sunken"
 							>
 								<Glyph name="gear" size="sm" />
@@ -369,6 +373,7 @@ export function AppTop({
 				current={tab}
 				memberRole={w.role}
 				query={q}
+				part={part}
 				deploying={running}
 				marks={never ? undefined : tabMarks(waiting ?? [])}
 			/>

@@ -48,7 +48,8 @@ func TestInsideReadsAndRefusesWrites(t *testing.T) {
 	if _, err := r.asReader(ctx, d, name, "orders", "ssq-t", listTables, false, &out); err != nil {
 		t.Fatal(err)
 	}
-	if s := out.String(); !strings.Contains(s, `"name":"tasks"`) || strings.Index(s, `"tasks"`) > strings.Index(s, `"users"`) || !strings.Contains(s, `"rows":3000`) {
+	if s := out.String(); !strings.Contains(s, `"name":"tasks"`) || strings.Index(s, `"tasks"`) > strings.Index(s, `"users"`) || !strings.Contains(s, `"rows":3000`) ||
+		!strings.Contains(s, `"from":"public.tasks"`) || !strings.Contains(s, `{"name" : "id", "type" : "integer", "key" : true}, {"name" : "status", "type" : "text", "key" : false}`) {
 		t.Fatalf("tables = %s", s)
 	}
 

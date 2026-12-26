@@ -17,11 +17,12 @@ import { Confirm } from '@/components/confirm'
 import { DataRow } from '@/components/data-row'
 import type { DotTone } from '@/components/dot'
 import { Glyph } from '@/components/glyph'
-import { Go } from '@/components/link'
 import { Panel } from '@/components/panel'
 import { StateWord } from '@/components/state'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ago } from '@/lib/format'
+import { usePreviewLines } from '@/routes/apps/preview-rules'
+import { RowBleed, SettingLine } from '@/routes/settings/engine'
 
 /** A preview's state as a tone and a word. */
 export const PREVIEW_STATE: Record<PreviewState, [DotTone, string]> = {
@@ -60,25 +61,25 @@ export function rulesSentence(
 	].join('')
 }
 
-/** The previews section of Environments. `settings` is the app's Copies & previews group. */
+/** The previews section of Environments, with the rules for them under Change. */
 export function PreviewsSection({
 	ws,
 	p,
 	admin,
 	base,
-	settings,
 }: {
 	ws: string
 	p: Project
 	admin: boolean
 	/** The app's own address, /<ws>/apps/<app>. */
 	base: string
-	settings: string
 }) {
 	const qc = useQueryClient()
 	const navigate = useNavigate()
 	const rules = useQuery(previewRulesQuery(ws, p.id))
 	const list = useQuery(previewListQuery(ws, p.id))
+	const how = usePreviewLines(ws, p, admin)
+	const [changing, setChanging] = useState(false)
 	const [answering, setAnswering] = useState<{ pv: Preview; allow: boolean } | null>(null)
 	const all = list.data ?? []
 	const waiting = all.filter((x) => x.state === 'waiting_approval')
@@ -97,15 +98,28 @@ export function PreviewsSection({
 				>
 					<Glyph name="branch" size="sm" className="mt-0.5 shrink-0 text-ink-3" />
 					<span className="min-w-0 flex-1">{rulesSentence(p, rules.data)}</span>
-					<Go href={settings} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-						Change
-					</Go>
+					<Button variant="ghost" size="sm" aria-expanded={changing} onClick={() => setChanging(!changing)}>
+						{changing ? 'Close' : 'Change'}
+					</Button>
 				</div>
 			) : (
 				<p className="px-5.5 pb-4.5 text-note text-ink-3 max-page:px-4">
 					{rules.isError ? 'The preview rules could not be read.' : 'Looking at the preview rules…'}
 				</p>
 			)}
+			{changing && (
+				<RowBleed.Provider value={true}>
+					<section
+						aria-label="How previews work"
+						className="@container border-t border-line px-5.5 max-page:px-4"
+					>
+						{how.lines.map((l) => (
+							<SettingLine key={l.k} l={l} />
+						))}
+					</section>
+				</RowBleed.Provider>
+			)}
+			{how.dialog}
 			{waiting.map((pv) => (
 				<DataRow
 					key={pv.id}

@@ -177,8 +177,8 @@ describe('Files, rendered', () => {
 	it('shows the folders on the server and one folder, its parts in the map’s order', async () => {
 		api('viewer')
 		renderAt('/w1/apps/p1/files')
-		expect(await screen.findByText('On apps-01')).toBeInTheDocument()
-		expect(await screen.findByRole('button', { name: 'page-cache' })).toBeInTheDocument()
+		const bar = within(await screen.findByRole('navigation', { name: 'Which files' }))
+		expect(bar.getByRole('button', { name: /^page-cache On apps-01$/ })).toBeInTheDocument()
 		expect(await screen.findByText('robots.txt')).toBeInTheDocument()
 		expect(
 			screen.getByText(/media is used by Web and ofelia: a change is seen by each at once\./),

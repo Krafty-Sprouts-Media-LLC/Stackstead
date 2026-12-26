@@ -40,7 +40,7 @@ func TestMoveRefusesDatabaseControls(t *testing.T) {
 	admin := dev
 	admin.Role = tenancy.RoleAdmin
 	move := f.openMove(t)
-	const want = "Booking is moving to apps-02. Memory & CPU, Stop and Start wait until the move ends."
+	const want = "Booking is moving to apps-02. Changing its size, Stop and Start wait until the move ends."
 	for name, in := range map[string]map[string]any{
 		"database.size": {"databaseId": db, "memoryBytes": 512 << 20},
 		"database.stop": {"databaseId": db},

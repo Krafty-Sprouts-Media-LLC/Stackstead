@@ -7,6 +7,7 @@ package agent
 import (
 	"context"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
@@ -132,6 +133,39 @@ func (r *Reconciler) TakeDeaths() []proto.Death {
 	return d
 }
 
+// StatsAtOnce is how many copies are read side by side: Docker takes a second
+// or two for each, so one by one a full server took over a minute (#2464).
+const StatsAtOnce = 8
+
+// reading is one copy's use, or why it could not be read.
+type reading struct {
+	st  proto.ContainerStats
+	err error
+}
+
+// readAll reads every running copy of a service, StatsAtOnce at a time.
+func (r *Reconciler) readAll(ctx context.Context, all []proto.ContainerState) map[string]reading {
+	out := map[string]reading{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, StatsAtOnce)
+	for _, c := range all {
+		if c.State != "running" || c.ServiceID == "" {
+			continue
+		}
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			st, err := r.Driver.Stats(ctx, c.Name)
+			mu.Lock()
+			out[c.Name] = reading{st, err}
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+	return out
+}
+
 // Containers reads every running copy's use and sums it per service. Network
 // and disk rates are measured since the previous call; the first call has none.
 func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
@@ -145,6 +179,7 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 	marks := map[string]ioMark{}
 	running := 0
 	var own []proto.OwnPart // the proxy's and the builder's, for OwnUse (#781)
+	read := r.readAll(ctx, all)
 	for _, c := range all {
 		if c.State == "running" {
 			running++
@@ -152,7 +187,7 @@ func (r *Reconciler) Containers(ctx context.Context) []proto.ContainerSample {
 		if c.State != "running" || c.ServiceID == "" {
 			continue
 		}
-		st, err := r.Driver.Stats(ctx, c.Name)
+		st, err := read[c.Name].st, read[c.Name].err
 		if err != nil {
 			// Not read: its interval's peak is still a measured peak of this run; it is
 			// sent as a final rather than lost, and the next interval starts fresh.

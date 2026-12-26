@@ -181,7 +181,7 @@ describe("an app's Metrics, a part's own charts", () => {
 		expect(running).toHaveLength(2)
 	})
 
-	it('marks a stop on the chart and the timeline; pressing it shows the log five minutes either side', async () => {
+	it('marks a stop on the chart and the timeline; pressing it opens the log around it', async () => {
 		const at = new Date(Date.now() - 3_600_000).toISOString()
 		const calls: string[] = []
 		api([], { ...web, deaths: [{ at, exitCode: 137 }] })
@@ -190,22 +190,42 @@ describe("an app's Metrics, a part's own charts", () => {
 			calls.push(String(input))
 			return real(input, init)
 		}) as typeof fetch
-		renderAt('/w1/apps/p1/metrics')
+		const router = renderAt('/w1/apps/p1/metrics')
 		const line = await screen.findByRole('region', { name: 'Timeline' })
-		const stop = await within(line).findByRole('button', { name: /web stopped.*Exit code 137/ })
+		// The log is on Logs only (#2463): from Metrics a moment opens it there.
+		expect(screen.queryByLabelText('Search logs')).toBeNull()
+		await userEvent.click(await within(line).findByRole('button', { name: /web stopped.*Exit code 137/ }))
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/apps/p1/logs'))
+		expect(await screen.findByLabelText('Search logs')).toBeInTheDocument()
+		const asked = (minutes: number) => {
+			const from = encodeURIComponent(new Date(Date.parse(at) - minutes * 60_000).toISOString())
+			return waitFor(() => expect(calls.some((c) => c.includes('/logs?') && c.includes(from))).toBe(true))
+		}
+		// An address with a moment opens ten minutes either side of it, as a line's own link does.
+		await asked(10)
+		// On Logs the same moment is chosen in place, five minutes either side, and let go of.
+		const again = within(await screen.findByRole('region', { name: 'Timeline' }))
+		const stop = await again.findByRole('button', { name: /web stopped.*Exit code 137/ })
 		await userEvent.click(stop)
 		expect(stop).toHaveAttribute('aria-pressed', 'true')
-		const from = encodeURIComponent(new Date(Date.parse(at) - 300_000).toISOString())
-		await waitFor(() => expect(calls.some((c) => c.includes('/logs?') && c.includes(from))).toBe(true))
+		await asked(5)
 		await userEvent.click(screen.getByRole('button', { name: 'Full range' }))
 		expect(stop).toHaveAttribute('aria-pressed', 'false')
 	})
 
-	it("a part's Logs button shows only that part, and the page stays on Metrics", async () => {
+	it("a part's Logs button opens Logs on that part, and the other pages keep it", async () => {
 		api()
-		renderAt('/w1/apps/p1/metrics')
+		const router = renderAt('/w1/apps/p1/metrics')
 		await userEvent.click(await screen.findByRole('button', { name: 'Logs of db' }))
-		expect(screen.getByLabelText('Part')).toHaveValue('v2')
-		expect(screen.getByRole('heading', { level: 1, name: 'Metrics' })).toBeInTheDocument()
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/apps/p1/logs'))
+		expect(router.state.location.search).toMatchObject({ part: 'db' })
+		const bar = within(await screen.findByRole('navigation', { name: 'Which part' }))
+		expect(bar.getByRole('link', { name: /^db/ })).toHaveAttribute('aria-current', 'true')
+		const menu = within(screen.getAllByRole('navigation', { name: 'App sections' })[0])
+		expect(menu.getByRole('link', { name: 'Terminal' })).toHaveAttribute(
+			'href',
+			'/w1/apps/p1/terminal?part=db',
+		)
+		expect(menu.getByRole('link', { name: 'Overview' }).getAttribute('href')).not.toContain('part=')
 	})
 })
