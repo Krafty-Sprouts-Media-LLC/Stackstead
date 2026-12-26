@@ -123,6 +123,8 @@ Only one deploy of a part runs at a time. A second one waits, and the trigger lo
 
 The **Variables** tab lists every variable the app gets. A part picker above it shows what one part really gets: the shared variables that reach it and its own, its own winning over a shared one with the same name. Beside it, choose a **List** or a **.env file**, and **Find a variable** searches the list. **All**, **Secrets** and **Pending** (changes that wait for a deploy) narrow it; a dot marks a secret.
 
+With **Every part** picked, the **.env file** shows every variable with a plain value, grouped under headings that say where each goes, such as `# Every part` or `# Only web, worker`. Change a value and it changes there; a new line goes to the parts its heading names. A file pasted without headings changes the values of the names it has and never where they go; its new names go to every part. A line you take out stays as it is: remove a variable in the list. Secrets are never in the file.
+
 The list is in groups:
 
 | Group | What it is |

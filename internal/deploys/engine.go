@@ -759,15 +759,11 @@ func (e *Engine) create(ctx context.Context, tx pgx.Tx, req Request) (uuid.UUID,
 	}
 	shown := tag
 	if shown == "" {
-		shown = svcs[0].Tag
-		for _, s := range svcs {
-			if s.Kind != services.KindDatabase {
-				shown = s.Tag
-				break
-			}
-		}
-		// Each part's own tag (promote): the first part's, without its digest.
-		for _, s := range svcs {
+		lead := svcs[services.Lead(svcs)]
+		shown = lead.Tag
+		// Each part's own tag (promote): the app's own part's, else the first
+		// one's, without its digest.
+		for _, s := range append([]services.Service{lead}, svcs...) {
 			if t := req.tags[s.ID]; t != "" {
 				shown, _, _ = strings.Cut(t, "@")
 				break
@@ -1978,15 +1974,13 @@ func (r *deployRun) steps(ctx context.Context) error {
 	for _, p := range plans {
 		snaps[p.Service.ID] = p.Snapshot
 	}
-	// What the deploy is called is its first part that is not a database: a
-	// database taken along must not name the app's version (#902).
-	lead := plans[0]
-	for _, p := range plans {
-		if p.Service.Kind != services.KindDatabase {
-			lead = p
-			break
-		}
+	// What the deploy is called is the app's own part: a database, cache or
+	// search engine deployed with it must not name its version (#902, #2451).
+	parts := make([]services.Service, len(plans))
+	for i, p := range plans {
+		parts[i] = p.Service
 	}
+	lead := plans[services.Lead(parts)]
 	shown := lead.Snapshot.Tag
 	if b, ok := built[lead.Service.ID]; ok {
 		shown = short(b.Commit)

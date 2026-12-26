@@ -37,6 +37,42 @@ func mapParts(t *testing.T, out map[string]any) map[string]map[string]any {
 	return byName
 }
 
+// setVar saves a variable the way the dashboard does.
+func setVar(t *testing.T, e *env, c *http.Client, ws, envID string, body map[string]any) {
+	t.Helper()
+	if code, out := e.do(c, "POST", "/api/v1/workspaces/"+ws+"/environments/"+envID+"/variables", body); code >= 300 {
+		t.Fatalf("set %v = %d %v", body["name"], code, out)
+	}
+}
+
+// #2450: storage settings an app lists but leaves empty are no storage. One
+// filled in, on one part or through a reference, is.
+func TestAppMapEmptyStorageSettingsAreNoStorage(t *testing.T) {
+	e := newServerEnv(t)
+	c, ws := e.admin()
+	base, project, envID, web := mapSetup(t, e, c, ws)
+	mustExec(t, e, `update services set image = 'ghcr.io/temecms/teme' where id = $1`, web)
+	files := func() map[string]any {
+		t.Helper()
+		code, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
+		if code != 200 {
+			t.Fatalf("map = %d %v", code, out)
+		}
+		return mapParts(t, out)["Files"]
+	}
+	setVar(t, e, c, ws, envID, map[string]any{"name": "MEDIA_STORAGE", "value": "server"})
+	setVar(t, e, c, ws, envID, map[string]any{"name": "MEDIA_BUCKET", "value": ""})
+	setVar(t, e, c, ws, envID, map[string]any{"name": "MEDIA_BUCKET_ENDPOINT", "value": "${MEDIA_HOST:-}", "expand": true})
+	setVar(t, e, c, ws, envID, map[string]any{"name": "MEDIA_BUCKET_REGION", "value": "auto"})
+	if f := files(); f != nil {
+		t.Fatalf("empty storage settings drew %v", f)
+	}
+	setVar(t, e, c, ws, envID, map[string]any{"name": "MEDIA_BUCKET", "value": "photos", "serviceId": web})
+	if f := files(); f == nil || f["where"] != "S3-compatible storage, off the server" {
+		t.Fatalf("a bucket filled in drew %v", f)
+	}
+}
+
 func TestAppMapParts(t *testing.T) {
 	e := newServerEnv(t)
 	c, ws := e.admin()
@@ -192,7 +228,7 @@ func TestAppMapRolesExceptionsAndOutside(t *testing.T) {
 	mustExec(t, e, `insert into services (id, workspace_id, environment_id, kind, name, image, status) values ($1, $2, $3, 'app', 'nginx', 'nginx', 'running')`, nginx, ws, envID)
 	mustExec(t, e, `insert into services (id, workspace_id, environment_id, kind, name, image, status, settings) values ($1, $2, $3, 'database', 'redis', 'redis', 'running', '{"database": {"engine": "redis"}}')`, cache, ws, envID)
 	mustExec(t, e, `insert into project_notes (id, project_id, kind, text, part) values ($1, $2, 'exception', 'Runs its own nginx in front of the app, not the Stackstead way.', 'nginx')`, uuid.NewString(), project)
-	mustExec(t, e, `insert into variables (id, workspace_id, environment_id, service_id, name, next) values ($1, $2, $3, null, 'R2_BUCKET', '{}')`, uuid.NewString(), ws, envID)
+	setVar(t, e, c, ws, envID, map[string]any{"name": "R2_BUCKET", "value": "shop-files"})
 
 	code, out := e.do(c, "GET", base+"/projects/"+project+"/map", nil)
 	if code != 200 {
