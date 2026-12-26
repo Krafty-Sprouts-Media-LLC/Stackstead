@@ -138,6 +138,14 @@ describe('a PostgreSQL part panel', () => {
 		expect(screen.queryByRole('button', { name: 'Turn on' })).not.toBeInTheDocument()
 	})
 
+	it('says nothing of numbers it cannot read: a running ClickHouse has none yet (#2460)', async () => {
+		const calls = mockApi({ [`GET ${S}/pg/metrics?range=1h`]: metrics(null) })
+		show(part({ engine: 'clickhouse' }))
+		await screen.findByRole('link', { name: 'Look inside' })
+		expect(screen.queryByText(/numbers show/)).not.toBeInTheDocument()
+		expect(calls.some((c) => c.path.endsWith('/statements'))).toBe(false)
+	})
+
 	it('says its numbers show once it is running, and shows no zeros', async () => {
 		mockApi({
 			[`GET ${S}/pg/metrics?range=1h`]: metrics(null),

@@ -172,7 +172,8 @@ describe('what the list says', () => {
 		for (const box of needBoxes) guarded(box)
 		await userEvent.click(screen.getAllByRole('button', { name: 'Change LOG_LEVEL' })[0])
 		guarded(screen.getByRole('textbox', { name: 'New value for LOG_LEVEL' }))
-		await userEvent.click(screen.getByRole('radio', { name: '.env file' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+		await userEvent.click(await screen.findByRole('radio', { name: '.env file' }))
 		guarded(screen.getByRole('textbox', { name: 'The .env file' }))
 	})
 
@@ -190,13 +191,40 @@ describe('what the list says', () => {
 		expect(db).toHaveTextContent('From PostgreSQL 18')
 		expect(auto.getByText('3000')).toBeInTheDocument()
 		// PORT reaches only the part with a port, so it says so.
-		expect(row('PORT')).toHaveTextContent('web only')
+		expect(row('PORT')).toHaveTextContent(/web$/)
+		expect(document.body).not.toHaveTextContent('web only')
 	})
 
-	it('says which part has its own over a shared value, and which value is its own', async () => {
+	it('shows each value Stackstead sets with its parts when they differ', async () => {
+		const own = (value: string) => ({
+			body: { variables: [{ name: 'STACKSTEAD_PART', source: 'automatic', value }] },
+		})
+		api('developer', {
+			[`GET ${W}/services/web/variables`]: own('web'),
+			[`GET ${W}/services/worker/variables`]: own('jobs'),
+		})
+		await open()
+		await userEvent.click(await screen.findByRole('button', { name: '2 values of STACKSTEAD_PART' }))
+		expect(within(row('STACKSTEAD_PART')).getByText('jobs').closest('li')).toHaveTextContent('worker')
+	})
+
+	it('gives a name one row, and opens to each value with the parts that read it (#2478)', async () => {
 		api('developer')
 		await open()
-		expect(screen.getAllByText('worker has its own').length).toBeGreaterThan(0)
+		expect(screen.getAllByText('LOG_LEVEL', { selector: 'p' })).toHaveLength(1)
+		const line = row('LOG_LEVEL')
+		expect(line).toHaveTextContent('By part')
+		expect(within(line).queryByText('debug')).toBeNull()
+		await userEvent.click(within(line).getByRole('button', { name: '2 values of LOG_LEVEL' }))
+		expect(within(line).getByText('info').closest('li')).toHaveTextContent(/^web/)
+		expect(within(line).getByText('debug').closest('li')).toHaveTextContent(/^worker/)
+		// One value for all is said in two words.
+		expect(row('REDIS_HOST')).toHaveTextContent('Every part')
+	})
+
+	it('one part’s view shows what that part reads, and which value is its own', async () => {
+		api('developer')
+		await open()
 		// Only the parts that read variables are offered: the database is not.
 		const bar = within(screen.getByRole('navigation', { name: 'Which part' }))
 		expect(bar.getAllByRole('link').map((a) => a.querySelector('b')?.textContent)).toEqual([
@@ -205,7 +233,10 @@ describe('what the list says', () => {
 			'worker',
 		])
 		await userEvent.click(bar.getByRole('link', { name: /^worker/ }))
-		await screen.findByText('Its own, over the shared value')
+		await screen.findByText('Its own, in place of the value for every part')
+		expect(row('REDIS_HOST')).toHaveTextContent('Set for every part')
+		// A new one starts on the part being looked at.
+		expect(screen.getByRole('combobox', { name: 'Goes to' })).toHaveValue('worker')
 		expect(screen.getAllByText('LOG_LEVEL')).toHaveLength(1)
 		expect(screen.getByText('debug')).toBeInTheDocument()
 		expect(screen.queryByText('info')).not.toBeInTheDocument()
@@ -233,9 +264,11 @@ describe('what the list says', () => {
 	it('shows a staged row with what it was, and Needs a value with Deploy waits', async () => {
 		api('developer')
 		await open()
-		expect(row('S3_BUCKET')).toHaveTextContent('Changed, not live yet (was telema-local)')
-		expect(row('PUBLIC_URL')).toHaveTextContent('New, not live yet')
-		expect(row('OLD_FLAG')).toHaveTextContent('Removed, not live yet')
+		await waitFor(() =>
+			expect(row('S3_BUCKET')).toHaveTextContent('Waits for the next deployment. It was telema-local.'),
+		)
+		expect(row('PUBLIC_URL')).toHaveTextContent('Waits for the next deployment.')
+		expect(row('OLD_FLAG')).toHaveTextContent('Goes with the next deployment.')
 		expect(screen.getByRole('region', { name: 'Needs a value' })).toHaveTextContent(
 			/a value before .+ can deploy/,
 		)
@@ -348,22 +381,66 @@ describe('All, Secrets and Pending', () => {
 })
 
 describe('Change, Undo and Remove', () => {
-	it('changes a value in a real form: Enter saves, with the same name and reach', async () => {
-		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
+	const SET = `${W}/environments/e1/variables/set-for`
+	const sent = (calls: ReturnType<typeof api>) => calls.find((c) => c.path === SET)?.body
+
+	it('changes a value in a real form: Enter saves it for the parts that had it', async () => {
+		const calls = api('developer', { [`POST ${SET}`]: { body: {} } })
 		await open()
-		await userEvent.click(screen.getAllByRole('button', { name: 'Change LOG_LEVEL' })[0])
-		expect(screen.getByText('Changes it for web and worker, at the next deploy.')).toBeInTheDocument()
-		const field = screen.getByRole('textbox', { name: 'New value for LOG_LEVEL' })
-		expect(field).toHaveValue('info')
+		await userEvent.click(screen.getByRole('button', { name: 'Change REDIS_HOST' }))
+		for (const p of ['web', 'worker']) expect(screen.getByRole('checkbox', { name: p })).toBeChecked()
+		const field = screen.getByRole('textbox', { name: 'New value for REDIS_HOST' })
+		expect(field).toHaveValue('localhost:6379')
 		await userEvent.clear(field)
-		await userEvent.type(field, 'warn{Enter}')
+		await userEvent.type(field, 'cache{Enter}')
 		await waitFor(() =>
-			expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variables'))?.body).toEqual({
-				name: 'LOG_LEVEL',
-				value: 'warn',
+			expect(sent(calls)).toEqual({
+				name: 'REDIS_HOST',
+				value: 'cache',
 				secret: false,
+				parts: ['web', 'worker'],
+				shown: ['web', 'worker'],
 			}),
 		)
+		await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+	})
+
+	it('one press gives every part one value, and says what each has now', async () => {
+		const calls = api('developer', { [`POST ${SET}`]: { body: {} } })
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Change LOG_LEVEL' }))
+		const panel = within(screen.getByRole('dialog'))
+		expect(panel.getAllByText('Has a value')).toHaveLength(2)
+		await userEvent.type(panel.getByRole('textbox'), 'warn')
+		await userEvent.click(panel.getByRole('checkbox', { name: 'web' }))
+		await userEvent.click(panel.getByRole('checkbox', { name: 'worker' }))
+		await userEvent.click(panel.getByRole('button', { name: 'Save' }))
+		expect(panel.getByText('Choose at least one part.')).toBeInTheDocument()
+		expect(sent(calls)).toBeUndefined()
+		await userEvent.click(panel.getByRole('checkbox', { name: 'worker' }))
+		await userEvent.click(panel.getByRole('button', { name: 'Save' }))
+		await waitFor(() => expect(sent(calls)).toMatchObject({ value: 'warn', parts: ['worker'] }))
+	})
+
+	it('a refused change stays open with the server’s words', async () => {
+		api('developer', {
+			[`POST ${SET}`]: { status: 400, body: { error: { message: 'The app’s parts changed.' } } },
+		})
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Change REDIS_HOST' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		expect(
+			await within(screen.getByRole('dialog')).findByText('The app’s parts changed.'),
+		).toBeInTheDocument()
+	})
+
+	it('a new secret is asked for, never saved empty', async () => {
+		const calls = api('developer', { [`POST ${SET}`]: { body: {} } })
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: 'Change BETTER_AUTH_SECRET' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		expect(screen.getByText('Paste the new value.')).toBeInTheDocument()
+		expect(sent(calls)).toBeUndefined()
 	})
 
 	it('a value limited to some parts is saved with the parts the form showed, so one added since keeps it (#1244)', async () => {
@@ -373,34 +450,48 @@ describe('Change, Undo and Remove', () => {
 					variables: [...VARS, v('v-lim', 'APP_NAME', { value: 'shop', scope: 'parts', limitedTo: ['web'] })],
 				},
 			},
-			[`POST ${W}/environments/e1/variables`]: { body: {} },
+			[`POST ${SET}`]: { body: {} },
 		})
 		await open()
-		await userEvent.click(screen.getAllByRole('button', { name: 'Change APP_NAME' })[0])
+		await userEvent.click(screen.getByRole('button', { name: 'Change APP_NAME' }))
+		expect(screen.getByText('Has none')).toBeInTheDocument()
 		const field = screen.getByRole('textbox', { name: 'New value for APP_NAME' })
 		await userEvent.clear(field)
 		await userEvent.type(field, 'shop2{Enter}')
 		await waitFor(() =>
-			expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variables'))?.body).toEqual({
+			expect(sent(calls)).toEqual({
 				name: 'APP_NAME',
 				value: 'shop2',
 				secret: false,
-				limitedTo: ['web'],
-				limitedToWas: ['web'],
+				parts: ['web'],
+				shown: ['web', 'worker'],
 			}),
 		)
 	})
 
 	it('keeps a part’s own value tied to that part when it is changed', async () => {
-		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
+		const calls = api('developer', { [`POST ${SET}`]: { body: {} } })
 		await open()
-		await userEvent.click(screen.getAllByRole('button', { name: 'Change LOG_LEVEL' })[1])
+		await userEvent.click(screen.getByRole('button', { name: '2 values of LOG_LEVEL' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Change LOG_LEVEL for worker' }))
+		expect(screen.getByRole('checkbox', { name: 'web' })).not.toBeChecked()
 		await userEvent.type(screen.getByRole('textbox', { name: 'New value for LOG_LEVEL' }), '!{Enter}')
+		await waitFor(() => expect(sent(calls)).toMatchObject({ value: 'debug!', parts: ['worker'] }))
+	})
+
+	it('Remove on one of several values takes only that one, and says which part loses it', async () => {
+		const calls = api('developer', { [`DELETE ${W}/variables/v-log-w`]: { body: {} } })
+		await open()
+		await userEvent.click(screen.getByRole('button', { name: '2 values of LOG_LEVEL' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Change LOG_LEVEL for worker' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Remove it' }))
+		const dlg = await screen.findByRole('alertdialog')
+		expect(dlg).toHaveTextContent('worker loses this value.')
+		await userEvent.click(within(dlg).getByRole('button', { name: 'Remove' }))
 		await waitFor(() =>
-			expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variables'))?.body).toMatchObject({
-				name: 'LOG_LEVEL',
-				serviceId: 'worker',
-			}),
+			expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
+				`${W}/variables/v-log-w`,
+			]),
 		)
 	})
 
@@ -449,9 +540,9 @@ describe('Change, Undo and Remove', () => {
 	it('Remove asks first, then stages the removal', async () => {
 		const calls = api('developer', { [`DELETE ${W}/variables/v-ex`]: { body: {} } })
 		await open()
-		// Remove is in the edit box, not on every row.
+		// Remove is in the panel, not on every row.
 		await userEvent.click(screen.getByRole('button', { name: 'Change S3_REGION' }))
-		await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+		await userEvent.click(screen.getByRole('button', { name: 'Remove it' }))
 		const dlg = await screen.findByRole('alertdialog')
 		expect(within(dlg).getByText('Remove S3_REGION?')).toBeInTheDocument()
 		expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
@@ -459,6 +550,58 @@ describe('Change, Undo and Remove', () => {
 		await waitFor(() =>
 			expect(calls.some((c) => c.method === 'DELETE' && c.path === `${W}/variables/v-ex`)).toBe(true),
 		)
+	})
+})
+
+describe('empty values in the way (#2479)', () => {
+	const USE = `${W}/environments/e1/variables/use-shared`
+	const empty = (id: string, name: string, serviceId: string) =>
+		v(id, name, { serviceId, scope: 'part', secret: true, value: undefined, empty: true })
+	const shared = (id: string, name: string) => v(id, name, { secret: true, value: undefined, sameAs: id })
+	const KEY = [shared('k', 'S3_KEY'), empty('k-web', 'S3_KEY', 'web'), empty('k-worker', 'S3_KEY', 'worker')]
+	const ID = [shared('i', 'S3_ID'), empty('i-web', 'S3_ID', 'web')]
+	const list = (role: Role, variables: unknown[]) =>
+		api(role, {
+			[`GET ${W}/environments/e1/variables`]: { body: { variables } },
+			[`POST ${USE}`]: { body: {} },
+		})
+	const ids = (calls: ReturnType<typeof api>) => calls.find((c) => c.path === USE)?.body
+
+	it('says it is empty, never that it is short, and one press uses the value for every part', async () => {
+		const calls = list('developer', KEY)
+		await open()
+		expect(row('S3_KEY')).toHaveTextContent('Empty on both parts.')
+		expect(row('S3_KEY')).not.toHaveTextContent('easy to guess')
+		// One name needs no line above the list.
+		expect(screen.queryByRole('region', { name: 'Values not used' })).toBeNull()
+		expect(calls.some((c) => c.path === USE)).toBe(false)
+		await userEvent.click(screen.getByRole('button', { name: 'Use the value for every part of S3_KEY' }))
+		await waitFor(() => expect(ids(calls)).toEqual({ ids: ['k-web', 'k-worker'] }))
+	})
+
+	it('does all of them at once, after showing the list, and leaves out what is not chosen', async () => {
+		const calls = list('developer', [...KEY, ...ID, v('x', 'PLAIN', { value: '' })])
+		await open()
+		expect(screen.getByRole('region', { name: 'Values not used' })).toHaveTextContent(
+			'2 values you set are not used',
+		)
+		await userEvent.click(await screen.findByRole('radio', { name: 'Empty · 2' }))
+		expect(screen.queryByText('PLAIN', { selector: 'p' })).toBeNull()
+		await userEvent.click(screen.getByRole('button', { name: 'Use the values for every part' }))
+		const panel = within(screen.getByRole('dialog'))
+		expect(panel.getByText('Empty on web')).toBeInTheDocument()
+		await userEvent.click(panel.getByRole('checkbox', { name: 'S3_KEY' }))
+		await userEvent.click(panel.getByRole('button', { name: 'Use them' }))
+		await waitFor(() => expect(ids(calls)).toEqual({ ids: ['i-web'] }))
+	})
+
+	it('in one part’s view, touches only that part', async () => {
+		const calls = list('developer', KEY)
+		renderAt('/w1/apps/p1/variables?part=web')
+		await userEvent.click(
+			await screen.findByRole('button', { name: 'Use the value for every part of S3_KEY' }),
+		)
+		await waitFor(() => expect(ids(calls)).toEqual({ ids: ['k-web'] }))
 	})
 })
 
@@ -794,12 +937,11 @@ describe('References', () => {
 
 	it('a changed value says it too', async () => {
 		api('developer', {
-			[`POST ${W}/environments/e1/variables`]: { body: { id: 'v1', version: 2, expand: false } },
+			[`POST ${W}/environments/e1/variables/set-for`]: { body: { id: 'v1', version: 2, expand: false } },
 		})
 		await open()
-		await userEvent.click(screen.getAllByRole('button', { name: 'Change LOG_LEVEL' })[0])
+		await userEvent.click(screen.getByRole('button', { name: 'Change LOG_LEVEL' }))
 		const field = screen.getByRole('textbox', { name: 'New value for LOG_LEVEL' })
-		await userEvent.clear(field)
 		await userEvent.type(field, '${{LEVEL}{Enter}')
 		await waitFor(() =>
 			expect(toast).toHaveBeenCalledWith(

@@ -7,6 +7,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### New
+
+- **Variables has one row for each name** (#2478). It says who reads the value in a few words, or how many values there are when parts read different ones; open it to see each with its parts. Changing a value asks which parts get it, so one change can reach all of them.
+
+### Fixed
+
+- **A value you set for every part, hidden by empty ones** (#2479). Apps added from a Compose file before 2.0.9 could keep an empty value on each part for a line such as `S3_BUCKET: ${S3_BUCKET:-}`, and the part then got nothing, whatever you set for every part. The page now says so, and **Use the values for every part** puts it right for all of them at once. Import again offers it too. An empty secret is no longer called short or easy to guess.
+- A part that stops in its first seconds has those stops counted, and several stops found together keep their own times and exit codes (#2461).
+- A running ClickHouse database no longer says its numbers will show once it is running: Stackstead does not read them yet (#2460).
+- On Overview, the line under a part's memory (its peak) no longer runs across the row's border (#2462).
+
+**What to do:** open **Variables** on an app you added from a Compose file. If it says values you set are not used, choose **Use the values for every part**, look at the list, and deploy.
+
 ## [3.3.1] - 2026-12-26
 
 An app with an Update button of its own, such as Teme, can update itself without a pasted token. Update with the **Update** button; helpers update themselves.

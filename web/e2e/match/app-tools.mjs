@@ -11,7 +11,6 @@ const WIDTH = ['grid-template-columns']
 const GROUND = "the dashboard's one quiet ground for table heads and feet (--side), shared by every table"
 const GAP = 'the space between the boxes is the grid that holds them, not a margin on each'
 const RULE = 'a line parts the panel heading from what is under it; the drawing parts them by ground alone'
-const FOLDED = 'the column names go where the rows fold (narrower than a tablet), on both pages'
 const MIN = 'the same size: a box in a grid or flex column has its own least height'
 const CLEAR = 'its panel shows through, which is the same white'
 const MONO = "the dashboard's 13px text has a 19.5px line, half a pixel less than drawn"
@@ -170,38 +169,98 @@ const unset = async (p) =>
 		await r.fulfill({ response: res, json: body })
 	})
 
+/** Two names set for every part that each part hides with an empty value, as the drawing has: the seed has none. */
+const hidden = async (p) =>
+	p.route(/\/environments\/[^/]+\/variables$/, async (r) => {
+		if (r.request().method() !== 'GET') return r.continue()
+		const res = await r.fetch()
+		const body = await res.json()
+		const url = r.request().url()
+		const env = url.match(/environments\/([^/]+)/)[1]
+		const { projects } = await (await r.fetch({ url: `${url.split('/environments/')[0]}/projects` })).json()
+		const parts = projects
+			.flatMap((x) => x.environments)
+			.find((e) => e.id === env)
+			.services.filter((s) => s.kind === 'app')
+		const one = (name, over) => ({ name, secret: false, set: true, version: 1, ...over })
+		for (const name of ['A_BUCKET', 'A_ENDPOINT'])
+			body.variables.unshift(
+				one(name, { id: name, serviceId: null, scope: 'all', value: 'files' }),
+				...parts.map((s) =>
+					one(name, { id: `${name}-${s.id}`, serviceId: s.id, scope: 'part', value: '', empty: true }),
+				),
+			)
+		await r.fulfill({ response: res, json: body })
+	})
+
+const NOTE = 'its note goes under its name where the list is narrow'
+const WARNS = 'a row can have more than one line under it, so the box that holds them keeps the space'
+/** One row for each name, held to the drawing approved for it (redesign/variables, #2478, #2479). */
 export const variables7 = tool(
 	'variables',
 	'variables',
 	'var-table',
 	[
+		{ name: 'var-unused', draw: '.top48' },
+		{ name: 'var-table', draw: '.list48' },
+		{ name: 'var-bar82', draw: '.list48 > header' },
+		{ name: 'var-addrow', draw: '.add48', skip: WIDTH },
+		{ name: 'var-group', draw: '.head48' },
+		{ name: 'var-row', draw: '.name48' },
+		{ name: 'var-line', draw: '.line48', skip: WIDTH },
+		{ name: 'var-nm', draw: '.n48 b' },
+		{ name: 'var-w', draw: '.who48' },
+		{ name: 'var-more', draw: '.more48' },
+		{ name: 'var-warn', draw: '.fix48' },
+	],
+	{
+		'var-unused margin-top': GAP,
+		'var-unused min-height': MIN,
+		'var-table margin-top': GAP,
+		'var-table min-height': MIN,
+		'var-bar82 min-height': 'the same height, made by its padding, so it can grow to two lines on a phone',
+		'var-bar82 padding-top': 'the same height, made by its padding',
+		'var-bar82 padding-bottom': 'the same height, made by its padding',
+		'var-bar82 justify-content': 'the search box takes the space left, so nothing is spread out',
+		'var-group display': NOTE,
+		'var-group row-gap': NOTE,
+		'var-group column-gap': NOTE,
+		'var-group align-items': NOTE,
+		'var-group flex-wrap': NOTE,
+		'var-row display': 'a row of a list here, for a screen reader',
+		'var-line transition-duration': "the dashboard's rows fade under the pointer, as every list does",
+		'var-line transition-property': "the dashboard's rows fade under the pointer, as every list does",
+		'var-nm display': 'a line of its own in both, with the note under it',
+		'var-nm line-height': MONO,
+		'var-w display': 'the same words; the box is the column here',
+		'var-w line-height': MONO,
+		'var-w min-height': MIN,
+		'var-more font-weight': "the dashboard's one weight for a name, a hair heavier than drawn",
+		'var-warn margin-right': WARNS,
+		'var-warn margin-bottom': WARNS,
+		'var-warn margin-left': WARNS,
+		'var-warn min-height': MIN,
+	},
+	{ drawing: 'variables', draw: '#/app/plantnimals/variables', routes: hidden },
+)
+
+/** What stands beside the list when a variable has no value, and what a secret's panel says of previews. */
+export const variableNeeds = tool(
+	'variable-needs',
+	'variables',
+	'var-needs',
+	[
 		{ name: 'var-bar', draw: '.variableTools10' },
 		{ name: 'var-needs', draw: '.v7-needs', skip: ['overflow-x', 'overflow-y'] },
 		{ name: 'var-need', draw: '.v7-need', skip: WIDTH },
-		{ name: 'var-table', draw: '.v7-table' },
-		{ name: 'var-bar82', draw: '.v7-table .bar82' },
-		{ name: 'var-head', draw: '.v7-head', skip: WIDTH, optional: FOLDED },
-		{ name: 'var-addrow', draw: '.v7-addrow', skip: WIDTH },
-		{ name: 'var-group', draw: '.v7-group' },
-		{ name: 'var-row', draw: '.v7-row', skip: WIDTH },
-		{ name: 'var-nm', draw: '.v7-row .nm' },
-		{ name: 'var-v', draw: '.v7-row .v7-v' },
 	],
 	{
 		'var-bar margin-bottom': GAP,
 		'var-needs margin-bottom': GAP,
 		'var-needs min-height': MIN,
-		'var-group flex-wrap': 'its note goes under it where the table is narrow',
-		'var-group row-gap': 'its note goes under it where the table is narrow',
 		'var-need padding-left': 'in the shelf a name starts where the words over it do',
 		'var-need display': 'a name over its box, in both',
 		'var-need flex-wrap': 'a name over its box, in both',
-		'var-head background-color': GROUND,
-		'var-head border-top-width': RULE,
-		'var-addrow background-color': CLEAR,
-		'var-addrow border-top-width': RULE,
-		'var-nm line-height': MONO,
-		'var-v line-height': MONO,
 	},
 	{ ...REFRESH, routes: unset },
 )
@@ -234,8 +293,8 @@ export const addresses7 = tool(
 )
 
 /** Changing a secret says whether previews may use it (#2199); production's never may. */
-variables7.states = [
-	...(variables7.states ?? []),
+variableNeeds.states = [
+	...(variableNeeds.states ?? []),
 	{
 		name: 'a secret',
 		widths: [1440, 390],

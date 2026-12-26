@@ -560,6 +560,8 @@ const MaskFrom = 4
 // weakWhy says why a secret value is a poor one, or "".
 func weakWhy(v string, own map[string]bool) string {
 	switch {
+	case v == "":
+		return "" // nothing to guess: the page says it is empty (#2479)
 	case own[strings.ToLower(strings.TrimSpace(v))]:
 		return "name"
 	case len(v) < MaskFrom:
@@ -717,6 +719,15 @@ type Entry struct {
 	// InPreviews: this secret is copied into inside previews made from its
 	// copy (#1306, decision 0019 [R6]). Off by default.
 	InPreviews bool `json:"inPreviews,omitempty"`
+	// Empty: it is set, to nothing. Said for a secret too, whose value is not
+	// sent (#2479).
+	Empty bool `json:"empty,omitempty"`
+	// Follows: a part's own value that only refers to its own name, so the
+	// part reads the value set for every part (#2016, #2478).
+	Follows bool `json:"follows,omitempty"`
+	// SameAs is, for a secret, the first variable of this name with the same
+	// value: the page puts them together and is never given the value (#2478).
+	SameAs *uuid.UUID `json:"sameAs,omitempty"`
 }
 
 // WeakUnder is the length under which a secret is flagged as short.
@@ -748,6 +759,7 @@ func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, 
 		return nil, err
 	}
 	out := make([]Entry, 0, len(rows))
+	first := map[[2]string]uuid.UUID{} // by name and value, for SameAs
 	for _, x := range rows {
 		m, sealed := x.Next, x.NextSealed
 		if m == nil {
@@ -764,15 +776,27 @@ func List(ctx context.Context, q db.Querier, box *secrets.Box, a actions.Actor, 
 				e.Scope = ScopeNone
 			}
 		}
-		if !m.Secret {
-			v, err := box.Open(sealed, aad(x.ID))
-			if err != nil {
-				return nil, err
-			}
+		v, err := box.Open(sealed, aad(x.ID))
+		if err != nil && !m.Secret {
+			return nil, err
+		}
+		if err == nil {
 			s := string(v)
-			e.Value = &s
-		} else if v, err := box.Open(sealed, aad(x.ID)); err == nil && !m.Expand {
-			e.Weak = weakWhy(string(v), own)
+			e.Empty = s == ""
+			e.Follows = x.ServiceID != nil && m.Expand && Follows(x.Name, s)
+			if !m.Secret {
+				e.Value = &s
+			} else {
+				if !m.Expand {
+					e.Weak = weakWhy(s, own)
+				}
+				key := [2]string{x.Name, s}
+				if _, ok := first[key]; !ok {
+					first[key] = x.ID
+				}
+				id := first[key]
+				e.SameAs = &id
+			}
 		}
 		out = append(out, e)
 	}

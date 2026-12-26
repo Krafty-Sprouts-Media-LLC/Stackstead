@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -577,7 +578,10 @@ func TestControlScript_KeepsVersionAcrossOSRelease(t *testing.T) {
 
 // #1655: a long quiet step says it is still going, keeps the command's own
 // result, and leaves nothing running behind it; a quick one says nothing.
+// The seconds it says are read off the clock, so on a busy machine the first
+// words may say 2 or more (#2477).
 func TestSlowStepSaysItIsStillGoing(t *testing.T) {
+	going := regexp.MustCompile(`(?m)Updates: still working, 0 min [1-9][0-9]* s`)
 	for _, file := range []string{"install-control.sh", "install.sh"} {
 		b, err := os.ReadFile(file)
 		if err != nil {
@@ -593,7 +597,7 @@ func TestSlowStepSaysItIsStillGoing(t *testing.T) {
 			return string(out), err
 		}
 		if out, err := run(`slow "Updates" sh -c 'echo hidden; sleep 2.5'; echo after`); err != nil ||
-			!strings.Contains(out, "Updates: still working, 0 min 1 s") || strings.Contains(out, "hidden") || !strings.HasSuffix(out, "after\n") {
+			!going.MatchString(out) || strings.Contains(out, "hidden") || !strings.HasSuffix(out, "after\n") {
 			t.Errorf("%s: a long step: %v\n%s", file, err, out)
 		}
 		if out, err := run(`slow "Updates" true; echo after`); err != nil || out != "after\n" {

@@ -80,6 +80,8 @@ jobs:
               - "web/**"
               - "redesign/v10/**"
               - "redesign/v10-refresh/**"
+              - "redesign/app-settings/**"
+              - "redesign/variables/**"
               - "**/*.go"
               - go.mod
               - go.sum

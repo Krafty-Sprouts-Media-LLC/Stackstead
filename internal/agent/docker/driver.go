@@ -933,7 +933,7 @@ func (d *Driver) List(ctx context.Context, serviceID string) ([]proto.ContainerS
 		if s.Labels[LabelOneOff] == "true" {
 			continue
 		}
-		cs := proto.ContainerState{Image: s.Image, State: string(s.State), ServiceID: s.Labels[LabelService]}
+		cs := proto.ContainerState{Image: s.Image, State: string(s.State), ServiceID: s.Labels[LabelService], CreatedAt: time.Unix(s.Created, 0)}
 		if len(s.Names) > 0 {
 			cs.Name = strings.TrimPrefix(s.Names[0], "/")
 		}
