@@ -56,6 +56,43 @@ func TestRecent(t *testing.T) {
 		in = v != nil
 	}
 	if runs != 2 || l.CPU[0] != nil {
-		t.Fatalf("%d unbroken runs, want 2: readings 16 s apart are no gap, two silent minutes are", runs)
+		t.Fatalf("%d unbroken runs, want 2: readings 16 s apart are no gap, nearly four silent minutes are", runs)
+	}
+}
+
+// A server with many copies takes over a minute for each round of readings:
+// the line joins them, sloping from one to the next, and reaches the newest
+// point (#2464).
+func TestRecentJoinsSlowReadings(t *testing.T) {
+	ctx := context.Background()
+	pool, server := newServer(t)
+	svc := uuid.New()
+	now := time.Date(2026, 12, 26, 16, 38, 0, 0, time.UTC)
+	for i := range 7 {
+		if _, err := pool.Exec(ctx, `insert into container_samples (service_id, server_id, at, cpu_pct, mem_bytes) values ($1, $2, $3, $4, 100)`,
+			svc, server, now.Add(-time.Duration(70+100*i)*time.Second), 10*i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := metrics.Recent(ctx, pool, []uuid.UUID{svc}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cpu := got[svc].CPU
+	flat := 0
+	for i, v := range cpu {
+		if v == nil {
+			t.Fatalf("point %d of %d is a gap: %v", i, len(cpu), cpu)
+		}
+		if i > 0 && *cpu[i-1] == *v {
+			flat++
+		}
+	}
+	// Only after the newest reading does it stay level, until the next one.
+	if flat > 6 {
+		t.Fatalf("%d level steps: the line does not slope between readings", flat)
+	}
+	if *cpu[len(cpu)-1] != 0 {
+		t.Fatalf("newest = %v, want the newest reading, 0", *cpu[len(cpu)-1])
 	}
 }

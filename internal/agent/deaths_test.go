@@ -4,6 +4,7 @@ package agent_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -88,6 +89,54 @@ func TestSampleCarriesContainers(t *testing.T) {
 	// Each copy's own memory, with its start, for the growth warning (#308).
 	if cs := got[0].Copies; len(cs) != 2 || cs[0].Name != a || cs[0].MemBytes != 100 || cs[1].MemBytes != 200 || cs[0].StartedAt.IsZero() {
 		t.Fatalf("copies = %+v", cs)
+	}
+}
+
+// slowStats answers each reading after wait, as Docker does, which takes two
+// samples a second or more apart; most is how many it was asked at once.
+type slowStats struct {
+	*fakeDocker
+	wait time.Duration
+	mu   sync.Mutex
+	now  int
+	most int
+}
+
+func (d *slowStats) Stats(ctx context.Context, id string) (agent.ContainerStats, error) {
+	d.mu.Lock()
+	d.now++
+	d.most = max(d.most, d.now)
+	d.mu.Unlock()
+	defer func() { d.mu.Lock(); d.now--; d.mu.Unlock() }()
+	select {
+	case <-time.After(d.wait):
+	case <-ctx.Done():
+		return agent.ContainerStats{}, ctx.Err()
+	}
+	return d.fakeDocker.Stats(ctx, id)
+}
+
+// #2464: a server with many copies is still read in a few seconds: they are
+// read side by side, a few at a time so Docker is not flooded.
+func TestManyCopiesAreReadSideBySide(t *testing.T) {
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 60)
+	if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+		t.Fatal(err)
+	}
+	slow := &slowStats{fakeDocker: f, wait: 20 * time.Millisecond}
+	r.Driver = slow
+	start := time.Now()
+	got := r.Containers(context.Background())
+	if took := time.Since(start); took > 60*slow.wait/2 {
+		t.Errorf("60 copies took %s, one by one would be %s", took, 60*slow.wait)
+	}
+	if slow.most < 2 || slow.most > agent.StatsAtOnce {
+		t.Errorf("%d read at once, want 2 to %d", slow.most, agent.StatsAtOnce)
+	}
+	if len(got) != 1 || len(got[0].Copies) != 60 {
+		t.Fatalf("sample = %+v, want one service with 60 copies", got)
 	}
 }
 
