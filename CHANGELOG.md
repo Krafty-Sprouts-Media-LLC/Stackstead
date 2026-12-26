@@ -7,8 +7,6 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
-An app's settings on one page in plain words, one place to choose a part, and a Database page that opens ClickHouse too. Update with the **Update** button; helpers update themselves.
-
 ### New
 
 - **Settings is one page, in plain words** (#2463). What people come to do is first: more memory, an address, a password or key, an earlier version, older data, restart, stop. Under it is every setting, with what few people need folded away for experts. Search finds a setting by its plain name or its technical one.
