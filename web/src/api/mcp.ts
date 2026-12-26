@@ -64,6 +64,10 @@ const LOOKS: Record<string, string> = {
 	log_context: 'logs',
 	error_summary: 'errors',
 	deployment_detail: 'deploy',
+	list_changes: 'what may be changed',
+	request_changes: 'a request for a change',
+	get_request: 'how a request went',
+	withdraw_request: 'a request, taken back',
 }
 
 /** "booking-api's logs", or the tool's own words when it looks at no one thing. */

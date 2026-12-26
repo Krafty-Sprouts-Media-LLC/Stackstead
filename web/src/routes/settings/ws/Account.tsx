@@ -8,12 +8,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactNode, useState } from 'react'
 import { api } from '@/api/client'
 import { useMe } from '@/auth/session'
+import { Go } from '@/components/link'
 import { SidePanel } from '@/components/side-panel'
 import { StateWord } from '@/components/state'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { type Theme, useTheme } from '@/lib/theme'
 import type { Line } from '@/routes/settings/engine'
-import { McpConnections } from '@/routes/settings/McpConnections'
 import { CHOICES, myNotifyQuery } from '@/routes/settings/notify'
 import { tokensQuery } from '@/routes/settings/queries'
 import { TokensSettings } from '@/routes/settings/TokensSettings'
@@ -21,12 +21,11 @@ import { TwoStepSettings } from '@/routes/settings/TwoStepSettings'
 import { ConfirmEmail } from '@/routes/settings/ws/ConfirmEmail'
 import { useCurrentWorkspace } from '@/workspace'
 
-type Panel = 'twostep' | 'tokens' | 'ai' | null
+type Panel = 'twostep' | 'tokens' | null
 
 const TITLE: Record<Exclude<Panel, null>, string> = {
 	twostep: 'Two-step sign-in',
 	tokens: 'Your tokens',
-	ai: 'AI clients',
 }
 
 /** The lines of Your account, and the side panel they open. */
@@ -141,8 +140,12 @@ export function useAccount(): { lines: Line[]; dialogs: ReactNode } {
 			k: 'ai-clients',
 			label: 'AI clients',
 			type: 'custom',
-			tip: 'Tools such as Claude Code or Cursor that reach Stackstead through MCP, each with its own key.',
-			render: () => manage('ai'),
+			tip: 'Tools such as Claude, ChatGPT, Claude Code or Cursor that you connect to Stackstead. They are on the AI page, under Connect.',
+			render: () => (
+				<Go href={`/${w.id}/ai/connect`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+					Open
+				</Go>
+			),
 		},
 	]
 	return {
@@ -157,7 +160,6 @@ export function useAccount(): { lines: Line[]; dialogs: ReactNode } {
 			>
 				{panel === 'twostep' && <TwoStepSettings />}
 				{panel === 'tokens' && <TokensSettings />}
-				{panel === 'ai' && <McpConnections />}
 			</SidePanel>
 		),
 	}

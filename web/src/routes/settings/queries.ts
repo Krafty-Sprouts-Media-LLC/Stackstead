@@ -17,6 +17,10 @@ export type ApiToken = {
 	projectIds?: string[] | null
 	/** An MCP key may read logs and deploy output. */
 	logs?: boolean
+	/** An AI client may ask for changes, which a person approves; without it, it only looks (#2452). */
+	mayAsk?: boolean
+	/** An AI client that signed in with the browser, not with a key. */
+	signIn?: boolean
 	expiresAt: string | null
 	lastUsedAt: string | null
 	createdAt: string
