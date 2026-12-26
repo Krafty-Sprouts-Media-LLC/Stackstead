@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/airequests"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/apps"
@@ -579,11 +580,22 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// A channel that cannot deliver opens its own alert (notify never imports alerts).
 	notifyDeps.Trouble, notifyDeps.Fine = alertEngine.ChannelTrouble, alertEngine.ChannelFine
 	notifyDeps.SecurityUndelivered = alertEngine.SecurityUndelivered
+	// What an AI asked for: one that ran when this server stopped has ended,
+	// and one nobody decided ends after a week.
+	aiAsks := &airequests.Deps{Pool: pool, Box: box, Logf: logf, Settled: func(ctx context.Context, r airequests.Request) {
+		alerts.AISettled(ctx, alertEngine, r.WorkspaceID, r.ID, "The request of "+r.Who()+" was "+r.How()+": "+r.Title+".")
+	}}
+	if err := aiAsks.Recover(runCtx); err != nil {
+		logf("airequests: ending what a restart cut short: %v", err)
+	}
 	// "Assistant paused" ends when the month turns, asked or not.
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
 		for {
+			if err := aiAsks.Expire(runCtx); err != nil && runCtx.Err() == nil {
+				logf("airequests: ending old requests: %v", err)
+			}
 			if err := assistant.RecheckCaps(runCtx, pool, time.Now(), &alerts.Assistant{E: alertEngine}); err != nil && runCtx.Err() == nil {
 				logf("assistant: rechecking the spending caps: %v", err)
 			}

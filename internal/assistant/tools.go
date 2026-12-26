@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/airequests"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/mcp"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
@@ -36,9 +37,8 @@ type ToolDeps struct {
 	MaxAnswer int              // DefaultMaxAnswer when 0
 	Now       func() time.Time // time.Now when nil
 	Logf      func(string, ...any)
-	// Page is what the person is looking at, for telling a proposal about
-	// another app from one about this page.
-	Page PageContext
+	// Requests lets the assistant ask for changes (#2452); nil: it only looks.
+	Requests *airequests.Deps
 }
 
 // Receipt is what the person is shown about one tool call: which tool, what
@@ -49,12 +49,13 @@ type Receipt struct {
 	Target     string `json:"target,omitempty"`
 	Result     string `json:"result"`
 	Reason     string `json:"reason,omitempty"`
-	// Proposal is a change suggested by propose_change, for the person to apply.
-	Proposal *Proposal `json:"proposal,omitempty"`
+	// RequestID is the request for a change this call made, for the person to
+	// approve or decline.
+	RequestID *uuid.UUID `json:"requestId,omitempty"`
 }
 
 // ToolsFor is the queries actor may run, as tools for the model.
-func ToolsFor(reg *actions.Registry, actor actions.Actor) []ToolSpec {
+func ToolsFor(reg *actions.Registry, actor actions.Actor, asks bool) []ToolSpec {
 	var out []ToolSpec
 	for _, q := range reg.Queries() {
 		if actions.CanAsk(q, actions.Call{Actor: actor}) != nil {
@@ -70,8 +71,10 @@ func ToolsFor(reg *actions.Registry, actor actions.Actor) []ToolSpec {
 		}
 		out = append(out, ToolSpec{Name: q.Name, Description: q.Description, Schema: raw})
 	}
-	if CanPropose(actor) {
-		out = append(out, ProposeSpec())
+	if asks {
+		for _, t := range airequests.Tools() {
+			out = append(out, ToolSpec{Name: t.Name, Description: t.Description, Schema: t.Schema})
+		}
 	}
 	return out
 }
@@ -132,20 +135,21 @@ func RunTool(ctx context.Context, d ToolDeps, actor actions.Actor, ws uuid.UUID,
 	finish := func(result, why string) {
 		_ = mcp.Finish(context.WithoutCancel(ctx), d.Pool, logID, result, why, now().Sub(start))
 	}
-	if call.Name == ProposeTool {
-		// Logged like any call, refused ones too: a refused proposal may be a sign of injection.
-		res, prc := d.propose(ctx, actor, ws, call)
-		result := prc.Result
-		if result == "proposed" {
-			result = mcp.Answered
+	c := actions.Call{Actor: actor, WorkspaceID: ws, Input: raw, Client: Client}
+	var out any
+	if airequests.IsTool(call.Name) {
+		// Logged like any call, refused ones too: a refused request may be a sign of injection.
+		if d.Requests == nil {
+			err = actions.ErrUnknownAction
+		} else {
+			out, err = d.Requests.RunTool(ctx, airequests.Caller{Call: c, Source: "assistant"}, call.Name, raw)
 		}
-		finish(result, prc.Reason)
-		if result == mcp.Refused && d.Logf != nil {
-			d.Logf("assistant: refused a proposal: %s", prc.Reason)
+		if st, ok := out.(airequests.Status); ok && call.Name == airequests.ToolAsk && err == nil {
+			rc.RequestID = &st.ID
 		}
-		return res, prc
+	} else {
+		out, err = d.Registry.Ask(ctx, call.Name, c)
 	}
-	out, err := d.Registry.Ask(ctx, call.Name, actions.Call{Actor: actor, WorkspaceID: ws, Input: raw, Client: Client})
 	if err != nil {
 		result, why := toolRefusal(err)
 		if result == mcp.Failed && d.Logf != nil {

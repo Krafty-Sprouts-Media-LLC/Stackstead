@@ -47,6 +47,7 @@ func mine(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (Token, 
 
 // RegisterActions adds the token actions to reg.
 func RegisterActions(reg *actions.Registry) {
+	registerSignIn(reg)
 	reg.Register(actions.Definition{
 		Name: "token.create", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleViewer,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -59,6 +60,7 @@ func RegisterActions(reg *actions.Registry) {
 				AllProjects bool
 				ProjectIDs  []uuid.UUID
 				Logs        bool
+				MayAsk      bool
 			}
 			if err := c.Decode(&in); err != nil {
 				return actions.Result{}, err
@@ -115,7 +117,7 @@ func RegisterActions(reg *actions.Registry) {
 				return actions.Result{}, actions.Invalid("A token is personal, deploy or MCP.")
 			}
 			if in.Scope != ScopeMCP {
-				in.AllProjects, in.ProjectIDs, in.Logs = false, nil, false
+				in.AllProjects, in.ProjectIDs, in.Logs, in.MayAsk = false, nil, false, false
 			}
 			if in.ExpiresInDays < 0 || in.ExpiresInDays > MaxDays {
 				return actions.Result{}, actions.Invalid("A token can last at most 10 years, or never expire (0).")
@@ -130,15 +132,64 @@ func RegisterActions(reg *actions.Registry) {
 			if in.AllProjects {
 				in.ProjectIDs = nil
 			}
-			if _, err := tx.Exec(ctx, `insert into api_tokens (id, workspace_id, user_id, name, hash, scope, target_id, expires_at, all_projects, project_ids, logs)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-				id, c.WorkspaceID, c.Actor.UserID, name, tenancy.HashToken(raw), in.Scope, in.TargetID, expires, in.AllProjects, in.ProjectIDs, in.Logs); err != nil {
+			if _, err := tx.Exec(ctx, `insert into api_tokens (id, workspace_id, user_id, name, hash, scope, target_id, expires_at, all_projects, project_ids, logs, may_ask)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+				id, c.WorkspaceID, c.Actor.UserID, name, tenancy.HashToken(raw), in.Scope, in.TargetID, expires, in.AllProjects, in.ProjectIDs, in.Logs, in.MayAsk); err != nil {
 				return actions.Result{}, err
 			}
 			return actions.Result{
 				Output:   map[string]any{"id": id, "name": name, "scope": in.Scope, "token": raw, "expiresAt": expires},
 				Activity: activity.Entry{Summary: "Created " + about + " " + name, TargetKind: "token", TargetID: id.String()},
 			}, nil
+		},
+	})
+
+	// What an AI's key or sign-in may see and do, changed after it was made
+	// (#2452). Only its own person widens it: it acts as them.
+	reg.Register(actions.Definition{
+		Name: "token.set_access", Risk: actions.RiskNeverAI, MinRole: tenancy.RoleViewer,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct {
+				ID          uuid.UUID
+				AllProjects bool
+				ProjectIDs  []uuid.UUID
+				Logs        bool
+				MayAsk      bool
+			}
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			t, err := mine(ctx, tx, c, in.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			if t.Scope != ScopeMCP {
+				return actions.Result{}, actions.Invalid("Only an AI client's access is changed this way.")
+			}
+			if t.UserID != c.Actor.UserID {
+				return actions.Result{}, actions.Invalid("This one acts as someone else, so only they change what it may do. You can disconnect it.")
+			}
+			if !in.AllProjects && len(in.ProjectIDs) == 0 {
+				return actions.Result{}, actions.Invalid("Choose the apps it may see, or all of yours.")
+			}
+			if in.AllProjects {
+				in.ProjectIDs = nil
+			}
+			for _, p := range in.ProjectIDs {
+				if err := projects.Can(ctx, tx, c.Actor, c.WorkspaceID, p); err != nil {
+					return actions.Result{}, err
+				}
+			}
+			if _, err := tx.Exec(ctx, `update api_tokens set all_projects = $3, project_ids = $4, logs = $5, may_ask = $6 where workspace_id = $1 and id = $2`,
+				c.WorkspaceID, t.ID, in.AllProjects, in.ProjectIDs, in.Logs, in.MayAsk); err != nil {
+				return actions.Result{}, err
+			}
+			can := "it only looks"
+			if in.MayAsk {
+				can = "it looks, and asks before every change"
+			}
+			return actions.Result{Output: map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Changed what the AI client " + t.Name + " may do: " + can + ".", TargetKind: "token", TargetID: t.ID.String()}}, nil
 		},
 	})
 

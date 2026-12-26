@@ -119,6 +119,12 @@ type Definition struct {
 	Run    func(ctx context.Context, tx pgx.Tx, c Call) (Result, error)
 }
 
+// Definition gives an action by name, for its role and risk.
+func (r *Registry) Definition(name string) (Definition, bool) {
+	d, ok := r.defs[name]
+	return d, ok
+}
+
 // Errors returned by Execute.
 var (
 	ErrUnknownAction = errors.New("unknown action")

@@ -47,6 +47,13 @@ type Token struct {
 	AllProjects bool        `json:"allProjects"`
 	ProjectIDs  []uuid.UUID `json:"projectIds"`
 	Logs        bool        `json:"logs"`
+	// MayAsk lets its AI ask for changes, which a person approves (#2452);
+	// without it the AI only looks.
+	MayAsk bool `json:"mayAsk"`
+	// SignIn is a connection made by signing in with the browser, not a key
+	// someone pasted; Client is the AI client that made it.
+	SignIn bool   `json:"signIn"`
+	Client string `json:"client,omitempty"`
 	// A deploy token's signed webhook (#111): whether it has a webhook
 	// secret, and when it last came in a webhook address (?t=), the old
 	// form, which rotating the token clears.
@@ -73,12 +80,12 @@ func Looks(s string) bool {
 }
 
 const cols = `id, workspace_id, user_id, name, scope, target_id, expires_at, last_used_at, created_at, all_projects, project_ids, logs,
-	webhook_secret_sealed is not null, address_used_at`
+	webhook_secret_sealed is not null, address_used_at, may_ask, refresh_hash is not null, client`
 
 func scan(r pgx.Row) (Token, error) {
 	var t Token
 	err := r.Scan(&t.ID, &t.WorkspaceID, &t.UserID, &t.Name, &t.Scope, &t.TargetID, &t.ExpiresAt, &t.LastUsedAt, &t.CreatedAt,
-		&t.AllProjects, &t.ProjectIDs, &t.Logs, &t.HasWebhookSecret, &t.AddressUsedAt)
+		&t.AllProjects, &t.ProjectIDs, &t.Logs, &t.HasWebhookSecret, &t.AddressUsedAt, &t.MayAsk, &t.SignIn, &t.Client)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Token{}, ErrInvalid
 	}
@@ -91,7 +98,7 @@ func Lookup(ctx context.Context, q db.Querier, raw string) (Token, error) {
 	if !Looks(raw) {
 		return Token{}, ErrInvalid
 	}
-	t, err := scan(q.QueryRow(ctx, `select `+cols+` from api_tokens where hash = $1 and revoked_at is null and (expires_at is null or expires_at > now())`,
+	t, err := scan(q.QueryRow(ctx, `select `+cols+` from api_tokens where hash = $1 and revoked_at is null and (expires_at is null or expires_at > now()) and (hash_expires_at is null or hash_expires_at > now())`,
 		tenancy.HashToken(raw)))
 	if err != nil {
 		return Token{}, err

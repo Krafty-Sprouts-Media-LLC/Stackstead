@@ -228,7 +228,8 @@ const AddressLimit = 60
 
 type server struct {
 	Deps
-	githubFailures *failures // why a GitHub setup failed, for its person, briefly
+	githubFailures *failures   // why a GitHub setup failed, for its person, briefly
+	reader         apps.Reader // reads repositories as the GitHub App; nil without it
 }
 
 // NewRouter registers the core routes and actions and returns the mux. Later
@@ -401,6 +402,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		// one Access so installation tokens are reused between questions.
 		ghAccess := &github.Access{Pool: d.Pool, Box: d.Box, Client: d.GitHubClient}
 		services.RegisterSourceActions(d.Actions, ghAccess)
+		s.reader = ghAccess
 		apps.RegisterActions(d.Actions, d.Box, ghAccess, apps.ImageReader(d.ImageConfig))
 		var publisher apps.BuildPublisher = ghAccess
 		if d.BuildPublisher != nil {
@@ -441,6 +443,7 @@ func NewRouter(d Deps) *http.ServeMux {
 	// MCP (Phase 7): AI clients sign in with an MCP key, not a session, and
 	// only look. The switches are actions; the tools are queries.
 	mcp.RegisterActions(d.Actions)
+	requests := s.aiRequests()
 	{
 		inv := investigate.Deps{Pool: d.Pool, Box: d.Box, Now: d.Now}
 		if d.Updates != nil {
@@ -453,7 +456,12 @@ func NewRouter(d Deps) *http.ServeMux {
 			inv.Actual = d.Engine.Actual
 		}
 		investigate.Register(d.Actions, inv)
-		mux.Handle("/mcp", mcp.Handler(&mcp.Deps{Pool: d.Pool, Registry: d.Actions, Store: d.Store, Now: d.Now, Logf: d.Logf}))
+		mux.Handle("/mcp", mcp.Handler(&mcp.Deps{Pool: d.Pool, Registry: d.Actions, Store: d.Store, Now: d.Now, Logf: d.Logf,
+			Requests: requests, Metadata: s.oauthMetadataURL}))
+		s.mountOAuth(mux, h)
+		if requests != nil {
+			s.mountAI(h, requests)
+		}
 	}
 	s.mountMCP(h)
 	if d.Box != nil {
@@ -467,6 +475,9 @@ func NewRouter(d Deps) *http.ServeMux {
 			}
 			if a.Registry == nil {
 				a.Registry = d.Actions
+			}
+			if a.Requests == nil {
+				a.Requests = requests
 			}
 			if a.Notifier == nil && d.Alerts != nil {
 				a.Notifier = &alerts.Assistant{E: d.Alerts}
