@@ -7,6 +7,8 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net"
 	"net/http"
@@ -26,25 +28,28 @@ func TestClickHouseInsideReadsAndRefusesTheRest(t *testing.T) {
 }
 
 func clickHouseInside(t *testing.T, version string) {
+	// Set up as Stackstead does (internal/databases/clickhouse.go): no default user, the owner in a
+	// users file, and the client signed in by a mounted file.
+	sum := sha256.Sum256([]byte("pw"))
 	d, name := realDatabase(t, proto.ClickHouseImageRepo+":"+version, map[string]string{
-		"CLICKHOUSE_USER": proto.ClickHouseOwner, "CLICKHOUSE_PASSWORD": "pw", "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT": "1"}, nil,
+		"USERS": "<clickhouse><users><default remove=\"remove\"/><" + proto.ClickHouseOwner + "><password_sha256_hex>" + hex.EncodeToString(sum[:]) +
+			"</password_sha256_hex><networks><ip>::/0</ip></networks><profile>default</profile><quota>default</quota><access_management>1</access_management></" +
+			proto.ClickHouseOwner + "></users></clickhouse>",
+		"CLIENT": proto.ClickHouseClientConfig(proto.ClickHouseOwner, "pw")},
+		[]string{"sh", "-c", "mkdir -p /etc/clickhouse-client/config.d && printf %s \"$USERS\" > " + proto.ClickHouseUsersFile +
+			" && printf %s \"$CLIENT\" > " + proto.ClickHouseClientFile + " && exec /entrypoint.sh"},
 		wait.ForHTTP("/ping").WithPort("8123/tcp").WithStartupTimeout(3*time.Minute))
 	ctx := context.Background()
 	run := execIn(d, name)
+	if !waitClickHouse(ctx, d, name) {
+		t.Fatal("it never took the owner's connections")
+	}
 	owner := func(sql string) {
 		t.Helper()
-		var se string
-		var err error
-		for range 30 { // the image runs a server for its first setup and restarts it after
-			if se, err = run(ctx, []string{"clickhouse-client", "-u", proto.ClickHouseOwner, "--password", "pw"}, strings.NewReader(sql), &bytes.Buffer{}); err == nil {
-				return
-			}
-			time.Sleep(time.Second)
+		if se, err := run(ctx, chClient(), strings.NewReader(sql), &bytes.Buffer{}); err != nil {
+			t.Fatalf("%v: %s", err, se)
 		}
-		t.Fatalf("%v: %s", err, se)
 	}
-	owner("SELECT 1")
-	time.Sleep(3 * time.Second)
 	owner("CREATE DATABASE IF NOT EXISTS shop")
 	owner("CREATE TABLE IF NOT EXISTS shop.`page views` (day Date, n UInt64, note Nullable(String)) ENGINE = MergeTree ORDER BY day")
 	owner("INSERT INTO shop.`page views` SELECT toDate('2026-12-01') + number % 5, number, if(number = 0, NULL, '') FROM numbers(5000)")
