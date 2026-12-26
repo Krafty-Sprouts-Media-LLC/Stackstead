@@ -66,7 +66,12 @@ func lookInside(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID, ch
 		}
 		return Inside{}, ErrInsideForbidden
 	}
-	if d.Engine != Postgres && !(changes && MySQLLike(d.Engine)) && !(!changes && d.Engine == ClickHouse) {
+	// Changes are for PostgreSQL, MariaDB and MySQL; tables and questions for PostgreSQL and ClickHouse.
+	can := d.Engine == Postgres || d.Engine == ClickHouse
+	if changes {
+		can = d.Engine == Postgres || MySQLLike(d.Engine)
+	}
+	if !can {
 		return Inside{}, actions.Invalid(s.Name + " is " + EngineName(d.Engine) + ". Its Terminal tab opens its own client.")
 	}
 	in := Inside{Service: s, Ref: *Ref(s.ID.String(), d)}
