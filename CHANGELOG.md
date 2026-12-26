@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-26
+
+The AI can make changes, and asks you before each one. Clients connect by signing in. Update with the **Update** button; helpers update themselves.
+
 ### New
 
 - **The AI can act, and asks you first** (#2452). The assistant, Claude, ChatGPT, Claude Code and other clients can now ask to deploy, restart, go back, change variables, sizes, addresses and databases, back up, restore, create apps and more. You see exactly what each request changes and how to undo it, then approve or decline. Nothing changes before that. If the change needs a secret, you type it and the AI never sees it.
