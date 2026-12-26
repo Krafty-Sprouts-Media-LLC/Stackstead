@@ -250,7 +250,7 @@ describe('Apps', () => {
 		const menu = await screen.findByRole('navigation', { name: 'Booking menu' })
 		expect(await within(menu).findByRole('link', { name: 'Database' })).toHaveAttribute(
 			'href',
-			'/w1/apps/p1?part=v2&look=1',
+			'/w1/apps/p1/database',
 		)
 		expect(within(menu).getByRole('link', { name: /^Addresses/ })).toHaveTextContent('1')
 		// The parts are chosen on the pages themselves, at the top.

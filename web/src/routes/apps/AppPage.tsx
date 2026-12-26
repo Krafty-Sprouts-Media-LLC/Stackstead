@@ -92,13 +92,13 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const moves = useQuery({ ...movesQuery(w.id), enabled: w.role === 'owner' })
 	const fromDokploy = (moves.data?.length ?? 0) > 0
 	// The part chosen is in the address, so the app's own menu lists and chooses the same one (#2159).
-	const search = useRouterState({ select: (s) => s.location.search as { part?: string; look?: string } })
+	const search = useRouterState({ select: (s) => s.location.search as { part?: string } })
 	const picked = search.part
 	const navigate = useNavigate()
 	const setPicked = (part: string) =>
 		navigate({
 			to: '.',
-			search: ((s: Record<string, unknown>) => ({ ...s, part, look: undefined })) as never,
+			search: ((s: Record<string, unknown>) => ({ ...s, part })) as never,
 			replace: true,
 			resetScroll: false,
 		})
@@ -353,7 +353,6 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								<PartInspector
 									ws={w.id}
 									app={p.slug ?? p.id}
-									appName={p.name}
 									part={selPart}
 									parts={parts}
 									onSelect={(x) => setPicked(x)}
@@ -362,7 +361,6 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 									developer={dev}
 									owner={owner}
 									env={q ? shown.name : undefined}
-									look={search.look != null}
 								/>
 							) : (
 								<Panel title="Its parts">
@@ -382,7 +380,6 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								developer={dev}
 								admin={admin}
 								owner={owner}
-								appName={p.name}
 								env={q ? shown?.name : undefined}
 							/>
 						)}

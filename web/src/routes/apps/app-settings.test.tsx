@@ -224,6 +224,40 @@ describe("an app's Settings on one page", () => {
 		expect(await screen.findByText(/In Telema’s plan\. Nightly/)).toBeInTheDocument()
 	})
 
+	// #2466: the drawing has no such part, so the page's own place for it is held here.
+	it('an app part that runs a MariaDB image can become a managed database, under What runs', async () => {
+		const shopdb = { ...web, id: 'v3', name: 'shopdb', image: 'mariadb', tag: '11.8' }
+		const failed = {
+			id: 'r1',
+			state: 'failed',
+			step: 4,
+			stepName: 'the copy and the checks',
+			reason: 'a table has 3 rows, the old one 4',
+			newName: 'shopdb-managed',
+			startedAt: '2026-12-08T10:00:00Z',
+			endedAt: '2026-12-08T10:05:00Z',
+			keptUntil: null,
+		}
+		const open = async (run: object | null) => {
+			cleanup()
+			api([web, shopdb], {
+				[`GET ${W}/services/v3`]: { body: full(shopdb) },
+				[`GET ${W}/services/v3/convert`]: { body: { run } },
+			})
+			renderAt('/w1/apps/telema/settings?part=shopdb')
+			return within(await screen.findByRole('region', { name: 'What runs' }))
+		}
+		const never = await open(null)
+		expect(never.getByText('Make it a managed database')).toBeInTheDocument()
+		// The last try, why it was undone, and the helper let go of it.
+		const undone = await open(failed)
+		expect(await undone.findByRole('button', { name: 'Try again…' })).toBeEnabled()
+		expect(undone.getByText(/a table has 3 rows, the old one 4/)).toBeInTheDocument()
+		expect(undone.getByRole('button', { name: 'Let the helper start it…' })).toBeEnabled()
+		const stuck = await open({ ...failed, writableLeft: true })
+		expect(await stuck.findByRole('button', { name: 'It is writable again…' })).toBeEnabled()
+	})
+
 	it('what people come to do is first: some of it opens the page that has it', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings')

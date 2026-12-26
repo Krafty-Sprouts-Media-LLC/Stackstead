@@ -115,6 +115,10 @@ func TestLookInsideClickHouseReadsOnly(t *testing.T) {
 	if code, out := e.do(c, "POST", inside+"/changes", nil); code != 422 {
 		t.Fatalf("changes = %d %v", code, out)
 	}
+	dev, _ := e.join(c, ws, "dev@example.com", "developer")
+	if code, out := e.do(dev, "POST", inside+"/query", map[string]any{"sql": "SELECT 1"}); code != 403 {
+		t.Fatalf("developer = %d %v", code, out)
+	}
 	jobs.mu.Lock()
 	defer jobs.mu.Unlock()
 	if len(jobs.jobs) != n {

@@ -18,13 +18,14 @@ import { FindBox } from '@/components/find-box'
 import { type FrameSection, useShownSections, useShownSettings } from '@/components/frame-sections'
 import { Glyph } from '@/components/glyph'
 import { ServerMark } from '@/components/icon-mark'
+import { partHref } from '@/components/part-pick'
 import { SettingsMenu } from '@/components/settings-menu'
 import { SidePanel } from '@/components/side-panel'
 import { agoTiny } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
 import { AppTile } from '@/routes/apps/app-header'
-import { canLookInside } from '@/routes/apps/part-inspector'
+import { canLookInside } from '@/routes/apps/part/database/look'
 import { shownParts } from '@/routes/apps/trouble'
 import { pipelineQuery, replacedIds } from '@/routes/deployments/model'
 import { serversQuery } from '@/routes/servers/queries'
@@ -237,7 +238,9 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 	)
 	const home = `/${ws}/apps/${app?.slug ?? app?.id ?? id}`
 	const q = asked && copy && copy.id !== env?.id ? `env=${encodeURIComponent(copy.name)}&` : ''
-	const db = parts.find((p) => canLookInside(p, dev, role === 'owner'))
+	// Its Database page, on the database chosen on the page shown when that is one it opens.
+	const databases = parts.filter((p) => canLookInside(p, dev, role === 'owner'))
+	const db = databases.find((p) => p.name === search.part || p.id === search.part)
 	return (
 		<>
 			<Back href={`/${ws}/apps`}>All apps</Back>
@@ -266,10 +269,11 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 					// The addresses of this copy, its temporary one included, as the map has them.
 					counts={{ domains: parts.reduce((n, p) => n + p.domains.length, 0) }}
 					after={
-						db && (
+						databases.length > 0 && (
 							<HrefLink
-								href={`${home}?${q}part=${encodeURIComponent(db.id)}&look=1`}
-								data-match="item"
+								href={partHref(`${home}/database${q && `?${q}`}`.replace(/&$/, ''), db?.name)}
+								current={section === 'database'}
+								data-match={section === 'database' ? 'item-on' : 'item'}
 								className={ITEM}
 							>
 								<Glyph name="database" className={ITEM_ICON} />

@@ -18,7 +18,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { DatabaseConnect } from '@/routes/apps/part/database/Connect'
 import { GoingBack } from '@/routes/apps/part/database/GoingBack'
-import { InsidePanel } from '@/routes/apps/part/database/Inside'
+import { canLookInside } from '@/routes/apps/part/database/look'
 import { DatabaseNumbers } from '@/routes/apps/part/database/Numbers'
 import { mysqlLike } from '@/routes/apps/part/database/queries'
 import { UpdateLine } from '@/routes/apps/part/database/Update'
@@ -67,7 +67,6 @@ export function PartPanel({
 	developer = true,
 	admin = false,
 	owner = false,
-	appName,
 	env,
 }: {
 	ws: string
@@ -81,8 +80,6 @@ export function PartPanel({
 	admin?: boolean
 	/** Owners may allow changes to a database for 15 minutes. */
 	owner?: boolean
-	/** The app's name, for "Inside Telema’s PostgreSQL". */
-	appName?: string
 	/** The environment shown, by name, when it is not the first: every link keeps it. */
 	env?: string
 }) {
@@ -90,18 +87,15 @@ export function PartPanel({
 	// Up only for a run (#2003): its runs, and nothing of a part that is kept running.
 	const job = part.role === 'job' && !part.outside
 	const [connecting, setConnecting] = useState(false)
-	const [inside, setInside] = useState(false)
 	// PostgreSQL only: Redis's Terminal opens redis-cli. Admins and owners,
 	// and developers where an admin allowed it (the server says which).
 	const db = part.kind === 'database'
 	// PostgreSQL's own tools (Look inside, where time goes, going back to a
 	// second, updates offered); MariaDB and MySQL have Users, Backups,
 	// Numbers, Terminal, Memory & CPU and Settings (decision 0020).
-	// ClickHouse has neither (#715): its Backups, Terminal and Settings only.
+	// ClickHouse has Look inside, Backups, Terminal and Settings (#715, #2467).
 	const pg = db && part.role === 'database' && !mysqlLike(part.engine) && part.engine !== 'clickhouse'
-	// MariaDB and MySQL: Look inside holds only Change data, for owners (decision 0020, owner 2026-12-07).
-	const my = db && part.role === 'database' && mysqlLike(part.engine)
-	const canLook = (pg && developer) || (my && owner)
+	const canLook = canLookInside(part, !!developer, owner)
 	const name = encodeURIComponent(part.name) + (env ? `&env=${encodeURIComponent(env)}` : '')
 	const tab = (t: string) => `/${ws}/apps/${app}/${t}?part=${name}`
 	const all: [string, string, boolean][] = db
@@ -148,9 +142,9 @@ export function PartPanel({
 					</Go>
 				))}
 				{canLook && (
-					<button type="button" className={LINK} onClick={() => setInside(true)}>
+					<Go href={tab('database')} className={LINK}>
 						Look inside
-					</button>
+					</Go>
 				)}
 				{developer && !db && (
 					<>
@@ -264,17 +258,6 @@ export function PartPanel({
 						</span>
 					))}
 				</div>
-			)}
-			{canLook && (
-				<InsidePanel
-					ws={ws}
-					id={part.id}
-					title={`${appName ?? app}’s ${my ? (part.engine === 'mysql' ? 'MySQL' : 'MariaDB') : 'PostgreSQL'}`}
-					mysql={my}
-					owner={owner}
-					open={inside}
-					onOpenChange={setInside}
-				/>
 			)}
 			{db && connecting && (
 				<div className="mt-5 border-t border-line pt-5">

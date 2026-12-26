@@ -23,6 +23,10 @@ import (
 // ErrInsideForbidden means this person may not look inside this database.
 var ErrInsideForbidden = errors.New("Only owners and admins can look inside this database. An admin can allow developers in the database's settings, under From your computer.") //nolint:staticcheck // a sentence for people
 
+// ErrInsideAdminsOnly is ErrInsideForbidden for ClickHouse, whose settings
+// have no From your computer to allow developers in.
+var ErrInsideAdminsOnly = errors.New("Only owners and admins can look inside this database.") //nolint:staticcheck // a sentence for people
+
 // MaxQueryText is the longest question accepted, and recorded.
 const MaxQueryText = 20000
 
@@ -57,6 +61,9 @@ func lookInside(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID, ch
 		return Inside{}, err
 	}
 	if !CanLookInside(c.Actor.Role, d) {
+		if d.Engine == ClickHouse {
+			return Inside{}, ErrInsideAdminsOnly
+		}
 		return Inside{}, ErrInsideForbidden
 	}
 	if d.Engine != Postgres && !(changes && MySQLLike(d.Engine)) && !(!changes && d.Engine == ClickHouse) {

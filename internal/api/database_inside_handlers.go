@@ -39,7 +39,7 @@ const oldHelperInside = "Only a PostgreSQL database can be looked inside."
 
 // insideError writes a refusal to look inside as forbidden.
 func (s *server) insideError(w http.ResponseWriter, err error) {
-	if errors.Is(err, databases.ErrInsideForbidden) || errors.Is(err, databases.ErrChangesOwnersOnly) {
+	if errors.Is(err, databases.ErrInsideForbidden) || errors.Is(err, databases.ErrInsideAdminsOnly) || errors.Is(err, databases.ErrChangesOwnersOnly) {
 		WriteError(w, &Error{Status: 403, Code: "forbidden", Message: err.Error()}, s.Logf)
 		return
 	}

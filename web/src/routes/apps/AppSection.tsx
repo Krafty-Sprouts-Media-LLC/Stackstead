@@ -16,6 +16,7 @@ import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { AddEnvironmentPanel } from '@/routes/apps/AddEnvironment'
+import { AppDatabase } from '@/routes/apps/AppDatabase'
 import { AppDeployments } from '@/routes/apps/AppDeployments'
 import { AppDiagnostics } from '@/routes/apps/AppDiagnostics'
 import { AppDomains } from '@/routes/apps/AppDomains'
@@ -42,6 +43,7 @@ export const APP_SECTIONS = [
 	'logs',
 	'terminal',
 	'files',
+	'database',
 	'variables',
 	'domains',
 	'settings',
@@ -58,6 +60,7 @@ const TOOLS: Partial<Record<Tab, string>> = {
 	logs: 'Logs',
 	terminal: 'Terminal',
 	files: 'Files',
+	database: 'Database',
 	variables: 'Variables',
 	domains: 'Addresses',
 }
@@ -73,6 +76,7 @@ const V7_TABS = new Set<string>([
 	'variables',
 	'terminal',
 	'files',
+	'database',
 	'domains',
 	'settings',
 ])
@@ -196,7 +200,7 @@ function AppSectionView({
 	const [deployingApp, setDeployingApp] = useState(false)
 	const partsOf = useQuery({
 		...appMapQuery(w.id, p.id, current?.id),
-		enabled: ['variables', 'domains', 'metrics', 'logs'].includes(section) && !!current,
+		enabled: ['variables', 'domains', 'metrics', 'logs', 'database'].includes(section) && !!current,
 	})
 
 	const base0 = `/${w.id}/apps/${p.slug ?? p.id}`
@@ -290,6 +294,25 @@ function AppSectionView({
 						<AppFiles p={p} env={current} />
 					</div>
 				)}
+				{section === 'database' &&
+					(partsOf.data ? (
+						<AppDatabase
+							ws={w.id}
+							app={p.name}
+							parts={partsOf.data.parts}
+							part={part}
+							href={here}
+							terminalHref={`${base0}/terminal${keep && `?${keep}`}`}
+							developer={atLeast(w.role, 'developer')}
+							owner={w.role === 'owner'}
+						/>
+					) : (
+						<p role="status" className="text-ink-3">
+							{partsOf.isError
+								? 'Its databases could not be read. Try again in a moment.'
+								: 'Looking for its databases…'}
+						</p>
+					))}
 				{section === 'variables' && current && (
 					<div className="grid grid-cols-1">
 						{/* Only the parts that run code read variables here; a database's own are on its page. */}
