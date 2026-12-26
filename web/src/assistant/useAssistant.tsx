@@ -211,6 +211,8 @@ export function AssistantProvider({ ws, children }: { ws: string; children: Reac
 				abort.current = null
 				setState((s) => ({ ...s, running: false }))
 				void qc.invalidateQueries({ queryKey: ['assistant', ws] })
+				// It may have asked for a change.
+				void qc.invalidateQueries({ queryKey: ['ai', ws] })
 			}
 		},
 		[ws, qc],

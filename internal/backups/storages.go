@@ -85,6 +85,9 @@ func PartsFor(ctx context.Context, q db.Querier, serviceID uuid.UUID) ([]string,
 	return partsOfKind(kind), nil
 }
 
+// PartsOf are the parts of a service of kind that a backup can hold.
+func PartsOf(kind string) []string { return partsOfKind(kind) }
+
 // partsOfKind is the parts a kind of service can back up.
 func partsOfKind(kind string) []string {
 	if kind == "database" {

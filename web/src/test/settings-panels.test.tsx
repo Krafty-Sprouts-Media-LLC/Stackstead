@@ -67,50 +67,6 @@ it('lists backup policies with their schedule, retention, destination and action
 	expect(within(rows[0]).queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument()
 })
 
-it('lists AI client keys and recent calls under the standard sheet title', async () => {
-	mock({
-		[`GET ${W}/mcp`]: {
-			body: { enabled: true, installationEnabled: true, canSwitch: true, address: '/mcp' },
-		},
-		[`GET ${W}/tokens`]: {
-			body: {
-				tokens: [
-					{ id: 'k1', userId: ME.user.id, name: 'My editor', scope: 'mcp', allProjects: true, createdAt: AT },
-				],
-			},
-		},
-		[`GET ${W}/mcp/calls`]: {
-			body: {
-				calls: [
-					{
-						id: 'c1',
-						at: AT,
-						key: 'My editor',
-						person: 'dev@example.test',
-						tool: 'uptime',
-						target: 'api',
-						result: 'answered',
-					},
-				],
-			},
-		},
-	})
-	const sheet = await open('account', 'Manage: AI clients')
-	await sheet.findByText("api's uptime")
-	expect(sheet.getByText('AI clients', { selector: '[data-slot="sheet-title"]' })).toBeVisible()
-	expect(sheet.queryByRole('heading', { level: 1 })).not.toBeInTheDocument()
-	expect(sheet.queryByRole('table')).not.toBeInTheDocument()
-	const keys = within(sheet.getByRole('list', { name: 'MCP keys' }))
-	const key = within(keys.getByRole('listitem'))
-	expect(key.getByText('My editor')).toBeVisible()
-	expect(key.getByText('All my projects')).toBeVisible()
-	expect(key.getByRole('button', { name: 'Revoke My editor' })).toBeEnabled()
-	const call = within(within(sheet.getByRole('list', { name: 'MCP calls' })).getByRole('listitem'))
-	expect(call.getByText('Answered')).toBeVisible()
-	expect(call.getByText(/dev@example.test/)).toBeVisible()
-	expect(sheet.getByRole('button', { name: 'Make a key' })).toBeEnabled()
-})
-
 it('lists deploy tokens with their scope and actions', async () => {
 	mock({
 		[`GET ${W}/tokens`]: {

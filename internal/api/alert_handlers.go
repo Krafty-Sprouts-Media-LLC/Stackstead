@@ -55,7 +55,8 @@ const alertScope = `from alerts a
 	left join checkins ck on a.subject_kind = 'checkin' and ck.id = a.subject_id
 	left join services sv on sv.id = case when a.subject_kind = 'service' then a.subject_id else coalesce(uc.service_id, ck.service_id) end
 	left join environments en on en.id = sv.environment_id
-	where a.workspace_id = $1 and ($2::bool or en.project_id is null or en.project_id = any($3))`
+	left join ai_requests ar on a.subject_kind = 'ai-request' and ar.id = a.subject_id
+	where a.workspace_id = $1 and ($2::bool or (ar.id is null and en.project_id is null) or en.project_id = any($3) or ar.project_id = any($3))`
 
 func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 	all, ids, err := s.visible(r)

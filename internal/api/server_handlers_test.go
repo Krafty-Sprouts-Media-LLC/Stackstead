@@ -40,6 +40,8 @@ type healthyServer struct {
 	// stall, when it says true for a job, leaves that job unanswered, so the
 	// deploy it belongs to keeps running.
 	stall func(proto.Job) bool
+	// refuse, when it says true for a job, answers that it failed.
+	refuse func(proto.Job) bool
 }
 
 // SendFrame repeats tunnel bytes back, like a database that echoes.
@@ -56,7 +58,7 @@ func (h *healthyServer) Send(_ context.Context, server uuid.UUID, typ string, bo
 			return nil
 		}
 		go func() {
-			raw, _ := json.Marshal(proto.JobResult{ID: j.ID, OK: true, Step: string(j.Kind)})
+			raw, _ := json.Marshal(proto.JobResult{ID: j.ID, OK: h.refuse == nil || !h.refuse(j), Step: string(j.Kind)})
 			h.eng.HandleMessage(context.Background(), server, proto.Envelope{V: proto.Version, Type: proto.TypeJobResult, Body: raw})
 		}()
 	}

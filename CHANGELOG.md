@@ -7,6 +7,19 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-26
+
+The AI can make changes, and asks you before each one. Clients connect by signing in. Update with the **Update** button; helpers update themselves.
+
+### New
+
+- **The AI can act, and asks you first** (#2452). The assistant, Claude, ChatGPT, Claude Code and other clients can now ask to deploy, restart, go back, change variables, sizes, addresses and databases, back up, restore, create apps and more. You see exactly what each request changes and how to undo it, then approve or decline. Nothing changes before that. If the change needs a secret, you type it and the AI never sees it.
+- **An AI page** in the sidebar: what waits for you, how to connect a client, what an AI may ask for, and what it did, with Undo.
+- **Connect with a sign-in** (#334): Claude, ChatGPT, Claude Code, Codex, Cursor and VS Code can sign in through your browser, with no key to paste. The address is always on the page, with the steps for each client.
+- **What it may do is yours to choose**: per client, look only or look and ask, which apps, and logs; and for the workspace, each kind of change on or off. No AI can delete an app, a database, a server or a backup, or see a secret value.
+
+**What to do:** clients you connected before still only look. To let one ask for changes, choose **Change** beside it on **AI**, **Connect**. The assistant can ask from this version on; turn off what you do not want under **AI**, **What it may do**.
+
 ## [3.1.10] - 2026-12-26
 
 The .env file shows every variable, and an app's page shows its own storage and version. Update with the **Update** button; helpers update themselves.

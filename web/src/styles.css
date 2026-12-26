@@ -1092,6 +1092,19 @@
 @utility grid-cols-address-m {
 	grid-template-columns: auto minmax(0, 1fr) minmax(0, 0.6fr) auto;
 }
+/* The AI page (redesign/3-2-0-ai ai.css): what a request changes, its secret's field, a client, and what an AI did. */
+@utility grid-cols-ai-change {
+	grid-template-columns: minmax(110px, 190px) minmax(0, 1fr);
+}
+@utility grid-cols-ai-secret {
+	grid-template-columns: minmax(0, 1fr) minmax(180px, 280px);
+}
+@utility grid-cols-ai-client {
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+}
+@utility grid-cols-ai-did {
+	grid-template-columns: auto minmax(0, 1fr) auto;
+}
 @utility grid-cols-address-s {
 	grid-template-columns: auto minmax(0, 1fr) auto;
 }

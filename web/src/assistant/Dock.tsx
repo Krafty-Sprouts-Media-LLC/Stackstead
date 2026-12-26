@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
 import { HistoryIcon, SparklesIcon } from 'lucide-react'
 import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { aiRequestsQuery } from '@/api/ai'
 import { copyNamed, projectsQuery, serviceQuery } from '@/api/apps'
 import {
 	type AssistantSettings,
@@ -27,13 +28,13 @@ import { PanelHeading } from '@/components/side-panel'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
+import { RequestCard } from '@/routes/ai/request'
 import { partIdIn } from '@/routes/apps/PartChoice'
 import { serversQuery } from '@/routes/servers/queries'
 import { pageLabel } from '@/shell/nav'
 import { HrefLink } from '@/shell/thing-nav'
 import { thingAt } from '@/shell/things'
 import { useWorkspace } from '@/workspace'
-import { ProposalCard } from './proposal'
 import { type Item, type Refusal, type Subject, useAssistant, useOptionalAssistant } from './useAssistant'
 
 /** What the page on screen is about, when it is a service or a server. */
@@ -85,7 +86,7 @@ function nextMonth(now = new Date()): string {
 
 /** A look in words ("Booking-api's logs: answered"), never the tool's own name (#402). */
 function receiptLine(r: Receipt): string {
-	if (r.proposal) return 'A change: suggested, nothing changed'
+	if (r.requestId) return 'Asked for a change: nothing changes until you approve it'
 	return `${lookedAt({ tool: r.tool, target: r.target ?? '' })}: ${r.result || 'looking'}`
 }
 
@@ -120,7 +121,21 @@ function Answer({ item }: { item: Extract<Item, { kind: 'answer' }> }) {
 	)
 }
 
-function ItemView({ it, running, conversationId }: { it: Item; running: boolean; conversationId?: string }) {
+/** The change the assistant asked for, under its look at it: the same card as on the AI page. */
+function AskedCard({ ws, id }: { ws: string; id: string }) {
+	const q = useQuery(aiRequestsQuery(ws))
+	const r = q.data?.find((x) => x.id === id)
+	if (r) return <RequestCard ws={ws} r={r} narrow />
+	if (q.isPending) return null
+	// Decided more than a day ago: What it did has it.
+	return (
+		<HrefLink href={`/${ws}/ai/did`} className="text-note text-brand hover:underline">
+			It asked for a change. See how it ended.
+		</HrefLink>
+	)
+}
+
+function ItemView({ it, running, ws }: { it: Item; running: boolean; ws: string }) {
 	if (it.kind === 'me')
 		return (
 			<div className="max-w-11/12 justify-self-end rounded-2xl rounded-br-sm bg-brand px-3 py-2 whitespace-pre-wrap text-brand-ink">
@@ -131,11 +146,7 @@ function ItemView({ it, running, conversationId }: { it: Item; running: boolean;
 		return (
 			<>
 				<Receipts list={it.list} running={running} />
-				{it.list
-					.flatMap((r) => (r.proposal ? [r.proposal] : []))
-					.map((p) => (
-						<ProposalCard key={p.callId} p={p} conversationId={conversationId} />
-					))}
+				{it.list.map((r) => r.requestId && <AskedCard key={r.requestId} ws={ws} id={r.requestId} />)}
 			</>
 		)
 	return <Answer item={it} />
@@ -249,12 +260,6 @@ function Recent({ ws }: { ws: string }) {
 	)
 }
 
-/** A suggestion the assistant makes and waits for your OK on (v6 "Waiting"). None arrive yet. */
-type Suggestion = { id: string; title: string; why: string }
-
-/** Suggestions waiting for an OK. The control server does not send them yet, so this stays empty. */
-const SUGGESTIONS: Suggestion[] = []
-
 /** The first questions offered above the box: about the page on screen, or the workspace. */
 function chipsFor(subject: Subject | null): string[] {
 	if (subject?.chips) return subject.chips
@@ -263,25 +268,30 @@ function chipsFor(subject: Subject | null): string[] {
 	return ['What needs me today?', 'Which server should my next app go on?', 'What is the Stackstead way?']
 }
 
-/** What is waiting for an OK. Approve and Decline are not built, so they are not drawn. */
-function WaitingList({ items }: { items: Suggestion[] }) {
+/** What AIs ask for and wait: the assistant's own and those of other clients. */
+function WaitingList({ ws }: { ws: string }) {
+	const q = useQuery(aiRequestsQuery(ws))
+	const open = (q.data ?? []).filter((r) => r.state === 'waiting' || r.state === 'running')
 	return (
 		<div className="grid gap-3">
-			<p className="text-ink-2">
-				Changes I would make, waiting for your OK. What I may do by myself is in Settings, Assistant.
-			</p>
-			{items.length === 0 ? (
+			<p className="text-ink-2">Nothing happens until you approve it.</p>
+			{q.isError ? (
 				<Card>
-					<p className="text-ink-3">Nothing is waiting for you.</p>
+					<p>The requests could not be read. {q.error.message}</p>
 				</Card>
 			) : (
-				items.map((s) => (
-					<Card key={s.id}>
-						<b className="font-semibold">{s.title}</b>
-						<p className="text-ink-2">{s.why}</p>
+				open.length === 0 && (
+					<Card>
+						<p className="text-ink-3">{q.isPending ? 'Looking…' : 'Nothing is waiting for you.'}</p>
 					</Card>
-				))
+				)
 			)}
+			{open.map((r) => (
+				<RequestCard key={r.id} ws={ws} r={r} narrow />
+			))}
+			<HrefLink href={`/${ws}/ai`} className="text-note text-brand hover:underline">
+				Open the AI page
+			</HrefLink>
 		</div>
 	)
 }
@@ -295,6 +305,8 @@ export function Dock({ ws }: { ws: string }) {
 	const settings = useQuery(assistantSettingsQuery(ws))
 	const [question, setQuestion] = useState('')
 	const [tab, setTab] = useState<'ask' | 'waiting'>('ask')
+	const requests = useQuery({ ...aiRequestsQuery(ws), enabled: !!ws && a.open })
+	const waiting = (requests.data ?? []).filter((r) => r.state === 'waiting').length
 	const body = useRef<HTMLDivElement>(null)
 	// Follow the answer as it grows.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the conversation changes
@@ -314,7 +326,7 @@ export function Dock({ ws }: { ws: string }) {
 	const last = a.items[a.items.length - 1]
 	const tabs: ['ask' | 'waiting', string][] = [
 		['ask', 'Conversation'],
-		['waiting', 'Approvals'],
+		['waiting', 'Waiting for you'],
 	]
 	const where = subject?.app
 		? subject.label
@@ -396,13 +408,13 @@ export function Dock({ ws }: { ws: string }) {
 							className="flex items-center gap-1.75 border-b-2 border-transparent py-3.25 text-ui font-person text-ink-2 aria-selected:border-brand aria-selected:text-brand"
 						>
 							{label}
-							{v === 'waiting' && <Amount>{SUGGESTIONS.length}</Amount>}
+							{v === 'waiting' && <Amount>{waiting}</Amount>}
 						</button>
 					))}
 				</div>
 				{tab === 'waiting' ? (
 					<div className="scroll-thin grid flex-1 content-start gap-4 overflow-y-auto bg-bg p-slide text-ui">
-						<WaitingList items={SUGGESTIONS} />
+						<WaitingList ws={ws} />
 					</div>
 				) : (
 					<>
@@ -429,7 +441,7 @@ export function Dock({ ws }: { ws: string }) {
 									key={i}
 									it={it}
 									running={a.running && it === last}
-									conversationId={a.conversationId}
+									ws={ws}
 								/>
 							))}
 							{a.running && last?.kind !== 'answer' && <p className="text-ink-3">Looking…</p>}

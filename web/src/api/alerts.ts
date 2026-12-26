@@ -158,6 +158,8 @@ export const RULES: Record<string, string> = {
 		'Check-in missed or failed. A job did not check in within its rhythm and grace, or reported a failure.',
 	'assistant-cap':
 		'Assistant paused. This month’s AI spending reaches the monthly cap. It ends when the cap is raised or the month turns, checked when someone asks, when the cap is saved and every hour.',
+	'ai-request':
+		'An AI is waiting for you. An AI asked to change something and nobody has answered. It ends when someone approves or declines, or the request runs out.',
 	'cert-expiring': 'Certificate ending. An address’s certificate ends in under 14 days.',
 	'backup-failing': 'Backup failing. A backup of an app fails. It ends when one succeeds.',
 	'backup-group':

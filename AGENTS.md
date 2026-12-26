@@ -32,7 +32,8 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 - `internal/api`: the control server's JSON HTTP API, used by the dashboard.
 - `internal/assistant`: the dashboard's AI assistant and its settings (on or off, provider, model, monthly cap).
 - `internal/investigate`: the read-only tools AI clients use to answer "why is it doing this?"
-- `internal/mcp`: the MCP server for investigating: AI clients sign in with an MCP key and run read-only queries.
+- `internal/airequests`: what an AI asks to change (#2452): the catalogue of changes, the plan each makes, and a person approving, declining or undoing it. Add a change an AI may ask for here.
+- `internal/mcp`: the MCP server: AI clients sign in with the browser or a key, run read-only queries, and ask for changes.
 - `internal/keywrap`: wraps the workspace's backup key to a helper's or a browser's public key.
 - `internal/pki`: the control server's private certificate authority: client and server certificates for helpers.
 - `internal/tlsx`: serves the dashboard over HTTPS (Let's Encrypt, or the internal certificate until then).

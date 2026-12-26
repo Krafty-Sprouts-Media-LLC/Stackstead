@@ -1,11 +1,13 @@
 ---
 title: The assistant
-description: Ask why something happened from any page. The assistant looks with your access, can only suggest changes for you to approve, and runs on your own AI key within a monthly cap.
+description: Ask why something happened, or ask for a change, from any page. The assistant looks with your access, asks before every change, and runs on your own AI key within a monthly cap.
 ---
 
 **What you will do:** set up the assistant with an Anthropic or OpenRouter key and a monthly cap, ask it about your apps and servers, and use its shortcuts on charts, alerts, failed deploys and log lines.
 
-The assistant reads what you can see in the dashboard and answers in plain words. It looks, and it never changes anything by itself: it cannot deploy, restart or edit. When one change would cure what it found (more memory for a part, or a restart), and your role may make it, it can suggest it as a card under its answer. The card says which app and environment, and what changes, from what to what. Nothing happens until you press **Apply**, and Apply asks first: it says what will happen and lists any changes already waiting on that part, so you can deploy them all or apply only the memory change. It then makes the same change the settings pages do, as you, and Activity records it as yours. **Not now** turns it down. A card you applied or turned down cannot be applied again. For anything else it says what and where you can do it.
+The assistant reads what you can see in the dashboard and answers in plain words. It never changes anything by itself. When you ask for a change, such as "put my Happy repository online with a database", or when a change would cure what it found, it asks for it on a card under its answer. The card says what changes, from what to what, what it means for visitors and how to undo it. Nothing happens until you press **Approve**; **Decline** turns it down. It then runs as you, and Activity records both.
+
+What waits is also under **Waiting for you** at the top of the assistant, and on the **AI** page with the requests of other AI clients. What it may ask for is on that page under **What it may do**. See [Connect an AI](/connect-an-ai/#approve-or-decline-a-change) for how a request works. A viewer's assistant only looks.
 
 ## Before you start
 
@@ -65,7 +67,7 @@ It sees what **you** can see, and nothing more. It looks with your access, as if
 - **Viewers** do not read logs, so the assistant cannot read logs for a viewer either. It says so and looks at the service's status and recent changes instead.
 - Variable **names** can be read; their values never.
 
-Every look is written to the call log under **Settings, AI clients**, with the client **Stackstead assistant**: when, who, which tool, what it looked at, and how it ended. Owners and admins see the workspace's calls and the spending, not anyone's conversations.
+Every look is listed on the **AI** page under **What it did**, with the client **Stackstead assistant**: when, who, which tool, what it looked at, and how it ended. Owners and admins see the workspace's calls and the spending, not anyone's conversations.
 
 ## What is sent to the provider
 
