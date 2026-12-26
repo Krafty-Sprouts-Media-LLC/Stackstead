@@ -11,6 +11,15 @@ import { Button } from '@/components/ui/button'
 import { AccessFields, accessOk, NEW_ACCESS } from '@/routes/ai/access'
 import { atLeast, defaultWorkspace } from '@/workspace'
 
+/** The client's own query, out of the word it travels in: q and then base64url. */
+export function searchOf(word: string): string {
+	try {
+		return `?${atob(word.slice(1).replaceAll('-', '+').replaceAll('_', '/'))}`
+	} catch {
+		return '?'
+	}
+}
+
 /** What the client put in the address. */
 export function askOf(search: string): ConnectAsk {
 	const q = new URLSearchParams(search)
@@ -28,15 +37,17 @@ export function askOf(search: string): ConnectAsk {
 
 export function ConnectAI({
 	me,
-	search,
+	ask,
 	leave = (to) => window.location.assign(to),
 }: {
 	me: Me
-	search: string
+	/** The client's request (searchOf). */
+	ask: string
 	/** Goes back to the client; a test looks at it instead. */
 	leave?: (to: string) => void
 }) {
 	const id = useId()
+	const search = searchOf(ask)
 	const q = useQuery(connectQuery(search))
 	const [ws, setWs] = useState(() => defaultWorkspace(me)?.id ?? '')
 	const [access, setAccess] = useState<Access>(NEW_ACCESS)

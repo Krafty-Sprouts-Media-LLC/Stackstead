@@ -2,9 +2,9 @@
 // person; a secret is typed there; a warning is ticked first; what an AI may ask for is switched;
 // a client is connected by steps or a key, changed and cut off; and one that signs in with the
 // browser is let in or sent away.
-import { screen, waitFor, within } from '@testing-library/react'
+import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AIRequest } from '@/api/ai'
 import { guideFor } from '@/routes/ai/Connect'
 import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
@@ -54,7 +54,11 @@ const KEY = {
 	mayAsk: false,
 }
 
-function api(requests: AIRequest[], extra: Record<string, Reply | ((b: unknown) => Reply)> = {}, role = 'owner') {
+function api(
+	requests: AIRequest[],
+	extra: Record<string, Reply | ((b: unknown) => Reply)> = {},
+	role = 'owner',
+) {
 	return mockApi({
 		'GET /api/v1/setup/status': { body: { needed: false } },
 		'GET /api/v1/me': { body: as(role) },
@@ -143,7 +147,10 @@ describe('Waiting for you', () => {
 			{ [`POST ${W}/ai/requests/c/undo`]: { body: { ok: true } } },
 		)
 		renderAt('/w1/ai')
-		expect((await card('Running')).getByText('Deploy worker').closest('li')).toHaveAttribute('aria-current', 'step')
+		expect((await card('Running')).getByText('Deploy worker').closest('li')).toHaveAttribute(
+			'aria-current',
+			'step',
+		)
 		expect((await card('Failed')).getByText(/It was put back/)).toBeVisible()
 		const c = await card('Done')
 		expect(c.getByText(/Approved by k@example.com/)).toBeVisible()
@@ -153,9 +160,9 @@ describe('Waiting for you', () => {
 
 	it('counts what waits in the menu, and says when nothing does', async () => {
 		api([REQ])
-		const { unmount } = renderAt('/w1/ai')
+		renderAt('/w1/ai')
 		expect(await screen.findByRole('link', { name: /^AI ?1$/ })).toBeVisible()
-		unmount()
+		cleanup()
 		api([])
 		renderAt('/w1/ai')
 		expect(await screen.findByText('Nothing is waiting for you')).toBeVisible()
@@ -165,7 +172,13 @@ describe('Waiting for you', () => {
 it('switches what an AI may ask for; Never has no switch', async () => {
 	const changes = [
 		{ name: 'deploy', group: 'Apps', label: 'Deploy', allowed: true },
-		{ name: 'query_database', group: 'Databases', label: 'Read data in a database', hint: 'Sent to the AI.', allowed: false },
+		{
+			name: 'query_database',
+			group: 'Databases',
+			label: 'Read data in a database',
+			hint: 'Sent to the AI.',
+			allowed: false,
+		},
 	]
 	const calls = api([], {
 		[`GET ${W}/ai/changes`]: { body: { changes, canChange: true } },
@@ -184,7 +197,7 @@ it('switches what an AI may ask for; Never has no switch', async () => {
 
 it('lists what was asked and how it ended, and what was looked at', async () => {
 	api([], {
-		[`GET ${W}/ai/requests`]: {
+		[`GET ${W}/ai/requests?history=1`]: {
 			body: { requests: [{ ...REQ, state: 'declined', decidedBy: 'k@example.com', reason: 'Not now' }, REQ] },
 		},
 		[`GET ${W}/mcp/calls`]: {
@@ -220,7 +233,7 @@ describe('Connect', () => {
 		renderAt('/w1/ai/connect')
 		expect(await screen.findByText(ADDRESS)).toBeVisible()
 		expect(screen.getByText(`claude mcp add --transport http stackstead ${ADDRESS}`)).toBeVisible()
-		await userEvent.click(screen.getByRole('radio', { name: /^Claude Web/ }))
+		await userEvent.click(screen.getByRole('radio', { name: /^Claude ?Web/ }))
 		expect(screen.getByText(/add a custom connector/)).toBeVisible()
 		// It only signs in: a key is not offered.
 		expect(screen.queryByRole('radio', { name: 'Use a key' })).toBeNull()
@@ -274,7 +287,9 @@ describe('Connect', () => {
 			}),
 		)
 		await userEvent.click(await screen.findByRole('button', { name: 'Disconnect My laptop' }))
-		await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disconnect' }))
+		await userEvent.click(
+			within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Disconnect' }),
+		)
 		await waitFor(() => expect(calls.some((x) => x.method === 'DELETE')).toBe(true))
 	})
 
@@ -297,27 +312,35 @@ describe('Connect', () => {
 })
 
 describe('Signing in with the browser', () => {
-	const ask = '?client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fcb&response_type=code&code_challenge=x&code_challenge_method=S256&state=s'
+	const query =
+		'client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fcb&response_type=code&code_challenge=x&code_challenge_method=S256&state=12345678901234567890'
 	const go = vi.fn()
-	const at = async (extra: Record<string, Reply>) => {
-		window.history.pushState({}, '', `/connect-ai${ask}`)
-		Object.defineProperty(window, 'location', { configurable: true, value: Object.assign(new URL(`https://panel.example.com/connect-ai${ask}`), { assign: go }) })
-		const calls = api([], extra)
-		renderAt(`/connect-ai${ask}`)
+	const at = (route: Reply, extra: Record<string, Reply> = {}) => {
+		vi.stubGlobal('location', { ...window.location, assign: go })
+		const calls = api([], { [`GET /api/v1/connect-ai?${query}`]: route, ...extra })
+		renderAt(`/connect-ai?ask=q${btoa(query).replaceAll('=', '').replaceAll('+', '-').replaceAll('/', '_')}`)
 		return calls
 	}
+	afterEach(() => vi.unstubAllGlobals())
 
 	it('says who asks and goes back with the answer', async () => {
-		const calls = await at({
-			'GET /api/v1/connect-ai': { body: { client: 'Claude', returnsTo: 'claude.ai', on: { w1: true } } },
-			[`POST ${W}/connect-ai`]: { body: { to: 'https://claude.ai/cb?code=z' } },
-		})
+		const calls = at(
+			{ body: { client: 'Claude', returnsTo: 'claude.ai', on: { w1: true } } },
+			{
+				[`POST ${W}/connect-ai`]: { body: { to: 'https://claude.ai/cb?code=z' } },
+			},
+		)
 		expect(await screen.findByRole('heading', { name: 'Claude wants to connect' })).toBeVisible()
 		expect(screen.getByText(/You go back to claude.ai/)).toBeVisible()
 		await userEvent.click(screen.getByRole('button', { name: 'Connect' }))
 		await waitFor(() => expect(go).toHaveBeenCalledWith('https://claude.ai/cb?code=z'))
 		expect(calls.find((x) => x.method === 'POST')?.body).toMatchObject({
-			ask: { clientId: 'c1', redirectUri: 'https://claude.ai/cb', method: 'S256', state: 's' },
+			ask: {
+				clientId: 'c1',
+				redirectUri: 'https://claude.ai/cb',
+				method: 'S256',
+				state: '12345678901234567890',
+			},
 			mayAsk: true,
 			allProjects: true,
 			logs: false,
@@ -325,7 +348,7 @@ describe('Signing in with the browser', () => {
 	})
 
 	it('refuses a client it does not know', async () => {
-		await at({ 'GET /api/v1/connect-ai': apiError(422, 'invalid', 'Stackstead does not know this AI client.') })
+		at(apiError(422, 'invalid', 'Stackstead does not know this AI client.'))
 		expect(await screen.findByText('Stackstead does not know this AI client.')).toBeVisible()
 		expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull()
 	})

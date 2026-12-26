@@ -4,11 +4,10 @@
 // recent conversations reopen, and one question runs at a time.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StreamEvent } from '@/api/assistant'
 import { AssistantProvider, useAssistant } from '@/assistant/useAssistant'
-import { apiError, ME, mockApi, type Reply, renderAt } from '@/test/app'
+import { ME, mockApi, type Reply, renderAt } from '@/test/app'
 
 afterEach(() => localStorage.clear())
 

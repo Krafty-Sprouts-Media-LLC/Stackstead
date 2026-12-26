@@ -5,6 +5,7 @@
 package api
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -43,7 +44,7 @@ func (s *server) mountOAuth(mux *http.ServeMux, h func(string, http.HandlerFunc)
 	open("GET /.well-known/oauth-protected-resource", resource)
 	open("GET /.well-known/oauth-protected-resource/mcp", resource)
 	server := func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, 200, map[string]any{"issuer": s.issuer(), "authorization_endpoint": s.issuer() + "/connect-ai", "token_endpoint": s.issuer() + "/oauth/token",
+		writeJSON(w, 200, map[string]any{"issuer": s.issuer(), "authorization_endpoint": s.issuer() + "/oauth/authorize", "token_endpoint": s.issuer() + "/oauth/token",
 			"registration_endpoint": s.issuer() + "/oauth/register", "response_types_supported": []string{"code"}, "response_modes_supported": []string{"query"},
 			"grant_types_supported": []string{"authorization_code", "refresh_token"}, "code_challenge_methods_supported": []string{"S256"},
 			"token_endpoint_auth_methods_supported": []string{"none"}, "scopes_supported": []string{oauthScope},
@@ -51,6 +52,18 @@ func (s *server) mountOAuth(mux *http.ServeMux, h func(string, http.HandlerFunc)
 	}
 	open("GET /.well-known/oauth-authorization-server", server)
 	open("GET /.well-known/oauth-authorization-server/mcp", server)
+	// The person's browser comes here with the client's request, and goes on
+	// to the dashboard's page. The request travels as one opaque word: the
+	// page's router would read a state of digits as a number and change it,
+	// and it must come through signing in unchanged.
+	mux.HandleFunc("GET /oauth/authorize", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if len(r.URL.RawQuery) > 4000 {
+			http.Error(w, "This request is too long.", http.StatusBadRequest)
+			return
+		}
+		http.Redirect(w, r, "/connect-ai?ask=q"+base64.RawURLEncoding.EncodeToString([]byte(r.URL.RawQuery)), http.StatusSeeOther)
+	})
 	open("POST /oauth/register", s.oauthRegister)
 	open("POST /oauth/token", s.oauthToken)
 

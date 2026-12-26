@@ -345,8 +345,19 @@ func TestAI_SignsInWithTheBrowser(t *testing.T) {
 	if res.StatusCode != 401 || !strings.Contains(res.Header.Get("WWW-Authenticate"), "/.well-known/oauth-protected-resource/mcp") {
 		t.Fatalf("no key = %d %q", res.StatusCode, res.Header.Get("WWW-Authenticate"))
 	}
-	if m := get("/.well-known/oauth-authorization-server"); !strings.HasSuffix(m["token_endpoint"].(string), "/oauth/token") {
+	if m := get("/.well-known/oauth-authorization-server"); !strings.HasSuffix(m["token_endpoint"].(string), "/oauth/token") || !strings.HasSuffix(m["authorization_endpoint"].(string), "/oauth/authorize") {
 		t.Fatalf("metadata = %v", m)
+	}
+	// The browser goes on to the page, the request untouched.
+	still := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	sent, err := still.Get(e.srv.URL + "/oauth/authorize?state=12345678901234567890&client_id=x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = sent.Body.Close()
+	word := strings.TrimPrefix(sent.Header.Get("Location"), "/connect-ai?ask=q")
+	if raw, err := base64.RawURLEncoding.DecodeString(word); err != nil || string(raw) != "state=12345678901234567890&client_id=x" {
+		t.Fatalf("goes on to %q", sent.Header.Get("Location"))
 	}
 	post := func(path, kind, body string) (int, map[string]any) {
 		t.Helper()

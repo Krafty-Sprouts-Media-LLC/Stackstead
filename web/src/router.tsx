@@ -208,6 +208,8 @@ const resetRoute = createRoute({
 const connectAIRoute = createRoute({
 	getParentRoute: () => rootRoute,
 	path: '/connect-ai',
+	// The client's request, as one word (internal/api oauth_handlers.go).
+	validateSearch: (s: Record<string, unknown>): { ask?: string } => ({ ask: str(s.ask) }),
 	beforeLoad: async ({ context, location }) => {
 		const me = await currentUser(context.queryClient, location.href)
 		if (!me) throw redirect({ to: '/signin', search: { redirect: location.href } })
@@ -216,7 +218,7 @@ const connectAIRoute = createRoute({
 	errorComponent: Unreachable,
 	component: function ConnectAIRoute() {
 		const { me } = connectAIRoute.useRouteContext()
-		return <ConnectAI me={me} search={window.location.search} />
+		return <ConnectAI me={me} ask={connectAIRoute.useSearch().ask ?? ''} />
 	},
 })
 
