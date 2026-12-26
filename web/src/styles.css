@@ -1785,7 +1785,11 @@
 }
 /* A variable's row and the add row: Name, Value, Goes to, the buttons. */
 @utility grid-cols-vars {
-	grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr) 126px 98px;
+	grid-template-columns: minmax(0, 1.12fr) minmax(0, 1.2fr) minmax(110px, 170px) 98px;
+}
+/* One value of a name that has several: who reads it, the value, Change. */
+@utility grid-cols-var-values {
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
 }
 /* A variable with no value yet: its name, then the box to fill it. */
 @utility grid-cols-vars-need {

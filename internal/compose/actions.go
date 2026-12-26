@@ -379,6 +379,11 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 			added, changed := 0, 0
 			var notes []string
 			var joins []joined
+			unused, err := variables.UnusedShared(ctx, tx, box, c.WorkspaceID, env.ID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			empty, emptyNames := []uuid.UUID{}, []string{}
 			for _, ps := range p.Services {
 				s, ok := byName[ps.Name]
 				if !ok {
@@ -446,6 +451,16 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 					if same {
 						continue
 					}
+					// Saved empty by an import before 2.0.9, where the file means
+					// "the value set for every part, if any": offered, never
+					// done by itself, since an empty value may be meant (#2479).
+					if at := slices.IndexFunc(unused, func(u variables.Unused) bool { return u.ServiceID == s.ID && u.Name == v.Name }); at >= 0 && v.Expand && variables.Follows(v.Name, v.Value) {
+						empty = append(empty, unused[at].ID)
+						if !slices.Contains(emptyNames, v.Name) {
+							emptyNames = append(emptyNames, v.Name)
+						}
+						continue
+					}
 					// An import before 1.14.1 stored $ signs as the file
 					// typed them; the same text in today's form is not a
 					// difference, and a database made with the old value
@@ -470,7 +485,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 				return actions.Result{}, err
 			}
 			return actions.Result{
-				Output: map[string]any{"added": added, "changed": changed, "made": made, "notes": notes, "report": p.Report, "reads": reads, "could": could, "ids": couldIDs},
+				Output: map[string]any{"added": added, "changed": changed, "made": made, "notes": notes, "report": p.Report, "reads": reads, "could": could, "ids": couldIDs, "unused": empty, "unusedNames": emptyNames},
 				Activity: activity.Entry{Summary: "Imported the Compose file into " + env.Name + " again: " + itoa(added) + " added, " + itoa(changed) + " changed, staged for the next deploy." + note,
 					TargetKind: "environment", TargetID: env.ID.String()},
 			}, nil

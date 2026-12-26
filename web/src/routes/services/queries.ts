@@ -128,6 +128,12 @@ export type VarEntry = {
 	pending?: 'added' | 'changed' | 'deleted'
 	/** This secret reaches previews of the repository's own pull requests (decision 0019). */
 	inPreviews?: boolean
+	/** Set, to nothing: said of a secret too, whose value is not sent (#2479). */
+	empty?: boolean
+	/** A part's own value that only refers to its own name: the part reads the one for every part (#2016). */
+	follows?: boolean
+	/** A secret's first row of this name with the same value, so equal ones stand together (#2478). */
+	sameAs?: string
 }
 
 /** What DNS says about a domain (internal/domains Result). */

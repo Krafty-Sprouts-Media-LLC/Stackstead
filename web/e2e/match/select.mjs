@@ -38,6 +38,11 @@ const DIAGNOSTICS = [
 	'web/src/routes/apps/part/AppLogs.tsx',
 	'web/src/components/logs7.tsx',
 ]
+const VARIABLES = [
+	'web/src/routes/apps/AppVariables.tsx',
+	'web/src/routes/apps/variable-rows.tsx',
+	'web/src/routes/apps/variable-names.ts',
+]
 export const OWNS = {
 	// The frame is compared on the Deployments tab (placement included), so it shares its claims.
 	frame: DEPLOYMENTS,
@@ -49,7 +54,8 @@ export const OWNS = {
 	metrics: DIAGNOSTICS,
 	terminal: ['web/src/routes/apps/part/Terminal.tsx', 'web/src/components/terminal/**'],
 	files: ['web/src/routes/apps/AppFiles.tsx', 'web/src/routes/apps/SftpCard.tsx'],
-	variables: ['web/src/routes/apps/AppVariables.tsx'],
+	variables: VARIABLES,
+	'variable-needs': VARIABLES,
 	addresses: ['web/src/routes/apps/AppDomains.tsx'],
 	settings: [
 		'web/src/routes/apps/AppSettings.tsx',
@@ -125,9 +131,11 @@ const SPEC_DIR = 'web/e2e/match/'
 /**
  * The drawings a page can be compared with, and the widths each is reviewed at. v10 draws phones too.
  * v10-refresh is the owner's later drawing of some of v10's pages (2026-12-23), packed into one file;
- * app-settings is that file with an app's settings drawn again (2026-12-26, #2463).
+ * app-settings is that file with an app's settings drawn again (2026-12-26, #2463), and variables is
+ * app-settings with an app's Variables drawn again (2026-12-26, #2478).
  */
 const WIDTHS = {
+	variables: [1440, 1920, 390],
 	v10: [1440, 1920, 390],
 	'v10-refresh': [1440, 1920, 390],
 	'app-settings': [1440, 1920, 390],
@@ -148,6 +156,7 @@ export const drawingPage = (page) =>
 		v10: `v10/index.html?now=1${process.env.THEME === 'dark' ? '&theme=dark' : ''}`,
 		'v10-refresh': `v10-refresh/stackstead-v10-refresh.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
 		'app-settings': `app-settings/index.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
+		variables: `variables/index.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
 	})[drawingOf(page)]
 
 /** The widths a page is compared at: its own, else its drawing's. */
@@ -274,7 +283,7 @@ function full(pageNames, reason) {
 
 function classify(f, pageNames, owners) {
 	// v10's views share one script namespace: a change there means every page rebuilt to it, and no other.
-	const drawn = f.match(/^redesign\/(v10|v10-refresh)\//)?.[1]
+	const drawn = f.match(/^redesign\/(v10|v10-refresh|app-settings|variables)\//)?.[1]
 	if (drawn) {
 		const pages = pageNames.filter((n) => owners[n].drawing === drawn)
 		return pages.length ? { pages } : { skip: true }

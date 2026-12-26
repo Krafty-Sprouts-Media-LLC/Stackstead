@@ -128,6 +128,7 @@ When the file changes, choose **Import a Compose file again** in the app's **Mor
 - New services are added, staged.
 - Services whose image, tag or settings changed are updated, staged.
 - New variables are added. A variable that already exists keeps its value. If the file has another value, you see *booking-api: APP_ENV differs in the file; change it in Variables if the file is right.*
+- A line such as `S3_BUCKET: ${S3_BUCKET:-}` means "the value set for every part, if there is one". An import before Stackstead 2.0.9 saved it as an empty value of the part, which hides the one for every part. When that is so, the names are listed with **Use the values for every part**: choose it and the empty ones go, staged. Nothing changes until you do.
 - A service that is no longer in the file is kept: *worker is not in the file any more; it was kept. Delete it yourself if it should go.*
 - Managed databases keep their own settings.
 

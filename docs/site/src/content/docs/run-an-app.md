@@ -124,7 +124,7 @@ Only one deploy of a part runs at a time. A second one waits, and the trigger lo
 
 ## Variables
 
-The **Variables** tab lists every variable the app gets. Choose a part across the top to see what it really gets: the shared variables that reach it and its own, its own winning over a shared one with the same name. Under it, choose a **List** or a **.env file**, and **Find a variable** searches the list. **All**, **Secrets** and **Pending** (changes that wait for a deploy) narrow it; a dot marks a secret.
+The **Variables** tab lists every variable the app gets, one row for each name. **Goes to** says who reads its value: **Every part**, or the part's name (*web and 3 others*). When parts read different values the row says how many, such as **2 values**; open it to see each value with the parts that read it. Choose a part across the top to see only what that part reads, and whether each is **Its own** or **Set for every part**. Under it, choose a **List** or a **.env file**, and **Find a variable** searches the list. **All**, **Secrets** and **Pending** (changes that wait for a deploy) narrow it; a dot marks a secret.
 
 With **All of** the app chosen, the **.env file** shows every variable with a plain value, grouped under headings that say where each goes, such as `# Every part` or `# Only web, worker`. Change a value and it changes there; a new line goes to the parts its heading names. A file pasted without headings changes the values of the names it has and never where they go; its new names go to every part. A line you take out stays as it is: remove a variable in the list. Secrets are never in the file.
 
@@ -137,7 +137,15 @@ The list is in groups:
 | **Set by Stackstead** | Made from the app's parts and addresses, read only: `PUBLIC_URL`, the address of each database (`DATABASE_URL`, `REDIS_URL`) and the `STACKSTEAD_*` names. They follow by themselves: move the database and `DATABASE_URL` follows. |
 | **Kept from .env.example** | Values your app's example file gave. Change one if it is wrong for this server. |
 
-To add one, fill the row at the top of the table: a **Name** (for example `SMTP_HOST`), its **Value**, **Goes to** (**Every part**, or one part only), then **Add**. Paste a whole `.env` into **Name** to add many at once. A change is staged and shows what the value was; the pencil edits it in place and **Undo** drops the change.
+To add one, fill the row at the top of the table: a **Name** (for example `SMTP_HOST`), its **Value**, **Goes to** (**Every part**, or one part only), then **Add**. Paste a whole `.env` into **Name** to add many at once.
+
+To change one, choose its pencil. Type the new value and tick the parts that get it under **Which parts get it**: tick them all and it is one value for every part, tick some and the parts you leave out keep what they have. **Remove it** is in the same place, and says first which parts lose the value. A change is staged and shows what the value was; **Undo** drops the name's changes.
+
+### A value you set is not used
+
+A part's own value comes before the one for every part, also when the part's own is empty. The row then says *Empty on web. The value you set for every part is not used there.* This happens in apps added from a Compose file before Stackstead 2.0.9, where a line such as `S3_BUCKET: ${S3_BUCKET:-}` was saved as an empty value.
+
+Choose **Use it**, or **Use the values for every part** above the list for several at once. The empty values go, staged like any change, and the parts read yours from the next deploy. Nothing is changed by itself, because a part may need a value to be empty: leave that one as it is. The **Empty** filter lists them.
 
 Under the list, **Send email through the workspace's mail** has a switch for each part ([Mail](/mail/)).
 

@@ -1,6 +1,8 @@
 # Variables, one row for each name (#2478, #2479)
 
-A clickable drawing on the app settings one. Sample data only: every value is made up. For 3.3.2; waits for the owner's yes.
+A clickable drawing on the app settings one. Sample data only: every value is made up. Approved by the owner on 2026-12-26, built in 3.3.2. The page is held to it by `web/e2e/match/app-tools.mjs`.
+
+Kept from the page as it was, though not drawn: a button that copies a value, the strip of variables that need a value, and the warnings under a row.
 
 Open `index.html`. Change `variables.js` or `variables.css`, then run `node redesign/variables/build.cjs`.
 

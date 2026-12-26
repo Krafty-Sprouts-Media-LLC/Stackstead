@@ -57,7 +57,14 @@ type Joined = {
 }
 type Imported = { created: string[] | null } & Joined
 /** POST .../compose/reimport. */
-type Reimported = { added: number; changed: number; notes: string[] | null } & Joined
+type Reimported = {
+	added: number
+	changed: number
+	notes: string[] | null
+	/** Parts' own empty values in the way of the one for every part, and their names (#2479). */
+	unused?: string[] | null
+	unusedNames?: string[] | null
+} & Joined
 
 /** Says what each part put in the app's deploy group reads, and what it could. */
 const joinedNotes = (j: Joined) => [
@@ -114,7 +121,22 @@ export function ComposeImportDialog({
 		line: string
 		notes: string[]
 		offers?: { part: string; id: string; names: string[] }[]
+		unused?: { ids: string[]; names: string[] }
 	} | null>(null)
+	const use = useMutation({
+		mutationFn: (ids: string[]) =>
+			api(`/api/v1/workspaces/${w.id}/environments/${envId}/variables/use-shared`, {
+				method: 'POST',
+				body: { ids },
+			}),
+		onSuccess: () =>
+			Promise.all([
+				qc.invalidateQueries({ queryKey: ['environments', w.id, envId, 'variables'] }),
+				qc.invalidateQueries({ queryKey: ['staged', w.id, envId] }),
+				qc.invalidateQueries({ queryKey: ['services', w.id] }),
+			]),
+	})
+	const reset = use.reset
 	const base = `/api/v1/workspaces/${w.id}/environments/${envId}/compose`
 	const files = () =>
 		Object.fromEntries(extras.filter((x) => x.name.trim()).map((x) => [x.name.trim(), x.content]))
@@ -127,7 +149,8 @@ export function ComposeImportDialog({
 		setStep('file')
 		setFileError('')
 		setResult(null)
-	}, [open])
+		reset()
+	}, [open, reset])
 
 	const plan = useMutation({
 		mutationFn: () =>
@@ -149,6 +172,7 @@ export function ComposeImportDialog({
 					line: `${r.added} added, ${r.changed} changed, staged.`,
 					notes: [...(r.notes ?? []), ...joinedNotes(r)],
 					offers: offersOf(r),
+					unused: r.unused?.length ? { ids: r.unused, names: r.unusedNames ?? [] } : undefined,
 				}
 			}
 			const choices = Object.fromEntries(
@@ -424,6 +448,29 @@ export function ComposeImportDialog({
 									</li>
 								))}
 							</ul>
+						)}
+						{result.unused && (
+							<section
+								aria-label="Values not used"
+								className="flex flex-wrap items-center gap-3 rounded-10 bg-warn-soft px-3 py-2.5"
+							>
+								<p className="min-w-0 flex-1 basis-55 wrap-anywhere">
+									{use.isSuccess
+										? 'The values you set for every part are used from the next deploy.'
+										: `${result.unused.names.join(', ')}: empty on some parts, so the value you set for every part is not used there. The file asks for it.`}
+								</p>
+								{!use.isSuccess && (
+									<Button
+										size="sm"
+										variant="outline"
+										disabled={use.isPending}
+										onClick={() => use.mutate(result.unused?.ids ?? [])}
+									>
+										Use the {result.unused.names.length === 1 ? 'value' : 'values'} for every part
+									</Button>
+								)}
+								<FormError>{use.error?.message}</FormError>
+							</section>
 						)}
 						{result.offers?.map((o) => (
 							<LetRead key={o.id} ws={w.id} serviceId={o.id} part={o.part} who={o.part} names={o.names} />

@@ -4,7 +4,16 @@
 // properties that follow the content (the seed's data is not the drawing's),
 // and `deliberate` names a difference kept on purpose, with its reason.
 import { addApp } from './add-app.mjs'
-import { addresses7, deployments, files7, logs, metrics7, terminal7, variables7 } from './app-tools.mjs'
+import {
+	addresses7,
+	deployments,
+	files7,
+	logs,
+	metrics7,
+	terminal7,
+	variableNeeds,
+	variables7,
+} from './app-tools.mjs'
 import { gitReturn, invite, lost, signIn } from './door.mjs'
 import { environments } from './environments.mjs'
 import { frame } from './frame.mjs'
@@ -29,6 +38,7 @@ export const PAGES = [
 	terminal7,
 	files7,
 	variables7,
+	variableNeeds,
 	addresses7,
 	appSettings,
 	wsSettings,

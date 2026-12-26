@@ -154,6 +154,23 @@ describe('Compose import', () => {
 		expect(calls.find((c) => c.path.endsWith('/reimport'))?.body).toEqual({ file: FILE, files: {} })
 	})
 
+	it('offers the values for every part where an old import saved empty ones, and changes nothing by itself (#2479)', async () => {
+		const USE = '/api/v1/workspaces/w1/environments/e1/variables/use-shared'
+		const calls = open('owner', true, {
+			[`POST ${E}/reimport`]: {
+				body: { added: 0, changed: 0, notes: [], report: [], unused: ['v1', 'v2'], unusedNames: ['S3_KEY'] },
+			},
+			[`POST ${USE}`]: { body: { removed: 2 } },
+		})
+		const dialog = await pasteAndCheck()
+		await userEvent.click(await within(dialog).findByRole('button', { name: 'Stage the differences' }))
+		expect(await within(dialog).findByText(/S3_KEY: empty on some parts/)).toBeInTheDocument()
+		expect(calls.some((c) => c.path === USE)).toBe(false)
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Use the value for every part' }))
+		expect(await within(dialog).findByText(/are used from the next deploy/)).toBeInTheDocument()
+		expect(calls.find((c) => c.path === USE)?.body).toEqual({ ids: ['v1', 'v2'] })
+	})
+
 	it('a part put in the app’s group is offered, one by one, the values limited to other parts by hand (#1244)', async () => {
 		const calls = open('owner', true, {
 			[`POST ${E}/reimport`]: {

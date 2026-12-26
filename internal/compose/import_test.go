@@ -46,6 +46,7 @@ func setupDB(t *testing.T) *fixture {
 	projects.RegisterActions(f.reg)
 	services.RegisterActions(f.reg)
 	compose.RegisterActions(f.reg, box)
+	variables.RegisterActions(f.reg, box)
 	owner := dev
 	owner.Role = tenancy.RoleOwner
 	p := f.must(t, owner, "project.create", map[string]any{"name": "Blog"})
@@ -180,6 +181,33 @@ func TestReimport_UnchangedSecretSaysNothing(t *testing.T) {
 	notes, _ := out["notes"].([]string)
 	if len(notes) != 1 || !strings.Contains(notes[0], "MARIADB_ROOT_PASSWORD differs") || strings.Contains(notes[0], "s3cret") {
 		t.Fatalf("changed secret, notes = %v", notes)
+	}
+}
+
+// #2479: an import before 2.0.9 saved ${NAME:-} as a part's own empty value,
+// which keeps the part from the value set for every part. An import again
+// names them, and changes nothing by itself.
+func TestReimport_OffersTheSharedValueWhereAnOldImportSavedAnEmptyOne(t *testing.T) {
+	f := setupDB(t)
+	ctx := context.Background()
+	file := "services:\n  web:\n    image: nginx:1.29\n    environment:\n      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}\n      PLAIN: \"\"\n"
+	f.must(t, dev, "compose.import", map[string]any{"environmentId": f.env, "file": file})
+	svcs, _ := services.InEnvironment(ctx, f.pool, f.ws, f.env)
+	own := f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "serviceId": svcs[0].ID, "name": "S3_ACCESS_KEY_ID", "value": "", "secret": true, "expand": false})["id"].(uuid.UUID)
+	ids := func() []uuid.UUID {
+		out := f.must(t, dev, "compose.reimport", map[string]any{"environmentId": f.env, "file": file})
+		got, _ := out["unused"].([]uuid.UUID)
+		return got
+	}
+	if got := ids(); len(got) != 0 {
+		t.Fatalf("offered %v with nothing set for every part", got)
+	}
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "S3_ACCESS_KEY_ID", "value": "a-real-key-id", "secret": true})
+	f.must(t, dev, "variable.set", map[string]any{"environmentId": f.env, "name": "PLAIN", "value": "x"})
+	for range 2 { // twice: the first changed nothing
+		if got := ids(); !slices.Equal(got, []uuid.UUID{own}) {
+			t.Fatalf("offered %v, want only %v: PLAIN is empty in the file itself", got, own)
+		}
 	}
 }
 

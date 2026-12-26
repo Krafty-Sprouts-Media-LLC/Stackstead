@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { groupOf, partView, scopeOf } from '@/routes/apps/AppVariables'
+import { groupOf, partView } from '@/routes/apps/AppVariables'
+import { scopeOf } from '@/routes/apps/variable-names'
 import type { VarEntry } from '@/routes/services/queries'
 
 const v = (over: Partial<VarEntry>): VarEntry => ({
