@@ -40,13 +40,13 @@ type Inside struct {
 }
 
 // LookInside checks that the caller may look inside the database id and
-// that it is PostgreSQL, and finds its server.
+// that it is PostgreSQL or ClickHouse (#2467), and finds its server.
 func LookInside(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (Inside, error) {
 	return lookInside(ctx, tx, c, id, false)
 }
 
 // LookInsideForChanges is LookInside for Database changes, which MariaDB and
-// MySQL have too (decision 0020 section 3); their tables and questions do not.
+// MySQL have too (decision 0020 section 3) and ClickHouse does not.
 func LookInsideForChanges(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID) (Inside, error) {
 	return lookInside(ctx, tx, c, id, true)
 }
@@ -59,7 +59,7 @@ func lookInside(ctx context.Context, tx pgx.Tx, c actions.Call, id uuid.UUID, ch
 	if !CanLookInside(c.Actor.Role, d) {
 		return Inside{}, ErrInsideForbidden
 	}
-	if d.Engine != Postgres && (!changes || !MySQLLike(d.Engine)) {
+	if d.Engine != Postgres && !(changes && MySQLLike(d.Engine)) && !(!changes && d.Engine == ClickHouse) {
 		return Inside{}, actions.Invalid(s.Name + " is " + EngineName(d.Engine) + ". Its Terminal tab opens its own client.")
 	}
 	in := Inside{Service: s, Ref: *Ref(s.ID.String(), d)}

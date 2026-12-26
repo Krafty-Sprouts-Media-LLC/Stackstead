@@ -82,6 +82,10 @@ func chError(stderr string, err error) string {
 		l = strings.TrimSpace(l)
 		if i := strings.LastIndex(l, "DB::Exception: "); i >= 0 {
 			msg := l[i+len("DB::Exception: "):]
+			// Over HTTP the server adds its version after the error's name.
+			if j := strings.LastIndex(msg, " (version "); j > 0 {
+				msg = msg[:j]
+			}
 			if j := strings.LastIndex(msg, " ("); j > 0 && strings.HasSuffix(msg, ")") {
 				msg = msg[:j]
 			}

@@ -389,7 +389,7 @@ var databaseChanges = []Change{
 		About: "Stop a database (its data is kept) or start it again."}, stopStartDatabase),
 	change(Change{Name: "query_database", Group: "Databases", Label: "Read data in a database", Off: true,
 		Hint:  "What it reads is sent to the AI.",
-		About: "Run one read-only SQL question in a PostgreSQL database. Read the answer with get_request once a person approved it."}, queryDatabase),
+		About: "Run one read-only SQL question in a PostgreSQL or ClickHouse database. Read the answer with get_request once a person approved it."}, queryDatabase),
 }
 
 type createDatabaseInput struct {
@@ -592,8 +592,8 @@ func queryDatabase(ctx context.Context, p *Plan, in queryInput) error {
 	if err != nil {
 		return err
 	}
-	if d.Engine != databases.Postgres {
-		return actions.Invalid("Only a PostgreSQL database can be read this way.")
+	if d.Engine != databases.Postgres && d.Engine != databases.ClickHouse {
+		return actions.Invalid("Only a PostgreSQL or ClickHouse database can be read this way.")
 	}
 	sql := strings.TrimSpace(in.SQL)
 	if sql == "" {

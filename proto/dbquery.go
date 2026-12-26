@@ -126,4 +126,16 @@ type DBTable struct {
 	SizeBytes int64  `json:"sizeBytes"`
 	Rows      int64  `json:"rows"`
 	Estimated bool   `json:"estimated"`
+	// From is the table as SQL names it, quoted, and Columns are its columns
+	// in order (#2467). Helpers before 3.3.0 send neither.
+	From    string     `json:"from,omitempty"`
+	Columns []DBColumn `json:"columns,omitempty"`
+}
+
+// DBColumn is one column of a table: its type as the database writes it, and
+// whether it is part of the primary key.
+type DBColumn struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+	Key  bool   `json:"key,omitempty"`
 }

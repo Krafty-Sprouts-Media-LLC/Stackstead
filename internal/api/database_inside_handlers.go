@@ -34,6 +34,9 @@ func (s *server) mountDatabaseInside(h func(string, http.HandlerFunc)) {
 // errInsideOffline is a database whose server cannot be reached.
 var errInsideOffline = &Error{Status: 503, Code: "server_offline", Message: "The database's server is not connected, so it cannot be looked inside right now. Nothing was run."}
 
+// oldHelperInside is what helpers before 3.3.0 say of a ClickHouse database.
+const oldHelperInside = "Only a PostgreSQL database can be looked inside."
+
 // insideError writes a refusal to look inside as forbidden.
 func (s *server) insideError(w http.ResponseWriter, err error) {
 	if errors.Is(err, databases.ErrInsideForbidden) || errors.Is(err, databases.ErrChangesOwnersOnly) {
@@ -55,7 +58,7 @@ func (s *server) insideJob(ctx context.Context, server uuid.UUID, q proto.DBQuer
 	}
 	if !res.OK || res.DBQuery == nil {
 		msg := res.Message
-		if msg == "" {
+		if msg == "" || msg == oldHelperInside {
 			msg = "The server could not look inside the database. Update its helper, then try again."
 		}
 		return nil, invalid(msg)
