@@ -108,7 +108,7 @@ func toDesired(s services.Service, image string, st services.Settings, res varia
 
 // liveService builds the desired form of a deployed service from what is live.
 func (e *Engine) liveService(ctx context.Context, q db.Querier, s services.Service) (proto.DesiredService, variables.Resolved, error) {
-	auto, err := e.automatic(ctx, q, s)
+	auto, err := e.automatic(ctx, q, s, *s.LiveSettings)
 	if err != nil {
 		return proto.DesiredService{}, variables.Resolved{}, err
 	}

@@ -69,6 +69,17 @@ export const APP_WORDS: Record<string, Words> = {
 		also: 'Deploy group, before and after commands',
 		expert: true,
 	},
+	self: {
+		label: 'This app may update itself',
+		hint: 'For an app with its own Update button, such as Teme.',
+		also: 'Self-update, deploy token',
+	},
+	selfVar: {
+		label: 'Where it reads its key',
+		hint: 'The name the app’s maker chose.',
+		also: 'Deploy token variable',
+		expert: true,
+	},
 	plan: {
 		label: 'Plan',
 		hint: 'Its databases and files are copied together. Plans are made on Backups.',

@@ -69,6 +69,7 @@ If everything maps as it is, the report says *Everything in the file maps to Sta
   - `deploy-group: teme` puts the service in the deploy group `teme` in the environment, made on import if it is not there. Services in a group deploy together.
   - `release-step: php artisan teme:deploy` is the group's release step: a command that runs once per deploy, before the services start. It is split into words as a shell would split it, so quotes work. It needs a `deploy-group`. Every service in a group must name the same step; when they differ, none is applied and the report says so.
   - `schedule: "*/5 * * * *"` makes the service a scheduled part: it starts for each run and is not kept running, as **Run on a schedule** in its settings does. It is read the same way: five-field cron in UTC, or a form like `every day at 03:00`. A schedule that cannot be read is reported and not applied, so the service is kept running. **Import again** takes a changed schedule from the file.
+  - `self-update: TEME_STACKSTEAD_TOKEN` says this service updates the app, and which variable it reads its deploy token from. Stackstead makes the token, for this app only, and gives it to this service alone (see [An app that updates itself](/deploy-from-ci/#an-app-that-updates-itself)). Stackstead before 3.3.1 reports it and does not apply it.
 
   Keys the block does not know are reported and not applied.
 - **Named volumes** keep their names. A mounted file you added becomes a variable mounted as a file at the same path.

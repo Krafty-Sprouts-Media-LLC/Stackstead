@@ -966,7 +966,7 @@ func (r *deployRun) reportDeployed(ctx context.Context, plans []Plan) {
 		}
 		done[b.Repo+"@"+b.Commit] = true
 		live := ""
-		if auto, err := r.e.automatic(ctx, r.e.d.Pool, p.Service); err == nil {
+		if auto, err := r.e.automatic(ctx, r.e.d.Pool, p.Service, p.Service.Settings); err == nil {
 			live = auto["PUBLIC_URL"].Value
 		}
 		rep.Deployed(ctx, b.InstallationID, b.Repo, b.Commit, r.envName, live)
