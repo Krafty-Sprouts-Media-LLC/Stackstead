@@ -116,11 +116,14 @@ func toolNames(specs []assistant.ToolSpec) []string {
 
 func TestViewerGetsNoLogTools(t *testing.T) {
 	w := newToolWorld(t)
-	v := toolNames(assistant.ToolsFor(w.reg, w.viewer))
+	v := toolNames(assistant.ToolsFor(w.reg, w.viewer, false))
 	if slices.Contains(v, "search_logs") || !slices.Contains(v, "list_services") {
 		t.Fatalf("a viewer is offered %v", v)
 	}
-	d := assistant.ToolsFor(w.reg, w.dev)
+	d := assistant.ToolsFor(w.reg, w.dev, true)
+	if slices.Contains(v, "request_changes") || !slices.Contains(toolNames(d), "request_changes") {
+		t.Fatal("only one who may ask is offered request_changes")
+	}
 	if !slices.Contains(toolNames(d), "search_logs") {
 		t.Fatalf("a developer is offered %v", toolNames(d))
 	}

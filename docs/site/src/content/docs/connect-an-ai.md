@@ -1,93 +1,94 @@
 ---
 title: Connect an AI
-description: Let Claude Code, Cursor or another MCP client look at a workspace with a key, without changing anything or seeing secret values.
+description: Let Claude, ChatGPT, Claude Code, Codex, Cursor or another MCP client look at a workspace and ask for changes, which you approve one by one.
 ---
 
-**What you will do:** turn MCP on for a workspace, make a key for yourself, add it to Claude Code or another client, and see what it can look at. The client only looks: nothing it asks changes anything.
+**What you will do:** turn AI clients on for a workspace, connect one by signing in or with a key, choose what it may do, and approve or decline the changes it asks for. An AI never changes anything by itself.
 
 ## Before you start
 
-- You are a **member** of the workspace. To turn MCP on or off for the workspace you need to be an **owner or admin**.
-- The AI client you want to use supports MCP over streamable HTTP with a bearer token (Claude Code, Cursor and others).
-- MCP must be on for the installation. It ships on; an instance admin can turn it off under **Settings, This installation**.
+- You are a **member** of the workspace. To turn AI clients on or off you need to be an **owner or admin**.
+- The client supports MCP over streamable HTTP. Claude, ChatGPT, Claude Code, Codex, Cursor and VS Code do.
+- For Claude and ChatGPT on the web, your control server must be reachable from the internet over HTTPS, at an address without a port.
+- AI clients must be on for the installation. They are to begin with; an instance admin can turn them off under **Control server**, **Settings**.
 
-## Turn MCP on
+## Turn AI clients on
 
-Every workspace starts with MCP off. Members see *MCP is off in this workspace; ask an owner.* until an owner or admin turns it on.
+Every workspace starts with AI clients off.
 
-1. Open **Settings, AI clients**.
-2. Choose **Turn on for the workspace**.
+1. Open **AI** in the sidebar, then **Connect**.
+2. Beside the address, choose **Turn on**.
 
-**What you should see:** the page says **On in this workspace**, and you can make a key.
+**Turn off** stops every client at its next call. What is connected is kept, and works again when you turn it back on. The assistant inside Stackstead goes on.
 
-Owners and admins can choose **Turn off for the workspace** later. Every key in the workspace stops answering at its next call. The keys are kept, and work again when MCP is turned back on.
+## Connect a client
 
-An instance admin who turns MCP off for the whole installation under **Settings, This installation** stops every workspace at once. The panel there is **AI clients on this installation**.
+The **Address** is always on the page. It is your control server's address with `/mcp`.
 
-## Make a key
+1. On **AI**, **Connect**, choose your client. The page shows its steps, with the command or the file to copy.
+2. Choose **Sign in**, or **Use a key** where the client takes one.
 
-Any member makes a key for themself. It acts as that person, never with more rights, and only reaches `/mcp`.
+**Signing in:** the client opens Stackstead in your browser, which asks what it may do. Choose, then press **Connect**, and you go back to the client. A sign-in ends when it is not used for 90 days.
 
-1. On **Settings, AI clients**, find the **Make a key** form beside the calls.
-2. Enter a **Name**, for example `Claude Code on my laptop`.
-3. Under **Sees**, choose **All my projects** or **Chosen projects**. All my projects follows you: projects you gain later are included; projects you lose are not.
-4. Optionally tick **Logs and deploy output**. It is off unless you tick it. Logs can hold what your apps print, cleaned of your known secrets.
-5. Under **Ends**, choose **In 90 days**, **In 30 days**, **In a year**, or **When revoked**.
-6. Choose **Make the key**.
+**With a key:** choose **Make a key**, give it a name, choose what it may do and when it ends, and copy it. The key is shown once. The address and the steps stay on the page.
 
-**What you should see:** a **Key made** dialog, shown once. Copy the Claude Code line, or the key itself, before you close it. The key is not shown again.
-
-Your keys are listed under **Your keys** (owners and admins see **Keys in this workspace**): what each sees, whether it can read logs, last used, when it ends, and **Revoke**.
-
-## Add it to Claude Code
-
-The dialog shows the exact line. It looks like this (your address and key will differ):
+For example, for Claude Code (your address will differ):
 
 ```sh
-claude mcp add --transport http stackstead https://panel.example.com/mcp --header "Authorization: Bearer ss_m_…"
+claude mcp add --transport http stackstead https://panel.example.com/mcp
 ```
 
-For other clients: use streamable HTTP at the control server's `/mcp` address, with the key as a bearer token in the `Authorization` header (`Authorization: Bearer <key>`).
+## What it may do
 
-## What the AI can and cannot see
+For each client you choose:
 
-The client only looks. Every tool reads; nothing changes settings, deploys, or data.
+- **Look, and ask to make changes**, or **Look only**.
+- **All my apps**, or **Chosen apps**.
+- Whether it may read logs. Known secrets are hidden first.
 
-It can see what you can see in the dashboard for the projects the key allows: services and their state, metrics, deploys, alerts, settings (variable **names**, not values), servers those projects run on, uptime and backups. If the key has **Logs and deploy output**, it can also search logs and read deploy output.
+It acts as you, never with more rights than you have now. A viewer's AI only looks. Under **Connected** you see every client, with **Change** and **Disconnect**.
 
-It never sees secret values: passwords, keys, tokens, or variable values. A **viewer** never gets log tools, even if someone ticks logs on a viewer's key: viewers do not read logs.
+## Approve or decline a change
 
-A service outside the key's projects cannot be found. A personal or deploy token cannot reach `/mcp`; an MCP key cannot reach any other API route.
+When an AI wants to change something, it waits for you on **AI**, **Waiting for you**, and in the bell. You are also told by the workspace's notifications. Each request shows:
 
-## Cleaning is best effort
+- why, in the AI's own words;
+- what changes, from what to what, worked out by Stackstead;
+- what it means for your visitors, and how to undo it.
 
-Values Stackstead stores are never sent. Free text that leaves through a tool (log lines, deploy output, errors) is cleaned of the service's known secret values and common secret shapes, replaced with `[hidden]`. That cannot catch everything an app prints. The AI clients page says so.
+Choose **Approve** or **Decline**. You can say why you decline, and the AI reads it. A plan of several changes is approved once, as a whole. An approved change runs as you, with the same checks as if you had made it on the page, and **Activity** says who asked and who approved.
 
-## The call log
+- **A secret:** the AI names it and you type the value. The AI never sees it.
+- **A warning,** such as a restore over live data, must be ticked first.
+- **Something changed since it asked:** Stackstead works the request out again and shows you the new one before it runs.
+- **It fails:** what it had already changed is put back where that is possible, and the request says what stays.
 
-Every call is recorded: when, which key, what was looked at, and the result (**Answered**, **Refused** with a reason, or **Failed**). Arguments that could hold a secret and the answer text are not stored.
+Whoever may make a change on the page may approve it. A request nobody decides ends after a week.
 
-- Everyone sees **Your calls**.
-- Owners and admins see **Recent calls** for everyone in the workspace.
+## Choose what an AI may ask for
 
-Calls are kept for 90 days. A key may make 60 calls a minute and run two log searches at once; past that, calls are refused with *Too many calls: wait a minute.*
+**AI**, **What it may do** lists every change, and each asks you first. An owner or admin can turn any of them off. Two are off to begin with: reading data in a database, and running a command inside an app.
 
-## Revoke a key or turn MCP off
+No AI can ever delete an app, a database, a server or a backup, see a secret value, manage people, keys or connections, add a server, update Stackstead, or approve its own request.
 
-- **Revoke** on a key's row: the AI client using it is refused from its next call. This cannot be undone; make a new key instead.
-- **Turn off for the workspace** (owners and admins): every key in the workspace stops answering at its next call until MCP is turned on again.
-- **AI clients on this installation** (instance admins): off means no AI client can connect to any workspace.
+## See what it did
 
-Revoking a key and turning MCP off are kept in Activity. The calls refused afterwards are in the call log.
+**AI**, **What it did** lists every change an AI asked for and how it ended, with **Undo** where one button can take it back. **Everything it looked at too** adds each look: which client, what it looked at, and whether it was answered. What came back is never stored. Looks are kept for 90 days.
 
-## If it doesn't work
+A client may make 60 calls a minute and run two log searches at once.
 
-| What you see | Does it matter | What to do |
-|---|---|---|
-| *MCP is off in this workspace; ask an owner.* | Every workspace starts off. | Ask an owner or admin to open **Settings, AI clients** and choose **Turn on for the workspace**. |
-| *MCP is off for this Stackstead installation.* | No workspace can connect clients. | Ask an instance admin to turn it on under **Settings, This installation**. |
-| *Refused: your role does not allow this: this key cannot read logs* | The key was made without **Logs and deploy output**. | Make a new key with that box ticked, if your role may read logs. |
-| *Refused: Not found among what this key may see.* | The service is outside what the key sees. | Make a key that includes that project, or use **All my projects**. |
-| The client is refused after **Revoke** or turning MCP off | Expected: the next call stops. | Make a new key, or turn MCP back on. |
+## What an AI can and cannot see
 
-More in [Troubleshooting](/troubleshooting/).
+It sees what you see in the dashboard for the apps you chose: apps and their state, metrics, deploys, alerts, settings, servers, uptime and backups. Of variables it sees the **names**, never the values. A **viewer** does not read logs, so a viewer's AI does not either.
+
+**Cleaning is best effort.** Values Stackstead stores as secrets are never sent. Text your apps print is cleaned of the known ones, shown as `[hidden]`. That cannot catch everything an app prints.
+
+## If something is wrong
+
+| What you see | Why | What to do |
+| --- | --- | --- |
+| *AI clients are off in this workspace.* | Every workspace starts off. | Ask an owner or admin to turn them on under **AI**, **Connect**. |
+| *AI clients are off for this whole Stackstead.* | An instance admin turned them off. | Ask them to turn them on in the control server's settings. |
+| *Stackstead does not know this AI client.* | The client was connected long ago, or to another Stackstead. | Remove the connection in the client, add it again, and sign in from there. |
+| The client says it is not signed in | It was disconnected, ended, or its key is wrong. | Sign in again, or make a new key. |
+| The client cannot change anything | It may only look. | Choose **Change** beside it under **Connected**. |

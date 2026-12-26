@@ -840,3 +840,23 @@ func NewerVersion(a, b string) bool {
 	}
 	return false
 }
+
+// Newest is the major version a new database of engine runs when none is
+// chosen; "" for an engine Stackstead does not run.
+func Newest(engine string) string {
+	switch engine {
+	case Postgres:
+		return postgresVersions[len(postgresVersions)-1]
+	case Redis:
+		return redisVersions[0]
+	case Valkey:
+		return valkeyVersions[0]
+	case MariaDB:
+		return proto.MariaDBNewVersions[0]
+	case MySQL:
+		return proto.MySQLVersions[0]
+	case ClickHouse:
+		return proto.ClickHouseVersions[0]
+	}
+	return ""
+}

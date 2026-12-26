@@ -13,6 +13,7 @@ export type WsPath =
 	| '/$ws/backups'
 	| '/$ws/alerts'
 	| '/$ws/addresses'
+	| '/$ws/ai'
 
 /** An area of the workspace menu. */
 export type Area = { id: string; to: WsPath; label: string; icon: GlyphName }
@@ -34,6 +35,8 @@ export const WORKSPACE_AREAS: Area[] = [
 	{ id: 'backups', to: '/$ws/backups', label: 'Backups', icon: 'database' },
 	{ id: 'alerts', to: '/$ws/alerts', label: 'Alerts', icon: 'bell' },
 	{ id: 'activity', to: '/$ws/activity', label: 'Activity', icon: 'pulse' },
+	// What AIs ask to change, and how one connects (redesign/3-2-0-ai).
+	{ id: 'ai', to: '/$ws/ai', label: 'AI', icon: 'sparkle' },
 ]
 
 /** The breadcrumb label for a path inside a workspace ("/<workspace>/servers/<x>" -> "Servers"). */
@@ -50,6 +53,7 @@ export function pageLabel(path: string): string {
 			activity: 'Activity',
 			alerts: 'Alerts',
 			addresses: 'Addresses',
+			ai: 'AI',
 			imports: 'Moving in from Dokploy',
 			new: path.split('/')[3] === 'server' ? 'Add a server' : 'Add an app',
 			settings: 'Settings',

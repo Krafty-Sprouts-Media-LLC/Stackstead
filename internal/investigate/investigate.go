@@ -60,10 +60,10 @@ func Register(reg *actions.Registry, d Deps) {
 	registerLogs(reg, d)
 }
 
-// ServiceInput names a service: its id, or environment/name, or a name used
+// ServiceInput names a service: its id, or app/name, or environment/name, or a name used
 // once among the services the caller may see.
 type ServiceInput struct {
-	Service string `json:"service" jsonschema:"the service's id, or environment/name, or its name"`
+	Service string `json:"service" jsonschema:"the service's id, or app/name, or environment/name, or its name"`
 }
 
 // RangeInput is a time range; empty means the last hour.
@@ -86,7 +86,7 @@ func (r RangeInput) bounds(now time.Time) (time.Time, time.Time) {
 // target is a service the caller may see.
 type target struct {
 	ID, EnvironmentID, ProjectID, ServerID uuid.UUID
-	Name, Environment, Kind                string
+	Name, Environment, Kind, App           string
 }
 
 // visibleServices lists the services the call may see.
@@ -95,15 +95,15 @@ func visibleServices(ctx context.Context, tx pgx.Tx, c actions.Call) ([]target, 
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `select s.id, s.environment_id, e.project_id, e.server_id, s.name, e.name, s.kind
-		from services s join environments e on e.id = s.environment_id
-		where s.workspace_id = $1 and ($2 or e.project_id = any($3)) order by e.name, s.name`, c.WorkspaceID, all, ids)
+	rows, err := tx.Query(ctx, `select s.id, s.environment_id, e.project_id, e.server_id, s.name, e.name, s.kind, p.name
+		from services s join environments e on e.id = s.environment_id join projects p on p.id = e.project_id
+		where s.workspace_id = $1 and ($2 or e.project_id = any($3)) order by lower(p.name), e.name, s.name`, c.WorkspaceID, all, ids)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (target, error) {
 		var t target
-		return t, r.Scan(&t.ID, &t.EnvironmentID, &t.ProjectID, &t.ServerID, &t.Name, &t.Environment, &t.Kind)
+		return t, r.Scan(&t.ID, &t.EnvironmentID, &t.ProjectID, &t.ServerID, &t.Name, &t.Environment, &t.Kind, &t.App)
 	})
 }
 
@@ -121,13 +121,14 @@ func service(ctx context.Context, tx pgx.Tx, c actions.Call, name string) (targe
 		}
 		return target{}, projects.ErrNotFound
 	}
-	env, svc, scoped := strings.Cut(name, "/")
+	// app/name or environment/name.
+	in, svc, scoped := strings.Cut(name, "/")
 	if !scoped {
 		svc = name
 	}
 	var found []target
 	for _, t := range list {
-		if strings.EqualFold(t.Name, svc) && (!scoped || strings.EqualFold(t.Environment, env)) {
+		if strings.EqualFold(t.Name, svc) && (!scoped || strings.EqualFold(t.Environment, in) || strings.EqualFold(t.App, in)) {
 			found = append(found, t)
 		}
 	}
@@ -137,7 +138,7 @@ func service(ctx context.Context, tx pgx.Tx, c actions.Call, name string) (targe
 	case 1:
 		return found[0], nil
 	}
-	return target{}, actions.Invalid(svc + " is in several environments; name it as environment/" + svc + ".")
+	return target{}, actions.Invalid("There are several called " + svc + "; use its id from list_services.")
 }
 
 // seesNames reports whether the caller may see variable names: not viewers.

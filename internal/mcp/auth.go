@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/airequests"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
 )
@@ -41,6 +42,12 @@ type Deps struct {
 	// SessionIdle closes a session after this long without a request
 	// (DefaultSessionIdle when 0).
 	SessionIdle time.Duration
+
+	// Requests lets an AI ask for changes (#2452); nil: every client only looks.
+	Requests *airequests.Deps
+	// Metadata is where a client learns how to sign in with the browser; ""
+	// when it cannot.
+	Metadata func() string
 
 	mu      sync.Mutex
 	calls   map[uuid.UUID][]time.Time
@@ -73,8 +80,8 @@ type refusal struct {
 func (r *refusal) Error() string { return r.msg }
 
 var (
-	errNoKey     = &refusal{http.StatusUnauthorized, "Send an MCP key as a bearer token. Make one in Stackstead under Settings, AI clients."}
-	errBadKey    = &refusal{http.StatusUnauthorized, "This MCP key is not valid: it may have been revoked or have ended."}
+	errNoKey     = &refusal{http.StatusUnauthorized, "Sign in, or send a key as a bearer token. Stackstead shows how under AI, Connect."}
+	errBadKey    = &refusal{http.StatusUnauthorized, "This key or sign-in is not valid: it may have been disconnected or have ended."}
 	errPlatform  = &refusal{http.StatusForbidden, "MCP is off for this Stackstead installation."}
 	errWorkspace = &refusal{http.StatusForbidden, "MCP is off in this workspace; ask an owner."}
 	errGone      = &refusal{http.StatusUnauthorized, "The person this key belongs to is no longer in the workspace."}
@@ -195,10 +202,14 @@ func (d *Deps) allow(key uuid.UUID) bool {
 }
 
 // writeRefusal answers an HTTP request with a refusal.
-func writeRefusal(w http.ResponseWriter, err error) {
+func (d *Deps) writeRefusal(w http.ResponseWriter, err error) {
 	var r *refusal
 	if !errors.As(err, &r) {
 		r = &refusal{http.StatusInternalServerError, "Something went wrong on the control server."}
+	}
+	if r.status == http.StatusUnauthorized && d.Metadata != nil {
+		// Where to sign in with the browser (RFC 9728).
+		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+d.Metadata()+`"`)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(r.status)

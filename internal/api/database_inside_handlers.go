@@ -6,6 +6,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -44,7 +45,11 @@ func (s *server) insideError(w http.ResponseWriter, err error) {
 
 // runInside sends a look inside to the database's server and gives its answer.
 func (s *server) runInside(r *http.Request, server uuid.UUID, q proto.DBQueryJob, timeout time.Duration) (*proto.DBQueryResult, error) {
-	res, err := s.LogJobs.RunJob(r.Context(), server, proto.Job{ID: uuid.NewString(), Kind: proto.JobDBQuery, DBQuery: &q, Timeout: timeout}, nil)
+	return s.insideJob(r.Context(), server, q, timeout)
+}
+
+func (s *server) insideJob(ctx context.Context, server uuid.UUID, q proto.DBQueryJob, timeout time.Duration) (*proto.DBQueryResult, error) {
+	res, err := s.LogJobs.RunJob(ctx, server, proto.Job{ID: uuid.NewString(), Kind: proto.JobDBQuery, DBQuery: &q, Timeout: timeout}, nil)
 	if err != nil {
 		return nil, errInsideOffline
 	}

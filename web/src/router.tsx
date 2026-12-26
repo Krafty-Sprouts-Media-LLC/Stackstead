@@ -23,6 +23,8 @@ import { ApiError } from '@/api/client'
 import { RANGES } from '@/components/ranges'
 import { ActivityPage } from '@/routes/activity/ActivityPage'
 import { AddressesPage } from '@/routes/addresses/AddressesPage'
+import { AIPage, type AITab } from '@/routes/ai/AIPage'
+import { ConnectAI } from '@/routes/ai/ConnectAI'
 import { AlertsPage } from '@/routes/alerts/AlertsPage'
 import { AddAppPage } from '@/routes/apps/AddAppPage'
 import { AppPage } from '@/routes/apps/AppPage'
@@ -199,6 +201,24 @@ const resetRoute = createRoute({
 	component: function Reset() {
 		const { token } = resetRoute.useParams()
 		return <ResetPage token={token} />
+	},
+})
+
+/** Where an AI client sends a person to sign it in (#334). Signed out, they sign in first and come back. */
+const connectAIRoute = createRoute({
+	getParentRoute: () => rootRoute,
+	path: '/connect-ai',
+	// The client's request, as one word (internal/api oauth_handlers.go).
+	validateSearch: (s: Record<string, unknown>): { ask?: string } => ({ ask: str(s.ask) }),
+	beforeLoad: async ({ context, location }) => {
+		const me = await currentUser(context.queryClient, location.href)
+		if (!me) throw redirect({ to: '/signin', search: { redirect: location.href } })
+		return { me }
+	},
+	errorComponent: Unreachable,
+	component: function ConnectAIRoute() {
+		const { me } = connectAIRoute.useRouteContext()
+		return <ConnectAI me={me} ask={connectAIRoute.useSearch().ask ?? ''} />
 	},
 })
 
@@ -478,6 +498,21 @@ const alertsRoute = createRoute({
 	component: () => <AlertsPage />,
 })
 
+const aiRoute = createRoute({ getParentRoute: () => wsRoute, path: '/ai', component: () => <AIPage /> })
+
+const AI_TABS = new Set(['connect', 'may', 'did'])
+
+const aiTabRoute = createRoute({
+	getParentRoute: () => wsRoute,
+	path: '/ai/$tab',
+	beforeLoad: ({ params }) => {
+		if (!AI_TABS.has(params.tab)) throw notFound()
+	},
+	component: function AITabRoute() {
+		return <AIPage tab={aiTabRoute.useParams().tab as AITab} />
+	},
+})
+
 const importsRoute = createRoute({
 	getParentRoute: () => wsRoute,
 	path: '/imports',
@@ -529,6 +564,7 @@ export const routeTree = rootRoute.addChildren([
 	inviteRoute,
 	forgotRoute,
 	resetRoute,
+	connectAIRoute,
 	shellRoute.addChildren([
 		indexRoute,
 		githubLandingRoute,
@@ -552,6 +588,8 @@ export const routeTree = rootRoute.addChildren([
 			backupsRoute,
 			restoreRoute,
 			alertsRoute,
+			aiRoute,
+			aiTabRoute,
 			addressesRoute,
 			importsRoute,
 			importRoute,

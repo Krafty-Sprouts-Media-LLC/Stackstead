@@ -90,6 +90,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			"The deploy of " + name + " that waited for your choice went on or ended, after " + after + ".",
 			"Once that deploy has ended, deploys of " + name + " and the automatic update run again.",
 			"Nothing to do."
+	case KindAIRequest:
+		return "Decided: " + name,
+			"The request “" + name + "” no longer waits, after " + after + ".",
+			"It was approved or declined, taken back, or it waited too long.",
+			"Nothing to do."
 	case KindServerMemoryShort:
 		return "Memory enough again: " + name,
 			name + "'s memory is back at or under 85% in use, after " + after + ".",

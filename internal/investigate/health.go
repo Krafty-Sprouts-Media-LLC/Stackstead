@@ -190,7 +190,7 @@ func registerHealth(reg *actions.Registry, d Deps) {
 			on := []ServiceLine{}
 			for _, t := range list {
 				if t.ServerID == id {
-					on = append(on, ServiceLine{ID: t.ID, Name: t.Name, Environment: t.Environment, Kind: t.Kind})
+					on = append(on, ServiceLine{ID: t.ID, Name: t.Name, App: t.App, Environment: t.Environment, Kind: t.Kind})
 				}
 			}
 			if len(on) == 0 {

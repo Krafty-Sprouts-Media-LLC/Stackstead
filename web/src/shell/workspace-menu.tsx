@@ -8,6 +8,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useMatchRoute, useRouterState } from '@tanstack/react-router'
 import type { ComponentProps } from 'react'
+import { aiRequestsQuery } from '@/api/ai'
 import { alertCountQuery } from '@/api/alerts'
 import { Glyph } from '@/components/glyph'
 import { BrandMark } from '@/components/mark'
@@ -120,6 +121,9 @@ export function WorkspaceMenu({
 }) {
 	const ws = current?.id ?? ''
 	const alerts = useQuery({ ...alertCountQuery(ws), enabled: !!current })
+	// Requests of an AI that wait for a person (#2452).
+	const requests = useQuery({ ...aiRequestsQuery(ws), enabled: !!current })
+	const asks = requests.data?.filter((r) => r.state === 'waiting').length
 	const path = useRouterState({ select: (s) => s.location.pathname })
 	const folded = compact && !wide
 	return (
@@ -182,9 +186,9 @@ export function WorkspaceMenu({
 								area={a}
 								ws={ws}
 								compact={folded}
-								count={a.id === 'alerts' ? alerts.data?.open : undefined}
+								count={a.id === 'alerts' ? alerts.data?.open : a.id === 'ai' ? asks : undefined}
 								// Red only while an outage is open, as the bell: a backup problem alone is amber (#1637).
-								tone={(alerts.data?.outage ?? 0) > 0 ? 'alert' : 'warn'}
+								tone={a.id === 'alerts' && (alerts.data?.outage ?? 0) > 0 ? 'alert' : 'warn'}
 							/>
 						))}
 						<PinnedApps ws={ws} compact={folded} />

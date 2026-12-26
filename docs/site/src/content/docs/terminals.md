@@ -10,7 +10,7 @@ description: Open a shell inside a running part of an app, or on a server itself
 - An app's terminal needs the **developer** role or higher. Viewers cannot open one.
 - A server's own terminal is for **owners** only.
 - The server's helper must be from this version or later. A server whose helper has not updated yet says so on its **Terminal** tab. Helpers update themselves.
-- A terminal opens only in the dashboard, signed in as yourself. Access tokens and AI clients cannot open one.
+- A terminal opens only in the dashboard, signed in as yourself. Access tokens and AI clients cannot open one. An AI can ask to run one exact command inside an app, if an admin allows it; you see the command and approve it first ([Connect an AI](/connect-an-ai/)).
 
 ## Open an app's terminal
 

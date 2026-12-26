@@ -11,6 +11,7 @@ export const PARITY: Screen[] = [
 	{ path: '/setup', name: 'Setup', files: ['routes/auth/SetupPage.tsx'] },
 	{ path: '/signin', name: 'Sign in', files: ['routes/auth/SignInPage.tsx'] },
 	{ path: '/signin/code', name: 'Two-step code', files: ['routes/auth/CodePage.tsx'] },
+	{ path: '/connect-ai', name: 'An AI client wants to connect', files: ['routes/ai/ConnectAI.tsx'] },
 	{ path: '/invite/$token', name: 'Invitation', files: ['routes/auth/InvitePage.tsx'] },
 	{ path: '/forgot', name: 'Forgot your password', files: ['routes/auth/ForgotPage.tsx'] },
 	{ path: '/reset/$token', name: 'Password reset', files: ['routes/auth/ResetPage.tsx'] },
@@ -124,6 +125,16 @@ export const PARITY: Screen[] = [
 		files: ['routes/backups/RestorePage.tsx'],
 	},
 	{ path: '/$ws/alerts', name: 'Alerts', files: ['routes/alerts/AlertsPage.tsx'] },
+	{
+		path: '/$ws/ai',
+		name: 'AI: waiting for you',
+		files: ['routes/ai/AIPage.tsx', 'routes/ai/request.tsx'],
+	},
+	{
+		path: '/$ws/ai/$tab',
+		name: 'AI: connect, what it may do, what it did',
+		files: ['routes/ai/AIPage.tsx', 'routes/ai/Connect.tsx', 'routes/ai/access.tsx'],
+	},
 	{
 		path: '/$ws/addresses',
 		name: 'Addresses',

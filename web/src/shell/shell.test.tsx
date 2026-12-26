@@ -175,6 +175,7 @@ describe('the workspace menu, v10 (redesign/v10 navigation.js global82)', () => 
 			'/w1/backups',
 			'/w1/alerts',
 			'/w1/activity',
+			'/w1/ai',
 			'/w1/apps/p1',
 			'/w1/control',
 			'/w1/settings',
@@ -182,7 +183,7 @@ describe('the workspace menu, v10 (redesign/v10 navigation.js global82)', () => 
 		expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
 		expect(within(nav).getByText(/^Pinned apps/)).toBeInTheDocument()
 		expect(within(nav).getByRole('button', { name: /Your account: ada@example.com/ })).toBeInTheDocument()
-		// The assistant is the top bar's Ask AI and Ctrl J; it has no row of its own.
+		// The assistant is the top bar's Ask AI and Ctrl J; the AI row is what AIs ask for (3.2.0).
 		expect(within(nav).queryByRole('button', { name: /Ask AI|Assistant/ })).not.toBeInTheDocument()
 		expect(screen.getByTitle('Ask the assistant (Ctrl J)')).toBeInTheDocument()
 	})
