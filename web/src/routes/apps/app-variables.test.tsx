@@ -517,6 +517,24 @@ describe('Add', () => {
 	})
 })
 
+// #2315: a pasted file leaves alone a name already here, whichever parts it goes to.
+it('a pasted .env leaves a variable of some parts as it is', async () => {
+	const calls = api('developer', {
+		[`GET ${W}/environments/e1/variables`]: {
+			body: { variables: [v('v-b', 'APP_NAME', { value: 'Shop', scope: 'parts', limitedTo: ['web'] })] },
+		},
+		[`POST ${W}/environments/e1/variables`]: { body: {} },
+	})
+	await open()
+	await userEvent.click(screen.getByRole('textbox', { name: 'Name' }))
+	await userEvent.paste('APP_NAME=Other\nMAIL_FROM=me')
+	await userEvent.click(screen.getByRole('button', { name: /^Add/ }))
+	await screen.findByText('Already there, left as they are: APP_NAME.')
+	expect(calls.filter((c) => c.method === 'POST').map((c) => (c.body as { name: string }).name)).toEqual([
+		'MAIL_FROM',
+	])
+})
+
 describe('Edit as .env', () => {
 	it('shows the shared values as text, leaves secrets out, and stages only the lines that changed', async () => {
 		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
@@ -526,7 +544,8 @@ describe('Edit as .env', () => {
 		expect((box as HTMLTextAreaElement).value).toContain('LOG_LEVEL=info')
 		// Secrets are named under the file, not in it.
 		expect((box as HTMLTextAreaElement).value).not.toContain('BETTER_AUTH_SECRET')
-		expect((box as HTMLTextAreaElement).value).not.toContain('debug')
+		// The worker's own is under its own heading (#2449).
+		expect((box as HTMLTextAreaElement).value).toMatch(/# Only worker \(its own\)\nLOG_LEVEL=debug$/)
 		await userEvent.clear(box)
 		await userEvent.paste('LOG_LEVEL=warn\nREDIS_HOST=localhost:6379\nNEW_ONE=1')
 		await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
@@ -538,29 +557,107 @@ describe('Edit as .env', () => {
 		])
 	})
 
-	// #1982: Every part's file holds only what goes to every part; one that goes to some
-	// parts is named under it, and an empty file says why.
-	it('on Every part, names the variables that go to some parts only, and says why the file is empty', async () => {
-		api('developer', {
-			[`GET ${W}/environments/e1/variables`]: {
-				body: {
-					variables: [
-						v('v-a', 'API_ONLY', { value: '1', serviceId: 'web', scope: 'part' }),
-						v('v-b', 'TWO_PARTS', { value: '2', scope: 'parts', limitedTo: ['web', 'worker'] }),
-						v('v-s', 'ADMIN_PASSWORD', { secret: true, value: undefined }),
-					],
-				},
+	// #2449: Every part's file shows what the list shows, grouped by where each variable goes,
+	// and saving keeps each where it goes. #1982 only said why it was empty.
+	const teme = {
+		[`GET ${W}/environments/e1/variables`]: {
+			body: {
+				variables: [
+					v('v-a', 'API_ONLY', { value: '1', serviceId: 'web', scope: 'part' }),
+					v('v-b', 'APP_URL', {
+						value: 'https://a.example.com',
+						scope: 'parts',
+						limitedTo: ['web', 'worker'],
+					}),
+					v('v-c', 'CONF', {
+						value: 'x',
+						scope: 'parts',
+						limitedTo: ['web', 'worker'],
+						asFile: '/etc/app.conf',
+					}),
+					v('v-s', 'ADMIN_PASSWORD', { secret: true, value: undefined, scope: 'parts', limitedTo: ['web'] }),
+				],
 			},
-		})
+		},
+		[`POST ${W}/environments/e1/variables`]: { body: {} },
+	}
+	const saved = async (text: string | ((was: string) => string)) => {
+		const calls = api('developer', teme)
 		await open()
 		await userEvent.click(screen.getByRole('radio', { name: '.env file' }))
-		const box = screen.getByRole('textbox', { name: 'The .env file' })
-		expect(box).toHaveValue('')
-		expect(box).toHaveAttribute('placeholder', expect.stringMatching(/Choose a part above/))
-		const note = screen.getByText(/go to only some parts/).closest('li') as HTMLElement
-		expect(note).toHaveTextContent(
-			'2 go to only some parts: API_ONLY, TWO_PARTS. Choose a part above to see them in its file.',
+		const box = screen.getByRole('textbox', { name: 'The .env file' }) as HTMLTextAreaElement
+		const next = typeof text === 'string' ? text : text(box.value)
+		await userEvent.clear(box)
+		await userEvent.paste(next)
+		await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+		// Saved, it goes back to the list.
+		await waitFor(() => expect(screen.queryByRole('textbox', { name: 'The .env file' })).toBeNull())
+		return calls.filter((c) => c.method === 'POST').map((c) => c.body)
+	}
+
+	it('on Every part, shows what goes to some parts only, under where it goes', async () => {
+		api('developer', teme)
+		await open()
+		await userEvent.click(screen.getByRole('radio', { name: '.env file' }))
+		expect(screen.getByRole('textbox', { name: 'The .env file' })).toHaveValue(
+			'# Only web (its own)\nAPI_ONLY=1\n\n# Only web, worker\nAPP_URL=https://a.example.com\nCONF=x',
 		)
+		expect(screen.getByText(/1 secrets:/)).toHaveTextContent('ADMIN_PASSWORD')
+	})
+
+	it('saves a changed line where it goes, and a file stays a file', async () => {
+		const both = { limitedTo: ['web', 'worker'], limitedToWas: ['web', 'worker'] }
+		expect(await saved((t) => t.replace('a.example', 'b.example').replace('CONF=x', 'CONF=y'))).toEqual(
+			expect.arrayContaining([
+				{ name: 'APP_URL', value: 'https://b.example.com', secret: false, ...both },
+				{ name: 'CONF', value: 'y', secret: false, asFile: '/etc/app.conf', ...both },
+			]),
+		)
+	})
+
+	it('a pasted file with no headings changes values, never where they go', async () => {
+		expect(await saved('APP_URL=https://b.example.com\nAPI_ONLY=2\nNEW_ONE=5')).toEqual([
+			{
+				name: 'APP_URL',
+				value: 'https://b.example.com',
+				secret: false,
+				limitedTo: ['web', 'worker'],
+				limitedToWas: ['web', 'worker'],
+			},
+			{ name: 'API_ONLY', value: '2', secret: false, serviceId: 'web' },
+			{ name: 'NEW_ONE', value: '5', secret: false },
+		])
+	})
+
+	it('a new line goes to the parts its heading names', async () => {
+		expect(
+			await saved((t) => `${t}\nBOTH=1\n\n# Only worker (its own)\nAPI_ONLY=9\n\n# Every part\nALL=2`),
+		).toEqual([
+			{ name: 'BOTH', value: '1', secret: false, limitedTo: ['web', 'worker'] },
+			{ name: 'API_ONLY', value: '9', secret: false, serviceId: 'worker' },
+			{ name: 'ALL', value: '2', secret: false },
+		])
+	})
+
+	it('gives a variable with no value its first one where it already goes', async () => {
+		teme[`GET ${W}/environments/e1/variables`].body.variables.push(
+			v('v-e', 'MAIL_FROM', { value: '', set: false, scope: 'parts', limitedTo: ['web'] }),
+		)
+		const sent = await saved((t) => `MAIL_FROM=me@example.com\n${t}`)
+		teme[`GET ${W}/environments/e1/variables`].body.variables.pop()
+		expect(sent).toEqual([
+			{
+				name: 'MAIL_FROM',
+				value: 'me@example.com',
+				secret: false,
+				limitedTo: ['web'],
+				limitedToWas: ['web'],
+			},
+		])
+	})
+
+	it('changes nothing when saved as it was', async () => {
+		expect(await saved((t) => t)).toEqual([])
 	})
 
 	it('in one part’s view, saves a changed shared value as that part’s own', async () => {

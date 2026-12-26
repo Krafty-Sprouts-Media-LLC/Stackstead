@@ -1,0 +1,24 @@
+# Keeps the packages `playwright-core install --with-deps` gets from Ubuntu's
+# mirror (22 MB, nearly all fonts) between runs. The mirror sometimes sends them
+# at a few kilobytes a second: one browser install in 24 took over 90 seconds,
+# the worst 19 minutes. apt still asks the mirror which versions are current and
+# checks each kept file against its published sum, so what is installed is the
+# same. Use it before the install.
+name: Keep the browser's fonts
+description: Keeps the Ubuntu packages Playwright's browser needs between runs.
+runs:
+  using: composite
+  steps:
+    - id: week
+      shell: bash
+      run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+    # A new copy each week, so packages Ubuntu has replaced do not pile up.
+    - uses: actions/cache@v6
+      with:
+        path: ~/apt-archives/*.deb
+        key: browser-fonts-${{ steps.week.outputs.week }}-${{ hashFiles('web/package-lock.json') }}
+        restore-keys: browser-fonts-
+    - shell: bash
+      run: |
+        mkdir -p ~/apt-archives/partial
+        printf 'Dir::Cache::Archives "%s";\nAPT::Keep-Downloaded-Packages "true";\n' "$HOME/apt-archives" | sudo tee /etc/apt/apt.conf.d/99kept-fonts > /dev/null

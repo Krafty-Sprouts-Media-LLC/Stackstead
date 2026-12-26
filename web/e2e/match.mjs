@@ -9,6 +9,7 @@
 // It also saves side-by-side screenshots in e2e/out/ for the pull request.
 //
 // Run: DRAW=http://localhost:5320 LIVE=http://localhost:5173 node e2e/match.mjs [page...]
+// SCREENS=3 compares three screens at once (CI does); without it, one after another.
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { PAGES } from './match/pages.mjs'
@@ -183,7 +184,6 @@ if (unknown.length) {
 	console.log(`✗ no such page: ${unknown.join(', ')} (pages: ${PAGES.map((p) => p.name).join(', ')})`)
 	process.exit(1)
 }
-let failures = 0
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
 // Signs in once and shares the session: the dev sign-in refuses many quick sign-ins in a row.
 const first = await browser.newContext()
@@ -193,8 +193,12 @@ const ws = await signIn(await first.newPage()).catch((err) => {
 })
 const session = await first.storageState()
 await first.close()
-/** Compares one state of a page: every element, its words, icons and order. */
-async function compare(pg, state, width, draw, live) {
+/**
+ * Compares one state of a page: every element, its words, icons and order. Each difference is counted in
+ * `found.failures`, and what there is to say goes in `found.lines`.
+ */
+async function compare(pg, state, width, draw, live, found) {
+	const say = (line) => found.lines.push(line)
 	const tag = `${pg.name}${state.name ? ` [${state.name}]` : ''} @${width}`
 	const seen = []
 	for (const el of state.elements) {
@@ -224,20 +228,20 @@ async function compare(pg, state, width, draw, live) {
 		const d = d0 && mask(normal(d0))
 		const l = l0 && mask(normal(l0))
 		if (!d && !l) {
-			if (el.optional) console.log(`· ${tag} ${el.name}: in neither (${el.optional})`)
+			if (el.optional) say(`· ${tag} ${el.name}: in neither (${el.optional})`)
 			else {
-				failures++
-				console.log(`✗ ${tag} ${el.name}: in neither page; the check names something that is not there`)
+				found.failures++
+				say(`✗ ${tag} ${el.name}: in neither page; the check names something that is not there`)
 			}
 			continue
 		}
 		if (!l && el.optional) {
-			console.log(`· ${tag} ${el.name}: not compared (${el.optional})`)
+			say(`· ${tag} ${el.name}: not compared (${el.optional})`)
 			continue
 		}
 		if (!d || !l) {
-			failures++
-			console.log(`✗ ${tag} ${el.name}: ${!d ? 'not in the drawing' : 'not on the live page'}`)
+			found.failures++
+			say(`✗ ${tag} ${el.name}: ${!d ? 'not in the drawing' : 'not on the live page'}`)
 			continue
 		}
 		if (!el.noOrder) seen.push({ name: el.name, d: d['@order'], l: l['@order'] })
@@ -246,16 +250,16 @@ async function compare(pg, state, width, draw, live) {
 				if (d[p] === l[p] || !(p in d)) continue
 				const why = state.deliberate?.[`${el.name} ${p}`] ?? pg.deliberate?.[`${el.name} ${p}`]
 				if (why) continue
-				failures++
-				console.log(`✗ ${tag} ${label} ${p}: drawing ${JSON.stringify(d[p])} | live ${JSON.stringify(l[p])}`)
+				found.failures++
+				say(`✗ ${tag} ${label} ${p}: drawing ${JSON.stringify(d[p])} | live ${JSON.stringify(l[p])}`)
 			}
 		}
 		diff(d, l, el.name)
 		// `all`: every drawn match is compared, in turn, and there are as many on each page.
 		if (el.all) {
 			if (d['@count'] !== l['@count']) {
-				failures++
-				console.log(`✗ ${tag} ${el.name}: ${d['@count']} in the drawing, ${l['@count']} on the live page`)
+				found.failures++
+				say(`✗ ${tag} ${el.name}: ${d['@count']} in the drawing, ${l['@count']} on the live page`)
 			}
 			for (let i = 1; i < Math.min(d['@count'], l['@count']); i++) {
 				const di = await stylesOf(draw, el.draw, props, i, el.without?.draw, el.hide?.draw)
@@ -268,8 +272,8 @@ async function compare(pg, state, width, draw, live) {
 	const byDraw = [...seen].sort((a, b) => a.d - b.d).map((x) => x.name)
 	const byLive = [...seen].sort((a, b) => a.l - b.l).map((x) => x.name)
 	if (byDraw.join() !== byLive.join()) {
-		failures++
-		console.log(`✗ ${tag} order: drawing ${byDraw.join(', ')}\n                live    ${byLive.join(', ')}`)
+		found.failures++
+		say(`✗ ${tag} order: drawing ${byDraw.join(', ')}\n                live    ${byLive.join(', ')}`)
 	}
 }
 
@@ -333,9 +337,9 @@ async function open(page, url) {
 
 /**
  * One screen, once. Returns the step it stopped at and the error, or null when it went through.
- * Differences found by the compare are counted in `failures`, not thrown.
+ * Differences found by the compare are counted in `found`, not thrown.
  */
-async function runScreen(page, state, width, screen, trackers) {
+async function runScreen(page, state, width, screen, trackers, found) {
 	// What a page opens may be drawn again in a later drawing than the page (e2e/match/opened.mjs).
 	const pg = state.drawing ? { ...page, drawing: state.drawing } : page
 	const ctx = await browser.newContext({
@@ -373,7 +377,7 @@ async function runScreen(page, state, width, screen, trackers) {
 		await live.waitForTimeout(400)
 		await draw.waitForTimeout(400)
 		step = 'compare'
-		await compare(pg, state, width, draw, live)
+		await compare(pg, state, width, draw, live, found)
 		// Whole-page pictures: both pages scroll inside the frame, so the frame is let grow first.
 		const shot = `${pg.name}${state.name ? `-${state.name}` : ''}-${width}`
 		step = 'the pictures'
@@ -416,7 +420,7 @@ async function runScreen(page, state, width, screen, trackers) {
 	for (const p of ctx.pages()) await p.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {})
 	const stuck = new Promise((go) => setTimeout(go, 20_000, 'stuck'))
 	if ((await Promise.race([ctx.close().catch(() => {}), stuck])) === 'stuck')
-		console.log(`· ${screen}: the page took over 20 s to close; left open`)
+		found.lines.push(`· ${screen}: the page took over 20 s to close; left open`)
 	return failed
 }
 
@@ -440,36 +444,57 @@ async function runScreen(page, state, width, screen, trackers) {
 	await warm.close()
 }
 
+// Every screen to compare, in the order of PAGES.
+const screens = []
 for (const pg of PAGES.filter((p) => only.length === 0 || only.includes(p.name))) {
 	const states = [{ name: '', elements: pg.elements, widths: widthsOf(pg) }, ...(pg.states ?? [])]
 	// STATE=name compares only that state (while working on it); CI compares every one.
 	const pick = process.env.STATE
-	for (const state of states.filter((x) => pick === undefined || x.name === pick)) {
-		for (const width of state.widths ?? widthsOf(pg)) {
-			const screen = `${pg.name}${state.name ? ` [${state.name}]` : ''} @${width}`
-			const before = failures
-			let trackers = []
-			let failed = await runScreen(pg, state, width, screen, trackers)
-			// A screen that timed out while it was being prepared is tried once more, with the reason
-			// printed; one that differs from the drawing, or fails any other way, is not retried.
-			if (failed && isTimeout(failed.err) && !['compare', 'the pictures'].includes(failed.step)) {
-				console.log(
-					`· ${screen}: ${failed.step} timed out (${whatFailed(failed.err)}); trying once more. Why:\n${await stallReport(trackers, pg)}`,
-				)
-				failures = before
-				trackers = []
-				failed = await runScreen(pg, state, width, screen, trackers)
-			}
-			if (failed) {
-				// A screen that cannot be prepared is one failure, named with its step and
-				// what it waited for; the other screens are still compared.
-				failures++
-				console.log(`✗ ${screen}: ${failed.step} failed: ${whatFailed(failed.err)}`)
-				if (isTimeout(failed.err)) console.log(await stallReport(trackers, pg))
-			}
-		}
-	}
+	for (const state of states.filter((x) => pick === undefined || x.name === pick))
+		for (const width of state.widths ?? widthsOf(pg)) screens.push({ pg, state, width })
 }
+
+/** Compares one screen, once more when it timed out while it was being prepared, and returns what it found. */
+async function checkScreen({ pg, state, width }) {
+	const screen = `${pg.name}${state.name ? ` [${state.name}]` : ''} @${width}`
+	let found = { failures: 0, lines: [] }
+	let trackers = []
+	let failed = await runScreen(pg, state, width, screen, trackers, found)
+	// A screen that timed out while it was being prepared is tried once more, with the reason
+	// printed; one that differs from the drawing, or fails any other way, is not retried.
+	if (failed && isTimeout(failed.err) && !['compare', 'the pictures'].includes(failed.step)) {
+		const why = await stallReport(trackers, pg)
+		found = { failures: 0, lines: [...found.lines] }
+		found.lines.push(
+			`· ${screen}: ${failed.step} timed out (${whatFailed(failed.err)}); trying once more. Why:\n${why}`,
+		)
+		trackers = []
+		failed = await runScreen(pg, state, width, screen, trackers, found)
+	}
+	if (failed) {
+		// A screen that cannot be prepared is one failure, named with its step and
+		// what it waited for; the other screens are still compared.
+		found.failures++
+		found.lines.push(`✗ ${screen}: ${failed.step} failed: ${whatFailed(failed.err)}`)
+		if (isTimeout(failed.err)) found.lines.push(await stallReport(trackers, pg))
+	}
+	return found
+}
+
+// Most of a screen's time is waiting for its two pages to settle, so SCREENS of them are compared at
+// once, each in its own browser context. What a screen says is printed together, when it is done.
+const together = Math.max(1, Number(process.env.SCREENS) || 1)
+const queue = [...screens]
+let failures = 0
+await Promise.all(
+	Array.from({ length: together }, async () => {
+		for (let next = queue.shift(); next; next = queue.shift()) {
+			const found = await checkScreen(next)
+			failures += found.failures
+			if (found.lines.length) console.log(found.lines.join('\n'))
+		}
+	}),
+)
 await browser.close()
 console.log(failures ? `\n${failures} differences` : 'Every element matches the drawing.')
 process.exit(failures ? 1 : 0)

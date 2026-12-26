@@ -27,12 +27,15 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import {
+	type EnvLine,
 	envChanges,
 	formatEnv,
+	formatGroups,
 	looksLikeEnv,
 	looksSecret,
 	parseEnv,
 	pointsAtLocalhost,
+	readGroups,
 } from '@/routes/apps/env-text'
 import { partHref } from '@/routes/apps/PartChoice'
 import { appMailQuery, MailToggle, OwnMail, useMail } from '@/routes/apps/part/settings/MailSwitch'
@@ -62,11 +65,14 @@ export function groupOf(v: VarEntry): Group {
 	return 'yours'
 }
 
+/** Where a variable goes, as the server says it. */
+type Reach = Partial<Pick<VarEntry, 'scope' | 'serviceId' | 'limitedTo'>>
+
 /**
  * The parts a variable reaches, by what the server says (#900). A variable with
  * no scope gets one from its place. 'none': limited only to parts since removed.
  */
-export function scopeOf(v: VarEntry): 'all' | 'parts' | 'part' | 'none' {
+export function scopeOf(v: Reach): 'all' | 'parts' | 'part' | 'none' {
 	if (v.scope) return v.scope
 	if (v.serviceId) return 'part'
 	return v.limitedTo?.length ? 'parts' : 'all'
@@ -993,7 +999,8 @@ export function AppVariables({
 		setError('')
 		setNotes([])
 		const here = (v: VarEntry) =>
-			applyTo === EVERY_PART ? scopeOf(v) === 'all' : v.serviceId === applyTo && scopeOf(v) === 'part'
+			// Shared ones, whichever parts they go to: the server keeps one of each name (#2315).
+			applyTo === EVERY_PART ? v.serviceId == null : v.serviceId === applyTo && scopeOf(v) === 'part'
 		const added: string[] = []
 		const typed: string[] = []
 		const skipped: string[] = []
@@ -1007,10 +1014,13 @@ export function AppVariables({
 			}
 			try {
 				const secret = looksSecret(l.name, l.value)
+				// A file stays a file (#2314).
+				const asFile = all.find((v) => v.name === l.name && here(v))?.asFile
 				const r = await setOne({
 					name: l.name,
 					value: l.value,
 					secret,
+					...(asFile ? { asFile } : {}),
 					...(applyTo !== EVERY_PART ? { serviceId: applyTo } : {}),
 				})
 				added.push(l.name)
@@ -1040,20 +1050,33 @@ export function AppVariables({
 		setBusy(false)
 	}
 
-	/** The values the text view shows: each name once, not secret, for the part picked. */
-	const textRows = () =>
-		rows.filter(
-			(v) => !v.secret && v.set && v.pending !== 'deleted' && (view !== EVERY_PART || scopeOf(v) === 'all'),
-		)
+	/** The values the text view shows: not secret, set, and for one part each name once. */
+	const textRows = () => rows.filter((v) => !v.secret && v.set && v.pending !== 'deleted')
+	/** The heading a variable is under in Every part's file: where it goes (#2449). */
+	const headingOf = (v: VarEntry): string => {
+		const s = scopeOf(v)
+		if (s === 'all') return 'Every part'
+		if (s === 'none') return 'No part now'
+		return `Only ${reachNames(v, codeParts.concat(dataParts)).join(', ')}${s === 'part' ? ' (its own)' : ''}`
+	}
+	/** Every part's file, in groups: what goes to every part first, then the rest by where it goes. */
+	const textGroups = () => {
+		const by = new Map<string, VarEntry[]>()
+		for (const v of textRows()) by.set(headingOf(v), [...(by.get(headingOf(v)) ?? []), v])
+		const first = (h: string) => (h === 'Every part' ? 0 : 1)
+		return [...by].sort(([a], [b]) => first(a) - first(b) || a.localeCompare(b))
+	}
+	const asLines = (vs: VarEntry[]) => vs.map((v) => ({ name: v.name, value: v.value ?? '' }))
 	/** The .env view's text: as typed, or else the list's values for the part picked. */
-	const draft =
-		edited?.view === view
-			? edited.text
-			: formatEnv(
-					textRows().map((v) => ({ name: v.name, value: v.value ?? '' })),
-					// The footer names the secrets, so the file holds none of them.
-					[],
-				)
+	const fileText = () => {
+		// The footer names the secrets, so the file holds none of them.
+		if (view !== EVERY_PART) return formatEnv(asLines(textRows()), [])
+		const groups = textGroups()
+		// With one group that goes everywhere there is nothing to tell apart.
+		const plain = groups.length === 1 && groups[0][0] === 'Every part'
+		return formatGroups(groups.map(([h, vs]) => ({ heading: plain ? '' : h, lines: asLines(vs) })))
+	}
+	const draft = edited?.view === view ? edited.text : fileText()
 	const setDraft = (text: string) => setEdited({ view, text })
 	const openText = () => {
 		setEdited(null)
@@ -1061,33 +1084,103 @@ export function AppVariables({
 		setError('')
 		setNotes([])
 	}
-	const saveText = async () => {
+	/**
+	 * What saving the file changes: each line, and the variable it changes (none: a new one). In
+	 * Every part's file a line belongs to the group it is under. Under none, as in a pasted file,
+	 * it changes the one variable of that name wherever it goes, and never where it goes (#2315).
+	 */
+	const fileChanges = (): {
+		changes: (EnvLine & { had?: VarEntry; like?: Reach })[]
+		left: string[]
+		bad: string[]
+		unsure: string[]
+	} => {
 		const mine = textRows()
-		const before = mine.map((v) => ({ name: v.name, value: v.value ?? '' }))
-		const read = parseEnv(draft)
-		const secretNames = new Set(rows.filter((v) => v.secret).map((v) => v.name))
-		const changes = envChanges(before, read.lines).filter((l) => !secretNames.has(l.name))
-		const left = read.lines.filter((l) => secretNames.has(l.name)).map((l) => l.name)
+		const secret = (n: string, had?: VarEntry) => !had && rows.some((v) => v.secret && v.name === n)
+		if (view !== EVERY_PART) {
+			const read = parseEnv(draft)
+			const changed = envChanges(asLines(mine), read.lines)
+			return {
+				changes: changed
+					.map((l) => ({ ...l, had: mine.find((v) => v.name === l.name) }))
+					.filter((l) => !secret(l.name, l.had)),
+				left: read.lines.filter((l) => rows.some((v) => v.secret && v.name === l.name)).map((l) => l.name),
+				bad: read.bad,
+				unsure: [],
+			}
+		}
+		const groups = textGroups()
+		// Headings someone may type too: every part, and any one part.
+		const one = new Map<string, Reach>([
+			['Every part', { scope: 'all' }],
+			...codeParts.map((p) => [`Only ${p.name} (its own)`, { scope: 'part', serviceId: p.id }] as const),
+		])
+		const read = readGroups(draft, [...new Set([...groups.map(([h]) => h), ...one.keys()])])
+		const under = (h: string) => read.groups.find((g) => g.heading === h)?.lines ?? []
+		const changes: (EnvLine & { had?: VarEntry; like?: Reach })[] = []
+		const left: string[] = []
+		const unsure: string[] = []
+		for (const g of read.groups) {
+			const here = groups.find(([h]) => h === g.heading)?.[1] ?? []
+			for (const l of g.lines) {
+				let had = here.find((v) => v.name === l.name)
+				if (!had) {
+					// Not one of this group: it is the variable of that name whose own line is gone from the file.
+					// One with no value yet is in no group, and gets its first value where it is.
+					const same = rows.filter(
+						(v) =>
+							v.name === l.name &&
+							!v.secret &&
+							v.pending !== 'deleted' &&
+							!under(headingOf(v)).some((x) => x.name === l.name),
+					)
+					// Of several, a line under no heading is the shared one.
+					had = same.length > 1 ? same.find((v) => v.serviceId == null) : same[0]
+					// A part's own beside the ones there is a new one; anything else has no clear place.
+					const ownPart = one.get(g.heading)?.serviceId
+					if (!had && !ownPart && mine.some((v) => v.name === l.name)) {
+						unsure.push(l.name)
+						continue
+					}
+				}
+				if (secret(l.name, had)) left.push(l.name)
+				else if (!had || (had.value ?? '') !== l.value)
+					// A new line under a heading goes where that heading says: as the variables there do.
+					changes.push({ ...l, had, like: here[0] ?? one.get(g.heading) })
+			}
+		}
+		return { changes, left, bad: read.bad, unsure }
+	}
+	const saveText = async () => {
+		const read = fileChanges()
+		const { left } = read
 		setBusy(true)
 		setError('')
 		const failed: string[] = []
 		const typed: string[] = []
 		let n = 0
-		for (const l of namesFirst(changes)) {
-			const had = mine.find((v) => v.name === l.name)
+		for (const l of namesFirst(read.changes)) {
+			const had = l.had
 			// In one part's view, a changed shared value is saved as that part's own; the
 			// shared one, which other parts read, stays.
 			const own = view !== EVERY_PART && (!had || scopeOf(had) !== 'part')
+			// Where it goes: as before, or for a new line as the ones under its heading.
+			const as = had ?? l.like
+			const some = as && (scopeOf(as) === 'parts' || scopeOf(as) === 'none')
 			try {
 				const secret = had ? had.secret : looksSecret(l.name, l.value)
 				const r = await setOne({
 					name: l.name,
 					value: l.value,
 					secret,
+					...(had?.asFile ? { asFile: had.asFile } : {}),
 					...(own ? { serviceId: view } : {}),
-					...(!own && had && scopeOf(had) === 'part' && had.serviceId ? { serviceId: had.serviceId } : {}),
-					...(!own && had && scopeOf(had) === 'parts'
-						? { limitedTo: had.limitedTo ?? [], limitedToWas: had.limitedTo ?? [] }
+					...(!own && as && scopeOf(as) === 'part' && as.serviceId ? { serviceId: as.serviceId } : {}),
+					...(!own && some
+						? {
+								limitedTo: as.limitedTo ?? [],
+								...(had ? { limitedToWas: had.limitedTo ?? [] } : {}),
+							}
 						: {}),
 				})
 				n++
@@ -1103,6 +1196,11 @@ export function AppVariables({
 			...typed,
 			...(left.length
 				? [`${left.join(', ')} ${left.length === 1 ? 'is a secret' : 'are secrets'}: change in the list.`]
+				: []),
+			...(read.unsure.length
+				? [
+						`Not changed: ${read.unsure.join(', ')}. ${read.unsure.length === 1 ? 'It goes' : 'They go'} to other parts: change ${read.unsure.length === 1 ? 'it' : 'them'} under that heading, or in the list.`,
+					]
 				: []),
 			...(read.bad.length ? [`Not a variable name, skipped: ${read.bad.join(', ')}.`] : []),
 		]
@@ -1309,19 +1407,7 @@ export function AppVariables({
 	const anyShown = yoursShown.length + autoShown.length + exampleShown.length > 0
 
 	// The .env view: what is in the file, and what is left out of it and why.
-	const secretsOut = rows.filter((v) => v.secret && v.set && (view !== EVERY_PART || scopeOf(v) === 'all'))
-	// On Every part, a variable that goes to some parts is in no file here: each part's file
-	// has it (#1982). Each name once, as a part's own may share a name.
-	// A name the file already has (one part's own beside the shared one) is not repeated.
-	const inFile = new Set(textRows().map((v) => v.name))
-	const someParts =
-		view === EVERY_PART
-			? [
-					...new Set(
-						rows.filter((v) => v.set && v.pending !== 'deleted' && scopeOf(v) !== 'all').map((v) => v.name),
-					),
-				].filter((n) => !inFile.has(n))
-			: []
+	const secretsOut = [...new Set(rows.filter((v) => v.secret && v.set).map((v) => v.name))]
 	const emptyOut = groups.needs
 	const envLines = draft.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#')).length
 	const mono = (xs: string[]) =>
@@ -1431,7 +1517,7 @@ export function AppVariables({
 										readOnly={!canChange}
 										placeholder={
 											view === EVERY_PART
-												? 'No variable goes to every part as plain text. Choose a part above to see its own, or add a line here for every part.'
+												? 'This app has no plain variable yet. Add a line for each.'
 												: 'This part has no plain variable yet. Add a line for each.'
 										}
 										className="block w-full resize-none overflow-x-auto overflow-y-hidden bg-transparent px-4.5 py-3.5 font-mono text-more leading-env whitespace-pre text-ink outline-0"
@@ -1451,20 +1537,13 @@ export function AppVariables({
 										<ul className="mt-1.5 grid list-disc gap-0.75 pl-4.5 text-ink-3">
 											{secretsOut.length > 0 && (
 												<li>
-													{secretsOut.length} secrets: {mono(secretsOut.map((v) => v.name))}. Change them in
-													the list.
+													{secretsOut.length} secrets: {mono(secretsOut)}. Change them in the list.
 												</li>
 											)}
 											{emptyOut.length > 0 && (
 												<li>
 													{emptyOut.length} with no value yet: {mono(emptyOut.map((v) => v.name))}. Add a line
 													for each to set it.
-												</li>
-											)}
-											{someParts.length > 0 && (
-												<li>
-													{someParts.length} go to only some parts: {mono(someParts)}. Choose a part above to
-													see them in its file.
 												</li>
 											)}
 											{autoRows.length > 0 && (
@@ -1489,8 +1568,11 @@ export function AppVariables({
 							</section>
 							<FormError>{error}</FormError>
 							<p data-match="var-env-note" className="mt-2.5 text-note text-ink-3">
-								Saving stages each changed, added or removed line; nothing changes until the next deploy.
-								{view === EVERY_PART ? '' : ' A changed shared value is saved as this part’s own.'}
+								Saving stages each changed or added line; nothing changes until the next deploy. A line you
+								take out stays as it is: remove it in the list.
+								{view === EVERY_PART
+									? ' A line goes to the parts its heading names.'
+									: ' A changed shared value is saved as this part’s own.'}
 							</p>
 						</>
 					) : (

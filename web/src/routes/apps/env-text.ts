@@ -114,6 +114,41 @@ export function formatEnv(lines: EnvLine[], secrets: string[]): string {
 	return out.join('\n')
 }
 
+/** A group of a file's lines, under a comment line that says where they go; '' for lines under none. */
+export type EnvGroup = { heading: string; lines: EnvLine[] }
+
+/** Groups of values as .env text, each under its heading, with an empty line between them (#2449). */
+export function formatGroups(groups: EnvGroup[]): string {
+	return groups
+		.filter((g) => g.lines.length > 0)
+		.map((g) => (g.heading ? `# ${g.heading}\n` : '') + formatEnv(g.lines, []))
+		.join('\n\n')
+}
+
+/**
+ * Reads back what formatGroups wrote, after someone edited it: the lines under
+ * each of the headings given, and under '' those above the first. Any other
+ * comment is only a comment. The same heading twice is one group.
+ */
+export function readGroups(text: string, headings: string[]): { groups: EnvGroup[]; bad: string[] } {
+	const parts = new Map<string, string[]>([['', []]])
+	let at = ''
+	for (const row of text.split(/\r?\n/)) {
+		const h = headings.find((x) => x && row.trim() === `# ${x}`)
+		if (h) {
+			at = h
+			if (!parts.has(h)) parts.set(h, [])
+		} else parts.get(at)?.push(row)
+	}
+	const bad: string[] = []
+	const groups = [...parts].map(([heading, rows]) => {
+		const read = parseEnv(rows.join('\n'))
+		bad.push(...read.bad)
+		return { heading, lines: read.lines }
+	})
+	return { groups, bad }
+}
+
 /** What differs between the lines a file started with and the lines it was saved with: new and changed ones. */
 export function envChanges(before: EnvLine[], after: EnvLine[]): EnvLine[] {
 	const had = new Map(before.map((l) => [l.name, l.value]))
