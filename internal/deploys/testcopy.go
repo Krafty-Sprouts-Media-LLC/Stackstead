@@ -87,6 +87,9 @@ func (e *Engine) testCopies(ctx context.Context, q db.Querier, envID, serverID u
 		ids = append(ids, id)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	for _, id := range ids {
 		ds, err := RunningOf(ctx, q, e.d.Box, id)
 		if err != nil {

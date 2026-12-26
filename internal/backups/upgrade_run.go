@@ -17,8 +17,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -253,26 +255,34 @@ func (d *Deps) StartParts(ctx context.Context, server uuid.UUID, apps []uuid.UUI
 	return d.push(ctx, server)
 }
 
+// runningApps are the parts that use a database and are not held stopped: all
+// of them or an error, since one left out would go on writing while the
+// database is copied, and lose what it writes (#2328).
+func runningApps(ctx context.Context, q db.Querier, database uuid.UUID) (ids []uuid.UUID, names []string, err error) {
+	rows, err := q.Query(ctx, `select s.id, s.name from database_links l join services s on s.id = l.service_id
+		where l.database_id = $1 and s.live_settings is not null and not coalesce((s.live_settings->>'paused')::boolean, false)
+		order by s.name`, database)
+	if err != nil {
+		return nil, nil, err
+	}
+	var id uuid.UUID
+	var name string
+	_, err = pgx.ForEachRow(rows, []any{&id, &name}, func() error {
+		ids, names = append(ids, id), append(names, name)
+		return nil
+	})
+	return ids, names, err
+}
+
 // stopParts holds the parts that use the database stopped, and records
 // them, so a failure or going back starts them again.
 func (w *upgradeWork) stopParts(ctx context.Context, server uuid.UUID) error {
 	d := w.d
-	rows, err := d.Pool.Query(ctx, `select s.id, s.name from database_links l join services s on s.id = l.service_id
-		where l.database_id = $1 and s.live_settings is not null and not coalesce((s.live_settings->>'paused')::boolean, false)
-		order by s.name`, w.id)
+	apps, names, err := runningApps(ctx, d.Pool, w.id)
 	if err != nil {
 		return err
 	}
-	for rows.Next() {
-		var app uuid.UUID
-		var name string
-		if err := rows.Scan(&app, &name); err != nil {
-			rows.Close()
-			return err
-		}
-		w.det.Apps, w.det.AppNames = append(w.det.Apps, app), append(w.det.AppNames, name)
-	}
-	rows.Close()
+	w.det.Apps, w.det.AppNames = append(w.det.Apps, apps...), append(w.det.AppNames, names...)
 	w.save(ctx)
 	if err := d.setPaused(ctx, w.det.Apps, true); err != nil {
 		return err

@@ -88,3 +88,25 @@ func TestDeployFailedAlertCarriesCause(t *testing.T) {
 		t.Fatalf("deploy failed cause %q %q", strength, short)
 	}
 }
+
+// A rule finds its line whatever its capitals, and reads its port and code
+// from it as written.
+func TestDeployCause_CapitalsInTheAppsOwnLine(t *testing.T) {
+	srv := alerts.DeployServer{Name: "apps-01"}
+	for output, want := range map[string]string{
+		"web stopped while starting: Did not answer on port 5432":             "port 5432",
+		"web stopped while starting: Did not accept connections on port 5432": "port 5432",
+		"DID NOT ANSWER on port 3000 at /Health (Last answer was 503)":        "503 on /Health",
+		"Health command curl did not succeed within 30s":                      "within 30s",
+		"The copy stopped (exit code 137) before it was ready":                "exit 137",
+		"d\u0130d not answer on port 5432":                                    "",
+	} {
+		c := alerts.DeployCause("start", output, srv)
+		if want == "" {
+			continue // it only must not stop the control server
+		}
+		if c == nil || !strings.Contains(c.Text, want) {
+			t.Errorf("%q: %+v, want %q", output, c, want)
+		}
+	}
+}

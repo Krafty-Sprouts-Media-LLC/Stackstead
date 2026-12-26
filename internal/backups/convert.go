@@ -163,8 +163,8 @@ func (d *Deps) RunConvert(ctx context.Context, st databases.ConvertStart) {
 	if state == "failed" {
 		summary = fmt.Sprintf("Making %s a managed database failed at %s: %s Nothing was changed: its apps run on %s as before.",
 			w.det.PartName, databases.ConvertSteps[max(step, 1)], strings.TrimSuffix(reason, ".")+".", w.det.PartName)
-	} else if reason != "" {
-		summary += " " + reason
+	} else if w.det.FinishLeft {
+		summary = strings.Replace(summary, " Its apps run on it;", "", 1) + finishWaits
 	}
 	entry := actions.Followup("database.convert", st.Call, activity.Entry{TargetKind: "service", TargetID: st.PartID.String(), Summary: summary})
 	if err := activity.Insert(bg, d.Pool, entry); err != nil {
@@ -289,7 +289,8 @@ func (w *convertWork) do(ctx context.Context) (int, error) {
 	if err := w.switchApps(ctx); err != nil {
 		return fail(at, "%v", err)
 	}
-	return at, w.finish(ctx)
+	w.finish(ctx)
+	return at, nil
 }
 
 // convertActor is who deploys a conversion's parts.
@@ -398,18 +399,23 @@ func (w *convertWork) switchApps(ctx context.Context) error {
 	return tx.Commit(ctx)
 }
 
-// finish stops the old part and starts the apps on the new one.
-func (w *convertWork) finish(ctx context.Context) error {
+// finish stops the old part and starts the apps on the new one. When the
+// server cannot be told, FinishLeft says the rest waits (RetryWritable).
+func (w *convertWork) finish(ctx context.Context) {
 	d := w.d
+	w.det.FinishLeft = true
 	if err := d.push(ctx, w.det.Server); err != nil {
-		return nil //nolint:nilerr // switched: the next push stops it
+		d.logf("backups: a conversion waits for its server to start its apps: %v", err)
+		return
 	}
 	if msg := d.waitStopped(ctx, w.det.Server, []uuid.UUID{w.det.Part}); msg != "" {
 		d.logf("backups: a converted part did not stop yet: %s", msg)
 	}
 	if err := d.setPaused(ctx, w.toStart(), false); err != nil {
-		return nil //nolint:nilerr // switched; the apps start at their next deploy
+		d.logf("backups: a conversion's apps could not be let go yet: %v", err)
+		return
 	}
+	w.det.FinishLeft = false
 	if start := w.toStart(); len(start) > 0 && d.Deploy != nil {
 		// What runs now, not what is staged (#1463 item 31): changes waiting
 		// for the owner's deploy stay waiting.
@@ -423,7 +429,39 @@ func (w *convertWork) finish(ctx context.Context) error {
 			d.logf("backups: a conversion's apps did not deploy: %v", err)
 		}
 	}
-	return nil
+}
+
+// finishWaits is added to what Activity says of a conversion whose apps
+// still wait for their server.
+const finishWaits = " The server could not be reached, so its apps are still stopped: Stackstead starts them once its server answers."
+
+// finishLeft finishes the switched conversions whose server was away.
+func (d *Deps) finishLeft(ctx context.Context) error {
+	rows, err := d.Pool.Query(ctx, `select c.id, c.workspace_id, c.detail from mysql_conversions c join servers sv on sv.id = (c.detail->>'server')::uuid
+		where c.kind = 'convert' and c.state = 'passed' and sv.removed_at is null and coalesce((c.detail->>'finishLeft')::boolean, false)`)
+	if err != nil {
+		return err
+	}
+	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (*convertWork, error) {
+		w := &convertWork{d: d}
+		return w, r.Scan(&w.run, &w.ws, &w.det)
+	})
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, w := range all {
+		if w.finish(ctx); w.det.FinishLeft {
+			continue
+		}
+		if _, err := d.Pool.Exec(ctx, `update mysql_conversions set detail = $2 where id = $1`, w.run, w.det); err != nil {
+			errs = append(errs, err)
+		}
+		ws := w.ws
+		_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "database.convert",
+			TargetKind: "service", TargetID: w.det.Part.String(), Summary: "The server answers again, so the apps of " + w.det.NewName + " were started on it."})
+	}
+	return errors.Join(errs...)
 }
 
 // undo puts everything back: the new part goes with its volume, the old
@@ -494,8 +532,13 @@ func (w *convertWork) writable(ctx context.Context) string {
 // RetryWritable asks again, once a round, for the old parts of undone
 // conversions that could not be made writable (#1463 item 41): the hold
 // was saved on its server, the answer lost, or the server away. Activity
-// says when one is writable again.
+// says when one is writable again. It also finishes the switched ones whose
+// server was away (#2272).
 func (d *Deps) RetryWritable(ctx context.Context) error {
+	return errors.Join(d.finishLeft(ctx), d.retryWritable(ctx))
+}
+
+func (d *Deps) retryWritable(ctx context.Context) error {
 	// A new conversion of the part is refused while a Writable is left (review of
 	// #1540), so nothing else touches the part meanwhile. A release left (#1574)
 	// waits while a new conversion runs, which sends it itself first. A part deleted
@@ -515,6 +558,9 @@ func (d *Deps) RetryWritable(ctx context.Context) error {
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	now := d.now()
 	var errs []error
 	for _, w := range all {
@@ -650,14 +696,20 @@ func (d *Deps) ConvertLeftovers(ctx context.Context) {
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		d.logf("backups: could not look for leftover conversions: %v", err)
+	}
 	for _, w := range all {
 		state, reason, kept := "failed", "", any(nil)
 		summary := ""
 		if w.det.Switched {
-			_ = w.finish(ctx)
+			w.finish(ctx)
 			state, kept = "passed", d.now().Add(databases.KeepConvertedFor)
 			summary = fmt.Sprintf("%s is now the managed database %s: the control server restarted after the switch, and the conversion was finished. %s is kept, stopped, with its data: removed after 30 days if it has no backups, otherwise kept until its app is deleted.",
 				w.det.PartName, w.det.NewName, w.det.PartName)
+			if w.det.FinishLeft {
+				summary = strings.Replace(summary, ", and the conversion was finished", "", 1) + finishWaits
+			}
 		} else {
 			reason = w.undo(ctx, "Stopped before it finished: the control server restarted. Try again.")
 			summary = fmt.Sprintf("Making %s a managed database was undone: %s Its apps run on %s as before.", w.det.PartName, reason, w.det.PartName)
@@ -688,6 +740,9 @@ func (d *Deps) CleanConverted(ctx context.Context, now time.Time) error {
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	var errs []error
 	for _, w := range all {
 		// A part with restore points is kept whole, stopped, with its data

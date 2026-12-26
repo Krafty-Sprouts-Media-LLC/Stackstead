@@ -16,8 +16,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/importer"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/integrations"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -359,4 +361,75 @@ func (w *world) webAndDB(t *testing.T, id string) []uuid.UUID {
 	// api (a2) writes to the same database, so it switches with it (#574).
 	return []uuid.UUID{uuid.MustParse(w.itemID(t, id, "application:a1")), uuid.MustParse(w.itemID(t, id, "application:a2")),
 		uuid.MustParse(w.itemID(t, id, "postgres:pg1")), uuid.MustParse(w.itemID(t, id, "redis:rd1"))}
+}
+
+// #2276: a schedule of an app runs inside that app, so once the app switches
+// it is no writer of its own, and it switches with it.
+func TestAScheduleDoesNotHoldBackItsAppsDatabase(t *testing.T) {
+	w := newWorld(t)
+	id, project, s := w.switchReady(t)
+	ctx := context.Background()
+	var env uuid.UUID
+	if err := w.pool.QueryRow(ctx, `select environment_id from services where id = $1`, w.service(t, project, "web")).Scan(&env); err != nil {
+		t.Fatal(err)
+	}
+	svc, item := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	if _, err := w.pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image, tag, settings)
+		values ($1, $2, $3, 'app', 'nightly', 'org/web', 'v1', '{"schedule":"0 3 * * *"}')`, svc, w.ws, env); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `insert into import_items (id, move_id, key, kind, name, dokploy_id, grade, becomes, state, service_id)
+		values ($1, $2, 'schedule:s1', 'schedule', 'nightly', 's1', 'comes', '{"kind":"scheduled","of":"a1"}', 'planned', $3)`, item, id, svc); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.runner.Switch(ctx, w.ws, uuid.MustParse(id), w.webAndDB(t, id)); err != nil {
+		t.Fatal(err)
+	}
+	if state, detail := w.itemState(t, item.String()); state != "switched" {
+		t.Fatalf("the schedule is %s %s", state, detail)
+	}
+	if !slices.Contains(s.started, svc) {
+		t.Fatal("the schedule was not started")
+	}
+}
+
+// Its app left behind still writes: the database waits for it, as before.
+func TestAScheduleOfAnAppLeftBehindIsNotForgotten(t *testing.T) {
+	w := newWorld(t)
+	id, _, _ := w.switchReady(t)
+	picked := w.webAndDB(t, id)
+	_ = w.runner.Switch(context.Background(), w.ws, uuid.MustParse(id), []uuid.UUID{picked[0], picked[2], picked[3]}) // api (a2) is not picked
+	if state, detail := w.itemState(t, picked[2].String()); state != "failed" || !strings.Contains(detail, "apps that use it") {
+		t.Fatalf("the database: %s %s", state, detail)
+	}
+}
+
+// #2275: files go into the volume the part mounts, whatever its name.
+func TestFilesGoIntoTheVolumeThePartMounts(t *testing.T) {
+	adopted := strings.Repeat("3f2a9c0d", 8)
+	for name, vol := range map[string]string{
+		"an underscore": `{"name":"web_uploads","path":"/u"}`, "a dot": `{"name":"web.data","path":"/u"}`, "a digit": `{"name":"1data","path":"/u"}`,
+		"adopted": `{"name":"` + adopted + `","path":"/u","adopted":true}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			id, project, s := w.switchReady(t)
+			ctx := context.Background()
+			web := w.service(t, project, "web")
+			if _, err := w.pool.Exec(ctx, `update services set settings = jsonb_set(settings, '{volumes}', jsonb_build_array($2::jsonb)) where id = $1`, web, vol); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.runner.Switch(ctx, w.ws, uuid.MustParse(id), w.webAndDB(t, id)); err != nil {
+				t.Fatal(err)
+			}
+			var env uuid.UUID
+			var v services.Volume
+			if err := w.pool.QueryRow(ctx, `select environment_id, settings->'volumes'->0 from services where id = $1`, web).Scan(&env, &v); err != nil {
+				t.Fatal(err)
+			}
+			if want := deploys.PartVolume(env, v); len(s.lastCopy) != 1 || s.lastCopy[0].Into != want {
+				t.Fatalf("copied into %+v, the part mounts %s", s.lastCopy, want)
+			}
+		})
+	}
 }

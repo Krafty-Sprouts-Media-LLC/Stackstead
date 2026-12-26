@@ -558,3 +558,40 @@ func TestDeployApp_FailingBeforeHookFailsAtItsOwnStep(t *testing.T) {
 		t.Fatalf("app alerts %v, part alerts %v, want one for the app, at the before step", w.app, w.failedFor)
 	}
 }
+
+// #2274: a deploy cancelled after Before ran still runs After, or the app
+// stays as Before left it (in maintenance mode).
+func TestDeployApp_AfterRunsThoughTheDeployIsCancelled(t *testing.T) {
+	f := setup(t)
+	e, h := newEngine(t, f)
+	g := f.group(t, []string{"migrate"}, f.web, f.worker(t))
+	f.must(t, dev, "group.set_release", map[string]any{"groupId": g, "before": []string{"maintenance-on"}, "after": []string{"maintenance-off"}})
+	gate := make(chan struct{})
+	h.gate[proto.JobStart] = gate
+	defer close(gate)
+	id, err := e.Deploy(context.Background(), deploys.Request{WorkspaceID: f.ws, Actor: dev, GroupID: &g, Tag: "v2", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := func(cmd string) bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return slices.ContainsFunc(h.jobs, func(j proto.Job) bool {
+			return j.Kind == proto.JobRelease && len(j.Service.Command) > 0 && j.Service.Command[0] == cmd
+		})
+	}
+	eventually(t, "the start step", func() bool { return slices.Contains(h.kinds(), string(proto.JobStart)) })
+	if !ran("maintenance-on") {
+		t.Fatal("Before did not run")
+	}
+	f.must(t, dev, "deploy.cancel", map[string]any{"deploymentId": id})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	d, err := e.Wait(ctx, id)
+	if err != nil || d.Status != deploys.StatusCancelled {
+		t.Fatalf("deployment = %s (%v)", d.Status, err)
+	}
+	if !ran("maintenance-off") {
+		t.Fatal("After never ran: the app stays in maintenance mode")
+	}
+}

@@ -30,6 +30,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -302,8 +303,15 @@ func (s *session) plan(chosen func(storedItem) bool, containers map[string]strin
 			// A stack's volumes are read by their Compose labels (#748).
 			w.parts = append(w.parts, composeVolumeParts(it.ID.String(), b.Alias, b.Volumes, env)...)
 		} else {
+			mounts, err := s.r.mountedVolumes(s.ctx, *it.ServiceID, env)
+			if err != nil {
+				return p, err
+			}
 			for _, v := range b.Volumes {
-				into := deploys.VolumeName(env, stacksteadName(v.Name, 63))
+				into, ok := mounts[v.MountPath]
+				if !ok {
+					into = deploys.VolumeName(env, stacksteadName(v.Name, 63))
+				}
 				if v.FromHost != "" {
 					w.parts = append(w.parts, proto.ImportItem{ID: it.ID.String(), Kind: "bind", Name: v.FromHost, Into: into})
 				} else if v.FromName != "" {
@@ -566,4 +574,22 @@ func (s *session) holdLive(wsID uuid.UUID, web map[uuid.UUID][]uuid.UUID) map[uu
 		}
 	}
 	return out
+}
+
+// mountedVolumes are the Docker volumes a part mounts, by path: files are
+// copied into those, whatever their names are (#2275).
+func (r *Runner) mountedVolumes(ctx context.Context, service, env uuid.UUID) (map[string]string, error) {
+	var raw []byte
+	if err := r.Pool.QueryRow(ctx, `select coalesce(settings->'volumes', '[]') from services where id = $1`, service).Scan(&raw); err != nil {
+		return nil, err
+	}
+	var list []services.Volume
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, v := range list {
+		out[v.Path] = deploys.PartVolume(env, v)
+	}
+	return out, nil
 }

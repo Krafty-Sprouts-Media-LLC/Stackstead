@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -139,6 +140,14 @@ func (r *Runner) Switch(ctx context.Context, wsID, moveID uuid.UUID, itemIDs []u
 		var writers []string
 		for _, a := range s.items {
 			if isDatabase(a) || envOf[a.ID] != envOf[db.ID] || a.State == "switched" {
+				continue
+			}
+			// A schedule runs inside its app on Dokploy: it writes only while
+			// that app runs, which counts here itself, and it switches with
+			// it (#2276).
+			if a.Becomes.Kind == "scheduled" && slices.ContainsFunc(s.items, func(app storedItem) bool {
+				return app.Becomes.Kind != "scheduled" && app.DokployID == a.Becomes.Of && envOf[app.ID] == envOf[db.ID]
+			}) {
 				continue
 			}
 			if _, bad := failed[a.ID]; containsID(pickedIDs, a.ID) && !bad {

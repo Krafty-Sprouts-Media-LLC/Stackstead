@@ -28,12 +28,12 @@ var (
 	// A port after "port ", or after an address: "0.0.0.0:8080", ":::3000",
 	// "tcp :80"; never a clock time such as 14:05.
 	portRe    = regexp.MustCompile(`(?:port |(?:\d+\.\d+\.\d+\.\d+|\[[0-9a-fA-F:]*\]|::|tcp\d? ?):)(\d{2,5})\b`)
-	imageRe   = regexp.MustCompile(`could not download (\S+?):? `)
-	manifest  = regexp.MustCompile(`manifest for (\S+) not found`)
-	answerRe  = regexp.MustCompile(`did not answer on port (\d+) at (\S+) \(last answer was (\d{3})\)`)
-	silentRe  = regexp.MustCompile(`did not (?:answer|accept connections) on port (\d+)`)
-	commandRe = regexp.MustCompile(`health command .* did not succeed within (\S+)`)
-	stoppedRe = regexp.MustCompile(`the copy stopped \(exit code (\d+)\) before it was ready`)
+	imageRe   = regexp.MustCompile(`(?i)could not download (\S+?):? `)
+	manifest  = regexp.MustCompile(`(?i)manifest for (\S+) not found`)
+	answerRe  = regexp.MustCompile(`(?i)did not answer on port (\d+) at (\S+) \(last answer was (\d{3})\)`)
+	silentRe  = regexp.MustCompile(`(?i)did not (?:answer|accept connections) on port (\d+)`)
+	commandRe = regexp.MustCompile(`(?i)health command .* did not succeed within (\S+)`)
+	stoppedRe = regexp.MustCompile(`(?i)the copy stopped \(exit code (\d+)\) before it was ready`)
 )
 
 // lastLines are the newest n lines of output.
@@ -64,6 +64,15 @@ func DeployCause(step, output string, srv DeployServer) *Cause {
 			}
 		}
 		return "", false
+	}
+	// match is the newest line re matches, as written, with its parts.
+	match := func(re *regexp.Regexp) (string, []string) {
+		for i := len(lines) - 1; i >= 0; i-- {
+			if m := re.FindStringSubmatch(lines[i]); m != nil {
+				return lines[i], m
+			}
+		}
+		return "", nil
 	}
 	has := func(subs ...string) func(string) bool {
 		return func(l string) bool {
@@ -143,8 +152,7 @@ func DeployCause(step, output string, srv DeployServer) *Cause {
 	}
 	// The health check, which runs in the start step.
 	if step == "start" {
-		if line, ok := find(func(l string) bool { return answerRe.MatchString(l) }); ok {
-			m := answerRe.FindStringSubmatch(line)
+		if line, m := match(answerRe); m != nil {
 			if m[3][0] == '5' {
 				return &Cause{Strength: Likely, Text: "The new version answered " + m[3] + " on " + m[2] + ". The old one keeps running.",
 					Short: "it answered " + m[3], Facts: []Fact{quote(line)}, Todo: "Open its logs from the deploy to see the error."}
@@ -152,19 +160,19 @@ func DeployCause(step, output string, srv DeployServer) *Cause {
 			return &Cause{Strength: Likely, Text: "The new version answered " + m[3] + " on " + m[2] + ", not 200. The old one keeps running.",
 				Short: "it answered " + m[3], Facts: []Fact{quote(line)}, Todo: "Check the health check's path in its settings."}
 		}
-		if line, ok := find(func(l string) bool { return silentRe.MatchString(l) }); ok {
-			return &Cause{Strength: Likely, Text: "The new version never answered on port " + silentRe.FindStringSubmatch(line)[1] + ". The old one keeps running.",
+		if line, m := match(silentRe); m != nil {
+			return &Cause{Strength: Likely, Text: "The new version never answered on port " + m[1] + ". The old one keeps running.",
 				Short: "it never answered", Facts: []Fact{quote(line)}, Todo: "Check that the app listens on the port in its settings."}
 		}
-		if line, ok := find(func(l string) bool { return commandRe.MatchString(l) }); ok {
-			within := commandRe.FindStringSubmatch(line)[1]
+		if line, m := match(commandRe); m != nil {
+			within := m[1]
 			return &Cause{Strength: Likely, Text: "Its health check did not pass within " + within + ". The old one keeps running.",
 				Short: "its health check did not pass", Facts: []Fact{quote(line)},
 				Todo: "If it needs longer to start, give it more time in its health check settings; else open its logs from the deploy."}
 		}
-		if line, ok := find(func(l string) bool { return stoppedRe.MatchString(l) }); ok {
+		if line, m := match(stoppedRe); m != nil {
 			code := 0
-			_, _ = fmt.Sscan(stoppedRe.FindStringSubmatch(line)[1], &code)
+			_, _ = fmt.Sscan(m[1], &code)
 			return &Cause{Strength: Likely, Text: fmt.Sprintf("The new version stopped before it was ready: %s (exit %d). The old one keeps running.", exitMeaning(code), code),
 				Short: "it stopped before it was ready", Facts: []Fact{quote(line)}, Todo: "Open its logs from the deploy to see why it stopped."}
 		}
