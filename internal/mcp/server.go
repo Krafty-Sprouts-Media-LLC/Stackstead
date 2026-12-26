@@ -199,6 +199,9 @@ func (d *Deps) tool(name string) sdk.ToolHandler {
 		}
 		if err != nil {
 			result, why := refusedWhy(err)
+			if result == Failed && d.Logf != nil {
+				d.Logf("mcp: %s failed: %v", name, err)
+			}
 			_ = Finish(context.WithoutCancel(ctx), d.Pool, logID, result, why, d.now().Sub(start))
 			return answer(why, true), nil
 		}

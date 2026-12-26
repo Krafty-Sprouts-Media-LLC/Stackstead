@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -437,6 +438,13 @@ func TestAI_SignsInWithTheBrowser(t *testing.T) {
 	}
 }
 
+// noJobs is a server that does no jobs: asking for a change needs none.
+type noJobs struct{}
+
+func (noJobs) RunJob(context.Context, uuid.UUID, proto.Job, func(proto.JobLog)) (proto.JobResult, error) {
+	return proto.JobResult{}, errors.New("not here")
+}
+
 // Every change in the catalogue says what it does, and what it plans reaches
 // only actions an AI may ask for. One plan of each is made against a real app.
 func TestAI_EveryChangeCanBeAsked(t *testing.T) {
@@ -445,7 +453,8 @@ func TestAI_EveryChangeCanBeAsked(t *testing.T) {
 		d.Notify = &notify.Deps{Pool: d.Pool, Box: d.Box, Logf: t.Logf}
 		d.Alerts = &alerts.Engine{Pool: d.Pool, Notify: d.Notify, Logf: t.Logf}
 		d.Terminals = terminals.New(d.Pool, nil)
-		d.Files = &filesvc.Transport{}
+		d.Terminals.Register(d.Actions)
+		d.Files, d.LogJobs = &filesvc.Transport{}, noJobs{}
 		d.Imports = &importer.Runner{Pool: d.Pool, Box: d.Box}
 	})
 	c, ws := e.admin()

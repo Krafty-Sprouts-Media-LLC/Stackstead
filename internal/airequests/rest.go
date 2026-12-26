@@ -487,11 +487,15 @@ func runCommand(ctx context.Context, p *Plan, in commandInput) error {
 	if line == "" || strings.ContainsAny(line, "\r\n") || len(line) > 2000 {
 		return actions.Invalid("Give one command, on one line.")
 	}
-	if what, bad := danger.Check(line, danger.Context{}); bad {
-		return actions.Invalid(what + ", and nothing undoes it. A person runs that by hand, in the app's Terminal.")
-	}
 	if t.LiveSettings == nil {
 		return actions.Invalid(t.where() + " is not running.")
+	}
+	var data danger.Context
+	for _, v := range t.LiveSettings.Volumes {
+		data.Volumes = append(data.Volumes, danger.Path{Name: v.Name, Path: v.Path})
+	}
+	if what, bad := danger.Check(line, data); bad {
+		return actions.Invalid(what + ", and nothing undoes it. A person runs that by hand, in the app's Terminal.")
 	}
 	p.title("Run a command in %s", t.where())
 	p.row("Command", "", line)
