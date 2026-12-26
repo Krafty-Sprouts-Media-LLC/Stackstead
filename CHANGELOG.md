@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-26
+
+An app with an Update button of its own, such as Teme, can update itself without a pasted token. Update with the **Update** button; helpers update themselves.
+
 ### New
 
 - **An app can update itself, with no token to make or paste** (#2473). For an app with an Update button of its own, such as Teme: open its **Settings**, **New versions**, and on **This app may update itself** choose the part that does the updating (Teme's is `updater`), then deploy once. The part gets a deploy token for this app and nothing else. It belongs to nobody, so it keeps working when people leave, and it ends as soon as you choose **No**.
