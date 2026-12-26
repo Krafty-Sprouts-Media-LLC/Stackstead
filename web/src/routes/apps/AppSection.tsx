@@ -23,6 +23,7 @@ import { AppFiles } from '@/routes/apps/AppFiles'
 import { AppSettingsPane } from '@/routes/apps/AppSettings'
 import { AppTop } from '@/routes/apps/AppTop'
 import { AppVariables } from '@/routes/apps/AppVariables'
+import { AppTabs } from '@/routes/apps/app-header'
 import { EnvironmentBranch } from '@/routes/apps/EnvironmentBranch'
 import { partsOf as servicesOf } from '@/routes/apps/PartChoice'
 import { ProjectStandard } from '@/routes/apps/ProjectStandard'
@@ -201,8 +202,20 @@ function AppSectionView({
 	const base = `${base0}/${section}`
 	const here = current && p.environments.length > 1 ? `${base}?env=${encodeURIComponent(current.name)}` : base
 
-	// Settings has a heading of its own (redesign/v10 preferences.js).
-	if (section === 'settings' && current) return <AppSettingsPane p={p} env={current} sec={sec} part={part} />
+	// Settings has a heading of its own, under the app's own menu, which never changes (#2463).
+	if (section === 'settings' && current)
+		return (
+			<>
+				<AppTabs
+					ws={w.id}
+					app={p.slug ?? p.id}
+					current="settings"
+					memberRole={w.role}
+					query={keep && `?${keep}`}
+				/>
+				<AppSettingsPane p={p} env={current} sec={sec} part={part} />
+			</>
+		)
 
 	return (
 		// The app's header spans V7's page width; a tab keeps v6's width until its V7 page is built.

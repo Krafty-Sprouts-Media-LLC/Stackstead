@@ -58,8 +58,9 @@ import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
 import { Empty } from '@/components/empty'
 import type { GlyphName } from '@/components/glyph'
+import { Go } from '@/components/link'
 import { SidePanel } from '@/components/side-panel'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { isBuiltTag, versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { CopyNotice } from '@/routes/apps/AppTop'
@@ -89,7 +90,7 @@ import { SourceSection } from '@/routes/apps/part/settings/Source'
 import { PartBar } from '@/routes/apps/part-bar'
 import { usePreviewLines } from '@/routes/apps/preview-rules'
 import { SettingsBoard, type Task } from '@/routes/apps/settings-board'
-import { arrange, placeOf } from '@/routes/apps/settings-words'
+import { arrange, isStop, placeOf, withoutStop } from '@/routes/apps/settings-words'
 import { type StopTarget, useStop } from '@/routes/apps/stop-app'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { keepWords, scheduleWords } from '@/routes/backups/shared'
@@ -888,7 +889,6 @@ export function AppSettingsPane({
 	env,
 	sec,
 	part,
-	line,
 }: {
 	p: Project
 	env: Environment
@@ -896,8 +896,6 @@ export function AppSettingsPane({
 	sec?: string
 	/** The part chosen, by name or id, from the address (?part=); none is The app. */
 	part?: string
-	/** One setting to bring into view (?set=). */
-	line?: string
 }) {
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
@@ -1004,7 +1002,19 @@ export function AppSettingsPane({
 			k: 'server',
 			label: 'Runs on',
 			type: 'info',
-			text: env.serverName,
+			text: env.serverName ? (
+				<span className="flex flex-wrap items-center gap-2.5">
+					{env.serverName}
+					<Go
+						href={`/${w.id}/servers/${encodeURIComponent(env.serverName)}`}
+						className={buttonVariants({ variant: 'outline', size: 'sm' })}
+					>
+						Open the server
+					</Go>
+				</span>
+			) : (
+				'Not chosen'
+			),
 			tip: 'Moving an app to another server is on its server’s page, under Move an app here.',
 		},
 	]
@@ -1018,8 +1028,7 @@ export function AppSettingsPane({
 		run: owner ? () => setDeletingApp(true) : undefined,
 		tip: 'Removes the app and all its parts in one step, after you type its name. It asks whether to keep its backups for 30 days or delete them now. Volumes are kept. To remove one part, choose it in the menu.',
 	}
-	generalLines.splice(1, 0, iconLine.line)
-	const _envQ = env.name && p.environments.length > 1 ? `?env=${encodeURIComponent(env.name)}` : ''
+	generalLines.unshift(iconLine.line)
 	const where0 = env.name && p.environments.length > 1 ? `env=${encodeURIComponent(env.name)}&` : ''
 	const deleteConfirm = (
 		<>
@@ -1488,7 +1497,10 @@ export function AppSettingsPane({
 		const own = partShown(s).filter((x) => x.id !== 'danger' && !appShown.some((y) => y.id === x.id))
 		return [...appShown.slice(0, 2), ...own, ...appShown.slice(2)]
 	}
-	const sections = alone ? together(alone) : sel ? partShown(sel) : appShown
+	const wholeSections = alone ? together(alone) : sel ? partShown(sel) : appShown
+	// Stop is one of the things to do at the top; the search still finds it as a setting.
+	const stopSetting = wholeSections.flatMap((x) => x.lines ?? []).find(isStop)
+	const sections = withoutStop(wholeSections, sel?.name ?? p.name)
 
 	// The search and Only what I changed look at the app and every part, each hit named for whose it is.
 	const named = (o: Service | undefined, secs: SettingsSection[]) =>
@@ -1499,7 +1511,7 @@ export function AppSettingsPane({
 			href: sectionHref(x.id, o),
 		}))
 	const everywhere = alone
-		? named(undefined, sections)
+		? named(undefined, wholeSections)
 		: [...named(undefined, appShown), ...all.flatMap((s) => named(s, partShown(s)))]
 
 	// The parts as the app's map has them; until it is read, by their names alone.
@@ -1586,6 +1598,17 @@ export function AppSettingsPane({
 					},
 				]
 			: []),
+		...(stopSetting?.run
+			? [
+					{
+						icon: stopped ? ('play' as const) : ('stop' as const),
+						name: `${stopped ? 'Start' : 'Stop'} ${it}`,
+						says: stopped ? 'Everything it had is still there' : 'Nothing is deleted',
+						run: stopSetting.run,
+						disabled: stop.starting,
+					},
+				]
+			: []),
 		...(dev && !sel
 			? [
 					{
@@ -1619,7 +1642,6 @@ export function AppSettingsPane({
 				sections={sections}
 				everywhere={everywhere}
 				current={sec ? current : undefined}
-				line={line}
 				switcher={switcher}
 				notice={
 					<>

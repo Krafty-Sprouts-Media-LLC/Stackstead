@@ -86,7 +86,7 @@ export function AppTile({
  * way tab (Overview's last fact opens it); their pages keep their addresses. Domains is
  * named Addresses, at its old address.
  */
-/** The sections listed under Configuration in the frame's column. */
+/** The sections listed under Change it in the frame's column. */
 const SETUP = new Set(['environments', 'way', 'variables', 'domains', 'settings'])
 
 export function AppTabs({
@@ -119,11 +119,11 @@ export function AppTabs({
 		['logs', 'Logs', dev],
 		['terminal', 'Terminal', dev],
 		['files', 'Files', true],
+		['settings', 'Settings', dev],
 		['environments', 'Environments', true],
 		['way', 'Setup checklist', true],
 		['variables', 'Variables', dev],
 		['domains', 'Addresses', dev],
-		['settings', 'Settings', dev],
 	]
 	const listing = all.filter(([, , may]) => may)
 	// The row over a narrow page keeps to what is used most: these two are in the column (V7's ruling).

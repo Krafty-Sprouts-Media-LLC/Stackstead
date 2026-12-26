@@ -127,12 +127,6 @@ function api(
 	})
 }
 
-/** The names in one of the column's lists: the groups, or the app's parts. */
-const listed = async (name: 'Groups' | 'Parts') =>
-	within(await screen.findByRole('list', { name }))
-		.getAllByRole('link')
-		.map((a) => a.textContent)
-
 /** A part GitHub builds: the registry image is the active source, its Git source is kept (#1800). */
 const onGitHubPart = {
 	[`GET ${W}/services/v1`]: {
@@ -140,56 +134,196 @@ const onGitHubPart = {
 	},
 }
 
-describe("an app's Settings with its groups and parts in the column", () => {
-	it('opens on The app: its own groups, and not a part’s', async () => {
+describe("an app's Settings on one page", () => {
+	/** The names of the groups on the page, in order. */
+	const groups = async () => {
+		await screen.findByRole('heading', { level: 1, name: 'Settings' })
+		return [...document.querySelectorAll('[data-match="group"] > header')].map((h) => h.textContent)
+	}
+	/** Opens every group's settings for experts, and gives the names of all the settings shown. */
+	const settings = async () => {
+		await groups()
+		for (const b of screen.queryAllByRole('button', { name: /for experts$/ }))
+			if (b.getAttribute('aria-expanded') === 'false') await userEvent.click(b)
+		return [...document.querySelectorAll('[id^="set-"]')].map(
+			(l) => l.querySelector('span > span')?.textContent ?? '',
+		)
+	}
+
+	it('opens on all of the app: what the parts share, and nothing of one part', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings')
-		expect(await listed('Groups')).toEqual([
-			'General',
-			'Code & build',
-			'Copies & previews',
-			'Deploy behaviour',
+		expect(await groups()).toEqual([
+			'About this app',
+			'New versions',
 			'Backups',
-			'Notifications',
-			'Manage parts',
-			'Stop or delete Telema',
+			'Tell me when',
+			'Copies and previews',
+			'Delete Telema',
 		])
-		expect(screen.getByRole('link', { name: /^(Stop|Delete)/ })).toBeInTheDocument()
-		expect(await listed('Parts')).toEqual(['Web', 'PostgreSQL'])
-		// A part's own lines are not the app's.
-		expect(screen.queryByText('Start command')).not.toBeInTheDocument()
-		expect(screen.queryByText('Health check')).not.toBeInTheDocument()
 		expect(document.body.textContent).not.toContain('Coming soon')
 	})
 
-	// #2196: the menu says whose settings are open, with the whole app and the other parts apart.
-	it('a part’s menu is headed by its name, with the way to the app and to the other parts', async () => {
+	// #2463, the owner: "is all of an app and each separate part not also repeating?"
+	it('no setting of the app is also a setting of a part, and no setting shows twice', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings')
+		const app = await settings()
+		expect(app).toEqual(expect.arrayContaining(['Icon', 'Name', 'Where the code comes from', 'Plan']))
+		for (const part of ['Web', 'PostgreSQL']) {
+			cleanup()
+			api([web, db])
+			renderAt(`/w1/apps/telema/settings?part=${part}`)
+			const own = await settings()
+			expect(own).toContain('Memory')
+			expect(new Set(own).size).toBe(own.length)
+			expect(own.filter((x) => app.includes(x) && x !== 'Back up now')).toEqual([])
+		}
+	})
+
+	it('the part is chosen at the top, and its settings are right under it', async () => {
+		api([web, db])
+		const router = renderAt('/w1/apps/telema/settings')
+		const bar = within(await screen.findByRole('navigation', { name: 'Which part' }))
+		expect(bar.getAllByRole('link').map((a) => a.querySelector('b')?.textContent)).toEqual([
+			'All of Telema',
+			'Web',
+			'PostgreSQL',
+		])
+		expect(bar.getByRole('link', { name: /^All of Telema/ })).toHaveAttribute('aria-current', 'true')
+		await userEvent.click(bar.getByRole('link', { name: /^PostgreSQL/ }))
+		expect(router.state.location.search).toMatchObject({ part: 'PostgreSQL' })
+		expect(await screen.findByRole('region', { name: 'Who can use it' })).toBeInTheDocument()
+		// The app's own menu stays as it is.
+		expect(screen.getByRole('navigation', { name: 'App sections' })).toHaveTextContent('Overview')
+	})
+
+	it('an app with one part has nothing to choose: its settings are all on one page', async () => {
+		api([web])
+		renderAt('/w1/apps/telema/settings')
+		expect(await groups()).toEqual([
+			'About this app',
+			'New versions',
+			'Size',
+			'Checking that it works',
+			'How it runs',
+			'Backups',
+			'Tell me when',
+			'Copies and previews',
+			'Delete Telema',
+		])
+		expect(screen.queryByRole('navigation', { name: 'Which part' })).not.toBeInTheDocument()
+	})
+
+	it('a part that runs code, and a database, each have their own groups', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings?part=Web')
+		expect(await groups()).toEqual(['Size', 'Checking that it works', 'How it runs', 'Delete Web'])
+		cleanup()
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=PostgreSQL')
-		const box = await screen.findByRole('region', { name: 'PostgreSQL: settings' })
-		expect(box).toHaveTextContent('One part of Telema')
-		expect(within(box).getByRole('link', { name: 'Stop or protect PostgreSQL' })).toBeInTheDocument()
-		expect(await listed('Parts')).toEqual(['Web'])
-		expect(screen.getByRole('link', { name: 'All of Telema' })).toHaveAttribute(
+		expect(await groups()).toEqual(['Size', 'What runs', 'Who can use it', 'Its backups', 'Keeping it safe'])
+		expect(await screen.findByText(/In Telema’s plan\. Nightly/)).toBeInTheDocument()
+	})
+
+	it('what people come to do is first: some of it opens the page that has it', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings')
+		const tasks = within(await screen.findByRole('region', { name: 'What do you want to do?' }))
+		expect(tasks.getByRole('link', { name: /^Add an address/ })).toHaveAttribute(
 			'href',
-			'/w1/apps/telema/settings',
+			'/w1/apps/telema/domains',
+		)
+		expect(tasks.getByRole('link', { name: /^Change a password or key/ })).toHaveAttribute(
+			'href',
+			'/w1/apps/telema/variables',
+		)
+		for (const name of [/^Restart the whole app/, /^Stop the whole app/, /^Add a part/])
+			expect(tasks.getByRole('button', { name })).toBeEnabled()
+		cleanup()
+		api([web, db])
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL')
+		const own = within(await screen.findByRole('region', { name: 'What do you want to do?' }))
+		expect(own.getByRole('button', { name: /^Give PostgreSQL more memory/ })).toBeInTheDocument()
+		expect(own.getByRole('button', { name: /^Stop PostgreSQL/ })).toBeInTheDocument()
+		expect(own.queryByRole('link', { name: /^Add an address/ })).not.toBeInTheDocument()
+	})
+
+	it('gives a part more memory: which part, a size that suits it, and the setting is saved', async () => {
+		const map = (id: string, name: string, kind: string, mem: number, limit: number) => ({
+			id,
+			name,
+			kind,
+			role: kind === 'database' ? 'database' : 'web',
+			status: 'running',
+			memBytes: mem * 1024 ** 2,
+			limitBytes: limit * 1024 ** 2,
+			domains: [],
+			reaches: [],
+		})
+		const calls = api([web, db], {
+			[`GET ${W}/projects/p1/map?env=e1`]: {
+				body: {
+					environment: { id: 'e1', name: 'production', serverId: 's1', serverName: 'main-01' },
+					parts: [map('v1', 'Web', 'app', 490, 512), map('v2', 'PostgreSQL', 'database', 100, 512)],
+				},
+			},
+			[`PATCH ${W}/services/v1/settings`]: { body: { ok: true } },
+		})
+		renderAt('/w1/apps/telema/settings')
+		expect(await screen.findByRole('link', { name: /^Web.*Low on memory/ })).toBeInTheDocument()
+		await userEvent.click(screen.getByRole('button', { name: /^Give it more memory/ }))
+		const panel = within(await screen.findByRole('dialog'))
+		// The fullest part first, and the first size it fills by less than 60%.
+		expect(panel.getByRole('radio', { name: /^Web/ })).toBeChecked()
+		expect(panel.getByText('Suggested')).toBeInTheDocument()
+		expect(panel.getByRole('button', { name: 'Set it to 1 GB' })).toBeEnabled()
+		await userEvent.click(panel.getByRole('button', { name: 'More' }))
+		expect(panel.getByRole('button', { name: 'Set it to 1.5 GB' })).toBeInTheDocument()
+		await userEvent.click(panel.getByRole('button', { name: 'Use the suggested 1 GB' }))
+		await userEvent.click(panel.getByRole('button', { name: 'Set it to 1 GB' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({
+				settings: { memoryBytes: 1024 ** 3 },
+			}),
 		)
 	})
 
-	it('lists the parts that run code first, then the ones that keep data, each by name (#1032)', async () => {
-		const worker = { ...web, id: 'v3', name: 'Worker' }
-		const redis = { ...db, id: 'v4', name: 'Redis' }
-		api([redis, worker, db, web])
+	it('the search looks at the app and every part, by the plain name and the technical one', async () => {
+		api([web, db])
 		renderAt('/w1/apps/telema/settings')
-		expect(await listed('Parts')).toEqual(['Web', 'Worker', 'PostgreSQL', 'Redis'])
+		const box = await screen.findByRole('searchbox', { name: 'What do you want to change?' })
+		await userEvent.type(box, 'ram')
+		expect(await screen.findByRole('region', { name: 'Web · Size' })).toBeInTheDocument()
+		expect(screen.getByRole('region', { name: 'PostgreSQL · Size' })).toBeInTheDocument()
+		expect(screen.queryByRole('region', { name: 'About this app' })).not.toBeInTheDocument()
+		await userEvent.clear(box)
+		await userEvent.type(box, 'health check')
+		expect(await screen.findByRole('region', { name: 'Web · Checking that it works' })).toBeInTheDocument()
+		await userEvent.clear(box)
+		await userEvent.type(box, 'zzz')
+		expect(await screen.findByText(/^Nothing found/)).toBeInTheDocument()
+	})
+
+	// #1028 review: deleting a database alone would delete its backup records and
+	// plan too, so its backups could no longer be listed or restored.
+	it('a database is protected, can be stopped, and is deleted only with its app (#1034)', async () => {
+		api([web, db])
+		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=danger')
+		const own = await screen.findByRole('region', { name: 'Keeping it safe' })
+		expect(own.textContent).toContain('Protect it from deletion')
+		expect(screen.getByRole('button', { name: /^Stop PostgreSQL/ })).toBeInTheDocument()
+		// Delete is hidden while it is protected, as drawn.
+		expect(own.textContent).not.toContain('Only with the app')
+		expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
 	})
 
 	it('Code & build is one build for every part; the branch is a link to Environments', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?sec=code')
-		const code = await screen.findByRole('region', { name: 'Code & build' })
+		const code = await screen.findByRole('region', { name: 'New versions' })
 		expect(within(code).getByText('acme/telema')).toBeInTheDocument()
-		expect(within(code).getByText('Branch')).toBeInTheDocument()
+		expect(within(code).getByText('Branch it follows')).toBeInTheDocument()
 		expect(within(code).getByRole('button', { name: 'Change Branch' })).toBeInTheDocument()
 		// The part's own settings are not repeated here.
 		expect(within(code).queryByText('Listens on')).not.toBeInTheDocument()
@@ -206,8 +340,8 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?sec=code')
-		const code = await screen.findByRole('region', { name: 'Code & build' })
-		expect(within(code).getByText('Where it builds')).toBeInTheDocument()
+		const code = await screen.findByRole('region', { name: 'New versions' })
+		expect(within(code).getByText('Where it is built')).toBeInTheDocument()
 		expect(within(code).getByText('On this server')).toBeInTheDocument()
 		await userEvent.click(within(code).getByRole('button', { name: 'Change Where it builds' }))
 		expect(await screen.findByText(/a push no longer builds here/)).toBeInTheDocument()
@@ -232,7 +366,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?sec=code')
-		const code = await screen.findByRole('region', { name: 'Code & build' })
+		const code = await screen.findByRole('region', { name: 'New versions' })
 		expect(await within(code).findByText('On GitHub')).toBeInTheDocument()
 		await userEvent.click(within(code).getByRole('button', { name: 'Show the file' }))
 		expect(await within(code).findByText('name: Stackstead telema')).toBeInTheDocument()
@@ -249,7 +383,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			[`GET ${W}/projects`]: { body: { projects: [{ ...project([web, db]), buildWhere: 'github' }] } },
 		})
 		renderAt('/w1/apps/telema/settings?sec=code')
-		const code = await screen.findByRole('region', { name: 'Code & build' })
+		const code = await screen.findByRole('region', { name: 'New versions' })
 		expect(await within(code).findByText('Built on GitHub')).toBeInTheDocument()
 		expect(within(code).queryByText('A ready-made image')).not.toBeInTheDocument()
 		expect(within(code).queryByText('Version (tag)')).not.toBeInTheDocument()
@@ -273,7 +407,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 						},
 		})
 		renderAt('/w1/apps/telema/settings?sec=code')
-		const code = await screen.findByRole('region', { name: 'Code & build' })
+		const code = await screen.findByRole('region', { name: 'New versions' })
 		await userEvent.click(await within(code).findByRole('button', { name: 'Open the pull request' }))
 		expect(await within(code).findByText('Run the set-up again.')).toBeInTheDocument()
 		await userEvent.click(within(code).getByRole('button', { name: 'Open the pull request' }))
@@ -294,7 +428,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			[`GET ${W}/projects`]: { body: { projects: [{ ...project([web, db]), buildWhere: 'github' }] } },
 		})
 		renderAt('/w1/apps/telema/settings?sec=code')
-		const code = await screen.findByRole('region', { name: 'Code & build' })
+		const code = await screen.findByRole('region', { name: 'New versions' })
 		expect(await within(code).findByText('This app’s GitHub workflow deploys it.')).toBeInTheDocument()
 		expect(within(code).queryByRole('button', { name: 'Show the step' })).not.toBeInTheDocument()
 	})
@@ -309,9 +443,9 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			[`GET ${W}/projects`]: { body: { projects: [staging] } },
 		})
 		renderAt('/w1/apps/telema/settings?sec=code')
-		const code = await screen.findByRole('region', { name: 'Code & build' })
-		expect(await within(code).findByText('Branch')).toBeInTheDocument()
-		expect(within(code).queryByText('Where it builds')).not.toBeInTheDocument()
+		const code = await screen.findByRole('region', { name: 'New versions' })
+		expect(await within(code).findByText('Branch it follows')).toBeInTheDocument()
+		expect(within(code).queryByText('Where it is built')).not.toBeInTheDocument()
 		expect(within(code).queryByText('Built on GitHub')).not.toBeInTheDocument()
 	})
 
@@ -323,7 +457,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?sec=code')
-		const code = await screen.findByRole('region', { name: 'Code & build' })
+		const code = await screen.findByRole('region', { name: 'New versions' })
 		expect(await within(code).findByText('The workflow is set up')).toBeInTheDocument()
 		expect(within(code).getByRole('button', { name: 'Show the file' })).toBeInTheDocument()
 		expect(within(code).getByRole('button', { name: 'Open the pull request again' })).toBeInTheDocument()
@@ -346,7 +480,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			[`PUT ${W}/projects/p1/build-where`]: { body: { where: 'server' } },
 		})
 		renderAt('/w1/apps/telema/settings?sec=code')
-		const code = await screen.findByRole('region', { name: 'Code & build' })
+		const code = await screen.findByRole('region', { name: 'New versions' })
 		expect(await within(code).findByRole('link', { name: 'Pull request #7' })).toBeInTheDocument()
 		await userEvent.click(within(code).getByRole('button', { name: 'Change Where it builds' }))
 		const asked = within(await screen.findByRole('alertdialog'))
@@ -369,7 +503,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?sec=code')
-		const code = await screen.findByRole('region', { name: 'Code & build' })
+		const code = await screen.findByRole('region', { name: 'New versions' })
 		expect(await within(code).findByText('4f1c2a9')).toBeInTheDocument()
 		expect(within(code).queryByText(/eeeeeee/)).not.toBeInTheDocument()
 	})
@@ -385,87 +519,18 @@ describe("an app's Settings with its groups and parts in the column", () => {
 		expect(within(bk).getByRole('button', { name: 'Change on Backups' })).toBeInTheDocument()
 	})
 
-	it('Manage parts lists each part, code first, each a link to its own settings', async () => {
-		api([web, db])
-		renderAt('/w1/apps/telema/settings?sec=parts')
-		const parts = await screen.findByRole('region', { name: 'Manage parts' })
-		const links = within(parts).getAllByRole('link')
-		expect(links.map((a) => a.getAttribute('href'))).toEqual([
-			'/w1/apps/telema/settings?part=Web',
-			'/w1/apps/telema/settings?part=PostgreSQL',
-		])
-	})
-
-	it('a part that runs code has How it runs, Health & restarts, Memory, CPU & copies, Visitors and its own Danger zone', async () => {
-		api([web, db])
-		renderAt('/w1/apps/telema/settings?part=Web')
-		expect(await listed('Groups')).toEqual([
-			'How it runs',
-			'Health & restarts',
-			'Memory, CPU & copies',
-			'Visitors',
-			'Stop or delete Web',
-		])
-		expect(screen.getByRole('link', { name: /^(Stop|Delete)/ })).toBeInTheDocument()
-		expect(screen.getByRole('heading', { level: 1, name: 'Web settings' })).toBeInTheDocument()
-		const run = await screen.findByRole('region', { name: 'How it runs' })
-		expect(within(run).getByText('Start command')).toBeInTheDocument()
-		expect(within(run).getByText('Listens on')).toBeInTheDocument()
-		// It listens, so it has visitors, and its addresses are on Domains.
-		await userEvent.click(screen.getByRole('link', { name: 'Visitors' }))
-		expect(await screen.findByRole('button', { name: 'Open Addresses' })).toBeInTheDocument()
-	})
-
-	it('a database has Engine & version, Memory & CPU, Who reaches it, Backups and Danger zone, as drawn (#1034)', async () => {
-		api([web, db])
-		renderAt('/w1/apps/telema/settings?part=PostgreSQL')
-		expect(await listed('Groups')).toEqual([
-			'Engine & version',
-			'Memory & CPU',
-			'Who reaches it',
-			'Backups',
-			'Stop or protect PostgreSQL',
-		])
-		expect(screen.getByRole('link', { name: /^(Stop|Delete)/ })).toBeInTheDocument()
-		const groups = screen.getByRole('list', { name: 'Groups' })
-		await userEvent.click(within(groups).getByRole('link', { name: 'Backups' }))
-		const bk = await screen.findByRole('region', { name: 'Backups' })
-		expect(await within(bk).findByText(/In Telema’s plan\. Nightly/)).toBeInTheDocument()
-	})
-
-	it('a database-only app opens on sensible settings: no Code & build, no Deploy behaviour', async () => {
-		api([db])
-		renderAt('/w1/apps/telema/settings')
-		expect(await listed('Groups')).toEqual([
-			'General',
-			'Copies & previews',
-			'Backups',
-			'Notifications',
-			'Manage parts',
-			'Stop or delete Telema',
-		])
-	})
-
-	it('the search looks at the app and every part, each hit named for its part', async () => {
-		api([web, db])
-		renderAt('/w1/apps/telema/settings')
-		await userEvent.type(await screen.findByRole('searchbox', { name: 'Search all settings' }), 'memory')
-		expect(await screen.findByRole('region', { name: 'Web · Memory, CPU & copies' })).toBeInTheDocument()
-		expect(screen.queryByRole('region', { name: 'General' })).not.toBeInTheDocument()
-	})
-
 	it('a part’s change that waits for a deploy is named for its part', async () => {
 		const ok = vi.spyOn(toast, 'success')
 		api([web, db], { [`PATCH ${W}/services/v1/settings`]: { body: { ok: true } } })
-		renderAt('/w1/apps/telema/settings?part=Web')
-		await userEvent.click(await screen.findByRole('button', { name: 'Change Start command' }))
-		const box = await screen.findByRole('textbox', { name: 'Start command' })
+		renderAt('/w1/apps/telema/settings?part=Web&sec=run')
+		await userEvent.click(await screen.findByRole('button', { name: 'Change Command that starts it' }))
+		const box = await screen.findByRole('textbox', { name: 'Command that starts it' })
 		await userEvent.clear(box)
 		await userEvent.type(box, 'node server.js')
 		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 		await waitFor(() =>
 			expect(ok).toHaveBeenCalledWith(
-				'Web · Start command: node server.js',
+				'Web · Command that starts it: node server.js',
 				expect.objectContaining({ description: 'Waits for the next deploy.' }),
 			),
 		)
@@ -479,10 +544,9 @@ describe("an app's Settings with its groups and parts in the column", () => {
 				return { body: { ok: true } }
 			},
 		})
-		renderAt('/w1/apps/telema/settings?part=Web')
-		await userEvent.click(await screen.findByRole('link', { name: 'Health & restarts' }))
-		await userEvent.click(await screen.findByRole('button', { name: 'Change Start after' }))
-		const box = await screen.findByRole('textbox', { name: 'Start after' })
+		renderAt('/w1/apps/telema/settings?part=Web&sec=health')
+		await userEvent.click(await screen.findByRole('button', { name: 'Change Start it after' }))
+		const box = await screen.findByRole('textbox', { name: 'Start it after' })
 		await userEvent.type(box, 'installer, migrate')
 		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 		await waitFor(() => expect(sent).toMatchObject({ settings: { waitFor: ['installer', 'migrate'] } }))
@@ -491,7 +555,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 	it('an old address that names a part’s code opens the app’s Code & build', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings?part=v1&sec=code')
-		expect(await screen.findByRole('region', { name: 'Code & build' })).toBeInTheDocument()
+		expect(await screen.findByRole('region', { name: 'New versions' })).toBeInTheDocument()
 	})
 
 	it('the app keeps one Delete, for itself and all its parts; each part keeps its own', async () => {
@@ -508,31 +572,6 @@ describe("an app's Settings with its groups and parts in the column", () => {
 		expect(own.textContent).not.toContain('Delete Telema')
 	})
 
-	// #1028 review: deleting a database alone would delete its backup records and
-	// plan too, so its backups could no longer be listed or restored.
-	it('a database is protected, can be stopped, and is deleted only with its app (#1034)', async () => {
-		api([web, db])
-		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=danger')
-		const own = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
-		expect(own.textContent).toContain('Protect from deletion')
-		expect(own.textContent).toContain('Stop PostgreSQL')
-		// Delete is hidden while it is protected, as drawn.
-		expect(own.textContent).not.toContain('Only with the app')
-		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
-	})
-
-	// #2196: a part's settings say whose they are, and the way to the app's.
-	it('says the settings are for one part only, with the way to the app', async () => {
-		api([web, db])
-		renderAt('/w1/apps/telema/settings?part=Web')
-		const words = await screen.findByText(/These settings are for/)
-		expect(words).toHaveTextContent('for Web only')
-		expect(within(words).getByRole('link', { name: 'App settings' })).toHaveAttribute(
-			'href',
-			'/w1/apps/telema/settings',
-		)
-	})
-
 	it('a database not protected says it goes only with its app', async () => {
 		api([web, db], {
 			[`GET ${W}/services/v2`]: {
@@ -543,7 +582,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?part=PostgreSQL&sec=danger')
-		const own = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
+		const own = await screen.findByRole('region', { name: 'Keeping it safe' })
 		expect(await within(own).findByText('Only with the app')).toBeInTheDocument()
 		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
 	})
@@ -553,7 +592,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 		const vol = { ...SETTINGS, volumes: [{ name: 'data', path: '/data' }] }
 		api([web, files, db], { [`GET ${W}/services/v4`]: { body: full(files, vol) } })
 		renderAt('/w1/apps/telema/settings?part=Files&sec=danger')
-		const own = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
+		const own = await screen.findByRole('region', { name: 'Keeping it safe' })
 		expect(own.textContent).toContain('Only with the app')
 		expect(within(own).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
 	})
@@ -569,13 +608,14 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			},
 		})
 		const router = renderAt('/w1/apps/telema/settings?sec=general')
-		const box = await screen.findByRole('textbox', { name: 'App name' })
+		await userEvent.click(await screen.findByRole('button', { name: 'Change Name' }))
+		const box = await screen.findByRole('textbox', { name: 'Name' })
 		await userEvent.clear(box)
 		await userEvent.type(box, 'Harbour Tables')
 		await userEvent.click(screen.getByRole('button', { name: /^Save/ }))
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/apps/harbour-tables/settings'))
 		expect(router.state.location.search).toMatchObject({ sec: 'general' })
-		expect(await screen.findByRole('textbox', { name: 'App name' })).toHaveValue('Harbour Tables')
+		expect(await screen.findByRole('button', { name: 'Change Name' })).toHaveTextContent('Harbour Tables')
 		expect(screen.queryByText('App not found')).not.toBeInTheDocument()
 	})
 
@@ -586,8 +626,8 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			[`PUT ${W}/environments/e1/deploy-tags`]: { body: { ok: true, tags: 'v*', setUpAgain: true } },
 		})
 		renderAt('/w1/apps/telema/settings?sec=code')
-		await userEvent.click(await screen.findByRole('button', { name: 'Change Deploy only tagged versions' }))
-		await userEvent.type(await screen.findByRole('textbox', { name: 'Deploy only tagged versions' }), 'v*')
+		await userEvent.click(await screen.findByRole('button', { name: 'Change Only marked versions' }))
+		await userEvent.type(await screen.findByRole('textbox', { name: 'Only marked versions' }), 'v*')
 		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
 		await waitFor(() =>
 			expect(calls).toContainEqual(
@@ -611,8 +651,8 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			},
 		})
 		const router = renderAt('/w1/apps/telema/settings?part=Web&sec=run')
-		await userEvent.click(await screen.findByRole('button', { name: 'Change Name' }))
-		const box = await screen.findByRole('textbox', { name: 'Name' })
+		await userEvent.click(await screen.findByRole('button', { name: 'Change Its name' }))
+		const box = await screen.findByRole('textbox', { name: 'Its name' })
 		await userEvent.clear(box)
 		await userEvent.type(box, 'site')
 		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -631,9 +671,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 	it('a part built from another repository has its own Code & build', async () => {
 		api([web, worker, db], own)
 		renderAt('/w1/apps/telema/settings?part=Worker')
-		expect(await listed('Groups')).toContain('Code & build')
-		await userEvent.click(screen.getByRole('link', { name: 'Code & build' }))
-		const code = await screen.findByRole('region', { name: 'Code & build' })
+		const code = await screen.findByRole('region', { name: 'New versions' })
 		expect(within(code).getByText('acme/jobs')).toBeInTheDocument()
 		expect(within(code).queryByText('acme/telema')).not.toBeInTheDocument()
 	})
@@ -648,7 +686,7 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?part=Worker&sec=code')
-		const code = await screen.findByRole('region', { name: 'Code & build' })
+		const code = await screen.findByRole('region', { name: 'New versions' })
 		expect(within(code).getByText('acme/telema')).toBeInTheDocument()
 		cleanup()
 		// The same build (waiting for checks, the default, and another GitHub installation change nothing): the app's Code & build is its only home.
@@ -661,13 +699,13 @@ describe("an app's Settings with its groups and parts in the column", () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?part=Worker')
-		expect(await listed('Groups')).not.toContain('Code & build')
+		expect(await groups()).not.toContain('New versions')
 	})
 
 	it('an old address for such a part’s code opens that part, not the app’s build', async () => {
 		api([web, worker, db], own)
 		renderAt('/w1/apps/telema/settings?part=Worker&sec=code')
-		const code = await screen.findByRole('region', { name: 'Code & build' })
+		const code = await screen.findByRole('region', { name: 'New versions' })
 		expect(within(code).getByText('acme/jobs')).toBeInTheDocument()
 		expect(within(code).queryByText('acme/telema')).not.toBeInTheDocument()
 	})
@@ -833,7 +871,7 @@ describe("an app's preview rules", () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?sec=copies')
-		const sec = await screen.findByRole('region', { name: 'Copies & previews' })
+		const sec = await screen.findByRole('region', { name: 'Copies and previews' })
 		const sw = await within(sec).findByRole('switch', { name: 'A preview for each pull request' })
 		expect(within(sec).queryByText('Password on every preview')).toBeNull()
 		await userEvent.click(sw)
@@ -859,7 +897,7 @@ describe("an app's preview rules", () => {
 			},
 		})
 		renderAt('/w1/apps/telema/settings?sec=copies')
-		const sec = await screen.findByRole('region', { name: 'Copies & previews' })
+		const sec = await screen.findByRole('region', { name: 'Copies and previews' })
 		const line = (await within(sec).findByText('The preview password')).closest('[id]') as HTMLElement
 		await userEvent.click(within(line).getByRole('button', { name: 'Show' }))
 		expect(await screen.findByText('pw-revealed-456')).toBeInTheDocument()

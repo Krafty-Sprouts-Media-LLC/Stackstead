@@ -85,12 +85,15 @@ function Tasks({ tasks }: { tasks: Task[] }) {
 }
 
 /** One group: its everyday lines, then the ones for experts behind a line that opens them. */
-function Group({ sec, open, at }: { sec: SettingsSection; open: boolean; at?: string }) {
+function Group({ sec, named }: { sec: SettingsSection; named: boolean }) {
 	const lines = built(sec)
 	const first = lines.filter((l) => !l.expert)
 	const expert = lines.filter((l) => l.expert)
-	const [more, setMore] = useState(false)
-	const shown = more || open || expert.some((l) => l.k === at)
+	// The address names this group: a link to one of its settings shows them all.
+	const [more, setMore] = useState(named)
+	useEffect(() => {
+		if (named) setMore(true)
+	}, [named])
 	return (
 		<section
 			id={`s7-${sec.id}`}
@@ -124,31 +127,26 @@ function Group({ sec, open, at }: { sec: SettingsSection; open: boolean; at?: st
 			<RowBleed.Provider value={true}>
 				<div className="min-w-0 px-5.5 max-page:px-4">
 					{sec.custom ? (
-						<GroupNames.Provider value={[sec.name, ...(sec.alias ?? [])]}>{sec.custom}</GroupNames.Provider>
+						<div className="py-4.5">
+							<GroupNames.Provider value={[sec.name, ...(sec.alias ?? [])]}>{sec.custom}</GroupNames.Provider>
+						</div>
 					) : (
 						first.map((l) => <SettingLine key={l.k} l={l} />)
 					)}
 					{expert.length > 0 && !sec.custom && (
 						<>
-							{!open && (
+							<div className={cn('-mx-5.5 max-page:-mx-4', first.length > 0 && 'border-t border-line')}>
 								<button
 									type="button"
-									aria-expanded={shown}
-									onClick={() => setMore(!shown)}
-									className={cn(
-										'-mx-5.5 flex w-full items-center gap-2 px-5.5 py-3 text-left text-note font-medium text-ink-3 hover:text-brand max-page:-mx-4 max-page:px-4',
-										first.length > 0 && 'border-t border-line',
-									)}
+									aria-expanded={more}
+									onClick={() => setMore(!more)}
+									className="flex w-full items-center gap-2 px-5.5 py-3 text-left text-note font-medium text-ink-3 hover:text-brand max-page:px-4"
 								>
-									<Glyph
-										name="down"
-										size="sm"
-										className={cn('transition-transform', shown && 'rotate-180')}
-									/>
-									{shown ? 'Hide' : 'Show'} {expert.length} {first.length > 0 && 'more, '}for experts
+									<Glyph name="down" size="sm" className={cn('transition-transform', more && 'rotate-180')} />
+									{more ? 'Hide' : 'Show'} {expert.length} {first.length > 0 && 'more, '}for experts
 								</button>
-							)}
-							{shown && expert.map((l) => <SettingLine key={l.k} l={withName(l)} />)}
+							</div>
+							{more && expert.map((l) => <SettingLine key={l.k} l={withName(l)} />)}
 						</>
 					)}
 					{!sec.custom && sec.details}
@@ -174,7 +172,6 @@ export function SettingsBoard({
 	sections,
 	everywhere,
 	current,
-	line,
 }: {
 	/** The app or the part, for an empty Only what I changed. */
 	name: string
@@ -189,8 +186,6 @@ export function SettingsBoard({
 	everywhere: Found[]
 	/** The group the address names: brought into view, its expert lines open. */
 	current?: string
-	/** The setting the address names. */
-	line?: string
 }) {
 	const [q, setQ] = useState('')
 	const [only, setOnly] = useState(false)
@@ -203,13 +198,11 @@ export function SettingsBoard({
 		setQ('')
 		setOnly(false)
 	}
-	const at = `${name}/${current ?? ''}/${line ?? ''}`
 	// biome-ignore lint/correctness/useExhaustiveDependencies: only when the address asks for something else.
 	useEffect(() => {
 		clear()
-		const el = document.getElementById(line ? `set-${line}` : `s7-${current}`)
-		if (line || current) el?.scrollIntoView?.({ block: line ? 'center' : 'start' })
-	}, [at])
+		if (current) document.getElementById(`s7-${current}`)?.scrollIntoView?.({ block: 'start' })
+	}, [name, current])
 
 	const hits = wide
 		? everywhere.flatMap((sec) => {
@@ -271,9 +264,7 @@ export function SettingsBoard({
 				{!wide &&
 					sections
 						.filter(shows)
-						.map((s) => (
-							<Group key={`${name}/${s.id}`} sec={s} open={false} at={s.id === current ? line : undefined} />
-						))}
+						.map((s) => <Group key={`${name}/${s.id}`} sec={s} named={s.id === current} />)}
 				{hits.map(({ sec, lines, whole }) => (
 					<section
 						key={sec.id}

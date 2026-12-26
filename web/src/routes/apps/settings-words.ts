@@ -174,6 +174,49 @@ export const PART_WORDS: Record<string, Words> = {
 		label: 'Protect it from deletion',
 		hint: 'While this is on, nobody can delete it.',
 	},
+	engine: {
+		label: 'Database',
+		hint: 'Small updates are offered, never installed by themselves.',
+		also: 'Engine',
+	},
+	'exact-version': { label: 'Version', hint: 'Read from the running database.', also: 'Exact version' },
+	version: {
+		label: 'Move to a newer version',
+		hint: 'Tried on a copy first. The old data is kept 7 days.',
+		also: 'Major version, line',
+		expert: true,
+	},
+	pgvector: {
+		label: 'Search by meaning',
+		hint: 'For apps with AI search. Once on, it stays on.',
+		also: 'pgvector',
+		expert: true,
+	},
+	redisMemory: {
+		label: 'How much it may keep',
+		hint: 'Before what is below applies. A change restarts it once.',
+		also: 'maxmemory, Redis memory limit',
+	},
+	redisPolicy: {
+		label: 'When it is full',
+		hint: 'Refusing new data is safest. A change restarts it once.',
+		also: 'maxmemory policy, noeviction, allkeys-lru',
+	},
+	redisPersistence: {
+		label: 'What it keeps after a restart',
+		hint: 'A change restarts it once.',
+		also: 'Persistence, aof, rdb',
+	},
+	tunnel: {
+		label: 'Developers may open it from their computer',
+		hint: 'Owners and admins always can.',
+		also: 'Tunnel',
+	},
+	'reach-from-computer': {
+		label: 'Open it from your computer',
+		hint: 'For a database program. A private way in; each use is in Activity.',
+		also: 'Tunnel, connect',
+	},
 }
 
 /** A line in the page's words: its own sentence is kept behind the ⓘ, and its own name for the search. */
@@ -256,3 +299,29 @@ export function arrange(of: 'app' | 'part', secs: SettingsSection[]): SettingsSe
 /** Where the group an older address names is now. */
 export const placeOf = (of: 'app' | 'part', id?: string) =>
 	(of === 'app' ? APP_PLACES : PART_PLACES).find((x) => x.from.includes(id ?? ''))?.id ?? id
+
+/** Stop, or Start: of the app (stop-<id>) or of a database (stop). */
+export const isStop = (l: Line) => l.type === 'action' && /^stop(-|$)/.test(l.k)
+
+/** The groups without Stop, which is a button at the top; what is left of the last one is named for it. */
+export function withoutStop(secs: SettingsSection[], name: string): SettingsSection[] {
+	return secs.flatMap((s) => {
+		const lines = s.lines ?? []
+		// Someone who may not stop it still sees why, where the setting was.
+		if (!lines.some((l) => isStop(l) && l.run)) return [s]
+		const left = lines.filter((l) => !isStop(l))
+		if (left.length === 0 && !s.custom) return []
+		if (!s.danger) return [{ ...s, lines: left }]
+		const deletes = left.some((l) => l.danger)
+		return [
+			{
+				...s,
+				lines: left,
+				name: deletes ? `Delete ${name}` : 'Keeping it safe',
+				glyph: deletes ? s.glyph : ('lock' as const),
+				danger: deletes,
+				caution: deletes ? s.caution : undefined,
+			},
+		]
+	})
+}
