@@ -72,7 +72,7 @@ func refuseWhileOnGitHub(ctx context.Context, tx pgx.Tx, s Service) error {
 		return err
 	}
 	if where == "github" && production {
-		return actions.Invalid(s.Name + " cannot be built on the server by itself while its app builds on GitHub. Change where the app builds first (Settings, Code & build), then switch it.")
+		return actions.Invalid(s.Name + " cannot be built on the server by itself while its app builds on GitHub. Change where the app builds first (Settings, New versions), then switch it.")
 	}
 	return nil
 }

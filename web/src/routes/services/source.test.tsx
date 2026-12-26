@@ -94,7 +94,7 @@ function api(svc: () => object, extra: Record<string, Reply | ((b: unknown) => R
 	})
 }
 
-/** The part's old Settings address opens the app's Settings, Code & build; Change opens where it comes from. */
+/** The part's old Settings address opens the app's Settings, New versions; Change opens where it comes from. */
 async function openSource() {
 	renderAt('/w1/apps/p1/settings?part=s1&sec=code')
 	await userEvent.click(await screen.findByRole('button', { name: 'Change Comes from' }))

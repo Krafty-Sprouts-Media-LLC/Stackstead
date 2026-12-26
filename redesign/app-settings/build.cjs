@@ -1,0 +1,11 @@
+// Puts the app settings drawing into the packed v10 one: node redesign/app-settings/build.cjs
+const fs=require('node:fs'),path=require('node:path')
+const here=f=>fs.readFileSync(path.join(__dirname,f),'utf8')
+const base=fs.readFileSync(path.join(__dirname,'../v10-refresh/stackstead-v10-refresh.html'),'utf8')
+const start='<script>startWorkspace()</script>',at=base.lastIndexOf(start)
+if(at<0||!base.includes('"#/server/apps-01")'))throw Error('The v10 drawing has changed.')
+let html=base.slice(0,at)+'<script>\n'+here('settings.js').replace(/<\/script/gi,'<\\/script')+'\n</script>\n'+base.slice(at)
+html=html.replace('"#/server/apps-01")','"#/app/countlytics/settings")')
+ .replace('</head>',()=>'<style>'+here('settings.css')+'</style></head>')
+ .replace(/<title>[^<]*<\/title>/,()=>'<title>Stackstead: app settings, by what you want to do</title>\n<meta name="claude:search" content="A clickable drawing of an app’s settings page. A part is chosen at the top, tasks such as giving it more memory or adding an address come first, and plain-worded settings follow. Sample data only.">')
+fs.writeFileSync(path.join(__dirname,'index.html'),html)

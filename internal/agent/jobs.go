@@ -505,7 +505,7 @@ func (r *Reconciler) neverAnswered(s proto.DesiredService, err error, timeout ti
 	}
 	msg += fmt.Sprintf(" Its last line was \"%s\".", last)
 	if migrationRunning(tailLines(tail, migrationLines)) {
-		msg += " That looks like a migration running at start. Move it to the Release command (Settings, Deploy behaviour): it runs once before the new copies start and the health check does not time it."
+		msg += " That looks like a migration running at start. Move it to the Release command (Settings, New versions): it runs once before the new copies start and the health check does not time it."
 	}
 	return msg
 }

@@ -210,7 +210,7 @@ func (e *Engine) registerDatabaseControlActions(reg *actions.Registry) {
 // has locked: the move copies it as it is, so nothing restarts or resizes
 // it until the move ends (#546).
 func refuseMoving(ctx context.Context, tx pgx.Tx, s services.Service) error {
-	return moves.Refuse(ctx, tx, "Memory & CPU, Stop and Start wait until the move ends.", s.ID)
+	return moves.Refuse(ctx, tx, "Its size, Stop and Start wait until the move ends.", s.ID)
 }
 
 // busy refuses to stop a database while it is being deployed, data is put

@@ -71,7 +71,7 @@ A second database of the same engine gets its name, in capitals with `_` for `-`
 
 The release step is a command that runs once per deploy, before the new copies start, while the old version keeps serving. Use it for database migrations.
 
-1. Add an app asks for it before **Deploy**, under **Release step**, and suggests one when it finds migrations. To set or change it later, open the app, **Settings**, and under **Deploy behaviour** edit **Release command**. The step belongs to the app's deploy group; **Change** on the **Deploy group** line opens the **Deploy group** panel, which has the same step under **Commands around a deploy**.
+1. Add an app asks for it before **Deploy**, under **Release step**, and suggests one when it finds migrations. To set or change it later, open the app, **Settings**, and under **New versions** open the lines for experts and edit **Command to run before each new version**. The step belongs to the app's deploy group; **Change** on the **Parts that change together** line opens the **Deploy group** panel, which has the same step under **Commands around a deploy**.
 2. Open **Commands around a deploy** and enter the command under **Release step**, for example:
 
    ```sh
@@ -101,7 +101,7 @@ If it fails, the deploy stops before any new copy starts: *The release step exit
 
 A MariaDB or MySQL image that runs as a part of an app (a WordPress site's database, say) can become a database Stackstead runs: backed up as a dump by the workspace's default backup policy, its backups tested by restoring them, each app given its own user, with **Look inside**, version moves and the rest of this page. Its data comes with it.
 
-1. Open the app's **Settings**, pick the part, and under **Managed database** choose **Make it managed…** (owners and admins). The part must be running: Stackstead copies from the running database.
+1. Open the app's **Settings**, choose the part at the top, and under **What runs** choose **Make it managed…** (owners and admins). The part must be running: Stackstead copies from the running database.
 2. Stackstead looks inside it first: the version it runs and the line it becomes, each database and its size, and about how long the apps stop. If it cannot (its root password is not in its variables or does not sign in, its version is newer than Stackstead offers, the server lacks room), the sheet says why and nothing starts.
 3. Each app whose variables name the part is listed. Give each one its database; the one its variables name is chosen already. Tick any other part that should stop while it copies.
 4. Choose **Make it managed**. The apps stop; the data is copied by a dump into the new database and every table is compared; then the apps are switched to it, each with its own user, and start again. The part's **Managed database** line follows each step.
@@ -112,14 +112,16 @@ If any check fails, everything is put back as it was: the apps start again on th
 
 A ClickHouse Stackstead runs is set up for a small server:
 
-- **Memory.** It starts with 1 GB, the least it is given, and uses at most 80% of its part's limit, so a heavy query fails with ClickHouse's own memory error instead of the part being killed. Raise it under **Memory & CPU** in its **Settings**.
+- **Memory.** It starts with 1 GB, the least it is given, and uses at most 80% of its part's limit, so a heavy query fails with ClickHouse's own memory error instead of the part being killed. Raise it with **Give it more memory** in its **Settings**.
 - **Its own logs** (queries, metrics, traces) are kept 7 days, and its server log about 100 MB at most.
 - **Users.** It has no `default` user. Each linked part gets its own user and database, as with MariaDB; parts that named the same database in their Compose file share it.
 - **What a linked part gets:** `CLICKHOUSE_URL` (`http://events:8123`), `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE`, and `CLICKHOUSE_DATABASE_URL` with all of them in it (`http://user:password@events:8123/database`, as Plausible reads it). A part that sets any of these itself gets none of them.
 - **Terminal** opens `clickhouse-client`. A statement that deletes data (`DROP`, `TRUNCATE`, `ALTER TABLE … DELETE`, `DROP PARTITION`, `DETACH`) asks first.
 - **Backups** use ClickHouse's own `BACKUP`, counted table by table; see [Backups](/backups/).
 
-Not yet for ClickHouse: version updates, **Numbers**, **Look inside**, connecting from your computer, and moving the data of a ClickHouse that runs as an app into one Stackstead runs. A ClickHouse Stackstead runs starts empty.
+- **Look inside** shows its tables, their rows and columns, and answers a question in SQL (see [Look inside](#look-inside)).
+
+Not yet for ClickHouse: version updates, **Numbers**, connecting from your computer, and moving the data of a ClickHouse that runs as an app into one Stackstead runs. A ClickHouse Stackstead runs starts empty.
 
 ## Change the version
 
@@ -136,7 +138,7 @@ Activity says how it ended: *Updated*, or *Put back* with why. **Not now** hides
 
 A **major** version is tried on a copy first, then upgraded. Owners only.
 
-1. On the app's **Settings** tab, with the database chosen, under **Engine & version**, choose **Try on a copy** and pick the new version.
+1. On the app's **Settings** tab, with the database chosen at the top, under **What runs**, choose **Try on a copy** and pick the new version.
 2. Stackstead restores the newest backup into a hidden copy, upgrades that copy, and compares it with the database. Every table's row count is compared, the read queries are compared, and the time taken is shown. The database itself is not touched.
 3. A difference is a failed try. It names what differed and changes nothing. A passed try lets you choose **Upgrade now**.
 
@@ -168,13 +170,22 @@ For PostgreSQL, **Turn on** in the panel starts tracking slow queries. It restar
 
 ## Look inside
 
-**Look inside** opens the tables, largest first, with their size and rows, and a box for one question in SQL. It reads only. A question runs for at most 30 seconds and shows at most 1,000 rows. Anything that tries to change data is refused in that box, and every question is recorded in Activity.
+**Database**, in the app's menu, opens the app's PostgreSQL and ClickHouse databases that Stackstead runs. With more than one, they are across the top. **Look inside** on a database's part opens the same page. It reads only: anything that tries to change data is refused by the database itself.
 
-Owners can also **Allow changes for 15 minutes**. Stackstead first takes a snapshot of the database, then opens a window of 15 minutes in which you can try a change (rolled back, to see what it does) and run it for real. Each statement and its result are recorded in Activity, and passwords are never recorded. The window ends by itself, or when you choose **End now**. A change to every row needs the table's name typed.
+- **Tables**, largest first, with how many rows each has.
+- **Rows**: the first 500 rows of the table. Search them, sort them by a column, or open one to read it whole. **Read again** reads them afresh.
+- **Structure**: its columns, their types and its primary key.
+- **SQL**: one question. It runs for at most 30 seconds and shows at most 1,000 rows.
+
+Reading a table's rows, and every question, is recorded in Activity; the answers never are. Owners and admins may look inside. For PostgreSQL an admin can allow developers too, in the database's **Settings**, with **Developers may open it from their computer**.
+
+**In ClickHouse**, questions run as a user that can only read, signs in only from inside the part, and may use at most 256 MB, so a question cannot take the memory the app needs. Its server needs a helper from 3.3.0 on, which updates itself.
+
+For PostgreSQL, owners can also **Allow changes for 15 minutes**. Stackstead first takes a snapshot of the database, then opens a window of 15 minutes in which you can try a change (rolled back, to see what it does) and run it for real. Each statement and its result are recorded in Activity, and passwords are never recorded. The window ends by itself, or when you choose **End now**. A change to every row needs the table's name typed.
 
 The snapshot limit is shared: the newest three snapshots are kept across deploys and changes together. Three windows in a row can leave no snapshot from before the last deploy. Take a backup first if that snapshot matters.
 
-**MariaDB and MySQL.** Owners see **Look inside** on the part too, holding only **Allow changes for 15 minutes**. Stackstead takes a fresh backup first and waits for it (a database that follows no backup plan asks before going on without one). Then one `INSERT`, `UPDATE`, `DELETE` or `REPLACE` runs at a time, tried first in a transaction that is rolled back. Schema changes (`ALTER`, `CREATE`, `DROP` and the like) are for the Terminal, since these databases commit them on their own. A statement runs on one line, with no comment and no backslash outside quotes. A database with a table that is not InnoDB refuses changes and names the table, since a change to it could not be rolled back.
+**MariaDB and MySQL.** Owners have them on **Database** too, with only **Allow changes for 15 minutes**; their tables are read in the Terminal. Stackstead takes a fresh backup first and waits for it (a database that follows no backup plan asks before going on without one). Then one `INSERT`, `UPDATE`, `DELETE` or `REPLACE` runs at a time, tried first in a transaction that is rolled back. Schema changes (`ALTER`, `CREATE`, `DROP` and the like) are for the Terminal, since these databases commit them on their own. A statement runs on one line, with no comment and no backslash outside quotes. A database with a table that is not InnoDB refuses changes and names the table, since a change to it could not be rolled back.
 
 ## Users
 
@@ -184,7 +195,7 @@ On an app's first deploy with a new database, the deploy starts the database, ma
 
 The part panel says, for each linked part, whether it signed in and when. Under **Users** on the database's **Settings** tab, each part's user is listed with its sign-in. Only the names show; no password is ever shown.
 
-**MariaDB and MySQL: one database for parts that are one program.** In a MariaDB or MySQL part, each linked part gets a database of its own, named for its user. Parts that are one program, such as a WordPress site's `web` and its `worker`, must read the same tables. When you add an app or import a Compose file, parts whose own variables named the same database (`WORDPRESS_DB_NAME: wordpress` on both) share that database, each still signing in as its own user. For an app added before Stackstead 2.0.9, open the database's **Settings** tab, and under **Who reaches it** choose **Use web's database** on the worker's line (admins and owners). Its user is given web's database at once; deploy the worker so it uses it. Its own database is left as it is.
+**MariaDB and MySQL: one database for parts that are one program.** In a MariaDB or MySQL part, each linked part gets a database of its own, named for its user. Parts that are one program, such as a WordPress site's `web` and its `worker`, must read the same tables. When you add an app or import a Compose file, parts whose own variables named the same database (`WORDPRESS_DB_NAME: wordpress` on both) share that database, each still signing in as its own user. For an app added before Stackstead 2.0.9, open the database's **Settings** tab, and under **Who can use it** choose **Use web's database** on the worker's line (admins and owners). Its user is given web's database at once; deploy the worker so it uses it. Its own database is left as it is.
 
 **Change password** (admins and owners) changes one app's password without cutting the app off. A second user takes over, the app's part is deployed again with the new address (the same image, nothing built, nothing staged), the second user signs in, and the first is removed. The app keeps answering while this happens. If it cannot sign in, it goes back to its first user, and the change says so.
 

@@ -7,6 +7,27 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+An app's settings on one page in plain words, one place to choose a part, and a Database page that opens ClickHouse too. Update with the **Update** button; helpers update themselves.
+
+### New
+
+- **Settings is one page, in plain words** (#2463). What people come to do is first: more memory, an address, a password or key, an earlier version, older data, restart, stop. Under it is every setting, with what few people need folded away for experts. Search finds a setting by its plain name or its technical one.
+- **A part is chosen in one place** (#2463): across the top of **Settings**, **Logs**, **Metrics**, **Terminal**, **Variables** and **Database**. What it changes is right under it, and the part stays chosen as you go between them. On **Logs** a part that wrote errors says how many.
+- **Give it more memory** shows what the part uses now and at its highest, beside sizes that suit it.
+- **A Database page** (#2467) with every PostgreSQL and ClickHouse database of the app at the top: tables, rows, structure and a question in SQL. It only reads. In ClickHouse a question stops after 30 seconds or 256 MB, so it cannot take the app's memory. An AI you allow to read data can ask a ClickHouse database too, with your approval each time.
+
+### Changed
+
+- **Metrics has charts only** (#2463). Choose a stop, a deploy or a point on the chart and **Logs** opens at that moment.
+- **The rules for previews are on Environments**, under **Change** beside the previews. They were in Settings.
+- The app's menu says **Change it** where it said Configuration, with Settings first, and no longer lists the parts.
+
+### Fixes
+
+- **The small graphs are one line again** (#2464) on a server with many containers. Readings came too far apart, so they were drawn as bars.
+
+**What to do:** nothing. Reading ClickHouse needs the 3.3.0 helper on its server, which updates itself after the control server.
+
 ## [3.2.1] - 2026-12-26
 
 Fixes for restores, database upgrades, copies of an environment, cancelled deploys and moves from Dokploy. Update with the **Update** button; helpers update themselves.

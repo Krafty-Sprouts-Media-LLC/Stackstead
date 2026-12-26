@@ -1749,12 +1749,12 @@ func (e *Engine) waitWarnings(ctx context.Context, plans []Plan) []Problem {
 			kind, ok := health[env][n]
 			switch {
 			case !ok:
-				out = append(out, Problem{What: p.Service.Name + "'s Start after names " + n + ", which is no part of this environment, so it does not wait for it",
-					ToDo: "Correct the name in " + p.Service.Name + "'s Settings, Health & restarts.", Warning: true})
+				out = append(out, Problem{What: p.Service.Name + "'s Start it after names " + n + ", which is no part of this environment, so it does not wait for it",
+					ToDo: "Correct the name in " + p.Service.Name + "'s Settings, Checking that it works.", Warning: true})
 			case kind == "stays-up" || kind == "":
 				// No kind saved is stays-up, as Settings.Check makes it.
 				out = append(out, Problem{What: p.Service.Name + " waits for " + n + ", which has no health check, so healthy only means it kept running for 10 seconds",
-					ToDo: "Give " + n + " a health check in its Settings, Health & restarts, so " + p.Service.Name + " starts once it is ready.", Warning: true})
+					ToDo: "Give " + n + " a health check in its Settings, Checking that it works, so " + p.Service.Name + " starts once it is ready.", Warning: true})
 			}
 		}
 	}
@@ -1770,7 +1770,7 @@ func waitLoops(plans []Plan) []Problem {
 	}
 	if loop := WaitLoop(waits); len(loop) > 0 {
 		return []Problem{{What: "Its parts wait for each other to be healthy (" + strings.Join(loop, " waits for ") + ")", Matters: "None of them could ever start.",
-			ToDo: "In Settings, Deploy behaviour, take one of them off another's Start after."}}
+			ToDo: "In one part's Settings, Checking that it works, take another off Start it after."}}
 	}
 	return nil
 }
@@ -2783,7 +2783,7 @@ func releasesOf(ctx context.Context, q db.Querier, ws uuid.UUID, group, service 
 		var note string
 		if g.ReleasePart != "" && !named && len(g.ReleaseCommand) > 0 {
 			note = "the release step names " + g.ReleasePart + ", which is not a part in this deploy, so it runs in " +
-				plans[i].Service.Name + "'s image. If that image cannot run it, change the step in the app's Settings, Deploy behaviour"
+				plans[i].Service.Name + "'s image. If that image cannot run it, change the step in the app's Settings, New versions"
 		}
 		out = append(out, release{cmd: g.ReleaseCommand, before: g.BeforeRelease, after: g.AfterDeploy, plan: plans[i], note: note})
 	}

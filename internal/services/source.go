@@ -389,7 +389,7 @@ func RegisterSourceActions(reg *actions.Registry, repos Repos) {
 					summary += " The deploy group " + g.Name + " now takes its images from " + s.Image + "."
 				case g.ImageRepo != s.Image:
 					summary += " The deploy group " + g.Name + " takes its images from " + g.ImageRepo + ", not " + s.Image +
-						": change its image repository in Deploy behaviour if registry watching should look at " + s.Image + "."
+						": change its image repository in New versions if registry watching should look at " + s.Image + "."
 				}
 			}
 			return actions.Result{

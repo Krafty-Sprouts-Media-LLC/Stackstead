@@ -21,7 +21,7 @@ import (
 )
 
 // ErrInsideForbidden means this person may not look inside this database.
-var ErrInsideForbidden = errors.New("Only owners and admins can look inside this database. An admin can allow developers in the database's settings, under From your computer.") //nolint:staticcheck // a sentence for people
+var ErrInsideForbidden = errors.New("Only owners and admins can look inside this database. An admin can allow developers in the database's Settings: Developers may open it from their computer.") //nolint:staticcheck // a sentence for people
 
 // ErrInsideAdminsOnly is ErrInsideForbidden for ClickHouse, whose settings
 // have no From your computer to allow developers in.
