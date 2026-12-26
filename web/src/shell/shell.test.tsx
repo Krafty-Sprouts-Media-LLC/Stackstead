@@ -593,7 +593,7 @@ describe('the top bar, v10 (redesign/v10 workspace.js top8)', () => {
 })
 
 describe("an app's and a server's own column, v10 (redesign/v10 navigation.js resource82)", () => {
-	it("folds the workspace menu to its strip, and lists the app's sections, the setup ones under Configuration", async () => {
+	it("folds the workspace menu to its strip, and lists the app's sections, the setup ones under Change it", async () => {
 		api('owner')
 		renderAt('/w1/apps/p1/metrics')
 		const column = await screen.findByRole('navigation', { name: 'Customer Portal menu' })
@@ -611,13 +611,13 @@ describe("an app's and a server's own column, v10 (redesign/v10 navigation.js re
 			'Logs',
 			'Terminal',
 			'Files',
+			'Settings',
 			'Environments',
 			'Setup checklist',
 			'Variables',
 			'Addresses',
-			'Settings',
 		])
-		expect(within(column).getByText('Configuration')).toBeInTheDocument()
+		expect(within(column).getByText('Change it')).toBeInTheDocument()
 		// The page's own tabs step aside where the column stands, and stay on a narrow screen.
 		expect(screen.getByRole('navigation', { name: 'App sections' })).toHaveClass('side:hidden')
 		expect(screen.getByRole('navigation', { name: 'Stackstead' })).toHaveAttribute('data-compact', 'true')
@@ -692,9 +692,9 @@ describe("a thing's sections", () => {
 			'Logs',
 			'Terminal',
 			'Files',
+			'Settings',
 			'Variables',
 			'Addresses',
-			'Settings',
 		])
 		// Environments and the Setup checklist are in the column, not in this row.
 		expect(within(tabs).queryByRole('link', { name: 'Environments' })).not.toBeInTheDocument()
@@ -709,28 +709,17 @@ describe("a thing's sections", () => {
 		)
 	})
 
-	it("an app's Settings lists its groups in the column, with the way back", async () => {
+	// #2463: the menu never changes; Settings is one page under it.
+	it("an app's Settings keeps the app's own menu, with Settings lit", async () => {
 		api('owner')
 		renderAt('/w1/apps/p1/settings')
-		const list = await screen.findByRole('list', { name: 'Groups' })
-		expect(
-			within(list)
-				.getAllByRole('link')
-				.map((a) => a.textContent),
-		).toEqual([
-			'General',
-			'Code & build',
-			'Copies & previews',
-			'Deploy behaviour',
-			'Backups',
-			'Notifications',
-			'Manage parts',
-			'Stop or delete Customer Portal',
-		])
-		expect(within(list).getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page')
-		// The app's own sections give way to the way back.
-		expect(screen.queryByRole('navigation', { name: 'App sections' })).not.toBeInTheDocument()
-		expect(screen.getByRole('link', { name: /^Back to / })).toHaveAttribute('href', '/w1/apps/p1')
+		const column = await screen.findByRole('navigation', { name: 'Customer Portal menu' })
+		await waitFor(() =>
+			expect(within(column).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page'),
+		)
+		expect(within(column).getByRole('link', { name: 'Overview' })).toBeInTheDocument()
+		expect(screen.queryByRole('list', { name: 'Groups' })).not.toBeInTheDocument()
+		expect(screen.getByRole('link', { name: 'All apps' })).toHaveAttribute('href', '/w1/apps')
 	})
 
 	// #2197: the page area is one element for every page, so it kept the place of the page before.
@@ -766,8 +755,8 @@ describe("a thing's sections", () => {
 		const long = 'a-very-long-service-name-that-goes-on-and-on-past-sixty-chars'
 		api('owner', {}, long)
 		renderAt('/w1/apps/p1/settings?part=s1&sec=danger')
-		const label = await screen.findByText(`Delete ${long}`)
-		expect(label).toHaveClass('min-w-0')
+		const labels = await screen.findAllByText(`Delete ${long}`)
+		for (const label of labels) expect(label).toHaveClass('min-w-0')
 	})
 })
 

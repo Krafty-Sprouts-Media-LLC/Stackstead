@@ -223,7 +223,9 @@ export const PART_WORDS: Record<string, Words> = {
 export function plain(l: Line, words: Record<string, Words>): Line {
 	const w = words[l.k]
 	if (!w) return l
-	const also = [w.also, l.label === w.label ? undefined : l.label].filter(Boolean).join(', ')
+	// Its old name too, unless one of the two already says it.
+	const said = `${w.label}, ${w.also ?? ''}`.toLowerCase().includes(l.label.toLowerCase())
+	const also = [w.also, said ? undefined : l.label].filter(Boolean).join(', ')
 	return {
 		...l,
 		label: w.label,

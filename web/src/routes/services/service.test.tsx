@@ -491,11 +491,13 @@ describe('service page', () => {
 	it('Deploy behaviour and the part’s Danger zone draw only what is built: no Coming soon', async () => {
 		api('owner')
 		renderAt('/w1/apps/p1/settings?sec=deploys')
-		const deploys = await screen.findByRole('region', { name: 'Deploy behaviour' })
-		expect(within(deploys).getByText('Deploy group')).toBeInTheDocument()
+		const deploys = await screen.findByRole('region', { name: 'New versions' })
+		expect(within(deploys).getByText('Parts that change together')).toBeInTheDocument()
 		// Its lines are on the page, as drawn: the release command and No downtime.
-		expect(within(deploys).getByText('Release command')).toBeInTheDocument()
-		expect(within(deploys).getByRole('switch', { name: 'No downtime' })).toBeInTheDocument()
+		expect(within(deploys).getByText('Command to run before each new version')).toBeInTheDocument()
+		expect(
+			within(deploys).getByRole('switch', { name: 'Change versions without a break' }),
+		).toBeInTheDocument()
 		expect(screen.queryByText('A newer push replaces an older one')).not.toBeInTheDocument()
 		expect(document.body.textContent).not.toContain('Coming soon')
 		cleanup()
@@ -508,19 +510,21 @@ describe('service page', () => {
 	it('Reaching it holds the health check and the ports, and nothing else', async () => {
 		api('developer')
 		renderAt('/w1/apps/p1/settings?part=s1&sec=health')
-		const health = await screen.findByRole('region', { name: 'Health & restarts' })
-		expect(within(health).getByText('Health check path')).toBeInTheDocument()
+		const health = await screen.findByRole('region', { name: 'Checking that it works' })
+		expect(within(health).getByText('Page to open')).toBeInTheDocument()
 		expect(screen.queryByRole('region', { name: 'Parts & resources' })).not.toBeInTheDocument()
 	})
 
-	it('each Setup address opens its own group, and only that one', async () => {
+	it('an address that names a group opens the settings for experts in it, and only in it', async () => {
 		api('developer')
 		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
-		const parts = await screen.findByRole('region', { name: 'Memory, CPU & copies' })
-		expect(within(parts).getByText('Copies')).toBeInTheDocument()
-		// One group a page (redesign/v10 preferences.js); the others are in the column.
-		expect(screen.queryByRole('region', { name: 'Health & restarts' })).not.toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Health & restarts' })).toBeInTheDocument()
+		const size = await screen.findByRole('region', { name: 'Size' })
+		expect(within(size).getByText('Processor')).toBeInTheDocument()
+		expect(within(size).getByText('Also called: CPU limit.')).toBeInTheDocument()
+		const run = screen.getByRole('region', { name: 'How it runs' })
+		expect(within(run).queryByText('Command that starts it')).not.toBeInTheDocument()
+		await userEvent.click(within(run).getByRole('button', { name: /for experts$/ }))
+		expect(within(run).getByText('Command that starts it')).toBeInTheDocument()
 	})
 
 	// #1619: a part says what it books of its server, beside its ceiling.
@@ -528,7 +532,7 @@ describe('service page', () => {
 	it('says nothing is set aside for a part', async () => {
 		api('developer', { [`GET ${W}/services/s1`]: { body: service } })
 		renderAt('/w1/apps/p1/settings?part=s1&sec=size')
-		const parts = await screen.findByRole('region', { name: 'Memory, CPU & copies' })
+		const parts = await screen.findByRole('region', { name: 'Size' })
 		expect(within(parts).queryByText('Set aside on the server')).toBeNull()
 		expect(within(parts).queryByText('Keep its full size')).toBeNull()
 	})
@@ -566,7 +570,7 @@ describe('a service, final review', () => {
 		api('developer')
 		renderAt('/w1/apps/p1/settings?part=s1&sec=run')
 		const jobs = await screen.findByRole('region', { name: 'How it runs' })
-		expect(within(jobs).getByText('Run on a schedule')).toBeInTheDocument()
+		expect(within(jobs).getByText('Run it only at certain times')).toBeInTheDocument()
 		expect(within(jobs).getByText('Not scheduled: kept running')).toBeInTheDocument()
 	})
 })

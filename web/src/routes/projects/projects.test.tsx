@@ -180,13 +180,13 @@ describe('project sections (backups, shared variables, settings)', () => {
 	it('admin renames the app but cannot delete it, owner can', async () => {
 		api('admin', [booking])
 		renderAt('/w1/apps/p1/settings')
-		// Renaming is General's, not the Danger zone's (ruling 2026-11-29).
-		await screen.findByRole('region', { name: 'General' })
-		expect(screen.getByRole('textbox', { name: 'App name' })).toBeEnabled()
+		// Renaming is About this app's, not Delete's (ruling 2026-11-29).
+		const about = await screen.findByRole('region', { name: 'About this app' })
+		expect(within(about).getByRole('button', { name: 'Change Name' })).toBeEnabled()
 		cleanup()
 		renderAt('/w1/apps/p1/settings?sec=danger')
 		const danger = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
-		expect(within(danger).queryByRole('textbox', { name: 'App name' })).not.toBeInTheDocument()
+		expect(within(danger).queryByRole('button', { name: 'Change Name' })).not.toBeInTheDocument()
 		const line = document.getElementById('set-deleteApp') as HTMLElement
 		expect(within(line).getByRole('button', { name: 'Delete' })).toBeDisabled()
 	})
@@ -227,11 +227,11 @@ describe('project sections (backups, shared variables, settings)', () => {
 		// The part has its own Settings, picked beside The app: its own Name and its own Delete.
 		renderAt('/w1/apps/p1/settings?part=app')
 		const run = await screen.findByRole('region', { name: 'How it runs' })
-		expect(within(run).getByText('Name')).toBeInTheDocument()
+		expect(within(run).getByText('Its name')).toBeInTheDocument()
 		cleanup()
 		renderAt('/w1/apps/p1/settings?part=app&sec=danger')
 		const own = await screen.findByRole('region', { name: /^(Stop|Delete)/ })
-		expect(within(own).getByText('Delete app')).toBeInTheDocument()
+		expect(own.querySelector('#set-deletePart')).toHaveTextContent('Delete app')
 		expect(own.textContent).not.toContain('Delete Booking')
 		// Its confirm dialog names the part as a part, not "Delete app?" (#1026).
 		await userEvent.click(within(own).getByRole('button', { name: 'Delete' }))
@@ -460,7 +460,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 			},
 		})
 		renderAt('/w1/apps/p1/settings?sec=notify')
-		const sec = await screen.findByRole('region', { name: 'Notifications' })
+		const sec = await screen.findByRole('region', { name: 'Tell me when' })
 		expect(
 			await within(sec).findByText(/An outage of Booking reaches the Telegram chat Ops/),
 		).toBeInTheDocument()
@@ -469,7 +469,7 @@ describe('project sections (backups, shared variables, settings)', () => {
 		expect(within(sec).getByText('bea@example.com')).toBeInTheDocument()
 		expect(within(sec).getByRole('combobox', { name: 'staging copy' })).toHaveValue('quiet')
 
-		await userEvent.click(within(sec).getByRole('switch', { name: 'This app matters less' }))
+		await userEvent.click(within(sec).getByRole('switch', { name: 'It can wait for the morning' }))
 		await waitFor(() => expect(put).toEqual({ mattersLess: true }))
 		await userEvent.selectOptions(within(sec).getByRole('combobox', { name: 'staging copy' }), 'loud')
 		await waitFor(() => expect(put).toEqual({ loudEnvIds: ['e2'] }))

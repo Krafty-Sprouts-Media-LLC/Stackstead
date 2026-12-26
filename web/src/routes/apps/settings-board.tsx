@@ -156,11 +156,8 @@ function Group({ sec, named }: { sec: SettingsSection; named: boolean }) {
 	)
 }
 
-/** An expert's line says what developers call it too. */
-const withName = (l: Line): Line =>
-	l.also && (l.hint == null || typeof l.hint === 'string')
-		? { ...l, hint: `${l.hint ? `${l.hint} ` : ''}Also called: ${l.also}.` }
-		: l
+/** An expert's line says what developers call it too, unless it has a note of its own. */
+const withName = (l: Line): Line => (l.also && !l.note ? { ...l, note: `Also called: ${l.also}.` } : l)
 
 /** The page. */
 export function SettingsBoard({
