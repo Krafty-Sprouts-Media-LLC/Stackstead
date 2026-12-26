@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.2.1] - 2026-12-26
+
+Fixes for restores, database upgrades, copies of an environment, cancelled deploys and moves from Dokploy. Update with the **Update** button; helpers update themselves.
+
 ### Fixes
 
 - **Restoring only a database's settings leaves its data alone** (#2270). It moved the live database to a new, empty volume. The restored settings also no longer name an older volume or version than the one it runs on.
