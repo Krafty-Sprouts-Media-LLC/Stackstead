@@ -1,6 +1,6 @@
 # 3.2.0: the AI acts, and asks first
 
-A clickable drawing of the AI pages, on the v10 drawing. Sample data only. The owner approved it on 2026-12-26, and said not to build it yet.
+A clickable drawing of the AI pages, on the v10 drawing. Sample data only. The owner approved it on 2026-12-26. It is built in 3.2.0.
 
 Open `index.html`. Change `ai.js` or `ai.css`, then run `node redesign/3-2-0-ai/build.cjs`.
 

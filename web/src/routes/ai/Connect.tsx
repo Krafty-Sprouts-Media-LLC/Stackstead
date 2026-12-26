@@ -57,7 +57,7 @@ export function guideFor(kind: Kind, way: 'signin' | 'key', address: string, key
 			return {
 				only: 'signin',
 				steps: [
-					'In Claude, open Settings, Connectors, and add a custom connector.',
+					'In Claude, open Settings, Connectors, and choose Add custom connector.',
 					'Name it Stackstead and paste the address above.',
 					'Connect it. Stackstead opens and asks what Claude may do.',
 				],
@@ -66,8 +66,8 @@ export function guideFor(kind: Kind, way: 'signin' | 'key', address: string, key
 			return {
 				only: 'signin',
 				steps: [
-					'In ChatGPT, turn on developer mode in the settings for apps and connectors.',
-					'Create a connector, name it Stackstead and paste the address above.',
+					'In ChatGPT, open Settings and turn on Developer mode.',
+					'Create an app (some versions say connector), name it Stackstead and paste the address above.',
 					'Sign in. Stackstead opens and asks what ChatGPT may do.',
 				],
 			}
@@ -89,9 +89,12 @@ export function guideFor(kind: Kind, way: 'signin' | 'key', address: string, key
 		case 'codex':
 			return signin
 				? {
-						steps: ['Run these in your terminal. The second opens Stackstead to sign in.'],
-						file: 'Terminal',
-						code: `codex mcp add stackstead --url ${address}\ncodex mcp login stackstead`,
+						steps: [
+							'Add this to ~/.codex/config.toml.',
+							'Run codex mcp login stackstead in your terminal. It opens Stackstead to sign in.',
+						],
+						file: 'config.toml',
+						code: `[mcp_servers.stackstead]\nurl = "${address}"`,
 					}
 				: {
 						steps: ['Add this to ~/.codex/config.toml, and set STACKSTEAD_KEY to your key where Codex runs.'],

@@ -234,7 +234,7 @@ describe('Connect', () => {
 		expect(await screen.findByText(ADDRESS)).toBeVisible()
 		expect(screen.getByText(`claude mcp add --transport http stackstead ${ADDRESS}`)).toBeVisible()
 		await userEvent.click(screen.getByRole('radio', { name: /^Claude ?Web/ }))
-		expect(screen.getByText(/add a custom connector/)).toBeVisible()
+		expect(screen.getByText(/Add custom connector/)).toBeVisible()
 		// It only signs in: a key is not offered.
 		expect(screen.queryByRole('radio', { name: 'Use a key' })).toBeNull()
 		for (const k of ['claude-code', 'cursor', 'vscode'] as const) {

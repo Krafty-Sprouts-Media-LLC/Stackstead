@@ -9,7 +9,7 @@ description: Let Claude, ChatGPT, Claude Code, Codex, Cursor or another MCP clie
 
 - You are a **member** of the workspace. To turn AI clients on or off you need to be an **owner or admin**.
 - The client supports MCP over streamable HTTP. Claude, ChatGPT, Claude Code, Codex, Cursor and VS Code do.
-- For Claude and ChatGPT on the web, your control server must be reachable from the internet over HTTPS.
+- For Claude and ChatGPT on the web, your control server must be reachable from the internet over HTTPS, at an address without a port.
 - AI clients must be on for the installation. They are to begin with; an instance admin can turn them off under **Control server**, **Settings**.
 
 ## Turn AI clients on
