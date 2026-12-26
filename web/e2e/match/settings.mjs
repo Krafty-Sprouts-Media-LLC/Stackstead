@@ -51,20 +51,6 @@ const FIELD = [
 	{ name: 'field-help', draw: '.field82 p', data: LINE },
 	{ name: 'field-value', draw: '.field82 .value82', data: LINE },
 ]
-/** The column, on a wide screen: on a phone it is the menu that slides in. */
-const COLUMN = [
-	{ name: 'own', draw: '.own83', data: 'whose settings, and which groups the app has' },
-	{ name: 'local-h', draw: '.prefnav82 h3', data: 'whose parts they are' },
-	{ name: 'item-on', draw: '.prefnav82 [aria-current="page"]', live: 'aside [data-match="item-on"]' },
-]
-const PHONE = { name: 'mobileprefs', draw: '.mobileprefs82' }
-
-const at = (live) => async (p) => {
-	const ws = new URL(p.url()).pathname.split('/')[1]
-	await p.goto(`${new URL(p.url()).origin}/${ws}${live}`)
-	await p.waitForSelector('[data-match="groupcard"]', { timeout: 30000 })
-	await p.waitForTimeout(800)
-}
 
 const page = (name, drawn, live, elements, states = [], deliberate = {}) => ({
 	name,
@@ -77,37 +63,37 @@ const page = (name, drawn, live, elements, states = [], deliberate = {}) => ({
 	deliberate: { ...SHARED, ...deliberate },
 })
 
-export const appSettings = page(
-	'settings',
-	'app/telema/settings',
-	'/apps/telema/settings',
-	[
-		...HEAD,
-		...CARD,
-		{ name: 'edit', draw: '.edit82', data: LINE, skip: WIDTH },
-		{ name: 'edit-foot', draw: '.edit82 footer' },
-		{ name: 'context', draw: '.context82', data: SEED },
-		{ name: 'context-link', draw: '.context82 a', data: SEED },
-		{ name: 'paths', draw: '.paths82', data: SEED },
-		{ name: 'paths-row', draw: '.paths82 > a', data: SEED, skip: WIDTH },
+/** An app's settings: one page, held to the drawing approved for it (redesign/app-settings, #2463). */
+export const appSettings = {
+	name: 'settings',
+	drawing: 'app-settings',
+	draw: '#/app/telema/settings',
+	live: '/apps/telema/settings',
+	prepareLive: (p) => p.waitForSelector('[data-match="group"]', { timeout: 30000 }),
+	elements: [
+		// The choice of a part, which Logs, Metrics, Terminal, Variables and Database have too.
+		{ name: 'part-bar', draw: '.bar47', data: SEED, skip: WIDTH },
+		{ name: 'part-choice-on', draw: '.bar47 [aria-pressed=true]', data: SEED },
+		{ name: 'part-choice', draw: '.bar47 [aria-pressed=false]', data: SEED },
+		{ name: 'tasks', draw: '.do47', data: 'what can be done follows the app and the person', skip: WIDTH },
+		{ name: 'task', draw: '.do47 button', data: 'its words follow the app' },
+		{ name: 'group', draw: '.group47', data: LINE },
+		{ name: 'group-head', draw: '.group47 > header', data: LINE },
 	],
-	[
-		{ name: 'column', widths: [1440], elements: COLUMN },
-		{ name: 'menu', widths: [390], elements: [PHONE] },
-		{
-			name: 'code',
-			draw: '#/app/telema/settings/code',
-			prepareLive: at('/apps/telema/settings?sec=code'),
-			elements: [...CARD, ...FIELD],
-		},
-		{
-			name: 'danger',
-			draw: '#/app/telema/settings/danger',
-			prepareLive: at('/apps/telema/settings?sec=danger'),
-			elements: [...CARD, { name: 'caution', draw: '.caution82', data: 'it names the app’s parts' }],
-		},
-	],
-)
+	deliberate: {
+		...moves('part-choice-on'),
+		...moves('part-choice'),
+		...moves('task'),
+		'part-bar margin-top':
+			"the page's heading holds the space over it, the same on every page with the choice",
+		'part-choice-on box-shadow': 'the ring is an outline here, so it also shows with forced colours',
+		...each(
+			'group-head',
+			['border-bottom-width', 'min-height'],
+			'its line is under the heading, where the drawing puts it over the first setting',
+		),
+	},
+}
 
 export const wsSettings = page('ws-settings', 'settings', '/settings', [...HEAD, ...CARD])
 

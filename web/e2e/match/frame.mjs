@@ -43,7 +43,7 @@ export const frame = {
 		{ name: 'switch', data: SEED, draw: '.local82 .switch82' },
 		{ name: 'item', draw: '.local82 .item82:not([aria-current]):not(.part82)' },
 		{ name: 'item-on', data: SEED, draw: '.local82 .item82[aria-current="page"]' },
-		{ name: 'local-h', draw: '.local82 h3' },
+		{ name: 'local-h', data: 'it says "Change it" since #2463 (redesign/app-settings)', draw: '.local82 h3' },
 		{ name: 'host', data: SEED, draw: '.local82 .host82' },
 		// The top bar.
 		{ name: 'top', data: SEED, draw: '.top' },

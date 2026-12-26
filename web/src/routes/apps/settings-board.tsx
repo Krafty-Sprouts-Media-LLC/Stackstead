@@ -105,7 +105,10 @@ function Group({ sec, named }: { sec: SettingsSection; named: boolean }) {
 				sec.danger ? 'border-err-line' : 'border-line',
 			)}
 		>
-			<header className="flex min-h-15.25 flex-wrap items-center gap-2 border-b border-line px-5.5 py-3.75 max-page:px-4">
+			<header
+				data-match="group-head"
+				className="flex min-h-16.25 flex-wrap items-center justify-between gap-2.5 border-b border-line px-5.5 max-page:min-h-14.25 max-page:px-4"
+			>
 				<h2
 					className={cn(
 						'flex min-w-0 items-center gap-2.25 text-h2 font-panel tracking-panel',
