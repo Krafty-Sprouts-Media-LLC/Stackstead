@@ -58,6 +58,51 @@ func TestRestartCountRiseIsADeath(t *testing.T) {
 	}
 }
 
+// #2461: a new copy that restarts seven times before the helper first looks at
+// it. Each is a stop, with its own time: the control server keeps one for a
+// part, a copy and a time, so seven at one time would be one.
+func TestACopyThatCrashesBeforeTheFirstLookIsCounted(t *testing.T) {
+	for _, events := range []bool{true, false} {
+		f := newFakeDocker()
+		r := newReconciler(t, f, t.TempDir())
+		web := svc("aaaaaaaa-0000", "web:v1", 1)
+		if err := r.Apply(context.Background(), desired(1, web)); err != nil {
+			t.Fatal(err)
+		}
+		name := proto.ContainerName(web, 1)
+		f.mu.Lock()
+		f.containers[name].CreatedAt = time.Now()
+		f.containers[name].Restarts = 7
+		f.mu.Unlock()
+		if events {
+			for i := range 7 {
+				r.Exited(docker.Exit{Container: name, ServiceID: web.ID, At: time.Now().Add(time.Duration(i-10) * time.Second), ExitCode: 70 + i})
+			}
+		}
+		if err := r.Heal(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		d := r.TakeDeaths()
+		times := map[time.Time]bool{}
+		for i, x := range d {
+			times[x.At] = true
+			if events && x.ExitCode != 70+i {
+				t.Errorf("stop %d ended with %d, want %d", i, x.ExitCode, 70+i)
+			}
+		}
+		if len(d) != 7 || len(times) != 7 {
+			t.Fatalf("events %v: %d stops at %d times, want 7 at 7", events, len(d), len(times))
+		}
+		// Looked at again, none is counted twice.
+		if err := r.Heal(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if d := r.TakeDeaths(); len(d) != 0 {
+			t.Fatalf("counted again: %+v", d)
+		}
+	}
+}
+
 func TestSampleCarriesContainers(t *testing.T) {
 	f := newFakeDocker()
 	r := newReconciler(t, f, t.TempDir())

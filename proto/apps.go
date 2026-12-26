@@ -367,10 +367,13 @@ type ContainerState struct {
 	// 200 characters (HealthLine), sent only while unhealthy (#1340).
 	HealthOutput string    `json:"healthOutput,omitempty"`
 	StartedAt    time.Time `json:"startedAt"`
-	Restarts     int       `json:"restarts"`
-	ExitCode     int       `json:"exitCode,omitempty"` // the last exit's code
-	CPUPercent   float64   `json:"cpuPercent"`
-	MemoryBytes  int64     `json:"memoryBytes"`
+	// CreatedAt is when Docker made the copy; a restart keeps it. The helper's
+	// own, not sent.
+	CreatedAt   time.Time `json:"-"`
+	Restarts    int       `json:"restarts"`
+	ExitCode    int       `json:"exitCode,omitempty"` // the last exit's code
+	CPUPercent  float64   `json:"cpuPercent"`
+	MemoryBytes int64     `json:"memoryBytes"`
 	// UsageUnknown says the numbers above were not read in time: they are not zeros (#1953).
 	UsageUnknown bool  `json:"usageUnknown,omitempty"`
 	ListensOn    []int `json:"listensOn,omitempty"` // TCP ports the process opened

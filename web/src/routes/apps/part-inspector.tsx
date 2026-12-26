@@ -22,11 +22,13 @@ import { fmt, PartIcon, partState, peakLine } from '@/routes/apps/parts-map'
 const BTN = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'border-line-strong bg-surface')
 
 /** One line of the part's figures. */
-function Row({ name, children }: { name: string; children: React.ReactNode }) {
+function Row({ name, under, children }: { name: string; under?: string | null; children: React.ReactNode }) {
 	return (
 		<div className="flex flex-wrap items-baseline justify-between gap-x-2.25 border-b border-line py-2.75 text-more">
 			<dt className="text-ink-3">{name}</dt>
 			<dd className="font-semibold tabular-nums">{children}</dd>
+			{/* A second line of the same figure: over the row's border, never across it (#2462). */}
+			{under && <dd className="mt-0.5 basis-full text-fine text-ink-3">{under}</dd>}
 		</div>
 	)
 }
@@ -108,10 +110,9 @@ export function PartInspector({
 				) : job ? null : (
 					<>
 						<Row name="CPU">{sampled ? `${Math.round(part.cpuPct ?? 0)}%` : <NotRead />}</Row>
-						<Row name="Memory">{sampled || part.memBytes ? memory : <NotRead />}</Row>
-						{peakLine(part) && (
-							<p className="-mt-1.5 border-b border-line pb-2 text-fine text-ink-3">{peakLine(part)}</p>
-						)}
+						<Row name="Memory" under={peakLine(part)}>
+							{sampled || part.memBytes ? memory : <NotRead />}
+						</Row>
 						<Row name="Stopped, last 24 h">
 							{day.data ? day.data.deaths.length : day.isError ? 'Could not be read' : <Looking />}
 						</Row>
