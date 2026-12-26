@@ -30,6 +30,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/moves"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/selfupdate"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
@@ -325,10 +326,12 @@ func (e *Engine) Steps() *Steps { return e.steps }
 // an app part's STACKSTEAD_PANEL_URL. The Variables list shows these, so it
 // says what a deploy would set.
 func (e *Engine) Automatic(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
-	return e.automatic(ctx, q, s)
+	return e.automatic(ctx, q, s, s.Settings)
 }
 
-func (e *Engine) automatic(ctx context.Context, q db.Querier, s services.Service) (map[string]variables.Automatic, error) {
+// automatic is Automatic for the settings the part runs or will run with,
+// which say whether it updates its own app.
+func (e *Engine) automatic(ctx context.Context, q db.Querier, s services.Service, st services.Settings) (map[string]variables.Automatic, error) {
 	var out map[string]variables.Automatic
 	if e.d.Automatic != nil {
 		var err error
@@ -344,6 +347,20 @@ func (e *Engine) automatic(ctx context.Context, q db.Querier, s services.Service
 				out = map[string]variables.Automatic{}
 			}
 			out[variables.PanelURL] = variables.Automatic{Value: u}
+		}
+	}
+	// Its own deploy token, for a part that updates its app (#2473). A pull
+	// request's preview runs code nobody has taken yet, so it never gets one.
+	if u := st.SelfUpdate; u != nil && s.Kind != services.KindDatabase && e.d.Box != nil {
+		var preview bool
+		if err := q.QueryRow(ctx, `select pull_request is not null from environments where id = $1`, s.EnvironmentID).Scan(&preview); err != nil {
+			return nil, err
+		}
+		if !preview {
+			if out == nil {
+				out = map[string]variables.Automatic{}
+			}
+			out[u.Variable] = variables.Automatic{Value: selfupdate.Token(e.d.Box, s.ID, u.Key), Secret: true}
 		}
 	}
 	return out, nil
@@ -1449,7 +1466,7 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 				snap.Tag += "@" + d
 			}
 		}
-		auto, err := e.automatic(variables.ForDeploy(ctx, which), q, s)
+		auto, err := e.automatic(variables.ForDeploy(ctx, which), q, s, snap.Settings)
 		if err != nil {
 			return nil, err
 		}
@@ -2181,7 +2198,7 @@ func (r *deployRun) steps(ctx context.Context) error {
 	// made again, so a variable staged since the deploy began does not enter
 	// it (#1873).
 	refreshAddress := func(p Plan, step string) error {
-		auto, err := e.automatic(variables.ForDeploy(databases.TrustForDeploy(ctx), p.Reads), e.d.Pool, p.Service)
+		auto, err := e.automatic(variables.ForDeploy(databases.TrustForDeploy(ctx), p.Reads), e.d.Pool, p.Service, p.Service.Settings)
 		if err != nil {
 			e.d.Logf("deployment %s: reading %s's database address again: %v", d.ID, p.Service.Name, err)
 			return stepError{step, "Stackstead could not read " + p.Service.Name + "'s database address again after making its database user. Nothing live changed; deploy again."}

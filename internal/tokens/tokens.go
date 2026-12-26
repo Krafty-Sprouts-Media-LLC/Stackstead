@@ -62,6 +62,9 @@ type Token struct {
 	// OwnerEmail is its owner's sign-in address, filled in by List only
 	// (#115): the token list is the only place it shows.
 	OwnerEmail string `json:"ownerEmail,omitempty"`
+	// OfApp is the own token of a part that updates its app
+	// (internal/selfupdate), which nobody made and no row keeps.
+	OfApp bool `json:"-"`
 }
 
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
