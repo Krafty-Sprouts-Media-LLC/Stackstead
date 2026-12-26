@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
 
 func TestPartRole(t *testing.T) {
@@ -26,8 +28,8 @@ func TestPartRole(t *testing.T) {
 		{"app", "", "clickhouse/clickhouse-server", "", "clickhouse", "database", 8123},
 	}
 	for _, c := range cases {
-		if got := partRole(c.kind, c.port, c.schedule, c.image, c.engine, c.name); got != c.want {
-			t.Errorf("partRole(%q, %d, %q, %q, %q, %q) = %q, want %q", c.kind, c.port, c.schedule, c.image, c.engine, c.name, got, c.want)
+		if got := services.Role(c.kind, c.port, c.schedule, c.image, c.engine, c.name); got != c.want {
+			t.Errorf("Role(%q, %d, %q, %q, %q, %q) = %q, want %q", c.kind, c.port, c.schedule, c.image, c.engine, c.name, got, c.want)
 		}
 	}
 }
@@ -43,6 +45,12 @@ func TestStorageVar(t *testing.T) {
 		"DATABASE_URL":     "",
 		"ENDPOINT":         "",
 		"BUCKETLIST_TOKEN": "",
+		// Details of a bucket name none (#2450).
+		"MEDIA_BUCKET":               storageGeneric,
+		"MEDIA_BUCKET_ENDPOINT":      storageGeneric,
+		"MEDIA_BUCKET_REGION":        "",
+		"MEDIA_BUCKET_ACCESS_KEY_ID": "",
+		"MEDIA_BUCKET_URL":           "",
 	}
 	for name, want := range cases {
 		got, ok := storageVar(name)
@@ -60,7 +68,7 @@ func TestOutsideParts(t *testing.T) {
 
 	// A bucket set for the whole environment: every part that runs code reaches it.
 	parts := []mapPart{web, worker, pg}
-	out := outsideParts(env, parts, []mapVar{{name: "R2_BUCKET"}})
+	out := outsideParts(env, parts, map[uuid.UUID][]string{web.ID: {"R2_BUCKET"}, worker.ID: {"R2_BUCKET"}})
 	if len(out) != 1 || !out[0].Outside || out[0].Where != "Cloudflare R2, off the server" || out[0].Kind != "outside" {
 		t.Fatalf("outside = %+v", out)
 	}
@@ -68,22 +76,22 @@ func TestOutsideParts(t *testing.T) {
 		t.Fatalf("reaches = %v %v %v", parts[0].Reaches, parts[1].Reaches, parts[2].Reaches)
 	}
 	// The same id every time, so the page keeps its selection.
-	if again := outsideParts(env, []mapPart{web}, []mapVar{{name: "R2_BUCKET"}}); again[0].ID != out[0].ID {
+	if again := outsideParts(env, []mapPart{web}, map[uuid.UUID][]string{web.ID: {"R2_BUCKET"}}); again[0].ID != out[0].ID {
 		t.Fatal("the outside part's id changed")
 	}
 	// Set on one part only: only that part reaches it.
 	parts = []mapPart{web, worker}
-	outsideParts(env, parts, []mapVar{{service: &worker.ID, name: "S3_BUCKET"}})
+	outsideParts(env, parts, map[uuid.UUID][]string{worker.ID: {"S3_BUCKET"}})
 	if len(parts[0].Reaches) != 0 || len(parts[1].Reaches) != 1 {
 		t.Fatalf("one part's bucket: reaches = %v %v", parts[0].Reaches, parts[1].Reaches)
 	}
 	// The app keeps its files on the server: the variables point there.
 	files := mapPart{ID: uuid.New(), Kind: "app", Role: "files"}
-	if out := outsideParts(env, []mapPart{web, files}, []mapVar{{name: "S3_BUCKET"}}); out != nil {
+	if out := outsideParts(env, []mapPart{web, files}, map[uuid.UUID][]string{web.ID: {"S3_BUCKET"}}); out != nil {
 		t.Fatalf("with its own file store = %+v", out)
 	}
 	// No storage variable, nothing outside.
-	if out := outsideParts(env, []mapPart{web}, []mapVar{{name: "DATABASE_URL"}}); out != nil {
+	if out := outsideParts(env, []mapPart{web}, nil); out != nil {
 		t.Fatalf("no storage = %+v", out)
 	}
 }

@@ -7,6 +7,17 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.1.10] - 2026-12-26
+
+The .env file shows every variable, and an app's page shows its own storage and version. Update with the **Update** button; helpers update themselves.
+
+### Fixes
+
+- **The .env file shows every variable** (#2449). With every part picked it was empty when the variables went to some parts only, as in most apps with several parts. It is now grouped by where each variable goes, and saving keeps each there.
+- **A pasted .env leaves names already there alone** (#2315), whichever parts they go to, and **a variable kept as a file stays one** (#2314) when its value is changed in the .env file or by typing its name again.
+- **The picture of an app shows storage off the server only when a bucket is filled in** (#2450). Empty storage settings, as in every Teme app that keeps its files on the server, counted before.
+- **An app's version is its own** (#2451), never that of a search engine, cache or file store deployed with it. Earlier deploys are corrected too.
+
 ## [3.1.9] - 2026-12-25
 
 www sends visitors to your site, and the Overview says how the last backups went. Update with the **Update** button; helpers update themselves.
