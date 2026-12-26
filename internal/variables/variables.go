@@ -22,6 +22,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/secrets"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/selfupdate"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -962,6 +963,12 @@ func secretValues(ctx context.Context, q db.Querier, box *secrets.Box, wsID, ser
 			}
 		}
 	}
+	// The deploy tokens of parts that update their app (#2473).
+	tokens, err := selfupdate.Values(ctx, q, box, envID)
+	if err != nil {
+		return nil, err
+	}
+	values = append(values, tokens...)
 	own, err := ownNames(ctx, q, wsID, envID)
 	if err != nil {
 		return nil, err

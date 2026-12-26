@@ -58,6 +58,13 @@ func text(raw json.RawMessage) string {
 	return string(raw)
 }
 
+func selfUpdateText(u *services.SelfUpdate) string {
+	if u == nil {
+		return ""
+	}
+	return u.Variable
+}
+
 func fields(s services.Settings) map[string]json.RawMessage {
 	b, _ := json.Marshal(s)
 	m := map[string]json.RawMessage{}
@@ -78,6 +85,10 @@ func SettingChanges(before, after services.Settings) []StagedChange {
 			continue
 		}
 		c := StagedChange{Kind: KindSettings, Target: k, Change: "changed", Before: text(l), After: text(n)}
+		if k == "selfUpdate" {
+			// The variable it reads says it; its key means nothing to a person.
+			c.Before, c.After = selfUpdateText(before.SelfUpdate), selfUpdateText(after.SelfUpdate)
+		}
 		switch {
 		case l == nil:
 			c.Change = "added"

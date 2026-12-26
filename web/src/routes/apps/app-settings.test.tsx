@@ -258,6 +258,50 @@ describe("an app's Settings on one page", () => {
 		expect(await stuck.findByRole('button', { name: 'It is writable again…' })).toBeEnabled()
 	})
 
+	// #2473: an app with an Update button of its own; nobody makes or pastes a token.
+	it('an app may update itself with one of its parts, one at a time', async () => {
+		const own = (s: typeof web, settings = {}) => ({
+			...full(s, { ...SETTINGS, ...settings }),
+			source: { active: 'registry', git: {} },
+		})
+		const site = { ...web, image: 'ghcr.io/temecms/teme' }
+		const updater = { ...site, id: 'v3', name: 'updater' }
+		const reply = { body: { ok: true } }
+		const calls = api([site, updater, db], {
+			[`GET ${W}/services/v1`]: { body: own(site) },
+			[`GET ${W}/services/v3`]: { body: own(updater) },
+			[`PATCH ${W}/services/v3/settings`]: reply,
+		})
+		renderAt('/w1/apps/telema/settings')
+		const pick = await screen.findByRole('combobox', { name: 'This app may update itself' })
+		await userEvent.selectOptions(pick, 'Yes, with updater')
+		const sent = (c: typeof calls) =>
+			c.filter((x) => x.method === 'PATCH').map((x) => [x.path.split('/').at(-2), x.body])
+		await waitFor(() =>
+			expect(sent(calls)).toEqual([
+				['v3', { settings: { selfUpdate: { variable: 'TEME_STACKSTEAD_TOKEN' } } }],
+			]),
+		)
+		cleanup()
+		// Moved to another part, the one before stops, and the name is kept.
+		const again = api([site, updater, db], {
+			[`GET ${W}/services/v1`]: { body: own(site) },
+			[`GET ${W}/services/v3`]: { body: own(updater, { selfUpdate: { variable: 'MY_TOKEN' } }) },
+			[`PATCH ${W}/services/v1/settings`]: reply,
+			[`PATCH ${W}/services/v3/settings`]: reply,
+		})
+		renderAt('/w1/apps/telema/settings')
+		const now = await screen.findByRole('combobox', { name: 'This app may update itself' })
+		await waitFor(() => expect(now).toHaveDisplayValue('Yes, with updater'))
+		await userEvent.selectOptions(now, 'Yes, with Web')
+		await waitFor(() =>
+			expect(sent(again)).toEqual([
+				['v3', { settings: { selfUpdate: null } }],
+				['v1', { settings: { selfUpdate: { variable: 'MY_TOKEN' } } }],
+			]),
+		)
+	})
+
 	it('what people come to do is first: some of it opens the page that has it', async () => {
 		api([web, db])
 		renderAt('/w1/apps/telema/settings')

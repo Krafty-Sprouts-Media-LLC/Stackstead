@@ -53,6 +53,7 @@ const SETTING_WORDS: Record<string, string> = {
 	stopGrace: 'Time to finish before stopping',
 	oneCopyAtATime: 'No downtime',
 	schedule: 'Run on a schedule',
+	selfUpdate: 'This app may update itself',
 	tag: 'Version (tag)',
 	image: 'Image',
 }

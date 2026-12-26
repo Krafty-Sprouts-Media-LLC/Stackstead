@@ -875,6 +875,9 @@ const SAYS: Record<'app' | PartKind, Record<string, string>> = {
 const said = (kind: 'app' | PartKind, secs: SettingsSection[]): SettingsSection[] =>
 	secs.map((x) => (SAYS[kind][x.id] ? { ...x, tip: SAYS[kind][x.id] } : x))
 
+/** The variable an image Stackstead knows reads its deploy token from; empty takes Stackstead's own name for it. */
+const readsFrom = (image: string) => (/(^|\/)temecms\/teme$/.test(image) ? 'TEME_STACKSTEAD_TOKEN' : '')
+
 /** An app's Settings, on the app or on one of its parts. */
 export function AppSettingsPane({
 	p,
@@ -1251,11 +1254,60 @@ export function AppSettingsPane({
 				: []
 		}),
 	]
+	// An app with an Update button of its own (#2473): the part that updates it gets a deploy token
+	// for this app only, from Stackstead. A part built from Git deploys on push, so it is not offered.
+	const canUpdate = all.filter((x) => x.kind !== 'database' && x.source?.active !== 'git')
+	const updating = canUpdate.find((x) => x.settings.selfUpdate)
+	const setSelf = (id: string, u: { variable: string } | null) =>
+		api(`${wsPath(w.id)}/services/${id}/settings`, { method: 'PATCH', body: { settings: { selfUpdate: u } } })
+	const selfLines: Line[] =
+		canUpdate.length === 0 || env.pullRequest != null
+			? []
+			: [
+					{
+						k: 'self',
+						label: 'This app may update itself',
+						type: 'pick',
+						value: updating?.id ?? '',
+						opts: [['', 'No'], ...canUpdate.map((x): [string, string] => [x.id, `Yes, with ${x.name}`])],
+						apply: 'deploy',
+						readonly: dev ? undefined : 'A developer, admin or owner changes it.',
+						tip: 'For an app with its own Update button. The part you choose gets a key that can deploy this app and nothing else. Nobody copies it, and it ends as soon as you choose No.',
+						save: async (x) => {
+							const to = canUpdate.find((y) => y.id === x)
+							// One part updates the app: the one before stops first.
+							if (updating && updating.id !== to?.id) await setSelf(updating.id, null)
+							if (to && to.id !== updating?.id)
+								await setSelf(to.id, {
+									variable: updating?.settings.selfUpdate?.variable ?? readsFrom(to.image),
+								})
+							await refresh(w.id, undefined, env.id)
+						},
+					},
+					...(updating
+						? [
+								{
+									k: 'selfVar',
+									label: 'Deploy token variable',
+									type: 'text',
+									mono: true,
+									value: updating.settings.selfUpdate?.variable ?? '',
+									apply: 'deploy',
+									readonly: dev ? undefined : 'A developer, admin or owner changes it.',
+									tip: `The variable ${updating.name} reads its key from. One you set yourself under the same name is used instead.`,
+									save: async (x) => {
+										await setSelf(updating.id, { variable: String(x).trim() })
+										await refresh(w.id, updating.id, env.id)
+									},
+								} satisfies Line,
+							]
+						: []),
+				]
 	// Copies of the app and the rules for previews are on Environments, their one home (#2463).
 	const appSections: SettingsSection[] = [
 		...general(),
 		...group('code', 'Code & build', GitBranchIcon, buildLines?.code ?? []),
-		...group('deploys', 'Deploy behaviour', RocketIcon, buildLines?.deploys ?? []),
+		...group('deploys', 'Deploy behaviour', RocketIcon, [...selfLines, ...(buildLines?.deploys ?? [])]),
 		...group('backups', 'Backups', ShieldIcon, backupLines),
 		...group('notify', 'Notifications', BellIcon, notify),
 		...dangerGroup,

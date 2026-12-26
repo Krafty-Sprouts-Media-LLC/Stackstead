@@ -5,6 +5,7 @@
 package services
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -117,6 +118,15 @@ type AskVolume struct {
 // folder keeps only the person's choices, Keep and Use. So nobody can mount
 // a volume of their choosing by calling it adopted.
 func (s *Settings) KeepDeployFacts(before Settings) {
+	// Nobody chooses the key of the part's own deploy token: it stays while
+	// the switch is on, and Check makes one when it is switched on.
+	if s.SelfUpdate != nil {
+		u := SelfUpdate{Variable: s.SelfUpdate.Variable}
+		if before.SelfUpdate != nil {
+			u.Key = before.SelfUpdate.Key
+		}
+		s.SelfUpdate = &u
+	}
 	for i := range s.Volumes {
 		v := &s.Volumes[i]
 		if !v.Image && !v.Adopted {
@@ -242,6 +252,26 @@ type Settings struct {
 	// part's start, when they deploy together (depends_on with condition:
 	// service_healthy, #881).
 	WaitFor []string `json:"waitFor,omitempty"`
+	// SelfUpdate says this part updates its app: at each deploy it gets a
+	// deploy token for the app and nothing else (#2473).
+	SelfUpdate *SelfUpdate `json:"selfUpdate,omitempty"`
+}
+
+// SelfUpdateVariable is the variable a part that updates its app reads its
+// deploy token from, when it names no other.
+const SelfUpdateVariable = "STACKSTEAD_DEPLOY_TOKEN"
+
+// ValidVariable says whether n can name an environment variable.
+func ValidVariable(n string) bool { return varName.MatchString(n) }
+
+// SelfUpdate is a part that updates its own app.
+type SelfUpdate struct {
+	// Variable is what the part reads the token from.
+	Variable string `json:"variable"`
+	// Key makes the token this part's own (internal/selfupdate): random, set
+	// by Stackstead, new each time it is switched on. It is no secret by
+	// itself: the token needs the control server's master key too.
+	Key string `json:"key"`
 }
 
 // Defaults are the settings of a new app before anything is chosen.
@@ -293,6 +323,17 @@ func validPort(p int) bool { return p >= 1 && p <= 65535 }
 func (s *Settings) Check() error {
 	if err := s.checkFromVars(); err != nil {
 		return err
+	}
+	if u := s.SelfUpdate; u != nil {
+		if u.Variable = strings.TrimSpace(u.Variable); u.Variable == "" {
+			u.Variable = SelfUpdateVariable
+		}
+		if !varName.MatchString(u.Variable) || len(u.Variable) > 100 {
+			return actions.Invalid("Name the variable it reads its token from with letters, digits and underscores, such as " + SelfUpdateVariable + ".")
+		}
+		if u.Key == "" {
+			u.Key = rand.Text()
+		}
 	}
 	if len(s.Aliases) > maxAliases {
 		return actions.Invalid("A service can have at most 5 extra network names.")

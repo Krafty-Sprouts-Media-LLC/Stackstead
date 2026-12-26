@@ -111,6 +111,20 @@ Authorization: Bearer ss_d_...
 - `startedBy` says only what kind of starter it had, never who: `thisToken`, `anotherToken` (any other API token; CI deploys from before Stackstead 1.7.0 count here too), `person` (the dashboard, a rollback or a promote) or `automatic` (a push, the registry, or a restore).
 - Only the token's own service or deploy group: `?target=` may name it, and any other id answers `404`, the same as an id that doesn't exist.
 
+### An app that updates itself
+
+An app with an **Update** button of its own, such as Teme, needs no token from you. Open the app's **Settings**, **New versions**, and on **This app may update itself** choose the part that does the updating. For Teme it is `updater`. Then deploy once, so the part gets its token.
+
+- The token can deploy this app and nothing else, so one site's **Update** never touches another. Only the part you chose gets it.
+- The part reads it from a variable: `STACKSTEAD_DEPLOY_TOKEN`, or the name your app uses. Teme's is filled in for you. To change it, open the lines for experts: **Where it reads its key**. A variable of that name that you set yourself is used instead, so remove one you made before.
+- It belongs to nobody, so it keeps working when people leave. It ends as soon as you choose **No**. To replace it, choose **No**, then the part again, and deploy.
+- A copy of the app gets one of its own. A preview of a pull request gets none.
+- It does not deploy a part Stackstead or GitHub builds from your code: those deploy on push.
+
+**For the app's maker:** call `POST $STACKSTEAD_PANEL_URL/api/v1/deploy?wait=false` with the token and the tag, then read how it went. In a Compose file, `self-update` in the part's `x-stackstead` block switches it on when the app is added ([Compose](/compose/)).
+
+**A site that already updates with a token you pasted:** choose the part as above and deploy. The new token is used before one saved in Teme's admin. Then revoke the old one under **Your tokens**.
+
 ### What a deploy token can read, and what it cannot
 
 A deploy token has two reads, both with the same `Authorization: Bearer ss_d_...` header, and both only for the service or deploy group it was made for:

@@ -77,6 +77,8 @@ export type ServiceSettings = {
 	oneCopyAtATime?: boolean
 	/** The parts whose new copies must be healthy before this one starts (#881). */
 	waitFor?: string[]
+	/** This part updates its app, and reads its deploy token from variable (#2473). */
+	selfUpdate?: { variable: string }
 	/** image: made for a folder the image keeps; adopted: an existing volume that held its data (#227). */
 	volumes?: { name: string; path: string; readOnly?: boolean; image?: boolean; adopted?: boolean }[]
 	/** The folders the image keeps that no part volume covers, as the last deploy found them (#227). */

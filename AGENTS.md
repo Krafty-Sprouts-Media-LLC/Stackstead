@@ -28,6 +28,7 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 - `internal/tenancy`: people, workspaces, memberships, invites and instance admins.
 - `internal/auth`: sign-in: passwords, sessions, two-step codes, the login limiter and first-time setup.
 - `internal/tokens`: API tokens, shown once; revoke and rotate.
+- `internal/selfupdate`: the deploy token of a part that updates its own app, worked out from the master key and never kept.
 - `internal/activity`: the audit log: every change, who or what made it, and when.
 - `internal/api`: the control server's JSON HTTP API, used by the dashboard.
 - `internal/assistant`: the dashboard's AI assistant and its settings (on or off, provider, model, monthly cap).

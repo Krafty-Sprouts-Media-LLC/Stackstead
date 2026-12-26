@@ -172,3 +172,25 @@ func TestPlan_AMalformedBlockLeavesTheOthers(t *testing.T) {
 		t.Errorf("the long value is not cut:\n%s", report)
 	}
 }
+
+// #2473: a part can say it updates the app, and what it reads its deploy
+// token from; no file says the token's key.
+func TestPlan_SelfUpdate(t *testing.T) {
+	p := plan(t, []byte(`services:
+  updater:
+    image: teme/web:1.0
+    x-stackstead:
+      self-update: TEME_STACKSTEAD_TOKEN
+  web:
+    image: teme/web:1.0
+    x-stackstead:
+      self-update: true
+`), nil)
+	u := svc(p, "updater").Settings.SelfUpdate
+	if u == nil || u.Variable != "TEME_STACKSTEAD_TOKEN" || u.Key != "" {
+		t.Fatalf("updater = %+v", u)
+	}
+	if svc(p, "web").Settings.SelfUpdate != nil {
+		t.Fatal("web updates the app from a value that is not a name")
+	}
+}

@@ -22,6 +22,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/links"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/selfupdate"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tokens"
@@ -89,8 +90,13 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 		s.oidcDeploy(w, r, raw)
 		return
 	}
-	t, err := tokens.Lookup(ctx, s.Pool, raw)
+	t, err := s.deployingToken(ctx, raw)
 	if err != nil {
+		WriteError(w, errBadToken, s.Logf)
+		return
+	}
+	if inAddress && t.OfApp {
+		// An app's own token goes in the header only: an address ends up in logs.
 		WriteError(w, errBadToken, s.Logf)
 		return
 	}
@@ -113,6 +119,31 @@ func (s *server) ciDeploy(w http.ResponseWriter, r *http.Request, raw string, pa
 		return
 	}
 	s.deployFor(w, r, t, pathTarget, body.Target, body.Tag, body.Run, r.URL.Query().Get("wait") != "false")
+}
+
+// deployingToken finds the token a deploy call sends: one a person made, or
+// the own token of a part that updates its app (#2473), which deploys that
+// app's deploy group, or the part when it is in none.
+func (s *server) deployingToken(ctx context.Context, raw string) (tokens.Token, error) {
+	if !selfupdate.Looks(raw) {
+		return tokens.Lookup(ctx, s.Pool, raw)
+	}
+	h, err := selfupdate.Lookup(ctx, s.Pool, s.Box, raw)
+	if err != nil {
+		return tokens.Token{}, err
+	}
+	// Its id is the part's: it tells the deploys the app started from others'.
+	return tokens.Token{ID: h.Service, WorkspaceID: h.WorkspaceID, Name: h.Name + " (updates itself)", Scope: tokens.ScopeDeploy, TargetID: &h.Target, OfApp: true}, nil
+}
+
+// mayStillDeploy says whether a deploy token's maker can still deploy here;
+// an app's own token has no maker, and its setting has let it.
+func (s *server) mayStillDeploy(ctx context.Context, t tokens.Token) (tenancy.Role, bool) {
+	if t.OfApp {
+		return tenancy.RoleDeveloper, true
+	}
+	m, err := s.Store.Membership(ctx, t.WorkspaceID, t.UserID)
+	return m.Role, err == nil && m.Role.AtLeast(tenancy.RoleDeveloper)
 }
 
 // maxRunLink bounds the link to a CI run that a deployment keeps.
@@ -170,8 +201,8 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 	switch t.Scope {
 	case tokens.ScopeDeploy:
 		// The token deploys with its creator's access, as it is now (#95).
-		m, err := s.Store.Membership(ctx, t.WorkspaceID, t.UserID)
-		if err != nil || !m.Role.AtLeast(tenancy.RoleDeveloper) {
+		role, ok := s.mayStillDeploy(ctx, t)
+		if !ok {
 			WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy here. Ask a developer to make a new one."}, s.Logf)
 			return
 		}
@@ -184,7 +215,10 @@ func (s *server) deployFor(w http.ResponseWriter, r *http.Request, t tokens.Toke
 		}
 		// ...including the projects they may see now (#136): the token itself
 		// acts as the system, which sees every project.
-		creator := actions.Actor{Kind: actions.ActorPerson, UserID: t.UserID, Role: m.Role}
+		creator := actions.Actor{Kind: actions.ActorPerson, UserID: t.UserID, Role: role}
+		if t.OfApp {
+			creator = actor
+		}
 		if _, err := services.GetGroup(ctx, s.Pool, creator, t.WorkspaceID, target); err != nil {
 			if _, err := services.Get(ctx, s.Pool, creator, t.WorkspaceID, target); err != nil {
 				WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy this project. Ask a developer who can to make a new one."}, s.Logf)
@@ -394,13 +428,13 @@ func (s *server) ciDeployments(w http.ResponseWriter, r *http.Request) {
 // the refusal itself.
 func (s *server) deployTokenReading(w http.ResponseWriter, r *http.Request) (tokens.Token, bool) {
 	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	t, err := tokens.Lookup(r.Context(), s.Pool, strings.TrimSpace(raw))
+	t, err := s.deployingToken(r.Context(), strings.TrimSpace(raw))
 	if err != nil || t.Scope != tokens.ScopeDeploy || t.TargetID == nil {
 		WriteError(w, errBadToken, s.Logf)
 		return tokens.Token{}, false
 	}
 	// As for deploying: only while the token's maker can still deploy here.
-	if m, err := s.Store.Membership(r.Context(), t.WorkspaceID, t.UserID); err != nil || !m.Role.AtLeast(tenancy.RoleDeveloper) {
+	if _, ok := s.mayStillDeploy(r.Context(), t); !ok {
 		WriteError(w, &Error{Status: 401, Code: "unauthenticated", Message: "The person who made this deploy token can no longer deploy here. Ask a developer to make a new one."}, s.Logf)
 		return tokens.Token{}, false
 	}
