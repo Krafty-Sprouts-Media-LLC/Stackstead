@@ -7,6 +7,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/metrics"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/variables"
 )
 
 func (s *server) mountAppMap(h func(string, http.HandlerFunc)) {
@@ -261,7 +263,7 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 		}
 		p.svc.ID, p.svc.Name, p.svc.Kind, p.svc.EnvironmentID = p.ID, p.Name, p.Kind, env
 		p.svc.Settings.Port, p.svc.Settings.Schedule = p.Port, schedule
-		p.Role = partRole(p.Kind, p.Port, schedule, image, engine, p.Name)
+		p.Role = services.Role(p.Kind, p.Port, schedule, image, engine, p.Name)
 		if p.Kind == "database" {
 			p.Engine = engine
 		}
@@ -324,54 +326,71 @@ func (s *server) mapParts(r *http.Request, env uuid.UUID) ([]mapPart, error) {
 			parts[i].Role = "web"
 		}
 	}
-	rows, err = s.Pool.Query(ctx, `select service_id, name from variables
+	rows, err = s.Pool.Query(ctx, `select distinct name from variables
 		where environment_id = $1 and coalesce(live, next) is not null order by name`, env)
 	if err != nil {
 		return nil, err
 	}
-	vars, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (mapVar, error) {
-		var v mapVar
-		return v, row.Scan(&v.service, &v.name)
-	})
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
 		return nil, err
 	}
-	return append(parts, outsideParts(env, parts, vars)...), nil
+	stores := map[uuid.UUID][]string{}
+	if slices.ContainsFunc(names, func(n string) bool { _, ok := storageVar(n); return ok }) {
+		if stores, err = s.storageOf(ctx, workspaceFrom(r), parts); err != nil {
+			return nil, err
+		}
+	}
+	return append(parts, outsideParts(env, parts, stores)...), nil
 }
 
-// mapVar is a variable's name and the part it belongs to (nil: every part
-// of the environment). Only names are read: values stay sealed.
-type mapVar struct {
-	service *uuid.UUID
-	name    string
+// storageOf gives, for each part that runs code, the names of its variables
+// that name a bucket or a storage endpoint and have a value once references
+// are filled in. An app may list its storage settings and leave them empty,
+// as Teme does (#2450): those say nothing. Only names leave here, never a
+// value. A part that runs is read as deployed; a new one as it will be.
+func (s *server) storageOf(ctx context.Context, ws uuid.UUID, parts []mapPart) (map[uuid.UUID][]string, error) {
+	out := map[uuid.UUID][]string{}
+	if s.Box == nil {
+		return out, nil
+	}
+	for _, p := range parts {
+		if p.Kind == services.KindDatabase || p.Role == "proxy" {
+			continue
+		}
+		which := variables.Live
+		if p.Status == "new" {
+			which = variables.Next
+		}
+		res, err := variables.Resolve(ctx, s.Pool, s.Box, ws, p.ID, nil, which)
+		if err != nil {
+			return nil, err
+		}
+		for n, v := range res.Env {
+			if _, ok := storageVar(n); ok && strings.TrimSpace(v) != "" {
+				out[p.ID] = append(out[p.ID], n)
+			}
+		}
+		slices.Sort(out[p.ID])
+	}
+	return out, nil
 }
 
 // outsideParts are the parts off the server that the app reaches. Today that
-// is file storage: a part whose variables name a bucket (S3_BUCKET,
-// R2_BUCKET_NAME, AWS_S3_BUCKET...) or a storage endpoint (S3_ENDPOINT...)
-// keeps its files outside, unless the app runs its own file storage on the
-// server, which those variables then point at.
-func outsideParts(env uuid.UUID, parts []mapPart, vars []mapVar) []mapPart {
+// is file storage: a part whose filled-in variables (stores, by part) name a
+// bucket (S3_BUCKET, R2_BUCKET_NAME, AWS_S3_BUCKET...) or a storage endpoint
+// (S3_ENDPOINT...) keeps its files outside, unless the app runs its own file
+// storage on the server, which those variables then point at.
+func outsideParts(env uuid.UUID, parts []mapPart, stores map[uuid.UUID][]string) []mapPart {
+	where := ""
 	for _, p := range parts {
 		if p.Role == "files" {
 			return nil
 		}
-	}
-	where := ""
-	reached := map[uuid.UUID]bool{}
-	all := false
-	for _, v := range vars {
-		label, ok := storageVar(v.name)
-		if !ok {
-			continue
-		}
-		if where == "" || label != storageGeneric {
-			where = label
-		}
-		if v.service == nil {
-			all = true
-		} else {
-			reached[*v.service] = true
+		for _, n := range stores[p.ID] {
+			if label, ok := storageVar(n); ok && (where == "" || label != storageGeneric) {
+				where = label
+			}
 		}
 	}
 	if where == "" {
@@ -381,7 +400,7 @@ func outsideParts(env uuid.UUID, parts []mapPart, vars []mapVar) []mapPart {
 		Domains: []string{}, Reaches: []uuid.UUID{}, Outside: true, Where: where}
 	linked := false
 	for i, p := range parts {
-		if p.Kind == "database" || p.Role == "proxy" || (!all && !reached[p.ID]) {
+		if p.Kind == "database" || p.Role == "proxy" || len(stores[p.ID]) == 0 {
 			continue
 		}
 		parts[i].Reaches = append(parts[i].Reaches, files.ID)
@@ -396,12 +415,18 @@ func outsideParts(env uuid.UUID, parts []mapPart, vars []mapVar) []mapPart {
 // storageGeneric is file storage whose provider the variable names do not say.
 const storageGeneric = "S3-compatible storage, off the server"
 
+// storageDetails are words of a setting about a bucket that does not name
+// one: S3_BUCKET_REGION=auto alone is no storage (#2450).
+var storageDetails = []string{"REGION", "ACL", "KEY", "ID", "SECRET", "TOKEN", "ROOT", "PATH", "STYLE", "PREFIX", "URL", "POLICY", "TTL"}
+
 // storageVar reports whether a variable's name says the part keeps files in
 // object storage, and where when the name says so.
 func storageVar(name string) (string, bool) {
 	words := strings.Split(strings.ToUpper(name), "_")
 	has := func(w string) bool { return slices.Contains(words, w) }
 	switch {
+	case slices.ContainsFunc(words, func(w string) bool { return slices.Contains(storageDetails, w) }):
+		return "", false
 	case has("BUCKET"):
 	case has("ENDPOINT") && (has("S3") || has("R2") || has("B2") || has("SPACES")):
 	default:
@@ -416,51 +441,4 @@ func storageVar(name string) (string, bool) {
 		return "DigitalOcean Spaces, off the server", true
 	}
 	return storageGeneric, true
-}
-
-// Images and part names that tell what a plain part does, by role.
-var roleNames = map[string][]string{
-	"proxy":    {"nginx", "caddy", "traefik", "haproxy", "envoy", "openresty"},
-	"cache":    {"redis", "valkey", "memcached", "keydb", "dragonfly"},
-	"files":    {"minio", "rustfs", "seaweedfs", "garage"},
-	"search":   {"meilisearch", "typesense", "elasticsearch", "opensearch", "manticore"},
-	"database": {"postgres", "postgresql", "mysql", "mariadb", "mongo", "mongodb", "clickhouse"},
-}
-
-// imageBase is an image's own name: "docker.io/library/nginx:1.27" -> "nginx".
-func imageBase(image string) string {
-	image = image[strings.LastIndex(image, "/")+1:]
-	if i := strings.IndexAny(image, ":@"); i >= 0 {
-		image = image[:i]
-	}
-	return strings.ToLower(image)
-}
-
-// partRole is what a part does. A database Stackstead runs is a database,
-// or a cache when its engine is Redis or Valkey. A part with a schedule is a job.
-// Otherwise its image (or its name, for a part built from the repository,
-// such as an app's own nginx) can say it is a proxy, cache, file store,
-// search engine or database. Failing that, a part that listens on a port is
-// web, and one that does not is a worker. The map draws each role with its
-// own icon and layer.
-func partRole(kind string, port int, schedule, image, engine, name string) string {
-	switch {
-	case kind == "database" && (engine == "redis" || engine == "valkey"):
-		return "cache"
-	case kind == "database":
-		return "database"
-	case schedule != "":
-		return "job"
-	}
-	for _, n := range []string{imageBase(image), strings.ToLower(name)} {
-		for _, role := range []string{"proxy", "cache", "files", "search", "database"} {
-			if slices.Contains(roleNames[role], n) {
-				return role
-			}
-		}
-	}
-	if port > 0 {
-		return "web"
-	}
-	return "worker"
 }
