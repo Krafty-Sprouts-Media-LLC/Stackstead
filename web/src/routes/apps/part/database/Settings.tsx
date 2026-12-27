@@ -45,6 +45,7 @@ import {
 } from '@/routes/apps/part/database/Connect'
 import { PartDatabases } from '@/routes/apps/part/database/MoreDatabases'
 import { Choices } from '@/routes/apps/part/database/NewDatabaseDialog'
+import { OwnLogs } from '@/routes/apps/part/database/OwnLogs'
 import {
 	baseVariable,
 	databaseLinksQuery,
@@ -135,6 +136,18 @@ export function databaseLines(x: {
 			tip: 'Read from the running database. Stackstead looks for a newer version of the same major once a day.',
 			render: () => <VersionLine ws={w.id} id={s.id} redis={redis} />,
 		},
+		...(clickhouse && s.liveSettings
+			? ([
+					{
+						k: 'own-logs',
+						label: `${s.name}: logs about itself`,
+						type: 'custom',
+						readonly: admin ? undefined : 'Only owners and admins change this.',
+						tip: 'ClickHouse can log its every inner step. Tidying those logs takes memory your apps’ questions need, so Stackstead turns the heavy ones off and keeps the ones that help find a fault.',
+						render: () => <OwnLogs ws={w.id} s={s} admin={admin} />,
+					},
+				] satisfies Line[])
+			: []),
 		...(d.engine === 'mariadb'
 			? ([
 					{

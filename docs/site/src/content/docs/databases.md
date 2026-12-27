@@ -116,6 +116,7 @@ A ClickHouse Stackstead runs is set up for a small server:
 - **Its own logs** (queries, metrics, traces) are kept 7 days, and its server log about 100 MB at most.
 - **Users.** It has no `default` user. Each linked part gets its own user and database, as with MariaDB; parts that named the same database in their Compose file share it.
 - **What a linked part gets:** `CLICKHOUSE_URL` (`http://events:8123`), `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE`, and `CLICKHOUSE_DATABASE_URL` with all of them in it (`http://user:password@events:8123/database`, as Plausible reads it). A part that sets any of these itself gets none of them.
+- **Heavy logs about itself** are off in a database made with 3.3.4 or later: tidying them takes memory your apps' questions need. One made before has them on. In the database's **Settings**, under **What runs**, choose **Turn them off…**. It is backed up, then restarts once, usually for less than a minute, on the newest build of its version. Tick **Also delete what they wrote** to free their disk and memory at once; your apps' data is not touched. The logs that help find a fault are kept for 7 days.
 - **Terminal** opens `clickhouse-client`. A statement that deletes data (`DROP`, `TRUNCATE`, `ALTER TABLE … DELETE`, `DROP PARTITION`, `DETACH`) asks first.
 - **Backups** use ClickHouse's own `BACKUP`, counted table by table; see [Backups](backups.md).
 

@@ -52,6 +52,20 @@ func TestClickHouse_CreateMakesThePart(t *testing.T) {
 	if !strings.Contains(conf, "<max_server_memory_usage_to_ram_ratio>0.8<") || !strings.Contains(conf, "<query_log>") || !strings.Contains(conf, "INTERVAL 7 DAY DELETE") {
 		t.Errorf("settings file = %s", conf)
 	}
+	// Its own heavy logs are off, and what helps find a fault is kept (#2509).
+	if !databases.ClickHouseLogsOff(conf) {
+		t.Errorf("a heavy log is on: %s", conf)
+	}
+	for _, l := range proto.ClickHouseHeavyLogs {
+		if strings.Contains(conf, "<"+l+">") {
+			t.Errorf("%s is set up as well as turned off", l)
+		}
+	}
+	for _, l := range []string{"query_log", "part_log", "error_log"} {
+		if !strings.Contains(conf, "<"+l+">\n    <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>") {
+			t.Errorf("%s is not kept for 7 days", l)
+		}
+	}
 	users := files[proto.ClickHouseUsersFile]
 	client := files[proto.ClickHouseClientFile]
 	if !strings.Contains(users, `<default remove="remove"/>`) || !strings.Contains(users, "<access_management>1<") {
@@ -179,5 +193,54 @@ func TestClickHouse_CreateNeedsAHelperThatCan(t *testing.T) {
 	can = true
 	if _, err := f.exec(admin, "database.create", in); err != nil {
 		t.Fatalf("a helper that can = %v", err)
+	}
+}
+
+// oldClickHouseConfig is the settings file of a database made before 3.3.4.
+func oldClickHouseConfig() string {
+	c := "<clickhouse>\n  <max_server_memory_usage_to_ram_ratio>0.8</max_server_memory_usage_to_ram_ratio>\n  <mark_cache_size>134217728</mark_cache_size>\n" +
+		"  <uncompressed_cache_size>0</uncompressed_cache_size>\n  <logger>\n    <size>50M</size>\n    <count>2</count>\n  </logger>\n"
+	for _, t := range []string{"query_log", "query_thread_log", "query_views_log", "query_metric_log", "trace_log", "metric_log",
+		"part_log", "text_log", "asynchronous_metric_log", "processors_profile_log", "error_log", "session_log"} {
+		c += "  <" + t + ">\n    <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>\n  </" + t + ">\n"
+	}
+	return c + "</clickhouse>\n"
+}
+
+// #2509: a database that already runs gets the same file, with nothing else
+// of it changed, and one that is not as Stackstead wrote it is left alone.
+func TestTurnClickHouseLogsOff(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	id := f.db(t, "events", "clickhouse", "26.8", nil)
+	s, err := services.Get(ctx, f.pool, admin, f.ws, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := func() string {
+		res, err := variables.Resolve(ctx, f.pool, f.box, f.ws, id, nil, variables.Next)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, fl := range res.Files {
+			if fl.Path == proto.ClickHouseConfigFile {
+				return string(fl.Content)
+			}
+		}
+		return ""
+	}
+	fresh, old := next(), oldClickHouseConfig()
+	if databases.ClickHouseLogsOff(old) {
+		t.Fatal("the old file is read as having its logs off")
+	}
+	if err := databases.TurnClickHouseLogsOff(ctx, f.pool, f.box, s, old); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(); got != fresh {
+		t.Errorf("a running database's file is not a new one's:\n%s\nwant\n%s", got, fresh)
+	}
+	mine := strings.Replace(old, "<trace_log>\n    <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>", "<trace_log>\n    <ttl>event_date + INTERVAL 1 DAY DELETE</ttl>", 1)
+	if err := databases.TurnClickHouseLogsOff(ctx, f.pool, f.box, s, mine); err == nil || next() != fresh {
+		t.Errorf("a file changed by hand was written over (%v)", err)
 	}
 }
