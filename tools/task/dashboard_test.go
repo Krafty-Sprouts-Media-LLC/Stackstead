@@ -61,7 +61,7 @@ func TestTestDockerKeepsRailpackInAVolume(t *testing.T) {
 }
 
 // Every npm install folder is ignored by git, wherever it is, so `npm ci` in
-// docs/prototype/demo-v4 leaves nothing untracked (#37).
+// docs/site leaves nothing untracked (#37).
 func TestGitignoreCoversEveryNodeModules(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", ".gitignore"))
 	if err != nil {

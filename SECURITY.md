@@ -23,4 +23,4 @@ Only the latest release, and the latest commit on `main`, receive security fixes
 
 In scope: the control server (`cmd/brain`), the helper (`cmd/agent`), the dashboard (`web/`) and the installers (`internal/install/`).
 
-Out of scope: the design demos in `docs/prototype/` (sample data only), and problems that need root on the managed server or the control server.
+Out of scope: the drawings in `redesign/` (sample data only), and problems that need root on the managed server or the control server.

@@ -13,11 +13,6 @@ Start with section 1. The tables below identify where to implement each decision
 | --- | --- | --- |
 | `index.html` | Editable workspace overview | Local files in this directory and `core/` |
 | `stackstead-v10.html` | Telema app identity | Generated from `index.html` |
-| `bingegy-orbit.html` | Bingegy with Orbit and its inspector | Same dashboard with a different starting route |
-| `add-app.html` | Source selection and app setup | Same dashboard at `#/new/app` |
-| `templates.html` | Template catalog and detail dialog | Same dashboard at `#/templates` |
-| `design-system.html` | Interactive component states, typography, colours and icons | Same dashboard at `#/design` |
-| `bingegy-map.html` | Separate traffic experiment | `flow.html`, `flow.js` and `flow.css` |
 
 Each generated file travels independently. Run `node pack.cjs` in this folder after a source change. The source and packer use only local assets. The 41 base resources in `core/` originated in the earlier prototype. They are now owned here, with local fixes. Some historical function and class names remain. There is no dependency on another drawing directory. Load order matters because the simulator registers actions and views before the V10 views replace or extend them.
 
