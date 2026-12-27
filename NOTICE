@@ -3,8 +3,8 @@ Copyright 2026 Krafty Sprouts Media LLC and contributors
 
 This repository includes work by others, under their own licences:
 
-shadcn/ui: components in web/src/components/ui and docs/prototype, and
-web/src/shadcn.css (https://ui.shadcn.com)
+shadcn/ui: components in web/src/components/ui, and web/src/shadcn.css
+(https://ui.shadcn.com)
 
 MIT License
 

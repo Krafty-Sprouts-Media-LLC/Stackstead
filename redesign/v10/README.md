@@ -9,13 +9,13 @@ The drawing opens with everything, planned pieces included (Templates, icons, se
 
 ## Database
 
-Open `database.html` or choose Database inside Telema. In the Architecture map, select PostgreSQL and choose Look inside. Choose a table to browse its rows, select a row to inspect the fields and copy its JSON, or open Structure to review types. Try the SQL example for grouped counts. Teme has separate content and analytics databases in the picker. These are read-only examples with generated rows. Use sample queries only.
+Choose Database inside Telema. In the Architecture map, select PostgreSQL and choose Look inside. Choose a table to browse its rows, select a row to inspect the fields and copy its JSON, or open Structure to review types. Try the SQL example for grouped counts. Teme has separate content and analytics databases in the picker. These are read-only examples with generated rows. Use sample queries only.
 
 ## Add an app and Templates
 
-Open `add-app.html` or choose Apps and then Add an app. Choose a repository, try the Docker image or Compose example, or open the existing Dokploy migration. The account selector and search field filter the sample repositories. An existing app opens its overview. Change the app icon, memory and server, try a private address or a custom domain, and review the summary. Use sample values only.
+Choose Apps and then Add an app. Choose a repository, try the Docker image or Compose example, or open the existing Dokploy migration. The account selector and search field filter the sample repositories. An existing app opens its overview. Change the app icon, memory and server, try a private address or a custom domain, and review the summary. Use sample values only.
 
-Open `templates.html` or use Templates in the workspace sidebar. Search by product or service, filter by category, sort by name or memory, and select a star to save a favourite in the current browser. A template opens a breakdown of its services. Use template takes you to the same configuration and deployment preview as the other sources.
+Use Templates in the workspace sidebar. Search by product or service, filter by category, sort by name or memory, and select a star to save a favourite in the current browser. A template opens a breakdown of its services. Use template takes you to the same configuration and deployment preview as the other sources.
 
 The templates are 18 illustrative service plans. Image names, ports, allocations and backup choices demonstrate the interface. No manifests are pulled or run. The Compose reader handles a small indented YAML example with one to four image-based services. It does not interpret the full Compose specification. No files, credentials or configuration are sent anywhere. Deployments last for the current page session.
 
@@ -23,15 +23,11 @@ For the settings, database, migration and file workflows, see [V10-REVIEW.md](V1
 
 ## Design System
 
-Open Design System in the workspace sidebar, or double-click `design-system.html` to start the portable dashboard on that page. Use the section links to try the component states in both themes. The form, menu, notification and confirmation examples are simulated. The table uses the sample app list. The gallery and shared defaults live in `system.js` and `system.css`.
+Open Design System in the workspace sidebar. Use the section links to try the component states in both themes. The form, menu, notification and confirmation examples are simulated. The table uses the sample app list. The gallery and shared defaults live in `system.js` and `system.css`.
 
 ## Architecture and motion
 
-Double-click `bingegy-map.html` for the separate traffic study. Choose a destination such as Redis, then Trace request to follow a round trip. Try Traffic spike or Slow database, change speed, pause motion or switch themes. The map uses synthetic traffic. It starts paused when the browser requests reduced motion.
-
-Orbit is the default Architecture view for all 11 sample apps. To see it in the dashboard, open `bingegy-orbit.html`. It opens the full V10 dashboard on Bingegy with Orbit selected. Use Orbit, Map and List to compare views inside Architecture. On small screens the classic map becomes a list, so the selector offers Orbit and List. Choose any part to inspect the same CPU and memory samples as the rest of the dashboard. Pause stops the visual motion while metrics continue to update. Open Telema to see connections for both Web and Worker. Keyboard users can press Tab to reach a part and Enter to inspect it. Orbit respects reduced motion.
-
-Edit `flow.html`, `flow.css` and `flow.js` to change the separate study. Rebuilding generates all six portable files.
+Orbit is the default Architecture view for all 11 sample apps. To see it, open Bingegy (`#/app/bingegy`). Use Orbit, Map and List to compare views inside Architecture. On small screens the classic map becomes a list, so the selector offers Orbit and List. Choose any part to inspect the same CPU and memory samples as the rest of the dashboard. Pause stops the visual motion while metrics continue to update. Open Telema to see connections for both Web and Worker. Keyboard users can press Tab to reach a part and Enter to inspect it. Orbit respects reduced motion.
 
 ## App icons and logos
 
@@ -66,7 +62,7 @@ node redesign/v10/pack.cjs
 node redesign/v10/independent.cjs
 node redesign/v10/creation.cjs stackstead-v10.html
 node redesign/v10/workflows.cjs stackstead-v10.html
-node redesign/v10/database.cjs database.html
+node redesign/v10/database.cjs stackstead-v10.html
 node redesign/v10/orbit.cjs
 node redesign/v10/studio.cjs
 node redesign/v10/identity.cjs stackstead-v10.html

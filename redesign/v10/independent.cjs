@@ -6,10 +6,10 @@ const {execFileSync}=require('node:child_process')
 const tmp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ss82-source-'))
 try{
  for(const name of fs.readdirSync(__dirname)){
-   if(!/^(?:core|pack\.cjs|index\.html|flow\.html|[\w.-]+\.(?:css|js|woff2|txt))$/.test(name))continue
+   if(!/^(?:core|pack\.cjs|index\.html|[\w.-]+\.(?:css|js|woff2|txt))$/.test(name))continue
    fs.cpSync(path.join(__dirname,name),path.join(tmp,name),{recursive:true})
  }
- for(const file of ['index.html','flow.html']){
+ for(const file of ['index.html']){
    const text=fs.readFileSync(path.join(tmp,file),'utf8')
    for(const [,asset] of text.matchAll(/(?:href|src)="([^"]+)"/g)){
      if(asset.startsWith('data:')||asset.startsWith('#'))continue
@@ -18,12 +18,12 @@ try{
    }
  }
  execFileSync(process.execPath,['pack.cjs'],{cwd:tmp})
- for(const file of ['database.html','add-app.html','templates.html','stackstead-v10.html','design-system.html','bingegy-map.html','bingegy-orbit.html']){
+ for(const file of ['stackstead-v10.html']){
    const data=fs.readFileSync(path.join(tmp,file),'utf8')
    assert.ok(data===fs.readFileSync(path.join(__dirname,file),'utf8'),'Rebuild '+file)
    assert.doesNotMatch(data,/<script src=|<link rel="stylesheet"|\.\.\/v7\//)
  }
- console.log('Isolated rebuild matched all seven offline files.')
+ console.log('Isolated rebuild matched the offline file.')
 } finally {
  if(path.dirname(tmp)===path.resolve(require('node:os').tmpdir())&&path.basename(tmp).startsWith('ss82-source-'))fs.rmSync(tmp,{recursive:true,force:true})
 }

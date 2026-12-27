@@ -1,4 +1,4 @@
-// Offline coverage for shared V10 controls, the component page and the separate Bingegy animation.
+// Offline coverage for shared V10 controls and the component page.
 const assert=require('node:assert/strict')
 const {chromium}=require('./browser-test.cjs')
 const url=file=>require('node:url').pathToFileURL(__dirname+'/'+file).href
@@ -48,29 +48,8 @@ async function test(){
   const size=await p.locator(field).first().evaluate(el=>[el.offsetHeight,getComputedStyle(el).borderRadius])
   assert.deepEqual(size,[38,'9px'],route+' '+size)
  }
- await p.goto(url('bingegy-map.html'))
- await p.waitForSelector('#flow')
- assert.equal(await p.locator('[data-part]').count(),6)
- const time=()=>p.evaluate(()=>document.querySelector('#flow').dataset.tick)
- const t=await time();await p.waitForFunction(t=>document.querySelector('#flow').dataset.tick!==t,t,{timeout:3500})
- await click('#play');const stopped=await time();await p.waitForTimeout(200);assert.equal(await time(),stopped)
- await click('#play');await click('#speed');await click('[data-scenario=slow]')
- await click('[data-part=pg]')
- assert.match(await p.innerText('#inspector'),/PostgreSQL/)
- await click('#trace')
- await p.locator('#trace-status').getByText(/complete/i).waitFor({timeout:12000})
- await click('[data-scenario=surge]')
- await click('#map-theme')
- for(const width of [1560,1100,800,430,320]){
-  await p.setViewportSize({width,height:850});await p.waitForTimeout(130)
-  await fit('body,#flow,#inspector,.stage,[data-part]')
-  assert.equal(await p.evaluate(()=>{const r=[...document.querySelectorAll('[data-part]')].map(x=>x.getBoundingClientRect());return r.some((a,i)=>r.slice(i+1).some(b=>b.right>a.left&&b.left<a.right&&b.top<a.bottom&&b.bottom>a.top))}),false)
- }
- await p.emulateMedia({reducedMotion:'reduce'})
- await p.reload()
- assert.equal(await p.getAttribute('#play','aria-label'),'Play animation')
  assert.deepEqual(errors,[])
- console.log('Passed shared controls, interactive design system, animation, tracing, reduced motion and responsive checks.')
+ console.log('Passed shared controls, interactive design system and responsive checks.')
  }finally{await browser.close()}
 }
 test().catch(e=>{console.error(e);process.exitCode=1})

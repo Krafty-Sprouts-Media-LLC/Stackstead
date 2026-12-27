@@ -1,6 +1,5 @@
 # Research material kept beside the code but never committed:
 # other projects' source (different licences), early demos and working notes.
-# The approved prototype lives in docs/prototype/ and the notes in docs/notes/.
 /.references/
 /demo/
 /demo-v2/
@@ -17,7 +16,7 @@
 # Build output
 /bin/
 /dist/
-# Every npm install folder, wherever it is (web, docs/site, docs/prototype/*).
+# Every npm install folder, wherever it is (web, docs/site).
 node_modules/
 node_modules
 docs/site/dist/
@@ -32,6 +31,5 @@ coverage.out
 /redesign/*
 !/redesign/v10/
 !/redesign/v10-refresh/
-!/redesign/3-2-0-ai/
 !/redesign/app-settings/
 !/redesign/variables/
