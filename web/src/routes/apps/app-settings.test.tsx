@@ -273,8 +273,11 @@ describe("an app's Settings on one page", () => {
 			[`PATCH ${W}/services/v3/settings`]: reply,
 		})
 		renderAt('/w1/apps/telema/settings')
-		const pick = await screen.findByRole('combobox', { name: 'This app may update itself' })
-		await userEvent.selectOptions(pick, 'Yes, with updater')
+		// Teme is known by its image, and its updater by name: one switch, not a list of parts (#2490).
+		const pick = await screen.findByRole('switch', { name: 'This app may update itself' })
+		expect(screen.getByText('With its part updater, which does the updating.')).toBeInTheDocument()
+		expect(screen.queryByRole('combobox', { name: 'This app may update itself' })).not.toBeInTheDocument()
+		await userEvent.click(pick)
 		const sent = (c: typeof calls) =>
 			c.filter((x) => x.method === 'PATCH').map((x) => [x.path.split('/').at(-2), x.body])
 		await waitFor(() =>
@@ -291,14 +294,72 @@ describe("an app's Settings on one page", () => {
 			[`PATCH ${W}/services/v3/settings`]: reply,
 		})
 		renderAt('/w1/apps/telema/settings')
-		const now = await screen.findByRole('combobox', { name: 'This app may update itself' })
-		await waitFor(() => expect(now).toHaveDisplayValue('Yes, with updater'))
-		await userEvent.selectOptions(now, 'Yes, with Web')
+		await waitFor(() =>
+			expect(screen.getByRole('switch', { name: 'This app may update itself' })).toBeChecked(),
+		)
+		// Found by the part's name, too.
+		await userEvent.type(screen.getByRole('searchbox', { name: 'What do you want to change?' }), 'updater')
+		const now = within(await screen.findByRole('radiogroup', { name: 'Which part updates it' }))
+		expect(now.getByRole('radio', { name: 'updater' })).toBeChecked()
+		await userEvent.click(now.getByRole('radio', { name: 'Web' }))
 		await waitFor(() =>
 			expect(sent(again)).toEqual([
 				['v3', { settings: { selfUpdate: null } }],
 				['v1', { settings: { selfUpdate: { variable: 'MY_TOKEN' } } }],
 			]),
+		)
+	})
+
+	it('an app Stackstead does not know keeps the list of parts', async () => {
+		const own = (s: typeof web) => ({ ...full(s), source: { active: 'registry', git: {} } })
+		const helper = { ...web, id: 'v3', name: 'updater' }
+		api([web, helper], {
+			[`GET ${W}/services/v1`]: { body: own(web) },
+			[`GET ${W}/services/v3`]: { body: own(helper) },
+		})
+		renderAt('/w1/apps/telema/settings')
+		const pick = await screen.findByRole('combobox', { name: 'This app may update itself' })
+		expect(
+			within(pick)
+				.getAllByRole('option')
+				.map((o) => o.textContent),
+		).toEqual(['No', 'Yes, with Web', 'Yes, with updater'])
+	})
+
+	// #2490: a token put in by hand is used before the key Stackstead gives, also an empty one.
+	it.each([
+		['its own', { serviceId: 'v3', secret: true }, 'Remove it'],
+		['its own, empty', { serviceId: 'v3', secret: false, value: '', empty: true }, 'Remove it'],
+		['one for every part', { serviceId: null, secret: true }, 'Open Variables'],
+	])('says when a token set by hand (%s) is used instead', async (_, v, press) => {
+		const site = { ...web, image: 'ghcr.io/temecms/teme' }
+		const updater = { ...site, id: 'v3', name: 'updater' }
+		const own = (s: typeof web, more = {}) => ({
+			...full(s, { ...SETTINGS, ...more }),
+			source: { active: 'registry', git: {} },
+		})
+		const entry = { id: 'x1', name: 'TEME_STACKSTEAD_TOKEN', set: true, version: 1, ...v }
+		const other = {
+			id: 'x2',
+			name: 'TEME_STACKSTEAD_TOKEN',
+			set: true,
+			version: 1,
+			serviceId: 'v1',
+			secret: true,
+		}
+		const calls = api([site, updater], {
+			[`GET ${W}/services/v1`]: { body: own(site) },
+			[`GET ${W}/services/v3`]: { body: own(updater, { selfUpdate: { variable: 'TEME_STACKSTEAD_TOKEN' } }) },
+			[`GET ${W}/environments/e1/variables`]: { body: { variables: [entry, other] } },
+			[`DELETE ${W}/variables/x1`]: { body: { ok: true } },
+		})
+		renderAt('/w1/apps/telema/settings')
+		expect(await screen.findByText('A TEME_STACKSTEAD_TOKEN you set is used instead')).toBeInTheDocument()
+		const button = screen.getByRole('button', { name: press })
+		if (press !== 'Remove it') return
+		await userEvent.click(button)
+		await waitFor(() =>
+			expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([`${W}/variables/x1`]),
 		)
 	})
 

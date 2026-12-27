@@ -67,7 +67,7 @@ curl -fsSL https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/releases/lates
 
 It prints a link. Open it to create your account, then [add the server your apps will run on](docs/site/src/content/docs/add-a-server.md). You don't need a domain to start. [The full install guide](docs/site/src/content/docs/install-control-server.md)
 
-To update later, run it again with `--upgrade`:
+New versions show in the dashboard, under **Settings**, **Control server**, with an **Update** button. You can also run the installer again with `--upgrade`:
 
 ```sh
 curl -fsSL https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/releases/latest/download/install-control.sh | sudo sh -s -- --upgrade
@@ -84,7 +84,6 @@ curl -fsSL https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/releases/lates
 - It builds from GitHub only. Code kept elsewhere comes in as an image your own CI builds.
 - Alerts go to email and Telegram only.
 - There is no catalogue of ready-made apps.
-- Update from the dashboard needs a release storage of your own, so use the command above.
 
 ## Remove it
 

@@ -57,13 +57,24 @@ func (d *Driver) HasPath(ctx context.Context, id, path string) bool {
 	return err == nil
 }
 
+// TermSize is the size a shell starts at: what was asked for, within reason,
+// and the usual 80 by 24 when nothing was (#2492). A shell one column wide
+// prints no prompt at all.
+func TermSize(cols, rows int) (int, int) {
+	if cols < 1 || rows < 1 {
+		return 80, 24
+	}
+	return min(cols, 1000), min(rows, 1000)
+}
+
 // ExecTTY starts cmd as user with a terminal inside the copy id. env is
 // added to the copy's own environment.
 func (d *Driver) ExecTTY(ctx context.Context, id, user string, cmd, env []string, cols, rows int) (*ExecTerm, error) {
 	if _, err := d.inspectManaged(ctx, id); err != nil {
 		return nil, err
 	}
-	size := client.ConsoleSize{Height: uint(max(rows, 1)), Width: uint(max(cols, 1))}
+	cols, rows = TermSize(cols, rows)
+	size := client.ConsoleSize{Height: uint(rows), Width: uint(cols)}
 	ex, err := d.c.ExecCreate(ctx, id, client.ExecCreateOptions{
 		User: user, TTY: true, ConsoleSize: size, Env: env, Cmd: cmd,
 		AttachStdin: true, AttachStdout: true, AttachStderr: true,

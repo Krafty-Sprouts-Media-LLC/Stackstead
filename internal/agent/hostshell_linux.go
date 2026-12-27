@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent/docker"
 	"golang.org/x/sys/unix"
 )
 
@@ -49,7 +51,8 @@ func HostShell(_ context.Context, s TermSpec) (TermProc, error) {
 		}
 		attrs.Credential = &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid), Groups: groups}
 	}
-	f, err := pty.StartWithAttrs(cmd, &pty.Winsize{Cols: uint16(max(s.Cols, 1)), Rows: uint16(max(s.Rows, 1))}, attrs)
+	cols, rows := docker.TermSize(s.Cols, s.Rows)
+	f, err := pty.StartWithAttrs(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}, attrs)
 	if err != nil {
 		return nil, err
 	}

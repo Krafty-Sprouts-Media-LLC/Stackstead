@@ -286,7 +286,7 @@ export function HomePage() {
 				servers: serversOf(p),
 				rpm: ov?.appRequests?.[p.id],
 				line: ov?.appLines?.[p.id],
-				last: all.find((d) => d.projectId === p.id),
+				liveSince: mainEnv(p)?.liveSince,
 				parts: use.get(p.id)?.parts ?? mainEnv(p)?.services.length ?? 0,
 				memBytes: use.get(p.id)?.mem ?? 0,
 			},
@@ -420,7 +420,6 @@ export function HomePage() {
 				room={room}
 				failed={projects.isError ? projects.error.message : undefined}
 				loading={projects.isPending || (list.length > 0 && !side.loaded)}
-				saturated={saturated}
 				way={way}
 				canAddApp={atLeast(w.role, 'admin')}
 			/>

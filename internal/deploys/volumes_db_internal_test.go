@@ -164,14 +164,63 @@ func TestLeftByInDB(t *testing.T) {
 	}
 	mounted := vol("mounted", uuid.New())
 	mounted.MountedBy = []string{"x"}
+	// Names kept when their app was deleted (#2491): with no backups, for a
+	// copy other than production, and one of another workspace.
+	named, staging, foreign := uuid.New(), uuid.New(), uuid.New()
+	other, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "B")
+	at := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+	exec(`insert into gone_apps (environment_id, workspace_id, app, environment, deleted_at) values ($1, $4, 'Blog', '', $6), ($2, $4, 'Blog', 'staging', $6), ($3, $5, 'Secret', '', $6)`,
+		named, staging, foreign, ws.ID, other.ID, at)
 	got, err := leftBy(ctx, pool, a, []proto.VolumeInfo{vol("here", here), vol("moved", moved), vol("moving", moving), vol("gone", uuid.New()),
-		vol("preview", uuid.New(), proto.LabelPreview), vol("restore", uuid.New(), "stackstead.restore"), mounted,
+		vol("preview", uuid.New(), proto.LabelPreview), vol("restore", uuid.New(), "stackstead.restore"), vol("restore here", here, "stackstead.restore"), mounted,
+		vol("named", named), vol("staging", staging), vol("foreign", foreign),
 		{Name: "proxy", Labels: map[string]string{"stackstead.managed": "true"}}, {Name: "other"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"moved": "left by Shop, which runs on edge-02 now", "gone": "left by a deleted app"}
+	want := map[string]string{"moved": "left by Shop, which runs on edge-02 now", "gone": "left by a deleted app",
+		"mounted": "left by a deleted app", "restore": "left by a deleted app",
+		"named": "left by Blog, deleted 24 Dec", "staging": "left by Blog (staging), deleted 24 Dec", "foreign": "left by a deleted app"}
 	if !maps.Equal(got, want) {
 		t.Fatalf("left = %v, want %v", got, want)
+	}
+}
+
+// #2491: a restore or an upgrade names a volume while it is under way; one
+// that is over says so, and does not hold back what an app left.
+func TestNamedByTellsWhatIsOver(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "A")
+	server, project, env, svc, storage := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`insert into servers (id, workspace_id, name) values ($1, $2, 'edge-01')`, server, ws.ID)
+	exec(`insert into projects (id, workspace_id, name) values ($1, $2, 'Shop')`, project, ws.ID)
+	exec(`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, env, ws.ID, project, server)
+	exec(`insert into services (id, workspace_id, environment_id, kind, name, image) values ($1, $2, $3, 'app', 'web', 'img')`, svc, ws.ID, env)
+	exec(`insert into backup_storages (id, workspace_id, name, endpoint, bucket, access_key_id, secret_sealed) values ($1, $2, 's', 'https://s3.example.com', 'b', 'k', '\\x00')`, storage, ws.ID)
+	want := map[string]string{}
+	for state, why := range map[string]string{"preparing": "a restore", "checking": "a restore", "ready": "a restore", "applying": "a restore",
+		"applied": namedByPastRestore, "undone": namedByPastRestore, "discarded": namedByPastRestore, "failed": namedByPastRestore} {
+		v := "vol-" + state
+		want[v] = why
+		exec(`insert into restores (id, workspace_id, service_id, storage_id, point_at, parts, state, copies, detail, username, created_at, updated_at)
+			values ($1, $2, $3, $4, now(), '{}', $5, '{}', jsonb_build_object('volumes', jsonb_build_array($6::text)), '', now(), now())`, uuid.New(), ws.ID, svc, storage, state, v)
+	}
+	var vols []proto.VolumeInfo
+	for v := range want {
+		vols = append(vols, proto.VolumeInfo{Name: v})
+	}
+	got, err := volumeOwners{}.namedBy(ctx, pool, vols)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("named = %v, want %v", got, want)
 	}
 }

@@ -331,12 +331,25 @@ func RegisterActions(reg *actions.Registry) {
 			if s.Kind == KindDatabase || points || len(s.Settings.Volumes) > 0 || (s.LiveSettings != nil && len(s.LiveSettings.Volumes) > 0) {
 				return actions.Result{}, actions.Invalid(s.Name + " keeps data, so it is deleted only with its app. Deleting it alone would remove its backups from Stackstead.")
 			}
+			rows, err := tx.Query(ctx, `select server_id from environments where workspace_id = $1 and id = $2 and server_id is not null`, c.WorkspaceID, s.EnvironmentID)
+			if err != nil {
+				return actions.Result{}, err
+			}
+			servers, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+			if err != nil {
+				return actions.Result{}, err
+			}
 			if _, err := tx.Exec(ctx, `delete from services where workspace_id = $1 and id = $2`, c.WorkspaceID, s.ID); err != nil {
 				return actions.Result{}, err
 			}
+			tell, err := projects.PartsLeft(ctx, tx, reg, servers)
+			if err != nil {
+				return actions.Result{}, err
+			}
 			return actions.Result{
-				Output:   map[string]any{"ok": true},
-				Activity: activity.Entry{Summary: "Deleted " + s.Name + ". Its copies stop on the server; its volumes are kept.", TargetKind: "service", TargetID: s.ID.String()},
+				Output:      map[string]any{"ok": true},
+				Activity:    activity.Entry{Summary: "Deleted " + s.Name + ". Its copies stop on the server; its volumes are kept.", TargetKind: "service", TargetID: s.ID.String()},
+				AfterCommit: tell,
 			}, nil
 		},
 	})

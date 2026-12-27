@@ -100,7 +100,7 @@ Off closes the server's terminal and every app's terminal on it, for everyone, o
 | To | Do |
 |---|---|
 | Copy | Select text. Or Ctrl+Shift+C (Cmd+C on a Mac). Ctrl+C copies when text is selected, and interrupts the command otherwise. |
-| Paste | Ctrl+Shift+V (Cmd+V on a Mac). |
+| Paste | Ctrl+V or Ctrl+Shift+V (Cmd+V on a Mac). |
 | More | Right-click for **Copy**, **Paste** and **Select all**. |
 | Find | Ctrl+Shift+F. |
 

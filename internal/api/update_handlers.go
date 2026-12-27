@@ -16,6 +16,7 @@ func (s *server) mountUpdates(h func(string, http.HandlerFunc)) {
 	h("POST /api/v1/admin/updates/check", admin(s.checkUpdates))
 	h("POST /api/v1/admin/updates/apply", admin(s.applyUpdate))
 	h("PUT /api/v1/admin/updates/settings", admin(func(w http.ResponseWriter, r *http.Request) { s.runAction(w, r, "platform.set_updates", 200) }))
+	h("DELETE /api/v1/admin/updates/source", admin(func(w http.ResponseWriter, r *http.Request) { s.runAction(w, r, "platform.use_github_releases", 200) }))
 	h("PUT /api/v1/admin/updates/source", admin(func(w http.ResponseWriter, r *http.Request) { s.runAction(w, r, "platform.set_release_source", 200) }))
 	h("POST /api/v1/admin/updates/dismiss", admin(func(w http.ResponseWriter, r *http.Request) { s.runAction(w, r, "platform.dismiss_update_result", 200) }))
 }

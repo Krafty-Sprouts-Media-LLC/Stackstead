@@ -30,7 +30,7 @@ const BASE = {
 	days: [1, 2, 3, 4],
 	timeZone: 'UTC',
 	last: null as null | object,
-	sourceSet: true,
+	ownStorage: false,
 	endpoint: 'https://r2.example',
 	bucket: 'stackstead-releases',
 	keyId: 'id1',
@@ -66,15 +66,6 @@ const settings = async (button = 'Edit') => {
 }
 
 describe('control server updates', () => {
-	it('leads with the setup step when there is no update source', async () => {
-		api({ ...BASE, sourceSet: false })
-		renderAt('/w1/control/settings?sec=updates')
-		const p = within(await panel())
-		expect(p.getByText('This installation cannot update yet')).toBeInTheDocument()
-		const d = within(await settings('Set where updates come from'))
-		expect(d.getByText('Where updates come from: not set yet')).toBeInTheDocument()
-	})
-
 	it('up to date, with no Check now button (the check runs by itself)', async () => {
 		const calls = api(BASE)
 		renderAt('/w1/control/settings?sec=updates')
@@ -182,47 +173,33 @@ describe('control server updates', () => {
 		await waitFor(() => expect(puts().at(-1)?.body).toMatchObject({ days: [1, 2, 3, 4, 5] }))
 	})
 
-	it('release key is written once and never shown', async () => {
+	// #2496: nothing to set up; a storage set before is switched with one press.
+	it('updates come from GitHub, with no address or key to fill in', async () => {
+		api({ ...BASE, ownStorage: false, endpoint: '', bucket: '', keyId: '' })
+		renderAt('/w1/control/settings?sec=updates')
+		expect(within(await panel()).queryByText(/cannot update yet/)).not.toBeInTheDocument()
+		const p = within(await settings())
+		expect(p.getByText(/Stackstead’s releases on GitHub/)).toBeInTheDocument()
+		expect(p.queryByRole('textbox')).not.toBeInTheDocument()
+		expect(p.queryByRole('button', { name: 'Use GitHub instead' })).not.toBeInTheDocument()
+	})
+
+	it('a release storage set before can be left for GitHub, after a question', async () => {
 		const calls = api(
-			{ ...BASE, sourceSet: false, endpoint: '', bucket: '', keyId: '' },
-			{
-				'PUT /api/v1/admin/updates/source': { body: { ok: true } },
-			},
+			{ ...BASE, ownStorage: true, endpoint: 'https://r2.example', bucket: 'releases', keyId: 'id1' },
+			{ 'DELETE /api/v1/admin/updates/source': { body: { ok: true } } },
 		)
 		renderAt('/w1/control/settings?sec=updates')
-		const p = await settings('Set where updates come from')
-		expect(within(p).getByText(/Where updates come from: not set yet/)).toBeInTheDocument()
-		// Cloudflare's own words, with where each is found, and the example marked as one.
-		expect(within(p).getByText(/R2, your bucket, Settings, S3 API/)).toBeInTheDocument()
-		expect(within(p).getByLabelText('S3 API')).toHaveAttribute(
-			'placeholder',
-			expect.stringMatching(/^Example:/),
-		)
-		expect(within(p).getByLabelText('Bucket name')).toHaveAttribute('placeholder', '')
-		expect(within(p).getByText(/Object Read only/)).toBeInTheDocument()
-		expect(within(p).getByText(/No update is offered until this is saved/)).toBeInTheDocument()
-		await userEvent.type(within(p).getByLabelText('S3 API'), 'https://r2.example')
-		await userEvent.type(within(p).getByLabelText('Bucket name'), 'stackstead-releases')
-		const keyID = within(p).getByLabelText('Access Key ID')
-		const secret = within(p).getByLabelText('Secret Access Key')
-		expect(keyID).toHaveAttribute('data-1p-ignore', 'true')
-		expect(secret).toHaveAttribute('data-1p-ignore', 'true')
-		expect(keyID).toHaveAttribute('type', 'text')
-		expect(secret).toHaveAttribute('type', 'password')
-		await userEvent.type(keyID, 'id1')
-		await userEvent.type(within(p).getByLabelText('Secret Access Key'), 'the-secret')
-		await userEvent.click(within(p).getByRole('button', { name: 'Save where updates come from' }))
+		const p = within(await settings())
+		expect(p.getByText('https://r2.example/releases')).toBeInTheDocument()
+		await userEvent.click(p.getByRole('button', { name: 'Use GitHub instead' }))
+		expect(calls.some((c) => c.method === 'DELETE')).toBe(false)
+		await userEvent.click(await screen.findByRole('button', { name: 'Use GitHub' }))
 		await waitFor(() =>
-			expect(
-				calls.find((c) => c.method === 'PUT' && c.path === '/api/v1/admin/updates/source')?.body,
-			).toEqual({
-				endpoint: 'https://r2.example',
-				bucket: 'stackstead-releases',
-				keyId: 'id1',
-				secret: 'the-secret',
-			}),
+			expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/v1/admin/updates/source')).toBe(
+				true,
+			),
 		)
-		expect(within(p).queryByDisplayValue('the-secret')).not.toBeInTheDocument()
 	})
 
 	it('the time zone is chosen and saved, and the hours say which', async () => {

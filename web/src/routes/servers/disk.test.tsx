@@ -96,8 +96,15 @@ describe('Disk space', () => {
 						},
 						{
 							name: 'Deleted or moved apps',
+							gone: true,
 							bytes: GiB,
 							items: [{ part: '', what: 'ss-vol-x-db', bytes: GiB }],
+						},
+						// Too small to say "0.0 GB" of (#2491): in the panel alone.
+						{
+							name: 'Stackstead itself',
+							bytes: 1024,
+							items: [{ part: '', what: 'stackstead-proxy-data', bytes: 1024 }],
 						},
 					],
 				},
@@ -116,6 +123,12 @@ describe('Disk space', () => {
 		await userEvent.click(within(sec).getByRole('button', { name: 'See each app' }))
 		const list = await screen.findByRole('list', { name: 'Apps by size' })
 		expect(list).toHaveTextContent('web, worker · wordpress')
+		expect(within(sec).queryByText(/Stackstead itself/)).not.toBeInTheDocument()
+		const [, gone, own] = within(list)
+			.getAllByRole('listitem')
+			.filter((li) => li.parentElement === list)
+		expect(gone).toHaveTextContent('Remove it from Review')
+		expect(own).not.toHaveTextContent('Review')
 		expect(within(list).getByRole('link', { name: 'plantnimals' })).toHaveAttribute(
 			'href',
 			'/w1/apps/plantnimals',

@@ -91,6 +91,8 @@ export type DiskApp = {
 	name: string
 	slug?: string
 	env?: string
+	/** No app here has it any more: a deleted or moved app left it. */
+	gone?: boolean
 	bytes: number
 	items: { part: string; what: string; bytes: number }[]
 }

@@ -109,24 +109,36 @@ func TestServerDiskByApp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	blog := uuid.New()
+	if _, err := e.deps.Pool.Exec(ctx, `insert into gone_apps (environment_id, workspace_id, app, deleted_at) values ($1, $2, 'Blog', '2026-12-24')`, blog, ws); err != nil {
+		t.Fatal(err)
+	}
 	jobs.rep = proto.DiskReport{AppsData: 27 << 30, Data: []proto.DiskData{
 		{Volume: deploys.VolumeName(env, "wordpress"), Environment: env.String(), Bytes: 25 << 30},
 		{Volume: "ss-vol-000000000000-db-postgres", Environment: uuid.NewString(), Bytes: 1 << 30},
 		{Service: web.String(), Environment: env.String(), Bytes: 1 << 20},
+		{Volume: "ss-vol-111111111111-files", Environment: blog.String(), Bytes: 2 << 30},
+		{Volume: "stackstead-proxy-data", Bytes: 1 << 10},
 	}}
 	base := "/api/v1/workspaces/" + ws + "/servers/" + server.String() + "/disk"
 	code, out := e.do(c, "GET", base, nil)
 	apps, _ := out["apps"].([]any)
-	if code != 200 || len(apps) != 2 {
+	if code != 200 || len(apps) != 4 {
 		t.Fatalf("report = %d %v", code, out)
 	}
-	first, gone := apps[0].(map[string]any), apps[1].(map[string]any)
+	first, named, gone, own := apps[0].(map[string]any), apps[1].(map[string]any), apps[2].(map[string]any), apps[3].(map[string]any)
 	items := first["items"].([]any)
 	top := items[0].(map[string]any)
 	if first["name"] != "Plantnimals" || first["slug"] != "plantnimals" || len(items) != 2 || top["part"] != "web" || top["what"] != "wordpress" || top["bytes"] != float64(25<<30) {
 		t.Fatalf("the largest = %v", first)
 	}
-	if gone["name"] != "Deleted or moved apps" || gone["slug"] != nil {
+	if named["name"] != "Blog, deleted 24 Dec" || named["gone"] != true || named["slug"] != nil {
+		t.Fatalf("what an app whose name was kept left = %v", named)
+	}
+	if own["name"] != "Stackstead itself" || own["gone"] != nil {
+		t.Fatalf("Stackstead's own = %v", own)
+	}
+	if gone["name"] != "Deleted or moved apps" || gone["gone"] != true || gone["slug"] != nil {
 		t.Fatalf("what a deleted app left = %v", gone)
 	}
 	viewer, _ := e.join(c, ws, "viewer@example.com", "viewer")
@@ -134,7 +146,7 @@ func TestServerDiskByApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, out = e.do(viewer, "GET", base, nil)
-	if raw, _ := json.Marshal(out); strings.Contains(string(raw), "lantnimals") || !strings.Contains(string(raw), "Apps you cannot open") {
+	if raw, _ := json.Marshal(out); strings.Contains(string(raw), "lantnimals") || strings.Contains(string(raw), "Blog") || !strings.Contains(string(raw), "Apps you cannot open") {
 		t.Fatalf("a limited member sees %s", raw)
 	}
 }

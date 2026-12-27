@@ -54,7 +54,7 @@ describe("a server's Terminal tab", () => {
 				'This is the server itself, under every app on it. What you do here goes around Stackstead, and nothing undoes it. Owners only.',
 			),
 		).toBeInTheDocument()
-		const s = FakeSocket.last()
+		const s = await waitFor(() => FakeSocket.last())
 		expect(s.url).toContain('/terminals?server=sv1')
 		s.emit({ type: 'opened', as: 'stackstead', closesAfter: 900 })
 		expect(await screen.findByText(/Connected · closes after 15 minutes without input/)).toBeInTheDocument()
@@ -65,7 +65,11 @@ describe("a server's Terminal tab", () => {
 		api('owner')
 		renderAt('/w1/servers/apps-01/terminal')
 		await screen.findByText(/^Everything typed here/)
-		FakeSocket.last().emit({ type: 'opened', as: 'stackstead-term', closesAfter: 900 })
+		;(await waitFor(() => FakeSocket.last())).emit({
+			type: 'opened',
+			as: 'stackstead-term',
+			closesAfter: 900,
+		})
 		await waitFor(() =>
 			expect(screenLog.written).toContain('A shell on apps-01 as the stackstead-term user. Type help.'),
 		)
@@ -75,7 +79,7 @@ describe("a server's Terminal tab", () => {
 		api('owner')
 		renderAt('/w1/servers/apps-01/terminal')
 		await screen.findByText(/^Everything typed here/)
-		FakeSocket.last().emit({ type: 'opened', as: 'stackstead', closesAfter: 900 })
+		;(await waitFor(() => FakeSocket.last())).emit({ type: 'opened', as: 'stackstead', closesAfter: 900 })
 		await screen.findByText(/Connected · closes after/)
 		await waitFor(() => expect(screenLog.written).toContain('A shell on'))
 		await userEvent.click(screen.getByRole('button', { name: /^df -h/ }))
@@ -89,7 +93,7 @@ describe("a server's Terminal tab", () => {
 		api('owner')
 		renderAt('/w1/servers/apps-01/terminal')
 		await screen.findByText(/^Everything typed here/)
-		const sock = FakeSocket.last()
+		const sock = await waitFor(() => FakeSocket.last())
 		sock.emit({ type: 'opened', as: 'stackstead', closesAfter: 900 })
 		await screen.findByText(/Connected · closes after/)
 		sock.emit({ type: 'closed', reason: 'idle', words: 'The session closed after 15 minutes without input.' })

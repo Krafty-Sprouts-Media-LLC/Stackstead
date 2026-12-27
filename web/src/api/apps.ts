@@ -33,6 +33,8 @@ export type Environment = {
 	production?: boolean
 	/** The pull request this copy is the preview of (#1306); absent for an ordinary copy. */
 	pullRequest?: number | null
+	/** When the version it runs now went live (#2483); null when none has. */
+	liveSince?: string | null
 	services: ServiceSummary[]
 	/** Its deploy groups by name (#115), parts or not. */
 	groups?: { id: string; name: string }[]

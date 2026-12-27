@@ -16,12 +16,10 @@ import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { Markdown } from '@/components/markdown'
 import { Panel, StateBadge } from '@/components/panel'
-import { noAutofill, SecretInput } from '@/components/secret-input'
 import { SidePanel } from '@/components/side-panel'
 import { StateWord } from '@/components/state'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ago, day } from '@/lib/format'
@@ -154,7 +152,6 @@ export function ControlUpdates() {
 				applying={apply.isPending}
 				onUpdate={update}
 				onNotes={() => setSheet('notes')}
-				onSettings={() => setSheet('settings')}
 			/>
 			<FormError>{apply.error?.message}</FormError>
 			<div className="grid min-w-0 grid-cols-updates gap-5 @max-host-m/page:grid-cols-1">
@@ -177,7 +174,7 @@ export function ControlUpdates() {
 					<div className="grid gap-4 text-ui">
 						<UpdateLines s={s} />
 						<AutoForm s={s} />
-						<SourceForm s={s} />
+						<SourceLine s={s} />
 					</div>
 				)}
 			</SidePanel>
@@ -204,13 +201,6 @@ function bannerOf(
 			state: 'In progress',
 			title: 'Updating Stackstead',
 			text: 'Your apps keep running. The dashboard is gone for about a minute, then this page comes back by itself.',
-		}
-	if (!s.sourceSet)
-		return {
-			tone: 'warn',
-			state: 'Not set up',
-			title: 'This installation cannot update yet',
-			text: 'Enter the release bucket and its read-only keys. No update is offered until they are saved.',
 		}
 	if (s.progress?.error)
 		return { tone: 'warn', state: 'Stopped', title: 'The update did not start', text: s.progress.error }
@@ -265,18 +255,16 @@ function Banner({
 	applying,
 	onUpdate,
 	onNotes,
-	onSettings,
 }: {
 	s: UpdatesState
 	busy: boolean
 	applying: boolean
 	onUpdate: () => void
 	onNotes: () => void
-	onSettings: () => void
 }) {
 	const w = useCurrentWorkspace()
 	const b = bannerOf(s, busy)
-	const to = busy ? s.progress?.version : s.sourceSet ? s.offer?.version : undefined
+	const to = busy ? s.progress?.version : s.offer?.version
 	const steps = updateSteps(s.progress?.step ?? '')
 	const at = Math.max(0, steps.indexOf('run'))
 	return (
@@ -339,8 +327,7 @@ function Banner({
 					</div>
 				) : (
 					<div className="mt-5.75 flex flex-wrap items-center gap-2 empty:hidden">
-						{!s.sourceSet && <Button onClick={onSettings}>Set where updates come from</Button>}
-						{s.sourceSet && s.offer && (
+						{s.offer && (
 							<>
 								<Button disabled={applying} onClick={onUpdate}>
 									{applying ? <Spinner data-icon="inline-start" /> : <Glyph name="refresh" />}
@@ -554,7 +541,7 @@ function Summary({ s, onEdit }: { s: UpdatesState; onEdit: () => void }) {
 			: []),
 		['Channel', s.channel === 'rc' ? 'Includes pre-releases' : 'Releases only'],
 		['Backup', s.backupSet ? 'Before updating' : 'Not set up'],
-		['Source', s.sourceSet ? s.bucket : 'Not set yet'],
+		['Source', s.ownStorage ? s.bucket : 'GitHub'],
 	]
 	return (
 		<Panel
@@ -661,118 +648,40 @@ function AutoForm({ s }: { s: UpdatesState }) {
 	)
 }
 
-/** Where updates come from: the release bucket and its read-only key. */
-function SourceForm({ s }: { s: UpdatesState }) {
+/** Where updates come from: GitHub, or a release storage set before that, until it is switched (#2496). */
+function SourceLine({ s }: { s: UpdatesState }) {
 	const qc = useQueryClient()
-	const [open, setOpen] = useState(!s.sourceSet)
-	const [endpoint, setEndpoint] = useState(s.endpoint)
-	const [bucket, setBucket] = useState(s.bucket)
-	const [keyId, setKeyId] = useState(s.keyId)
-	const [secret, setSecret] = useState('')
-	const save = useMutation({
-		mutationFn: () =>
-			api('/api/v1/admin/updates/source', { method: 'PUT', body: { endpoint, bucket, keyId, secret } }),
-		onSuccess: async () => {
-			setSecret('')
-			setOpen(false)
-			await qc.invalidateQueries({ queryKey: updatesQuery.queryKey })
-		},
-	})
-	const vals = { endpoint, bucket, keyId }
-	const SOURCE_FIELDS = [
-		[
-			'upd-endpoint',
-			'S3 API',
-			'On Cloudflare: R2, your bucket, Settings, S3 API.',
-			'Example: https://<account>.r2.cloudflarestorage.com',
-			'endpoint',
-			setEndpoint,
-		],
-		[
-			'upd-bucket',
-			'Bucket name',
-			'On Cloudflare: R2, the name of the releases bucket.',
-			'',
-			'bucket',
-			setBucket,
-		],
-		[
-			'upd-keyid',
-			'Access Key ID',
-			'On Cloudflare: shown with the API token you made.',
-			'',
-			'keyId',
-			setKeyId,
-		],
-	] as const
+	const [asking, setAsking] = useState(false)
 	return (
 		<div className="grid gap-2.5 border-t border-line pt-4">
-			<b>{s.sourceSet ? 'Where updates come from' : 'Where updates come from: not set yet'}</b>
-			{s.sourceSet && !open ? (
-				<p className="flex flex-wrap items-center gap-2">
-					<span className="min-w-0 font-mono text-note break-all">
-						{s.endpoint}/{s.bucket}
-					</span>
-					<Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-						Change
-					</Button>
-				</p>
-			) : (
-				<form
-					className="grid max-w-xl gap-2.5"
-					onSubmit={(e) => {
-						e.preventDefault()
-						save.mutate()
-					}}
-				>
-					<p className="text-ink-3">
-						The names below are the ones Cloudflare R2 shows. No update is offered until this is saved. The
-						key must only be able to read: see the install guide, step 4. The secret is shown once, never
-						again.
-					</p>
-					{SOURCE_FIELDS.map(([id, label, where, ph, get, set]) => {
-						const field = {
-							id,
-							value: vals[get],
-							placeholder: ph,
-							onChange: (e: React.ChangeEvent<HTMLInputElement>) => set(e.target.value),
-						}
-						return (
-							<div key={id} className="grid gap-1">
-								<label htmlFor={id} className="font-medium">
-									{label}
-								</label>
-								{id === 'upd-keyid' ? (
-									<SecretInput {...field} defaultShown />
-								) : (
-									<Input {...field} {...noAutofill} />
-								)}
-								<span className="text-note text-ink-3">{where}</span>
-							</div>
-						)
-					})}
-					<div className="grid gap-1">
-						<label htmlFor="upd-secret" className="font-medium">
-							Secret Access Key
-						</label>
-						<SecretInput
-							id="upd-secret"
-							value={secret}
-							placeholder={s.sourceSet ? 'Leave empty to keep the one saved' : 'Paste the Secret Access Key'}
-							onChange={(e) => setSecret(e.target.value)}
-						/>
-						<span className="text-note text-ink-3">
-							On Cloudflare, shown once when you create the API token. Use a token with Object Read only.
+			<b>Where updates come from</b>
+			{s.ownStorage ? (
+				<>
+					<p className="flex flex-wrap items-center gap-2">
+						<span className="min-w-0 font-mono text-note break-all">
+							{s.endpoint}/{s.bucket}
 						</span>
-					</div>
-					<FormError>{save.error?.message}</FormError>
-					<div>
-						<Button type="submit" size="sm" disabled={save.isPending}>
-							{save.isPending && <Spinner data-icon="inline-start" />}
-							Save where updates come from
+						<Button size="sm" variant="outline" onClick={() => setAsking(true)}>
+							Use GitHub instead
 						</Button>
-					</div>
-				</form>
+					</p>
+					<p className="text-ink-3">Releases are on GitHub too, so this storage is no longer needed.</p>
+					<Confirm
+						open={asking}
+						onOpenChange={setAsking}
+						title="Get updates from GitHub?"
+						desc="The storage’s address and key are removed from Stackstead. Every release is still checked against Stackstead’s signature. The storage itself is not touched."
+						action="Use GitHub"
+						onConfirm={async () => {
+							await api('/api/v1/admin/updates/source', { method: 'DELETE' })
+							await qc.invalidateQueries({ queryKey: updatesQuery.queryKey })
+						}}
+					/>
+				</>
+			) : (
+				<p className="text-ink-3">
+					Stackstead’s releases on GitHub. Each is checked against Stackstead’s signature before it is used.
+				</p>
 			)}
 		</div>
 	)

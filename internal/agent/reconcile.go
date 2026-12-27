@@ -1165,12 +1165,35 @@ func (r *Reconciler) ActualWithin(ctx context.Context, listWithin, usageWithin t
 	return a, ok
 }
 
+// sweepEvery is how often one-off containers that were left are looked for.
+const sweepEvery = 10 * time.Minute
+
+// sweeper removes one-off containers that ended and were left (docker.Driver).
+type sweeper interface {
+	SweepOneOffs(ctx context.Context, now time.Time) (int, error)
+}
+
+// sweepOneOffs removes them, and says so when there were any.
+func (r *Reconciler) sweepOneOffs(ctx context.Context, now time.Time) {
+	d, ok := r.Driver.(sweeper)
+	if !ok {
+		return
+	}
+	n, err := d.SweepOneOffs(ctx, now)
+	if n > 0 {
+		r.Logf("Removed %d containers of release steps and scheduled runs that had ended and were left.", n)
+	}
+	if err != nil && ctx.Err() == nil {
+		r.Logf("Could not remove every ended one-off container: %v", err)
+	}
+}
+
 // Loop heals every `every`, runs scheduled jobs on time and cleans up images
 // hourly, for as long as ctx lasts, connected or not.
 func (r *Reconciler) Loop(ctx context.Context, every time.Duration) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
-	var lastHeal, lastImages time.Time
+	var lastHeal, lastImages, lastSweep time.Time
 	for {
 		now := r.Now()
 		// A firewall reload took a preview's walls: heal now, not in up to
@@ -1187,6 +1210,12 @@ func (r *Reconciler) Loop(ctx context.Context, every time.Duration) {
 		r.RunDue(ctx)
 		if r.Builder != nil {
 			r.Builder.Tick(ctx, now)
+		}
+		// At the start too: a helper that stopped or updated during a run
+		// left its container behind (#2491).
+		if now.Sub(lastSweep) >= sweepEvery {
+			r.sweepOneOffs(ctx, now)
+			lastSweep = now
 		}
 		if now.Sub(lastImages) >= time.Hour {
 			if !lastImages.IsZero() {
