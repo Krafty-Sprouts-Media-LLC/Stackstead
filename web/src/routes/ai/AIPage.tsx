@@ -51,7 +51,7 @@ export function AIPage({ tab }: { tab?: AITab }) {
 	return (
 		<div className="@container/page tracking-body">
 			<PageHead title="AI" />
-			<nav ref={tabs} aria-label="AI" className="-mt-1 mb-5 flex gap-1 overflow-x-auto border-b border-line">
+			<nav ref={tabs} aria-label="AI" className="-mt-1 mb-5 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
 				{TABS.map(([k, label]) => (
 					<Go
 						key={k}
