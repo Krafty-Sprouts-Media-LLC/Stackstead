@@ -227,6 +227,13 @@ it('lists what was asked and how it ended, and what was looked at', async () => 
 	expect(list.getAllByRole('listitem')).toHaveLength(2)
 })
 
+it('keeps the tabs from scrolling up and down, with no scrollbar beside them', async () => {
+	api([])
+	renderAt('/w1/ai')
+	const row = (await screen.findByRole('navigation', { name: 'AI' })) as HTMLElement
+	expect(row).toHaveClass('overflow-x-auto', 'overflow-y-hidden', '[scrollbar-width:none]')
+})
+
 describe('Connect', () => {
 	it('always shows the address, and the steps of each client', async () => {
 		api([])
