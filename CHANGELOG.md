@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### New
+
+- **Teme updates itself with one switch** (#2490). In **Settings**, **New versions**, **This app may update itself** is now on or off when Stackstead can tell which part does the updating, in place of a list of parts. If a token you once put in by hand is used instead of Stackstead's own key, the page says so and offers to remove it.
+
 ### Fixed
 
 - **A deleted app stops at once** (#2504). It kept running and answering visitors until something else changed on its server, such as a deploy. The same was true of a part deleted alone. A server that is away at that moment stops it when it is back.
