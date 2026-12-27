@@ -9,6 +9,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ### New
 
+- **The Update button works for everyone, with nothing to set up** (#2496). Stackstead looks for new versions in its public releases on GitHub, and still uses only what its own signature proves. A release storage you set before keeps working; under **Update settings**, **Use GitHub instead** leaves it.
 - **Teme updates itself with one switch** (#2490). In **Settings**, **New versions**, **This app may update itself** is now on or off when Stackstead can tell which part does the updating, in place of a list of parts. If a token you once put in by hand is used instead of Stackstead's own key, the page says so and offers to remove it.
 
 ### Fixed

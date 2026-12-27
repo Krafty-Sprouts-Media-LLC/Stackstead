@@ -78,7 +78,7 @@ func buildManifest(dir, version, date, changelog string) (update.Manifest, error
 		return m, err
 	}
 	for _, e := range entries {
-		if e.IsDir() || e.Name() == "manifest.json" || e.Name() == "manifest.sig" {
+		if e.IsDir() || e.Name() == "manifest.json" || e.Name() == "manifest.sig" || strings.HasPrefix(e.Name(), "channel-") {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(dir, e.Name()))
@@ -111,6 +111,14 @@ func mergeIndex(idx update.Index, e update.Entry) update.Index {
 		return a.Less(b)
 	})
 	return out
+}
+
+// writeChannel puts a channel's list and its signature among the release's files.
+func writeChannel(dir, channel string, list []byte, priv ed25519.PrivateKey) error {
+	if err := os.WriteFile(filepath.Join(dir, update.ChannelAsset(channel, ".json")), list, 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, update.ChannelAsset(channel, ".sig")), ed25519.Sign(priv, list), 0o644)
 }
 
 // existingIndex reads a channel's index from the bucket. It is used only if
@@ -273,6 +281,11 @@ func publish() error {
 		idx = mergeIndex(idx, update.Entry{Version: m.Version, Date: m.Date, MinFrom: m.MinFrom})
 		ib, err := json.MarshalIndent(idx, "", "  ")
 		if err != nil {
+			return err
+		}
+		// The same signed list goes with the GitHub release, where every
+		// installation without a storage of its own reads it (#2496).
+		if err := writeChannel(dir, ch, ib, priv); err != nil {
 			return err
 		}
 		if _, err := s3(bytes.NewReader(ib), "cp", "-", base+"/channels/"+ch+".json"); err != nil {

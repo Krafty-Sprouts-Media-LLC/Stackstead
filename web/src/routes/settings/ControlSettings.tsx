@@ -7,11 +7,8 @@ import { CopyIcon, RotateCwIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
-import { updatesQuery } from '@/api/updates'
 import { FormError } from '@/auth/layout'
 import { copy } from '@/components/copy'
-import { Go } from '@/components/link'
-import { Problem } from '@/components/problem'
 import { Section } from '@/components/section'
 import { StateWord } from '@/components/state'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -21,7 +18,6 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { LineRow } from '@/routes/settings/engine'
 import { ipBased, RebuildReadiness } from '@/routes/settings/rebuild'
-import { useCurrentWorkspace } from '@/workspace'
 
 /** GET /api/v1/admin/control. */
 export type ControlInfo = {
@@ -78,8 +74,6 @@ const HINT =
 /** The section. */
 export function ControlSettings() {
 	const control = useQuery(controlQuery)
-	const updates = useQuery(updatesQuery)
-	const w = useCurrentWorkspace()
 	if (control.isPending)
 		return (
 			<Section title={TITLE} hint={HINT}>
@@ -106,17 +100,6 @@ export function ControlSettings() {
 	return (
 		<Section title={TITLE} hint={HINT}>
 			<RebuildReadiness host={c.primary} />
-			{updates.data?.sourceSet === false && (
-				<Problem
-					tone="warn"
-					title="Updates need a source"
-					cause="Stackstead needs a release bucket to download new versions."
-				>
-					<Go href={`/${w.id}/control/settings?sec=updates`} className="text-brand">
-						Set the update source
-					</Go>
-				</Problem>
-			)}
 			<div>
 				<Row label="Its address">
 					<div className="grid min-w-0 gap-1">

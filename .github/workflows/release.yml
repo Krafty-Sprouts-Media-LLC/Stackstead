@@ -117,8 +117,10 @@ jobs:
         run: |
           sha256sum -c SHA256SUMS
           ./stackstead-brain-linux-amd64 version | grep -qx "$GITHUB_REF_NAME"
-      # Control servers update from the release bucket (design
-      # 2026-11-20-control-server-updates). Without the signing key secret
+      # Signs the release and its lists of versions, which go with the GitHub
+      # release below: control servers update from there (#2496). Those with
+      # a storage of their own still read the release bucket (design
+      # 2026-11-20-control-server-updates, until #2501). Without the signing key secret
       # this says so and does nothing.
       - name: Publish to the release bucket
         env:

@@ -38,7 +38,8 @@ export type UpdatesState = {
 		output: string
 		at: string
 	} | null
-	sourceSet: boolean
+	/** Updates come from a release storage set here, not from GitHub (#2496). */
+	ownStorage: boolean
 	endpoint: string
 	bucket: string
 	keyId: string

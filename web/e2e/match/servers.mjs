@@ -248,7 +248,7 @@ const updating = async (p) => {
 				...(await res.json()),
 				running: 'v0.6.0-rc.3',
 				channel: 'rc',
-				sourceSet: true,
+				ownStorage: false,
 				bucket: 'stackstead-releases',
 				backupSet: true,
 				offer: { version: 'v0.6.0-rc.4', channel: 'rc', date: '2026-12-23', changelog: 'Notes.' },

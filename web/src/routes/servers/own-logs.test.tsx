@@ -176,7 +176,7 @@ describe("the control server's own log", () => {
 					body: { primary: 'a.example', hosts: [], publicUrl: 'https://a.example', tls: 'auto' },
 				},
 				'GET /api/v1/admin/updates': {
-					body: { running: 'v1.6.1', channel: 'final', sourceSet: false, days: [], progress: { step: '' } },
+					body: { running: 'v1.6.1', channel: 'final', ownStorage: false, days: [], progress: { step: '' } },
 				},
 			},
 		)

@@ -106,3 +106,26 @@ func TestMinFromInChangelog(t *testing.T) {
 		t.Fatal("a bad version was accepted")
 	}
 }
+
+// #2496: the GitHub release carries the signed lists of versions, as
+// installations read them from there; the manifest does not list them.
+func TestWriteChannelForGitHub(t *testing.T) {
+	dir := t.TempDir()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := []byte(`{"versions":[{"version":"v3.3.3"}]}`)
+	if err := writeChannel(dir, "final", list, priv); err != nil {
+		t.Fatal(err)
+	}
+	body, err1 := os.ReadFile(filepath.Join(dir, "channel-final.json"))
+	sig, err2 := os.ReadFile(filepath.Join(dir, "channel-final.sig"))
+	if err1 != nil || err2 != nil || update.Verify(body, sig, []ed25519.PublicKey{pub}) != nil {
+		t.Fatalf("the list is not there, or not signed: %v %v", err1, err2)
+	}
+	m, err := buildManifest(dir, "v3.3.3", "2026-12-27", "x")
+	if err != nil || len(m.Files) != 0 {
+		t.Fatalf("the manifest lists %+v (%v)", m.Files, err)
+	}
+}
