@@ -16,24 +16,32 @@ description: Set up the Stackstead control server on a fresh Ubuntu or Debian se
 
 ## Steps
 
-:::note[Who installs control servers]
-Stackstead is not offered for self-hosting yet (decision 0008): these steps are for the Stackstead team, who install and update control servers from their own computer. Customers of the hosted panel never do this.
-:::
-
-You need, on your own computer: Go 1.27, Node 24, the GitHub CLI (`gh`, signed in to the Stackstead repository), and SSH access to the server as root with a key.
-
-1. **Pick a release.** Each version tag (`v0.2.0`) builds a private release on GitHub with the files and their checksums; see [Releases](#releases). To try the code you have checked out instead, use `VERSION=local`.
-2. **Install it**, from the repository folder on your computer:
+1. **Run the installer** on the server, as root:
 
    ```sh
-   make deploy HOST=203.0.113.7 VERSION=v0.2.0 SSH_KEY=~/.ssh/your-key
+   curl -fsSL https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/releases/latest/download/install-control.sh | sudo sh
    ```
 
-   On Windows, use `go run ./tools/task deploy` with the same settings as environment variables. Installer options for the first install go in `ARGS`, for example `ARGS="--domain panel.example.com"`.
+   It downloads the latest release and checks every file against the release's `SHA256SUMS` before using it.
+2. **Open the link it prints** and create your account.
 
-   `deploy` downloads the release with `gh`, checks every file against its `SHA256SUMS`, copies to the server only what it needs, runs the installer, and deletes the copied files on both ends. The server never needs a GitHub token.
+To use an option from the list below, add it after `-s --`, for example your own domain:
 
-Without `deploy`, the same by hand: `make release` (files in `dist/release`), copy them to the server, then run `sudo sh install-control.sh --from <that folder>` there.
+```sh
+curl -fsSL https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/releases/latest/download/install-control.sh | sudo sh -s -- --domain panel.example.com
+```
+
+### From your own computer, over SSH
+
+You can also install from a copy of the repository. You need Go 1.27, Node 24, the GitHub CLI (`gh`, signed in), and SSH access to the server as root with a key.
+
+```sh
+make deploy HOST=203.0.113.7 VERSION=<version tag> SSH_KEY=~/.ssh/your-key
+```
+
+`VERSION` is a tag from [the releases](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/releases), or `local` for the code you have checked out. On Windows, use `go run ./tools/task deploy` with the same settings as environment variables. Installer options for the first install go in `ARGS`, for example `ARGS="--domain panel.example.com"`.
+
+`deploy` checks every file against its `SHA256SUMS`, copies to the server only what it needs, runs the installer, and deletes the copied files on both ends.
 
 ### Options
 
@@ -44,6 +52,7 @@ Add any of these to the installer command:
 | `--domain NAME` | Use your own domain straight away. Its A record must already point to this server. |
 | `--ip ADDRESS` | This server's public IP, if the installer cannot find it by itself. |
 | `--email ADDRESS` | Where Let's Encrypt sends notices about certificates that are about to expire (optional). |
+| `--version TAG` | Install this release instead of the latest. |
 | `--from DIR` | Install from files in `DIR` instead of downloading a release. `deploy` uses this. |
 | `--upgrade` | Update an existing install; see [Update a control server](#update-a-control-server). |
 | `--staging` | Use Let's Encrypt's test service. Browsers do not trust these certificates; use it only for trying things out. |
@@ -79,7 +88,11 @@ Stackstead measures the machine it runs on. Instance admins open the control ser
 
 ## Update a control server
 
-A control server updates itself from the dashboard: **Settings**, **Control server**, **Updates**. The command below stays for the first install, and as a fallback when the dashboard cannot be reached.
+A control server updates itself from the dashboard: **Settings**, **Control server**, **Updates**. That needs a release storage of your own, set up once as below. Without one, or when the dashboard cannot be reached, run the installer again on the control server:
+
+```sh
+curl -fsSL https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/releases/latest/download/install-control.sh | sudo sh -s -- --upgrade
+```
 
 ### Set up where updates come from (once)
 
@@ -136,7 +149,7 @@ git tag v0.3.0-rc.1
 git push origin v0.3.0-rc.1
 ```
 
-GitHub Actions tests the code, builds the control server and helper for x86_64 and ARM, and attaches them with `install-control.sh` and `SHA256SUMS` to a release in the private repository. A tag with a hyphen (`v0.3.0-rc.1`) is marked as a pre-release.
+GitHub Actions tests the code, builds the control server and helper for x86_64 and ARM, and attaches them with `install-control.sh` and `SHA256SUMS` to a release on GitHub. A tag with a hyphen (`v0.3.0-rc.1`) is marked as a pre-release.
 
 The usual path: deploy the pre-release to the test server, check it, then tag the same commit as `v0.3.0` and deploy that to production.
 

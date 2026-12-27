@@ -5,9 +5,15 @@ description: Run apps and databases on your own servers, with backups, monitorin
 
 Stackstead runs your apps and databases on servers you own, backs them up, watches them, and explains what is happening in plain words. You use it from a dashboard in your browser.
 
-:::note[What works today]
-You can install the control server, add servers and watch them, invite people with roles, and see every change in Activity. You can [add an app](/add-an-app/) from its GitHub repository, or [from a Compose file whose images your CI builds](/an-app-your-ci-builds/), [build apps from Git](/build-from-git/) on every push, [deploy from CI](/deploy-from-ci/), add [PostgreSQL, Redis and Valkey databases](/databases/), give apps [your own domains](/domains/) with certificates, and [import a Docker Compose file](/compose/). Apps and databases are [backed up](/backups/) and can be restored, and [alerts and uptime checks](/alerts-and-uptime/) tell you when something is wrong.
-:::
+## What you can do
+
+- [Add an app](/add-an-app/) from its GitHub repository, an image or a [Compose file](/compose/), and have it [built on every push](/build-from-git/) or [deployed from CI](/deploy-from-ci/).
+- Add a [database](/databases/): PostgreSQL, MariaDB, MySQL, Redis, Valkey or ClickHouse.
+- Give apps [your own domains](/domains/), with certificates that renew by themselves.
+- [Back up](/backups/) apps and databases, and restore into a test copy before anything live changes.
+- Get [alerts](/alerts-and-uptime/) that say what is wrong and what to do.
+- [Ask the assistant](/the-assistant/), or [connect an AI of your own](/connect-an-ai/), and approve each change.
+- [Move from Dokploy](/move-from-dokploy/).
 
 ## How it fits together
 
