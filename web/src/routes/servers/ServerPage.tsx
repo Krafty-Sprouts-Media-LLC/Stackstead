@@ -140,8 +140,10 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 					{
 						id: 'builds',
 						label: 'Builds',
-						value: `Run here, ${gb(s.builds.limits.memoryBytes)} each`,
-						note: (
+						value: s.builds.off ? 'Off on this server' : `Run here, ${gb(s.builds.limits.memoryBytes)} each`,
+						note: s.builds.off ? (
+							set('builds')
+						) : (
 							<>
 								At most {s.builds.limits.slots} at a time · {set('builds')}
 							</>

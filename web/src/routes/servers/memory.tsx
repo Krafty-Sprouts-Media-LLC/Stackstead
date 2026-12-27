@@ -168,6 +168,7 @@ export function CapacityPlanner({ room }: { room: number | null }) {
 	const ok = /^\d+$/.test(copies.trim()) && n >= 1 && n <= 1000
 	const needed = n * size * MiB
 	const left = (room ?? 0) - needed
+	const fit = Math.max(0, Math.floor((room ?? 0) / (size * MiB)))
 	return (
 		<Panel
 			title="Capacity planner"
@@ -226,7 +227,7 @@ export function CapacityPlanner({ room }: { room: number | null }) {
 										{left < 0 ? `${mem(-left)} short` : `${mem(left)} left`}
 									</b>
 									<span>
-										{mem(needed)} needed · Up to {Math.max(0, Math.floor(room / (size * MiB)))} copies fit
+										{mem(needed)} needed · {fit === 1 ? '1 copy fits' : `Up to ${fit} copies fit`}
 									</span>
 								</>
 							) : (

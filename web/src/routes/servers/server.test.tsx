@@ -107,6 +107,29 @@ describe('one server', () => {
 		expect(within(figs).getByText('85%')).toBeInTheDocument()
 	})
 
+	const buildsOf = (off: boolean) => ({
+		limits: { cpu: 4, memoryBytes: 4 * GB, cacheBytes: 32 * GB, slots: 1 },
+		defaults: { cpu: 4, memoryBytes: 4 * GB, cacheBytes: 32 * GB, slots: 1 },
+		cacheUsedBytes: 0,
+		running: [],
+		off,
+	})
+
+	it('System details says builds run here when they are on', async () => {
+		api(server({ builds: buildsOf(false) }))
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText(/^Run here, /)).toBeInTheDocument()
+		expect(screen.getByText(/At most 1 at a time/)).toBeInTheDocument()
+	})
+
+	it('System details says builds are off on this server when they are off', async () => {
+		api(server({ builds: buildsOf(true) }))
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText('Off on this server')).toBeInTheDocument()
+		expect(screen.queryByText(/^Run here, /)).not.toBeInTheDocument()
+		expect(screen.queryByText(/At most 1 at a time/)).not.toBeInTheDocument()
+	})
+
 	// #1798: the header cannot say Healthy beside an open disk alert.
 	it('says Healthy · disk filling, in amber, beside an open disk forecast', async () => {
 		api(server({ latest: { ...server().latest, diskUsedBytes: 28 * GB } as Server['latest'] }), {
@@ -337,6 +360,13 @@ describe('one server', () => {
 		const bar = await screen.findByRole('img', { name: /^main-01 memory:/ })
 		expect(bar).toHaveAccessibleName(/, Kept free 1 GB,/)
 		expect(bar).not.toHaveAccessibleName(/Stackstead/)
+	})
+
+	it('the planner says 1 copy fits, not Up to 1 copies', async () => {
+		api(server({ roomBytes: 512 * 2 ** 20 }))
+		renderAt('/w1/servers/s1')
+		const plan = await screen.findByRole('region', { name: 'Capacity planner' })
+		expect(within(plan).getByText(/needed · 1 copy fits$/)).toBeInTheDocument()
 	})
 
 	it('the planner says what fits, what is tight, and never refuses', async () => {
