@@ -94,4 +94,4 @@ Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING
 
 ## Licence
 
-**To be decided before this page goes live.** See [LICENSE](LICENSE).
+Stackstead is open source under the [Apache License 2.0](LICENSE): use it, change it and share it, for your business or your clients. It comes without a warranty, and help is given as time allows. Work by others in this repository is listed in [NOTICE](NOTICE).

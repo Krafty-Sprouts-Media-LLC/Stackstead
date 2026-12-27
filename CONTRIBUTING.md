@@ -41,4 +41,4 @@ make dev-agent N=1 CODE=<join code> FP=<the --ca-sha256 value from the join comm
 
 [AGENTS.md](AGENTS.md) is the full guide: how the code is laid out, the rules it keeps, and how messages are worded. Read it before a larger change, and point your AI tool at it.
 
-By contributing you agree that your contribution is owned by Krafty Sprouts Media LLC under the terms in [LICENSE](LICENSE).
+You keep the copyright of what you write. By contributing you agree that it is shared under the project's licence, the [Apache License 2.0](LICENSE).
