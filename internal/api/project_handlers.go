@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/projects"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 )
@@ -85,6 +87,14 @@ func serviceSummary(x services.Service) map[string]any {
 	return map[string]any{"id": x.ID, "name": x.Name, "kind": x.Kind, "status": status, "image": x.Image, "tag": x.Tag, "groupId": x.GroupID, "protected": x.Protected}
 }
 
+// liveSince is when a copy's running version went live, null when none has.
+func liveSince(since map[uuid.UUID]time.Time, env uuid.UUID) *time.Time {
+	if at, ok := since[env]; ok {
+		return &at
+	}
+	return nil
+}
+
 func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 	ctx, ws, actor := r.Context(), workspaceFrom(r), actorFrom(r)
 	list, err := projects.List(ctx, s.Pool, actor, ws)
@@ -103,6 +113,11 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		rows.Close()
+	}
+	since, err := deploys.LiveSince(ctx, s.Pool, ws)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
 	}
 	items := make([]map[string]any, 0, len(list))
 	for _, p := range list {
@@ -132,7 +147,8 @@ func (s *server) listProjects(w http.ResponseWriter, r *http.Request) {
 			for _, g := range groups {
 				groupItems = append(groupItems, map[string]any{"id": g.ID, "name": g.Name})
 			}
-			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "gitBranch": e.GitBranch, "deployTags": e.DeployTags, "production": e.Production, "pullRequest": e.PullRequest, "services": svcItems, "groups": groupItems})
+			envItems = append(envItems, map[string]any{"id": e.ID, "name": e.Name, "serverId": e.ServerID, "serverName": serverNames[e.ServerID], "gitBranch": e.GitBranch, "deployTags": e.DeployTags, "production": e.Production, "pullRequest": e.PullRequest, "services": svcItems, "groups": groupItems,
+				"liveSince": liveSince(since, e.ID)})
 		}
 		items = append(items, map[string]any{"id": p.ID, "name": p.Name, "slug": p.Slug, "description": p.Description, "createdAt": p.CreatedAt, "environments": envItems,
 			// Where its images are built, and whether Build on GitHub is set up (#1800).

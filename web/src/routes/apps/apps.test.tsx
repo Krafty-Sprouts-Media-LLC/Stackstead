@@ -196,6 +196,36 @@ describe('Apps', () => {
 		expect(page().getByText('3 parts')).toBeInTheDocument()
 	})
 
+	// #2483: when the version running now went live, on the production copy, whatever was asked for since.
+	it('says when the version running now went live, not when a deployment was last asked for', async () => {
+		const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString()
+		const live = {
+			...booking,
+			environments: booking.environments.map((e, i) => ({ ...e, liveSince: hours(i === 0 ? 5 : 1) })),
+		}
+		api('owner', [live, website], {
+			[`GET ${W}/deployments?limit=50`]: {
+				body: {
+					deployments: [
+						{
+							id: 'd9',
+							projectId: 'p1',
+							environmentId: 'e1',
+							serviceIds: ['s1'],
+							status: 'running',
+							trigger: 'dashboard',
+							createdAt: hours(0),
+						},
+					],
+				},
+			},
+		})
+		renderAt('/w1/apps')
+		await (await main()).findByRole('link', { name: /^Booking/ })
+		expect(within(rowOf(page(), /^Booking/)).getByText('5h ago')).toBeInTheDocument()
+		expect(within(rowOf(page(), /^Company website/)).getByText('Never')).toBeInTheDocument()
+	})
+
 	it('sorts by a column, and goes back to its own order when it is chosen again', async () => {
 		api('owner', [website, booking])
 		renderAt('/w1/apps')

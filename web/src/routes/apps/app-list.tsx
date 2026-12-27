@@ -4,7 +4,7 @@
 // its backups' trouble, its exception and its memory, which the page has said since v6.
 import { FlagIcon } from 'lucide-react'
 import { Fragment, useState } from 'react'
-import type { Project, WorkspaceDeployment } from '@/api/apps'
+import type { Project } from '@/api/apps'
 import type { Overview } from '@/api/overview'
 import type { Server } from '@/api/types'
 import { Glyph, type GlyphName } from '@/components/glyph'
@@ -33,8 +33,8 @@ export interface AppRow {
 	rpm?: number
 	/** Its requests in each complete minute of the last hour, for its small line. */
 	line?: (number | null)[]
-	/** Its newest deployment, if the list read holds one. */
-	last?: WorkspaceDeployment
+	/** When the version its production copy runs went live (#2483); null when none has. */
+	liveSince?: string | null
 	/** Its parts, and the memory they use now. */
 	parts: number
 	memBytes: number
@@ -113,7 +113,6 @@ export function AppsBody({
 	most,
 	servers,
 	room,
-	saturated,
 	canAddApp,
 	full,
 }: {
@@ -126,14 +125,12 @@ export function AppsBody({
 	servers: Server[]
 	/** Each server's room for new apps, by id. */
 	room: Map<string, number>
-	/** The deployments read are only the newest: an app without one there may still have deployed. */
-	saturated: boolean
 	canAddApp: boolean
 	/** The Apps page: memory has a column. */
 	full?: boolean
 }) {
 	const [sort, setSort] = useState<Sort>('default')
-	const time = (a: AppRow) => (a.last ? Date.parse(a.last.createdAt) : 0)
+	const time = (a: AppRow) => (a.liveSince ? Date.parse(a.liveSince) : 0)
 	const order: Record<Sort, (a: AppRow, b: AppRow) => number> = {
 		default: () => 0,
 		name: (a, b) => a.side.p.name.localeCompare(b.side.p.name),
@@ -279,9 +276,7 @@ export function AppsBody({
 							<Memory a={a} />
 						</span>
 					)}
-					<span className="@max-perf-s:hidden">
-						{a.last ? agoTiny(a.last.createdAt) : saturated ? '—' : 'Never'}
-					</span>
+					<span className="@max-perf-s:hidden">{a.liveSince ? agoTiny(a.liveSince) : 'Never'}</span>
 					<span className="text-ink-3">
 						<Glyph name="right" size="sm" />
 					</span>

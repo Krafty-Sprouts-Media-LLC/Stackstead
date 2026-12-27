@@ -7,6 +7,12 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### Fixed
+
+- **A deleted app stops at once** (#2504). It kept running and answering visitors until something else changed on its server, such as a deploy. The same was true of a part deleted alone. A server that is away at that moment stops it when it is back.
+- **Last deploy says when the version running now went live** (#2483), on Overview, on Apps and on the app's own page. It counted deployments still under way, failed ones, those of a database alone and those of another copy, from when they were asked for.
+- System details on a server's page says when builds are off there, and the capacity planner says "1 copy fits" (#2494). Thanks to Raju Muke.
+
 ## [3.3.2] - 2026-12-26
 
 Variables has one row for each name, and says when a value you set is not used. Update with the **Update** button; helpers update themselves.

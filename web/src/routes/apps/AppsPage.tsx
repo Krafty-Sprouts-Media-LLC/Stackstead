@@ -72,7 +72,7 @@ export function AppsPage() {
 				servers: serversOf(p),
 				rpm: overview.data?.appRequests?.[p.id],
 				line: overview.data?.appLines?.[p.id],
-				last: (deps.data ?? []).find((d) => d.projectId === p.id),
+				liveSince: mainEnv(p)?.liveSince,
 				parts: parts.length,
 				memBytes: use.get(p.id)?.mem ?? 0,
 				more: {
@@ -214,7 +214,6 @@ export function AppsPage() {
 							layout={layout}
 							servers={onMap}
 							room={room}
-							saturated={(deps.data?.length ?? 0) >= 50}
 							canAddApp={admin}
 							full
 						/>

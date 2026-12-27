@@ -265,7 +265,8 @@ export function AppTop({
 							)}
 							{last && (
 								<Go href={`/${w.id}/deployments/${last.id}`} className="hover:text-ink">
-									Live {deployVersion(last)}, {ago(last.createdAt)}
+									Live {deployVersion(last)},{' '}
+									{ago((!running && current?.liveSince) || last.finishedAt || last.createdAt)}
 								</Go>
 							)}
 						</>
