@@ -14,6 +14,9 @@ export type Opened = { copy?: number; of?: number; as?: string; closesAfter?: nu
 /** A line the danger list stopped, waiting for an answer. */
 export type Stopped = { words: string; canRun: boolean; why?: string }
 
+/** A terminal's size in characters. */
+export type Size = { cols: number; rows: number }
+
 /** Where a terminal is. */
 export type TermState =
 	| { phase: 'connecting' }
@@ -59,10 +62,16 @@ export function terminalURL(ws: string, query: string) {
 	return `${proto}://${window.location.host}/api/v1/workspaces/${encodeURIComponent(ws)}/terminals?${query}`
 }
 
-/** Opens a terminal for query (app=&env=&part= or server=) and keeps it until it ends. */
+/**
+ * Opens a terminal for query (app=&env=&part= or server=) once its size is known, and keeps it until it
+ * ends. The shell starts at that size (#2492): one that starts at another prints its prompt for the wrong
+ * width, and the cursor ends up in the middle of it.
+ */
 export function useTerminal(
 	ws: string,
 	query: string,
+	/** What the box holds; null while it is still being measured. */
+	size: Size | null,
 	onOutput: (data: string) => void,
 	/** Called as the shell starts, before its first output. */
 	onOpened?: (o: Opened) => void,
@@ -81,6 +90,9 @@ export function useTerminal(
 	out.current = onOutput
 	const started = useRef(onOpened)
 	started.current = onOpened
+	const now = useRef(size)
+	now.current = size
+	const measured = size !== null
 
 	useEffect(() => {
 		if (round === 0 && remembered(key)) {
@@ -89,9 +101,12 @@ export function useTerminal(
 		}
 		setState({ phase: 'connecting' })
 		setStopped(null)
+		// The box is drawn and measured first; this runs again once it is.
+		if (!measured || !now.current) return
 		let done = false
 		let wasOpen = false
-		const s = new WebSocket(terminalURL(ws, query))
+		const asked = now.current
+		const s = new WebSocket(terminalURL(ws, `${query}&cols=${asked.cols}&rows=${asked.rows}`))
 		sock.current = s
 		s.onmessage = (ev) => {
 			let m: Incoming
@@ -107,6 +122,9 @@ export function useTerminal(
 					const o = { copy: m.copy, of: m.of, as: m.as, closesAfter: m.closesAfter }
 					started.current?.(o)
 					setState({ phase: 'open', opened: o })
+					// The box changed while the shell was starting.
+					if (now.current && (now.current.cols !== asked.cols || now.current.rows !== asked.rows))
+						s.send(JSON.stringify({ type: 'resize', ...now.current }))
 					break
 				}
 				case 'output':
@@ -143,7 +161,7 @@ export function useTerminal(
 			remember(key, false)
 			if (s.readyState === WebSocket.OPEN || s.readyState === WebSocket.CONNECTING) s.close()
 		}
-	}, [ws, query, key, round])
+	}, [ws, query, key, round, measured])
 
 	const send = useCallback((m: Record<string, unknown>) => {
 		const s = sock.current

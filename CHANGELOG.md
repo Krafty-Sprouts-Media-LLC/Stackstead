@@ -13,6 +13,7 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 - **Last deploy says when the version running now went live** (#2483), on Overview, on Apps and on the app's own page. It counted deployments still under way, failed ones, those of a database alone and those of another copy, from when they were asked for.
 - **What a deleted app leaves can always be found and removed** (#2491). A server's **Review** now lists all of it, with the app's name and the day it was deleted. What cannot be removed yet is under **Held back**, with the reason; it was left out without a word.
 - **Release steps and scheduled runs no longer leave containers behind** (#2491) when the server's helper stops or updates during one. They kept a deleted app's files on the disk. Helpers remove the old ones by themselves after they update.
+- **The terminal: Ctrl+V pastes, and the cursor starts in the right place** (#2492). The shell now starts at the size of its box; it started one column wide and was resized under its first prompt. Ctrl+Shift+V and the right-click menu paste as before, and Ctrl+C still copies when text is selected.
 - The row of tabs on the AI page has no scrollbar beside it (#2484). Thanks to Raju Muke.
 - System details on a server's page says when builds are off there, and the capacity planner says "1 copy fits" (#2494). Thanks to Raju Muke.
 

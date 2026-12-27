@@ -49,6 +49,9 @@ export const screenLog = {
 	pasted: [] as string[],
 	cleared: 0,
 	onData: null as null | ((d: string) => void),
+	onKey: null as null | ((e: KeyboardEvent) => boolean),
+	/** The sizes the box holds next, one for each time it is measured; the last one stays. */
+	fits: [{ cols: 100, rows: 30 }] as ({ cols: number; rows: number } | null)[],
 }
 
 /** A stand-in for xterm.js. */
@@ -60,8 +63,10 @@ export function fakeScreen(): Screen {
 		onData: (cb) => {
 			screenLog.onData = cb
 		},
-		onKey: () => {},
-		fit: () => ({ cols: 100, rows: 30 }),
+		onKey: (cb) => {
+			screenLog.onKey = cb
+		},
+		fit: () => (screenLog.fits.length > 1 ? screenLog.fits.shift() : screenLog.fits[0]) ?? null,
 		focus: () => {},
 		hasSelection: () => false,
 		getSelection: () => '',
@@ -84,6 +89,8 @@ export function useFakeTerminal() {
 	screenLog.pasted = []
 	screenLog.cleared = 0
 	screenLog.onData = null
+	screenLog.onKey = null
+	screenLog.fits = [{ cols: 100, rows: 30 }]
 	sessionStorage.clear()
 	vi.stubGlobal('WebSocket', FakeSocket)
 }
