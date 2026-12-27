@@ -7,6 +7,7 @@ description: Set up the Stackstead control server on a fresh Ubuntu or Debian se
 
 ## Before you start
 
+- **A server of its own.** Stackstead works best on a small machine separate from the ones your apps run on: a busy app can't slow the dashboard, a failed app server doesn't take Stackstead with it, and your apps stay away from Stackstead's keys and settings. To run apps on the same machine anyway, see [Apps on the control server's own machine](#apps-on-the-control-servers-own-machine).
 - A fresh server running **Ubuntu 26.04 or 24.04, or Debian 13 or 12**, on a 64-bit Intel or AMD (x86_64) or 64-bit ARM (aarch64) processor. About 2 vCPU and 4 GB of memory is plenty.
 - You can run commands on it as root (with `sudo`).
 - These ports are open to the internet:
