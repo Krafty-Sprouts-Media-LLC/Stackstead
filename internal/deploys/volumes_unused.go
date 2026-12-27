@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -25,6 +26,9 @@ import (
 // ownVolumeNames are the volumes Stackstead uses by name, offered never,
 // even without its label (agent.OwnVolumeNames).
 var ownVolumeNames = []string{"stackstead-restic-cache", "stackstead-buildkit", "stackstead-proxy-data", "stackstead-proxy-config", "stackstead-proxy-admin"}
+
+// OwnVolume says whether a volume is one Stackstead itself uses.
+func OwnVolume(name string) bool { return slices.Contains(ownVolumeNames, name) }
 
 // managedVolume says whether labels are Stackstead's (docker.LabelManaged).
 func managedVolume(labels map[string]string) bool { return labels["stackstead.managed"] == "true" }
@@ -101,16 +105,24 @@ func sortVolumes(server string, l proto.VolumeList, o volumeOwners, named map[st
 		running[p] = true
 	}
 	for _, v := range l.Volumes {
-		if len(v.MountedBy) > 0 || v.InService || managedVolume(v.Labels) && left[v.Name] == "" || slices.Contains(ownVolumeNames, v.Name) {
+		if v.InService || managedVolume(v.Labels) && left[v.Name] == "" || slices.Contains(ownVolumeNames, v.Name) {
 			continue
 		}
-		if why, ok := named[v.Name]; ok && (left[v.Name] == "" || why != namedByBackup && why != namedByPoint) {
+		why, isNamed := named[v.Name]
+		if left[v.Name] == "" && (len(v.MountedBy) > 0 || isNamed) {
 			continue
 		}
 		u := servers.UnusedVolume{Name: v.Name, Size: v.Size, Guess: v.Guess, CreatedAt: v.CreatedAt, Labels: v.Labels,
 			Left: left[v.Name], Removable: v.Size >= 0 && v.Guess != "Unknown"}
 		if u.Left != "" && !l.Leftovers {
 			continue // an older helper would refuse it: offered once it has updated
+		}
+		// What an app left is never passed over in silence (#2491): it is
+		// offered, or held back with the reason.
+		if held := leftoverHeld(v, why, isNamed); u.Left != "" && held != "" {
+			u.Held, u.Removable = held, false
+			view.Held = append(view.Held, u)
+			continue
 		}
 		if !v.Changed.IsZero() {
 			at := v.Changed
@@ -142,6 +154,20 @@ func sortVolumes(server string, l proto.VolumeList, o volumeOwners, named map[st
 	slices.SortFunc(view.Held, largest)
 	slices.SortFunc(view.Kept, largest)
 	return view
+}
+
+// leftoverHeld says what still holds back a volume a deleted or moved app
+// left, or "".
+func leftoverHeld(v proto.VolumeInfo, why string, isNamed bool) string {
+	switch {
+	case len(v.MountedBy) == 1:
+		return "the container " + v.MountedBy[0] + " still uses it"
+	case len(v.MountedBy) > 1:
+		return fmt.Sprintf("%d containers still use it: %s", len(v.MountedBy), strings.Join(v.MountedBy, ", "))
+	case isNamed && !overForLeft(why):
+		return why + " still uses it"
+	}
+	return ""
 }
 
 // swarmBlock says why nothing is offered on a server that may be in a

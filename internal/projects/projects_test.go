@@ -394,6 +394,10 @@ func TestProjectDelete_TellsItsServers(t *testing.T) {
 	if len(told) != 1 || told[0] != f.srv || left != 0 {
 		t.Errorf("told %v with %d parts left, want %v with none", told, left, f.srv)
 	}
+	var app, copyName string
+	if err := f.pool.QueryRow(ctx, `select app, environment from gone_apps where environment_id = $1`, out["id"].(uuid.UUID)).Scan(&app, &copyName); err != nil || app != "Booking" || copyName != "" {
+		t.Errorf("the name kept for what it left = %q %q (%v), want Booking", app, copyName, err)
+	}
 	if got := revision(other); got != otherBefore {
 		t.Errorf("a server the app never ran on moved from %d to %d", otherBefore, got)
 	}

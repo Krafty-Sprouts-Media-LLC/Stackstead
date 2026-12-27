@@ -263,17 +263,28 @@ func coveredBy(folder string, vols []services.Volume) string {
 const (
 	namedByBackup = "a backup"
 	namedByPoint  = "a deleted app's restore point"
+	// A restore or an upgrade that is over names volumes too: those of a part
+	// that is here stay (it may be undone), but not what an app left (#2491).
+	namedByPastRestore = "an earlier restore"
+	namedByPastUpgrade = "an earlier database upgrade"
 )
+
+// overForLeft says whether what names a leftover volume is no reason to hold it back.
+func overForLeft(why string) bool {
+	return slices.Contains([]string{namedByBackup, namedByPoint, namedByPastRestore, namedByPastUpgrade}, why)
+}
 
 // leftBy says, for each of Stackstead's own volumes among vols that no app on
 // server has any more, which app left it: one deleted, or one that now runs
 // on another server with its move over (#2225). A volume of a copy that still
-// runs here is never among them, whether or not a part names it.
+// runs here is never among them, whether or not a part names it. One a
+// container still mounts is, so the panel can say what holds it (#2491), and
+// so is a restore's copy whose app is gone.
 func leftBy(ctx context.Context, q db.Querier, server uuid.UUID, vols []proto.VolumeInfo) (map[string]string, error) {
 	out := map[string]string{}
 	for _, v := range vols {
 		env, err := uuid.Parse(v.Labels["stackstead.environment"])
-		if err != nil || !managedVolume(v.Labels) || len(v.MountedBy) > 0 || v.InService || v.Labels[proto.LabelPreview] != "" || v.Labels["stackstead.restore"] != "" {
+		if err != nil || !managedVolume(v.Labels) || v.InService || v.Labels[proto.LabelPreview] != "" {
 			continue
 		}
 		var app, to string
@@ -281,6 +292,8 @@ func leftBy(ctx context.Context, q db.Querier, server uuid.UUID, vols []proto.Vo
 		err = q.QueryRow(ctx, `select p.name, sv.name, e.server_id = $2, exists (select 1 from moves m where m.environment_id = e.id and m.ended_at is null)
 			from environments e join projects p on p.id = e.project_id join servers sv on sv.id = e.server_id where e.id = $1`, env, server).Scan(&app, &to, &here, &moving)
 		switch {
+		case err == nil && v.Labels["stackstead.restore"] != "":
+			continue // a restore of an app that is here has its own clean-up
 		case err == nil && !here && !moving:
 			out[v.Name] = "left by " + app + ", which runs on " + to + " now"
 		case errors.Is(err, pgx.ErrNoRows):
@@ -291,7 +304,21 @@ func leftBy(ctx context.Context, q db.Querier, server uuid.UUID, vols []proto.Vo
 			case err == nil:
 				out[v.Name] = "left by " + app + ", deleted " + at.Format("2 Jan")
 			case errors.Is(err, pgx.ErrNoRows):
-				out[v.Name] = "left by a deleted app"
+				// No backups were kept: its name alone was (#2491). Apps deleted
+				// before names were kept have none.
+				var copyName string
+				err = q.QueryRow(ctx, `select g.app, g.environment, g.deleted_at from gone_apps g join servers sv on sv.workspace_id = g.workspace_id
+					where g.environment_id = $1 and sv.id = $2`, env, server).Scan(&app, &copyName, &at)
+				switch {
+				case err == nil && copyName != "":
+					out[v.Name] = "left by " + app + " (" + copyName + "), deleted " + at.Format("2 Jan")
+				case err == nil:
+					out[v.Name] = "left by " + app + ", deleted " + at.Format("2 Jan")
+				case errors.Is(err, pgx.ErrNoRows):
+					out[v.Name] = "left by a deleted app"
+				default:
+					return nil, err
+				}
 			default:
 				return nil, err
 			}
@@ -341,8 +368,10 @@ func (o volumeOwners) namedBy(ctx context.Context, q db.Querier, vols []proto.Vo
 		}
 		var why string
 		err := q.QueryRow(ctx, `select case
-				when exists (select 1 from restores where position($2 in detail::text) > 0 or position($2 in copies::text) > 0) then 'a restore'
-				when exists (select 1 from database_upgrade_runs where position($2 in detail::text) > 0) then 'a database upgrade'
+				when exists (select 1 from restores where state in ('preparing', 'checking', 'ready', 'applying') and (position($2 in detail::text) > 0 or position($2 in copies::text) > 0)) then 'a restore'
+				when exists (select 1 from database_upgrade_runs where state = 'running' and position($2 in detail::text) > 0) then 'a database upgrade'
+				when exists (select 1 from restores where position($2 in detail::text) > 0 or position($2 in copies::text) > 0) then '`+namedByPastRestore+`'
+				when exists (select 1 from database_upgrade_runs where position($2 in detail::text) > 0) then '`+namedByPastUpgrade+`'
 				when exists (select 1 from backup_runs where $1 = any(volumes)) then '`+namedByBackup+`'
 				when exists (select 1 from deleted_app_points where $1 = any(volumes)) then '`+strings.ReplaceAll(namedByPoint, "'", "''")+`'
 				else '' end`, v.Name, fmt.Sprintf("%q", v.Name)).Scan(&why)

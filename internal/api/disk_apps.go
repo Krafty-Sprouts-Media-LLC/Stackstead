@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -25,9 +26,11 @@ type diskThing struct {
 // diskApp is what one copy of an app keeps on a server's disk (#2193). An
 // empty Slug is no app of today: what a deleted or moved app left.
 type diskApp struct {
-	Name  string      `json:"name"`
-	Slug  string      `json:"slug,omitempty"`
-	Env   string      `json:"env,omitempty"`
+	Name string `json:"name"`
+	Slug string `json:"slug,omitempty"`
+	Env  string `json:"env,omitempty"`
+	// Gone: no app here has it any more, so Review offers it (#2491).
+	Gone  bool        `json:"gone,omitempty"`
 	Bytes int64       `json:"bytes"`
 	Items []diskThing `json:"items"`
 }
@@ -69,7 +72,11 @@ func (s *server) diskApps(r *http.Request, serverID uuid.UUID, data []proto.Disk
 	if err != nil {
 		return nil, err
 	}
-	const gone, hidden = "gone", "hidden"
+	left, err := s.goneApps(ctx, workspaceFrom(r))
+	if err != nil {
+		return nil, err
+	}
+	const gone, hidden, itself = "gone", "hidden", "itself"
 	found := map[string]*diskApp{}
 	for _, d := range data {
 		env, known := envs[d.Environment]
@@ -79,9 +86,14 @@ func (s *server) diskApps(r *http.Request, serverID uuid.UUID, data []proto.Disk
 		key := d.Environment
 		app := diskApp{Name: env.app, Slug: env.slug, Env: env.name}
 		thing := diskThing{Bytes: d.Bytes}
+		was, named := left[d.Environment]
 		switch {
+		case deploys.OwnVolume(d.Volume):
+			key, app = itself, diskApp{Name: "Stackstead itself"}
+		case !known && named && all:
+			app = diskApp{Name: was, Gone: true}
 		case !known:
-			key, app = gone, diskApp{Name: "Deleted or moved apps"}
+			key, app = gone, diskApp{Name: "Deleted or moved apps", Gone: true}
 		case !all && !slices.Contains(ids, env.project):
 			key, app = hidden, diskApp{Name: "Apps you cannot open"}
 		}
@@ -115,6 +127,30 @@ func (s *server) diskApps(r *http.Request, serverID uuid.UUID, data []proto.Disk
 		return cmp.Or(cmp.Compare(b.Bytes, a.Bytes), strings.Compare(a.Name, b.Name))
 	})
 	return out, nil
+}
+
+// goneApps are the names of a workspace's deleted apps' copies, by id, as a
+// line says them: "Blog, deleted 20 Dec" (#2491).
+func (s *server) goneApps(ctx context.Context, ws uuid.UUID) (map[string]string, error) {
+	rows, err := s.Pool.Query(ctx, `select environment_id, app, environment, deleted_at from gone_apps where workspace_id = $1`, ws)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var id uuid.UUID
+		var app, env string
+		var at time.Time
+		if err := rows.Scan(&id, &app, &env, &at); err != nil {
+			return nil, err
+		}
+		if env != "" {
+			app += " (" + env + ")"
+		}
+		out[id.String()] = app + ", deleted " + at.Format("2 Jan")
+	}
+	return out, rows.Err()
 }
 
 type diskEnv struct {

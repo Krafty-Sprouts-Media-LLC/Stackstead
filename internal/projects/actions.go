@@ -516,6 +516,13 @@ func Delete(ctx context.Context, tx pgx.Tx, reg *actions.Registry, c actions.Cal
 		if servers, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID]); err != nil {
 			return actions.Result{}, err
 		}
+		// What it leaves on a server keeps its name (#2491).
+		if _, err := tx.Exec(ctx, `insert into gone_apps (environment_id, workspace_id, app, environment)
+			select e.id, e.workspace_id, p.name, case when e.id = p.production_env_id then '' else e.name end
+			from environments e join projects p on p.id = e.project_id where e.workspace_id = $1 and e.project_id = $2
+			on conflict (environment_id) do nothing`, c.WorkspaceID, p.ID); err != nil {
+			return actions.Result{}, err
+		}
 		tag, err := tx.Exec(ctx, `delete from services where workspace_id = $1 and environment_id in (
 				select id from environments where workspace_id = $1 and project_id = $2)`, c.WorkspaceID, p.ID)
 		if err != nil {

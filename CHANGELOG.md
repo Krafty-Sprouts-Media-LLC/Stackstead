@@ -11,6 +11,9 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 - **A deleted app stops at once** (#2504). It kept running and answering visitors until something else changed on its server, such as a deploy. The same was true of a part deleted alone. A server that is away at that moment stops it when it is back.
 - **Last deploy says when the version running now went live** (#2483), on Overview, on Apps and on the app's own page. It counted deployments still under way, failed ones, those of a database alone and those of another copy, from when they were asked for.
+- **What a deleted app leaves can always be found and removed** (#2491). A server's **Review** now lists all of it, with the app's name and the day it was deleted. What cannot be removed yet is under **Held back**, with the reason; it was left out without a word.
+- **Release steps and scheduled runs no longer leave containers behind** (#2491) when the server's helper stops or updates during one. They kept a deleted app's files on the disk. Helpers remove the old ones by themselves after they update.
+- The row of tabs on the AI page has no scrollbar beside it (#2484). Thanks to Raju Muke.
 - System details on a server's page says when builds are off there, and the capacity planner says "1 copy fits" (#2494). Thanks to Raju Muke.
 
 ## [3.3.2] - 2026-12-26
