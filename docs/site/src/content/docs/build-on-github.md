@@ -7,7 +7,7 @@ description: Build every part of an app on GitHub Actions instead of on your ser
 
 ## Before you start
 
-- The app is built from Git (see [Build from Git](/build-from-git/)), from one repository, with Dockerfile builds.
+- The app is built from Git (see [Build from Git](build-from-git.md)), from one repository, with Dockerfile builds.
 - You are a **developer, admin or owner**, signed in as a person.
 - Your GitHub App installation has accepted the permissions below.
 
@@ -50,7 +50,7 @@ A refused call changes nothing.
 - A deploy token for a service or deploy group of the app cannot deploy its production parts; they answer `builds_on_github`. An app is not a deploy token target.
 - A push to Git builds nothing on the server while the app builds on GitHub.
 - Parts built with Railpack, apps with several repositories, and parts with secret build arguments are refused.
-- To build only the versions you tag, give the app **Deploy only tagged versions** (see [Build from Git](/build-from-git/#deploy-only-tagged-versions)), then choose **Open the pull request again** and merge it, so the workflow runs for tags and not for every push.
+- To build only the versions you tag, give the app **Deploy only tagged versions** (see [Build from Git](build-from-git.md#deploy-only-tagged-versions)), then choose **Open the pull request again** and merge it, so the workflow runs for tags and not for every push.
 - If a part is added later, set up again so the workflow includes it.
 - A private image is pulled with the GitHub App's token (for the repositories of apps that build on GitHub) when no `ghcr.io` login is saved.
 
@@ -58,4 +58,4 @@ A refused call changes nothing.
 
 Anyone who can push to the deploy branch can deploy, the same as when the app builds on the server from that branch. Protect the branch. Stackstead no longer relies on who can read a secret or on pull requests from forks.
 
-See [Deploy from CI](/deploy-from-ci/) for the deploy call itself.
+See [Deploy from CI](deploy-from-ci.md) for the deploy call itself.

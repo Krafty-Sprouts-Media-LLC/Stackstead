@@ -19,7 +19,7 @@ Work in the app's repository, not in Stackstead's. Change only the app: its code
 6. **Keep no state in its container**, except in volumes it declares. Uploads and files that must survive a deploy go in a volume or in outside storage. Parts of one environment that name the same volume share it, on the same server: a worker that makes files and the web part that serves them both mount it. Copies of a part all mount it too, so write each file under a name of its own.
 7. **One process per part.** A queue worker is its own part, from the same image with its own start command; no pm2 cluster or supervisord in one container.
 8. **Run database changes as a release command** (for example `php artisan migrate --force` or `npx prisma migrate deploy`), safe to run twice, never at every copy's start. Prisma and Laravel record what already ran; hand-written SQL uses `IF NOT EXISTS` and the like. **Add first, remove later:** the release step runs while the version before is still serving, so a change must not break that version.
-   - **Say it in the repository**, and Add an app sets it for you: in your Compose file, give the app's services `x-stackstead: { deploy-group: <name>, release-step: <command> }` (see [Compose](/compose/)). Without one, Add an app suggests a step when it finds migrations: Prisma's `prisma/migrations`, Rails' `db/migrate`, Laravel's `database/migrations`, Django's `migrations` folders, a `migrate` script in `package.json`, or a Compose service or command that migrates. It shows the step before Deploy, where you can change or clear it; it runs only what you leave there. The step runs in the image of the part whose folder holds the migrations, and the page names that part when the app has several. A command meant for a developer's machine (`migrate:dev`, `migrate:fresh`, `prisma migrate reset`, `drizzle-kit push`, a rollback) is never suggested.
+   - **Say it in the repository**, and Add an app sets it for you: in your Compose file, give the app's services `x-stackstead: { deploy-group: <name>, release-step: <command> }` (see [Compose](compose.md)). Without one, Add an app suggests a step when it finds migrations: Prisma's `prisma/migrations`, Rails' `db/migrate`, Laravel's `database/migrations`, Django's `migrations` folders, a `migrate` script in `package.json`, or a Compose service or command that migrates. It shows the step before Deploy, where you can change or clear it; it runs only what you leave there. The step runs in the image of the part whose folder holds the migrations, and the page names that part when the app has several. A command meant for a developer's machine (`migrate:dev`, `migrate:fresh`, `prisma migrate reset`, `drizzle-kit push`, a rollback) is never suggested.
    - **To rename a column**, do it over three deploys. First add the new column, with code that writes to both and reads the old one, and copy the existing rows across (in batches on a big table). Next, the code reads and writes only the new one. Last, drop the old one.
    - **To drop a column or table**, stop using it in one deploy and drop it in a later one.
    - **Don't lock a big table** while the version before is serving. Create an index with `CREATE INDEX CONCURRENTLY`, as the only statement in its own migration (with Prisma, a hand-written SQL migration: several statements in one file run as one block, and `CONCURRENTLY` can't run inside one). Add a required (`NOT NULL`) column as nullable or with a default, fill it, then make it required in a later deploy. Change many rows in batches, not in one statement.
@@ -40,15 +40,15 @@ Stackstead sets these at each deploy. A variable you set yourself with the same 
 | `STACKSTEAD_URL_<PART>` | The address of each part of the environment that has one, for example `STACKSTEAD_URL_WEB`, so a worker can build links to the web part |
 | `STACKSTEAD_APP`, `STACKSTEAD_PART`, `STACKSTEAD_ENVIRONMENT` | Which app, part and environment this is |
 | `STACKSTEAD_VERSION` | What the part runs: the commit it was built from, or its image tag |
-| `STACKSTEAD_PANEL_URL` | The address of the Stackstead panel that runs the app, exactly as people open it, for example `https://panel.example.com`, with no `/` at the end. An app that [updates itself](/deploy-from-ci/#an-app-that-updates-itself) sends its calls there. When the panel's address changes, each part gets the new one at its next deploy. A database part doesn't get it |
+| `STACKSTEAD_PANEL_URL` | The address of the Stackstead panel that runs the app, exactly as people open it, for example `https://panel.example.com`, with no `/` at the end. An app that [updates itself](deploy-from-ci.md#an-app-that-updates-itself) sends its calls there. When the panel's address changes, each part gets the new one at its next deploy. A database part doesn't get it |
 | `STACKSTEAD_DEPLOY_TOKEN`, or the name you choose | The deploy token of the part that updates the app, when **This app may update itself** is on in the app's **Settings**. Only that part gets it |
-| `MAIL_*` (Laravel) or `SMTP_*` (Node and others) | The workspace's mail, when **Use the workspace's mail** is on for the part. See [Mail](/mail/). |
+| `MAIL_*` (Laravel) or `SMTP_*` (Node and others) | The workspace's mail, when **Use the workspace's mail** is on for the part. See [Mail](mail.md). |
 
 Read the database from `DATABASE_URL`, not from separate host, user and password settings. For mail, read the names your framework already uses: Laravel's `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_ENCRYPTION`, `MAIL_FROM_ADDRESS`; elsewhere `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` (or `SMTP_PASSWORD`), `SMTP_FROM` (or `EMAIL_FROM`, `MAIL_FROM`). An app that sends through a provider's API key (for example `ZEPTOMAIL_TOKEN`) keeps its own key; mail settings change nothing for it.
 
 ## Declare its variables
 
-[Add an app](/add-an-app/) reads the repository to learn which variables the app needs. Write them where it looks, so nobody has to guess.
+[Add an app](add-an-app.md) reads the repository to learn which variables the app needs. Write them where it looks, so nobody has to guess.
 
 1. **List every variable in `.env.example`** (or `.env.sample` or `.env.template`) at the repository's root, one `NAME=value` per line.
    - **A working default is kept**, for example `LOG_LEVEL=info`.
@@ -83,11 +83,11 @@ services:
 
 Add an app reads a Compose file at the top of the repository as the description of production: `compose.yaml`, `compose.yml`, `docker-compose.yaml` or `docker-compose.yml`, or one named for production (`compose.prod.yaml`, `docker-compose.production.yml`), which is read first. A file made for your laptop (a local database, test containers, published database ports) is then read as if it ran on the server, and the app is proposed with parts it should never have.
 
-Keep that file under a name Stackstead does not read, for example `docker-compose.local.yml`, and start it with `docker compose -f docker-compose.local.yml up`. When a file looks like a local setup (a database that publishes its port, the source mounted over the app, a `test` or `dev` profile, a mail catcher), Add an app says so in an amber note. It does not apply `docker-compose.override.yml`. A service only in a profile is left out, listed under **Only in a profile** with a switch to keep it, and the profiles `COMPOSE_PROFILES` names in the `.env` beside the file are started. If your app's image is built by CI, the file Stackstead reads names that image: see [An app your CI builds](/an-app-your-ci-builds/).
+Keep that file under a name Stackstead does not read, for example `docker-compose.local.yml`, and start it with `docker compose -f docker-compose.local.yml up`. When a file looks like a local setup (a database that publishes its port, the source mounted over the app, a `test` or `dev` profile, a mail catcher), Add an app says so in an amber note. It does not apply `docker-compose.override.yml`. A service only in a profile is left out, listed under **Only in a profile** with a switch to keep it, and the profiles `COMPOSE_PROFILES` names in the `.env` beside the file are started. If your app's image is built by CI, the file Stackstead reads names that image: see [An app your CI builds](an-app-your-ci-builds.md).
 
 ## Name its parts
 
-A part's name is its Compose service name (in [Add an app](/add-an-app/)). It is the part's address, too: the app's other parts reach it by that name on the app's private network.
+A part's name is its Compose service name (in [Add an app](add-an-app.md)). It is the part's address, too: the app's other parts reach it by that name on the app's private network.
 
 - **Name each part by its role, without the app's name.** For example `web`, `worker-media`, `postgres`, `redis` or `meilisearch`. The dashboard always shows the app with it (Bingegy, then `web`), so `bingegy-web` repeats it.
 - **Name a database by its engine** (`postgres`, `redis`), so an app with two can tell them apart.
@@ -128,11 +128,11 @@ Stackstead does these jobs for every app, the same way. An app that brings its o
 
 ## Then, in the dashboard
 
-These are set by a person (developers and up), in [Add an app](/add-an-app/) or the part's **Settings**:
+These are set by a person (developers and up), in [Add an app](add-an-app.md) or the part's **Settings**:
 
 - The repository and branch, or the image.
 - **Health check**: **A path answers (http)**, with the app's health path and port; for a part with no port, **A command exits with 0** or **Stays up 10 seconds (weak)** (rule 2).
-- **Release step**: the database-changes command, on the app's deploy group: Add an app asks for it under **Release step**, and later it is **Settings**, **New versions**, **Command to run before each new version** (see [Databases](/databases/#run-migrations-with-the-release-step)).
+- **Release step**: the database-changes command, on the app's deploy group: Add an app asks for it under **Release step**, and later it is **Settings**, **New versions**, **Command to run before each new version** (see [Databases](databases.md#run-migrations-with-the-release-step)).
 - Its database parts (PostgreSQL, Redis), linked to the app.
 - Variables the app needs that Stackstead doesn't set, marked secret where they are.
 - Volumes, if the app keeps files.

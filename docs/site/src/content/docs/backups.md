@@ -267,5 +267,5 @@ An instance admin opens **Settings**, **This installation**, and chooses a stora
 
 ## What is next
 
-- Get told about failures by email or Telegram: [Notifications](/notifications/).
+- Get told about failures by email or Telegram: [Notifications](notifications.md).
 - Changing the key comes later.

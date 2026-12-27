@@ -17,7 +17,7 @@ Both passwords are stored sealed and never shown again.
 ## Before you start
 
 - You are an **owner or admin** of the workspace.
-- The mail service is set up: **Settings**, **Where alerts go**, **Mail service** (see [Notifications](/notifications/)).
+- The mail service is set up: **Settings**, **Where alerts go**, **Mail service** (see [Notifications](notifications.md)).
 - A second key from your provider for apps, if apps should send through it.
 
 ## Steps
@@ -57,7 +57,7 @@ The app's **Setup checklist** (opened from its setup line under Architecture on 
 
 ## Invitations and password resets by email
 
-- **Invitations** are emailed through the workspace's mail service, or the installation's when the workspace has none. The dialog says **Sent to** the address and still shows the link to copy. If the email could not be sent, it says why; pass the link on yourself. Each invitation goes to one address. Through the installation's mail service, a workspace can email at most 20 invitations an hour; past that, the invitation is still made and you pass on the link. See [People and roles](/people-and-roles/).
+- **Invitations** are emailed through the workspace's mail service, or the installation's when the workspace has none. The dialog says **Sent to** the address and still shows the link to copy. If the email could not be sent, it says why; pass the link on yourself. Each invitation goes to one address. Through the installation's mail service, a workspace can email at most 20 invitations an hour; past that, the invitation is still made and you pass on the link. See [People and roles](people-and-roles.md).
 - **Forgot your password?** is on Sign in only when the installation has its own mail service (**Settings**, **This installation**). It emails a link that works once, for 30 minutes, and gives the same answer whether or not the address has an account. A workspace's mail service is never used for it. Two-step sign-in is still asked afterwards. Without it, Sign in says to ask an instance admin, whose password link still works for one hour.
 
 ## When something goes wrong

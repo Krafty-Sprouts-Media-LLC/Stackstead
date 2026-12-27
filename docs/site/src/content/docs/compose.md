@@ -5,13 +5,13 @@ description: Turn a Docker Compose file into Stackstead services, see what carri
 
 **What you will do:** paste or upload a Compose file into an environment. Stackstead shows what each part becomes and lists, in plain words, everything it cannot carry over. Each service in the file becomes a Stackstead service, staged: nothing runs until the first deploy. This is also the way to move a stack from another tool, such as Dokploy.
 
-To start a new app from a pasted file, choose **Compose** in [Add an app](/add-an-app/).
+To start a new app from a pasted file, choose **Compose** in [Add an app](add-an-app.md).
 
 ## Before you start
 
 - You are a **developer, admin or owner**. Turning a database image into a managed database is an **owner's or admin's** choice.
-- The app and the copy you import into exist (see [Run an app](/run-an-app/)). A first import goes into a copy with no parts of the same names.
-- Every service uses a ready image. For a Compose file in a GitHub repository whose services build from source, use [Add an app](/add-an-app/): it builds them from the repository.
+- The app and the copy you import into exist (see [Run an app](run-an-app.md)). A first import goes into a copy with no parts of the same names.
+- Every service uses a ready image. For a Compose file in a GitHub repository whose services build from source, use [Add an app](add-an-app.md): it builds them from the repository.
 - An image pinned by its digest (`ghcr.io/org/app:1.7.0@sha256:…`) keeps the digest: the service runs exactly that image. **Deploy a tag** or a deploy from CI replaces it with the tag it is given, and registry watching follows tags, not digests.
 - Small files the Compose file mounts, such as `nginx.conf`, are at hand, up to 256 KB each.
 
@@ -69,7 +69,7 @@ If everything maps as it is, the report says *Everything in the file maps to Sta
   - `deploy-group: teme` puts the service in the deploy group `teme` in the environment, made on import if it is not there. Services in a group deploy together.
   - `release-step: php artisan teme:deploy` is the group's release step: a command that runs once per deploy, before the services start. It is split into words as a shell would split it, so quotes work. It needs a `deploy-group`. Every service in a group must name the same step; when they differ, none is applied and the report says so.
   - `schedule: "*/5 * * * *"` makes the service a scheduled part: it starts for each run and is not kept running, as **Run on a schedule** in its settings does. It is read the same way: five-field cron in UTC, or a form like `every day at 03:00`. A schedule that cannot be read is reported and not applied, so the service is kept running. **Import again** takes a changed schedule from the file.
-  - `self-update: TEME_STACKSTEAD_TOKEN` says this service updates the app, and which variable it reads its deploy token from. Stackstead makes the token, for this app only, and gives it to this service alone (see [An app that updates itself](/deploy-from-ci/#an-app-that-updates-itself)). Stackstead before 3.3.1 reports it and does not apply it.
+  - `self-update: TEME_STACKSTEAD_TOKEN` says this service updates the app, and which variable it reads its deploy token from. Stackstead makes the token, for this app only, and gives it to this service alone (see [An app that updates itself](deploy-from-ci.md#an-app-that-updates-itself)). Stackstead before 3.3.1 reports it and does not apply it.
 
   Keys the block does not know are reported and not applied.
 - **Named volumes** keep their names. A mounted file you added becomes a variable mounted as a file at the same path.
@@ -94,7 +94,7 @@ A service with `build` is not refused: it is listed as **Not supported** in the 
 
 ## Databases in the file
 
-A `postgres`, `pgvector/pgvector` or `redis` image is offered as a managed database, with the version read from its tag. If an owner or admin picks **Managed database**, Stackstead creates a new, empty managed database with its own password instead (see [Databases](/databases/)), and links it to the apps that `depends_on` it, so they get `DATABASE_URL` or `REDIS_URL`. Data in the old database is not moved. Choose **As an app** to run the image as written.
+A `postgres`, `pgvector/pgvector` or `redis` image is offered as a managed database, with the version read from its tag. If an owner or admin picks **Managed database**, Stackstead creates a new, empty managed database with its own password instead (see [Databases](databases.md)), and links it to the apps that `depends_on` it, so they get `DATABASE_URL` or `REDIS_URL`. Data in the old database is not moved. Choose **As an app** to run the image as written.
 
 ### MariaDB and MySQL
 
@@ -184,10 +184,10 @@ Then:
 1. For `db` and `cache`, choose **Managed database** (PostgreSQL 17 and Redis 8). `booking-api` is linked to both and gets `DATABASE_URL` and `REDIS_URL`; change your app to read them, or keep `DB_HOST: db`, which still reaches the database by name.
 2. Choose **Import, staged**.
 3. On `booking-api`, set `APP_KEY` as a secret in **Variables**. It is a required variable, so the deploy is blocked until it is set.
-4. Set the release step to `php artisan migrate --force` (see [Databases](/databases/#run-migrations-with-the-release-step)).
+4. Set the release step to `php artisan migrate --force` (see [Databases](databases.md#run-migrations-with-the-release-step)).
 5. Deploy from the bar, and check the app on its temporary address.
 6. Copy your data from the old database into the new one, for example with `pg_dump` on the old server and `psql` through `stackstead db connect db` on your computer.
-7. Add `shop.example.com` on the app's **Addresses** tab, and point its DNS at the new server (see [Domains and HTTPS](/domains/)).
+7. Add `shop.example.com` on the app's **Addresses** tab, and point its DNS at the new server (see [Domains and HTTPS](domains.md)).
 
 ## If it doesn't work
 
@@ -200,4 +200,4 @@ Then:
 | A line marked **Not supported** | That part is not in Stackstead. | Do it the way the line says before you deploy. |
 | The deploy is blocked: `booking-api is missing APP_KEY` | Variables written as `${...}` must be set in Stackstead, unless they have a default (`${NAME:-default}`). | Set them in **Variables**, then deploy. |
 
-More in [Troubleshooting](/troubleshooting/).
+More in [Troubleshooting](troubleshooting.md).

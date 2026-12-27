@@ -4,7 +4,7 @@
 
 Stackstead puts your code online, gives it an address with HTTPS, backs up its data, watches it, and tells you what went wrong and what to do about it. The servers are yours, from any provider.
 
-[Latest release](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/releases/latest) · [Guides](docs/site/src/content/docs/index.md) · [What changed](CHANGELOG.md) · [Contribute](CONTRIBUTING.md) · [Report a security problem](SECURITY.md)
+[Latest release](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/releases/latest) · [Guides](https://krafty-sprouts-media-llc.github.io/Stackstead/) · [What changed](CHANGELOG.md) · [Contribute](CONTRIBUTING.md) · [Report a security problem](SECURITY.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/screenshots/app-dark.png">

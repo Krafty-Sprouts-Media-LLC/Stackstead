@@ -7,18 +7,18 @@ description: Start an app from a GitHub repository, an image, or a Compose file.
 
 ## Before you start
 
-- A [server](/add-a-server/) shows **Online**.
-- For **GitHub**, connect it and share the repository. See [Build from Git](/build-from-git/#connect-github).
+- A [server](add-a-server.md) shows **Online**.
+- For **GitHub**, connect it and share the repository. See [Build from Git](build-from-git.md#connect-github).
 - You are an **owner or admin**: adding an app makes the app and the databases Stackstead runs.
 
 ## Steps
 
 1. Choose **Create**, **App** (or **Add an app** on the **Apps** page, or in Overview's guide).
 2. Under **Where its code is**, choose how to start:
-   - **GitHub**. Type part of the repository's name and choose it. See [An app your CI builds](/an-app-your-ci-builds/) to set up deploys from your CI.
+   - **GitHub**. Type part of the repository's name and choose it. See [An app your CI builds](an-app-your-ci-builds.md) to set up deploys from your CI.
    - **Docker image**. Enter an image and its version, then choose **Read it**.
    - **Compose**. Paste the file and choose **Read it**.
-   - **Dokploy**. Start [a move from Dokploy](/move-from-dokploy/).
+   - **Dokploy**. Start [a move from Dokploy](move-from-dokploy.md).
 
    If you came from a server's page, the page shows that server's vCPU and memory.
 3. Under **Read just now**, check what Stackstead found. For a repository, this can include the Compose file and its services, the Dockerfile and its folder, the port it answers on, and the variables in `.env.example`. A part built from your repository says what it is from its files, for example "Express on Node 20, built from `app/Dockerfile`". An amber note names anything that makes the Compose file look like a local development setup.
@@ -27,12 +27,12 @@ description: Start an app from a GitHub repository, an image, or a Compose file.
    - Parts **built from the repository** use the Dockerfile the Compose file names, or the one Stackstead found. Change the port or memory if you need to.
    - **PostgreSQL** and **Redis** images become databases **run by Stackstead**: backed up by the workspace's default backup policy, with upgrades offered when they are safe.
    - A proxy in front of your app (nginx, Traefik, Caddy), a ready image or one built from your repository, is **left out**: Stackstead's own proxy does that job, with HTTPS, compression, the standard security headers and a 100 MB upload limit. Stackstead reads its configuration and says what it did and where each thing goes now. What only your app can do instead (cache headers, say) goes on the app's **To do**, under **The Stackstead way** on its page, to tick off as you reshape it. **Keep it** keeps it anyway, shown on the app as an exception.
-5. Under **Where it runs**, the server with the most room is chosen. Each server card says its **room for new apps**, measured from what the server really uses, and **Left after**: what is left once the app's memory limits are counted. A server where the limits are more than the room says **Tight**, and you can still choose it. Every part's limit must fit in the server's memory, less what is kept free for the system and builds (1 GB, or a tenth of a larger server). See [Memory: limits and room](/make-your-app-ready/#memory-limits-and-room).
+5. Under **Where it runs**, the server with the most room is chosen. Each server card says its **room for new apps**, measured from what the server really uses, and **Left after**: what is left once the app's memory limits are counted. A server where the limits are more than the room says **Tight**, and you can still choose it. Every part's limit must fit in the server's memory, less what is kept free for the system and builds (1 GB, or a tenth of a larger server). See [Memory: limits and room](make-your-app-ready.md#memory-limits-and-room).
 6. Under **Its address**, choose **A Stackstead address** (shown as it will be, for example `https://app.203-0-113-7.sslip.io`, with HTTPS from the moment it is live; if another app already has the name, it keeps a different one), **My own domain** (after Deploy its DNS record shows in the app's **Addresses**, and HTTPS is issued once it points at the server), or **None, keep it private**, reached only by its own parts. A part with no port gets no address. When several parts have a port, **It opens** says which part the address goes to: the one named `web`, unless you pick another.
 7. Under **What it needs**, paste the values only you have (an API key, say). Stackstead fills the rest: database addresses, secrets it makes, the app's own address.
    - **Set the same by every part:** a Compose file lists the environment under each service, so each part would get its own copy of a variable, and fixing one would leave the others wrong. When every part of the app sets a variable to the same value, it is listed with "web and worker set it the same. Shared, it is one value they all read." and a switch, **on** by default. Left on, it is made one value for the whole app. Turn it off to keep a copy on each part. A value you type on the page wins either way. A variable that reads its own name is not offered, and one is offered only while every part of the app (databases Stackstead runs are not counted) sets it, so removing a part on the page can take the offer away.
 8. Under **Release step**, check the command that runs once on each deploy before the parts start (database migrations). Add an app fills it when your Compose file names one or it finds migrations; otherwise type one, or leave it empty. You can change it later in the app's **Settings**.
-9. Choose **Deploy**. When a MariaDB or MySQL from your Compose file is run by Stackstead, the page first says it is looking on the server for data an earlier run of the stack left (a few seconds), and then deploys by itself. If that look fails, nothing is deployed and the page says why; see [Compose files](/compose/).
+9. Choose **Deploy**. When a MariaDB or MySQL from your Compose file is run by Stackstead, the page first says it is looking on the server for data an earlier run of the stack left (a few seconds), and then deploys by itself. If that look fails, nothing is deployed and the page says why; see [Compose files](compose.md).
 
 ## From an image or a Compose file
 
@@ -56,7 +56,7 @@ While the first deploy runs, the page has **Cancel** and no **Open**. Choose it 
 When the app already runs on Dokploy with real data, choose **Bring it from Dokploy** under **Its data** before **Deploy**. Stackstead makes the app and starts only its databases, empty and waiting, then opens the move:
 
 1. Paste the Dokploy address and an API key (Dokploy: Settings, Profile, API), and choose the Dokploy project the app runs in. The server is the app's own; nothing to choose.
-2. Run the one SSH line it shows on the Dokploy server, and confirm the fingerprint (as in [Move from Dokploy](/move-from-dokploy/)).
+2. Run the one SSH line it shows on the Dokploy server, and confirm the fingerprint (as in [Move from Dokploy](move-from-dokploy.md)).
 3. Under **Match the databases**, choose for each Dokploy item the app's part it fills: its PostgreSQL with the app's PostgreSQL, its Redis with Redis, its web and worker apps with the app's web and worker. Stackstead proposes the pairs by kind and name; change any, or leave one behind.
 4. **Copy and compare:** the data is copied while the app keeps running on Dokploy.
 5. **Switch:** the app stops on Dokploy, what changed is copied again and checked, and the app starts here, with its domains. Then point the domain's DNS here.
@@ -65,18 +65,18 @@ The app's code, parts and variables stay those Add an app made from the reposito
 
 - **Variables only Dokploy has.** The names of the variables Dokploy gives the project that the app does not have, set on it or filled in by Stackstead (DATABASE_URL, PORT and the rest). Their values are never copied or shown: set the ones the app needs in its **Variables** before the switch. A line of Dokploy's environment that is not `NAME=value` (a key or a JSON pasted without quotes) is never taken for a name: the report only counts such lines.
 - **What happens to each of Dokploy's schedules.** The move never turns a schedule off on Dokploy, and does not make it again here.
-  - A schedule of an app the switch stops (one paired with a part): its runs on Dokploy fail once the app stops there at the switch. Remove it on Dokploy and add it here, as a scheduled part or in the app's own scheduler with a check-in (see [Check-ins for jobs inside apps](/alerts-and-uptime/#check-ins-for-jobs-inside-apps)).
+  - A schedule of an app the switch stops (one paired with a part): its runs on Dokploy fail once the app stops there at the switch. Remove it on Dokploy and add it here, as a scheduled part or in the app's own scheduler with a check-in (see [Check-ins for jobs inside apps](alerts-and-uptime.md#check-ins-for-jobs-inside-apps)).
   - Any other (one that runs on the Dokploy server itself, a Compose stack's, or an app's left behind): it keeps running on Dokploy; the move does not stop it.
 
 ## What you should see
 
-The deploy's steps and the build's last lines as they happen, then **<app> is running** and **Open <app>**. Pushes to the repository's default branch deploy from then on (see [Build from Git](/build-from-git/)).
+The deploy's steps and the build's last lines as they happen, then **<app> is running** and **Open <app>**. Pushes to the repository's default branch deploy from then on (see [Build from Git](build-from-git.md)).
 
 Above the list, a line counts the variables that **need you**, are **optional**, are **set by Stackstead**, **keep their defaults**, are **left empty** or **left out**. Each variable you can fill is tagged **Needed** or **Optional**. Who fills each variable:
 
 | Shown as | Meaning |
 |---|---|
-| **Needed** | A value only you have, and the app's Compose file marks it required (`${NAME}` or `${NAME:?why}`): Deploy waits until it is filled, and the reason is shown under the name. See [Declare its variables](/make-your-app-ready/#declare-its-variables). |
+| **Needed** | A value only you have, and the app's Compose file marks it required (`${NAME}` or `${NAME:?why}`): Deploy waits until it is filled, and the reason is shown under the name. See [Declare its variables](make-your-app-ready.md#declare-its-variables). |
 | **Optional** | A value only you have that the app can run without. It can stay empty. |
 | **Set by Stackstead** | `DATABASE_URL` and `REDIS_URL` from the databases above, `PORT` from the Dockerfile, a secret it makes (48 random characters, sealed), the app's own address (`BETTER_AUTH_URL` and the like). |
 | **Keeps its default** | The value `.env.example` gives, when it is not a secret. |
@@ -89,6 +89,6 @@ Above the list, a line counts the variables that **need you**, are **optional**,
 - **"Stackstead can no longer read <repository>"**: GitHub stopped sharing it. Share it with the Stack-Stead app on GitHub again.
 - **"Does not fit"** on every server: make parts smaller under **What it is**, or add a bigger server.
 - **"There is already an app called <name>"**: change **Its name** at the bottom, or open the app you have.
-- **"<database> is held: importing its data failed"**: Stackstead found data an earlier run of the stack left, and could not copy it safely. Nothing was deployed. The old volume is untouched. The reason is in the message; see [Compose files](/compose/) for what to do.
+- **"<database> is held: importing its data failed"**: Stackstead found data an earlier run of the stack left, and could not copy it safely. Nothing was deployed. The old volume is untouched. The reason is in the message; see [Compose files](compose.md) for what to do.
 - **"<database> waits while Stackstead looks on the server"**: deploying from the app's own page before the look has ended. It ends within seconds; deploy again.
-- **The build fails**: open **The whole deploy, step by step**. The build step's log says why; see [Build from Git](/build-from-git/) for builds without a Dockerfile.
+- **The build fails**: open **The whole deploy, step by step**. The build step's log says why; see [Build from Git](build-from-git.md) for builds without a Dockerfile.

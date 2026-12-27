@@ -3,7 +3,7 @@ title: Move from Dokploy
 description: Move a Dokploy project onto a Stackstead server, service by service, with its data, checked on both sides before anything switches.
 ---
 
-> **An app you can build from its repository?** Add it with [Add an app](/add-an-app/) and choose **Bring it from Dokploy**: the app is made the Stackstead way from its repository, and only its data moves from Dokploy.
+> **An app you can build from its repository?** Add it with [Add an app](add-an-app.md) and choose **Bring it from Dokploy**: the app is made the Stackstead way from its repository, and only its data moves from Dokploy.
 
 
 **What you will do:** connect Stackstead to your Dokploy, choose a project and the Stackstead server it moves to, read the report of what comes over, copy everything while Dokploy keeps serving, then switch each service on its own and point your domains at the new server. Nothing is installed on the Dokploy server, and Dokploy keeps running untouched until you shut it down yourself.
@@ -11,7 +11,7 @@ description: Move a Dokploy project onto a Stackstead server, service by service
 ## Before you start
 
 - You are an **owner** of the workspace. Only owners move projects in.
-- The Stackstead server the project moves to is joined (see [Add a server](/add-a-server/)) and is not the Dokploy server.
+- The Stackstead server the project moves to is joined (see [Add a server](add-a-server.md)) and is not the Dokploy server.
 - You can run one command as root on each Dokploy server the project uses.
 - You have a Dokploy API key: in Dokploy, **Settings, Profile, API**. Stackstead only reads with it, except to stop each service at its switch. Dokploy's keys can also change Dokploy, so you may make one just for the move. Stackstead keeps it encrypted and deletes it when the move ends.
 

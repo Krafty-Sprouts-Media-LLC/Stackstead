@@ -56,8 +56,8 @@ Add any of these to the installer command:
 | `--from DIR` | Install from files in `DIR` instead of downloading a release. `deploy` uses this. |
 | `--upgrade` | Update an existing install; see [Update a control server](#update-a-control-server). |
 | `--staging` | Use Let's Encrypt's test service. Browsers do not trust these certificates; use it only for trying things out. |
-| `--restore-from KIT` | Rebuild a lost control server on this new one from Stackstead's own backup; see [Rebuild the control server](/rebuild-control-server/). |
-| `--rehearse-from KIT` | Rehearse that rebuild on a spare server, changing nothing outside it, and keep a report; see [Rehearse it](/rebuild-control-server/#rehearse-it). |
+| `--restore-from KIT` | Rebuild a lost control server on this new one from Stackstead's own backup; see [Rebuild the control server](rebuild-control-server.md). |
+| `--rehearse-from KIT` | Rehearse that rebuild on a spare server, changing nothing outside it, and keep a report; see [Rehearse it](rebuild-control-server.md#rehearse-it). |
 | `--remove-rehearsal` | Remove a rehearsal that was stopped part way. |
 
 ## What you should see
@@ -84,7 +84,7 @@ The dashboard works in the meantime; your browser shows a warning once. As soon 
 
 ## How the control server itself is doing
 
-Stackstead measures the machine it runs on. Instance admins open the control server (at the bottom of the menu) and see its vCPU and memory under **System details**, and **Resource usage**: its **CPU**, **Memory**, **Disk** and **Network** now. Press one for its chart over a range you choose, the same as any server's. It measures every 15 seconds with the code a server's helper uses, keeps a reading for each minute, and shows no number rather than a zero while it has no fresh reading. Only instance admins can read these. Its logs are in [Stackstead's own logs](/own-logs/).
+Stackstead measures the machine it runs on. Instance admins open the control server (at the bottom of the menu) and see its vCPU and memory under **System details**, and **Resource usage**: its **CPU**, **Memory**, **Disk** and **Network** now. Press one for its chart over a range you choose, the same as any server's. It measures every 15 seconds with the code a server's helper uses, keeps a reading for each minute, and shows no number rather than a zero while it has no fresh reading. Only instance admins can read these. Its logs are in [Stackstead's own logs](own-logs.md).
 
 ## Update a control server
 
@@ -196,7 +196,7 @@ An upload in an app's Files tab can be up to 5 GB. To change that, set `STACKSTE
 | `This needs to run as root. Put sudo in front of sh, as in the install command.` | Nothing was installed. | Run the command again with `sudo`. |
 | `This server runs … Supported: Ubuntu 26.04 or 24.04, Debian 13 or 12.` | Stackstead is not tested on this system. | Use a fresh server with a supported system. |
 | `Could not find this server's public IP address. Run the command again with --ip followed by the address.` | The installer cannot build the dashboard address. | Add `--ip` and the server's public IP. |
-| `Stackstead is already installed on this server (/etc/stackstead/brain.env exists).` | The installer does not run twice. | If you lost the setup link, see [Lost the setup link](/troubleshooting/#lost-the-setup-link). To start over, remove that file and the `stackstead` database first. |
+| `Stackstead is already installed on this server (/etc/stackstead/brain.env exists).` | The installer does not run twice. | If you lost the setup link, see [Lost the setup link](troubleshooting.md#lost-the-setup-link). To start over, remove that file and the `stackstead` database first. |
 | `The control server did not start. See what happened with: journalctl -u stackstead-brain -n 50` | The dashboard is not running. | Run that command and look at the last lines; they say what went wrong. |
 
-More in [Troubleshooting](/troubleshooting/).
+More in [Troubleshooting](troubleshooting.md).

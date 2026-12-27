@@ -91,4 +91,4 @@ New workspaces are made in **Settings, Workspaces** with **New workspace**: give
 | *This password link was already used or has expired. Ask an instance admin for a new one.* | Password links work once, for one hour. | Create a new one in **Settings, People**. |
 | *Only owners and admins manage members* | Developers and viewers cannot see or change members. | Ask an owner. |
 
-More in [Troubleshooting](/troubleshooting/).
+More in [Troubleshooting](troubleshooting.md).

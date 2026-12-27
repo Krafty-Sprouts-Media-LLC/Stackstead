@@ -7,7 +7,7 @@ description: Ask why something happened, or ask for a change, from any page. The
 
 The assistant reads what you can see in the dashboard and answers in plain words. It never changes anything by itself. When you ask for a change, such as "put my Happy repository online with a database", or when a change would cure what it found, it asks for it on a card under its answer. The card says what changes, from what to what, what it means for visitors and how to undo it. Nothing happens until you press **Approve**; **Decline** turns it down. It then runs as you, and Activity records both.
 
-What waits is also under **Waiting for you** at the top of the assistant, and on the **AI** page with the requests of other AI clients. What it may ask for is on that page under **What it may do**. See [Connect an AI](/connect-an-ai/#approve-or-decline-a-change) for how a request works. A viewer's assistant only looks.
+What waits is also under **Waiting for you** at the top of the assistant, and on the **AI** page with the requests of other AI clients. What it may ask for is on that page under **What it may do**. See [Connect an AI](connect-an-ai.md#approve-or-decline-a-change) for how a request works. A viewer's assistant only looks.
 
 ## Before you start
 
@@ -97,7 +97,7 @@ Setting the cap below this month's spending pauses the assistant at once.
 ## Turn it off
 
 - **For the workspace:** on **Settings, AI assistant**, choose **Turn off**. Nobody in the workspace can ask until it is turned on again. The key, the cap and the conversations are kept.
-- **For the installation:** an instance admin turns off **The assistant on this installation** under **Settings, This installation**. That stops every workspace at once. AI clients (MCP) have their own switch, under [Connect an AI](/connect-an-ai/).
+- **For the installation:** an instance admin turns off **The assistant on this installation** under **Settings, This installation**. That stops every workspace at once. AI clients (MCP) have their own switch, under [Connect an AI](connect-an-ai.md).
 
 ## If something goes wrong
 

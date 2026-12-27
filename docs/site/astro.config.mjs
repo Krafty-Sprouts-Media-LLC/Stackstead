@@ -1,15 +1,25 @@
 // The Stackstead documentation site. Starlight builds static HTML; the links
 // validator fails the build on any broken internal link.
+import { satteri } from '@astrojs/markdown-satteri'
 import starlight from '@astrojs/starlight'
 import { defineConfig } from 'astro/config'
 import starlightLinksValidator from 'starlight-links-validator'
+import { guideLinks } from './src/guide-links.mjs'
+
+// Where GitHub Pages serves the guides (.github/workflows/guides.yml).
+const site = 'https://krafty-sprouts-media-llc.github.io'
+const base = '/Stackstead'
 
 export default defineConfig({
+	site,
+	base,
+	markdown: { processor: satteri({ mdastPlugins: [guideLinks(base)] }) },
 	integrations: [
 		starlight({
 			title: 'Stackstead',
 			description:
 				'Run apps and databases on your own servers, with backups, monitoring and plain-language explanations.',
+			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/Krafty-Sprouts-Media-LLC/Stackstead' }],
 			customCss: ['./src/styles/brand.css'],
 			plugins: [starlightLinksValidator()],
 			sidebar: [

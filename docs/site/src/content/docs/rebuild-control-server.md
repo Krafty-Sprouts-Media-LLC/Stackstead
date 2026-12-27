@@ -24,7 +24,7 @@ Three things decide whether a rebuild works. **Settings, This installation** war
 You need: a new server (Ubuntu 26.04 or 24.04, Debian 13 or 12), the recovery kit file, and the storage's access key ID and secret key.
 
 1. **If you use your own domain, point it at the new server.** Change the domain's A record to the new server's IP. Do it first: the new control server gets its certificate for that name.
-2. **Copy the release and the kit to the new server.** On your computer, in the repository folder, `make release` puts the files in `dist/release` (see [Install the control server](/install-control-server/)). Copy that folder and the kit to the new server, for example to `/root/release` and `/root/kit.txt`.
+2. **Copy the release and the kit to the new server.** On your computer, in the repository folder, `make release` puts the files in `dist/release` (see [Install the control server](install-control-server.md)). Copy that folder and the kit to the new server, for example to `/root/release` and `/root/kit.txt`.
 3. **On the new server, run the installer with the kit:**
 
    ```sh
@@ -43,7 +43,7 @@ You need: a new server (Ubuntu 26.04 or 24.04, Debian 13 or 12), the recovery ki
 
 7. **Turn Stackstead's own backup back on.** A rebuilt control server starts with it off, so a rehearsal never writes into your real backup history. Once you're sure this is now your control server, open **Settings, Stackstead's own backup** and choose the same storage again. Then get a new recovery kit and keep it, as before.
 
-8. **Send GitHub's pushes here.** If the new control server has another address, GitHub still sends the app's pushes to the old one. **Settings, GitHub** says where they go; once you're sure this is now your control server, choose **Send pushes here** (it asks for your password again). A rehearsal never does this by itself. See [your GitHub app after a move or rebuild](/build-from-git/#your-github-app-after-a-move-or-rebuild).
+8. **Send GitHub's pushes here.** If the new control server has another address, GitHub still sends the app's pushes to the old one. **Settings, GitHub** says where they go; once you're sure this is now your control server, choose **Send pushes here** (it asks for your password again). A rehearsal never does this by itself. See [your GitHub app after a move or rebuild](build-from-git.md#your-github-app-after-a-move-or-rebuild).
 
 Anything done after that backup, up to an hour, is not on the rebuilt control server. A deploy made in that time is still running on its server; deploy it again to see it in the dashboard.
 
