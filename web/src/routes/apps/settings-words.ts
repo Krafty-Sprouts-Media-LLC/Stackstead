@@ -196,6 +196,11 @@ export const PART_WORDS: Record<string, Words> = {
 		hint: 'Small updates are offered, never installed by themselves.',
 		also: 'Engine',
 	},
+	'own-logs': {
+		label: 'Heavy logs about itself',
+		hint: 'They take memory your apps need. Off is best.',
+		also: 'metric_log, trace_log, text_log, system logs',
+	},
 	'exact-version': { label: 'Version', hint: 'Read from the running database.', also: 'Exact version' },
 	version: {
 		label: 'Move to a newer version',

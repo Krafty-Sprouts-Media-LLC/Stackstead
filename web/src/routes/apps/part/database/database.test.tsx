@@ -311,6 +311,41 @@ describe('no Databases pages', () => {
 		})
 	}, 20_000)
 
+	// #2509: turned off with one restart; what they wrote goes only when it is ticked.
+	it.each([
+		['on, keeping what they wrote', { off: false, bytes: 4.4 * 1024 ** 3 }, false],
+		['on, deleting it too', { off: false, bytes: 4.4 * 1024 ** 3 }, true],
+		['off, with old ones left', { off: true, bytes: 4.4 * 1024 ** 3 }, true],
+	])('a ClickHouse’s heavy logs: %s', async (_, state, deleteOld) => {
+		const ch = { engine: 'clickhouse', version: '26.8' }
+		const made = service(ch).body as { settings: object }
+		const calls = api('owner', ch, {
+			[`GET ${W}/services/d1`]: { body: { ...made, liveSettings: made.settings } },
+			[`GET ${W}/databases/d1/own-logs`]: { body: state },
+			[`POST ${W}/databases/d1/own-logs/off`]: { body: { deploymentId: 'x' } },
+		})
+		renderAt(`${SETTINGS}?part=app-db`)
+		await userEvent.click(
+			await screen.findByRole(
+				'button',
+				{ name: state.off ? 'Delete them…' : 'Turn them off…' },
+				{ timeout: 5000 },
+			),
+		)
+		const dialog = within(await screen.findByRole('alertdialog'))
+		if (!state.off) {
+			const box = dialog.getByRole('checkbox', { name: /Also delete what they wrote \(4\.4 GB\)/ })
+			expect(box).not.toBeChecked()
+			if (deleteOld) await userEvent.click(box)
+		}
+		await userEvent.click(
+			dialog.getByRole('button', { name: state.off ? 'Delete them' : 'Back up and restart' }),
+		)
+		await waitFor(() =>
+			expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ deleteOld }]),
+		)
+	})
+
 	it('developers add a part, but a database is only for owners and admins', async () => {
 		api('developer', PG)
 		renderAt(`${SETTINGS}?sec=parts`)

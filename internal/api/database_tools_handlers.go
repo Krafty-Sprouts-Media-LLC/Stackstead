@@ -48,6 +48,12 @@ func (s *server) mountDatabaseTools(h func(string, http.HandlerFunc)) {
 	h("PUT /api/v1/workspaces/{ws}/databases/{id}/protect", sess(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "database.protect", 200, map[string]string{"id": "databaseId"})
 	}))
+	// A ClickHouse's own heavy logs: whether they are off, what they take, and
+	// turning them off (#2509).
+	h("GET /api/v1/workspaces/{ws}/databases/{id}/own-logs", s.requireAuth(s.requireWorkspace(s.clickHouseLogs)))
+	h("POST /api/v1/workspaces/{ws}/databases/{id}/own-logs/off", sess(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "database.clickhouse.logs_off", 200, map[string]string{"id": "databaseId"})
+	}))
 	// A Redis's settings changed after it was made (#116).
 	h("PUT /api/v1/workspaces/{ws}/databases/{id}/redis", sess(func(w http.ResponseWriter, r *http.Request) {
 		s.runWithPath(w, r, "database.redis.settings", 200, map[string]string{"id": "databaseId"})
@@ -105,4 +111,23 @@ func (s *server) databaseStatements(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, map[string]any{"on": on, "statements": list})
+}
+
+// clickHouseLogs says whether a ClickHouse's heavy logs are off and what
+// their tables take on the disk (#2509).
+func (s *server) clickHouseLogs(w http.ResponseWriter, r *http.Request) {
+	x, ok := s.pathService(w, r)
+	if !ok {
+		return
+	}
+	if s.Engine == nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	out, err := s.Engine.ClickHouseLogsOf(r.Context(), x)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, out)
 }

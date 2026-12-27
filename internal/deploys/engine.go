@@ -3159,6 +3159,7 @@ func (e *Engine) RegisterActions(reg *actions.Registry) {
 	e.registerDBUpdateActions(reg)
 	e.registerPGVectorAction(reg)
 	e.registerRedisSettingsAction(reg)
+	e.registerClickHouseLogsAction(reg)
 	e.registerDatabaseControlActions(reg)
 	e.registerStopActions(reg)
 	e.registerArchiveAction(reg)

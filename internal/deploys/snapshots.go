@@ -91,7 +91,7 @@ func (r *deployRun) snapshots(ctx context.Context, server uuid.UUID) error {
 	// has its data restored before it, from a backup point that is kept.
 	dbs = slices.DeleteFunc(dbs, func(x services.Service) bool { return x.LiveSettings == nil })
 	// An update of a database's own image takes a snapshot of it first, or,
-	// for MariaDB and MySQL, its normal backup.
+	// for MariaDB, MySQL and ClickHouse, its normal backup.
 	var backs []services.Service
 	if r.req.snapshotSelf {
 		for _, id := range r.d.ServiceIDs {
@@ -104,7 +104,7 @@ func (r *deployRun) snapshots(ctx context.Context, server uuid.UUID) error {
 			case err != nil || s.LiveSettings == nil:
 			case d.Engine == databases.Postgres && !slices.ContainsFunc(dbs, func(x services.Service) bool { return x.ID == s.ID }):
 				dbs = append(dbs, s)
-			case databases.MySQLLike(d.Engine):
+			case databases.MySQLLike(d.Engine), d.Engine == databases.ClickHouse:
 				backs = append(backs, s)
 			}
 		}
@@ -150,7 +150,7 @@ func (r *deployRun) snapshots(ctx context.Context, server uuid.UUID) error {
 // could be taken before its update.
 var ErrNoBackupPolicy = errors.New("it follows no backup policy")
 
-// backupFirst takes the normal backup of a MariaDB or MySQL database before
+// backupFirst takes the normal backup of a MariaDB, MySQL or ClickHouse database before
 // its update and waits for it (review of #1489): the old copy stops only
 // after it. One that fails asks to retry, go on without it, or cancel, as
 // a snapshot does; with no policy to take it with, to go on or cancel.

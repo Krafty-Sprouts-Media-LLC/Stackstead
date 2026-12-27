@@ -44,14 +44,68 @@ var (
 	userEngines        = append([]string{Postgres}, ownDatabaseEngines...)
 )
 
-// clickHouseLogs are ClickHouse's own log tables, kept 7 days (decision 0015
-// section 2): left as they come, they fill a small disk.
-var clickHouseLogs = []string{"query_log", "query_thread_log", "query_views_log", "query_metric_log", "trace_log", "metric_log",
-	"part_log", "text_log", "asynchronous_metric_log", "processors_profile_log", "error_log", "session_log"}
+// clickHouseLogs are ClickHouse's own log tables that are kept, for 7 days
+// (decision 0015 section 2): left as they come, they fill a small disk. They
+// are what helps someone find a fault. The heavy ones
+// (proto.ClickHouseHeavyLogs) are off: merging them took more memory than the
+// apps' own data, so questions were refused (#2509).
+var clickHouseLogs = []string{"query_log", "query_thread_log", "query_views_log",
+	"part_log", "processors_profile_log", "error_log", "session_log"}
+
+func clickHouseKept(t string) string {
+	return "  <" + t + ">\n    <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>\n  </" + t + ">\n"
+}
+
+func clickHouseOff(t string) string { return "  <" + t + " remove=\"1\"/>\n" }
+
+// ClickHouseLogsOff says whether a settings file turns every heavy log off.
+func ClickHouseLogsOff(config string) bool {
+	for _, t := range proto.ClickHouseHeavyLogs {
+		if !strings.Contains(config, clickHouseOff(t)) {
+			return false
+		}
+	}
+	return true
+}
+
+// clickHouseLighter is a settings file with the heavy logs turned off and the
+// rest as it was. It says false when it cannot tell where they go.
+func clickHouseLighter(config string) (string, bool) {
+	for _, t := range proto.ClickHouseHeavyLogs {
+		if strings.Contains(config, clickHouseOff(t)) {
+			continue
+		}
+		config = strings.Replace(config, clickHouseKept(t), "", 1)
+		if strings.Contains(config, "<"+t+">") || strings.Count(config, "</clickhouse>") != 1 {
+			return "", false
+		}
+		config = strings.Replace(config, "</clickhouse>", clickHouseOff(t)+"</clickhouse>", 1)
+	}
+	return config, true
+}
+
+// ClickHouseOf is a ClickHouse part and its settings file as it runs now.
+func ClickHouseOf(ctx context.Context, q db.Querier, box *secrets.Box, s services.Service) (string, error) {
+	d, err := Of(s)
+	if err != nil || d.Engine != ClickHouse {
+		return "", actions.Invalid(s.Name + " is not a ClickHouse database.")
+	}
+	return variables.ValueOf(ctx, q, box, s.WorkspaceID, s.ID, "CLICKHOUSE_CONFIG")
+}
+
+// TurnClickHouseLogsOff stages a ClickHouse part's settings file with its
+// heavy logs off; the deploy that follows restarts it with them.
+func TurnClickHouseLogsOff(ctx context.Context, q db.Querier, box *secrets.Box, s services.Service, config string) error {
+	lighter, ok := clickHouseLighter(config)
+	if !ok {
+		return actions.Invalid(s.Name + "'s settings file is not as Stackstead wrote it, so it was left as it is.")
+	}
+	return variables.ReplaceNext(ctx, q, box, s.WorkspaceID, s.ID, "CLICKHOUSE_CONFIG", lighter)
+}
 
 // clickHouseConfig is the server settings file: memory to 80% of the part's
-// limit (ClickHouse reads its container's limit), small caches, its own logs
-// kept 7 days, and its server log capped.
+// limit (ClickHouse reads its container's limit), small caches, its own
+// useful logs kept 7 days and the heavy ones off, and its server log capped.
 func clickHouseConfig() string {
 	var b strings.Builder
 	b.WriteString("<clickhouse>\n")
@@ -60,7 +114,10 @@ func clickHouseConfig() string {
 	b.WriteString("  <uncompressed_cache_size>0</uncompressed_cache_size>\n")
 	b.WriteString("  <logger>\n    <size>50M</size>\n    <count>2</count>\n  </logger>\n")
 	for _, t := range clickHouseLogs {
-		b.WriteString("  <" + t + ">\n    <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>\n  </" + t + ">\n")
+		b.WriteString(clickHouseKept(t))
+	}
+	for _, t := range proto.ClickHouseHeavyLogs {
+		b.WriteString(clickHouseOff(t))
 	}
 	b.WriteString("</clickhouse>\n")
 	return b.String()

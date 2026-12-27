@@ -33,7 +33,8 @@ Two files are mounted read-only, written the way Redis's `stackstead.conf` is (`
 - **`config.d/stackstead.xml`**:
   - `max_server_memory_usage_to_ram_ratio` is `0.8`. ClickHouse reads its cgroup's limit, so the ratio is of the part's memory limit, not of the server.
   - Smaller caches for small parts: `mark_cache_size` and `uncompressed_cache_size` scale with the limit.
-  - System log tables (`query_log`, `trace_log`, `metric_log`, `part_log` and the rest) get a 7-day TTL, so the database's own logs never fill the disk. This is the classic slow ClickHouse failure.
+  - System log tables that help find a fault (`query_log`, `query_thread_log`, `query_views_log`, `part_log`, `processors_profile_log`, `error_log`, `session_log`) get a 7-day TTL, so the database's own logs never fill the disk. This is the classic slow ClickHouse failure.
+  - The heavy ones are off since 3.3.4 (#2509): `metric_log`, `asynchronous_metric_log`, `trace_log`, `text_log` and `query_metric_log`. A TTL limits their disk, not the memory of merging them, and on a live database with a 2 to 4 GB limit that was 1.21 GiB for `metric_log` alone, so an app's questions were refused. ClickHouse's own guide says to turn the first four off under 16 GB. The fifth is ours: measured on 26.8.78 at 2 GB, `metric_log` has 2,124 columns and `query_metric_log` 1,566, and merging 6 MB of each took 203 MiB and 410 MiB. A database from before is changed only when an admin chooses it (`database.clickhouse.logs_off`): it restarts once, after a backup, and the old tables, which ClickHouse keeps on merging, are deleted only when that is ticked.
   - A backups disk (section 4).
   - Its own server log is capped in size.
 - **`users.d/stackstead.xml`**:

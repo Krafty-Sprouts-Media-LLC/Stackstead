@@ -490,6 +490,8 @@ type Job struct {
 	Import *ImportJob `json:"import,omitempty"`
 	// RedisPersist readies a Redis for new persistence (proto/redis.go).
 	RedisPersist *RedisPersistJob `json:"redisPersist,omitempty"`
+	// ClickHouseLogs is about a ClickHouse's own logs (proto/clickhouselogs.go).
+	ClickHouseLogs *ClickHouseLogsJob `json:"clickHouseLogs,omitempty"`
 	// DBQuery is a look inside a database (proto/dbquery.go).
 	DBQuery *DBQueryJob `json:"dbQuery,omitempty"`
 	// DBMove is a database moved to a new major version (proto/dbmove.go).
@@ -545,6 +547,8 @@ type JobResult struct {
 	Import *ImportResult `json:"import,omitempty"`
 	// DBQuery is what a look inside a database found.
 	DBQuery *DBQueryResult `json:"dbQuery,omitempty"`
+	// ClickHouseLogs is a JobClickHouseLogs's answer.
+	ClickHouseLogs *ClickHouseLogsResult `json:"clickHouseLogs,omitempty"`
 	// DBUser is a JobDBUser's answer.
 	DBUser *DBUserResult `json:"dbUser,omitempty"`
 	// MySQLImport is what a JobMySQLImport found or did.

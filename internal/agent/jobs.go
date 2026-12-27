@@ -183,6 +183,8 @@ func (r *Reconciler) RunJob(ctx context.Context, j proto.Job) proto.JobResult {
 		return r.files(fctx, j)
 	case proto.JobRedisPersist:
 		return r.redisPersist(ctx, j)
+	case proto.JobClickHouseLogs:
+		return r.clickHouseLogs(ctx, j)
 	case proto.JobMySQLImport:
 		return r.mysqlImport(ctx, j)
 	case proto.JobDBMove:
