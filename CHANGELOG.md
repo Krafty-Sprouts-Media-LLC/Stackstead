@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.3.3] - 2026-12-27
+
+A deleted app goes offline at once, what it leaves on the disk is always shown, and the Update button works for everyone. Update with the **Update** button; helpers update themselves.
+
 ### New
 
 - **The Update button works for everyone, with nothing to set up** (#2496). Stackstead looks for new versions in its public releases on GitHub, and still uses only what its own signature proves. A release storage you set before keeps working; under **Update settings**, **Use GitHub instead** leaves it.
