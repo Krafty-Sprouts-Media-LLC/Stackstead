@@ -13,6 +13,8 @@ description: Set up the Stackstead control server on a fresh Ubuntu or Debian se
 - These ports are open to the internet:
   - **80 and 443**, for the dashboard and its free HTTPS certificate;
   - **7443**, where the helpers on your servers connect.
+
+  Some providers turn on a firewall that allows only SSH. If `sudo ufw status` says **active**, open them with `sudo ufw allow 80,443,7443/tcp`. A firewall in your provider's own panel needs the same ports.
 - No domain is needed. The dashboard gets a free address made from the server's IP, for example `https://49-12-188-31.sslip.io`. You can [move it to your own domain](#use-your-own-domain) later.
 
 ## Steps

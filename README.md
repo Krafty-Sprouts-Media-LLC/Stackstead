@@ -59,7 +59,7 @@ Restore into a test copy, open it, and only then apply it to the live app. You c
 
 **Stackstead works best with a server of its own**, separate from the ones your apps run on. A busy app then can't slow down the dashboard, and if an app server fails, Stackstead is still there to tell you and to restore it. It also keeps your apps away from Stackstead's own keys and settings. One small server is enough, however many app servers you add. You can run apps on the same machine, but it is off until you allow it: [how, and the risk](docs/site/src/content/docs/install-control-server.md#apps-on-the-control-servers-own-machine).
 
-For the control server you need a fresh machine with Ubuntu 26.04 or 24.04, or Debian 13 or 12, about 2 vCPU and 4 GB of memory, and ports 80, 443 and 7443 open. On it, run:
+For the control server you need a fresh machine with Ubuntu 26.04 or 24.04, or Debian 13 or 12, about 2 vCPU and 4 GB of memory, and ports 80, 443 and 7443 open. If its firewall allows only SSH, as some providers set it, run `sudo ufw allow 80,443,7443/tcp` first. Then run:
 
 ```sh
 curl -fsSL https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/releases/latest/download/install-control.sh | sudo sh
