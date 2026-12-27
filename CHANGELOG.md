@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.3.4] - 2026-12-27
+
+ClickHouse no longer spends most of its memory on logs about itself. Update with the **Update** button; helpers update themselves.
+
 ### Fixed
 
 - **ClickHouse no longer spends most of its memory on logs about itself** (#2509). Questions from an app could be refused with "memory limit exceeded" though its own data was small, and more memory did not help. New databases have the heavy logs off; the ones that help find a fault are kept for 7 days.
