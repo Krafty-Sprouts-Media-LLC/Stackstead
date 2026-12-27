@@ -506,7 +506,16 @@ func Delete(ctx context.Context, tx pgx.Tx, reg *actions.Registry, c actions.Cal
 			return actions.Result{}, err
 		}
 	}
+	var servers []uuid.UUID
 	if withParts {
+		rows, err := tx.Query(ctx, `select distinct e.server_id from environments e join services s on s.environment_id = e.id
+			where e.workspace_id = $1 and e.project_id = $2 and e.server_id is not null order by e.server_id`, c.WorkspaceID, p.ID)
+		if err != nil {
+			return actions.Result{}, err
+		}
+		if servers, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID]); err != nil {
+			return actions.Result{}, err
+		}
 		tag, err := tx.Exec(ctx, `delete from services where workspace_id = $1 and environment_id in (
 				select id from environments where workspace_id = $1 and project_id = $2)`, c.WorkspaceID, p.ID)
 		if err != nil {
@@ -529,13 +538,25 @@ func Delete(ctx context.Context, tx pgx.Tx, reg *actions.Registry, c actions.Cal
 	if _, err := tx.Exec(ctx, `delete from projects where workspace_id = $1 and id = $2`, c.WorkspaceID, p.ID); err != nil {
 		return actions.Result{}, err
 	}
+	tell, err := PartsLeft(ctx, tx, reg, servers)
+	if err != nil {
+		return actions.Result{}, err
+	}
 	out := map[string]any{"ok": true}
 	for k, v := range gone.Output {
 		out[k] = v
 	}
 	return actions.Result{
-		Output:      out,
-		Activity:    activity.Entry{Summary: deletedWords(p.Name, parts) + gone.Words, TargetKind: "project", TargetID: p.ID.String()},
-		AfterCommit: gone.AfterCommit,
+		Output:   out,
+		Activity: activity.Entry{Summary: deletedWords(p.Name, parts) + gone.Words, TargetKind: "project", TargetID: p.ID.String()},
+		AfterCommit: func() {
+			// Its copies stop first; then what goes with its backups.
+			if tell != nil {
+				tell()
+			}
+			if gone.AfterCommit != nil {
+				gone.AfterCommit()
+			}
+		},
 	}, nil
 }
