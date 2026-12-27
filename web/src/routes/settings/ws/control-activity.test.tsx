@@ -41,7 +41,7 @@ function world(instanceAdmin: boolean) {
 			body: { primary: 'a.example', hosts: [], publicUrl: 'https://a.example', tls: 'auto' },
 		},
 		'GET /api/v1/admin/updates': {
-			body: { running: 'v1.10.0', channel: 'final', sourceSet: false, days: [], progress: { step: '' } },
+			body: { running: 'v1.10.0', channel: 'final', ownStorage: false, days: [], progress: { step: '' } },
 		},
 	})
 	const inner = globalThis.fetch

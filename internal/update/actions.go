@@ -66,6 +66,19 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box) {
 		},
 	})
 	reg.Register(actions.Definition{
+		// Stackstead's public releases in place of a bucket set here (#2496):
+		// its address and its key are forgotten.
+		Name: "platform.use_github_releases", Risk: actions.RiskNeverAI, InstanceLevel: true,
+		Run: func(ctx context.Context, tx pgx.Tx, _ actions.Call) (actions.Result, error) {
+			if _, err := tx.Exec(ctx, `update instance set release_endpoint = '', release_bucket = '', release_key_id = '', release_key_sealed = null,
+				update_offer = null, update_check_error = '' where id = 1`); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"ok": true},
+				Activity: activity.Entry{Summary: "Updates come from GitHub now, and the release storage's key was removed", TargetKind: "installation"}}, nil
+		},
+	})
+	reg.Register(actions.Definition{
 		Name: "platform.set_updates", Risk: actions.RiskNeverAI, InstanceLevel: true,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
 			var in struct {

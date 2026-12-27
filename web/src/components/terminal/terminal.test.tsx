@@ -12,7 +12,23 @@ vi.mock('@/components/terminal/xterm', async () => ({
 	makeScreen: (await import('@/test/terminal')).fakeScreen,
 }))
 
-beforeEach(() => useFakeTerminal())
+/** What each ResizeObserver runs when the box changes. */
+const observed: (() => void)[] = []
+
+beforeEach(() => {
+	useFakeTerminal()
+	observed.length = 0
+	vi.stubGlobal(
+		'ResizeObserver',
+		class {
+			constructor(cb: () => void) {
+				observed.push(cb)
+			}
+			observe() {}
+			disconnect() {}
+		},
+	)
+})
 
 const box = () =>
 	render(
@@ -24,7 +40,10 @@ const box = () =>
 		/>,
 	)
 
-const openIt = () => {
+const connected = (n = 1) => waitFor(() => expect(FakeSocket.all).toHaveLength(n))
+
+const openIt = async () => {
+	await connected()
 	const s = FakeSocket.last()
 	s.emit({ type: 'opened', copy: 1, of: 2, as: 'root', closesAfter: 900 })
 	return s
@@ -33,9 +52,13 @@ const openIt = () => {
 describe('the terminal box', () => {
 	it('opens the address for its part and shows the live bar; End sends end', async () => {
 		box()
-		expect(FakeSocket.last().url).toMatch(/\/api\/v1\/workspaces\/w1\/terminals\?app=p1&env=e1&part=web$/)
+		await connected()
+		// The shell starts at the size the box holds (#2492).
+		expect(FakeSocket.last().url).toMatch(
+			/\/api\/v1\/workspaces\/w1\/terminals\?app=p1&env=e1&part=web&cols=100&rows=30$/,
+		)
 		expect(screen.getByRole('status')).toHaveTextContent('Connecting…')
-		const s = openIt()
+		const s = await openIt()
 		expect(await screen.findByText(/Connected · closes after 15 minutes without input/)).toBeInTheDocument()
 		await userEvent.click(screen.getByRole('button', { name: 'End' }))
 		expect(s.sent).toContainEqual({ type: 'end' })
@@ -45,21 +68,22 @@ describe('the terminal box', () => {
 	// never draws empty scrollbars.
 	it('clips the screen instead of scrolling it', async () => {
 		box()
-		openIt()
+		await openIt()
 		const host = await screen.findByRole('application', { name: 'Terminal' })
 		expect(host).toHaveClass('overflow-hidden')
 		expect(host).not.toHaveClass('overflow-auto')
 	})
 
-	it('writes the first line and the output to the screen, and sends what is typed and its size', async () => {
+	it('writes the first line and the output to the screen, and sends what is typed', async () => {
 		box()
-		const s = openIt()
+		const s = await openIt()
 		await waitFor(() => expect(screenLog.written).toContain('A shell inside web (copy 1 of 2), as root.'))
 		s.emit({ type: 'output', data: 'root@web:/app# ' })
 		await waitFor(() => expect(screenLog.written).toContain('root@web:/app# '))
 		act(() => screenLog.onData?.('ls\r'))
 		expect(s.sent).toContainEqual({ type: 'input', data: 'ls\r' })
-		expect(s.sent).toContainEqual({ type: 'resize', cols: 100, rows: 30 })
+		// It started at its size, so nothing changes it under the first prompt.
+		expect(s.sent.filter((m) => m.type === 'resize')).toEqual([])
 	})
 
 	it.each([
@@ -76,7 +100,7 @@ describe('the terminal box', () => {
 		// The quiet line takes the theme's --term-quiet, whatever it is.
 		document.documentElement.style.setProperty('--term-quiet', '#010203')
 		box()
-		const s = openIt()
+		const s = await openIt()
 		await waitFor(() => expect(screenLog.written).toContain('A shell inside web'))
 		s.emit({ type: 'closed', reason, words })
 		await waitFor(() => expect(screenLog.written).toContain(words))
@@ -105,6 +129,7 @@ describe('the terminal box', () => {
 		],
 	])('a terminal that cannot open (%s) says why, with no terminal', async (reason, words) => {
 		box()
+		await connected()
 		FakeSocket.last().emit({ type: 'closed', reason, words })
 		expect(await screen.findByText(words)).toBeInTheDocument()
 		expect(screen.queryByRole('application', { name: 'Terminal' })).not.toBeInTheDocument()
@@ -112,26 +137,27 @@ describe('the terminal box', () => {
 
 	it('a dropped connection ends the session with words, and a new one can be opened', async () => {
 		box()
-		openIt().drop()
+		const s = await openIt()
+		s.drop()
 		expect(await screen.findByText(/The connection to Stackstead dropped/)).toBeInTheDocument()
 		// As drawn, the bar keeps Clear alone; Enter in the box opens a new one.
 		expect(screen.queryByRole('button', { name: 'Open a new one' })).not.toBeInTheDocument()
 		fireEvent.keyDown(screen.getByRole('region', { name: /^Terminal in/ }), { key: 'Enter' })
-		expect(FakeSocket.all).toHaveLength(2)
+		await connected(2)
 	})
 
 	it('Enter after the end opens a new session, as drawn', async () => {
 		box()
-		const s = openIt()
+		const s = await openIt()
 		await waitFor(() => expect(screenLog.written).toContain('A shell inside web'))
 		s.emit({ type: 'closed', reason: 'end', words: 'You ended the session. Open a new one to keep going.' })
 		fireEvent.keyDown(screen.getByRole('application', { name: 'Terminal' }), { key: 'Enter' })
-		expect(FakeSocket.all).toHaveLength(2)
+		await connected(2)
 	})
 
 	it('a stopped command shows the box; Run it anyway and Leave it answer it', async () => {
 		box()
-		const s = openIt()
+		const s = await openIt()
 		s.emit({
 			type: 'stopped',
 			words: 'This deletes the files in the volume data (/app/storage), and nothing undoes it from here.',
@@ -164,7 +190,7 @@ describe('the terminal box', () => {
 
 	it('on production a developer gets only Leave it, with the reason', async () => {
 		box()
-		const s = openIt()
+		const s = await openIt()
 		s.emit({
 			type: 'stopped',
 			words: 'This deletes every row in users, and nothing undoes it from here.',
@@ -179,7 +205,7 @@ describe('the terminal box', () => {
 
 	it('a refused Run it anyway brings the box back with Leave it', async () => {
 		box()
-		const s = openIt()
+		const s = await openIt()
 		s.emit({
 			type: 'stopped',
 			words: 'This formats a disk, erasing what is on it, and nothing undoes it from here.',
@@ -193,9 +219,38 @@ describe('the terminal box', () => {
 		expect(within(stop).queryByRole('button', { name: 'Run it anyway' })).not.toBeInTheDocument()
 	})
 
+	// #2492: a page still settling is narrower; the shell waits for the size it ends on.
+	it('opens once, at the size the box settles on, and tells a later size', async () => {
+		screenLog.fits = [null, { cols: 24, rows: 10 }, { cols: 132, rows: 40 }]
+		box()
+		await act(async () => {
+			await vi.waitFor(() => expect(observed.length).toBeGreaterThan(0))
+			observed.at(-1)?.()
+			observed.at(-1)?.()
+		})
+		await connected()
+		expect(FakeSocket.last().url).toMatch(/&cols=132&rows=40$/)
+		screenLog.fits = [{ cols: 90, rows: 40 }]
+		act(() => observed.at(-1)?.())
+		const s = await openIt()
+		expect(FakeSocket.all).toHaveLength(1)
+		// It changed while the shell was starting, so the shell is told as it opens.
+		expect(s.sent).toContainEqual({ type: 'resize', cols: 90, rows: 40 })
+	})
+
+	it('Ctrl+V is the browser’s, so it pastes; Ctrl+C without a selection is the shell’s', async () => {
+		box()
+		await openIt()
+		const key = (k: string, more = {}) =>
+			screenLog.onKey?.(new KeyboardEvent('keydown', { key: k, ctrlKey: true, ...more }))
+		expect(key('v')).toBe(false)
+		expect(key('V', { shiftKey: true })).toBe(false)
+		expect(key('c')).toBe(true)
+	})
+
 	it('pasting more than 5 lines asks first', async () => {
 		box()
-		openIt()
+		await openIt()
 		const term = await screen.findByRole('application', { name: 'Terminal' })
 		fireEvent.paste(term, { clipboardData: { getData: () => 'a\nb\nc\nd\ne\nf\n' } })
 		const ask = await screen.findByRole('alertdialog', { name: 'Paste into the terminal' })
@@ -212,7 +267,7 @@ describe('the terminal box', () => {
 		const words = screen.getByText(PAGE_WORDS).parentElement as HTMLElement
 		expect(words).toHaveAttribute('tabindex', '0')
 		fireEvent.keyDown(words, { key: 'Enter' })
-		expect(FakeSocket.all).toHaveLength(1)
+		await connected()
 	})
 })
 

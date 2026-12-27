@@ -113,7 +113,7 @@ Authorization: Bearer ss_d_...
 
 ### An app that updates itself
 
-An app with an **Update** button of its own, such as Teme, needs no token from you. Open the app's **Settings**, **New versions**, and on **This app may update itself** choose the part that does the updating. For Teme it is `updater`. Then deploy once, so the part gets its token.
+An app with an **Update** button of its own, such as Teme, needs no token from you. Open the app's **Settings**, **New versions**, and turn on **This app may update itself**. For an app Stackstead does not know, choose there the part that does the updating, as its maker says. Then deploy once, so the part gets its token.
 
 - The token can deploy this app and nothing else, so one site's **Update** never touches another. Only the part you chose gets it.
 - The part reads it from a variable: `STACKSTEAD_DEPLOY_TOKEN`, or the name your app uses. Teme's is filled in for you. To change it, open the lines for experts: **Where it reads its key**. A variable of that name that you set yourself is used instead, so remove one you made before.

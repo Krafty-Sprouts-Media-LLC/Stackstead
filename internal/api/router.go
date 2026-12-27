@@ -286,6 +286,10 @@ func NewRouter(d Deps) *http.ServeMux {
 	registerTwoStepOffAction(d.Actions, d.Store, d.Notify, d.Now)
 	projects.RegisterActions(d.Actions)
 	services.RegisterActions(d.Actions)
+	if pushServer != nil {
+		// A deleted app or part stops on its server at once (#2504).
+		projects.OnServersChanged(d.Actions, pushServer)
+	}
 	if d.LogJobs != nil {
 		// Changes go only to helpers that keep the Files guards (#1234);
 		// without the hub to ask, none do.

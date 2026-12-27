@@ -1,7 +1,7 @@
 package update
 
 // The hourly check (design section 6): read the channel's signed index from
-// the release bucket, choose what to offer, read and verify that version's
+// GitHub, or from a release bucket when one is set (#2496), choose what to offer, read and verify that version's
 // signed manifest, and keep the result for the screen.
 
 import (
@@ -42,10 +42,11 @@ type State struct {
 	Days       []int      `json:"days"`
 	TimeZone   string     `json:"timeZone"`
 	Last       *Result    `json:"last"` // how the last update ended, until dismissed
-	SourceSet  bool       `json:"sourceSet"`
-	Endpoint   string     `json:"endpoint"`
-	Bucket     string     `json:"bucket"`
-	KeyID      string     `json:"keyId"`
+	// OwnStorage: updates come from a release bucket set here, not from GitHub.
+	OwnStorage bool   `json:"ownStorage"`
+	Endpoint   string `json:"endpoint"`
+	Bucket     string `json:"bucket"`
+	KeyID      string `json:"keyId"`
 }
 
 // defaultChannel is rc when the running version is a pre-release, final
@@ -65,7 +66,7 @@ func LoadState(ctx context.Context, q db.Querier) (State, error) {
 	err := q.QueryRow(ctx, `select release_endpoint, release_bucket, release_key_id, release_key_sealed is not null,
 			update_channel, update_auto, update_hour, update_days, update_time_zone, update_checked_at, update_check_error,
 			update_offer, update_newest, update_needs_first, update_undone, update_last
-		from instance where id = 1`).Scan(&st.Endpoint, &st.Bucket, &st.KeyID, &st.SourceSet,
+		from instance where id = 1`).Scan(&st.Endpoint, &st.Bucket, &st.KeyID, &st.OwnStorage,
 		&st.Channel, &st.Auto, &st.Hour, &st.Days, &st.TimeZone, &st.CheckedAt, &st.CheckError,
 		&offer, &st.Newest, &st.NeedsFirst, &st.Undone, &last)
 	if err != nil {
@@ -77,7 +78,7 @@ func LoadState(ctx context.Context, q db.Querier) (State, error) {
 			st.Last = &r
 		}
 	}
-	st.SourceSet = st.SourceSet && st.Endpoint != "" && st.Bucket != ""
+	st.OwnStorage = st.OwnStorage && st.Endpoint != "" && st.Bucket != ""
 	if len(offer) > 0 {
 		var m Manifest
 		if err := json.Unmarshal(offer, &m); err == nil {
@@ -87,7 +88,7 @@ func LoadState(ctx context.Context, q db.Querier) (State, error) {
 	return st, nil
 }
 
-// Checker checks the release bucket for a newer version.
+// Checker checks for a newer version.
 type Checker struct {
 	Pool    *pgxpool.Pool
 	Box     *secrets.Box
@@ -96,6 +97,8 @@ type Checker struct {
 	Now     func() time.Time
 	// NewSource opens the bucket (NewS3Source when nil).
 	NewSource func(endpoint, bucket, keyID, secret string) Source
+	// NewGitHub opens Stackstead's public releases (NewGitHubSource when nil).
+	NewGitHub func() Source
 	Logf      func(string, ...any)
 	// Retry waits before asking once more when the channel file and its
 	// signature do not match (a release may be uploading them); a few
@@ -131,19 +134,19 @@ func (c *Checker) State(ctx context.Context) (State, error) {
 	return st, nil
 }
 
-// errUnreachable wraps a bucket that could not be read.
+// errUnreachable wraps releases that could not be read.
 type errUnreachable struct{ err error }
 
 func (e errUnreachable) Error() string {
-	return "Could not reach the release bucket: " + e.err.Error()
+	return "Could not read the releases: " + e.err.Error()
 }
 
-// Check reads the bucket now and stores what it found. A bucket that is not
-// set up is not checked. Errors about the bucket are stored for the screen,
+// Check reads the releases now and stores what it found. Errors about where
+// they come from are stored for the screen,
 // not returned.
 func (c *Checker) Check(ctx context.Context) (State, error) {
 	st, err := c.State(ctx)
-	if err != nil || !st.SourceSet {
+	if err != nil {
 		return st, err
 	}
 	running, perr := ParseVersion(c.Running)
@@ -251,8 +254,19 @@ func signedPair(ctx context.Context, src Source, base string) ([]byte, []byte, e
 	return body, sig, nil
 }
 
-// source opens the bucket with the sealed read-only key.
+// source opens where updates come from: GitHub, or the bucket set here, with
+// its sealed read-only key.
 func (c *Checker) source(ctx context.Context) (Source, error) {
+	st, err := LoadState(ctx, c.Pool)
+	if err != nil {
+		return nil, err
+	}
+	if !st.OwnStorage {
+		if c.NewGitHub != nil {
+			return c.NewGitHub(), nil
+		}
+		return NewGitHubSource(Repository), nil
+	}
 	return OpenSource(ctx, c.Pool, c.Box, c.NewSource)
 }
 

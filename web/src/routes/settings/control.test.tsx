@@ -14,7 +14,7 @@ function api(control: object | (() => Reply), extra: Record<string, Reply | ((b:
 		'GET /api/v1/admin/control': typeof control === 'function' ? (control as () => Reply) : { body: control },
 		// The Updates panel on the same page (updates.test.tsx covers it).
 		'GET /api/v1/admin/updates': {
-			body: { running: 'v0.3.0', channel: 'final', sourceSet: false, days: [], progress: { step: '' } },
+			body: { running: 'v0.3.0', channel: 'final', ownStorage: false, days: [], progress: { step: '' } },
 		},
 		...extra,
 	})
@@ -56,8 +56,8 @@ describe('control server', () => {
 				.getAllByRole('link')
 				.map((a) => a.textContent),
 		).toEqual(['Overview', 'Logs', 'Activity', 'Settings'])
-		expect(await screen.findByText('This installation cannot update yet')).toBeInTheDocument()
-		expect(screen.queryByText(/^Up to date/)).not.toBeInTheDocument()
+		// Nothing to set up: updates come from GitHub (#2496).
+		expect(await screen.findByText(/^Up to date/)).toBeInTheDocument()
 		const talks = await screen.findByRole('region', { name: 'Managed servers' })
 		expect(await within(talks).findByRole('link', { name: 'edge-01, Healthy' })).toHaveAttribute(
 			'href',
@@ -100,7 +100,7 @@ describe('control server', () => {
 					days: [1, 2, 3, 4, 5],
 					timeZone: 'UTC',
 					last: null,
-					sourceSet: true,
+					ownStorage: false,
 					endpoint: '',
 					bucket: '',
 					backupSet: true,
@@ -132,7 +132,7 @@ describe('control server', () => {
 					running: 'v1.3.1',
 					channel: 'final',
 					checkedAt: new Date().toISOString(),
-					sourceSet: true,
+					ownStorage: false,
 					backupSet: true,
 					days: [],
 					progress: { step: '' },
@@ -434,10 +434,6 @@ describe('rebuild warning', () => {
 		).toBeInTheDocument()
 		expect(screen.getByText(/joined again/)).toBeInTheDocument()
 		expect(screen.getByText(/backup is not set/)).toBeInTheDocument()
-		expect(screen.getByRole('link', { name: 'Set the update source' })).toHaveAttribute(
-			'href',
-			'/w1/control/settings?sec=updates',
-		)
 	})
 	it('says nothing with a domain and a fresh backup', async () => {
 		api(

@@ -229,14 +229,21 @@ func TestSortVolumesLeftByAnApp(t *testing.T) {
 		{Name: "gone", Size: 27, Labels: own, Guess: "Files"},
 		{Name: "backed-up", Size: 5, Labels: own, Guess: "Files"},
 		{Name: "restoring", Size: 4, Labels: own, Guess: "Files"},
-		{Name: "in-use", Size: 3, Labels: own, Guess: "Files", MountedBy: []string{"web"}},
+		{Name: "in-use", Size: 3, Labels: own, Guess: "Files", MountedBy: []string{"silly_name"}},
+		{Name: "restored", Size: 1, Labels: own, Guess: "Files"},
+		{Name: "a-part", Size: 1, Labels: map[string]string{"x": "y"}, Guess: "Files", MountedBy: []string{"web"}},
 		{Name: "here", Size: 2, Labels: own, Guess: "Files"},
 	}}
-	left := map[string]string{"gone": "left by Blog", "backed-up": "left by Blog", "restoring": "left by Blog", "in-use": "left by Blog"}
-	named := map[string]string{"backed-up": namedByBackup, "restoring": "a restore"}
+	left := map[string]string{"gone": "left by Blog", "backed-up": "left by Blog", "restoring": "left by Blog", "in-use": "left by Blog", "restored": "left by Blog"}
+	named := map[string]string{"backed-up": namedByBackup, "restoring": "a restore", "restored": namedByPastRestore}
 	v := sortVolumes("edge-01", l, volumeOwners{}, named, nil, left)
-	if len(v.Unused) != 2 || v.Unused[0].Name != "gone" || v.Unused[1].Name != "backed-up" || v.Unused[0].Left != "left by Blog" || !v.Unused[0].Removable {
+	if len(v.Unused) != 3 || v.Unused[2].Name != "restored" || v.Unused[0].Name != "gone" || v.Unused[1].Name != "backed-up" || v.Unused[0].Left != "left by Blog" || !v.Unused[0].Removable {
 		t.Fatalf("unused: %+v", v.Unused)
+	}
+	// Nothing an app left is passed over in silence (#2491).
+	if len(v.Held) != 2 || v.Held[0].Name != "restoring" || v.Held[0].Held != "a restore still uses it" ||
+		v.Held[1].Name != "in-use" || v.Held[1].Held != "the container silly_name still uses it" || v.Held[1].Removable {
+		t.Fatalf("held: %+v", v.Held)
 	}
 	l.Leftovers = false
 	if v := sortVolumes("edge-01", l, volumeOwners{}, named, nil, left); len(v.Unused) != 0 {

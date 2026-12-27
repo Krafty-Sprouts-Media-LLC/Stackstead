@@ -170,14 +170,14 @@ function Review({ ws, s, v }: { ws: string; s: Server; v: VolumesView }) {
 				small
 				options={[
 					['unused', `Nothing uses (${v.unused.length})`],
-					['held', `May be a stopped part’s data (${v.held.length})`],
+					['held', `Held back (${v.held.length})`],
 					['kept', `Kept (${v.kept.length})`],
 				]}
 			/>
 			{show === 'held' && list.length > 0 && (
 				<p className="mt-3 text-note text-ink-3">
-					They were made while a part that is now stopped existed. They leave this group once that part is
-					deployed again or deleted for good. They cannot be removed from here.
+					These cannot be removed yet; each says why. One that may be a stopped part’s data leaves this group
+					once that part is deployed again or deleted for good.
 				</p>
 			)}
 			{list.length === 0 ? (
@@ -216,7 +216,9 @@ function Review({ ws, s, v }: { ws: string; s: Server; v: VolumesView }) {
 										.filter(Boolean)
 										.join(' · ')}
 								</div>
-								{(x.held || x.left) && <div className="text-note text-ink-2">{x.held ?? x.left}</div>}
+								{(x.held || x.left) && (
+									<div className="text-note text-ink-2">{[x.left, x.held].filter(Boolean).join('; ')}</div>
+								)}
 								{!x.removable && show === 'unused' && (
 									<div className="text-note text-ink-3">
 										Its folder could not be read, so it cannot be checked again before it goes.

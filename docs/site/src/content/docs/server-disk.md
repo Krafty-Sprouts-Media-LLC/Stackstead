@@ -45,7 +45,7 @@ Under the bar, owners and admins see one line such as "12 volumes nothing uses, 
 
 A volume is listed only when no container mounts it, no Swarm service names it, it is not one Stackstead uses, and no part, backup, restore point, restore or database upgrade names it. If Stackstead cannot check any of that, it lists nothing.
 
-What a deleted app left, or an app that moved to another server, is listed too, with the app's name when it is known. Its backups in your storage are not touched. While a move can still go back, its volumes are not listed.
+What a deleted app left, or an app that moved to another server, is listed too, with the app's name and the day it was deleted (apps deleted before 3.3.3 may have no name). Its backups in your storage are not touched. While a move can still go back, its volumes are not listed.
 
 1. Choose **Review**. The panel lists them largest first, with each one's size, what it seems to hold, when it was made and when it last changed, and its labels.
 2. For each, choose **Keep** to take it off the list for good (undo it from **Kept**), or tick it to remove it.
@@ -54,7 +54,7 @@ What a deleted app left, or an app that moved to another server, is listed too, 
 
 Removing a volume deletes its data for good. Nothing is removed on a schedule, and removing needs the server's helper to be connected.
 
-**May be a stopped part's data.** A volume made while a part that is now stopped existed may be that part's data. It is listed in its own group, naming the part, and cannot be removed. It leaves that group once the part is deployed again or deleted for good.
+**Held back** lists what cannot be removed yet, and why: a container, a restore or a database upgrade still uses it, or it may be a stopped part's data. A volume made while a part that is now stopped existed may be that part's data. It leaves that group once the part is deployed again or deleted for good.
 
 **On a Swarm worker** (or a Swarm whose services cannot be read) nothing is offered: the panel says why, and the bar shows **Volumes nothing mounts** instead.
 

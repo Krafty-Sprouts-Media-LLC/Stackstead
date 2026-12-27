@@ -52,6 +52,12 @@ func Role(kind string, port int, schedule, image, engine, name string) string {
 	return "worker"
 }
 
+// IsData says whether a role keeps data for the app rather than being the
+// app: deploying one alone is not a new version of the app.
+func IsData(role string) bool {
+	return slices.Contains([]string{"database", "cache", "search", "files"}, role)
+}
+
 // Lead is the place in parts of the one that names their app's version: the
 // first web part, else the first that runs the app's own code, else its
 // proxy. A database, cache, search engine or file store never does (#902,

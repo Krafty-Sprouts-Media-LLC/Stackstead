@@ -3,8 +3,8 @@
 // itself, with End; the terminal itself (xterm.js, loaded when it opens); and,
 // only when it happens, the box for a command stopped before it ran.
 //
-// Copy and paste as the design, 5.6: select to copy; Ctrl+Shift+C/V (Cmd+C/V
-// on a Mac); Ctrl+C copies when text is selected and interrupts otherwise; a
+// Copy and paste as the design, 5.6: select to copy; Ctrl+V and Ctrl+Shift+V
+// paste (Cmd+V on a Mac, #2492); Ctrl+C copies when text is selected and interrupts otherwise; a
 // right-click menu with Copy, Paste and Select all; bracketed paste; a
 // question before pasting more than 5 lines or a line on the danger list;
 // clickable links; find with Ctrl+Shift+F; the terminal fits its box.
@@ -12,9 +12,16 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useRef, useStat
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { inColour } from './colour'
-import type { Opened } from './useTerminal'
+import type { Opened, Size } from './useTerminal'
 import { useTerminal } from './useTerminal'
 import type { Screen } from './xterm'
+
+/** The box holds still for this long before its size is taken: a page still settling is narrower. */
+const SETTLED_MS = 100
+/** And no longer than this, whatever it does. */
+const MEASURE_MS = 1000
+/** What a shell gets when its box could not be measured. */
+const USUAL: Size = { cols: 80, rows: 24 }
 
 /** Pastes longer than this many lines are asked about first. */
 const PASTE_LINES = 5
@@ -63,17 +70,13 @@ export function TerminalBox({
 }) {
 	const host = useRef<HTMLDivElement>(null)
 	const screen = useRef<Screen | null>(null)
-	const pending = useRef<string[]>([])
-	/** The screen has its real size, so what the shell says is written to it. */
-	const sized = useRef(false)
-	const write = useCallback((d: string) => {
-		if (screen.current && sized.current) screen.current.write(d)
-		else pending.current.push(d)
-	}, [])
+	const write = useCallback((d: string) => screen.current?.write(d), [])
+	/** What the box holds, measured before the shell starts (#2492). */
+	const [size, setSize] = useState<Size | null>(null)
 	// The first line says where the shell runs, before anything it writes.
 	const introRef = useRef(intro)
 	introRef.current = intro
-	const t = useTerminal(ws, query, write, (o) =>
+	const t = useTerminal(ws, query, size, write, (o) =>
 		write(`${inColour('--term-quiet', introRef.current(o))}\r\n`),
 	)
 	const [ask, setAsk] = useState<{ text: string; words: string } | null>(null)
@@ -100,14 +103,16 @@ export function TerminalBox({
 		if (sel) void navigator.clipboard?.writeText(sel)
 	}, [])
 
-	// The terminal on screen, once the shell has started.
+	// The terminal on screen, drawn and measured before the shell starts.
 	const { input, resize } = t
+	const drawing = t.state.phase !== 'closed'
 	useEffect(() => {
-		if (!open || !host.current || screen.current) return
+		if (!drawing || !host.current || screen.current) return
 		let gone = false
 		const el = host.current
 		let observer: ResizeObserver | undefined
 		let late: ReturnType<typeof setTimeout> | undefined
+		let settled: ReturnType<typeof setTimeout> | undefined
 		// Its font first (#2031): xterm measures its cells once, as it opens, and measured with the
 		// fallback font it draws the web font's wider letters past them, and the cursor columns early.
 		void Promise.all([import('./xterm'), fontReady(el)]).then(([{ makeScreen }]) => {
@@ -123,7 +128,8 @@ export function TerminalBox({
 					copy()
 					return false
 				}
-				if (mod && key === 'v' && (e.shiftKey || isMac())) return false // the browser pastes
+				// The browser pastes (#2492): plain Ctrl+V too, which a shell would only take as "quote the next key".
+				if (mod && key === 'v' && !e.altKey) return false
 				if (e.ctrlKey && e.shiftKey && key === 'f') {
 					setFinding(true)
 					return false
@@ -131,22 +137,31 @@ export function TerminalBox({
 				return true
 			})
 			screen.current = s
-			// What the shell says waits for the screen's real size (#2191); a box that stays too
-			// narrow shows it all the same.
-			const show = () => {
-				if (sized.current) return
-				sized.current = true
-				for (const d of pending.current) s.write(d)
-				pending.current = []
+			// The shell starts at the size the box settles on (#2191, #2492): each new size starts the
+			// wait again, and one that never settles, or stays too narrow, starts all the same.
+			let to: Size | null = null
+			let taken = false
+			const take = () => {
+				if (gone) return
+				taken = true
+				clearTimeout(settled)
+				clearTimeout(late)
+				setSize(to ?? USUAL)
 			}
 			const refit = () => {
-				const to = s.fit()
-				if (!to) return
-				resize(to.cols, to.rows)
-				show()
+				const next = s.fit()
+				if (!next || (to && next.cols === to.cols && next.rows === to.rows)) return
+				to = next
+				if (taken) {
+					setSize(next)
+					resize(next.cols, next.rows)
+					return
+				}
+				clearTimeout(settled)
+				settled = setTimeout(take, SETTLED_MS)
 			}
+			late = setTimeout(take, MEASURE_MS)
 			refit()
-			late = setTimeout(show, 1000)
 			if (typeof ResizeObserver !== 'undefined') {
 				observer = new ResizeObserver(refit)
 				observer.observe(el)
@@ -156,9 +171,10 @@ export function TerminalBox({
 		return () => {
 			gone = true
 			clearTimeout(late)
+			clearTimeout(settled)
 			observer?.disconnect()
 		}
-	}, [open, input, resize, copy])
+	}, [drawing, input, resize, copy])
 
 	// Ended for good: the terminal goes; a new session starts afresh.
 	useEffect(() => {
@@ -166,9 +182,7 @@ export function TerminalBox({
 		return () => {
 			screen.current?.dispose()
 			screen.current = null
-			sized.current = false
 			setShown(false)
-			pending.current = []
 		}
 	}, [t.state.phase])
 	useEffect(() => () => screen.current?.dispose(), [])
@@ -205,10 +219,15 @@ export function TerminalBox({
 		write(`\r\n${inColour('--term-quiet', closedWords)}\r\n`)
 	}, [closedWords, shown, write])
 
+	/** A new session: its box is drawn and measured afresh. */
+	const again = () => {
+		setSize(null)
+		t.reopen()
+	}
 	const minutes = Math.round((opened?.closesAfter ?? 900) / 60)
 	const reopen = t.state.phase === 'closed' && REOPEN.has(t.state.reason)
 	// Never drawn (refused, after a reload, or ended at once): the sentence alone in the box.
-	const never = t.state.phase === 'closed' && !shown
+	const never = t.state.phase === 'closed' && (!shown || !t.state.wasOpen)
 	const bar = 'h-6.5 rounded-7 px-2.5 text-note text-term-btn hover:bg-term-hover disabled:opacity-50'
 	const box = cn(
 		'min-h-0 flex-1 overflow-hidden font-mono text-more leading-term text-term-ink cursor-text',
@@ -224,7 +243,7 @@ export function TerminalBox({
 			)}
 			onKeyDown={(e) => {
 				// As drawn, Enter after the end opens a new session.
-				if (reopen && e.key === 'Enter') t.reopen()
+				if (reopen && e.key === 'Enter') again()
 			}}
 		>
 			<div

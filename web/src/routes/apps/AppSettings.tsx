@@ -54,6 +54,7 @@ import { Empty } from '@/components/empty'
 import type { GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { SidePanel } from '@/components/side-panel'
+import { say } from '@/components/toast7'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { isBuiltTag, versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
@@ -87,7 +88,7 @@ import { arrange, isStop, placeOf, withoutStop } from '@/routes/apps/settings-wo
 import { type StopTarget, useStop } from '@/routes/apps/stop-app'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
 import { keepWords, scheduleWords } from '@/routes/backups/shared'
-import { useRefreshService, wsPath } from '@/routes/services/queries'
+import { envVarsQuery, useRefreshService, type VarEntry, wsPath } from '@/routes/services/queries'
 import { InlineValue, type Line, SettingLine, type SettingsSection } from '@/routes/settings/engine'
 import { useIconLine } from '@/routes/settings/IconEditor'
 import type { NewToken } from '@/routes/settings/queries'
@@ -878,6 +879,23 @@ const said = (kind: 'app' | PartKind, secs: SettingsSection[]): SettingsSection[
 /** The variable an image Stackstead knows reads its deploy token from; empty takes Stackstead's own name for it. */
 const readsFrom = (image: string) => (/(^|\/)temecms\/teme$/.test(image) ? 'TEME_STACKSTEAD_TOKEN' : '')
 
+/**
+ * The part that updates its app, when Stackstead can tell (#2490): the one that does, else the one that is
+ * already given a token by hand, else a known app's own updater. Then it is a switch, not a list.
+ */
+export function knownUpdater(parts: Service[], vars: VarEntry[]): Service | undefined {
+	const given = (x: Service) =>
+		vars.some((v) => v.serviceId === x.id && TOKEN_NAMES.includes(v.name) && v.pending !== 'deleted')
+	return (
+		parts.find((x) => x.settings.selfUpdate) ??
+		parts.find(given) ??
+		parts.find((x) => readsFrom(x.image) && x.name === 'updater')
+	)
+}
+
+/** The variables an app that updates itself reads its deploy token from: Teme's, and Stackstead's own name. */
+const TOKEN_NAMES = ['TEME_STACKSTEAD_TOKEN', 'STACKSTEAD_DEPLOY_TOKEN']
+
 /** An app's Settings, on the app or on one of its parts. */
 export function AppSettingsPane({
 	p,
@@ -929,6 +947,7 @@ export function AppSettingsPane({
 	const backups = useBackupFacts(p, env)
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const map = useQuery(appMapQuery(w.id, p.id, env.id))
+	const vars = useQuery(envVarsQuery(w.id, env.id))
 	const qs = useQueries({ queries: env.services.map((x) => serviceQuery(w.id, x.id)) })
 	// Make it a managed database (#1567): each MariaDB or MySQL app part's latest conversion.
 	const sqlParts = env.services.filter((x) => x.kind !== 'database' && sqlImage(x.image))
@@ -1260,30 +1279,90 @@ export function AppSettingsPane({
 	const updating = canUpdate.find((x) => x.settings.selfUpdate)
 	const setSelf = (id: string, u: { variable: string } | null) =>
 		api(`${wsPath(w.id)}/services/${id}/settings`, { method: 'PATCH', body: { settings: { selfUpdate: u } } })
+	const known = knownUpdater(canUpdate, vars.data ?? [])
+	const notDeveloper = dev ? undefined : 'A developer, admin or owner changes it.'
+	const chooseUpdater = async (to: Service | undefined) => {
+		// One part updates the app: the one before stops first.
+		if (updating && updating.id !== to?.id) await setSelf(updating.id, null)
+		if (to && to.id !== updating?.id)
+			await setSelf(to.id, { variable: updating?.settings.selfUpdate?.variable ?? readsFrom(to.image) })
+		await refresh(w.id, undefined, env.id)
+	}
+	// A value set by hand under the same name is used instead of the key Stackstead gives, also an
+	// empty one, so the page says so and offers to remove it.
+	const keyName = updating?.settings.selfUpdate?.variable
+	const byHand = (vars.data ?? []).filter(
+		(v) =>
+			v.name === keyName &&
+			v.pending !== 'deleted' &&
+			!v.fromExample &&
+			(v.serviceId
+				? v.serviceId === updating?.id
+				: !v.limitedTo?.length || v.limitedTo.includes(updating?.id ?? '')),
+	)
+	const own = byHand.find((v) => v.serviceId)
+	const partsPick: Line = {
+		k: known ? 'selfPart' : 'self',
+		label: known ? 'Which part updates it' : 'This app may update itself',
+		type: 'pick',
+		value: updating?.id ?? '',
+		opts: [
+			...(known ? [] : [['', 'No'] as [string, string]]),
+			...canUpdate.map((x): [string, string] => [x.id, known ? x.name : `Yes, with ${x.name}`]),
+		],
+		apply: 'deploy',
+		readonly: notDeveloper,
+		tip: 'For an app with its own Update button. Choose the part that does the updating, as the app’s maker says. It gets a key that can deploy this app and nothing else. Nobody copies it, and it ends as soon as you turn this off.',
+		save: (x) => chooseUpdater(canUpdate.find((y) => y.id === x)),
+	}
 	const selfLines: Line[] =
 		canUpdate.length === 0 || env.pullRequest != null
 			? []
 			: [
-					{
-						k: 'self',
-						label: 'This app may update itself',
-						type: 'pick',
-						value: updating?.id ?? '',
-						opts: [['', 'No'], ...canUpdate.map((x): [string, string] => [x.id, `Yes, with ${x.name}`])],
-						apply: 'deploy',
-						readonly: dev ? undefined : 'A developer, admin or owner changes it.',
-						tip: 'For an app with its own Update button. The part you choose gets a key that can deploy this app and nothing else. Nobody copies it, and it ends as soon as you choose No.',
-						save: async (x) => {
-							const to = canUpdate.find((y) => y.id === x)
-							// One part updates the app: the one before stops first.
-							if (updating && updating.id !== to?.id) await setSelf(updating.id, null)
-							if (to && to.id !== updating?.id)
-								await setSelf(to.id, {
-									variable: updating?.settings.selfUpdate?.variable ?? readsFrom(to.image),
-								})
-							await refresh(w.id, undefined, env.id)
-						},
-					},
+					...(known
+						? [
+								{
+									k: 'self',
+									label: 'This app may update itself',
+									type: 'switch',
+									value: !!updating,
+									hint: `With its part ${known.name}, which does the updating.`,
+									apply: 'deploy',
+									readonly: notDeveloper,
+									tip: `Its own Update button then works: ${known.name} gets a key that can deploy this app and nothing else. Nobody copies it, and it ends as soon as you turn this off.`,
+									save: (x) => chooseUpdater(x ? known : undefined),
+								} satisfies Line,
+							]
+						: [partsPick]),
+					...(byHand.length > 0
+						? [
+								{
+									k: 'selfOwn',
+									label: `A ${keyName} you set is used instead`,
+									type: 'action',
+									cta: own ? 'Remove it' : 'Open Variables',
+									tip: own
+										? `${updating?.name} has a value of its own under this name, so it does not get the key from Stackstead. Removing it takes effect with the next deploy.`
+										: 'It is set for every part, so the key from Stackstead is not used. Remove it, or its value for this part, on Variables.',
+									readonly: notDeveloper,
+									run: async () => {
+										if (!own) return void navigate({ href: `${base}/variables` })
+										try {
+											await api(`${wsPath(w.id)}/variables/${own.id}`, { method: 'DELETE' })
+											await qc.invalidateQueries({ queryKey: envVarsQuery(w.id, env.id).queryKey })
+											await refresh(w.id, updating?.id, env.id)
+											say(
+												`${keyName} goes with the next deploy`,
+												'The key from Stackstead is used from then on.',
+											)
+										} catch (e) {
+											say('Could not remove it', e instanceof Error ? e.message : undefined, 'bad')
+										}
+									},
+								} satisfies Line,
+							]
+						: []),
+					...(updating && known && canUpdate.length > 1 ? [partsPick] : []),
 					...(updating
 						? [
 								{
@@ -1293,7 +1372,7 @@ export function AppSettingsPane({
 									mono: true,
 									value: updating.settings.selfUpdate?.variable ?? '',
 									apply: 'deploy',
-									readonly: dev ? undefined : 'A developer, admin or owner changes it.',
+									readonly: notDeveloper,
 									tip: `The variable ${updating.name} reads its key from. One you set yourself under the same name is used instead.`,
 									save: async (x) => {
 										await setSelf(updating.id, { variable: String(x).trim() })

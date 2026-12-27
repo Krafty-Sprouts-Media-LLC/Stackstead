@@ -47,7 +47,7 @@ function api(
 		[`GET ${W}/deployments?status=running`]: { body: { deployments: [] } },
 		'GET /api/v1/control': { body: { name: 'control-01', running: 'v0.3.0', newerReady: true, updating } },
 		'GET /api/v1/admin/updates': {
-			body: { running: 'v0.3.0', sourceSet: false, days: [], progress: { step: '' } },
+			body: { running: 'v0.3.0', ownStorage: false, days: [], progress: { step: '' } },
 		},
 		[`GET ${W}/overview?range=1h`]: {
 			body: {

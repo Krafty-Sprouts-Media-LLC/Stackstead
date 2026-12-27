@@ -72,7 +72,13 @@ export const APP_WORDS: Record<string, Words> = {
 	self: {
 		label: 'This app may update itself',
 		hint: 'For an app with its own Update button, such as Teme.',
-		also: 'Self-update, deploy token',
+		also: 'Self-update, updater, deploy token',
+	},
+	selfPart: {
+		label: 'Which part updates it',
+		hint: 'The one its maker says. Only one can.',
+		also: 'Updater',
+		expert: true,
 	},
 	selfVar: {
 		label: 'Where it reads its key',

@@ -9,21 +9,20 @@ import type { DiskApp } from '@/routes/servers/queries'
 
 const NAMED = 3
 
+/** Under this, a line would say 0.0 GB: it is left to the panel. */
+const LEAST = 50 * 1024 ** 2
+
 const nameOf = (a: DiskApp) => (a.env ? `${a.name} (${a.env})` : a.name)
 
 export function DiskApps({ ws, server, apps }: { ws: string; server: string; apps: DiskApp[] }) {
 	const [open, setOpen] = useState(false)
 	if (apps.length === 0) return null
 	const top = Math.max(1, apps[0].bytes)
+	const shown = apps.filter((a) => a.bytes >= LEAST).slice(0, NAMED)
 	return (
 		<>
 			<p>
-				Apps’ data:{' '}
-				{apps
-					.slice(0, NAMED)
-					.map((a) => `${nameOf(a)} ${gb(a.bytes)}`)
-					.join(', ')}
-				.{' '}
+				{shown.length > 0 && `Apps’ data: ${shown.map((a) => `${nameOf(a)} ${gb(a.bytes)}`).join(', ')}. `}
 				<button
 					type="button"
 					className="font-medium text-brand hover:underline"
@@ -70,9 +69,10 @@ export function DiskApps({ ws, server, apps }: { ws: string; server: string; app
 									))}
 								</ul>
 							)}
-							{!a.slug && a.items.length > 0 && (
+							{a.gone && a.items.length > 0 && (
 								<p className="text-note text-ink-3">
-									Kept when their app was deleted or moved. Volumes nothing uses are removed from Review.
+									Kept when the app was deleted or moved. Remove it from Review, which also says what still
+									holds one back.
 								</p>
 							)}
 						</li>

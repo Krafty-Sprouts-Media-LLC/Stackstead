@@ -38,7 +38,7 @@ function api() {
 			body: { primary: 'a.example', hosts: ['a.example'], publicUrl: 'https://a.example', tls: 'auto' },
 		},
 		'GET /api/v1/admin/updates': {
-			body: { running: 'v0.3.0', channel: 'final', sourceSet: false, days: [], progress: { step: '' } },
+			body: { running: 'v0.3.0', channel: 'final', ownStorage: false, days: [], progress: { step: '' } },
 		},
 	})
 }

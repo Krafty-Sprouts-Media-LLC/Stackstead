@@ -145,16 +145,8 @@ func TestCheckUnreachable(t *testing.T) {
 	w.setSource(t)
 	w.b.err = errors.New("dial tcp: no route to host")
 	st, _ := w.c.Check(context.Background())
-	if st.Offer != nil || !strings.HasPrefix(st.CheckError, "Could not reach the release bucket") {
+	if st.Offer != nil || !strings.HasPrefix(st.CheckError, "Could not read the releases") {
 		t.Fatalf("state = %+v", st)
-	}
-}
-
-func TestCheckNoSourceSet(t *testing.T) {
-	w := newCheckWorld(t, "v0.3.0-rc.1")
-	st, err := w.c.Check(context.Background())
-	if err != nil || st.SourceSet || st.CheckedAt != nil || w.b.got.bucket != "" {
-		t.Fatalf("state = %+v, %v", st, err)
 	}
 }
 
@@ -180,7 +172,7 @@ func TestReleaseKeySealedNeverReturned(t *testing.T) {
 	}
 	st, _ := update.LoadState(context.Background(), w.pool)
 	raw, _ := json.Marshal(st)
-	if strings.Contains(string(raw), "read-only-secret") || !st.SourceSet || st.KeyID != "id1" {
+	if strings.Contains(string(raw), "read-only-secret") || !st.OwnStorage || st.KeyID != "id1" {
 		t.Fatalf("state = %s", raw)
 	}
 	// Saving again without a secret keeps the one there.

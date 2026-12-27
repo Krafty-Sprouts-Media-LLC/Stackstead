@@ -91,28 +91,15 @@ Stackstead measures the machine it runs on. Instance admins open the control ser
 
 ## Update a control server
 
-A control server updates itself from the dashboard: **Settings**, **Control server**, **Updates**. That needs a release storage of your own, set up once as below. Without one, or when the dashboard cannot be reached, run the installer again on the control server:
+A control server updates itself from the dashboard: **Settings**, **Control server**, **Updates**. There is nothing to set up: it looks once an hour at [Stackstead's releases on GitHub](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/releases), and uses only what carries Stackstead's own signature. It needs to reach `github.com` and `api.github.com`; it sends them nothing about you.
+
+When the dashboard cannot be reached, or to update from a version before 3.3.3, run the installer again on the control server:
 
 ```sh
 curl -fsSL https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/releases/latest/download/install-control.sh | sudo sh -s -- --upgrade
 ```
 
-### Set up where updates come from (once)
-
-Releases are published, signed, to a private storage bucket that only your control servers read. Set it up once:
-
-1. **Make the signing key**, on your own computer, in the repository folder:
-
-   ```sh
-   go run ./tools/task signing-key
-   ```
-
-   It prints a private half and a public half. Paste the private half into GitHub as the repository secret `STACKSTEAD_SIGNING_KEY`, and keep it nowhere else. The public half is a line for `internal/update/keys.go`; it goes into the next release, so control servers can check what the key signed.
-2. **Make the bucket**, in Cloudflare R2 (any S3-compatible storage works): a bucket for releases, a key that can write to it, and a key that can only read it.
-3. **Give GitHub the write key**, as repository secrets: `RELEASE_BUCKET` (the bucket's name), `RELEASE_ENDPOINT` (its S3 address), `RELEASE_KEY_ID` and `RELEASE_KEY_SECRET`. Every version tag then signs the release and uploads it, after the tests pass.
-4. **Give Stackstead the read-only key.** First make it in Cloudflare: **R2**, **Manage API tokens**, **Create API token**, permission **Object Read only**, applied to the releases bucket only. Copy the **Access Key ID**, the **Secret Access Key** (Cloudflare shows it once) and the **S3 API** address (the bucket's endpoint). Then open the control server's **Settings**, **Updates**, choose **Set where updates come from**, and fill in the same four things: **S3 API**, **Bucket name**, **Access Key ID** and **Secret Access Key**. The secret is written once and never shown again. No update is offered until this is saved, and the page says so.
-
-**What you should see:** within an hour, the page says what is running and whether a newer version is waiting.
+If you set a release storage before 3.3.3, it is still used. Under **Update settings**, choose **Use GitHub instead** to leave it.
 
 ### Update
 

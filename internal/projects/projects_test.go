@@ -344,3 +344,61 @@ func TestProjects_LimitedMemberWhoseProjectsAreGoneSeesNone(t *testing.T) {
 		t.Fatalf("after clearing the limit, the member sees %d projects, want 1", len(list))
 	}
 }
+
+// A deleted app stops on its server: the server's revision moves on with the
+// delete itself, so a server that was away catches up, and it is told at once
+// (#2504: a deleted app kept answering visitors).
+func TestProjectDelete_TellsItsServers(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	other := addServer(t, f.pool, f.ws, "other-01")
+	revision := func(server uuid.UUID) (n int64) {
+		t.Helper()
+		if err := f.pool.QueryRow(ctx, `select desired_revision from servers where id = $1`, server).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	var told []uuid.UUID
+	left := -1
+	projects.OnServersChanged(f.reg, func(ctx context.Context, server uuid.UUID) {
+		told = append(told, server)
+		// Told only once the delete is saved: what it is sent has no such part.
+		_ = f.pool.QueryRow(ctx, `select count(*) from services`).Scan(&left)
+	})
+	p := f.project(t, "Booking")
+	out, err := f.exec(t, owner, "environment.create", map[string]any{"projectId": p, "name": "production", "serverId": f.srv})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into services (id, workspace_id, environment_id, kind, name, image) values ($1, $2, $3, 'app', 'web', 'img')`,
+		uuid.New(), f.ws, out["id"].(uuid.UUID)); err != nil {
+		t.Fatal(err)
+	}
+	before, otherBefore := revision(f.srv), revision(other)
+
+	// Refused: nothing changes, nobody is told.
+	if _, err := f.exec(t, owner, "project.delete", map[string]any{"projectId": p}); err == nil {
+		t.Fatal("deleted an app that still has a part")
+	}
+	if len(told) != 0 || revision(f.srv) != before {
+		t.Fatalf("a refused delete told %v, revision %d, want nobody and %d", told, revision(f.srv), before)
+	}
+
+	if _, err := f.exec(t, owner, "project.delete", map[string]any{"projectId": p, "withParts": true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := revision(f.srv); got <= before {
+		t.Errorf("revision = %d, want more than %d: a server that was away would keep running the app", got, before)
+	}
+	if len(told) != 1 || told[0] != f.srv || left != 0 {
+		t.Errorf("told %v with %d parts left, want %v with none", told, left, f.srv)
+	}
+	var app, copyName string
+	if err := f.pool.QueryRow(ctx, `select app, environment from gone_apps where environment_id = $1`, out["id"].(uuid.UUID)).Scan(&app, &copyName); err != nil || app != "Booking" || copyName != "" {
+		t.Errorf("the name kept for what it left = %q %q (%v), want Booking", app, copyName, err)
+	}
+	if got := revision(other); got != otherBefore {
+		t.Errorf("a server the app never ran on moved from %d to %d", otherBefore, got)
+	}
+}

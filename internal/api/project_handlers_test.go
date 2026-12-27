@@ -44,6 +44,9 @@ func TestProjectAPI_CreateListAndLimitedMember404(t *testing.T) {
 	if first["name"] != "Booking" || len(envs) != 1 || envs[0].(map[string]any)["serverName"] != "main-01" {
 		t.Fatalf("first project = %v", first)
 	}
+	if v, ok := envs[0].(map[string]any)["liveSince"]; !ok || v != nil {
+		t.Fatalf("liveSince of an app never deployed = %v (there: %v), want null", v, ok)
+	}
 	if svcs := envs[0].(map[string]any)["services"].([]any); len(svcs) != 1 || svcs[0].(map[string]any)["name"] != "booking-api" {
 		t.Fatalf("services = %v", svcs)
 	}

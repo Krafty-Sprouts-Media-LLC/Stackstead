@@ -227,7 +227,6 @@ export function AppsPanel({
 	room,
 	failed,
 	loading,
-	saturated,
 	way,
 	canAddApp,
 }: {
@@ -241,8 +240,6 @@ export function AppsPanel({
 	room: Map<string, number>
 	/** The apps could not be read. */
 	failed?: string
-	/** The deployments read are only the newest: an app without one there may still have deployed. */
-	saturated: boolean
 	/** The Stackstead way's line (Home's fact since v6). */
 	way: ReactNode
 	canAddApp: boolean
@@ -284,7 +281,6 @@ export function AppsPanel({
 					most={most}
 					servers={servers}
 					room={room}
-					saturated={saturated}
 					canAddApp={canAddApp}
 				/>
 			)}

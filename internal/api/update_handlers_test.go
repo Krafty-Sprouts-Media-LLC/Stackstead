@@ -69,7 +69,7 @@ func TestUpdatesAdminOnly(t *testing.T) {
 	c, ws := e.admin()
 	dev, _ := e.join(c, ws, "dev@example.com", "developer")
 	for _, call := range [][2]string{{"GET", "/api/v1/admin/updates"}, {"POST", "/api/v1/admin/updates/check"},
-		{"POST", "/api/v1/admin/updates/apply"}, {"PUT", "/api/v1/admin/updates/settings"}, {"PUT", "/api/v1/admin/updates/source"}} {
+		{"POST", "/api/v1/admin/updates/apply"}, {"PUT", "/api/v1/admin/updates/settings"}, {"PUT", "/api/v1/admin/updates/source"}, {"DELETE", "/api/v1/admin/updates/source"}} {
 		if code, _ := e.do(dev, call[0], call[1], map[string]any{}); code != 403 {
 			t.Errorf("%s %s by a member = %d, want 403", call[0], call[1], code)
 		}
@@ -87,7 +87,7 @@ func TestUpdatesStateHasNoSecret(t *testing.T) {
 	}
 	code, out := e.do(c, "GET", "/api/v1/admin/updates", nil)
 	raw, _ := json.Marshal(out)
-	if code != 200 || strings.Contains(string(raw), "the-read-only-secret") || out["sourceSet"] != true || out["running"] != "v0.3.0-rc.1" || out["backupSet"] != true {
+	if code != 200 || strings.Contains(string(raw), "the-read-only-secret") || out["ownStorage"] != true || out["running"] != "v0.3.0-rc.1" || out["backupSet"] != true {
 		t.Fatalf("state = %d %s", code, raw)
 	}
 	if offer := out["offer"].(map[string]any); offer["version"] != "v0.3.0-rc.2" || offer["changelog"] != "Fixed one thing." {

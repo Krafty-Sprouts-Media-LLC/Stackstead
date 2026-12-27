@@ -101,7 +101,7 @@ describe("an app's Terminal tab", () => {
 			),
 		).toBeInTheDocument()
 		expect(screen.getByText('Its variables, secrets hidden')).toBeInTheDocument()
-		expect(FakeSocket.last().url).toContain('terminals?app=p1&env=e1&part=web')
+		await waitFor(() => expect(FakeSocket.last().url).toContain('terminals?app=p1&env=e1&part=web'))
 	})
 
 	it('a database part offers its own commands and leaves out the sentence about files', async () => {
@@ -114,14 +114,14 @@ describe("an app's Terminal tab", () => {
 		).toBeInTheDocument()
 		expect(screen.getByText('Its tables')).toBeInTheDocument()
 		expect(await screen.findByText('Rows in tasks')).toBeInTheDocument()
-		expect(FakeSocket.last().url).toContain('part=orders-db')
+		await waitFor(() => expect(FakeSocket.last().url).toContain('part=orders-db'))
 	})
 
 	it('choosing a part opens a terminal in it; a command to try is typed, not run', async () => {
 		api([part('w1p', 'web', 'app', 'running'), part('w2p', 'worker', 'app', 'running')])
 		renderAt('/w1/apps/telema/terminal')
 		await userEvent.click(await screen.findByRole('link', { name: /^worker/ }))
-		expect(FakeSocket.last().url).toContain('part=worker')
+		await waitFor(() => expect(FakeSocket.last().url).toContain('part=worker'))
 		FakeSocket.last().emit({ type: 'opened', as: 'root', closesAfter: 900 })
 		await userEvent.click(await screen.findByRole('button', { name: /^free -m/ }))
 		expect(screenLog.pasted).toEqual(['free -m'])
@@ -131,9 +131,9 @@ describe("an app's Terminal tab", () => {
 		api([part('w1p', 'web', 'app', 'running')], 'developer', { web: 2 })
 		renderAt('/w1/apps/telema/terminal')
 		const copies = await screen.findByRole('radiogroup', { name: 'Copy' })
-		expect(FakeSocket.last().url).toContain('part=web&copy=1')
+		await waitFor(() => expect(FakeSocket.last().url).toContain('part=web&copy=1'))
 		await userEvent.click(within(copies).getByRole('radio', { name: 'Copy 2' }))
-		expect(FakeSocket.last().url).toContain('part=web&copy=2')
+		await waitFor(() => expect(FakeSocket.last().url).toContain('part=web&copy=2'))
 	})
 
 	it('with nothing running, says so and opens nothing', async () => {

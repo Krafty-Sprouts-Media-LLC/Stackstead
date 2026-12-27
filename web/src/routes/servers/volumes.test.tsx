@@ -83,6 +83,15 @@ const VOLS = {
 			held: 'may be shop-db’s data, stopped since 2 Oct',
 			removable: false,
 		},
+		{
+			name: 'ss-vol-blog-files',
+			size: 24 * GiB,
+			guess: 'Files',
+			createdAt: '2026-11-01T00:00:00Z',
+			left: 'left by Blog, deleted 24 Dec',
+			held: 'the container silly_name still uses it',
+			removable: false,
+		},
 	],
 	kept: [],
 }
@@ -155,7 +164,11 @@ describe('Volumes nothing uses', () => {
 		await waitFor(() =>
 			expect(calls.find((c) => c.path.endsWith('/volumes/keep'))?.body).toEqual({ name: A, keep: true }),
 		)
-		await userEvent.click(within(panel).getByRole('radio', { name: /May be a stopped part/ }))
+		await userEvent.click(within(panel).getByRole('radio', { name: /Held back/ }))
+		// What an app left is held back with the reason, never in silence (#2491).
+		expect(
+			within(panel).getByText('left by Blog, deleted 24 Dec; the container silly_name still uses it'),
+		).toBeInTheDocument()
 		expect(within(panel).getByText('may be shop-db’s data, stopped since 2 Oct')).toBeInTheDocument()
 		expect(within(panel).queryByRole('checkbox')).not.toBeInTheDocument()
 		expect(within(panel).queryByRole('button', { name: 'Keep' })).not.toBeInTheDocument()

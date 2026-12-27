@@ -94,8 +94,7 @@ export function ControlPage({
 	const checks: Check[] = []
 	if (u) {
 		checks.push(['Helper', 'ok', `Stackstead ${version(u.running)}`])
-		if (!u.sourceSet) checks.push(['Updates', 'warn', 'Source needed'])
-		else if (u.checkError) checks.push(['Updates', 'warn', u.checkError])
+		if (u.checkError) checks.push(['Updates', 'warn', u.checkError])
 		else if (u.last?.outcome === 'updated') checks.push(['Updates', 'ok', `Installed ${when(u.last.at)}`])
 		else if (u.checkedAt) checks.push(['Updates', 'ok', `Checked ${ago(u.checkedAt)}`])
 	}
@@ -127,7 +126,7 @@ export function ControlPage({
 								chips: ['Is the control server healthy?', 'Is an update ready?'],
 							}}
 						/>
-						{u?.sourceSet && u.offer && !updating ? (
+						{u?.offer && !updating ? (
 							<Button onClick={update.start} disabled={update.applying}>
 								<Glyph name="refresh" />
 								Update to {version(u.offer.version)}
@@ -185,7 +184,7 @@ function Overview({ checks, error, range }: { checks: Check[]; error?: string; r
 	const mc = machine.data
 	const metrics = useQuery(controlMetricsQuery(range))
 	const u = updates.data
-	const offer = u?.sourceSet ? u.offer : undefined
+	const offer = u?.offer ?? undefined
 	const progress = u?.progress
 	const running = !!progress?.step && !progress.error
 	const settings = (sec: string) => `/${w.id}/control/settings?sec=${sec}`
@@ -203,11 +202,9 @@ function Overview({ checks, error, range }: { checks: Check[]; error?: string; r
 				]
 			: progress?.error
 				? ['err', `The update to ${version(progress.version)} did not finish`]
-				: !u.sourceSet
-					? ['warn', 'This installation cannot update yet']
-					: offer
-						? ['run', `${version(offer.version)} is ready`]
-						: ['ok', `Up to date${u.checkedAt ? `, checked ${ago(u.checkedAt)}` : ''}`]
+				: offer
+					? ['run', `${version(offer.version)} is ready`]
+					: ['ok', `Up to date${u.checkedAt ? `, checked ${ago(u.checkedAt)}` : ''}`]
 	// What it reports: its checks, the address and how HTTPS goes, the last copy of itself and where it went.
 	const details: Detail[] = [
 		...checks.map(([label, t, words]) => ({ id: label, label, value: words, tone: t })),
@@ -275,17 +272,6 @@ function Overview({ checks, error, range }: { checks: Check[]; error?: string; r
 				>
 					<Go href={settings('updates')} className={WARNING_BUTTON}>
 						See why
-					</Go>
-				</Warning>
-			)}
-			{u && !u.sourceSet && (
-				<Warning
-					tone="warn"
-					title="No update source is set"
-					cause="Add the release bucket and its read-only keys in Updates."
-				>
-					<Go href={settings('updates')} className={WARNING_BUTTON}>
-						Set the update source
 					</Go>
 				</Warning>
 			)}
