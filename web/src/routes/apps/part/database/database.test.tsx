@@ -318,7 +318,9 @@ describe('no Databases pages', () => {
 		['off, with old ones left', { off: true, bytes: 4.4 * 1024 ** 3 }, true],
 	])('a ClickHouse’s heavy logs: %s', async (_, state, deleteOld) => {
 		const ch = { engine: 'clickhouse', version: '26.8' }
-		const calls = api('owner', ch as typeof PG, {
+		const made = service(ch).body as { settings: object }
+		const calls = api('owner', ch, {
+			[`GET ${W}/services/d1`]: { body: { ...made, liveSettings: made.settings } },
 			[`GET ${W}/databases/d1/own-logs`]: { body: state },
 			[`POST ${W}/databases/d1/own-logs/off`]: { body: { deploymentId: 'x' } },
 		})
