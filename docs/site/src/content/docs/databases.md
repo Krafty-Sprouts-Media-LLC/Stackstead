@@ -8,8 +8,8 @@ description: Add a managed PostgreSQL, Redis, Valkey, MariaDB, MySQL or ClickHou
 ## Before you start
 
 - You are an **owner or admin** to add a database. Developers can link databases to apps; developers and viewers cannot add them.
-- The app has a copy on a server (see [Run an app](/run-an-app/)).
-- Every database is backed up once a storage is added: see [Backups](/backups/).
+- The app has a copy on a server (see [Run an app](run-an-app.md)).
+- Every database is backed up once a storage is added: see [Backups](backups.md).
 
 ## Steps
 
@@ -117,7 +117,7 @@ A ClickHouse Stackstead runs is set up for a small server:
 - **Users.** It has no `default` user. Each linked part gets its own user and database, as with MariaDB; parts that named the same database in their Compose file share it.
 - **What a linked part gets:** `CLICKHOUSE_URL` (`http://events:8123`), `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD`, `CLICKHOUSE_DATABASE`, and `CLICKHOUSE_DATABASE_URL` with all of them in it (`http://user:password@events:8123/database`, as Plausible reads it). A part that sets any of these itself gets none of them.
 - **Terminal** opens `clickhouse-client`. A statement that deletes data (`DROP`, `TRUNCATE`, `ALTER TABLE … DELETE`, `DROP PARTITION`, `DETACH`) asks first.
-- **Backups** use ClickHouse's own `BACKUP`, counted table by table; see [Backups](/backups/).
+- **Backups** use ClickHouse's own `BACKUP`, counted table by table; see [Backups](backups.md).
 
 - **Look inside** shows its tables, their rows and columns, and answers a question in SQL (see [Look inside](#look-inside)).
 
@@ -263,4 +263,4 @@ Keep `stackstead db connect booking-db` running in a terminal, then give the age
 | `Could not connect: no database called booking-db. Databases you can see: ...` | The name is wrong, or you cannot see that project. | Use a name from the list it prints. |
 | `The tunnel closed: closed after 30 minutes without use` | It closes when idle. | Run `stackstead db connect` again. |
 
-More in [Troubleshooting](/troubleshooting/).
+More in [Troubleshooting](troubleshooting.md).

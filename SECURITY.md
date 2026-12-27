@@ -6,9 +6,7 @@ Stackstead runs with root access on the servers it manages and holds keys for th
 
 **Do not open a public issue, discussion or pull request about it.**
 
-Report it privately to Krafty Sprouts Media LLC:
-- If you have access to this repository, open a draft security advisory: **Security** tab, then **Advisories**, then **New draft security advisory**. Only the maintainers can see it.
-- Otherwise, contact the maintainers directly through your usual private channel.
+Report it privately on GitHub: open the [Security tab](https://github.com/Krafty-Sprouts-Media-LLC/Stackstead/security), then choose **Report a vulnerability**. You need a GitHub account. Only you and the maintainers can see the report.
 
 Please include:
 - what an attacker can do, and what they need first (for example a signed-in viewer, a helper on another server, or nothing);
@@ -23,6 +21,6 @@ Only the latest release, and the latest commit on `main`, receive security fixes
 
 ## Scope
 
-In scope: the control server (`cmd/brain`), the helper (`cmd/agent`), the dashboard (`web/`), the installers (`internal/install/`), and the hosted Stackstead service once it exists.
+In scope: the control server (`cmd/brain`), the helper (`cmd/agent`), the dashboard (`web/`) and the installers (`internal/install/`).
 
 Out of scope: the design demos in `docs/prototype/` (sample data only), and problems that need root on the managed server or the control server.

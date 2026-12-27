@@ -50,12 +50,12 @@ Each server shows one of four states:
 
 ## Read a server's page
 
-- **Memory allocation** shows what uses the server's memory now: each app, Stackstead itself (its helper, its web proxy, its builds and Docker; a helper older than 1.7.0 does not say), the system, what is kept free, and **Room** for new apps: the server's memory, less the most it really used in the last 7 days, less what is kept free for the system and builds. See [Memory: limits and room](/make-your-app-ready/#memory-limits-and-room).
+- **Memory allocation** shows what uses the server's memory now: each app, Stackstead itself (its helper, its web proxy, its builds and Docker; a helper older than 1.7.0 does not say), the system, what is kept free, and **Room** for new apps: the server's memory, less the most it really used in the last 7 days, less what is kept free for the system and builds. See [Memory: limits and room](make-your-app-ready.md#memory-limits-and-room).
 - **Capacity planner** says how many copies of a size would still fit. It is an estimate, and it reserves nothing.
 - **Hosted apps** shows each app's state, CPU, memory used / limit and its share of the server's memory, with its logs one press away. **Find an app** narrows the list.
 - **Resource usage** shows its CPU, memory, disk and network now. Press one for its chart over the last hour, 24 hours or 7 days.
 - **System details** says what the server is and what its helper reports: Docker, the proxy and the firewall. Under **Operating system** it says which system the server runs, and under it when security updates install: **Security updates at 04:10 your time** (the time of the next nightly run, in your time zone), **Security updates run by themselves** (on, but the time is not known or has passed), or **Security updates are off on this server**. Stackstead only looks: it never changes the server's settings. "On" is said only when `unattended-upgrade` is installed, apt's setting turns it on, and the systemd timer that runs it is enabled. Nothing is said when the helper cannot tell (a system that is not apt-based, or has no systemd), or when the helper is older than 1.7.0.
-- To see what fills the disk, see [A server's disk](/server-disk/).
+- To see what fills the disk, see [A server's disk](server-disk.md).
 
 ## Rename or remove a server
 
@@ -73,4 +73,4 @@ On the server page, open **Settings**:
 | `Could not download the helper from … Check that this server can reach the control server, then run the command again.` | The server cannot reach the control server. | Check that the server can open the dashboard address, and that port 443 is open on the control server. |
 | The dialog keeps saying **Waiting** | The helper has not connected. | Check that port **7443** is open on the control server, then look at the helper's log with `journalctl -u stackstead-agent -n 50`. |
 
-More in [Troubleshooting](/troubleshooting/).
+More in [Troubleshooting](troubleshooting.md).

@@ -153,4 +153,4 @@ It says *Apps now get addresses under apps.example.com, for example web.apps.exa
 
 A site behind Cloudflare's proxy that answers **525** or **526** has no valid certificate on the server. Connect its Cloudflare zone (see [Connect Cloudflare](#connect-cloudflare)), or set its record to DNS only until the certificate is made.
 
-More in [Troubleshooting](/troubleshooting/).
+More in [Troubleshooting](troubleshooting.md).

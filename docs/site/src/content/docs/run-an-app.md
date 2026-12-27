@@ -9,10 +9,10 @@ An app is what you add and look after in the dashboard: its parts (the web side,
 
 ## Before you start
 
-- You need at least one [server](/add-a-server/) that shows **Online**. Its install command also installs Docker, which runs your apps.
+- You need at least one [server](add-a-server.md) that shows **Online**. Its install command also installs Docker, which runs your apps.
 - The server's ports **80 and 443** are open to the internet, for the app's address and its HTTPS certificate.
-- For **GitHub**, your app is in a repository that Stackstead may read. If its image is built by your CI and pushed to a registry, see [An app your CI builds](/an-app-your-ci-builds/).
-- Who can do what (see [People and roles](/people-and-roles/)):
+- For **GitHub**, your app is in a repository that Stackstead may read. If its image is built by your CI and pushed to a registry, see [An app your CI builds](an-app-your-ci-builds.md).
+- Who can do what (see [People and roles](people-and-roles.md)):
   - **Owners and admins** add apps, add copies of an app, and add databases.
   - **Developers** and above add parts, change settings and variables, deploy and roll back.
   - **Viewers** see status, deployments and runs, but not settings or an app's output.
@@ -23,7 +23,7 @@ An app is what you add and look after in the dashboard: its parts (the web side,
 
 1. Choose **Create**, then **App** (or **Add an app** on the **Apps** page).
 2. Under **Where its code is**, choose **GitHub**, **Docker image**, **Compose**, or **Dokploy**. For GitHub, pick the repository. For an image or a Compose file, enter the source and choose **Read it**. From Dokploy opens the Moves page in Stackstead.
-3. Read what Stackstead proposes, change what you want different, and choose **Deploy**. [Add an app](/add-an-app/) goes through every step.
+3. Read what Stackstead proposes, change what you want different, and choose **Deploy**. [Add an app](add-an-app.md) goes through every step.
 
 The app's page opens as **Overview**, with **Deployments**, **Metrics**, **Logs**, **Terminal**, **Files** and **Database** in the app's own menu beside it, and under **Change it** its **Settings**, **Environments**, **Setup checklist**, **Variables** and **Addresses** (on a phone or a narrow window most of them are tabs, and the menu has them all).
 
@@ -81,7 +81,7 @@ The **Deployments** tab follows the deploy live. Its log reads like this:
 14:02:25  Done: deployed v2.3.1
 ```
 
-When it is done the bar says *Your changes are live*. On the app's **Addresses** tab you find its temporary address, for example `booking-api.203-0-113-7.sslip.io`, marked as for testing. To use your own domain, see [Domains and HTTPS](/domains/).
+When it is done the bar says *Your changes are live*. On the app's **Addresses** tab you find its temporary address, for example `booking-api.203-0-113-7.sslip.io`, marked as for testing. To use your own domain, see [Domains and HTTPS](domains.md).
 
 ## Staged changes
 
@@ -100,7 +100,7 @@ Each deploy runs the same steps, in this order. The **Deployments** tab shows th
 
 1. **Checks.** Pre-deploy checks look for setup mistakes before anything changes. Each problem says what is wrong, whether it matters, and **What to do**. A problem marked **Blocks the deploy** stops it; the dialog says *Fix what blocks it first.* A **Warning** is shown and logged, and the deploy goes ahead.
 2. **Pull.** The server downloads the image.
-3. **Release step.** If the part is in a deploy group with a release step, it runs once while the old version keeps serving. See [Databases](/databases/#run-migrations-with-the-release-step).
+3. **Release step.** If the part is in a deploy group with a release step, it runs once while the old version keeps serving. See [Databases](databases.md#run-migrations-with-the-release-step).
 4. **Start new copies** next to the old ones.
 5. **Health check** of every new copy.
 6. **Switch.** Visitors go to the new version.
@@ -147,7 +147,7 @@ A part's own value comes before the one for every part, also when the part's own
 
 Choose **Use it**, or **Use the values for every part** above the list for several at once. The empty values go, staged like any change, and the parts read yours from the next deploy. Nothing is changed by itself, because a part may need a value to be empty: leave that one as it is. The **Empty** filter lists them.
 
-Under the list, **Send email through the workspace's mail** has a switch for each part ([Mail](/mail/)).
+Under the list, **Send email through the workspace's mail** has a switch for each part ([Mail](mail.md)).
 
 Passwords and keys are kept as secrets: shown only as set, hidden from logs and the assistant. An owner or admin can show one; showing it is recorded in Activity. On a copy that is not production, **Use in previews** lets previews of your own pull requests have a secret; it is off until an owner or admin turns it on, and production's secrets never reach a preview. A value holds at most 64 KB. In every deployment log and the trigger log, each secret value is replaced with `••••`. Variables the whole app shares are set with **Goes to** on **Every part**. A part's own value wins over a shared one, and a shared one over an automatic one.
 
@@ -174,7 +174,7 @@ A part can wait for others to be healthy before it starts. In the part's **Setti
 - When they deploy together, the part's new copies start only once those parts' new copies pass their health check. In an app's deploy, the parts it waits for deploy first.
 - If one never gets healthy, the part does not start, and the deploy says which part it waited for.
 - Parts that wait for each other are refused at the checks.
-- A Compose file's `depends_on` with `condition: service_healthy` is read as **Start it after** when you import it ([Compose](/compose/)). A plain `depends_on`, and one on a database Stackstead runs (which is healthy before any part starts), orders nothing.
+- A Compose file's `depends_on` with `condition: service_healthy` is read as **Start it after** when you import it ([Compose](compose.md)). A plain `depends_on`, and one on a database Stackstead runs (which is healthy before any part starts), orders nothing.
 - The waited-for part needs a real health check (not **Stays up 10 seconds (weak)**) for "healthy" to mean something.
 
 ## Copies and graceful stop
@@ -258,9 +258,9 @@ The **Metrics** page puts what happened beside the numbers:
 
 Charts keep a point a minute for 7 days and a point an hour for 30 days. The dashed line is the time before: the same hour yesterday, or the 24 hours, 7 days or 30 days before. It answers "is this normal?". Choose its name under the chart to hide it.
 
-**Suggest an alert.** When a chart has a spike (a point at least twice the typical value, and at least 20 requests a minute, 500 ms, 50% CPU or 80% of a memory limit), a box says so ("Requests more than doubled at 11:00, to 850 a minute, then went back") with **Suggest an alert**. It opens a limit already filled in: half-way between the usual and the spike. See [limits](/alerts-and-uptime/#your-own-limits).
+**Suggest an alert.** When a chart has a spike (a point at least twice the typical value, and at least 20 requests a minute, 500 ms, 50% CPU or 80% of a memory limit), a box says so ("Requests more than doubled at 11:00, to 850 a minute, then went back") with **Suggest an alert**. It opens a limit already filled in: half-way between the usual and the spike. See [limits](alerts-and-uptime.md#your-own-limits).
 
-See [Alerts and uptime](/alerts-and-uptime/) for what Stackstead tells you about them.
+See [Alerts and uptime](alerts-and-uptime.md) for what Stackstead tells you about them.
 
 ## Roll back
 
@@ -293,7 +293,7 @@ Production is a **stored mark** on the app, not a name. The copy with the globe 
 - **If the production copy is deleted**, the mark moves to the app's oldest remaining copy.
 - **Only an owner moves it:** **Settings**, **Tell me when**, and among its lines for experts **Which copy is the real one**, choose the copy. Admins and developers see it and the words "Only an owner changes it." Choosing the copy that already is production changes nothing. Activity records the change.
 
-What the mark decides: whose outages wake people (every other copy is quiet unless you make it **as loud as production**, see [Alerts](/alerts-and-uptime/)), which copy **Run it anyway** treats as production in a terminal ([Terminals](/terminals/)), which copy Logs and a deleted app's restore open first, and which copy the copy switch puts first.
+What the mark decides: whose outages wake people (every other copy is quiet unless you make it **as loud as production**, see [Alerts](alerts-and-uptime.md)), which copy **Run it anyway** treats as production in a terminal ([Terminals](terminals.md)), which copy Logs and a deleted app's restore open first, and which copy the copy switch puts first.
 
 ## Scheduled jobs
 
@@ -313,7 +313,7 @@ The part's **Runs** list shows each run with when it started, how long it took, 
 | `The image ghcr.io/your-org/booking-api:v2.4.1 cannot be found. Check its name and tag.` | The server cannot download it, so the deploy would stop at its first step. | Check the image name and tag (is the new version pushed yet?). For a private image, add a registry login in **Settings, General**. |
 | `ghcr.io refused to let Stackstead read ghcr.io/your-org/booking-api:v2.4.1. Add or fix the registry login in Settings, General.` | The server would not be able to download it either. | Add or fix the login for ghcr.io in **Settings, General**, under **Registry logins**. For GitHub, the token needs the `read:packages` scope. |
 | `The image ghcr.io/your-org/booking-api:v2.4.1 is built for amd64 only; this server is arm64.` | It cannot run on this server's processor. | Build the image for both (`docker buildx build --platform linux/amd64,linux/arm64`), or deploy to a server with the image's processor. |
-| `shop.example.com does not point to this server yet` with **Warning** | People visiting shop.example.com will not reach this app, and its HTTPS certificate cannot be issued. The deploy still goes ahead. | Fix the DNS record as the warning says. See [Domains and HTTPS](/domains/). |
+| `shop.example.com does not point to this server yet` with **Warning** | People visiting shop.example.com will not reach this app, and its HTTPS certificate cannot be issued. The deploy still goes ahead. | Fix the DNS record as the warning says. See [Domains and HTTPS](domains.md). |
 | `booking-api did not answer on port 8080 within 5 min. It listens on 8000: set the port to 8000.` | The deploy failed at the health check; the current version keeps running. | Set the port in the part's **Settings** (and the health check's port), then deploy again. |
 | `booking-api stopped (exit code 1) before it was ready.` | The new version crashed on start; the current version keeps running. | Open the deployment's log, fix the cause (often a missing variable), then deploy again. |
 | `The server app-02 is not connected. Check it in Servers; deploy again once it is back.` | Nothing changed. | Check the server in **Servers**, then deploy again. |
@@ -321,4 +321,4 @@ The part's **Runs** list shows each run with when it started, how long it took, 
 | `The release step ran out of memory at its 512 MB cap. …` | The step needed more memory than the part's limit, which the release step runs with. | Give the part a higher memory limit in its settings, then deploy again. |
 | `The control server restarted during this deploy; nothing changed.` | The deploy was cut short before it switched. | Deploy again. |
 
-More in [Troubleshooting](/troubleshooting/).
+More in [Troubleshooting](troubleshooting.md).

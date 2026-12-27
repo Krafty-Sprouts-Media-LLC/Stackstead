@@ -69,4 +69,4 @@ If the part already ran on this server, its data may already be in an unnamed vo
 
 ## If a disk fills anyway
 
-A full disk stops deploys and backups. [Alerts](/alerts-and-uptime/) warns before that. If **Clear** frees too little, look at **Volumes nothing uses**; otherwise the big groups are your apps' own data (shrink or move it) or build cache.
+A full disk stops deploys and backups. [Alerts](alerts-and-uptime.md) warns before that. If **Clear** frees too little, look at **Volumes nothing uses**; otherwise the big groups are your apps' own data (shrink or move it) or build cache.

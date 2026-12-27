@@ -20,7 +20,7 @@ Tick each step as you go. If something does not happen as written, **stop**, tak
 - [ ] **Use a test site, not a real one.** For example a StacksteadPress site at a spare address (`test.yourdomain.com`), with a few posts and an uploaded image. Write down one post's title and the image's name: you will look for them later.
 - [ ] **Backups are on.** Open the site's app, then **Backups**. It says **Covered**, and it has at least one backup from today. If not, choose **Back up now** and wait until it says **Succeeded**.
 - [ ] **Stackstead's own backup is on.** **Settings, This installation, Stackstead's own backup** says **Covered**.
-- [ ] **You have the platform recovery kit and the storage keys** somewhere other than Stackstead, such as your password manager ([Rebuild the control server, Get ready now](/rebuild-control-server/#get-ready-now)).
+- [ ] **You have the platform recovery kit and the storage keys** somewhere other than Stackstead, such as your password manager ([Rebuild the control server, Get ready now](rebuild-control-server.md#get-ready-now)).
 - [ ] **Your servers' helpers are on the newest version.** **Servers** shows no "update the helper" note.
 
 ## Part 1: a site's data comes back, and you can undo it
@@ -65,7 +65,7 @@ Here you pretend the test site's server died.
 Here you rebuild Stackstead on a spare server without touching your real one. Stackstead calls this a **rehearsal**.
 
 1. [ ] **Make a spare server** with nothing on it: Ubuntu 24.04 or 26.04, or Debian 12 or 13.
-2. [ ] **Follow [Rebuild the control server, Rehearse it](/rebuild-control-server/#rehearse-it)** exactly. It asks for the storage keys from your password manager.
+2. [ ] **Follow [Rebuild the control server, Rehearse it](rebuild-control-server.md#rehearse-it)** exactly. It asks for the storage keys from your password manager.
 3. [ ] **Read the report.** It ends with **Passed**. Keep it: it is in `/var/lib/stackstead-rehearsal/` on the spare server. Copy it to your computer before the next step.
 4. [ ] **Delete the spare server** in your provider's console. Your restored backup was on it.
 

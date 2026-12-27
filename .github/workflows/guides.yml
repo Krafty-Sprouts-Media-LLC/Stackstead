@@ -1,0 +1,46 @@
+# Puts the guides (docs/site) on GitHub Pages:
+# https://krafty-sprouts-media-llc.github.io/Stackstead/
+# Runs when a guide changes on main, or by hand. The build fails on a broken
+# link, and then the site stays as it was. ci.yml checks pull requests.
+name: guides
+on:
+  push:
+    branches: [main]
+    paths: ["docs/site/**", ".github/workflows/guides.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: guides
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: docs/site/package-lock.json
+      - run: npm ci
+        working-directory: docs/site
+      - run: npm run build
+        working-directory: docs/site
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/site/dist
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

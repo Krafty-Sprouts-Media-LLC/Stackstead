@@ -7,7 +7,7 @@ description: Deploy a new image tag from GitHub Actions or any CI with a deploy 
 
 ## Before you start
 
-- The service has been added in Stackstead (see [Run an app](/run-an-app/)). It may or may not have been deployed yet; a first deploy from CI takes all of its own staged settings and variables. It does not make the environment's shared variable changes live for the other parts: it reads the shared variables as they run now (one nothing has live yet is read as staged and goes live), and a shared change you staged stays staged until you deploy it.
+- The service has been added in Stackstead (see [Run an app](run-an-app.md)). It may or may not have been deployed yet; a first deploy from CI takes all of its own staged settings and variables. It does not make the environment's shared variable changes live for the other parts: it reads the shared variables as they run now (one nothing has live yet is read as staged and goes live), and a shared change you staged stays staged until you deploy it.
 - You are a **developer, admin or owner**. Viewers cannot make deploy tokens.
 - Your CI builds the image and pushes it to a registry the server can pull from (with a registry login saved in **Settings, General**, under **Registry logins**, for a private image).
 - There is no official GitHub Action yet. The steps below use `curl` or the `stackstead` command.
@@ -121,7 +121,7 @@ An app with an **Update** button of its own, such as Teme, needs no token from y
 - A copy of the app gets one of its own. A preview of a pull request gets none.
 - It does not deploy a part Stackstead or GitHub builds from your code: those deploy on push.
 
-**For the app's maker:** call `POST $STACKSTEAD_PANEL_URL/api/v1/deploy?wait=false` with the token and the tag, then read how it went. In a Compose file, `self-update` in the part's `x-stackstead` block switches it on when the app is added ([Compose](/compose/)).
+**For the app's maker:** call `POST $STACKSTEAD_PANEL_URL/api/v1/deploy?wait=false` with the token and the tag, then read how it went. In a Compose file, `self-update` in the part's `x-stackstead` block switches it on when the app is added ([Compose](compose.md)).
 
 **A site that already updates with a token you pasted:** choose the part as above and deploy. The new token is used before one saved in Teme's admin. Then revoke the old one under **Your tokens**.
 
@@ -260,14 +260,14 @@ A deploy token acts with its creator's access as it is now. If that person leave
 | `422` `booking-api deploys together with the rest of deploy group booking, so this token, made for booking-api alone, cannot deploy it. Make a deploy token for the group in Settings, API tokens.` | The service joined a deploy group after the token was made. Nothing was deployed. | Make a deploy token for the group and put it in your CI secret. |
 | `422` `Give the image tag to deploy, for example v2.3.1.` | A CI deploy always names a tag. | Send `{"tag": "..."}`. |
 | `404` `We couldn't find that. It may have been removed, or it belongs to a workspace you're not in.` | The target is not the token's own, or was deleted. | A deploy token deploys only its own target. Check the webhook's `<target>`, or make a token for the right one. |
-| `422` with `deploy_failed` | The deploy failed; the current version keeps running. | Read `message` and `detail`, or open `url`. See [Run an app](/run-an-app/#if-it-doesnt-work). |
+| `422` with `deploy_failed` | The deploy failed; the current version keeps running. | Read `message` and `detail`, or open `url`. See [Run an app](run-an-app.md#if-it-doesnt-work). |
 | Registry watching: *registry check failed: ...* in the trigger log | Nothing was deployed. | Check the image repository and the registry login in **Settings, General**, under **Registry logins**. |
 | `Set the deploy group's image repository first, for example ghcr.io/your-org/app.` | Watching needs to know which repository to check. | Give the group its image repository. |
 | `Check the registry every 1 minute at least, and at most every hour.` | Nothing was changed. | Pick an interval from the list. |
 
-More in [Troubleshooting](/troubleshooting/).
+More in [Troubleshooting](troubleshooting.md).
 
 ## An app that builds on GitHub
 
-An app that builds on GitHub is not deployed with a deploy token (see [Build on GitHub](/build-on-github/)). Its workflow signs in with GitHub's own token for the run, which Stackstead checks itself, so no secret is kept in the repository. The workflow sends `{"tag": "<sha>", "run": "<run URL>", "digests": {"<part>": "sha256:..."}}`: the tag must be the commit's full id, and every built part needs the digest of the image the run built. The commit must be on the app's deploy branch and not older than the one running, and every image must be in the registry with that digest, or the call is refused with `422` and nothing changes. While another deploy of the app runs, the call answers `409` `deploy_running`. A deploy token for a service or deploy group of such an app answers `409` `builds_on_github` for its production parts.
+An app that builds on GitHub is not deployed with a deploy token (see [Build on GitHub](build-on-github.md)). Its workflow signs in with GitHub's own token for the run, which Stackstead checks itself, so no secret is kept in the repository. The workflow sends `{"tag": "<sha>", "run": "<run URL>", "digests": {"<part>": "sha256:..."}}`: the tag must be the commit's full id, and every built part needs the digest of the image the run built. The commit must be on the app's deploy branch and not older than the one running, and every image must be in the registry with that digest, or the call is refused with `422` and nothing changes. While another deploy of the app runs, the call answers `409` `deploy_running`. A deploy token for a service or deploy group of such an app answers `409` `builds_on_github` for its production parts.
 

@@ -5,9 +5,15 @@ description: Run apps and databases on your own servers, with backups, monitorin
 
 Stackstead runs your apps and databases on servers you own, backs them up, watches them, and explains what is happening in plain words. You use it from a dashboard in your browser.
 
-:::note[What works today]
-You can install the control server, add servers and watch them, invite people with roles, and see every change in Activity. You can [add an app](/add-an-app/) from its GitHub repository, or [from a Compose file whose images your CI builds](/an-app-your-ci-builds/), [build apps from Git](/build-from-git/) on every push, [deploy from CI](/deploy-from-ci/), add [PostgreSQL, Redis and Valkey databases](/databases/), give apps [your own domains](/domains/) with certificates, and [import a Docker Compose file](/compose/). Apps and databases are [backed up](/backups/) and can be restored, and [alerts and uptime checks](/alerts-and-uptime/) tell you when something is wrong.
-:::
+## What you can do
+
+- [Add an app](add-an-app.md) from its GitHub repository, an image or a [Compose file](compose.md), and have it [built on every push](build-from-git.md) or [deployed from CI](deploy-from-ci.md).
+- Add a [database](databases.md): PostgreSQL, MariaDB, MySQL, Redis, Valkey or ClickHouse.
+- Give apps [your own domains](domains.md), with certificates that renew by themselves.
+- [Back up](backups.md) apps and databases, and restore into a test copy before anything live changes.
+- Get [alerts](alerts-and-uptime.md) that say what is wrong and what to do.
+- [Ask the assistant](the-assistant.md), or [connect an AI of your own](connect-an-ai.md), and approve each change.
+- [Move from Dokploy](move-from-dokploy.md).
 
 ## How it fits together
 
@@ -17,9 +23,9 @@ You can install the control server, add servers and watch them, invite people wi
 
 ## Start here
 
-1. [Install the control server](/install-control-server/) on a fresh Ubuntu or Debian server.
+1. [Install the control server](install-control-server.md) on a fresh Ubuntu or Debian server.
 2. Open the setup link it prints, and create your account and first workspace.
-3. [Add a server](/add-a-server/) with one command.
-4. [Invite people](/people-and-roles/) and give each a role.
+3. [Add a server](add-a-server.md) with one command.
+4. [Invite people](people-and-roles.md) and give each a role.
 
-Something not working? [Troubleshooting](/troubleshooting/) lists the messages you may see and what to do about each.
+Something not working? [Troubleshooting](troubleshooting.md) lists the messages you may see and what to do about each.

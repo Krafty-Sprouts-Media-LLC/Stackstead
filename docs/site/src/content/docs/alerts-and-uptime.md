@@ -7,7 +7,7 @@ description: Hear about a broken app before a visitor does, once when it starts 
 
 ## Before you start
 
-- A channel that is on, or the mail service, so alerts reach you by Telegram or email. See [Notifications](/notifications/) and [Who hears about it](#who-hears-about-it). Without one, alerts still show in the bell and on **Alerts**.
+- A channel that is on, or the mail service, so alerts reach you by Telegram or email. See [Notifications](notifications.md) and [Who hears about it](#who-hears-about-it). Without one, alerts still show in the bell and on **Alerts**.
 - Nothing else. Every rule below is on from the start, with its own points.
 
 ## What Stackstead watches
@@ -23,7 +23,7 @@ description: Hear about a broken app before a visitor does, once when it starts 
 | **Out of memory** | a part loses at least one process to the out-of-memory killer in 5 minutes, at its own memory limit or when its server ran out, while the part keeps running | 30 minutes without one |
 | **Server out of memory** | the kernel kills a process because the whole server ran out of memory, in 5 minutes. A kill at any memory limit (an app's, one of Stackstead's own jobs', or another program's) does not count | 30 minutes without one |
 | **Memory keeps growing** | one copy of an app rises steadily for 6 hours (after its first hour), without levelling off and without repeating the same hours on an earlier day, the same weekday a week before or the same day a month before, and at that pace reaches its memory limit, or with none runs its server out of memory, within 48 hours. Checked every 10 minutes; it must hold on two checks an hour apart | the copy restarts, or a day without a pass once its last 3 hours stop growing |
-| **Keep the copy on (the new server)** | after a move switched, the old server's quiet time ended before it confirmed the switch, so both servers may have writes; the app runs on neither. See [Move an app](/move-an-app/#if-the-quiet-time-ends-after-the-switch) | an owner keeps the copy on the new server |
+| **Keep the copy on (the new server)** | after a move switched, the old server's quiet time ended before it confirmed the switch, so both servers may have writes; the app runs on neither. See [Move an app](move-an-app.md#if-the-quiet-time-ends-after-the-switch) | an owner keeps the copy on the new server |
 | **Not reporting** | a server sends nothing for 5 minutes | it reports |
 | **Every site on a server down** | every address checked on one server, at least 2, fails at the same time | one of them answers for 5 minutes |
 | **A disk will be full soon** | at its pace over the last 7 days, a server's disk will be full within 14 days (wakes within 3 days) | more than 21 days away, and under 90% |
@@ -87,7 +87,7 @@ Under **What happened**, an alert says why, as far as Stackstead can tell, with 
 
 - **Cause**: Stackstead knows. Docker stopped the app for using too much memory; its server stopped reporting; the disk is full; its certificate expired; the deploy's output names the problem.
 - **Likely cause**: a strong sign, or a match in time. For example *Began 4 minutes after GitHub: Deployed "Add image resizing" (8c41f0e)*. A match in time is **not proof**, and the alert says so. Every deploy counts, however it started (the dashboard, a push, CI, a new image, a rollback). A variable or setting you changed counts only once a deploy makes it live, as that deploy; adding or removing a domain counts when you do it.
-- **No clear cause**: nothing Stackstead checks explains it. The alert says what it saw instead (how the app's last copy ended, whether anything changed in the hour before, its memory), and **Investigate with AI** comes first, when the assistant is set up (see [The assistant](/the-assistant/)).
+- **No clear cause**: nothing Stackstead checks explains it. The alert says what it saw instead (how the app's last copy ended, whether anything changed in the hour before, its memory), and **Investigate with AI** comes first, when the assistant is set up (see [The assistant](the-assistant.md)).
 
 The cause is also one line in the email or Telegram message, and a few words beside each alert in the list and the bell. It stays the same while the problem lasts: it is worked out from when the problem began, not from the last few minutes. Its first button goes where you act on it: the app's memory, the deploy, its variables, the server's build cache.
 
@@ -129,7 +129,7 @@ Not every alert is worth waking someone. Each one has a **level**:
 
 - **It can wait for the morning**: its outages wait for the morning like Tell me today. Data at risk still wakes. For a side project whose downtime can wait.
 - **Who else is told**: people for whom this app's alerts are theirs.
-- **Which copy is the real one** (among the lines for experts): the copy whose outages wake people. It is a stored mark, not a name: only an owner moves it, and renaming a copy never does (see [Copies of an app](/run-an-app/#which-copy-is-production)). Every other copy (staging, a preview) is **quiet** by default and waits for the morning; you can make one **as loud as production**.
+- **Which copy is the real one** (among the lines for experts): the copy whose outages wake people. It is a stored mark, not a name: only an owner moves it, and renaming a copy never does (see [Copies of an app](run-an-app.md#which-copy-is-production)). Every other copy (staging, a preview) is **quiet** by default and waits for the morning; you can make one **as loud as production**.
 
 **Where an outage goes now** is said in one sentence at the top of **Where alerts go** and in each app's **Tell me when**. When an outage would reach nobody, it says so in the warning colour, and Overview lists it under what needs you.
 

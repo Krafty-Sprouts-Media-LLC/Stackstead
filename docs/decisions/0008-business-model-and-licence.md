@@ -1,5 +1,7 @@
 # 0008: Business model and licence
 
+**Replaced in part by [0026](0026-open-source.md) (2026-12-27): Stackstead is open source, under Apache 2.0.**
+
 **Context.** The spec (section 10) proposed a free self-hosted edition, with revenue from a hosted control server and add-ons, but the owner had not confirmed it. Three routes were weighed on 2026-11-06:
 - **Managed hosting** (the Cloudways model): reselling servers with Stackstead on top. The most revenue per customer, but the most liability, support, fraud and cash-flow risk.
 - **A hosted control panel** (the Laravel Forge, Ploi or Coolify Cloud model): customers bring their own servers, and Stackstead charges per connected server.
