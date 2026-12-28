@@ -7,6 +7,14 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.3.6] - 2026-12-28
+
+Teme no longer says that updates can't run when they can. Update with the **Update** button; helpers update themselves.
+
+### Fixed
+
+- **Teme's Updates page no longer says "Stackstead refused the deploy token"** (#2519) on a site with **This app may update itself** on. Its updates worked all along; only the check of its token was refused. The warning goes away by itself a few minutes after this update: no new token and no deploy are needed.
+
 ## [3.3.5] - 2026-12-28
 
 The control server can be renamed, alerts and Activity say which app they are about, open tabs load the new dashboard by themselves, and seventeen small faults are fixed. Update with the **Update** button; helpers update themselves.
