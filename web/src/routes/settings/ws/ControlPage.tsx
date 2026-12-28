@@ -153,6 +153,12 @@ export function ControlPage({
 				]}
 			/>
 			<div className="mt-5.5">
+				{/* The Overview says it beside its update card; the other tabs have the button too (#2434). */}
+				{tab !== 'overview' && update.error && (
+					<div className="mb-4">
+						<FormError>{update.error}</FormError>
+					</div>
+				)}
 				{tab === 'overview' && <Overview checks={checks} error={update.error} range={range ?? '24h'} />}
 				{tab === 'logs' && <OwnLogs of={{ kind: 'control' }} who="control server" file="control-server" />}
 				{tab === 'activity' && <ControlActivity />}

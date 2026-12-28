@@ -103,6 +103,15 @@ func (l Limit) Phrase() string {
 	return fmt.Sprintf("%s %s %s for %s, %s", m, l.Direction, limitAmount(l.Measure, l.Value), minutesWord(l.Minutes), loud)
 }
 
+// inner is Phrase inside a sentence: its first letter small, but CPU as it is (#2339).
+func (l Limit) inner() string {
+	p := l.Phrase()
+	if l.Measure == MeasureCPUPct {
+		return p
+	}
+	return strings.ToLower(p[:1]) + p[1:]
+}
+
 func minutesWord(n int) string {
 	if n == 1 {
 		return "1 minute"
@@ -333,7 +342,7 @@ func RegisterLimitActions(reg *actions.Registry) {
 			l := Limit{Measure: in.Measure, Direction: in.Direction, Value: *in.Value, Minutes: *in.Minutes, Level: in.Level}
 			return actions.Result{Output: map[string]any{"id": id},
 				Activity: activity.Entry{TargetKind: "limit", TargetID: id.String(),
-					Summary: "Added a limit on " + p.Name + ": " + strings.ToLower(l.Phrase()[:1]) + l.Phrase()[1:] + "."}}, nil
+					Summary: "Added a limit on " + p.Name + ": " + l.inner() + "."}}, nil
 		},
 	})
 	reg.Register(actions.Definition{
@@ -383,7 +392,7 @@ func RegisterLimitActions(reg *actions.Registry) {
 			l := Limit{Measure: in.Measure, Direction: in.Direction, Value: *in.Value, Minutes: *in.Minutes, Level: in.Level}
 			return actions.Result{Output: map[string]any{"id": cur.ID},
 				Activity: activity.Entry{TargetKind: "limit", TargetID: cur.ID.String(),
-					Summary: "Changed a limit on " + cur.Project + ": " + strings.ToLower(l.Phrase()[:1]) + l.Phrase()[1:] + "."}}, nil
+					Summary: "Changed a limit on " + cur.Project + ": " + l.inner() + "."}}, nil
 		},
 	})
 	reg.Register(actions.Definition{
@@ -407,7 +416,7 @@ func RegisterLimitActions(reg *actions.Registry) {
 			}
 			return actions.Result{Output: map[string]any{"id": cur.ID},
 				Activity: activity.Entry{TargetKind: "limit", TargetID: cur.ID.String(),
-					Summary: "Removed a limit on " + cur.Project + ": " + strings.ToLower(cur.Phrase()[:1]) + cur.Phrase()[1:] + "."}}, nil
+					Summary: "Removed a limit on " + cur.Project + ": " + cur.inner() + "."}}, nil
 		},
 	})
 }
@@ -679,7 +688,7 @@ func (l limitRow) cause(settings string) *Cause {
 	if l.CreatedByEmail != "" {
 		who = l.CreatedByEmail
 	}
-	text := fmt.Sprintf("your limit, %s, set by %s on %s.", strings.ToLower(l.Phrase()[:1])+l.Phrase()[1:], who, l.CreatedAt.UTC().Format("2 Jan"))
+	text := fmt.Sprintf("your limit, %s, set by %s on %s.", l.inner(), who, l.CreatedAt.UTC().Format("2 Jan"))
 	return &Cause{Strength: Known, Text: text, Short: "Your limit",
 		Action: &CauseAction{Label: "Open the limits", Link: settings}}
 }

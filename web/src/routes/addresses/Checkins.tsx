@@ -5,7 +5,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ClockIcon, CopyIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useState } from 'react'
-import { toast } from 'sonner'
 import {
 	type Checkin,
 	type CheckinState,
@@ -53,15 +52,7 @@ function CallIt({ url }: { url: string }) {
 				<code className="min-w-0 flex-1 truncate rounded-md bg-sunken px-2.5 py-1.5 font-mono text-note">
 					{url}
 				</code>
-				<button
-					type="button"
-					className={OUTLINE}
-					aria-label="Copy the URL"
-					onClick={() => {
-						void navigator.clipboard?.writeText(url)
-						toast.success('Copied.')
-					}}
-				>
+				<button type="button" className={OUTLINE} aria-label="Copy the URL" onClick={() => copy(url)}>
 					Copy
 				</button>
 			</div>
@@ -291,8 +282,7 @@ export function Checkins() {
 										type="button"
 										className={GHOST}
 										onClick={() => {
-											copy(c.url ?? '')
-											toast.success('Its URL is copied. Give it to the job.')
+											copy(c.url ?? '', 'Its URL is copied. Give it to the job.')
 										}}
 									>
 										<CopyIcon className="size-3.5" aria-hidden="true" />

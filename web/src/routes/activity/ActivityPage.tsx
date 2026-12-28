@@ -99,6 +99,16 @@ function wordAt(text: string, name: string): number {
 	return -1
 }
 
+/**
+ * Which app a line is about (#2514), as "Blog · scheduler", or "Blog (staging) · scheduler" on a copy
+ * that is not production; nothing when the summary names the app itself.
+ */
+export function aboutApp({ app, summary }: Pick<ActivityItem, 'app' | 'summary'>): string {
+	if (!app || (!app.copy && wordAt(summary, app.name) >= 0)) return ''
+	const name = app.copy ? `${app.name} (${app.copy})` : app.name
+	return app.part && app.part !== app.name ? `${name} · ${app.part}` : name
+}
+
 /** What stands for who did it, when it is not about an app or a server (redesign/v10 VIEWS.activity). */
 const GLYPH: Record<ActorKind, GlyphName> = {
 	person: 'users',
@@ -160,7 +170,10 @@ export function ActivityPage() {
 			(!who || a.actorLabel === who) &&
 			(!day || dayKey(a.at) === day) &&
 			(!query ||
-				[nameOf(a), a.actorLabel, a.summary, a.thing, a.tag].join(' ').toLowerCase().includes(query)),
+				[nameOf(a), a.actorLabel, a.summary, a.thing, a.tag, a.app?.name, a.app?.copy]
+					.join(' ')
+					.toLowerCase()
+					.includes(query)),
 	)
 	const narrowed = !!(query || who || day)
 	const oldest = rows.at(-1)
@@ -276,6 +289,8 @@ const FIELD =
 
 /** One line: when, what it is about, who did what, and the way to it (redesign/v10 .journal8 article). */
 function Line({ a, name, at }: { a: ActivityItem; name: string; at: Place }) {
+	const about = aboutApp(a)
+	const app = at.app ?? a.app?.name
 	return (
 		<li
 			data-match="journal-row"
@@ -289,14 +304,15 @@ function Line({ a, name, at }: { a: ActivityItem; name: string; at: Place }) {
 				{clock(a.at)}
 			</time>
 			<span className="grid justify-items-start @max-perf-s:col-start-1 @max-perf-s:row-start-1">
-				{at.app ? (
-					<AppTile name={at.app} mark />
+				{app ? (
+					<AppTile name={app} mark />
 				) : (
 					<SymbolTile name={at.server ? 'server' : GLYPH[a.actorKind]} className="@max-perf-s:size-7.5" />
 				)}
 			</span>
 			<div className="min-w-0 text-ink-2 @max-perf-s:col-span-2 @max-perf-s:col-start-2 @max-perf-s:row-start-1">
 				<b className="font-name text-ink">{name}</b> <Said summary={a.summary} thing={a.thing} />
+				{about && <p className="mt-0.5 text-note text-ink-3">{about}</p>}
 				{a.tag && <p className="mt-0.5 text-note text-ink-2">{a.tag}</p>}
 			</div>
 			{at.href ? (

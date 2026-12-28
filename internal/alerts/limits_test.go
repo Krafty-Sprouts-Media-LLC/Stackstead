@@ -293,3 +293,16 @@ func TestViewerCannotSetALimit(t *testing.T) {
 		t.Fatal("a viewer set a limit")
 	}
 }
+
+// "CPU" keeps its capitals inside a sentence (#2339).
+func TestLimitSummaryKeepsCPU(t *testing.T) {
+	w := newRWorld(t)
+	w.addLimit(t, map[string]any{"measure": "cpu_pct", "direction": "above", "value": 80, "minutes": 5, "level": "today", "serviceId": w.svc})
+	var said string
+	if err := w.pool.QueryRow(context.Background(), `select summary from activity where action = 'limit.add'`).Scan(&said); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(said, "Added a limit on Shop: CPU above ") {
+		t.Fatalf("summary = %q", said)
+	}
+}

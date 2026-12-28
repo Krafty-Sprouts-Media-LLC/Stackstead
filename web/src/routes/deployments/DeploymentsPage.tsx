@@ -58,6 +58,9 @@ const HOW: Record<string, string> = {
 	watch: 'A new image',
 	rollback: 'A rollback',
 	promote: 'A promotion',
+	restore: 'A restore',
+	refresh: 'A password refresh',
+	preview: 'A pull request',
 }
 const by = (d: WorkspaceDeployment) =>
 	d.trigger === 'dashboard' ? d.startedBy || 'The dashboard' : (HOW[d.trigger] ?? d.trigger)

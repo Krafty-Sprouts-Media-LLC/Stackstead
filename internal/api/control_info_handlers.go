@@ -10,6 +10,10 @@ import (
 
 func (s *server) mountControlInfo(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/control", s.requireSession(false, s.getControlInfo))
+	// Its name is an instance admin's to change (#2515).
+	h("PATCH /api/v1/control", s.requireSession(false, s.requireInstanceAdmin(func(w http.ResponseWriter, r *http.Request) {
+		s.runWithPath(w, r, "control.rename", 200, nil)
+	})))
 }
 
 func (s *server) getControlInfo(w http.ResponseWriter, r *http.Request) {

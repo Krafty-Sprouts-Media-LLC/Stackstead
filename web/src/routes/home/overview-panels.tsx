@@ -15,6 +15,8 @@ import { Jump, Panel, SymbolTile } from '@/components/panel'
 import { agoTiny } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { deployVersion, isUpdatingWords } from '@/lib/version'
+import { aboutApp } from '@/routes/activity/ActivityPage'
+import { AppTile } from '@/routes/apps/app-header'
 import { type AppRow, AppsBody, type AppsLayout, LayoutSwitch } from '@/routes/apps/app-list'
 import { STEP_LABEL, stepsQuery } from '@/routes/deployments/model'
 import type { AttentionItem } from '@/routes/home/attention'
@@ -363,6 +365,26 @@ function Running({ ws, d }: { ws: string; d: WorkspaceDeployment }) {
 	)
 }
 
+/** How many lines Recent activity shows. */
+const LATEST = 6
+
+/**
+ * The newest lines, with a problem that was told more than once (it grew, came back, or was said again
+ * as a reminder) told once, as it was last (#2514). Its end stays a line of its own.
+ */
+function newestOfEach(items: ActivityItem[]): ActivityItem[] {
+	const told = new Set<string>()
+	return items
+		.filter((e) => {
+			if (e.action !== 'alert.opened' && e.action !== 'alert.reminded') return true
+			const problem = `${e.detail?.kind} ${e.targetId}`
+			if (told.has(problem)) return false
+			told.add(problem)
+			return true
+		})
+		.slice(0, LATEST)
+}
+
 /** What happened lately (redesign/v10 activity8), with any deploy under way first. */
 export function ActivityPanel({
 	ws,
@@ -381,16 +403,18 @@ export function ActivityPanel({
 				{running.map((d) => (
 					<Running key={d.id} ws={ws} d={d} />
 				))}
-				{(items ?? []).slice(0, 6).map((e) => {
+				{newestOfEach(items ?? []).map((e) => {
 					const [icon, tone] = symbolOf(e)
+					const about = aboutApp(e)
 					return (
 						<li key={e.id} data-match="moment" className="relative">
 							<Go href={`/${ws}/activity`} className="group flex items-start gap-2.75 pt-2.5 pb-3.5">
 								<SymbolTile name={icon} tone={tone} round />
 								<span className="grid min-w-0 flex-1">
 									<b className="text-more leading-issue font-name group-hover:text-brand">{e.summary}</b>
-									<small className="mt-0.75 text-fine leading-small8 wrap-anywhere text-ink-3">
-										{e.actorLabel}
+									<small className="mt-0.75 flex min-w-0 items-center gap-1.5 text-fine leading-small8 wrap-anywhere text-ink-3">
+										{about && e.app && <AppTile name={e.app.name} tiny />}
+										<span className="min-w-0">{[about, e.actorLabel].filter(Boolean).join(' · ')}</span>
 									</small>
 								</span>
 								<time dateTime={e.at} className="text-tag whitespace-nowrap text-ink-3">

@@ -166,9 +166,10 @@ function TextControl({ l, describedBy }: { l: Line; describedBy?: string }) {
 				onSubmit={async (e) => {
 					e.preventDefault()
 					setBusy(true)
-					await putLine(l, draft.trim())
+					const saved = await putLine(l, draft.trim())
 					setBusy(false)
-					setEditing(false)
+					// Refused, it stays open with what was typed (#2429).
+					if (saved) setEditing(false)
 				}}
 			>
 				<Input

@@ -16,9 +16,9 @@ export async function copyQuietly(text: string): Promise<boolean> {
 	}
 }
 
-/** Copies text and says so. */
-export function copy(text: string) {
+/** Copies text and says so, in the words given; or that it could not. */
+export function copy(text: string, said = 'Copied.') {
 	void copyQuietly(text).then((ok) =>
-		ok ? toast.success('Copied.') : toast.error('Could not copy. Select the text and copy it yourself.'),
+		ok ? toast.success(said) : toast.error('Could not copy. Select the text and copy it yourself.'),
 	)
 }

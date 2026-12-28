@@ -37,6 +37,11 @@ export function useAppNotify(p: Project): Line[] {
 		await api(`/api/v1/workspaces/${w.id}/projects/${p.id}/notifications`, { method: 'PUT', body })
 		await qc.invalidateQueries({ queryKey: ['notifications', w.id] })
 	}
+	// The people list saves outside a settings line, so it says a failure itself (#2411).
+	const setPeople = (people: string[]) =>
+		set({ people }).catch((e) => {
+			toast.error('Who is told was not changed', { description: e instanceof Error ? e.message : String(e) })
+		})
 	if (!a)
 		return [
 			{
@@ -141,7 +146,7 @@ export function useAppNotify(p: Project): Line[] {
 									type="button"
 									aria-label={`Stop telling ${x.email}`}
 									className="text-ink-3 hover:text-ink"
-									onClick={() => void set({ people: people.filter((id) => id !== x.userId) })}
+									onClick={() => void setPeople(people.filter((id) => id !== x.userId))}
 								>
 									<XIcon className="size-3.5" />
 								</button>
@@ -152,7 +157,7 @@ export function useAppNotify(p: Project): Line[] {
 						<select
 							aria-label="Add a person to tell"
 							value=""
-							onChange={(e) => e.target.value && void set({ people: [...people, e.target.value] })}
+							onChange={(e) => e.target.value && void setPeople([...people, e.target.value])}
 							className="h-8 rounded-lg border border-line bg-surface px-2 text-ui"
 						>
 							<option value="">Add a person…</option>

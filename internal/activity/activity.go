@@ -206,6 +206,89 @@ func Things(ctx context.Context, q db.Querier, ws uuid.UUID, rows []Row) (map[in
 	return out, nil
 }
 
+// App is the app an entry is about (#2514): several apps may each have a part
+// called web. Part is the part's name when the entry is about one; Copy is
+// the copy's, when it is not the app's production.
+type App struct {
+	Name string `json:"name"`
+	Part string `json:"part,omitempty"`
+	Copy string `json:"copy,omitempty"`
+}
+
+// appOf are the columns of App for a part s, of the copy e of the app p.
+const appOf = `, p.name, s.name, case when e.id is distinct from p.production_env_id then e.name else '' end`
+
+var appQueries = map[string]string{
+	"service": `select s.id` + appOf + ` from services s join environments e on e.id = s.environment_id join projects p on p.id = e.project_id
+		where s.id = any($1) and s.workspace_id = $2`,
+	"domain": `select d.id` + appOf + ` from domains d join services s on s.id = d.service_id join environments e on e.id = s.environment_id
+		join projects p on p.id = e.project_id where d.id = any($1) and d.workspace_id = $2`,
+	"deployment": `select d.id` + appOf + ` from deployments d join services s on s.id = coalesce(d.service_ids[1], d.service_id)
+		join environments e on e.id = s.environment_id join projects p on p.id = e.project_id where d.id = any($1) and d.workspace_id = $2`,
+	"environment": `select e.id, p.name, '', case when e.id is distinct from p.production_env_id then e.name else '' end
+		from environments e join projects p on p.id = e.project_id where e.id = any($1) and e.workspace_id = $2`,
+	"variable": `select v.id, p.name, coalesce(s.name, ''), case when e.id is distinct from p.production_env_id then e.name else '' end
+		from variables v join environments e on e.id = v.environment_id join projects p on p.id = e.project_id
+		left join services s on s.id = v.service_id where v.id = any($1) and e.workspace_id = $2`,
+	"project": `select id, name, '', '' from projects where id = any($1) and workspace_id = $2`,
+}
+
+// Apps returns the app each row is about, for the rows about one that still
+// exists. It only reads, so it also names old entries. A row whose own target
+// is gone (a removed address) is placed by the part its detail names, when it
+// names one (serviceId).
+func Apps(ctx context.Context, q db.Querier, ws uuid.UUID, rows []Row) (map[int64]App, error) {
+	type target struct {
+		kind string
+		id   uuid.UUID
+	}
+	ids := map[string][]uuid.UUID{}
+	of := map[int64][]target{} // where to look, best first
+	add := func(row int64, kind, raw string) {
+		id, err := uuid.Parse(raw)
+		if _, ok := appQueries[kind]; !ok || err != nil {
+			return
+		}
+		ids[kind] = append(ids[kind], id)
+		of[row] = append(of[row], target{kind, id})
+	}
+	for _, x := range rows {
+		add(x.ID, x.TargetKind, x.TargetID)
+		if svc, ok := x.Detail["serviceId"].(string); ok {
+			add(x.ID, "service", svc)
+		}
+	}
+	apps := map[target]App{}
+	for kind, list := range ids {
+		found, err := q.Query(ctx, appQueries[kind], list, ws)
+		if err != nil {
+			return nil, err
+		}
+		for found.Next() {
+			var id uuid.UUID
+			var a App
+			if err := found.Scan(&id, &a.Name, &a.Part, &a.Copy); err != nil {
+				found.Close()
+				return nil, err
+			}
+			apps[target{kind, id}] = a
+		}
+		if err := found.Err(); err != nil {
+			return nil, err
+		}
+	}
+	out := map[int64]App{}
+	for row, targets := range of {
+		for _, t := range targets {
+			if a, ok := apps[t]; ok {
+				out[row] = a
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
 // projectsOf is the projects as the query takes them: never a nil array.
 func projectsOf(p []uuid.UUID) []uuid.UUID {
 	if p == nil {

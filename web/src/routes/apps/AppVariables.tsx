@@ -182,7 +182,8 @@ function Need({
 	/** The parts that say they need it, when nothing holds the name yet. */
 	by?: string
 	canChange: boolean
-	onSave: (value: string) => Promise<void>
+	/** Saves it; false when it was refused, and what was typed stays (#2405). */
+	onSave: (value: string) => Promise<boolean>
 	/** Takes the name off what they need. */
 	onDrop?: () => Promise<void>
 }) {
@@ -197,8 +198,7 @@ function Need({
 		}
 		setBusy(true)
 		try {
-			await onSave(value.trim())
-			setValue('')
+			if (await onSave(value.trim())) setValue('')
 		} finally {
 			setBusy(false)
 		}
@@ -609,8 +609,10 @@ export function AppVariables({
 			})
 			await refresh()
 			toast('Saved. It takes effect with the next deploy.')
+			return true
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'The variable was not saved. Try again.')
+			return false
 		}
 	}
 
@@ -666,8 +668,10 @@ export function AppVariables({
 			await refresh()
 			const text = keptAsText(v.name, val, r, v.secret)
 			toast(`Saved. It takes effect with the next deploy.${text ? ` ${text}` : ''}`)
+			return true
 		} catch (e) {
 			toast(e instanceof Error ? e.message : 'The variable was not saved. Try again.')
+			return false
 		}
 	}
 

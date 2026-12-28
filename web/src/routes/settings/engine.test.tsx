@@ -355,3 +355,26 @@ describe('the settings engine', () => {
 		expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
 	})
 })
+
+describe('a refused change', () => {
+	it('keeps the box open with what was typed (#2429)', async () => {
+		pane([
+			{
+				k: 'n',
+				label: 'Its name',
+				type: 'text',
+				value: 'old',
+				save: async () => {
+					throw new Error('No spaces.')
+				},
+			},
+		])
+		await userEvent.click(screen.getByRole('button', { name: 'Change Its name' }))
+		const box = screen.getByRole('textbox', { name: 'Its name' })
+		await userEvent.clear(box)
+		await userEvent.type(box, 'a long new name')
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		expect(await screen.findByRole('button', { name: 'Save' })).toBeEnabled()
+		expect(screen.getByRole('textbox', { name: 'Its name' })).toHaveValue('a long new name')
+	})
+})

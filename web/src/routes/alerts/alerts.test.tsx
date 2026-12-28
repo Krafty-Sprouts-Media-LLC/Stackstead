@@ -826,3 +826,12 @@ describe('Alert causes', () => {
 		expect(await problem('Not reporting: edge-01')).toBeInTheDocument()
 	})
 })
+
+it('a quieted alert with nothing left to do has no empty menu (#2398)', async () => {
+	api('developer', {
+		[`GET ${W}/alerts?state=open`]: { body: { alerts: [alert({ snoozedTillResolved: true })] } },
+	})
+	renderAt('/w1/alerts')
+	const p = await problem('Stopped: shop-web')
+	expect(within(p).queryByRole('button', { name: /^More/ })).not.toBeInTheDocument()
+})

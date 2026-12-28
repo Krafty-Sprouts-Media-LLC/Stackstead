@@ -47,6 +47,7 @@ import { defaultWorkspace, type MyWorkspace, useWorkspace } from '@/workspace'
 import { ChangesBar } from './ChangesBar'
 import { OpenFind } from './find'
 import { LocalNav, localAt } from './local-nav'
+import { NewVersion } from './NewVersion'
 import { pageLabel } from './nav'
 import { SearchDialog, shortcutLabel } from './search/SearchDialog'
 import { HrefLink } from './thing-nav'
@@ -637,6 +638,7 @@ function Frame({ children }: { children: ReactNode }) {
 			</aside>
 			<div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
 				<TopBar onMenu={onMenu} running={running.data} menuOpen={menuOpen} onFind={find} current={shown} />
+				<NewVersion path={path} />
 				<div className="flex min-h-0 min-w-0 flex-1">
 					{/* The page area scrolls, not the window: the scroll bar sits beside the dock (v6 app.css .scroll). */}
 					<main ref={main} className="min-h-0 min-w-0 flex-1 overflow-y-auto">

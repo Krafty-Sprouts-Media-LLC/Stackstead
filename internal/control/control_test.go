@@ -354,3 +354,44 @@ func TestSetAddress_KeepsAHostSavedMeanwhile(t *testing.T) {
 		t.Fatalf("hosts = %v, want the new one first and the one saved meanwhile kept", stored)
 	}
 }
+
+// The control server's name is changed like a server's (#2515): by an
+// instance admin, by the same rules, and recorded with both names.
+func TestRename(t *testing.T) {
+	e := newEnv(t, nil)
+	ctx := context.Background()
+	rename := func(name string, admin bool) error {
+		raw, _ := json.Marshal(map[string]string{"name": name})
+		_, err := e.reg.Execute(ctx, "control.rename", actions.Call{
+			Actor: actions.Actor{Kind: actions.ActorPerson, Label: "k@example.com", InstanceAdmin: admin, Role: "owner"}, Input: raw})
+		return err
+	}
+	stored := func() (n string) {
+		_ = e.pool.QueryRow(ctx, `select control_name from instance where id = 1`).Scan(&n)
+		return n
+	}
+	for _, bad := range []string{"", "  ", "-main", "main_1", "main server", strings.Repeat("a", 32)} {
+		var inv *actions.InvalidError
+		if err := rename(bad, true); !errors.As(err, &inv) {
+			t.Errorf("%q: %v, want a plain message", bad, err)
+		}
+	}
+	if err := rename("hub", false); !errors.Is(err, actions.ErrForbidden) {
+		t.Fatalf("a workspace owner renamed it: %v", err)
+	}
+	if stored() != "control-01" {
+		t.Fatalf("name = %q after refusals", stored())
+	}
+	hosts := e.addr.Hosts()
+	if err := rename(" Hub-1 ", true); err != nil {
+		t.Fatal(err)
+	}
+	if stored() != "hub-1" || e.addr.Hosts()[0] != hosts[0] {
+		t.Fatalf("name = %q, hosts %v", stored(), e.addr.Hosts())
+	}
+	var said string
+	if err := e.pool.QueryRow(ctx, `select summary from activity where action = 'control.rename' and workspace_id is null`).Scan(&said); err != nil ||
+		said != "Renamed the control server from control-01 to hub-1." {
+		t.Fatalf("activity = %q, %v", said, err)
+	}
+}

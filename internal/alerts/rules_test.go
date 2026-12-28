@@ -5,6 +5,7 @@ package alerts_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -305,7 +306,7 @@ func TestDeployFailedOnceThenClears(t *testing.T) {
 	w.r.DeployFailed(ctx, w.ws, w.svc, dep, "health", "The health check failed.")
 	w.r.DeployFailed(ctx, w.ws, w.svc, dep, "health", "The health check failed.")
 	w.deliver(t)
-	if got := w.rec.subjects(); len(got) != 1 || got[0] != "Deploy failed: shop-web" {
+	if got := w.rec.subjects(); len(got) != 1 || got[0] != "Deploy failed: shop-web (Shop)" {
 		t.Fatalf("sent %v", got)
 	}
 	w.now = w.now.Add(10 * time.Minute)
@@ -649,5 +650,38 @@ func TestGateShutTooLongIsSaid(t *testing.T) {
 	w.step(t)
 	if w.open(t, alerts.KindControlUnreached) != 0 {
 		t.Fatal("the unreached alert stayed open after the control server was back")
+	}
+}
+
+// Several apps have a part of the same name: the message's first line says
+// which app, and which copy when it is not production (#2514).
+func TestMessageNamesItsApp(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	raise := func(kind, name, title string) {
+		t.Helper()
+		if err := w.e.Raise(ctx, alerts.Alert{WorkspaceID: &w.ws, Kind: kind, SubjectKind: "service", SubjectID: w.svc, Name: name,
+			Severity: alerts.Outage, Title: title, What: "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raise(alerts.KindOOMKill, "shop-web", "Out of memory: shop-web")
+	raise(alerts.KindMemoryGrowing, "shop-web", "Memory keeps growing: shop-web (Shop)") // says it already
+	w.deliver(t)
+	if _, err := w.pool.Exec(ctx, `update projects set production_env_id = null`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `update environments set name = 'staging'`); err != nil {
+		t.Fatal(err)
+	}
+	raise(alerts.KindErrors, "shop-web", "Errors: shop-web")
+	if err := w.e.Clear(ctx, &w.ws, alerts.KindOOMKill, w.svc); err != nil {
+		t.Fatal(err)
+	}
+	w.deliver(t)
+	got := w.rec.subjects()
+	want := []string{"Out of memory: shop-web (Shop)", "Memory keeps growing: shop-web (Shop)", "Errors: shop-web (Shop, staging copy)"}
+	if len(got) != 4 || !slices.Equal(got[:3], want) || !strings.HasSuffix(got[3], "(Shop, staging copy)") {
+		t.Fatalf("subjects = %q", got)
 	}
 }
