@@ -57,6 +57,11 @@ func TestSelfUpdate_DeploysItsOwnAppOnly(t *testing.T) {
 		t.Fatalf("deploy the group = %d %v", code, out)
 	}
 
+	// Teme asks whoami whether its token works (#2519): yes, for this group, and it is nobody's.
+	if code, who := e.ciGet(t, tok, "/api/v1/whoami"); code != 200 || who["scope"] != "deploy" || who["targetId"] != g || who["workspaceId"] != ws || who["email"] != "" {
+		t.Fatalf("whoami = %d %v", code, who)
+	}
+
 	// Another part of the workspace is out of its reach, by name or by reading.
 	_, other := e.do(owner, "POST", base+"/environments/"+env+"/services", map[string]any{"name": "other", "image": "nginx"})
 	otherID := other["id"].(string)
@@ -88,6 +93,9 @@ func TestSelfUpdate_DeploysItsOwnAppOnly(t *testing.T) {
 	}
 	if code, _ := e.ci(t, tok, "/api/v1/deploy", `{"tag":"1.27.6"}`); code != 401 {
 		t.Fatalf("switched off = %d, want 401", code)
+	}
+	if code, _ := e.ciGet(t, tok, "/api/v1/whoami"); code != 401 {
+		t.Fatalf("whoami, switched off = %d, want 401", code)
 	}
 	set(svc, map[string]any{"variable": "OTHER_NAME"})
 	if e.ownToken(t, svc) == tok {

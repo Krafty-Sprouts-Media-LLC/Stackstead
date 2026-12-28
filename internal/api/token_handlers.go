@@ -36,19 +36,25 @@ func (s *server) listTokens(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"tokens": list})
 }
 
-// whoami tells a token's holder (the command-line tool) whose token it is
-// and which workspace it works in.
+// whoami tells a token's holder (the command-line tool, or an app that
+// updates itself) whose token it is and which workspace it works in. An
+// app's own token (#2473) is nobody's, so its email is empty; Teme asks this
+// to know whether its token works (#2519).
 func (s *server) whoami(w http.ResponseWriter, r *http.Request) {
 	raw, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	t, err := tokens.Lookup(r.Context(), s.Pool, strings.TrimSpace(raw))
+	t, err := s.deployingToken(r.Context(), strings.TrimSpace(raw))
 	if err != nil || t.Scope == tokens.ScopeMCP {
 		WriteError(w, errBadToken, s.Logf)
 		return
 	}
-	u, err := s.Store.UserByID(r.Context(), t.UserID)
-	if err != nil {
-		WriteError(w, errBadToken, s.Logf)
-		return
+	email := ""
+	if !t.OfApp {
+		u, err := s.Store.UserByID(r.Context(), t.UserID)
+		if err != nil {
+			WriteError(w, errBadToken, s.Logf)
+			return
+		}
+		email = u.Email
 	}
-	writeJSON(w, 200, map[string]any{"workspaceId": t.WorkspaceID, "email": u.Email, "scope": t.Scope, "name": t.Name, "targetId": t.TargetID})
+	writeJSON(w, 200, map[string]any{"workspaceId": t.WorkspaceID, "email": email, "scope": t.Scope, "name": t.Name, "targetId": t.TargetID})
 }
