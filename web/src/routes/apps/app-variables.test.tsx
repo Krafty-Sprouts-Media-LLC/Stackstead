@@ -1036,3 +1036,23 @@ describe('secrets in previews (#2199)', () => {
 		expect(screen.queryByText(/in previews/i)).toBeNull()
 	})
 })
+
+it('keeps a value typed under Needs a value when saving it fails (#2405)', async () => {
+	const calls = api('developer', {
+		[`GET ${W}/services/web`]: {
+			body: { id: 'web', name: 'web', settings: { requiredVars: ['OLD_API_KEY'] } },
+		},
+		[`POST ${W}/environments/e1/variables`]: {
+			status: 500,
+			body: { error: { code: 'internal', message: 'Something went wrong.' } },
+		},
+	})
+	await open()
+	const needs = within(screen.getByRole('region', { name: 'Needs a value' }))
+	const box = await needs.findByRole('textbox', { name: 'Value for OLD_API_KEY' })
+	fireEvent.change(box, { target: { value: 'a-long-secret' } })
+	fireEvent.submit(box.closest('form') as HTMLFormElement)
+	await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+	await waitFor(() => expect(toast).toHaveBeenCalledWith('Something went wrong.'))
+	expect(box).toHaveValue('a-long-secret')
+})

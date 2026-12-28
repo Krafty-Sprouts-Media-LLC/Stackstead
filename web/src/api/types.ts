@@ -145,6 +145,8 @@ export type ActivityItem = {
 	summary: string
 	/** The name of the thing acted on, when it still exists; written in bold inside the summary. */
 	thing?: string
+	/** The app it is about (#2514), with the part, and the copy when that is not production. */
+	app?: { name: string; part?: string; copy?: string }
 	tag: string
 	detail: Record<string, unknown> | null
 }

@@ -239,3 +239,16 @@ describe('Deployments', () => {
 		expect(await screen.findByText(/Nothing has been deployed yet/)).toBeInTheDocument()
 	})
 })
+
+it('says in words what started a deploy, whatever it was (#2417)', async () => {
+	const by = (id: string, trigger: string) => ({ ...row(id, 'succeeded', id, at(1)), trigger, startedBy: '' })
+	api({
+		[`GET ${W}/deployments?limit=50`]: {
+			body: { deployments: [by('d1', 'refresh'), by('d2', 'preview'), by('d3', 'restore')] },
+		},
+	})
+	renderAt('/w1/deployments')
+	expect(await screen.findByText(/A password refresh/)).toBeInTheDocument()
+	expect(screen.getByText(/A pull request/)).toBeInTheDocument()
+	expect(screen.getByText(/A restore/)).toBeInTheDocument()
+})

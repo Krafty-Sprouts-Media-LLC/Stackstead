@@ -324,3 +324,25 @@ func TestOOMKillAroundTheDeploysStart(t *testing.T) {
 		})
 	}
 }
+
+// A part a person stopped runs nothing: its memory alerts end with it
+// instead of staying open for good (#2342).
+func TestMemoryAlertsEndForAPartHeldStopped(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	for _, k := range []string{alerts.KindOOMKill, alerts.KindMemoryGrowing} {
+		if err := w.e.Raise(ctx, alerts.Alert{WorkspaceID: &w.ws, Kind: k, SubjectKind: "service", SubjectID: w.svc, Name: "shop-web",
+			Severity: alerts.Action, Title: k, What: k}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.pool.Exec(ctx, `update services set live_settings = live_settings || '{"paused": true}' where id = $1`, w.svc); err != nil {
+		t.Fatal(err)
+	}
+	w.tick(t, time.Minute)
+	for _, k := range []string{alerts.KindOOMKill, alerts.KindMemoryGrowing} {
+		if w.open(t, k) != 0 {
+			t.Errorf("%s still open for a part held stopped", k)
+		}
+	}
+}

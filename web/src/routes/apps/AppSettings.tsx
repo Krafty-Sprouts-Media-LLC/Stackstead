@@ -2018,5 +2018,6 @@ export function deleteWords(p: Project, parts: { name: string }[]): string {
 		parts.length === 0
 			? `The app has no parts. It and its ${envs === 1 ? 'environment' : `${envs} environments`} are removed.`
 			: `It and its ${envs === 1 ? 'environment' : `${envs} environments`} are removed, with ${parts.length === 1 ? 'its part' : `its ${parts.length} parts`}: ${names.join(', ')}. Their copies stop on the server and their addresses stop answering.`
-	return `${what} Volumes are kept. Activity keeps the record.`
+	// A database's data is in a volume too, so it stays as well (#2505).
+	return `${what} Volumes are kept: the data in them stays on the server until you remove it there, in Review. Activity keeps the record.`
 }

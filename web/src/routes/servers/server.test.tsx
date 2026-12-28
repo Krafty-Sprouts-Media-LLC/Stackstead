@@ -728,3 +728,36 @@ describe('one server', () => {
 		expect(screen.getByLabelText('main-01 network')).toBeInTheDocument()
 	})
 })
+
+describe('one read that fails (#2425)', () => {
+	it('keeps the page as it was', async () => {
+		let down = false
+		const calls = mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false } },
+			'GET /api/v1/me': { body: ME },
+			[`GET ${W}/servers`]: { body: { servers: [server()] } },
+			[`GET ${W}/servers/s1`]: () =>
+				down
+					? { status: 500, body: { error: { code: 'internal', message: 'Something went wrong.' } } }
+					: { body: server() },
+		})
+		renderAt('/w1/servers/s1')
+		await screen.findByRole('heading', { level: 1, name: /^main-01/ })
+		down = true
+		const before = calls.filter((c) => c.path === `${W}/servers/s1`).length
+		window.dispatchEvent(new Event('visibilitychange'))
+		await waitFor(() =>
+			expect(calls.filter((c) => c.path === `${W}/servers/s1`).length).toBeGreaterThan(before),
+		)
+		await new Promise((r) => setTimeout(r, 100))
+		expect(screen.getByRole('heading', { level: 1, name: /^main-01/ })).toBeInTheDocument()
+		expect(screen.queryByText(/It could not be read/)).not.toBeInTheDocument()
+	})
+
+	it('offers no Change beside a firewall Stackstead does not manage (#2423)', async () => {
+		api(server({ firewall: { kind: 'ufw' } }))
+		renderAt('/w1/servers/s1')
+		expect(await screen.findByText('Firewall')).toBeInTheDocument()
+		expect(document.querySelector('a[href$="settings?sec=security"]')).toBeNull()
+	})
+})

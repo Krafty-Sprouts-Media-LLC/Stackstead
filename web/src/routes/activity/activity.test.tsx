@@ -234,3 +234,24 @@ describe('Activity', () => {
 		expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
 	})
 })
+
+it('says which app a part is of, and which copy (#2514)', async () => {
+	const said = 'scheduler hit its 256 MB memory limit.'
+	api({
+		[`GET ${W}/activity?limit=50`]: {
+			body: {
+				items: [
+					item(4, { summary: said, app: { name: 'Blog', part: 'scheduler' } }),
+					item(3, { summary: said, app: { name: 'Shop', part: 'scheduler', copy: 'staging' } }),
+					item(2, { summary: 'Deleted the note of Blog', app: { name: 'Blog' } }),
+				],
+			},
+		},
+	})
+	renderAt('/w1/activity')
+	const rows = within(await journal()).getAllByRole('listitem')
+	expect(within(rows[0]).getByText('Blog · scheduler')).toBeInTheDocument()
+	expect(within(rows[1]).getByText('Shop (staging) · scheduler')).toBeInTheDocument()
+	// The summary says the app already.
+	expect(within(rows[2]).queryByText('Blog')).not.toBeInTheDocument()
+})

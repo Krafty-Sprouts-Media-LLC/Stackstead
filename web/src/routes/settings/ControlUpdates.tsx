@@ -23,6 +23,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { ago, day } from '@/lib/format'
+import { reloadPage } from '@/lib/reload'
 import { cn } from '@/lib/utils'
 import { diskForecast, serverState } from '@/routes/servers/head'
 import { version } from '@/routes/servers/parts'
@@ -125,7 +126,7 @@ export function ControlUpdates() {
 	useEffect(() => {
 		if (!s) return
 		if (first.current === null) first.current = s.running
-		else if (s.running !== first.current) window.location.reload()
+		else if (s.running !== first.current) reloadPage()
 		setPolling(busy || Date.now() - appliedAt.current < 120_000)
 	}, [s, busy])
 	const apply = useMutation({

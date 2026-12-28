@@ -568,7 +568,8 @@ export function RestorePage({ id }: { id: string }) {
 								<p className="mt-2 text-note text-ink-3">
 									Anything written to {name} since {when(x.pointAt)} is not in the backup. Look at the copy
 									first.
-									{failedChecks > 0 && ` ${failedChecks} check did not pass.`}
+									{failedChecks > 0 &&
+										` ${failedChecks} ${failedChecks === 1 ? 'check' : 'checks'} did not pass.`}
 								</p>
 							</section>
 						</>
@@ -626,16 +627,23 @@ export function RestorePage({ id }: { id: string }) {
 				desc={
 					<span className="grid gap-2">
 						<span>
-							An undo point is taken first. Then the test copy stops and {x.members.join(' and ')} switch to
-							the restored data through a deploy. What they used is kept 7 days for Undo.
+							An undo point is taken first. Then the test copy stops and {x.members.join(' and ')}{' '}
+							{x.members.length === 1 ? 'switches' : 'switch'} to the restored data through a deploy. What
+							they used is kept 7 days for Undo.
 						</span>
 						{x.alsoAffected.length > 0 && (
 							<span>
-								These services share a volume with it and switch too: <b>{x.alsoAffected.join(', ')}</b>.
+								{x.alsoAffected.length === 1
+									? 'This service shares a volume with it and switches too'
+									: 'These services share a volume with it and switch too'}
+								: <b>{x.alsoAffected.join(', ')}</b>.
 							</span>
 						)}
 						{failedChecks > 0 && (
-							<span>{failedChecks} check did not pass. Apply only if you looked and are sure.</span>
+							<span>
+								{failedChecks} {failedChecks === 1 ? 'check' : 'checks'} did not pass. Apply only if you
+								looked and are sure.
+							</span>
 						)}
 					</span>
 				}

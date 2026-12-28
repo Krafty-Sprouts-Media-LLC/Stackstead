@@ -59,7 +59,7 @@ export function headline(needs: number, unread: boolean, looking = false, apps =
 const recentActivity = (ws: string) => ({
 	queryKey: ['activity', ws, 'home'],
 	queryFn: () =>
-		api<{ items: ActivityItem[] }>(`/api/v1/workspaces/${ws}/activity?limit=6`).then((r) => r.items),
+		api<{ items: ActivityItem[] }>(`/api/v1/workspaces/${ws}/activity?limit=12`).then((r) => r.items),
 	refetchInterval: 30_000,
 })
 

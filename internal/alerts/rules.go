@@ -256,7 +256,8 @@ func (r *Rules) Tick(ctx context.Context) error {
 			// Held stopped on purpose (a database stopped, #1034, or a part
 			// paused while its database moves): it should not run.
 			r.forgetStopped(s.id)
-			for _, k := range []string{KindStopped, KindCrashing, KindErrors, KindSlow, KindVisitorsStopped, KindPartErrors, KindWrongPort, KindRunMissed} {
+			for _, k := range []string{KindStopped, KindCrashing, KindErrors, KindSlow, KindVisitorsStopped, KindPartErrors, KindWrongPort, KindRunMissed,
+				KindOOMKill, KindMemoryGrowing} { // it uses no memory now (#2342)
 				errs = append(errs, r.E.Clear(ctx, &s.ws, k, s.id))
 			}
 			continue

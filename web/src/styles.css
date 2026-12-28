@@ -1517,7 +1517,7 @@
 @theme {
 	--ease-match: cubic-bezier(0.23, 1, 0.32, 1);
 	--animate-veil: veil-fade 0.12s;
-	--animate-dlg: dlg-pop 0.16s var(--ease-v7);
+	--animate-dlg: dlg-pop 0.16s var(--ease-match);
 	@keyframes veil-fade {
 		from {
 			opacity: 0;

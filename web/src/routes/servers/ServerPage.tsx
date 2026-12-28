@@ -56,8 +56,9 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 	const diskId = useId()
 
 	if (server.isPending) return <p className="py-6 text-ink-2">Looking at the server…</p>
-	if (server.isError || !s) {
-		const gone = server.error instanceof ApiError && server.error.status === 404
+	const gone = server.error instanceof ApiError && server.error.status === 404
+	// One read that fails keeps the page as it was (#2425).
+	if (gone || !s) {
 		return (
 			<div className="mx-auto max-w-270 py-3">
 				<h1 className="text-title font-semibold tracking-tight">{gone ? 'Server not found' : 'Server'}</h1>
@@ -133,7 +134,6 @@ export function ServerPage({ id, range }: { id: string; range: MetricsRange }) {
 				label: n,
 				value: reported[n].words,
 				tone: reported[n].tone,
-				note: n === 'Firewall' ? set('security') : undefined,
 			})),
 		...(s.builds
 			? [

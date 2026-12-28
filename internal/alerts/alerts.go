@@ -11,7 +11,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -207,6 +210,50 @@ func (e *Engine) alertMessage(a Alert) notify.Message {
 	return m
 }
 
+// titled is an alert's title as a message's first line: with its app when it
+// is about a part (#2514), as several apps may each have a part called web,
+// and with the copy when that is not the app's production. What the title
+// says already is not said again.
+func titled(ctx context.Context, q db.Querier, a Alert) string {
+	if a.SubjectKind != "service" || a.WorkspaceID == nil {
+		return a.Title
+	}
+	apps, err := activity.Apps(ctx, q, *a.WorkspaceID, []activity.Row{{Entry: activity.Entry{TargetKind: "service", TargetID: a.SubjectID.String()}}})
+	app := apps[0]
+	if err != nil || app.Name == "" {
+		return a.Title
+	}
+	var add []string
+	if !says(a.Title, app.Name) {
+		add = append(add, app.Name)
+	}
+	if app.Copy != "" && !says(a.Title, app.Copy) {
+		add = append(add, app.Copy+" copy")
+	}
+	if len(add) == 0 {
+		return a.Title
+	}
+	return a.Title + " (" + strings.Join(add, ", ") + ")"
+}
+
+// says reports whether text has name as words of its own: "shop-web" does
+// not say "shop".
+func says(text, name string) bool {
+	inWord := func(r rune) bool { return r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+	for at := 0; ; {
+		i := strings.Index(text[at:], name)
+		if i < 0 {
+			return false
+		}
+		before, _ := utf8.DecodeLastRuneInString(text[:at+i])
+		after, _ := utf8.DecodeRuneInString(text[at+i+len(name):])
+		if !inWord(before) && !inWord(after) {
+			return true
+		}
+		at += i + len(name)
+	}
+}
+
 // todo is What to do: the cause's when it has one.
 func (a Alert) todo() string {
 	if a.Cause != nil && a.Cause.Todo != "" {
@@ -366,6 +413,7 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 // Activity.
 func (e *Engine) say(ctx context.Context, tx pgx.Tx, ws *uuid.UUID, id uuid.UUID, role, action string, a Alert) error {
 	m := e.alertMessage(a)
+	m.Subject = titled(ctx, tx, a)
 	if err := e.Notify.EnqueueFor(ctx, tx, ws, m, id, role, e.route(ctx, tx, a)); err != nil {
 		return err
 	}
@@ -475,7 +523,7 @@ func (e *Engine) Notice(ctx context.Context, a Alert, began time.Time) error {
 		id, a.WorkspaceID, a.Kind, a.SubjectKind, a.SubjectID, a.Name, a.Severity, began, now, a.Title, a.What, a.Matters, a.Todo, a.Detail, a.Link); err != nil {
 		return err
 	}
-	m := e.message(a.Title, a.What, a.Matters, a.Todo, a.Detail, a.Link)
+	m := e.message(titled(ctx, tx, a), a.What, a.Matters, a.Todo, a.Detail, a.Link)
 	if err := e.Notify.Enqueue(ctx, tx, a.WorkspaceID, m, e.route(ctx, tx, a).Level); err != nil {
 		return err
 	}

@@ -2,15 +2,19 @@
 // owner's ruling, 2026-11-23): its updates, its address, what it keeps, its
 // own backup, everyone on the installation and every workspace. On the
 // control server's page (ControlPage.tsx); instance admins only.
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
 	BoxIcon,
 	KeyRoundIcon,
 	LayoutGridIcon,
+	PencilIcon,
 	PlugZapIcon,
 	RefreshCwIcon,
 	ShieldCheckIcon,
 	UsersIcon,
 } from 'lucide-react'
+import { api } from '@/api/client'
+import { controlInfoQuery } from '@/api/updates'
 import { PlatformAssistant } from '@/routes/settings/AssistantSettings'
 import { ControlSettings } from '@/routes/settings/ControlSettings'
 import { ControlUpdates } from '@/routes/settings/ControlUpdates'
@@ -31,6 +35,7 @@ export const CONTROL_SECTIONS = [
 	'people',
 	'workspaces',
 	'ai',
+	'name',
 ] as const
 export type ControlSection = (typeof CONTROL_SECTIONS)[number]
 
@@ -126,6 +131,28 @@ function OwnBackup() {
 	)
 }
 
+/** Its name (#2515), changed like a server's, by the same rules. */
+function useNameLine(): Line {
+	const qc = useQueryClient()
+	const info = useQuery(controlInfoQuery)
+	return {
+		k: 'control-name',
+		label: 'Rename the control server',
+		type: 'text',
+		mono: true,
+		value: info.data?.name ?? '',
+		empty: info.isError ? 'Could not be read' : 'Looking…',
+		apply: 'now',
+		tip: "Shown in the dashboard. Its address and the machine's own hostname are not changed.",
+		save: info.data
+			? async (v) => {
+					await api('/api/v1/control', { method: 'PATCH', body: { name: String(v).toLowerCase() } })
+					await qc.invalidateQueries({ queryKey: controlInfoQuery.queryKey })
+				}
+			: undefined,
+	}
+}
+
 /** The control server's Settings tab, at one section. */
 export function ControlSettingsPane({
 	section,
@@ -141,6 +168,7 @@ export function ControlSettingsPane({
 	/** The version it runs, once it is read. */
 	runs?: string
 }) {
+	const nameLine = useNameLine()
 	const sections: SettingsSection[] = [
 		{
 			id: 'updates',
@@ -200,6 +228,7 @@ export function ControlSettingsPane({
 			),
 			bare: true,
 		},
+		{ id: 'name', name: 'Name', icon: PencilIcon, glyph: 'pencil', lines: [nameLine] },
 	]
 	return (
 		<SettingsPane

@@ -329,13 +329,48 @@ func ipList(ips []net.IP) string {
 	return strings.Join(s, ", ")
 }
 
-// RegisterActions registers control.set_address.
+// nameShape is what a server may be called, the control server included.
+var nameShape = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,30}$`)
+
+// registerRename registers control.rename (#2515): the control server's name
+// in the dashboard. Its address, its machine's hostname and the helpers'
+// connections do not use it.
+func registerRename(reg *actions.Registry) {
+	reg.Register(actions.Definition{
+		Name: "control.rename", Risk: actions.RiskNeverAI, InstanceLevel: true,
+		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
+			var in struct{ Name string }
+			if err := c.Decode(&in); err != nil {
+				return actions.Result{}, err
+			}
+			name := strings.ToLower(strings.TrimSpace(in.Name))
+			if !nameShape.MatchString(name) {
+				return actions.Result{}, actions.Invalid("Use lowercase letters, numbers and dashes, up to 31.")
+			}
+			var old string
+			if err := tx.QueryRow(ctx, `select control_name from instance where id = 1 for update`).Scan(&old); err != nil {
+				return actions.Result{}, err
+			}
+			if old == name {
+				return actions.Result{}, actions.Invalid("It is already called " + name + ".")
+			}
+			if _, err := tx.Exec(ctx, `update instance set control_name = $1 where id = 1`, name); err != nil {
+				return actions.Result{}, err
+			}
+			return actions.Result{Output: map[string]any{"name": name},
+				Activity: activity.Entry{Summary: "Renamed the control server from " + old + " to " + name + ".", TargetKind: "control", TargetID: name}}, nil
+		},
+	})
+}
+
+// RegisterActions registers control.rename and control.set_address.
 //
 // The checks that wait on the outside world (DNS, and the certificate,
 // up to 90 seconds) run in Before, outside the transaction; Run then
 // locks the instance row and builds the hosts from what it holds, so two
 // changes at once never lose one's host (#47).
 func RegisterActions(reg *actions.Registry, d Deps) {
+	registerRename(reg)
 	hostOf := func(c actions.Call) (string, error) {
 		var in struct{ Host string }
 		if err := c.Decode(&in); err != nil {

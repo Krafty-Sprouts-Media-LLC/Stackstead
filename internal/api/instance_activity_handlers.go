@@ -18,7 +18,7 @@ var instanceActivityKinds = map[string][]string{
 	"updates":  {"platform.update%", "platform.set_updates", "platform.set_release_source", "platform.dismiss_update_result"},
 	"address":  {"control.set_address"},
 	"logs":     {"log.control.%"},
-	"settings": {"platform.set_assistant", "platform.set_mcp", "platform.backup.%", "instance.setup"},
+	"settings": {"platform.set_assistant", "platform.set_mcp", "platform.backup.%", "instance.setup", "control.rename"},
 }
 
 func (s *server) listInstanceActivity(w http.ResponseWriter, r *http.Request) {
