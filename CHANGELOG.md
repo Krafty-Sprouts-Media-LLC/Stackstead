@@ -7,6 +7,10 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.3.5] - 2026-12-28
+
+The control server can be renamed, alerts and Activity say which app they are about, open tabs load the new dashboard by themselves, and seventeen small faults are fixed. Update with the **Update** button; helpers update themselves.
+
 ### New
 
 - **The control server can be renamed** (#2515), in its **Settings**, **Name**, by an instance admin. The new name shows at once everywhere in the dashboard. Its address and its machine's hostname stay as they are.
