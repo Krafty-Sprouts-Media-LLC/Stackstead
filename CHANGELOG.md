@@ -7,6 +7,28 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [3.3.5] - 2026-12-28
+
+The control server can be renamed, alerts and Activity say which app they are about, open tabs load the new dashboard by themselves, and seventeen small faults are fixed. Update with the **Update** button; helpers update themselves.
+
+### New
+
+- **The control server can be renamed** (#2515), in its **Settings**, **Name**, by an instance admin. The new name shows at once everywhere in the dashboard. Its address and its machine's hostname stay as they are.
+- **Alerts and Activity say which app** (#2514). Several apps can each have a part called `scheduler`; Overview and Activity now say "Blog · scheduler", with the copy when it is not production, and so does the first line of an email or a Telegram message. Older lines say it too, except for addresses removed before this version. A problem told more than once is one line on Overview.
+- **An open tab loads the new dashboard after an update** (#2510). It reloads by itself; while you are typing, or have a panel or a terminal open, it shows a line with **Reload** instead. This works from the update after this one: reload your open tabs once now.
+
+### Fixed
+
+- What you typed stays when saving fails: a value under **Needs a value** (#2405), and a change in Settings (#2429).
+- A failure is now said when **Update** is refused on the control server's Logs or Activity (#2434), and when who is told about an app could not be changed (#2411).
+- One failed refresh no longer replaces a server's page or closes its terminal (#2425).
+- A database's revealed password is hidden when you pick another database; it stayed, shown as the other one's (#2410).
+- Check-ins say "copied" only when the URL was copied (#2395).
+- Stopping a part ends its **Out of memory** and **Memory keeps growing** alerts (#2342), and a quieted alert has no empty menu (#2398).
+- Sizes in a database's changes keep their tenth: 1.5 GB was "2 GB" (#2439).
+- Words: "CPU above" in Activity (#2339), "ClickHouse 26.8" in Add an app (#2402), what started a deploy (#2417), one and several on the restore page (#2418). Add an app no longer promises a backup every night when no policy makes one, and deleting an app says that its databases' data stays on the server until you remove it in **Review** (#2505).
+- A server's firewall no longer has a **Change** link to a page without a firewall setting (#2423), and questions open with their movement again (#2391).
+
 ## [3.3.4] - 2026-12-27
 
 ClickHouse no longer spends most of its memory on logs about itself. Update with the **Update** button; helpers update themselves.

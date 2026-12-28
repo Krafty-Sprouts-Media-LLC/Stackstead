@@ -35,8 +35,9 @@ export function ServerPage({ id, tab, sec }: { id: string; tab: ServerTab; sec?:
 				<Skeleton className="h-40 w-full" />
 			</div>
 		)
-	if (server.isError) {
-		const gone = server.error instanceof ApiError && server.error.status === 404
+	const gone = server.error instanceof ApiError && server.error.status === 404
+	// One read that fails keeps the page as it was, and the terminal on it open (#2425).
+	if (server.isError && (gone || !server.data)) {
 		return (
 			<div className="mx-auto max-w-270 py-3">
 				<h1 className="mb-5 text-title font-semibold tracking-tight">Server</h1>

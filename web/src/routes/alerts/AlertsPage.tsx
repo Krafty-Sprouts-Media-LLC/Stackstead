@@ -228,6 +228,7 @@ function OpenProblem({ a, app, explainedBy }: { a: Alert; app?: string; explaine
 	const dev = atLeast(w.role, 'developer')
 	const admin = atLeast(w.role, 'admin')
 	const quiet = quietNow(a)
+	const canMute = admin && a.subjectKind !== 'installation' && a.kind !== 'backup-group' && !!RULES[a.kind]
 	const fix = fixOf(a, w.role)
 	const done = (msg: string) => {
 		toast.success(msg)
@@ -329,7 +330,8 @@ function OpenProblem({ a, app, explainedBy }: { a: Alert; app?: string; explaine
 						Quiet for an hour
 					</Button>
 				)}
-				{dev && (
+				{/* Quieted, and its rule not one to turn off: nothing is left for the menu to hold (#2398). */}
+				{dev && (!quiet || canMute) && (
 					<DropdownMenu>
 						<DropdownMenuTrigger
 							render={<Button size="icon-sm" variant="ghost" aria-label={`More: ${a.title}`} />}
@@ -349,7 +351,7 @@ function OpenProblem({ a, app, explainedBy }: { a: Alert; app?: string; explaine
 									Quiet until it ends
 								</DropdownMenuItem>
 							)}
-							{admin && a.subjectKind !== 'installation' && a.kind !== 'backup-group' && RULES[a.kind] && (
+							{canMute && (
 								<>
 									{!quiet && <DropdownMenuSeparator />}
 									<DropdownMenuItem onClick={() => setMuting(true)}>

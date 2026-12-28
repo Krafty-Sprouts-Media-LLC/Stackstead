@@ -284,7 +284,7 @@ function api(extra: Parameters<typeof mockApi>[0] = {}) {
 		[OV]: { body: overview() },
 		[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },
 		[`GET ${W}/alerts/count`]: { body: { open: 0, outage: 0 } },
-		[`GET ${W}/activity?limit=6`]: { body: { items: [] } },
+		[`GET ${W}/activity?limit=12`]: { body: { items: [] } },
 		[`GET ${W}/uptime`]: { body: { checks: [] } },
 		[`GET ${W}/backups/runs?limit=300`]: { body: { runs: [] } },
 		[`GET ${W}/backups/coverage`]: { body: { services: [] } },
@@ -564,7 +564,7 @@ describe('Home', () => {
 	it('Recent activity shows a deploy under way first, with its step', async () => {
 		api({
 			[`GET ${W}/deployments?limit=50`]: { body: { deployments: [dep({ status: 'running' })] } },
-			[`GET ${W}/activity?limit=6`]: {
+			[`GET ${W}/activity?limit=12`]: {
 				body: {
 					items: [
 						{
@@ -949,4 +949,33 @@ describe('Home, backups and certificates', () => {
 		await region('Workspace totals')
 		expect(screen.queryByText(/Certificates:/)).not.toBeInTheDocument()
 	})
+})
+
+it('Recent activity names the app of a part, and tells a problem that grew once (#2514)', async () => {
+	const oom = (id: number, app: string, lost: number, action = 'alert.opened') => ({
+		id,
+		at: new Date().toISOString(),
+		actorKind: 'system',
+		actorLabel: 'Alerts',
+		action,
+		targetKind: 'service',
+		targetId: `scheduler-of-${app}`,
+		summary: `scheduler lost ${lost} processes.`,
+		tag: '',
+		detail: { kind: 'oom-kill' },
+		app: { name: app, part: 'scheduler' },
+	})
+	api({
+		[`GET ${W}/activity?limit=12`]: {
+			body: {
+				items: [oom(5, 'Blog', 9), oom(4, 'Blog', 4), oom(3, 'Shop', 3), oom(2, 'Shop', 2, 'alert.resolved')],
+			},
+		},
+	})
+	renderAt('/w1')
+	const act = await region('Recent activity')
+	expect(await within(act).findByText('Blog · scheduler · Alerts')).toBeInTheDocument()
+	expect(within(act).getByText('scheduler lost 9 processes.')).toBeInTheDocument()
+	expect(within(act).queryByText('scheduler lost 4 processes.')).not.toBeInTheDocument()
+	expect(within(act).getAllByText('Shop · scheduler · Alerts')).toHaveLength(2)
 })

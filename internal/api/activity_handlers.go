@@ -29,13 +29,22 @@ func (s *server) listActivity(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, err, s.Logf)
 		return
 	}
+	apps, err := activity.Apps(r.Context(), s.Pool, workspaceFrom(r), rows)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	items := make([]map[string]any, 0, len(rows))
 	for _, x := range rows {
-		items = append(items, map[string]any{
+		item := map[string]any{
 			"thing": things[x.ID],
 			"id":    x.ID, "at": x.At, "actorKind": x.ActorKind, "actorLabel": x.ActorLabel, "action": x.Action,
 			"targetKind": x.TargetKind, "targetId": x.TargetID, "summary": x.Summary, "tag": x.Tag, "detail": x.Detail,
-		})
+		}
+		if a, ok := apps[x.ID]; ok {
+			item["app"] = a
+		}
+		items = append(items, item)
 	}
 	writeJSON(w, 200, map[string]any{"items": items})
 }

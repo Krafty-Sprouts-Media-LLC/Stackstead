@@ -3,7 +3,8 @@
 // are tested in src/v6/apps/apps.test.tsx.
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, describe, expect, it } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Project } from '@/api/apps'
 import type { Role } from '@/api/types'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
@@ -480,4 +481,30 @@ describe('project sections (backups, shared variables, settings)', () => {
 		await waitFor(() => expect(put).toEqual({ people: [] }))
 		expect(calls.filter((c) => c.method === 'PUT').length).toBe(4)
 	})
+})
+
+it('says when who is told could not be changed (#2411)', async () => {
+	const failed = vi.spyOn(toast, 'error')
+	api('owner', [booking], {
+		'GET /api/v1/workspaces/w1/projects/p1/notifications': {
+			body: {
+				outageSentence: 'An outage reaches everyone.',
+				mattersLess: false,
+				people: [{ userId: 'u2', email: 'bea@example.com' }],
+				productionEnvId: 'e1',
+				environments: [],
+			},
+		},
+		'PUT /api/v1/workspaces/w1/projects/p1/notifications': {
+			status: 500,
+			body: { error: { code: 'internal', message: 'Something went wrong.' } },
+		},
+	})
+	renderAt('/w1/apps/p1/settings?sec=notify')
+	await userEvent.click(await screen.findByRole('button', { name: 'Stop telling bea@example.com' }))
+	await waitFor(() =>
+		expect(failed).toHaveBeenCalledWith('Who is told was not changed', {
+			description: 'Something went wrong.',
+		}),
+	)
 })

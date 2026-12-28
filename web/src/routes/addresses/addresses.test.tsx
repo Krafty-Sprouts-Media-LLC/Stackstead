@@ -5,6 +5,7 @@
 // missed ones shown as missed.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Checkin, UptimeCheck } from '@/api/uptime'
 import { ME, mockApi, type Reply, renderAt } from '@/test/app'
@@ -273,4 +274,24 @@ describe('Addresses', () => {
 		).toBeInTheDocument()
 		expect(screen.queryByRole('button', { name: 'Add a check-in' })).not.toBeInTheDocument()
 	})
+})
+
+it('says a check-in’s URL is copied only when it was (#2395)', async () => {
+	const said = vi.spyOn(toast, 'success')
+	const failed = vi.spyOn(toast, 'error')
+	Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+	api('owner', {
+		[`GET ${W}/checkins`]: { body: { checkins: [checkin({ url: 'https://control.example.com/c/T' })] } },
+		[`POST ${W}/checkins`]: { body: { id: 'k2', url: 'https://control.example.com/c/NEW' } },
+	})
+	renderAt('/w1/addresses')
+	fireEvent.click(await screen.findByRole('button', { name: 'Its URL' }))
+	await waitFor(() => expect(failed).toHaveBeenCalledTimes(1))
+	fireEvent.click(screen.getByRole('button', { name: 'Add a check-in' }))
+	fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'sync' } })
+	fireEvent.change(screen.getByLabelText('Every how many minutes'), { target: { value: '60' } })
+	fireEvent.click(screen.getByRole('button', { name: 'Make it' }))
+	fireEvent.click(await screen.findByRole('button', { name: 'Copy the URL' }))
+	await waitFor(() => expect(failed).toHaveBeenCalledTimes(2))
+	expect(said).not.toHaveBeenCalledWith(expect.stringMatching(/copied/i))
 })

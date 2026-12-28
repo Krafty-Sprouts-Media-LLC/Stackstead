@@ -110,3 +110,27 @@ describe("a server's Terminal tab", () => {
 		expect(FakeSocket.all).toHaveLength(0)
 	})
 })
+
+it('stays open when one read of the server fails (#2425)', async () => {
+	let down = false
+	const calls = mockApi({
+		'GET /api/v1/setup/status': { body: { needed: false } },
+		'GET /api/v1/me': { body: ME },
+		[`GET ${W}/servers`]: { body: { servers: [SERVER] } },
+		[`GET ${W}/servers/sv1`]: () =>
+			down
+				? { status: 500, body: { error: { code: 'internal', message: 'Something went wrong.' } } }
+				: { body: SERVER },
+	})
+	renderAt('/w1/servers/apps-01/terminal')
+	const s = await waitFor(() => FakeSocket.last())
+	s.emit({ type: 'opened', as: 'stackstead', closesAfter: 900 })
+	await screen.findByText(/^Connected/)
+	down = true
+	const reads = () => calls.filter((c) => c.path === `${W}/servers/sv1`).length
+	const before = reads()
+	window.dispatchEvent(new Event('visibilitychange'))
+	await waitFor(() => expect(reads()).toBeGreaterThan(before))
+	await new Promise((r) => setTimeout(r, 100))
+	expect(screen.getByText(/^Connected/)).toBeInTheDocument()
+})

@@ -767,8 +767,9 @@ func RegisterActions(reg *actions.Registry, d *Deps) {
 			}
 			_, _, server := where(ctx, tx, s)
 			return actions.Result{
-				Output:   map[string]any{"ok": true},
-				Activity: activity.Entry{Summary: summary, TargetKind: "domain", TargetID: in.ID.String()},
+				Output: map[string]any{"ok": true},
+				// The address is gone, so the part says which app it was on (#2514).
+				Activity: activity.Entry{Summary: summary, TargetKind: "domain", TargetID: in.ID.String(), Detail: map[string]any{"serviceId": s.ID}},
 				AfterCommit: func() {
 					push(context.Background(), server)
 					// Its DNS record goes too, while it is still Stackstead's (#559).

@@ -356,3 +356,16 @@ describe('Home', () => {
 		expect(await screen.findByRole('article', { name: /shop-web's backups: failing/ })).toBeInTheDocument()
 	})
 })
+
+it('counts one and several in the apply question (#2418)', async () => {
+	const bad = { name: 'x', ok: false, detail: 'No.' }
+	api('admin', {
+		[`GET ${W}/backups/restores/r1`]: { body: { ...RESTORE, checks: [bad, { ...bad, name: 'y' }] } },
+	})
+	renderAt('/w1/backups/restores/r1')
+	await userEvent.click(await screen.findByRole('button', { name: 'Apply' }))
+	const confirm = await screen.findByRole('alertdialog')
+	expect(confirm).toHaveTextContent('2 checks did not pass.')
+	expect(confirm).toHaveTextContent('shop-web switches to the restored data')
+	expect(confirm).toHaveTextContent('This service shares a volume with it and switches too: worker.')
+})

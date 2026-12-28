@@ -455,3 +455,51 @@ describe('rebuild warning', () => {
 		expect(screen.queryByText(/couldn't be rebuilt/)).toBeNull()
 	})
 })
+
+describe('its name (#2515)', () => {
+	it('is changed in Settings, and shows at once', async () => {
+		let name = 'control-01'
+		const calls = api(SSLIP, {
+			'GET /api/v1/control': () => ({ body: { name, running: 'v0.3.0', newerReady: false } }),
+			'PATCH /api/v1/control': (b) => {
+				name = (b as { name: string }).name
+				return { body: { name } }
+			},
+		})
+		renderAt('/w1/control/settings?sec=name')
+		await userEvent.click(await screen.findByRole('button', { name: 'Change Rename the control server' }))
+		const box = screen.getByRole('textbox', { name: 'Rename the control server' })
+		expect(box).toHaveValue('control-01')
+		await userEvent.clear(box)
+		await userEvent.type(box, 'Hub')
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		expect(await screen.findByRole('link', { name: 'Back to hub' })).toBeInTheDocument()
+		expect(screen.queryByText('control-01')).not.toBeInTheDocument()
+		expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ name: 'hub' })
+	})
+})
+
+describe('an update that is refused (#2434)', () => {
+	it('says so on the Activity tab too', async () => {
+		api(SSLIP, {
+			'GET /api/v1/admin/updates': {
+				body: {
+					running: 'v1.3.1',
+					channel: 'final',
+					ownStorage: false,
+					backupSet: true,
+					days: [],
+					progress: { step: '' },
+					offer: { version: 'v1.3.2', channel: 'final', date: '2026-11-29', changelog: '' },
+				},
+			},
+			'POST /api/v1/admin/updates/apply': {
+				status: 422,
+				body: { error: { code: 'invalid', message: 'The disk is full.' } },
+			},
+		})
+		renderAt('/w1/control/activity')
+		await userEvent.click(await screen.findByRole('button', { name: 'Update to v1.3.2' }))
+		expect(await screen.findByText('The disk is full.')).toBeInTheDocument()
+	})
+})

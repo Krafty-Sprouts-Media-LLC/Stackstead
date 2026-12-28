@@ -716,10 +716,11 @@ func endRunOut(ctx context.Context, q db.Querier, reg *actions.Registry, stop St
 	return errors.Join(errs...)
 }
 
-// sizeWords says a size in MB under a gigabyte, else in GB.
+// sizeWords says a size in MB under a gigabyte, else in GB with its tenth
+// when it has one: "1.5 GB", "2 GB" (#2439).
 func sizeWords(n int64) string {
 	if n >= 1<<30 {
-		return fmt.Sprintf("%.0f GB", float64(n)/(1<<30))
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/(1<<30)), ".0") + " GB"
 	}
 	return fmt.Sprintf("%d MB", (n+(1<<20)-1)/(1<<20))
 }

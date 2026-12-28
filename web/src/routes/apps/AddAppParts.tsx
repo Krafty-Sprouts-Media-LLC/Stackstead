@@ -263,9 +263,13 @@ function engineName(p: Part): string {
 		mysql: 'MySQL',
 		mariadb: 'MariaDB',
 		mongo: 'MongoDB',
+		clickhouse: 'ClickHouse',
 	}
 	const n = p.engine ? (names[p.engine] ?? p.engine) : p.name
-	return p.version ? `${n} ${p.version.split('.')[0]}` : n
+	if (!p.version) return n
+	// ClickHouse's versions are a year and a month, "26.8": the year alone names none (#2402).
+	const keep = p.engine === 'clickhouse' ? 2 : 1
+	return `${n} ${p.version.split('.').slice(0, keep).join('.')}`
 }
 
 /**

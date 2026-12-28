@@ -104,7 +104,8 @@ export function DatabaseConnect({ id }: { id: string }) {
 				Looking at the database…
 			</p>
 		)
-	return <ConnectBody s={svc.data} />
+	// One of its own for each database: a password revealed is never shown as another's (#2410).
+	return <ConnectBody key={svc.data.id} s={svc.data} />
 }
 
 function ConnectBody({ s }: { s: Service }) {

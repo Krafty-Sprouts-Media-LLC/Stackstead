@@ -195,10 +195,7 @@ export function DeleteAppDialog({
 									className="mt-0.75 size-3.75 shrink-0 accent-brand"
 								/>
 								<span>
-									<b className="font-medium">
-										Also delete {joinNames(guarded.map((x) => x.name))}, with{' '}
-										{guarded.length > 1 ? 'their' : 'its'} data
-									</b>
+									<b className="font-medium">Also delete {joinNames(guarded.map((x) => x.name))}</b>
 									<span className="block text-note text-ink-2">
 										{guarded.length > 1 ? 'They are' : 'It is'} protected from deletion. Ticking this turns
 										that off.
