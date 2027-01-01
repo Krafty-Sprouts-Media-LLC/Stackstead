@@ -76,6 +76,9 @@ func (e *events) MoveChoose(_ context.Context, _, _ uuid.UUID, app, _, _ string,
 	e.add("move-choose " + app)
 }
 func (e *events) MoveChosen(context.Context, uuid.UUID, uuid.UUID) { e.add("move-chosen") }
+func (e *events) MoveOldCopy(_ context.Context, _, _ uuid.UUID, app, from, _ string) {
+	e.add("move-old-copy " + app + " on " + from)
+}
 func (e *events) WALStopped(_ context.Context, _, _ uuid.UUID, name, words, _ string) {
 	e.add("wal-stopped " + name + ": " + words)
 }

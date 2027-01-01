@@ -269,6 +269,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"ending quiet times of moves that ended", func(ctx context.Context, now time.Time) error { return s.d.undoLeft(ctx, now, nil) }},
 		{"telling owners of moves that wait for a choice", s.d.chooseLeft},
 		{"ending the forwards of moved apps", s.d.endForwards},
+		{"reminding of moved apps' old copies", s.d.remindOldCopies},
 		{"queueing due backups", s.queueDue},
 		{"skipping stale runs", s.skipStale},
 		{"telling owners of servers waiting for the key", s.keyWaits},

@@ -536,3 +536,43 @@ func (d *Deps) endForwards(ctx context.Context, now time.Time) error {
 	}
 	return nil
 }
+
+// OldCopyAfter is how long after a move its old copy is mentioned again.
+const OldCopyAfter = 30 * 24 * time.Hour
+
+// remindOldCopies says once, 30 days after a move, that its old copy still
+// takes room on the server the app left (#1434 item 1): in Activity, and to
+// whoever hears about the app. Nothing is removed by itself. An app back on
+// that server, or a server that is gone, has no old copy to mention.
+func (d *Deps) remindOldCopies(ctx context.Context, now time.Time) error {
+	rows, err := d.Pool.Query(ctx, `update moves mv set detail = detail || '{"oldReminded": true}' from environments e, projects p, servers sf, servers st
+		where e.id = mv.environment_id and p.id = e.project_id and sf.id = mv.from_server and st.id = mv.to_server
+			and mv.state = 'done' and not coalesce((mv.detail->>'oldReminded')::boolean, false)
+			and jsonb_array_length(case when jsonb_typeof(mv.detail->'oldVolumes') = 'array' then mv.detail->'oldVolumes' else '[]' end) > 0
+			and (mv.detail->>'oldSince')::timestamptz <= $1 and e.server_id <> mv.from_server and sf.removed_at is null
+		returning mv.workspace_id, mv.environment_id, mv.from_server, p.name, sf.name, st.name`, now.Add(-OldCopyAfter))
+	if err != nil {
+		return err
+	}
+	type old struct {
+		ws, env, from         uuid.UUID
+		app, fromName, toName string
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (old, error) {
+		var o old
+		return o, r.Scan(&o.ws, &o.env, &o.from, &o.app, &o.fromName, &o.toName)
+	})
+	if err != nil {
+		return err
+	}
+	for _, o := range list {
+		words := o.app + " moved to " + o.toName + " 30 days ago. If its old copy on " + o.fromName + " was not removed yet, it still takes disk space there."
+		ws := o.ws
+		_ = activity.Insert(ctx, d.Pool, activity.Entry{WorkspaceID: &ws, ActorKind: "system", ActorLabel: "Stackstead", Action: "move.old_copy",
+			TargetKind: "environment", TargetID: o.env.String(), Summary: words})
+		if n, ok := d.Notify.(MoveNotifier); ok {
+			n.MoveOldCopy(ctx, o.ws, o.from, o.app, o.fromName, words)
+		}
+	}
+	return nil
+}

@@ -826,14 +826,20 @@ func Reshape(ctx context.Context, tx pgx.Tx, box *secrets.Box, wsID, id uuid.UUI
 // ("18.10" is after "18.9"). A missing number counts as 0 (#710).
 func NewerVersion(a, b string) bool {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	// A part's digits count: "11.8.10-MariaDB" is 11.8.10, not 11.8.0
+	// (#1463 item 39).
+	num := func(parts []string, i int) (n int) {
+		if i < len(parts) {
+			digits := strings.IndexFunc(parts[i], func(r rune) bool { return r < '0' || r > '9' })
+			if digits < 0 {
+				digits = len(parts[i])
+			}
+			n, _ = strconv.Atoi(parts[i][:digits])
+		}
+		return n
+	}
 	for i := range max(len(as), len(bs)) {
-		var x, y int
-		if i < len(as) {
-			x, _ = strconv.Atoi(as[i])
-		}
-		if i < len(bs) {
-			y, _ = strconv.Atoi(bs[i])
-		}
+		x, y := num(as, i), num(bs, i)
 		if x != y {
 			return x > y
 		}

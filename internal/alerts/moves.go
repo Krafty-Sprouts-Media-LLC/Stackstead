@@ -8,6 +8,8 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 )
 
 // MoveChoose reports a move waiting for an owner to keep the copy on the
@@ -31,4 +33,14 @@ func (b *Backups) MoveChoose(ctx context.Context, ws, env uuid.UUID, app, words,
 // MoveChosen resolves it once the copy was kept.
 func (b *Backups) MoveChosen(ctx context.Context, ws, env uuid.UUID) {
 	b.clear(ctx, &ws, KindMoveChoose, env)
+}
+
+// MoveOldCopy tells, once, that a moved app's old copy still takes room on
+// the server it left (#1434 item 1). It is no alert: nothing is wrong.
+func (b *Backups) MoveOldCopy(ctx context.Context, ws, from uuid.UUID, app, fromName, words string) {
+	m := b.E.message("Old copy of "+app+" on "+fromName, words, "The app does not need it. Your backups are kept apart from it.",
+		"Once "+app+" works as it should, remove the old copy: open "+fromName+", Disk, Review.", "", "/w/"+ws.String()+"/servers/"+from.String())
+	if err := b.E.Notify.Enqueue(ctx, b.E.Pool, &ws, m, notify.Today); err != nil {
+		b.E.logf("alerts: telling about the old copy of %s: %v", app, err)
+	}
 }
