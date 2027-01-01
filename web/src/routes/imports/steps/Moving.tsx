@@ -7,7 +7,7 @@
 // switch, the records to set at the DNS host, checked every minute.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { estimateMinutes, type Move, type MoveItem, startOnDokploy, step } from '@/api/imports'
+import { busy, estimateMinutes, type Move, type MoveItem, startOnDokploy, step, toCopy } from '@/api/imports'
 import { FormError } from '@/auth/layout'
 import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
@@ -52,22 +52,35 @@ export function Moving({ ws, m }: { ws: string; m: Move }) {
 
 function Failed({ ws, m, i, onDone }: { ws: string; m: Move; i: MoveItem; onDone: () => void }) {
 	const start = useMutation({ mutationFn: () => startOnDokploy(ws, m.id, i.id), onSuccess: onDone })
+	const again = useMutation({
+		mutationFn: () => step(ws, m.id, 'copy', { itemIds: [i.id] }),
+		onSuccess: onDone,
+	})
+	// One that never came across is copied again first: a switch copies only what changed since (#2299).
+	const never = !i.copiedAt
 	return (
 		<Warning
 			tone="err"
-			title={`${i.name} was not switched`}
+			title={`${i.name} was not ${never ? 'copied' : 'switched'}`}
 			cause={
 				<>
 					<span className="block break-words">{i.detail}</span>
 					<span className="mt-1 block">
-						It is stopped here. Start it on Dokploy again to bring the old one back, or switch it again.
+						{never
+							? 'It still runs on Dokploy. Copy it again, or leave it there.'
+							: 'Switch it again, or start it on Dokploy again to bring the old one back.'}
 					</span>
-					{start.error && <FormError>{start.error.message}</FormError>}
+					<FormError>{(start.error ?? again.error)?.message}</FormError>
 				</>
 			}
 		>
+			{never && (
+				<Button size="sm" disabled={again.isPending || busy(m)} onClick={() => again.mutate()}>
+					Copy it again
+				</Button>
+			)}
 			<Button variant="outline" size="sm" disabled={start.isPending} onClick={() => start.mutate()}>
-				Start it on Dokploy again
+				{never ? 'Leave it on Dokploy' : 'Start it on Dokploy again'}
 			</Button>
 		</Warning>
 	)
@@ -122,12 +135,12 @@ function Switch({ ws, m, onDone }: { ws: string; m: Move; onDone: () => void }) 
 	const [asking, setAsking] = useState(false)
 	const [chosen, setChosen] = useState<string[]>([])
 	const services = m.items.filter((i) => i.serviceId)
-	const can = services.filter((i) => i.state === 'copied' || i.state === 'failed')
+	const can = services.filter((i) => i.state === 'copied' || (i.state === 'failed' && i.copiedAt))
 	const picked = can.filter((i) => chosen.includes(i.id))
 	const n = (s: string) => services.filter((i) => i.state === s).length
 	const undecided = services.length - n('switched') - n('stays')
 	const records = services.flatMap((i) => (i.state === 'switched' ? (i.dns ?? []) : []))
-	const copying = services.some((i) => i.state === 'planned' || i.state === 'copying')
+	const copying = services.some(toCopy)
 	return (
 		<Block
 			title={copying ? 'Copy the data' : 'Switch services'}

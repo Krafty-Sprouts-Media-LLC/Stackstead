@@ -60,7 +60,9 @@ func TestSlot(policies []Policy, loc *time.Location, day time.Time) time.Time {
 	if latest < 0 {
 		return time.Date(day.Year(), day.Month(), day.Day(), 4, 0, 0, 0, loc)
 	}
-	latest += 120 // two hours after the latest daily
+	// Two hours after the latest daily. After 22:00 that is past midnight, so
+	// day's slot is the one that follows the evening before (#2291).
+	latest = (latest + 120) % (24 * 60)
 	return time.Date(day.Year(), day.Month(), day.Day(), latest/60, latest%60, 0, 0, loc)
 }
 

@@ -751,7 +751,7 @@ func (d *Deps) prepare(ctx context.Context, id uuid.UUID) {
 			if err != nil {
 				c.Detail = sentence(err)
 			}
-		case proto.RedisLike(m.Engine):
+		case proto.RedisLike(m.Engine) && m.Points[PartDatabase] != "":
 			res, err := d.restoreJob(ctx, x, &proto.BackupJob{SnapshotID: m.Points[PartDatabase],
 				Into: &proto.RestoreTarget{Database: &proto.DBRef{ServiceID: m.Copy.String(), Engine: m.Engine}}})
 			if err != nil {

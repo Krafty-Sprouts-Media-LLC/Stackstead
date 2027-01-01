@@ -148,6 +148,7 @@ describe('Moving in from Dokploy', () => {
 					items: [
 						item({
 							state: 'failed',
+							copiedAt: '2026-11-18T11:00:00Z',
 							detail:
 								'The two sides differ, so it was not started: shop.public.orders: 412880 on Dokploy, 412871 here',
 						}),
@@ -160,6 +161,37 @@ describe('Moving in from Dokploy', () => {
 		expect(await screen.findByText(/412880 on Dokploy, 412871 here/)).toBeInTheDocument()
 		fireEvent.click(screen.getByRole('button', { name: 'Start it on Dokploy again' }))
 		await waitFor(() => expect(calls.some((c) => c.path === `${M}/items/i1/start-on-dokploy`)).toBe(true))
+	})
+
+	// #2299: it said "Copying" for ever, with no reason and no way on.
+	it('says why a copy could not start, and tries again without making the app twice', async () => {
+		const calls = api(
+			confirmed(move({ projectId: 'p1', error: 'The server has no room.', items: [item()] })),
+			{ [`POST ${M}/copy`]: { body: { copying: true } } },
+		)
+		renderAt('/w1/imports/m1')
+		expect(await screen.findByText('The server has no room.')).toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: 'Copy and compare' }))
+		await waitFor(() => expect(calls.some((c) => c.path === `${M}/copy`)).toBe(true))
+		expect(calls.some((c) => c.path === `${M}/build`)).toBe(false)
+	})
+
+	it('copies one again that never came across, and does not offer to switch it', async () => {
+		const calls = api(
+			confirmed(
+				move({
+					state: 'copying',
+					projectId: 'p1',
+					items: [item({ state: 'failed', detail: 'The disk is full.' })],
+				}),
+			),
+			{ [`POST ${M}/copy`]: { body: { copying: true } } },
+		)
+		renderAt('/w1/imports/m1')
+		expect(await screen.findByRole('article', { name: 'shop-web was not copied' })).toBeInTheDocument()
+		expect(screen.queryByRole('button', { name: 'Choose what to switch' })).not.toBeInTheDocument()
+		fireEvent.click(screen.getByRole('button', { name: 'Copy it again' }))
+		await waitFor(() => expect(calls.find((c) => c.path === `${M}/copy`)?.body).toEqual({ itemIds: ['i1'] }))
 	})
 
 	it('the switch confirmation names what stops and the estimate', async () => {

@@ -177,14 +177,35 @@ func (r *Runner) Switch(ctx context.Context, wsID, moveID uuid.UUID, itemIDs []u
 		}
 	}
 	ok := func(it storedItem) bool { _, bad := failed[it.ID]; return !bad }
+	// end records how each chosen item ended.
+	end := func() error {
+		var errs error
+		for _, it := range picked {
+			if why, bad := failed[it.ID]; bad {
+				s.setState(it.ID, "failed", why, 0)
+				errs = errors.Join(errs, errors.New(it.Name+": "+why))
+				continue
+			}
+			s.setState(it.ID, "switched", "", 0)
+		}
+		return errs
+	}
+	// Until here nothing was stopped: a switch that cannot start says so, and
+	// can be tried again (#2300).
+	giveUp := func(err error) error {
+		for _, it := range going {
+			fail(it, "The switch could not start: "+err.Error()+". Nothing was stopped: it still runs on Dokploy.")
+		}
+		return end()
+	}
 	p, err := s.plan(func(it storedItem) bool { return containsID(ids(going), it.ID) }, map[string]string{})
 	if err != nil {
-		return err
+		return giveUp(err)
 	}
 	if len(p.dbs) > 0 {
 		containers, err := s.containers(func(it storedItem) bool { return containsID(ids(going), it.ID) })
 		if err != nil {
-			return err
+			return giveUp(err)
 		}
 		for i := range p.dbs {
 			if b := p.dbs[i].item.Becomes; b.Alias != "" {
@@ -305,16 +326,7 @@ func (r *Runner) Switch(ctx context.Context, wsID, moveID uuid.UUID, itemIDs []u
 			s.setState(sch.ID, "switched", "", 0)
 		}
 	}
-	var errs error
-	for _, it := range picked {
-		if why, bad := failed[it.ID]; bad {
-			s.setState(it.ID, "failed", why, 0)
-			errs = errors.Join(errs, errors.New(it.Name+": "+why))
-			continue
-		}
-		s.setState(it.ID, "switched", "", 0)
-	}
-	return errs
+	return end()
 }
 
 // gate checks both sides of an item; a difference fails it.

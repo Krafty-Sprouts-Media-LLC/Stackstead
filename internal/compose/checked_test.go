@@ -86,6 +86,23 @@ func TestMergeSettings_FileSaysWhatFollowsAVariable(t *testing.T) {
 	}
 }
 
+// #2292: the entrypoint the file writes now is the one that runs, whether the
+// file cleared it before or cleared it since.
+func TestMergeSettings_EntrypointReplacesACleared(t *testing.T) {
+	cleared, set := services.Defaults(), services.Defaults()
+	cleared.NoEntrypoint = true
+	set.Entrypoint = []string{"/start.sh"}
+	if got := mergeSettings(cleared, set); got.NoEntrypoint || !slices.Equal(got.Entrypoint, set.Entrypoint) {
+		t.Fatalf("cleared, then set: %v, none %v", got.Entrypoint, got.NoEntrypoint)
+	}
+	if got := mergeSettings(set, cleared); !got.NoEntrypoint || len(got.Entrypoint) != 0 {
+		t.Fatalf("set, then cleared: %v, none %v", got.Entrypoint, got.NoEntrypoint)
+	}
+	if got := mergeSettings(set, services.Defaults()); !slices.Equal(got.Entrypoint, set.Entrypoint) {
+		t.Fatalf("not mentioned: %v", got.Entrypoint)
+	}
+}
+
 // Importing the file again keeps the volumes a deploy adopted (#227).
 func TestCheckPlannedKeepsAdopted(t *testing.T) {
 	have := services.Defaults()

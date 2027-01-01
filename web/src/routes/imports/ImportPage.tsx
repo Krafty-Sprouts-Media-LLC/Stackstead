@@ -6,7 +6,7 @@
 // switching back: Dokploy keeps running untouched, and where a domain points is the owner's choice.
 import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
-import { type Grade, type Move, moveQuery, reportURL } from '@/api/imports'
+import { type Grade, type Move, moveQuery, reportURL, toCopy } from '@/api/imports'
 import { FactRows } from '@/components/fact-rows'
 import { Glyph, type GlyphName } from '@/components/glyph'
 import { Go } from '@/components/link'
@@ -34,8 +34,7 @@ export function moveStep(m: Move): number {
 	if (m.state === 'planned') return 1
 	if (settled(m)) return 4
 	// Copying until every service's data is across; then switching.
-	const copying = m.items.some((i) => i.serviceId && (i.state === 'planned' || i.state === 'copying'))
-	return copying ? 2 : 3
+	return m.items.some(toCopy) ? 2 : 3
 }
 
 const mb = (b: number) =>

@@ -81,6 +81,8 @@ export interface Move {
 	createdAt: string
 	hosts: MoveHost[]
 	items: MoveItem[]
+	/** Why the last copy could not start (#2299). */
+	error?: string
 }
 
 export interface DokployProject {
@@ -91,8 +93,16 @@ export interface DokployProject {
 
 const base = (ws: string) => `/api/v1/workspaces/${ws}/imports`
 
-/** A move is busy while anything copies or switches. */
-export const busy = (m?: Move) => !!m?.items.some((i) => i.state === 'copying' || i.state === 'switching')
+/** An item whose data is still to come across. A schedule has none: it waits for its app's switch. */
+export const toCopy = (i: MoveItem) =>
+	!!i.serviceId && (i.state === 'copying' || (i.state === 'planned' && i.becomes !== 'scheduled'))
+
+/** A move is busy while anything copies or switches, and before its first copy begins. */
+export const busy = (m?: Move) =>
+	!!m &&
+	m.items.some(
+		(i) => i.state === 'switching' || i.state === 'copying' || (m.state === 'copying' && toCopy(i)),
+	)
 
 export const movesQuery = (ws: string) =>
 	queryOptions({

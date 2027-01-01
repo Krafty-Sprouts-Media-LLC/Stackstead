@@ -650,6 +650,11 @@ func (s *Scheduler) dropOldGenerations(ctx context.Context, now time.Time) error
 				}
 				s.d.logf("backups: removing an old generation of changes (%s) did not finish: %s", g.ID, msg)
 				_, _ = s.d.Pool.Exec(context.WithoutCancel(ctx), `update pitr_generations set removed_at = null where id = $1`, g.ID)
+				return
+			}
+			// Said only now: until then a restart asks for it again (#2289).
+			if _, err := s.d.Pool.Exec(context.WithoutCancel(ctx), `update pitr_generations set removal_done = true where id = $1`, g.ID); err != nil {
+				s.d.logf("backups: an old generation of changes (%s) was removed, but not recorded so: %v", g.ID, err)
 			}
 		}()
 	}

@@ -254,7 +254,8 @@ func build(ctx context.Context, tx pgx.Tx, d Deps, c actions.Call, m Move, rep R
 		}
 	}
 	envOf := itemEnvs(rep.Items)
-	made := map[string]uuid.UUID{} // Dokploy id -> service
+	made := map[string]uuid.UUID{} // Dokploy id, or a stack's id/part -> service
+	varsOf := map[uuid.UUID][]compose.PlannedVar{}
 	setService := func(key string, id uuid.UUID) error {
 		_, err := tx.Exec(ctx, `update import_items set service_id = $3 where move_id = $1 and key = $2`, m.ID, key, id)
 		return err
@@ -286,10 +287,15 @@ func build(ctx context.Context, tx pgx.Tx, d Deps, c actions.Call, m Move, rep R
 			case "app", "scheduled":
 				ps := compose.PlannedService{Name: stacksteadName(b.Name, 40), Image: b.Image, Tag: b.Tag, Settings: settingsOf(b), Vars: plannedVars(b)}
 				if pass == "scheduled" {
-					parent, ok := made[b.Of]
+					parent, ok := made[b.Of+"/"+b.Part]
+					if !ok {
+						parent, ok = made[b.Of]
+					}
 					if !ok {
 						continue
 					}
+					// It runs with its app's variables and files (#2298).
+					ps.Vars = varsOf[parent]
 					var image, tag string
 					var raw []byte
 					if err := tx.QueryRow(ctx, `select image, tag, settings from services where id = $1`, parent).Scan(&image, &tag, &raw); err != nil {
@@ -305,6 +311,7 @@ func build(ctx context.Context, tx pgx.Tx, d Deps, c actions.Call, m Move, rep R
 					ps.Tag = "latest"
 				}
 				id, err = compose.CreateApp(ctx, tx, d.Box, c.WorkspaceID, env.ID, ps)
+				varsOf[id] = ps.Vars
 			case "compose":
 				var plan compose.ImportPlan
 				plan, err = compose.PlanWith(ctx, []byte(b.ComposeFile), nil, compose.Options{
@@ -315,8 +322,10 @@ func build(ctx context.Context, tx pgx.Tx, d Deps, c actions.Call, m Move, rep R
 					if err != nil {
 						break
 					}
+					part := ps.Name
 					ps.Name = stacksteadName(b.Name+"-"+ps.Name, 40)
 					id, err = compose.CreateApp(ctx, tx, d.Box, c.WorkspaceID, env.ID, ps)
+					made[it.DokployID+"/"+part], varsOf[id] = id, ps.Vars
 				}
 			}
 			if err != nil {

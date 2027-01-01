@@ -218,6 +218,10 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	if err := s.d.recoverBases(ctx); err != nil {
 		return err
 	}
+	// An old generation whose removal was cut off is asked for again (#2289).
+	if _, err := s.d.Pool.Exec(ctx, `update pitr_generations set removed_at = null where removed_at is not null and not removal_done`); err != nil {
+		return err
+	}
 	if err := s.d.cleanLeftoverTests(ctx); err != nil {
 		return err
 	}
