@@ -20,6 +20,7 @@ import { environments } from './environments.mjs'
 import { frame } from './frame.mjs'
 import { home } from './home.mjs'
 import { homeEmpty7 } from './home-empty.mjs'
+import { ids } from './ids.mjs'
 import { activityList, addressList, alertList, appList, backupList, deploymentList } from './lists.mjs'
 import { map7, mapProxy7 } from './map.mjs'
 import { move, moves } from './moves.mjs'
@@ -43,6 +44,7 @@ export const PAGES = [
 	variableNeeds,
 	addresses7,
 	appSettings,
+	ids,
 	wsSettings,
 	serverSettings,
 	controlSettings,

@@ -55,6 +55,7 @@ export const OWNS = {
 		'web/src/routes/alerts/AlertsPage.tsx',
 		'web/src/routes/alerts/ended.tsx',
 	],
+	ids: ['web/src/routes/apps/on-server.tsx', 'web/src/components/code-copy.tsx'],
 	// Metrics and Logs are one page in two orders.
 	logs: DIAGNOSTICS,
 	metrics: DIAGNOSTICS,
@@ -139,10 +140,11 @@ const SPEC_DIR = 'web/e2e/match/'
  * v10-refresh is the owner's later drawing of some of v10's pages (2026-12-23), packed into one file;
  * app-settings is that file with an app's settings drawn again (2026-12-26, #2463), and variables is
  * app-settings with an app's Variables drawn again (2026-12-26, #2478). app-alerts is app-settings with
- * an app's own alerts (2027-01-01, #2530).
+ * an app's own alerts (2027-01-01, #2530), and ids is app-settings with IDs (2026-12-27, #2493).
  */
 const WIDTHS = {
 	'app-alerts': [1440, 1920, 390],
+	ids: [1440, 390],
 	variables: [1440, 1920, 390],
 	v10: [1440, 1920, 390],
 	'v10-refresh': [1440, 1920, 390],
@@ -165,6 +167,7 @@ export const drawingPage = (page) =>
 		'v10-refresh': `v10-refresh/stackstead-v10-refresh.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
 		'app-settings': `app-settings/index.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
 		'app-alerts': `app-alerts/index.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
+		ids: `ids/index.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
 		variables: `variables/index.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
 	})[drawingOf(page)]
 
@@ -292,7 +295,7 @@ function full(pageNames, reason) {
 
 function classify(f, pageNames, owners) {
 	// v10's views share one script namespace: a change there means every page rebuilt to it, and no other.
-	const drawn = f.match(/^redesign\/(v10|v10-refresh|app-settings|app-alerts|variables)\//)?.[1]
+	const drawn = f.match(/^redesign\/(v10|v10-refresh|app-settings|app-alerts|ids|variables)\//)?.[1]
 	if (drawn) {
 		const pages = pageNames.filter((n) => owners[n].drawing === drawn)
 		return pages.length ? { pages } : { skip: true }

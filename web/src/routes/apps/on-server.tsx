@@ -31,7 +31,8 @@ export const onServerQuery = (ws: string, env: string) =>
 		queryFn: () => api<OnServer>(`/api/v1/workspaces/${ws}/environments/${env}/on-server`),
 	})
 
-const HEAD = 'mt-5 mb-1 flex items-baseline justify-between text-ui font-name first:mt-0'
+const HEAD =
+	'mt-5 mb-1 flex items-baseline justify-between text-sec leading-start font-panel tracking-say first:mt-0'
 
 function Row({ what, name, right, hit }: { what: string; name: string; right?: ReactNode; hit?: boolean }) {
 	const row = useRef<HTMLLIElement>(null)
@@ -101,7 +102,9 @@ export function OnServerPanel({
 				</p>
 			) : (
 				<>
-					<h3 className={HEAD}>Running copies</h3>
+					<h3 data-match="has-head" className={HEAD}>
+						Running copies
+					</h3>
 					<ul className="m-0 list-none p-0">
 						{d.copies.map((c) => (
 							<Row
@@ -118,7 +121,7 @@ export function OnServerPanel({
 							</li>
 						)}
 					</ul>
-					<h3 className={HEAD}>
+					<h3 data-match="has-head" className={HEAD}>
 						Files and data
 						{total > 0 && <small className="font-normal text-ink-3 tabular-nums">{gb(total)}</small>}
 					</h3>
@@ -144,11 +147,13 @@ export function OnServerPanel({
 							</li>
 						)}
 					</ul>
-					<h3 className={HEAD}>Network</h3>
+					<h3 data-match="has-head" className={HEAD}>
+						Network
+					</h3>
 					<ul className="m-0 list-none p-0">
 						<Row what="Joins its parts, closed to everyone else" name={d.network} hit={d.network === shows} />
 					</ul>
-					<div className="mt-5.5 rounded-10 bg-fill px-4 py-3.5 text-more">
+					<div data-match="has-how" className="mt-5.5 rounded-10 bg-bg px-4 py-3.5 text-more">
 						<b className="font-name">In the server’s terminal</b>
 						<p className="mt-0.75 mb-1.75 text-ink-2">
 							What it runs carries its name from its next deploy on, so you can list it by name.
