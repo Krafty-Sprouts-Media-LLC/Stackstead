@@ -44,6 +44,10 @@ type ServerFit struct {
 	// BuildsOff is set when builds are turned off on the server, so an app
 	// built from its repository cannot be deployed there (#780).
 	BuildsOff bool `json:"buildsOff"`
+	// AppsOff is set on the control server's own machine until an instance
+	// admin allows apps there: a deploy to it is refused, so nothing is made
+	// for it either (#2505).
+	AppsOff bool `json:"appsOff,omitempty"`
 	// AddressDomain is what follows the part's name in its Stackstead
 	// address on this server: the workspace's app domain, or the server's
 	// IP through sslip.io; "" while the server has no address (#1005).
@@ -72,7 +76,7 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 	}
 	rows, err := q.Query(ctx, `select v.id, v.name, coalesce(v.cpu_count, 0), coalesce(v.mem_total_bytes, 0),
 			coalesce((v.build_limits ->> 'off')::boolean, false), coalesce(v.public_ip, ''), coalesce(v.last_seen_at > now() - make_interval(secs => $2), false), coalesce(v.arch, ''),
-			`+room.Used("v.id")+`
+			v.control_machine and not v.control_apps, `+room.Used("v.id")+`
 		from servers v where v.workspace_id = $1 and v.removed_at is null`, ws, fleet.OfflineAfter.Seconds())
 	if err != nil {
 		return nil, err
@@ -86,7 +90,7 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 		var cpus int
 		var total, used int64
 		var ip, arch string
-		if err := rows.Scan(&f.ID, &f.Name, &cpus, &total, &f.BuildsOff, &ip, &f.Online, &arch, &used); err != nil {
+		if err := rows.Scan(&f.ID, &f.Name, &cpus, &total, &f.BuildsOff, &ip, &f.Online, &arch, &f.AppsOff, &used); err != nil {
 			return nil, err
 		}
 		switch {
@@ -110,10 +114,12 @@ func Fits(ctx context.Context, q db.Querier, ws uuid.UUID, p Proposal) ([]Server
 		// app.create refuses it: it does not fit (#1955). A server that has
 		// not said its processor is read for any, as create does.
 		wrongArch := arch != "" && len(p.platforms) > 0 && !slices.Contains(p.platforms, "linux/"+arch)
-		if wrongArch {
+		if wrongArch || f.AppsOff {
 			f.Fits = false
 		}
 		switch {
+		case f.AppsOff:
+			f.Why = "The control server runs here. An instance admin allows apps on it first, in " + f.Name + "'s Settings, Apps on this machine."
 		case wrongArch:
 			f.Why = fmt.Sprintf("Not this server: the image is built for %s only, and %s is %s.", arches(p.platforms), f.Name, arch)
 		case !f.Online && f.Fits:

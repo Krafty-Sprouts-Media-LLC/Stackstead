@@ -2518,6 +2518,12 @@ type errSwitchNotSent struct{ stepError }
 
 func (e errSwitchNotSent) Unwrap() error { return e.stepError }
 
+// untagged is a tag without the digest a database's is pinned with.
+func untagged(tag string) string {
+	t, _, _ := strings.Cut(tag, "@")
+	return t
+}
+
 // makeLive records what was deployed as live, in tx.
 func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps map[uuid.UUID]ServiceSnapshot, tag string) error {
 	d := r.d
@@ -2564,7 +2570,9 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 			// back. An image built from Git has no tag of its own to keep.
 			var ids []uuid.UUID
 			for _, p := range plans {
-				if !p.Built {
+				// Only a part that took it: a ready-made part of the group, or a
+				// database taken along, keeps its own (#2293).
+				if !p.Built && untagged(snaps[p.Service.ID].Tag) == untagged(tag) {
 					ids = append(ids, p.Service.ID)
 				}
 			}
@@ -2588,10 +2596,14 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 				}
 			}
 			q := `update services set tag = $3, live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`
-			if p.Built || r.req.Trigger == TriggerGit || r.req.limits != nil {
+			s := p.Service
+			stays := s.LiveSettings != nil && s.Tag != s.LiveTag && p.Snapshot.Image == s.LiveImage && untagged(p.Snapshot.Tag) == untagged(s.LiveTag)
+			if p.Built || r.req.Trigger == TriggerGit || r.req.limits != nil || stays {
 				// The registry image and tag stay as they are, for when the
 				// service goes back to its registry; after a database's own
-				// limits deploy, a tag staged for it stays staged (#1034).
+				// limits deploy, a tag staged for it stays staged (#1034), and
+				// so does one staged for a part this deploy gave no new version
+				// (#2294).
 				q = `update services set live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`
 			}
 			if _, err := tx.Exec(ctx, q, d.WorkspaceID, p.Service.ID, p.Snapshot.Tag, p.Snapshot.Image); err != nil {

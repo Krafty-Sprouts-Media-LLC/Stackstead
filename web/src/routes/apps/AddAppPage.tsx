@@ -687,6 +687,7 @@ function fitText(s: ServerFit & { fits: boolean; tight: boolean }, need: number,
 		s.totalMb === 0
 			? `Waiting: ${s.name} has not said yet how much memory it has.`
 			: `Does not fit: ${largest?.name} may use up to ${size(largest?.memoryMb ?? 0)}, more than ${s.name} can give.`
+	if (s.appsOff) return <span className="text-warn-ink">{s.why}</span>
 	// A server not reporting says so first, whatever room it has (#1617).
 	if (s.online === false) {
 		return (
@@ -794,7 +795,8 @@ function Choose({
 	const fits = servers.map((s) => ({
 		...s,
 		// An older control server sends no total: what it sent decides.
-		fits: s.totalMb === undefined ? s.fits : s.totalMb > 0 && canGive(s, largest?.memoryMb ?? 0),
+		fits:
+			!s.appsOff && (s.totalMb === undefined ? s.fits : s.totalMb > 0 && canGive(s, largest?.memoryMb ?? 0)),
 		tight: need > s.freeMb,
 	}))
 	// An app built from Git needs a server that builds (#1014), so it comes first (#1032).
@@ -1010,6 +1012,8 @@ function Choose({
 	const todo = stillOut.length ? (proposal.todo ?? []) : []
 	const chosen = fits.find((s) => s.id === server)
 	// Some server has the room but none of them is reporting (#1617): say so with the numbers.
+	// The control server's own machine is the only one, and takes no apps yet (#2505).
+	const shut = fits.every((s) => s.appsOff) ? fits[0] : undefined
 	const noneOnline = fits.some((s) => s.fits && s.online === false)
 	// The server the person came with cannot fit the app, and another is chosen: say so (fromSrv).
 	// When none fits, "No server fits" below says it all.
@@ -1106,7 +1110,11 @@ function Choose({
 			{go.isPending ? (
 				<Spinner />
 			) : !server ? (
-				'No server has room'
+				shut ? (
+					`Apps are not allowed on ${shut.name} yet`
+				) : (
+					'No server has room'
+				)
 			) : firstFile ? (
 				`${fileName(firstFile.path)} still needs pasting`
 			) : unmakable ? (
@@ -1214,7 +1222,9 @@ function Choose({
 				// Said once, and true: never "ready" while a value is still missing (#803).
 				<p data-match="go-note" className="mt-2 text-center text-note text-ink-3">
 					{!server
-						? 'Add a server, or make its parts smaller.'
+						? shut
+							? 'Allow them in its Settings, or add a server.'
+							: 'Add a server, or make its parts smaller.'
 						: firstFile
 							? 'Paste the files it reads to deploy.'
 							: unmakable
@@ -1435,7 +1445,7 @@ function Choose({
 						lost either way.
 					</p>
 				)}
-				{!firstFit && (
+				{!firstFit && !shut && (
 					<p className="mt-2 text-note text-warn-ink">
 						{noneOnline ? (
 							<>Fits on no server that is online. Lower the parts' memory, or add a bigger server.</>

@@ -13,28 +13,43 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
+// followScan is how often new copies are looked for.
+var followScan = 10 * time.Second
+
 // FollowLogs sends a service's output with send until the returned stop is called.
 func (r *Reconciler) FollowLogs(ctx context.Context, serviceID string, send func(proto.LogLines) error) (stop func()) {
 	ctx, cancel := context.WithCancel(ctx)
 	lines := make(chan proto.LogLine, 256)
 	var mu sync.Mutex
 	following := map[string]bool{}
-	since := time.Now().Add(-15 * time.Minute)
+	sent := map[string]time.Time{} // each copy's last line: one that comes back is read from there
+	began := time.Now().Add(-15 * time.Minute)
 	scan := func() {
 		list, err := r.Driver.List(ctx, serviceID)
 		if err != nil {
 			return
 		}
 		for _, c := range list {
+			// Only one that runs is followed: one still starting, or between
+			// two crashes, is looked at again at the next scan (#2279).
+			if c.State != "running" {
+				continue
+			}
 			mu.Lock()
-			seen := following[c.Name]
+			seen, since := following[c.Name], began
+			if at, ok := sent[c.Name]; ok {
+				since = at.Add(time.Nanosecond)
+			}
 			following[c.Name] = true
 			mu.Unlock()
-			if seen || c.State != "running" {
+			if seen {
 				continue
 			}
 			ch, err := r.Driver.Logs(ctx, c.Name, since, true)
 			if err != nil {
+				mu.Lock()
+				delete(following, c.Name)
+				mu.Unlock()
 				continue
 			}
 			go func(name string) {
@@ -43,6 +58,11 @@ func (r *Reconciler) FollowLogs(ctx context.Context, serviceID string, send func
 					case lines <- l:
 					case <-ctx.Done():
 						return
+					}
+					if !l.At.IsZero() {
+						mu.Lock()
+						sent[name] = l.At
+						mu.Unlock()
 					}
 				}
 				mu.Lock()
@@ -53,7 +73,7 @@ func (r *Reconciler) FollowLogs(ctx context.Context, serviceID string, send func
 	}
 	go func() {
 		scan()
-		tick := time.NewTicker(10 * time.Second)
+		tick := time.NewTicker(followScan)
 		flush := time.NewTicker(200 * time.Millisecond)
 		defer tick.Stop()
 		defer flush.Stop()

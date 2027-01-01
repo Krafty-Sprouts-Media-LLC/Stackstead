@@ -153,6 +153,7 @@ type Reconciler struct {
 	holds      map[string]hold      // service id -> the deploy that holds it
 	images     map[string]bool      // every image a desired version used
 	made       map[string]time.Time // images built or copied here, and when
+	madeMu     sync.Mutex           // held while an image is added to made and saved
 	// leaving are parts this server no longer runs, as they last ran, for how
 	// they are stopped. In memory only.
 	leaving map[string]proto.DesiredService
@@ -228,7 +229,13 @@ func NewReconciler(d Driver, stateDir string) (*Reconciler, error) {
 	}
 	var imgs, foreign, digests []string
 	for name, v := range map[string]any{desiredFile: &r.desired, imagesFile: &imgs, runsFile: &r.runs, madeFile: &r.made, foreignFile: &foreign, ownDigestsFile: &digests} {
-		if err := loadJSON(filepath.Join(stateDir, name), v); err != nil {
+		err := loadJSON(filepath.Join(stateDir, name), v)
+		if errors.Is(err, errDamaged) && (name == madeFile || name == imagesFile || name == ownDigestsFile) {
+			// These only say which images the clean-up may remove: without
+			// them fewer are removed, and the apps still run (#2280).
+			continue
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -286,12 +293,19 @@ func loadJSON(path string, v any) error {
 // (an empty file after a power cut, a disk fault).
 var errDamaged = errors.New("damaged")
 
+// saving is held while a state file is written.
+var saving sync.Mutex
+
 // saveJSON writes atomically (a temporary file, then rename), readable by root only.
 func saveJSON(dir, name string, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
+	// Two writers of one file shared its temporary one, and could leave it
+	// unreadable (#2280).
+	saving.Lock()
+	defer saving.Unlock()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -1283,6 +1297,9 @@ const madeKept = 24 * time.Hour
 // clean-up removes it once no deploy keeps it, a day after it was made: one
 // built for a deploy that never went live is not kept for ever.
 func (r *Reconciler) MadeImage(ref string) {
+	// One at a time, so an older list never lands over a newer one (#2280).
+	r.madeMu.Lock()
+	defer r.madeMu.Unlock()
 	r.mu.Lock()
 	r.images[ref] = true
 	r.made[ref] = r.Now()

@@ -401,13 +401,14 @@ func lockRow(ctx context.Context, tx pgx.Tx, id uuid.UUID) (row, error) {
 	return r, err
 }
 
-// fromOf is the branch the copied-from copy builds repo from, and its
-// server.
+// fromOf is the branch the copied-from copy builds repo from (the copy's own
+// branch, as its deploys from Git read it, #2459), and its server; no branch
+// when none of its parts is built from repo.
 func fromOf(ctx context.Context, q db.Querier, env uuid.UUID, repo int64) (string, *uuid.UUID, error) {
 	var branch string
 	var server *uuid.UUID
-	err := q.QueryRow(ctx, `select coalesce((select s.source->'git'->>'branch' from services s where s.environment_id = e.id and s.source->>'active' = 'git'
-			and (s.source->'git'->>'repoId')::bigint = $2 order by s.created_at, s.id limit 1), ''), e.server_id
+	err := q.QueryRow(ctx, `select case when exists (select 1 from services s where s.environment_id = e.id and s.source->>'active' = 'git'
+			and (s.source->'git'->>'repoId')::bigint = $2) then coalesce(e.git_branch, '') else '' end, e.server_id
 		from environments e where e.id = $1`, env, repo).Scan(&branch, &server)
 	return branch, server, err
 }

@@ -16,9 +16,27 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
+
+// liveBuild is the image built from Git that s runs, as the last deploy that
+// put it live names it with its commit; false for a registry image.
+func liveBuild(ctx context.Context, q db.Querier, s services.Service) (BuiltImage, bool) {
+	var raw []byte
+	if err := q.QueryRow(ctx, `select image_digests from deployments where workspace_id = $1 and $2 = any(service_ids)
+		and status = 'succeeded' and image_digests ? $2::text order by created_at desc limit 1`, s.WorkspaceID, s.ID).Scan(&raw); err != nil {
+		return BuiltImage{}, false
+	}
+	var imgs map[uuid.UUID]BuiltImage
+	if json.Unmarshal(raw, &imgs) != nil {
+		return BuiltImage{}, false
+	}
+	b, ok := imgs[s.ID]
+	b.CheckRunID = 0
+	return b, ok && b.Image == s.LiveImage+":"+s.LiveTag
+}
 
 // RestartWithVariables deploys a part again as it runs now, with its
 // variables read again, and waits for the deploy. A part never deployed has
@@ -35,20 +53,9 @@ func (e *Engine) RestartWithVariables(ctx context.Context, wsID, serviceID uuid.
 	live := ServiceSnapshot{Image: s.LiveImage, Tag: s.LiveTag, Settings: *s.LiveSettings}
 	req := Request{WorkspaceID: wsID, ServiceID: &s.ID, Trigger: TriggerRefresh, Actor: system,
 		rollback: map[uuid.UUID]ServiceSnapshot{s.ID: live}, refresh: true, label: label}
-	// An image built from Git runs as it was built: the last deploy that
-	// put it live names its commit and image.
-	var raw []byte
-	err = e.d.Pool.QueryRow(ctx, `select image_digests from deployments where workspace_id = $1 and $2 = any(service_ids)
-		and status = 'succeeded' and image_digests ? $2::text order by created_at desc limit 1`, wsID, s.ID).Scan(&raw)
-	if err == nil {
-		var imgs map[uuid.UUID]BuiltImage
-		if json.Unmarshal(raw, &imgs) == nil {
-			if b, ok := imgs[s.ID]; ok && b.Image == s.LiveImage+":"+s.LiveTag {
-				b.CheckRunID = 0
-				req.images = map[uuid.UUID]BuiltImage{s.ID: b}
-				req.Commit = b.Commit
-			}
-		}
+	if b, ok := liveBuild(ctx, e.d.Pool, s); ok {
+		req.images = map[uuid.UUID]BuiltImage{s.ID: b}
+		req.Commit = b.Commit
 	}
 	id, err := e.Deploy(ctx, req)
 	if err != nil {

@@ -498,7 +498,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return strings.TrimRight(address.PublicURL(), "/") + "/w/" + ws.String() + "/deployments/" + dep.String()
 		},
 		Logf: logf}).Run(runCtx)
-	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
+	watcher := &registry.Watcher{Pool: pool, Box: box, Client: registry.ClientFromEnv(), Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
 	// Newer database versions within their major, once a day (#710).
 	go (&dbupdates.Checker{Pool: pool, Box: box, Registry: registry.ClientFromEnv(), Logf: logf}).Loop(runCtx)

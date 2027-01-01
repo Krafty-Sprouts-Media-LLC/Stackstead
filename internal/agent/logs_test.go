@@ -7,7 +7,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/agent"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -32,6 +34,41 @@ func TestFollowLogs_SendsEachCopysLines(t *testing.T) {
 		defer mu.Unlock()
 		return got["hello from "+proto.ContainerName(web, 1)] && got["hello from "+proto.ContainerName(web, 2)]
 	})
+}
+
+// #2279: a copy that was still starting, or between two crashes, at the
+// first look is followed once it runs.
+func TestFollowLogs_FollowsACopyThatStartsLater(t *testing.T) {
+	agent.SetFollowScan(t, 20*time.Millisecond)
+	f := newFakeDocker()
+	r := newReconciler(t, f, t.TempDir())
+	web := svc("aaaaaaaa-0000", "web:v1", 1)
+	_ = r.Apply(context.Background(), desired(1, web))
+	name := proto.ContainerName(web, 1)
+	state := func(s string) {
+		f.mu.Lock()
+		f.containers[name].State = s
+		f.mu.Unlock()
+	}
+	state("restarting")
+	got := make(chan string, 8)
+	stop := r.FollowLogs(context.Background(), web.ID, func(ll proto.LogLines) error {
+		for _, l := range ll.Lines {
+			got <- l.Text
+		}
+		return nil
+	})
+	defer stop()
+	time.Sleep(60 * time.Millisecond)
+	state("running")
+	select {
+	case l := <-got:
+		if l != "hello from "+name {
+			t.Fatalf("line %q", l)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no line of a copy that started after the first look")
+	}
 }
 
 // A service writing huge lines must not build a message the control server

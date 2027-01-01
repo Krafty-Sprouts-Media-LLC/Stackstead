@@ -7,6 +7,7 @@ package agent_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"sync"
@@ -26,6 +27,15 @@ type importDocker struct {
 	shotIn  [][]byte
 	shotOut string
 	loaded  []byte
+	// execFail makes a program end at once with these words, reading nothing.
+	execFail map[string]string
+}
+
+func (d *importDocker) ExecIn(ctx context.Context, name string, cmd []string, stdin io.Reader, stdout io.Writer) (string, error) {
+	if why, ok := d.execFail[cmd[0]]; ok {
+		return why, errors.New("exit status 1")
+	}
+	return d.dbDocker.ExecIn(ctx, name, cmd, stdin, stdout)
 }
 
 func (d *importDocker) RunOnce(_ context.Context, o docker.OneShot, stdin io.Reader, stdout io.Writer) (string, error) {
@@ -111,6 +121,34 @@ func TestPostgresCopyStreamsEachDatabase(t *testing.T) {
 	}
 	if !strings.Contains(created, `"analytics"`) || strings.Contains(created, `"shop"`) {
 		t.Fatalf("databases created: %q", created)
+	}
+}
+
+// #2278: a pg_restore that ends early says why, at once, however much of the
+// dump is left: the copy waited for its time limit, and named a closed pipe.
+func TestPostgresCopySaysWhyTheRestoreStopped(t *testing.T) {
+	for _, size := range []int{1000, 10 << 20} {
+		r, d, w := newImportWorld(t, func(cmd string) (string, int) {
+			switch {
+			case strings.Contains(cmd, "pg_dumpall"):
+				return "CREATE ROLE shop;\n", 0
+			case strings.Contains(cmd, "datname"):
+				return "shop\n", 0
+			case strings.Contains(cmd, "pg_dump"):
+				return strings.Repeat("x", size), 0
+			}
+			return "", 1
+		})
+		d.execOut = func(cmd []string) (string, bool) { return "", cmd[0] == "psql" }
+		d.execFail = map[string]string{"pg_restore": "could not extend file: No space left on device"}
+		began := time.Now()
+		res, _ := copyJob(r, w, proto.ImportItem{ID: "pg", Kind: "postgres", Container: "db-z9.1.abc", User: "shop", DBName: "shop", Into: "db1"})
+		if res.OK || !strings.Contains(res.Message, "loading the database shop: could not extend file") {
+			t.Fatalf("%d bytes: %v %s", size, res.OK, res.Message)
+		}
+		if took := time.Since(began); took > 20*time.Second {
+			t.Fatalf("%d bytes: took %s", size, took)
+		}
 	}
 }
 

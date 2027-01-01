@@ -93,6 +93,28 @@ func TestFitsSaysWhenBuildsAreOff(t *testing.T) {
 	}
 }
 
+// #2505: the control server's own machine takes an app only once an instance
+// admin allowed it, and says so before anything is made.
+func TestFitsSaysWhenAppsAreOff(t *testing.T) {
+	ctx := context.Background()
+	pool := dbtest.New(t)
+	ws, _ := tenancy.NewStore(pool).CreateWorkspace(ctx, pool, "W")
+	id := uuid.New()
+	if _, err := pool.Exec(ctx, `insert into servers (id, workspace_id, name, cpu_count, mem_total_bytes, last_seen_at, control_machine)
+		values ($1, $2, 'main-01', 2, $3, now(), true)`, id, ws.ID, 4096*mb); err != nil {
+		t.Fatal(err)
+	}
+	for _, allowed := range []bool{false, true} {
+		if _, err := pool.Exec(ctx, `update servers set control_apps = $2 where id = $1`, id, allowed); err != nil {
+			t.Fatal(err)
+		}
+		fs, err := Fits(ctx, pool, ws.ID, Proposal{Name: "A", Parts: []Part{{MemoryMB: 256}}})
+		if err != nil || len(fs) != 1 || fs[0].Fits != allowed || fs[0].AppsOff == allowed || !allowed && !strings.Contains(fs[0].Why, "main-01's Settings") {
+			t.Fatalf("allowed %v: %+v, %v", allowed, fs, err)
+		}
+	}
+}
+
 // #1005: each server says what follows the part's name in its address, so
 // Add an app shows the real address; and the names already taken.
 func TestFitsSayTheAddress(t *testing.T) {

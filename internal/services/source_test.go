@@ -574,6 +574,32 @@ func TestSetSource_PastedTagMovesToVersion(t *testing.T) {
 	}
 }
 
+// #2306: a list sent replaces the stored one: an entry has what it says, not
+// what the one in its place had. What only a deploy says of a volume stays.
+func TestUpdateSettings_AListSentIsReadAlone(t *testing.T) {
+	f := sourceSetup(t)
+	dev := as(tenancy.RoleDeveloper)
+	kept := strings.Repeat("a", 64)
+	if _, err := f.pool.Exec(context.Background(), `update services set settings = settings || jsonb_build_object(
+		'volumes', jsonb_build_array(jsonb_build_object('name', 'a', 'path', '/a', 'readOnly', true), jsonb_build_object('name', 'b', 'path', '/b'),
+			jsonb_build_object('name', $2::text, 'path', '/data', 'image', true, 'adopted', true)),
+		'ports', '[{"host":53,"container":53,"proto":"udp"},{"host":8081,"container":80}]'::jsonb) where id = $1`, f.svc, kept); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(dev, "service.update_settings", map[string]any{"serviceId": f.svc, "settings": map[string]any{
+		"volumes": []map[string]any{{"name": "b", "path": "/b"}, {"name": kept, "path": "/data"}},
+		"ports":   []map[string]any{{"host": 8081, "container": 80}}}}); err != nil {
+		t.Fatal(err)
+	}
+	s := f.get(f.svc).Settings
+	if len(s.Volumes) != 2 || s.Volumes[0].Name != "b" || s.Volumes[0].ReadOnly || !s.Volumes[1].Image || !s.Volumes[1].Adopted {
+		t.Fatalf("volumes = %+v", s.Volumes)
+	}
+	if len(s.Ports) != 1 || s.Ports[0].Proto == "udp" {
+		t.Fatalf("ports = %+v", s.Ports)
+	}
+}
+
 // #887: the dashboard's Image field saves through the settings, so a pasted
 // tag is moved there too.
 func TestUpdateSettings_PastedTagMovesToVersion(t *testing.T) {

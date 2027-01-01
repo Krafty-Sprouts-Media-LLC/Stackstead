@@ -3,6 +3,7 @@ package apps
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -124,12 +125,19 @@ func healthOf(words []string) *services.Health {
 	if strings.EqualFold(words[0], "CMD") || strings.EqualFold(words[0], "CMD-SHELL") {
 		words = words[1:]
 	}
-	cmd := strings.Join(words, " ")
-	if strings.HasPrefix(cmd, "[") {
-		cmd = strings.NewReplacer(`[`, "", `]`, "", `"`, "", ",", " ").Replace(cmd)
+	cmd := strings.TrimSpace(strings.Join(words, " "))
+	// The JSON form is the program and its words; the other is a shell's
+	// line, run by one when it needs it (#2286).
+	var argv []string
+	if strings.HasPrefix(cmd, "[") && json.Unmarshal([]byte(cmd), &argv) != nil {
+		argv = nil
 	}
+	if argv != nil {
+		cmd = strings.Join(argv, " ")
+	}
+	line := cmd
 	cmd, _, _ = strings.Cut(cmd, "||")
-	cmd = strings.TrimSpace(cmd)
+	cmd = strings.Trim(cmd, `"' `)
 	if m := urlRe.FindString(cmd); m != "" {
 		if u, err := url.Parse(m); err == nil {
 			h := &services.Health{Kind: "http", Path: u.Path}
@@ -140,8 +148,24 @@ func healthOf(words []string) *services.Health {
 			return h
 		}
 	}
-	return &services.Health{Kind: "exec", Command: strings.Fields(cmd)}
+	switch {
+	case len(argv) > 0:
+		return &services.Health{Kind: "exec", Command: argv}
+	case line == "":
+		return nil
+	}
+	// "|| exit 1" says only what a failed check is anyway.
+	if plain := strings.TrimSpace(exitOne.ReplaceAllString(line, "")); !strings.ContainsAny(plain, shellMeta) {
+		return &services.Health{Kind: "exec", Command: strings.Fields(plain)}
+	}
+	return &services.Health{Kind: "exec", Command: []string{"sh", "-c", line}}
 }
+
+// shellMeta are the characters only a shell understands, and exitOne the
+// usual end of a health check.
+const shellMeta = "|&;<>()$`\\\"'*?[]{}~#=!"
+
+var exitOne = regexp.MustCompile(`\|\|\s*exit\s+1\s*$`)
 
 // envLine is one variable in an example file.
 type envLine struct {
