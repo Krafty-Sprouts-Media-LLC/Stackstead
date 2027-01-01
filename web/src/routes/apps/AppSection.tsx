@@ -16,6 +16,7 @@ import { Section } from '@/components/section'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { AddEnvironmentPanel } from '@/routes/apps/AddEnvironment'
+import { AppAlerts } from '@/routes/apps/AppAlerts'
 import { AppDatabase } from '@/routes/apps/AppDatabase'
 import { AppDeployments } from '@/routes/apps/AppDeployments'
 import { AppDiagnostics } from '@/routes/apps/AppDiagnostics'
@@ -38,6 +39,7 @@ import { atLeast, useCurrentWorkspace } from '@/workspace'
 /** An app's tabs other than its Overview (the v6 drawing apps.js APP_TABS). Backups are on the Backups page, each app's line opening in place. */
 export const APP_SECTIONS = [
 	'deployments',
+	'alerts',
 	'environments',
 	'metrics',
 	'logs',
@@ -55,6 +57,7 @@ type Tab = Exclude<ProjectSection, 'services'>
 /** The tabs that are a tool of their own (redesign/v10 .toolhead82): the page's name is the heading (#2046 step 4b). */
 const TOOLS: Partial<Record<Tab, string>> = {
 	deployments: 'Deployments',
+	alerts: 'Alerts',
 	environments: 'Environments',
 	metrics: 'Metrics',
 	logs: 'Logs',
@@ -71,6 +74,7 @@ const V7_TABS = new Set<string>([
 	// Environments is v10's since #2046 step 4a, at the page's full width too.
 	'environments',
 	'deployments',
+	'alerts',
 	'logs',
 	'metrics',
 	'variables',
@@ -252,6 +256,8 @@ function AppSectionView({
 						<ScheduledRuns parts={servicesOf(current, false).filter((x) => x.kind === 'app')} />
 					</div>
 				)}
+				{/* One of its own for each copy: the filters and the story are that copy's. */}
+				{section === 'alerts' && <AppAlerts key={current?.id} p={p} env={current} />}
 				{section === 'environments' && (
 					<div className="grid grid-cols-1 gap-5">
 						<AppEnvironments

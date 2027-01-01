@@ -653,6 +653,45 @@ func TestGateShutTooLongIsSaid(t *testing.T) {
 	}
 }
 
+// A message about an app opens this alert on the app's own Alerts page, when
+// it begins and when it ends; one about a server keeps its own link (#2530).
+func TestMessageOpensItsAppsAlerts(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	if err := w.e.Raise(ctx, alerts.Alert{WorkspaceID: &w.ws, Kind: alerts.KindOOMKill, SubjectKind: "service", SubjectID: w.svc, Name: "shop-web",
+		Severity: alerts.Outage, Title: "Out of memory: shop-web", What: "x", Link: "/w/x/elsewhere"}); err != nil {
+		t.Fatal(err)
+	}
+	w.deliver(t)
+	if err := w.e.Clear(ctx, &w.ws, alerts.KindOOMKill, w.svc); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.e.Raise(ctx, alerts.Alert{WorkspaceID: &w.ws, Kind: alerts.KindDiskFull, SubjectKind: "server", SubjectID: uuid.New(), Name: "main-01",
+		Severity: alerts.Outage, Title: "Disk full: main-01", What: "x", Link: "/w/x/servers/s"}); err != nil {
+		t.Fatal(err)
+	}
+	w.deliver(t)
+	var app, id uuid.UUID
+	var env string
+	if err := w.pool.QueryRow(ctx, `select e.project_id, e.name, (select id from alerts where subject_id = s.id) from services s
+		join environments e on e.id = s.environment_id where s.id = $1`, w.svc).Scan(&app, &env, &id); err != nil {
+		t.Fatal(err)
+	}
+	want := "/w/" + w.ws.String() + "/projects/" + app.String() + "/alerts?alert=" + id.String() + "&env=" + env
+	var ofApp, ofServer int
+	for _, m := range w.rec.sent {
+		if strings.HasSuffix(m.Link, want) {
+			ofApp++
+		}
+		if strings.HasSuffix(m.Link, "/w/x/servers/s") {
+			ofServer++
+		}
+	}
+	if ofApp != 2 || ofServer != 1 {
+		t.Fatalf("sent %+v, want two links to %s and the server's own", w.rec.sent, want)
+	}
+}
+
 // Several apps have a part of the same name: the message's first line says
 // which app, and which copy when it is not production (#2514).
 func TestMessageNamesItsApp(t *testing.T) {

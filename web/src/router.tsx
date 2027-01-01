@@ -377,7 +377,10 @@ const projectSectionRoute = createRoute({
 		from?: string
 		to?: string
 		roll?: string
+		alert?: string
 	} => ({
+		// Alerts open on this one, as a message names it (#2530).
+		alert: str(s.alert),
 		env: str(s.env),
 		part: str(s.part),
 		sec: str(s.sec),

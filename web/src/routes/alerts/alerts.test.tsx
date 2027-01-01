@@ -559,7 +559,7 @@ describe('Alerts', () => {
 		expect(screen.getByText(/fixed numbers \(3 seconds, 5% failing\)/)).toBeInTheDocument()
 	})
 
-	it('Resolved lists what ended in the last 7 days and how long it lasted, on the same page', async () => {
+	it('Resolved lists what ended and how long it lasted, on the same page (#2530: 90 days, not 7)', async () => {
 		api('owner', {
 			[`GET ${W}/alerts?state=open`]: { body: { alerts: [] } },
 			[`GET ${W}/alerts?state=resolved`]: {
@@ -582,11 +582,34 @@ describe('Alerts', () => {
 			},
 		})
 		renderAt('/w1/alerts')
-		await userEvent.click(await screen.findByRole('radio', { name: 'Resolved · 1' }))
+		await userEvent.click(await screen.findByRole('radio', { name: 'Resolved · 2' }))
 		const ended = await screen.findByRole('region', { name: 'Resolved alerts' })
-		expect(await within(ended).findByText('Stopped: shop-web')).toBeInTheDocument()
-		expect(within(ended).getByText(/Lasted 12 minutes\./)).toBeInTheDocument()
-		expect(within(ended).queryByText('Stopped: old-web')).not.toBeInTheDocument()
+		expect(
+			await within(ended).findByRole('button', { name: /Stopped: shop-web.*lasted 12 min$/ }),
+		).toBeVisible()
+		expect(within(ended).getByRole('button', { name: /Stopped: old-web.*lasted 24 h$/ })).toBeVisible()
+	})
+
+	it('shows one app’s alerts alone when it is chosen (#2530)', async () => {
+		const project = (id: string, name: string) => ({ id, name, createdAt: '', environments: [] })
+		api('owner', {
+			[`GET ${W}/projects`]: { body: { projects: [project('p1', 'Shop'), project('p2', 'Blog')] } },
+			[`GET ${W}/alerts?state=open`]: {
+				body: {
+					alerts: [
+						alert({ projectId: 'p1' }),
+						alert({ id: 'a3', title: 'Stopped: blog-web', projectId: 'p2' }),
+					],
+				},
+			},
+		})
+		renderAt('/w1/alerts')
+		await problem('Stopped: shop-web')
+		await screen.findByRole('option', { name: 'Blog' })
+		await userEvent.selectOptions(screen.getByRole('combobox', { name: 'App' }), 'Blog')
+		expect(await problem('Stopped: blog-web')).toBeInTheDocument()
+		expect(screen.queryByRole('article', { name: 'Stopped: shop-web' })).not.toBeInTheDocument()
+		expect(screen.getByRole('radio', { name: 'Open · 1' })).toBeInTheDocument()
 	})
 
 	it('draws nothing it has not built: no Waiting for your OK, no Coming soon', async () => {

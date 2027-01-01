@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -336,5 +337,143 @@ func TestAlertSkipReasonNamesNoHiddenApp(t *testing.T) {
 	got := text(dev)
 	if strings.Contains(got, hidden+"'s") || !strings.Contains(got, "another app's database base backup") {
 		t.Fatalf("limited developer reads: %s", got)
+	}
+}
+
+// ended resolves an open alert and moves it to began days ago, for minutes.
+func (e *env) ended(t *testing.T, name string, began time.Time, minutes int) string {
+	t.Helper()
+	var id string
+	if err := e.deps.Pool.QueryRow(context.Background(), `update alerts set state = 'resolved', opened_at = $2, resolved_at = $2::timestamptz + make_interval(mins => $3)
+		where name = $1 and state = 'open' returning id::text`, name, began, minutes).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// An app's own alerts (#2530): those of its parts, its addresses, its limits
+// and the server it runs on; never another app's.
+func TestAlertsOfOneApp(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	ctx := context.Background()
+	proj, env, svc, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	_, other := e.do(c, "POST", base+"/projects", map[string]any{"name": "Other"})
+	otherID := other["id"].(string)
+	var server string
+	_ = e.deps.Pool.QueryRow(ctx, `select server_id::text from environments where id = $1`, env).Scan(&server)
+	otherEnv, otherSvc, limit, away := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`insert into servers (id, workspace_id, name) values ($1, $2, 'away-01')`, []any{away, ws}},
+		{`insert into environments (id, workspace_id, project_id, name, server_id) values ($1, $2, $3, 'production', $4)`, []any{otherEnv, ws, otherID, away}},
+		{`insert into services (id, workspace_id, environment_id, kind, name, image) values ($1, $2, $3, 'app', 'theirs', 'nginx')`, []any{otherSvc, ws, otherEnv}},
+		{`insert into limits (id, workspace_id, project_id, environment_id, measure, direction, value, minutes, level) values ($1, $2, $3, $4, 'cpu_pct', 'above', 80, 5, 'today')`, []any{limit, ws, proj, env}},
+	} {
+		if _, err := e.deps.Pool.Exec(ctx, q.sql, q.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	// The same trouble three times, the last still open.
+	for _, d := range []int{40, 20, 5} {
+		e.raise(t, ws, alerts.KindStopped, "service", svc, "web")
+		e.ended(t, "web", now.AddDate(0, 0, -d), 12)
+	}
+	e.raise(t, ws, alerts.KindStopped, "service", svc, "web")
+	e.raise(t, ws, alerts.KindLimit, "limit", limit, "its limit")
+	e.raise(t, ws, alerts.KindServerSilent, "server", server, "its server")
+	e.raise(t, ws, alerts.KindStopped, "service", otherSvc, "theirs")
+	e.raise(t, ws, alerts.KindServerSilent, "server", away, "away-01")
+
+	_, out := e.do(c, "GET", base+"/alerts?state=open&project="+proj, nil)
+	got := alertNames(out)
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"its limit", "its server", "web"}) {
+		t.Fatalf("open alerts of the app = %v", got)
+	}
+	_, out = e.do(c, "GET", base+"/alerts?state=resolved&project="+proj+"&env="+env, nil)
+	list := out["alerts"].([]any)
+	if len(list) != 3 {
+		t.Fatalf("ended alerts of the app = %v", alertNames(out))
+	}
+	// How often in the 30 days up to each, newest first: the one 40 days ago is out of the second's.
+	for i, want := range []float64{2, 2, 1} {
+		if a := list[i].(map[string]any); a["times"] != want || a["projectId"] != proj || a["environmentId"] != env {
+			t.Errorf("ended %d = times %v, project %v, want %v times", i, a["times"], a["projectId"], want)
+		}
+	}
+	if _, out := e.do(c, "GET", base+"/alerts?state=resolved&project="+proj+"&env="+otherEnv, nil); len(out["alerts"].([]any)) != 0 {
+		t.Errorf("another copy's alerts = %v", alertNames(out))
+	}
+
+	// Someone who may not see the app learns nothing of it, its limit included.
+	dev, devID := e.join(c, ws, "dev@example.com", "developer")
+	if code, out := e.do(c, "PUT", base+"/members/"+devID+"/projects", map[string]any{"projectIds": []string{otherID}}); code != 200 {
+		t.Fatalf("set projects = %d %v", code, out)
+	}
+	if _, out := e.do(dev, "GET", base+"/alerts?state=open&project="+proj, nil); len(out["alerts"].([]any)) != 0 {
+		t.Errorf("a hidden app's alerts = %v", alertNames(out))
+	}
+	if _, out := e.do(dev, "GET", base+"/alerts?state=open", nil); slices.Contains(alertNames(out), "its limit") {
+		t.Errorf("a hidden app's limit is listed: %v", alertNames(out))
+	}
+	if code, _ := e.do(c, "GET", base+"/alerts?project=nonsense", nil); code != 404 {
+		t.Errorf("a project that is none = %d, want 404", code)
+	}
+}
+
+// One alert's story (#2530): when it began, who was told, and how it ended.
+func TestAlertStory(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	ctx := context.Background()
+	_, _, svc, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	ch := uuid.NewString()
+	if _, err := e.deps.Pool.Exec(ctx, `insert into notification_channels (id, workspace_id, kind, name, config, is_on) values ($1, $2, 'telegram', 'Ops', '{}', true)`, ch, ws); err != nil {
+		t.Fatal(err)
+	}
+	e.raise(t, ws, alerts.KindStopped, "service", svc, "web")
+	if _, err := e.deps.Pool.Exec(ctx, `update notification_outbox set sent_at = now() where channel_id = $1`, ch); err != nil {
+		t.Fatal(err)
+	}
+	w := uuid.MustParse(ws)
+	if err := e.deps.Alerts.Clear(ctx, &w, alerts.KindStopped, uuid.MustParse(svc)); err != nil {
+		t.Fatal(err)
+	}
+	_, out := e.do(c, "GET", base+"/alerts?state=resolved", nil)
+	id := out["alerts"].([]any)[0].(map[string]any)["id"].(string)
+
+	code, one := e.do(c, "GET", base+"/alerts/"+id, nil)
+	if code != 200 || one["alert"].(map[string]any)["name"] != "web" {
+		t.Fatalf("one alert = %d %v", code, one)
+	}
+	var steps []string
+	for _, x := range one["story"].([]any) {
+		steps = append(steps, x.(map[string]any)["step"].(string))
+	}
+	if !slices.Equal(steps, []string{"began", "told", "ended"}) {
+		t.Fatalf("story = %v", one["story"])
+	}
+	if told := one["story"].([]any)[1].(map[string]any); told["text"] != "Ops" {
+		t.Errorf("told = %v", told)
+	}
+	if ended := one["story"].([]any)[2].(map[string]any); !strings.Contains(ended["text"].(string), "back after") {
+		t.Errorf("ended = %v", ended)
+	}
+
+	// Another workspace, or someone who may not see the app, is told there is none.
+	_, other := e.do(c, "POST", base+"/projects", map[string]any{"name": "Other"})
+	dev, devID := e.join(c, ws, "dev@example.com", "developer")
+	e.do(c, "PUT", base+"/members/"+devID+"/projects", map[string]any{"projectIds": []string{other["id"].(string)}})
+	if code, _ := e.do(dev, "GET", base+"/alerts/"+id, nil); code != 404 {
+		t.Errorf("a hidden app's alert = %d, want 404", code)
+	}
+	if code, _ := e.do(c, "GET", base+"/alerts/"+uuid.NewString(), nil); code != 404 {
+		t.Errorf("no such alert = %d, want 404", code)
 	}
 }

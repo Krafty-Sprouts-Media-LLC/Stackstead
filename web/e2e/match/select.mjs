@@ -49,6 +49,12 @@ export const OWNS = {
 	// Overview, map and map-proxy are one URL and one grid (the map checks on-screen position).
 	overview: OVERVIEW,
 	deployments: DEPLOYMENTS,
+	// An app's alerts and the workspace's share the open problem and the rows that ended.
+	'app-alerts': [
+		'web/src/routes/apps/AppAlerts.tsx',
+		'web/src/routes/alerts/AlertsPage.tsx',
+		'web/src/routes/alerts/ended.tsx',
+	],
 	// Metrics and Logs are one page in two orders.
 	logs: DIAGNOSTICS,
 	metrics: DIAGNOSTICS,
@@ -101,7 +107,7 @@ export const OWNS = {
 	// app-list.tsx draws Home's panel too, so it is nobody's.
 	apps: ['web/src/routes/apps/AppsPage.tsx'],
 	'deployment-list': ['web/src/routes/deployments/DeploymentsPage.tsx'],
-	alerts: ['web/src/routes/alerts/AlertsPage.tsx'],
+	alerts: ['web/src/routes/alerts/AlertsPage.tsx', 'web/src/routes/alerts/ended.tsx'],
 	activity: ['web/src/routes/activity/ActivityPage.tsx'],
 	'address-list': ['web/src/routes/addresses/AddressesPage.tsx', 'web/src/routes/addresses/Checkins.tsx'],
 	backups: [
@@ -132,9 +138,11 @@ const SPEC_DIR = 'web/e2e/match/'
  * The drawings a page can be compared with, and the widths each is reviewed at. v10 draws phones too.
  * v10-refresh is the owner's later drawing of some of v10's pages (2026-12-23), packed into one file;
  * app-settings is that file with an app's settings drawn again (2026-12-26, #2463), and variables is
- * app-settings with an app's Variables drawn again (2026-12-26, #2478).
+ * app-settings with an app's Variables drawn again (2026-12-26, #2478). app-alerts is app-settings with
+ * an app's own alerts (2027-01-01, #2530).
  */
 const WIDTHS = {
+	'app-alerts': [1440, 1920, 390],
 	variables: [1440, 1920, 390],
 	v10: [1440, 1920, 390],
 	'v10-refresh': [1440, 1920, 390],
@@ -156,6 +164,7 @@ export const drawingPage = (page) =>
 		v10: `v10/index.html?now=1${process.env.THEME === 'dark' ? '&theme=dark' : ''}`,
 		'v10-refresh': `v10-refresh/stackstead-v10-refresh.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
 		'app-settings': `app-settings/index.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
+		'app-alerts': `app-alerts/index.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
 		variables: `variables/index.html${process.env.THEME === 'dark' ? '?theme=dark' : ''}`,
 	})[drawingOf(page)]
 
@@ -283,7 +292,7 @@ function full(pageNames, reason) {
 
 function classify(f, pageNames, owners) {
 	// v10's views share one script namespace: a change there means every page rebuilt to it, and no other.
-	const drawn = f.match(/^redesign\/(v10|v10-refresh|app-settings|variables)\//)?.[1]
+	const drawn = f.match(/^redesign\/(v10|v10-refresh|app-settings|app-alerts|variables)\//)?.[1]
 	if (drawn) {
 		const pages = pageNames.filter((n) => owners[n].drawing === drawn)
 		return pages.length ? { pages } : { skip: true }

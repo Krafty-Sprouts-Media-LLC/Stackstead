@@ -6,12 +6,14 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/backups"
@@ -29,6 +31,7 @@ func (s *server) mountAlerts(h func(string, http.HandlerFunc)) {
 	base := "/api/v1/workspaces/{ws}"
 	h("GET "+base+"/alerts", ws(s.listAlerts))
 	h("GET "+base+"/alerts/count", ws(s.alertCount))
+	h("GET "+base+"/alerts/{id}", ws(s.getAlert))
 	h("POST "+base+"/alerts/{id}/snooze", act("alert.snooze", id))
 	h("POST "+base+"/alerts/mute", act("alert.mute", nil))
 	h("DELETE "+base+"/alerts/mute", act("alert.unmute", nil))
@@ -48,51 +51,157 @@ func (s *server) visible(r *http.Request) (bool, []uuid.UUID, error) {
 }
 
 // alertScope joins an alert to the project it is about, if any: a service,
-// a check of a service, or a check-in on a service. Alerts about no project
-// (servers, storages) are for everyone in the workspace.
+// a check of a service, a check-in on a service, or a limit set on an app.
+// Alerts about no project (servers, storages) are for everyone in the workspace.
 const alertScope = `from alerts a
 	left join uptime_checks uc on a.subject_kind = 'check' and uc.id = a.subject_id
 	left join checkins ck on a.subject_kind = 'checkin' and ck.id = a.subject_id
 	left join services sv on sv.id = case when a.subject_kind = 'service' then a.subject_id else coalesce(uc.service_id, ck.service_id) end
-	left join environments en on en.id = sv.environment_id
+	left join limits lm on a.subject_kind = 'limit' and lm.id = a.subject_id
+	left join environments en on en.id = coalesce(sv.environment_id, lm.environment_id)
 	left join ai_requests ar on a.subject_kind = 'ai-request' and ar.id = a.subject_id
 	where a.workspace_id = $1 and ($2::bool or (ar.id is null and en.project_id is null) or en.project_id = any($3) or ar.project_id = any($3))`
 
+// alertsKept is how far back alerts that ended are listed.
+const alertsKept = 90 * 24 * time.Hour
+
+// alertFilter narrows the alerts read.
+type alertFilter struct {
+	state string // open or resolved; empty for either
+	limit int
+	// project and env keep one app's alerts (#2530): of its parts, addresses,
+	// check-ins and limits, and of the server it runs on, which hit it too.
+	project, env *uuid.UUID
+	id           *uuid.UUID // this one alone
+}
+
 func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := alertFilter{state: "open"}
+	if q.Get("state") == "resolved" {
+		f.state = "resolved"
+	}
+	f.limit, _ = strconv.Atoi(q.Get("limit"))
+	for name, to := range map[string]**uuid.UUID{"project": &f.project, "env": &f.env} {
+		if raw := q.Get(name); raw != "" {
+			id, err := uuid.Parse(raw)
+			if err != nil {
+				WriteError(w, errNotFound, s.Logf)
+				return
+			}
+			*to = &id
+		}
+	}
+	list, err := s.readAlerts(r, f)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"alerts": list})
+}
+
+// alertStep is one moment of an alert's story.
+type alertStep struct {
+	At   time.Time `json:"at"`
+	Step string    `json:"step"` // began, told, ended
+	Text string    `json:"text"`
+}
+
+// getAlert is one alert with its story (#2530): when it began, which channels
+// were told (messages are kept 30 days), and how it ended.
+func (s *server) getAlert(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	list, err := s.readAlerts(r, alertFilter{id: &id})
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if len(list) == 0 {
+		WriteError(w, errNotFound, s.Logf)
+		return
+	}
+	a, ctx, ws := list[0], r.Context(), workspaceFrom(r)
+	story := []alertStep{{At: a["openedAt"].(time.Time), Step: "began", Text: a["what"].(string)}}
+	var toldAt *time.Time
+	var told string
+	if err := s.Pool.QueryRow(ctx, `select min(o.sent_at), coalesce(string_agg(distinct c.name, ', '), '') from notification_outbox o
+		join notification_channels c on c.id = o.channel_id where o.alert_id = $1 and o.role = 'opened' and o.sent_at is not null`, id).Scan(&toldAt, &told); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	if toldAt != nil {
+		story = append(story, alertStep{At: *toldAt, Step: "told", Text: told})
+	}
+	if ended, _ := a["resolvedAt"].(*time.Time); ended != nil {
+		var how string
+		all, ids, err := s.visible(r)
+		if err != nil {
+			WriteError(w, err, s.Logf)
+			return
+		}
+		// A grouped alert's own words may name apps this person cannot see.
+		if all || a["kind"] != alerts.KindBackupGroup {
+			err = s.Pool.QueryRow(ctx, `select summary from activity where workspace_id = $1 and action = 'alert.resolved' and target_id = $2 and detail ->> 'alert' = $3
+				order by id desc limit 1`, ws, a["subjectId"].(uuid.UUID).String(), id.String()).Scan(&how)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				WriteError(w, err, s.Logf)
+				return
+			}
+			names, err := backups.VisibleNames(ctx, s.Pool, ws, all, ids)
+			if err != nil {
+				WriteError(w, err, s.Logf)
+				return
+			}
+			how = backups.HideHolder(how, names)
+		}
+		story = append(story, alertStep{At: *ended, Step: "ended", Text: how})
+	}
+	writeJSON(w, 200, map[string]any{"alert": a, "story": story})
+}
+
+// readAlerts reads the alerts a person may see that f keeps: open ones worst
+// first, ended ones newest first.
+func (s *server) readAlerts(r *http.Request, f alertFilter) ([]map[string]any, error) {
+	list := []map[string]any{}
 	all, ids, err := s.visible(r)
 	if err != nil {
-		WriteError(w, err, s.Logf)
-		return
+		return nil, err
 	}
-	state := r.URL.Query().Get("state")
-	if state != "resolved" {
-		state = "open"
+	if f.project != nil && !all && !slices.Contains(ids, *f.project) {
+		return list, nil // not even its server's alerts: that would say where it runs
 	}
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 500 {
-		limit = 200
+	if f.limit <= 0 || f.limit > 500 {
+		f.limit = 200
 	}
 	order := `case a.severity when 'outage' then 0 when 'action' then 1 else 2 end, a.opened_at desc`
-	if state == "resolved" {
+	if f.state == "resolved" {
 		order = `a.resolved_at desc`
 	}
+	// times is how often this trouble of this subject came in the 30 days up to it.
 	rows, err := s.Pool.Query(r.Context(), `select a.id, a.kind, a.subject_kind, a.subject_id, a.name, a.severity, a.state, a.opened_at, a.resolved_at,
 			a.snoozed_until, a.snoozed_till_resolved, a.title, a.what, a.matters, a.todo, a.detail, a.link, sv.id,
-			a.cause_strength, a.cause_text, a.cause_short, a.cause_facts, a.cause_action, a.caused_by, a.held, a.full_in_days, a.server_id
-		`+alertScope+` and a.state = $4 and (a.state = 'open' or a.resolved_at > $5)
-		order by `+order+` limit $6`, workspaceFrom(r), all, ids, state, s.Now().Add(-90*24*time.Hour), limit)
+			a.cause_strength, a.cause_text, a.cause_short, a.cause_facts, a.cause_action, a.caused_by, a.held, a.full_in_days, a.server_id,
+			coalesce(en.project_id, ar.project_id), en.id,
+			(select count(*) from alerts b where b.workspace_id = a.workspace_id and b.kind = a.kind and b.subject_id = a.subject_id
+				and b.opened_at > a.opened_at - interval '30 days' and b.opened_at <= a.opened_at)
+		`+alertScope+` and ($4 = '' or a.state = $4) and (a.state = 'open' or a.resolved_at > $5) and ($7::uuid is null or a.id = $7)
+			and ($8::uuid is null or (coalesce(en.project_id, ar.project_id) = $8 and ($9::uuid is null or en.id = $9))
+				or (a.subject_kind = 'server' and coalesce(a.server_id, a.subject_id) in (select e.server_id from environments e
+					where e.workspace_id = a.workspace_id and e.project_id = $8 and ($9::uuid is null or e.id = $9) and coalesce(a.resolved_at, now()) > e.created_at)))
+		order by `+order+` limit $6`, workspaceFrom(r), all, ids, f.state, s.Now().Add(-alertsKept), f.limit, f.id, f.project, f.env)
 	if err != nil {
-		WriteError(w, err, s.Logf)
-		return
+		return nil, err
 	}
 	defer rows.Close()
-	list := []map[string]any{}
 	ws := workspaceFrom(r)
 	// A skipped backup's reason names what held its server's slot: not an app this person cannot see.
 	names, err := backups.VisibleNames(r.Context(), s.Pool, ws, all, ids)
 	if err != nil {
-		WriteError(w, err, s.Logf)
-		return
+		return nil, err
 	}
 	for rows.Next() {
 		var id, subject uuid.UUID
@@ -105,11 +214,12 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		var facts, action []byte
 		var causedBy *uuid.UUID
 		var fullIn *float64
-		var groupServer *uuid.UUID
+		var groupServer, project, env *uuid.UUID
+		var times int
 		if err := rows.Scan(&id, &kind, &subjectKind, &subject, &name, &severity, &st, &opened, &resolved, &snoozedUntil, &tillResolved,
-			&title, &what, &matters, &todo, &detail, &link, &svc, &strength, &causeText, &short, &facts, &action, &causedBy, &held, &fullIn, &groupServer); err != nil {
-			WriteError(w, err, s.Logf)
-			return
+			&title, &what, &matters, &todo, &detail, &link, &svc, &strength, &causeText, &short, &facts, &action, &causedBy, &held, &fullIn, &groupServer,
+			&project, &env, &times); err != nil {
+			return nil, err
 		}
 		detail, what, causeText, short = backups.HideHolder(detail, names), backups.HideHolder(what, names),
 			backups.HideHolder(causeText, names), backups.HideHolder(short, names)
@@ -118,6 +228,7 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 			"level": alerts.LevelFor(r.Context(), s.Pool, alerts.Alert{WorkspaceID: &ws, Kind: kind, Severity: severity, SubjectKind: subjectKind, SubjectID: subject}), "openedAt": opened, "resolvedAt": resolved,
 			"snoozedUntil": snoozedUntil, "snoozedTillResolved": tillResolved,
 			"title": title, "what": what, "matters": matters, "todo": todo, "detail": detail, "link": link,
+			"projectId": project, "environmentId": env, "times": times,
 			"cause": causeJSON(strength, causeText, short, facts, action, causedBy, held)}
 		// The fix right under an open alert, when its cause has one (#850): worked out now, never stored.
 		if st == "open" {
@@ -143,6 +254,10 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 			if st == "open" {
 				item["members"] = members
 			}
+			// It is an app's only when the app is in it; which apps were is not kept once it ends.
+			if f.project != nil && !slices.ContainsFunc(seen, func(m alerts.GroupMember) bool { return m.App == *f.project }) {
+				continue
+			}
 			if !all {
 				item["title"], item["what"], item["todo"] = alerts.GroupWords(name, detail, seen, len(every))
 			}
@@ -153,11 +268,7 @@ func (s *server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		}
 		list = append(list, item)
 	}
-	if err := rows.Err(); err != nil {
-		WriteError(w, err, s.Logf)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"alerts": list})
+	return list, rows.Err()
 }
 
 func (s *server) alertCount(w http.ResponseWriter, r *http.Request) {

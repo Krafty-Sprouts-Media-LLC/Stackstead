@@ -11,6 +11,11 @@ export interface Alert {
 	subjectKind: 'service' | 'server' | 'check' | 'checkin' | 'backup-storage' | 'installation'
 	subjectId: string
 	serviceId: string | null
+	/** The app it is about, and its copy; null for a server's or a storage's. */
+	projectId?: string | null
+	environmentId?: string | null
+	/** How often this trouble of this subject came in the 30 days up to it, this one counted (#2530). */
+	times?: number
 	name: string
 	severity: Severity
 	/** How loud it went out, from its route (data at risk wakes, a quiet app waits); falls back to the severity's. */
@@ -104,6 +109,31 @@ export const alertsQuery = (ws: string, state: 'open' | 'resolved' = 'open') =>
 		queryKey: ['alerts', ws, state],
 		queryFn: () => api<{ alerts: Alert[] }>(`${base(ws)}?state=${state}`).then((r) => r.alerts),
 		refetchInterval: state === 'open' ? BELL_EVERY : false,
+	})
+
+/** One app's alerts, of the copy env: open now, or ended in the last 90 days (#2530). */
+export const appAlertsQuery = (ws: string, project: string, env: string, state: 'open' | 'resolved') =>
+	queryOptions({
+		queryKey: ['alerts', ws, 'app', project, env, state],
+		queryFn: () =>
+			api<{ alerts: Alert[] }>(
+				`${base(ws)}?state=${state}&project=${project}${env && `&env=${env}`}&limit=500`,
+			).then((r) => r.alerts),
+		refetchInterval: BELL_EVERY,
+	})
+
+/** One moment of an alert's story: when it began, who was told, how it ended. */
+export interface AlertStep {
+	at: string
+	step: 'began' | 'told' | 'ended'
+	text: string
+}
+
+/** One alert, open or ended, with its story. */
+export const alertQuery = (ws: string, id: string) =>
+	queryOptions({
+		queryKey: ['alerts', ws, 'one', id],
+		queryFn: () => api<{ alert: Alert; story: AlertStep[] }>(`${base(ws)}/${id}`),
 	})
 
 export const alertCountQuery = (ws: string) =>

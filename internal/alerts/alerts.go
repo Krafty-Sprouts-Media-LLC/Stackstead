@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -208,6 +209,25 @@ func (e *Engine) alertMessage(a Alert) notify.Message {
 	m := e.message(a.Title, a.What, a.Matters, a.todo(), a.Detail, a.Link)
 	m.CauseLine = a.Cause.Line()
 	return m
+}
+
+// appAlertPage is the address of alert id on its app's own Alerts page, where
+// it can still be read after it ended (#2530); empty when it is about no app.
+func appAlertPage(ctx context.Context, q db.Querier, a Alert, id uuid.UUID) string {
+	if a.WorkspaceID == nil {
+		return ""
+	}
+	svc := serviceOf(ctx, q, a)
+	if svc == nil {
+		return ""
+	}
+	var app uuid.UUID
+	var env string
+	if err := q.QueryRow(ctx, `select e.project_id, e.name from services s join environments e on e.id = s.environment_id
+		where s.id = $1 and s.workspace_id = $2`, *svc, *a.WorkspaceID).Scan(&app, &env); err != nil {
+		return ""
+	}
+	return "/w/" + a.WorkspaceID.String() + "/projects/" + app.String() + "/alerts?" + url.Values{"alert": {id.String()}, "env": {env}}.Encode()
 }
 
 // titled is an alert's title as a message's first line: with its app when it
@@ -414,6 +434,9 @@ func (e *Engine) Raise(ctx context.Context, a Alert) error {
 func (e *Engine) say(ctx context.Context, tx pgx.Tx, ws *uuid.UUID, id uuid.UUID, role, action string, a Alert) error {
 	m := e.alertMessage(a)
 	m.Subject = titled(ctx, tx, a)
+	if page := appAlertPage(ctx, tx, a, id); page != "" {
+		m.Link = e.Notify.Public() + page
+	}
 	if err := e.Notify.EnqueueFor(ctx, tx, ws, m, id, role, e.route(ctx, tx, a)); err != nil {
 		return err
 	}

@@ -122,6 +122,7 @@ export function AppTabs({
 	const all: [id: string, name: string, may: boolean][] = [
 		['overview', 'Overview', true],
 		['deployments', 'Deployments', true],
+		['alerts', 'Alerts', true],
 		['metrics', 'Metrics', true],
 		['logs', 'Logs', dev],
 		['terminal', 'Terminal', dev],

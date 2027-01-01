@@ -9,10 +9,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
-import { alertsQuery } from '@/api/alerts'
+import { alertsQuery, appAlertsQuery } from '@/api/alerts'
 import { type AppMap, appMapQuery } from '@/api/app-map'
 import {
 	copyQuery,
+	mainEnv,
 	projectNotesQuery,
 	projectsQuery,
 	serviceQuery,
@@ -42,11 +43,10 @@ import { PartPanel } from '@/routes/apps/part-panel'
 import { FigureAge } from '@/routes/apps/parts-map'
 import {
 	alertStrip,
-	backupGroups,
+	copyAlerts,
 	groupStrips,
 	healthLine,
 	partsOnServer,
-	serverAlerts,
 	shownParts,
 } from '@/routes/apps/trouble'
 import { WrongPortFix } from '@/routes/apps/wrong-port'
@@ -87,6 +87,12 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	const map = useQuery({ ...appMapQuery(w.id, p?.id ?? id, chosen?.id), enabled: !!p })
 	const deps = useQuery(workspaceDeploymentsQuery(w.id, 'limit=50'))
 	const alerts = useQuery(alertsQuery(w.id))
+	const copyId = (chosen ?? (p && mainEnv(p)))?.id
+	// What ended keeps its place on the page (#2530).
+	const ended = useQuery({
+		...appAlertsQuery(w.id, p?.id ?? '', copyId ?? '', 'resolved'),
+		enabled: !!p && !!copyId,
+	})
 	const notes = useQuery({ ...projectNotesQuery(w.id, p?.id ?? id), enabled: !!p })
 	// Moves are the owner's to see; only they are shown the Dokploy strip.
 	const moves = useQuery({ ...movesQuery(w.id), enabled: w.role === 'owner' })
@@ -165,17 +171,13 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 	// What needs you in the copy shown: the open alerts of its parts, as on Home.
 	// Its server's own alerts are its trouble too (#1712).
 	// Red first: an amber one (a disk forecast weeks away) never comes before one that affects visitors (#1798).
-	const mine = [
-		...serverAlerts(alerts.data ?? [], serverId),
-		...backupGroups(
-			alerts.data ?? [],
-			serverId,
-			parts.map((x) => x.id),
-		),
-		...(alerts.data ?? []).filter(
-			(a) => a.state === 'open' && a.serviceId && parts.some((x) => x.id === a.serviceId),
-		),
-	].sort((a, b) => Number(alertStrip(a).tone === 'warn') - Number(alertStrip(b).tone === 'warn'))
+	const mine = copyAlerts(
+		alerts.data ?? [],
+		shown && serverId ? { id: shown.id, serverId, services: parts } : undefined,
+	).sort((a, b) => Number(alertStrip(a).tone === 'warn') - Number(alertStrip(b).tone === 'warn'))
+	const lately = (ended.data ?? []).filter(
+		(a) => a.resolvedAt && Date.now() - Date.parse(a.resolvedAt) < 86_400_000,
+	)
 	const strips = groupStrips(mine)
 	const todos = (notes.data ?? []).filter((n) => n.kind === 'todo')
 	const todoLeft = todos.filter((n) => !n.doneAt).length
@@ -249,6 +251,25 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 						</Warning>
 					)
 				})}
+
+				{/* A bad night that ended by itself leaves a trace (#2530): one line, only when nothing is open. */}
+				{alerts.data && strips.length === 0 && lately.length > 0 && (
+					<Go
+						href={`${base}/alerts${keep}`}
+						data-match="lately"
+						className="flex flex-wrap items-center gap-2.5 rounded-card border border-line bg-surface px-4.75 py-3 text-more shadow-panel hover:border-line-strong max-page:rounded-13"
+					>
+						<Glyph name="okc" size="sm" className="shrink-0 text-ok-ink" />
+						<span className="min-w-0 flex-1 text-ink-2">
+							<b className="font-name text-ink">All is well now.</b> {lately.length}{' '}
+							{lately.length === 1 ? 'alert' : 'alerts'} ended in the last 24 hours.
+						</span>
+						<span className="inline-flex items-center gap-1.25 text-note font-jump text-brand">
+							See {lately.length === 1 ? 'it' : 'them'}
+							<Glyph name="arrow" size="sm" />
+						</span>
+					</Go>
+				)}
 
 				{strips.length > 1 && (
 					<button
@@ -427,6 +448,7 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 								env={shown}
 								deploys={deps.data ?? []}
 								alerts={mine}
+								ended={ended.data}
 								read={!!deps.data}
 								keep={keep}
 							/>

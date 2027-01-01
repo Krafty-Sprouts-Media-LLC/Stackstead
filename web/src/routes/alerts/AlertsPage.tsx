@@ -1,10 +1,11 @@
 // Alerts, v10 (redesign/v10 events.js VIEWS.alerts, opened with ?now=1): what is open, worst first,
-// each with how loud it is, its cause and its fix as buttons; or what ended in the last 7 days.
+// each with how loud it is, its cause and its fix as buttons; or what ended in the last 90 days, each
+// with its story (ended.tsx), for every app or one (#2530).
 // Beside it, what raises an alert, and a button to where alerts go. Quieting a problem and turning
 // its rule off are buttons on the problem itself (the owner's default, 2026-11-23). The assistant's
 // suggestions and quiet hours are not built, so they are not drawn.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRouterState } from '@tanstack/react-router'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import { EllipsisIcon } from 'lucide-react'
 import { useEffect, useId, useState } from 'react'
 import { toast } from 'sonner'
@@ -24,7 +25,7 @@ import { Confirm } from '@/components/confirm'
 import { Glyph } from '@/components/glyph'
 import { Go } from '@/components/link'
 import { PageHead, PanelBar, PanelNote } from '@/components/page-head'
-import { Jump, Panel, StateBadge, SymbolTile } from '@/components/panel'
+import { Jump, Panel, SymbolTile } from '@/components/panel'
 import { Seg } from '@/components/seg'
 import { Tag } from '@/components/tag'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -38,21 +39,13 @@ import {
 import { agoTiny, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AlertFix, fixOf } from '@/routes/alerts/alert-fix'
+import { Again, AlertStory, EndedRow } from '@/routes/alerts/ended'
 import { AppTile } from '@/routes/apps/app-header'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
 const ORDER: Severity[] = ['outage', 'action', 'advisory']
-
-/** "12 minutes", "3 hours", "2 days", like the messages say it. */
-export function lasted(from: string, to?: string | null): string {
-	const ms = (to ? Date.parse(to) : Date.now()) - Date.parse(from)
-	const min = Math.max(0, Math.floor(ms / 60_000))
-	const n = (v: number, one: string) => `${v} ${one}${v === 1 ? '' : 's'}`
-	if (min < 1) return 'less than a minute'
-	if (min < 120) return n(min, 'minute')
-	if (min < 48 * 60) return n(Math.floor(min / 60), 'hour')
-	return n(Math.floor(min / (24 * 60)), 'day')
-}
+/** How many that ended show before Show older. */
+const NEWEST = 10
 
 const quietNow = (a: Alert) =>
 	a.snoozedTillResolved || (a.snoozedUntil != null && Date.parse(a.snoozedUntil) > Date.now())
@@ -72,14 +65,33 @@ export function AlertsPage() {
 	const w = useCurrentWorkspace()
 	const open = useQuery(alertsQuery(w.id, 'open'))
 	const ended = useQuery(alertsQuery(w.id, 'resolved'))
+	const projects = useQuery(projectsQuery(w.id))
 	const apps = useAppOfPart(w.id)
+	const navigate = useNavigate()
+	const asked = useRouterState({ select: (s) => (s.location.search as { alert?: string }).alert })
 	const [tab, setTab] = useState<'open' | 'resolved'>('open')
-	const list = [...(open.data ?? [])].sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity))
-	// What ended in the last 7 days, newest first.
-	const week = (ended.data ?? []).filter(
-		(a) => Date.now() - Date.parse(a.resolvedAt ?? a.openedAt) < 7 * 86_400_000,
-	)
+	// One app's alone (#2530): its own, and a grouped backup alert it is in.
+	const [app, setApp] = useState('')
+	const [all, setAll] = useState(false)
+	const ofApp = (a: Alert) => !app || a.projectId === app || !!a.members?.some((m) => m.appId === app)
+	const list = (open.data ?? [])
+		.filter(ofApp)
+		.sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity))
+	const past = (ended.data ?? []).filter(ofApp)
+	const shown = all ? past : past.slice(0, NEWEST)
 	const q = tab === 'open' ? open : ended
+	const appName = (a: Alert) =>
+		projects.data?.find((p) => p.id === a.projectId)?.name ??
+		(a.serviceId ? apps.get(a.serviceId) : undefined)
+	const show = (id?: string) =>
+		navigate({
+			to: '.',
+			search: ((s: Record<string, unknown>) => ({ ...s, alert: id })) as never,
+			replace: true,
+			resetScroll: false,
+		})
+	// One that ended opens its story; one still open is marked in the list.
+	const story = asked && open.data && !open.data.some((a) => a.id === asked) ? asked : undefined
 	return (
 		<div className="@container/page tracking-body">
 			<PageHead title="Alerts">
@@ -95,16 +107,31 @@ export function AlertsPage() {
 			<div className="grid min-w-0 grid-cols-pair items-start gap-5 @max-dash-m/page:grid-cols-pair-m @max-dash-m/page:gap-3.5 @max-pair/page:grid-cols-1 max-page:gap-3.75">
 				<Panel label={tab === 'open' ? 'Open alerts' : 'Resolved alerts'} match="cases">
 					<PanelBar match="cases-head">
-						<Seg
-							label="Show"
-							value={tab}
-							onChange={setTab}
-							small
-							options={[
-								['open', `Open${open.data ? ` · ${list.length}` : ''}`],
-								['resolved', `Resolved${ended.data ? ` · ${week.length}` : ''}`],
-							]}
-						/>
+						<div className="flex min-w-0 flex-wrap items-center gap-2.5">
+							<Seg
+								label="Show"
+								value={tab}
+								onChange={setTab}
+								small
+								options={[
+									['open', `Open${open.data ? ` · ${list.length}` : ''}`],
+									['resolved', `Resolved${ended.data ? ` · ${past.length}` : ''}`],
+								]}
+							/>
+							<select
+								aria-label="App"
+								value={app}
+								onChange={(e) => setApp(e.target.value)}
+								className="h-9 max-w-50 min-w-0 truncate rounded-lg bg-surface px-2.75 text-more text-ink shadow-edge transition-edge outline-none focus:shadow-focus"
+							>
+								<option value="">Every app</option>
+								{(projects.data ?? []).map((p) => (
+									<option key={p.id} value={p.id}>
+										{p.name}
+									</option>
+								))}
+							</select>
+						</div>
 						<Jump href={`/${w.id}/activity`}>Activity</Jump>
 					</PanelBar>
 					{q.isPending ? (
@@ -122,28 +149,40 @@ export function AlertsPage() {
 						list.length === 0 ? (
 							<PanelNote>
 								<Glyph name="okc" className="mr-1.5 inline-block align-text-bottom text-ok-ink" />
-								<b className="font-name text-ink">All clear.</b> Stackstead is watching every app and server.
+								<b className="font-name text-ink">All clear.</b>{' '}
+								{app ? 'This app has no open alert.' : 'Stackstead is watching every app and server.'}
 							</PanelNote>
 						) : (
 							list.map((a) => (
 								<OpenProblem
 									key={a.id}
 									a={a}
-									app={a.serviceId ? apps.get(a.serviceId) : undefined}
+									app={appName(a)}
+									times={a.times}
 									explainedBy={list.find((x) => x.id === a.cause?.causedBy)?.name}
 								/>
 							))
 						)
-					) : week.length === 0 ? (
-						<PanelNote>Nothing ended in the last 7 days.</PanelNote>
+					) : past.length === 0 ? (
+						<PanelNote>Nothing ended in the last 90 days.</PanelNote>
 					) : (
 						<>
-							{week.map((a) => (
-								<EndedProblem key={a.id} a={a} />
+							{shown.map((a) => (
+								<EndedRow key={a.id} a={a} app={app ? undefined : appName(a)} onOpen={show} />
 							))}
-							<p className="border-t border-line px-5.5 py-3 text-note text-ink-3 @max-dash-m/page:px-4">
-								What ended in the last 7 days.
-							</p>
+							<footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5.5 py-3 text-note text-ink-3 @max-dash-m/page:px-4">
+								{/* The newest 200 are read: with that many, older ones may not be here. */}
+								<span>
+									{(ended.data?.length ?? 0) >= 200
+										? 'The newest 200 that ended.'
+										: 'What ended in the last 90 days.'}
+								</span>
+								{past.length > shown.length && (
+									<Button size="sm" variant="outline" onClick={() => setAll(true)}>
+										Show {past.length - shown.length} older
+									</Button>
+								)}
+							</footer>
 						</>
 					)}
 				</Panel>
@@ -151,36 +190,15 @@ export function AlertsPage() {
 					<RuleList />
 				</Panel>
 			</div>
+			{story && (
+				<AlertStory id={story} known={ended.data ?? []} onOpen={show} onClose={() => show(undefined)} />
+			)}
 		</div>
 	)
 }
 
 /** One alert's block in the list (redesign/v10 .cases8 article). */
 const CASE = 'border-t border-line px-5.5 py-4.25 @max-dash-m/page:px-4'
-
-/** One alert that ended: how loud it was, when it ended, what it was and how long it lasted. */
-function EndedProblem({ a }: { a: Alert }) {
-	const id = useId()
-	return (
-		<article aria-labelledby={id} data-match="case" className={CASE}>
-			<div data-match="severity" className="mb-2.5 flex items-center justify-between gap-2.5">
-				<span className="flex flex-wrap items-center gap-2">
-					<StateBadge tone="ok">Resolved</StateBadge>
-					<LevelTag severity={a.severity} level={a.level} />
-				</span>
-				<time dateTime={a.resolvedAt ?? a.openedAt} className="text-tag text-ink-3 tabular-nums">
-					{when(a.resolvedAt ?? a.openedAt)}
-				</time>
-			</div>
-			<h3 id={id} className="text-sline font-name wrap-anywhere">
-				{a.title}
-			</h3>
-			<p className="mt-1.25 text-more leading-relaxed text-ink-2">
-				{a.what} Lasted {lasted(a.openedAt, a.resolvedAt)}.
-			</p>
-		</article>
-	)
-}
 
 /** The rules that raise an alert: the most met (as v6 and the Phase 8 drawing list them). */
 const FIRST = [
@@ -219,7 +237,18 @@ function RuleList() {
 }
 
 /** One open problem: what is wrong, its cause, and its fix as buttons; quiet and the rule in More. */
-function OpenProblem({ a, app, explainedBy }: { a: Alert; app?: string; explainedBy?: string }) {
+export function OpenProblem({
+	a,
+	app,
+	explainedBy,
+	times,
+}: {
+	a: Alert
+	app?: string
+	explainedBy?: string
+	/** How often it came in 30 days, said from the second on (#2530). */
+	times?: number
+}) {
 	const titleId = useId()
 	const w = useCurrentWorkspace()
 	const qc = useQueryClient()
@@ -309,6 +338,7 @@ function OpenProblem({ a, app, explainedBy }: { a: Alert; app?: string; explaine
 				{cause}
 				{likely} {a.todo}
 			</p>
+			<Again times={times} className="mt-2" />
 			<footer data-match="case-foot" className="mt-3.75 flex flex-wrap items-center gap-2.5">
 				{fix ? (
 					<AlertFix ws={w.id} alert={a} fix={fix} />

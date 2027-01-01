@@ -44,6 +44,8 @@ test("a page's own route file picks only that page", () => {
 		assert.deepEqual(pick([`web/src/routes/apps/${f}`]), ['variables', 'variable-needs'], f)
 	assert.deepEqual(pick(['redesign/variables/index.html']), ['variables'])
 	assert.deepEqual(pick(['redesign/app-settings/index.html']), ['settings'])
+	assert.deepEqual(pick(['redesign/app-alerts/index.html']), ['app-alerts'])
+	assert.deepEqual(pick(['web/src/routes/alerts/ended.tsx']), ['app-alerts', 'alerts'])
 	// Metrics and Logs are one page in two orders.
 	assert.deepEqual(pick(['web/src/routes/apps/AppDiagnostics.tsx']), ['logs', 'metrics'])
 	assert.deepEqual(pick(['web/src/routes/home/FirstRun.tsx']), ['home-empty'])

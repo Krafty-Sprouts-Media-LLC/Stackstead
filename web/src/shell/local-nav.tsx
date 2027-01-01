@@ -18,6 +18,7 @@ import { FindBox } from '@/components/find-box'
 import { type FrameSection, useShownSections, useShownSettings } from '@/components/frame-sections'
 import { Glyph } from '@/components/glyph'
 import { ServerMark } from '@/components/icon-mark'
+import { Amount } from '@/components/panel'
 import { partHref } from '@/components/part-pick'
 import { SettingsMenu } from '@/components/settings-menu'
 import { SidePanel } from '@/components/side-panel'
@@ -26,7 +27,7 @@ import { cn } from '@/lib/utils'
 import { deployVersion } from '@/lib/version'
 import { AppTile } from '@/routes/apps/app-header'
 import { canLookInside } from '@/routes/apps/part/database/look'
-import { shownParts } from '@/routes/apps/trouble'
+import { copyAlerts, shownParts } from '@/routes/apps/trouble'
 import { pipelineQuery, replacedIds } from '@/routes/deployments/model'
 import { serversQuery } from '@/routes/servers/queries'
 import { atLeast } from '@/workspace'
@@ -62,7 +63,8 @@ const ITEM_ICON = 'size-4 shrink-0 text-ink-3 group-current:text-brand'
 const HEAD =
 	'mx-1.5 mt-4.25 mb-1 flex min-h-9 items-center gap-1.75 border-t border-line px-1.25 pt-2.25 pb-1.25 text-cap-s font-semibold tracking-side-cap text-ink-3 uppercase short:mt-2.5'
 
-function Item({ s, count }: { s: FrameSection; count?: number }) {
+/** `alarm` draws the count in red: things that need you. */
+function Item({ s, count, alarm }: { s: FrameSection; count?: number; alarm?: boolean }) {
 	return (
 		<HrefLink href={s.href} current={s.current} data-match={s.current ? 'item-on' : 'item'} className={ITEM}>
 			<Glyph name={s.icon} className={ITEM_ICON} />
@@ -73,7 +75,16 @@ function Item({ s, count }: { s: FrameSection; count?: number }) {
 					{s.note && <span className="sr-only">{s.note}</span>}
 				</>
 			)}
-			{count != null && count > 0 && <small className={ITEM_NOTE}>{count}</small>}
+			{count != null &&
+				count > 0 &&
+				(alarm ? (
+					<span className="ml-auto shrink-0">
+						<Amount tone="err">{count}</Amount>
+						<span className="sr-only"> open</span>
+					</span>
+				) : (
+					<small className={ITEM_NOTE}>{count}</small>
+				))}
 		</HrefLink>
 	)
 }
@@ -196,7 +207,7 @@ function Sections({
 	return (
 		<>
 			{plain.map((s) => (
-				<Item key={s.id} s={s} />
+				<Item key={s.id} s={s} count={counts?.[s.id]} alarm={s.id === 'alerts'} />
 			))}
 			{after}
 			{setup.length > 0 && (
@@ -267,7 +278,10 @@ function AppColumn({ ws, id, section }: { ws: string; id: string; section?: stri
 				<Sections
 					app
 					// The addresses of this copy, its temporary one included, as the map has them.
-					counts={{ domains: parts.reduce((n, p) => n + p.domains.length, 0) }}
+					counts={{
+						domains: parts.reduce((n, p) => n + p.domains.length, 0),
+						alerts: copyAlerts(alerts.data ?? [], copy).length,
+					}}
 					after={
 						databases.length > 0 && (
 							<HrefLink

@@ -15,6 +15,7 @@ import { Jump, Panel, SymbolTile } from '@/components/panel'
 import { Button } from '@/components/ui/button'
 import { agoTiny, when } from '@/lib/format'
 import { deployVersion, updateWords } from '@/lib/version'
+import { isBad, kindIcon, lastedShort } from '@/routes/alerts/ended'
 import { differsFromProduction, isProduction } from '@/routes/apps/env-switch'
 import { alertStrip } from '@/routes/apps/trouble'
 import { BackUpNow } from '@/routes/backups/BackUpNow'
@@ -106,7 +107,7 @@ const SYMBOL: Record<WorkspaceDeployment['status'], [GlyphName, Moment['tone']]>
 
 /**
  * What happened to the copy shown, newest first (V7's line of time in v10's timeline panel,
- * redesign/v10 performance.js activity8): its last five deploys, its open problems and its last
+ * redesign/v10 performance.js activity8): its last five deploys, its problems, open and ended, and its last
  * backup, seven at most.
  */
 export function WhatHappened({
@@ -116,6 +117,7 @@ export function WhatHappened({
 	env,
 	deploys,
 	alerts,
+	ended = [],
 	read = true,
 	keep = '',
 }: {
@@ -129,6 +131,8 @@ export function WhatHappened({
 	deploys: WorkspaceDeployment[]
 	/** The open alerts on this copy's parts. */
 	alerts: Alert[]
+	/** Those that ended, newest first: the last four stay in the line of time (#2530). */
+	ended?: Alert[]
 	/** The deploys have been read: until then the panel says it is looking, never "nothing". */
 	read?: boolean
 }) {
@@ -172,6 +176,15 @@ export function WhatHappened({
 			meta: 'Still open',
 			href: a.link,
 		})),
+		...ended.slice(0, 4).map((a) => ({
+			key: a.id,
+			at: a.openedAt,
+			icon: kindIcon(a.kind),
+			tone: (isBad(a) ? 'err' : 'warn') as Moment['tone'],
+			title: a.title,
+			meta: `Ended after ${lastedShort(a.openedAt, a.resolvedAt)}`,
+			href: `/${ws}/apps/${app}/alerts${keep ? `${keep}&` : '?'}alert=${a.id}`,
+		})),
 		...(lastBackup
 			? [
 					{
@@ -192,7 +205,12 @@ export function WhatHappened({
 		<Panel
 			title="What happened"
 			match="timeline"
-			action={<Jump href={`/${ws}/apps/${app}/deployments${keep}`}>Every deploy</Jump>}
+			action={
+				<span className="flex items-center gap-3.5">
+					<Jump href={`/${ws}/apps/${app}/alerts${keep}`}>Alerts</Jump>
+					<Jump href={`/${ws}/apps/${app}/deployments${keep}`}>Deploys</Jump>
+				</span>
+			}
 		>
 			<ol className="timeline m-0 list-none px-5.5 pb-3.5 @max-dash-m/page:px-4 @max-row-xs:pb-2">
 				{moments.map((m) => (

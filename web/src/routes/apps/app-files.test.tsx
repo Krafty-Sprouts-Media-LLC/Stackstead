@@ -420,12 +420,13 @@ describe('the SFTP card (#815)', () => {
 		expect(calls.find((c) => c.method === 'POST' && c.path === SFTP)?.body).toEqual({ auth: 'key' })
 		expect(await screen.findByRole('button', { name: 'Download the key' })).toBeInTheDocument()
 		expect(screen.getByText(/keeps only its public half/)).toBeInTheDocument()
-		expect(within(card).getByText('On until Dec 13')).toBeInTheDocument()
+		// The page names the year of another year's day (#2532).
+		expect(within(card).getByText(/^On until Dec 13( 2026)?$/)).toBeInTheDocument()
 		for (const t of ['203.0.113.9', '2222', 'web-media', 'Your SSH key', 'SHA256:abc'])
 			expect(within(card).getByText(t)).toBeInTheDocument()
 		expect(toasts()).toContainEqual([
 			'SFTP on for media',
-			'Until Dec 13. Every login and change is in Activity.',
+			expect.stringMatching(/^Until Dec 13( 2026)?\. Every login and change is in Activity\.$/),
 		])
 	})
 

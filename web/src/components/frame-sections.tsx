@@ -52,6 +52,7 @@ export function useShownSections(): FrameSections | null {
 const ICONS: Record<string, GlyphName> = {
 	overview: 'dashboard',
 	deployments: 'rocket',
+	alerts: 'bell',
 	metrics: 'chart',
 	logs: 'logs',
 	terminal: 'terminal',

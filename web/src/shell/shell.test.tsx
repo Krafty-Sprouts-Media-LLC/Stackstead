@@ -607,6 +607,7 @@ describe("an app's and a server's own column, v10 (redesign/v10 navigation.js re
 		).toEqual([
 			'Overview',
 			'Deployments',
+			'Alerts',
 			'Metrics',
 			'Logs',
 			'Terminal',
@@ -635,6 +636,23 @@ describe("an app's and a server's own column, v10 (redesign/v10 navigation.js re
 		await within(column).findByRole('link', { name: 'Overview' })
 		for (const label of ['Logs', 'Terminal', 'Variables', 'Addresses', 'Settings'])
 			expect(within(column).queryByRole('link', { name: label })).not.toBeInTheDocument()
+	})
+
+	it('counts the app’s open alerts beside Alerts, and no other app’s (#2530)', async () => {
+		const open = (id: string, serviceId: string) => ({
+			id,
+			kind: 'stopped',
+			subjectKind: 'service',
+			state: 'open',
+			serviceId,
+		})
+		api('owner', {
+			[`GET ${W}/alerts?state=open`]: { body: { alerts: [open('a1', 's1'), open('a2', 'other')] } },
+		})
+		renderAt('/w1/apps/p1/metrics')
+		const column = await screen.findByRole('navigation', { name: 'Customer Portal menu' })
+		const link = await within(column).findByRole('link', { name: /^Alerts ?1 open$/ })
+		expect(link).toHaveAttribute('href', '/w1/apps/p1/alerts')
 	})
 
 	it('switches to another app at the same section', async () => {
@@ -688,6 +706,7 @@ describe("a thing's sections", () => {
 		expect(names).toEqual([
 			'Overview',
 			'Deployments',
+			'Alerts',
 			'Metrics',
 			'Logs',
 			'Terminal',
