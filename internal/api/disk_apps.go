@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/diskuse"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/services"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -18,21 +19,31 @@ import (
 // diskThing is one thing that takes room: a volume, or what a part's
 // containers wrote outside their volumes.
 type diskThing struct {
-	Part  string `json:"part"`
-	What  string `json:"what"`
+	Part string `json:"part"`
+	What string `json:"what"`
+	// Name is what the server calls a volume (#2493); none for files outside them.
+	Name  string `json:"name,omitempty"`
 	Bytes int64  `json:"bytes"`
+	// Grew is since a day, a week and a month before (#2524).
+	Grew diskuse.Grew `json:"grew"`
+	// Outside is what the part wrote in its container, outside its volumes:
+	// it is lost at the next deploy.
+	Outside bool `json:"outside,omitempty"`
 }
 
 // diskApp is what one copy of an app keeps on a server's disk (#2193). An
 // empty Slug is no app of today: what a deleted or moved app left.
 type diskApp struct {
+	// ID is the copy's own, as its volumes' names carry it (#2493).
+	ID   string `json:"id,omitempty"`
 	Name string `json:"name"`
 	Slug string `json:"slug,omitempty"`
 	Env  string `json:"env,omitempty"`
 	// Gone: no app here has it any more, so Review offers it (#2491).
-	Gone  bool        `json:"gone,omitempty"`
-	Bytes int64       `json:"bytes"`
-	Items []diskThing `json:"items"`
+	Gone  bool         `json:"gone,omitempty"`
+	Bytes int64        `json:"bytes"`
+	Grew  diskuse.Grew `json:"grew"`
+	Items []diskThing  `json:"items"`
 }
 
 // diskApps sorts what the helper measured by app, largest first. Apps a
@@ -76,6 +87,10 @@ func (s *server) diskApps(r *http.Request, serverID uuid.UUID, data []proto.Disk
 	if err != nil {
 		return nil, err
 	}
+	before, err := diskuse.ReadBefore(ctx, s.Pool, serverID, s.Now())
+	if err != nil {
+		return nil, err
+	}
 	const gone, hidden, itself = "gone", "hidden", "itself"
 	found := map[string]*diskApp{}
 	for _, d := range data {
@@ -84,14 +99,14 @@ func (s *server) diskApps(r *http.Request, serverID uuid.UUID, data []proto.Disk
 			env, known = envs[x.EnvironmentID.String()]
 		}
 		key := d.Environment
-		app := diskApp{Name: env.app, Slug: env.slug, Env: env.name}
-		thing := diskThing{Bytes: d.Bytes}
+		app := diskApp{ID: proto.ShortID(d.Environment, 12), Name: env.app, Slug: env.slug, Env: env.name}
+		thing := diskThing{Name: d.Volume, Bytes: d.Bytes, Grew: before.Of(diskuse.Thing(d), d.Bytes), Outside: d.Service != ""}
 		was, named := left[d.Environment]
 		switch {
 		case deploys.OwnVolume(d.Volume):
 			key, app = itself, diskApp{Name: "Stackstead itself"}
 		case !known && named && all:
-			app = diskApp{Name: was, Gone: true}
+			app = diskApp{ID: app.ID, Name: was, Gone: true}
 		case !known:
 			key, app = gone, diskApp{Name: "Deleted or moved apps", Gone: true}
 		case !all && !slices.Contains(ids, env.project):
@@ -110,9 +125,11 @@ func (s *server) diskApps(r *http.Request, serverID uuid.UUID, data []proto.Disk
 		}
 		a := found[key]
 		if a == nil {
-			app.Items = []diskThing{}
+			app.Items, app.Grew = []diskThing{}, thing.Grew
 			a = &app
 			found[key] = a
+		} else {
+			a.Grew = a.Grew.Add(thing.Grew)
 		}
 		a.Bytes += d.Bytes
 		if key != hidden {

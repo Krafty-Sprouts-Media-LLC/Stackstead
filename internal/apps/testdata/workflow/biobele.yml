@@ -83,10 +83,11 @@ jobs:
           ctx=${CONTEXT#./}; ctx=${ctx%/}; file=${FILE#./}
           [ -z "$ctx" ] || [ "$ctx" = "." ] && exit 0
           git fetch --no-tags --depth=1 origin "$BEFORE" 2>/dev/null || exit 0
-          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA") || exit 0
+          changed=$(git -c core.quotePath=false diff --no-renames --name-only "$BEFORE" "$GITHUB_SHA") || exit 0
+          IFS=$'\n'; set -f
           for f in $changed; do
             case "$f" in
-              .github/workflows/*) exit 0 ;;
+              .github/workflows/*|\"*) exit 0 ;;
               "$ctx"/*|"$file") exit 0 ;;
             esac
           done

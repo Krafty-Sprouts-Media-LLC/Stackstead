@@ -259,6 +259,10 @@ func registerServices(reg *actions.Registry, d Deps) {
 					x.What = "Changed a variable"
 				case action == "service.set_required_vars":
 					x.What = "Changed which variables a deploy needs"
+				case action == "service.create": // these two end with the shared variables it reads
+					x.What = "Added it to the app"
+				case action == "service.set_group":
+					x.What = "Changed its deploy group"
 				}
 				changes = append(changes, x)
 			}

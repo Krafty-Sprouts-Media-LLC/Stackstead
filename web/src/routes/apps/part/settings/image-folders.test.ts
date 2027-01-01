@@ -47,7 +47,7 @@ describe('image folder lines', () => {
 			'Start empty',
 		])
 		expect(askWords(v.imageFolders?.[1].ask?.[0] as never)).toMatch(
-			/^aaaaaaaaaaaa… \(PostgreSQL data, 1\.8 GB, last changed (\d+ Oct|Oct \d+)\): held back as its data$/,
+			/^aaaaaaaaaaaa… \(PostgreSQL data, 1\.8 GB, last changed (\d+ Oct|Oct \d+)( 2026)?\): held back as its data$/,
 		)
 		await lines[2].save?.('drop')
 		expect(stage).toHaveBeenCalledWith({

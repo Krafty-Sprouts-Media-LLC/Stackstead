@@ -243,10 +243,21 @@ func TestConvertScheduleCrossesMidnight(t *testing.T) {
 
 func TestServerSchedulesStay(t *testing.T) {
 	a := app("a1", "web", nil)
+	on, off := true, false
 	r := mapOne(t, Details{Apps: map[string]dokploy.Application{"a1": a}, Schedules: map[string][]dokploy.Schedule{
-		"a1": {{ScheduleID: "s1", Name: "nightly", CronExpression: "0 3 * * *", Command: "php artisan x", ScheduleType: "application", Enabled: true},
-			{ScheduleID: "s2", Name: "prune", CronExpression: "0 4 * * *", Command: "docker system prune", ScheduleType: "server", Enabled: true}},
+		"a1": {{ScheduleID: "s1", Name: "nightly", CronExpression: "0 3 * * *", Command: "php artisan x", ScheduleType: "application", Enabled: &on},
+			{ScheduleID: "s2", Name: "prune", CronExpression: "0 4 * * *", Command: "docker system prune", ScheduleType: "server", Enabled: &on},
+			{ScheduleID: "s3", Name: "purge", CronExpression: "0 5 * * *", Command: "php artisan purge", ScheduleType: "application", Enabled: &off},
+			{ScheduleID: "s4", Name: "old", CronExpression: "0 6 * * *", Command: "php artisan old", ScheduleType: "application"}},
 	}})
+	// #2297: one turned off on Dokploy is not started here. A Dokploy that
+	// does not say runs it.
+	if it := item(t, r, "schedule:s3"); it.Grade != Stays || it.Becomes.Kind != "" || !strings.Contains(it.Note, "turned off") {
+		t.Fatalf("a schedule that is off = %+v", it)
+	}
+	if it := item(t, r, "schedule:s4"); it.Becomes.Kind != "scheduled" {
+		t.Fatalf("a schedule that does not say = %+v", it)
+	}
 	if it := item(t, r, "schedule:s1"); it.Becomes.Kind != "scheduled" || it.Becomes.Schedule != "0 3 * * *" || it.Becomes.Command != "php artisan x" {
 		t.Fatalf("app schedule = %+v", it)
 	}

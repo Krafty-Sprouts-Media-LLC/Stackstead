@@ -1480,9 +1480,11 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		if err != nil {
 			return nil, err
 		}
-		if outside, err := previewOutside(ctx, q, s.EnvironmentID); err != nil {
+		outside, err := previewOutside(ctx, q, s.EnvironmentID)
+		if err != nil {
 			return nil, err
-		} else if outside {
+		}
+		if outside {
 			res = stackOwnOnly(res)
 		}
 		snap.Automatic = filledBy(res)
@@ -1501,6 +1503,14 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 			unreadable[i] = variables.Mask(res, u) // a secret's value is never shown
 		}
 		ds := toDesired(s, image, st, res, auth)
+		if !outside {
+			// Its names as the server's own `docker ps` can show them (#2493).
+			// Only here: what runs keeps what its deploy gave it, so renaming
+			// the app never starts a part again.
+			if err := nameLabels(ctx, q, s, ds.Labels); err != nil {
+				return nil, err
+			}
+		}
 		if preview {
 			// Every job of a preview's deploy (the release step, the early
 			// database start, the start of its copies) carries it as a preview
@@ -2518,6 +2528,12 @@ type errSwitchNotSent struct{ stepError }
 
 func (e errSwitchNotSent) Unwrap() error { return e.stepError }
 
+// untagged is a tag without the digest a database's is pinned with.
+func untagged(tag string) string {
+	t, _, _ := strings.Cut(tag, "@")
+	return t
+}
+
 // makeLive records what was deployed as live, in tx.
 func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps map[uuid.UUID]ServiceSnapshot, tag string) error {
 	d := r.d
@@ -2564,7 +2580,9 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 			// back. An image built from Git has no tag of its own to keep.
 			var ids []uuid.UUID
 			for _, p := range plans {
-				if !p.Built {
+				// Only a part that took it: a ready-made part of the group, or a
+				// database taken along, keeps its own (#2293).
+				if !p.Built && untagged(snaps[p.Service.ID].Tag) == untagged(tag) {
 					ids = append(ids, p.Service.ID)
 				}
 			}
@@ -2588,10 +2606,14 @@ func (r *deployRun) makeLive(ctx context.Context, tx pgx.Tx, plans []Plan, snaps
 				}
 			}
 			q := `update services set tag = $3, live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`
-			if p.Built || r.req.Trigger == TriggerGit || r.req.limits != nil {
+			s := p.Service
+			stays := s.LiveSettings != nil && s.Tag != s.LiveTag && p.Snapshot.Image == s.LiveImage && untagged(p.Snapshot.Tag) == untagged(s.LiveTag)
+			if p.Built || r.req.Trigger == TriggerGit || r.req.limits != nil || stays {
 				// The registry image and tag stay as they are, for when the
 				// service goes back to its registry; after a database's own
-				// limits deploy, a tag staged for it stays staged (#1034).
+				// limits deploy, a tag staged for it stays staged (#1034), and
+				// so does one staged for a part this deploy gave no new version
+				// (#2294).
 				q = `update services set live_tag = $3, live_image = $4 where workspace_id = $1 and id = $2`
 			}
 			if _, err := tx.Exec(ctx, q, d.WorkspaceID, p.Service.ID, p.Snapshot.Tag, p.Snapshot.Image); err != nil {
@@ -3626,6 +3648,17 @@ func (e *Engine) rollbackRequest(ctx context.Context, tx pgx.Tx, c actions.Call,
 		named = covered
 	}
 	summary := "Rolled back " + serviceNames(named) + " to " + old.Tag
+	// A database whose older deploy recorded only a moving tag ("18") would
+	// be pinned to what that tag is today: it stays as it runs, and that is
+	// said (#1764).
+	for _, s := range svcs {
+		snap, ok := snaps[s.ID]
+		if ok && s.Kind == services.KindDatabase && !strings.Contains(snap.Tag, "@") && strings.Contains(s.LiveTag, "@") {
+			snap.Tag = s.LiveTag
+			snaps[s.ID] = snap
+			summary += "; " + s.Name + " keeps the version it runs, as that deploy did not record its own"
+		}
+	}
 
 	// Images built from Git run as they were: the server is asked
 	// whether it still has each one, by its image ID.

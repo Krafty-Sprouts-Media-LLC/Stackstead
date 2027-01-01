@@ -93,6 +93,55 @@ func TestUpdateWithinTheMajor(t *testing.T) {
 	if dismissed != "18.2" {
 		t.Fatalf("dismissed = %q", dismissed)
 	}
+
+	// #1764: rolling back across an update brings the older image back, by
+	// its digest.
+	run := func(action string, in map[string]any) {
+		t.Helper()
+		out, err := f.call(admin, action, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if d, err := e.Wait(wctx, out["deploymentId"].(uuid.UUID)); err != nil || d.Status != deploys.StatusSucceeded {
+			t.Fatalf("%s = %+v %v", action, d, err)
+		}
+	}
+	runs := func() string {
+		s, _ := services.Get(ctx, f.pool, admin, f.ws, db)
+		return s.LiveTag
+	}
+	update := func() {
+		t.Helper()
+		if _, err := f.pool.Exec(ctx, `update database_versions set running = '18.2', newest = '18.3', newest_ref = '18@sha256:bb', dismissed = '' where service_id = $1`, db); err != nil {
+			t.Fatal(err)
+		}
+		run("database.update", map[string]any{"databaseId": db})
+		if runs() != "18@sha256:bb" {
+			t.Fatalf("after the second update it runs %s", runs())
+		}
+	}
+	update()
+	run("deploy.rollback", map[string]any{"deploymentId": d.ID})
+	if runs() != "18@sha256:aa" || h.lastDesired().Services[0].Image != "postgres:18@sha256:aa" {
+		t.Fatalf("rolled back to %s", runs())
+	}
+	// A deploy that did not record which image its tag was then can't bring
+	// it back: the database stays as it is, and Activity says so.
+	update()
+	if _, err := f.pool.Exec(ctx, `update deployments set snapshot = jsonb_set(snapshot, array[$2::text, 'tag'], '"18"') where id = $1`, d.ID, db); err != nil {
+		t.Fatal(err)
+	}
+	run("deploy.rollback", map[string]any{"deploymentId": d.ID})
+	if runs() != "18@sha256:bb" {
+		t.Fatalf("with no digest recorded it runs %s", runs())
+	}
+	var said int
+	_ = f.pool.QueryRow(ctx, `select count(*) from activity where workspace_id = $1 and action = 'deploy.rollback' and summary like '%db keeps the version it runs%'`, f.ws).Scan(&said)
+	if said != 1 {
+		t.Fatal("Activity does not say the database kept its version")
+	}
 }
 
 // MariaDB and MySQL update within their line (decision 0020, section 5): the

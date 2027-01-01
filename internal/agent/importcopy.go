@@ -144,17 +144,33 @@ func (c *counter) Write(p []byte) (int, error) {
 }
 
 // pipeFrom runs cmd on the Dokploy host and gives what it prints as a
-// reader; done gives the command's error once the reader is drained.
-func (c *copier) pipeFrom(ctx context.Context, cmd string) (io.ReadCloser, *counter, <-chan error) {
+// reader. end is called with how the reading side ended: it gives the two
+// sides' errors, the command's (there) only when it failed by itself. A
+// reader that stopped early ends the command too, which otherwise waits for
+// ever to hand over the rest, and its own reason is the one to say (#2278).
+func (c *copier) pipeFrom(ctx context.Context, cmd string) (r io.Reader, n *counter, end func(error) (there, here error)) {
 	pr, pw := io.Pipe()
-	n := &counter{w: pw}
+	n = &counter{w: pw}
+	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
 		err := c.l.stream(ctx, cmd, nil, n)
 		_ = pw.CloseWithError(err)
 		done <- err
 	}()
-	return pr, n, done
+	return pr, n, func(here error) (error, error) {
+		defer cancel()
+		_ = pr.Close()
+		if here == nil {
+			return <-done, nil
+		}
+		cancel()
+		there := <-done
+		if errors.Is(there, io.ErrClosedPipe) || errors.Is(there, context.Canceled) {
+			there = nil // ended because the reader did
+		}
+		return there, here
+	}
 }
 
 // hasRsync asks the Dokploy host once whether it has rsync.
@@ -224,11 +240,11 @@ func (c *copier) files(ctx context.Context, src, into string) (proto.CopyStat, e
 	mounts := []docker.Mount{{Volume: into, Target: "/data"}}
 	if !c.hasRsync(ctx) {
 		c.log("The Dokploy server has no rsync, so the files go across with tar.")
-		r, n, done := c.pipeFrom(ctx, "tar -C "+ShellQuote(src)+" -cf - .")
+		r, n, end := c.pipeFrom(ctx, "tar -C "+ShellQuote(src)+" -cf - .")
 		stderr, err := c.d.RunOnce(ctx, docker.OneShot{Image: RsyncImage, Entrypoint: []string{"/bin/sh", "-c"},
 			Cmd: []string{"find /data -mindepth 1 -delete && tar -xpf - -C /data --numeric-owner"}, Mounts: mounts}, r, io.Discard)
-		_ = r.Close()
-		if rerr := <-done; rerr != nil {
+		rerr, err := end(err)
+		if rerr != nil {
 			return proto.CopyStat{}, fmt.Errorf("reading the files: %w", rerr)
 		}
 		if err != nil {
@@ -368,10 +384,10 @@ func (c *copier) postgres(ctx context.Context, it proto.ImportItem) (proto.CopyS
 		// table a second role owned stays that role's and its migrations
 		// keep working (#580).
 		c.log("Copying the database " + name + ".")
-		r, n, done := c.pipeFrom(ctx, "docker exec "+ctr+" pg_dump -Fc -U "+user+" -d "+ShellQuote(name))
+		r, n, end := c.pipeFrom(ctx, "docker exec "+ctr+" pg_dump -Fc -U "+user+" -d "+ShellQuote(name))
 		stderr, err := c.d.ExecIn(ctx, local, []string{"pg_restore", "--clean", "--if-exists", "--exit-on-error", "-U", it.User, "-d", name}, r, io.Discard)
-		_ = r.Close()
-		if derr := <-done; derr != nil {
+		derr, err := end(err)
+		if derr != nil {
 			return proto.CopyStat{}, fmt.Errorf("dumping the database %s: %w", name, derr)
 		}
 		if err != nil {
@@ -385,10 +401,9 @@ func (c *copier) postgres(ctx context.Context, it proto.ImportItem) (proto.CopyS
 // image copies an image from the Dokploy host's Docker into this one's.
 func (c *copier) image(ctx context.Context, ref string) (proto.CopyStat, error) {
 	c.log("Copying the image " + ref + ".")
-	r, n, done := c.pipeFrom(ctx, "docker save "+ShellQuote(ref))
-	err := c.d.LoadImage(ctx, r)
-	_ = r.Close()
-	if serr := <-done; serr != nil {
+	r, n, end := c.pipeFrom(ctx, "docker save "+ShellQuote(ref))
+	serr, err := end(c.d.LoadImage(ctx, r))
+	if serr != nil {
 		return proto.CopyStat{}, fmt.Errorf("saving the image: %w", serr)
 	}
 	if err != nil {

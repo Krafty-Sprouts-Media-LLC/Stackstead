@@ -247,6 +247,7 @@ func apps(ctx context.Context, state string, logger *log.Logger) (*agent.Reconci
 	d.NoPreviews = agent.NoPreviewsWhy(version) // Docker 26 or newer runs previews
 	rec, err := agent.NewReconciler(d, state)
 	if err == nil {
+		rec.SystemRoot = "/"
 		proxy := &agent.Proxy{Driver: d, Resolve: d.Resolve}
 		proxy.Names = nameTable(ctx, logger)
 		rec.Proxy = proxy

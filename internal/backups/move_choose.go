@@ -31,6 +31,8 @@ func hhmm(t time.Time) string { return t.UTC().Format("15:04 UTC") }
 type MoveNotifier interface {
 	MoveChoose(ctx context.Context, ws, env uuid.UUID, app, words, moveID string, to uuid.UUID, toName string)
 	MoveChosen(ctx context.Context, ws, env uuid.UUID)
+	// MoveOldCopy hears, once, of an old copy kept 30 days on server from.
+	MoveOldCopy(ctx context.Context, ws, from uuid.UUID, app, fromName, words string)
 }
 
 // chooseMove marks a switched move as waiting for the owner's choice, after

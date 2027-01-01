@@ -124,7 +124,7 @@ export function SidePanel({
 				{footer && (
 					<SheetFooter
 						data-match="slide-foot"
-						className="mt-0 flex-none flex-row flex-wrap items-center justify-start gap-2.5 border-t border-line bg-surface px-slide py-4"
+						className="mt-0 flex-none flex-row flex-wrap items-center justify-start gap-2.5 border-t border-line bg-surface px-slide py-4 empty:hidden"
 					>
 						{footer}
 					</SheetFooter>

@@ -434,10 +434,30 @@ describe("an app's Overview, v10", () => {
 					.map((li) => li.querySelector('b')?.textContent),
 			).toEqual(['web stopped answering', 'Fix the booking form', 'Backed up']),
 		)
-		expect(within(time).getByRole('link', { name: /Every deploy/ })).toHaveAttribute(
+		expect(within(time).getByRole('link', { name: /^Deploys/ })).toHaveAttribute(
 			'href',
 			'/w1/apps/p1/deployments',
 		)
+		expect(within(time).getByRole('link', { name: /^Alerts/ })).toHaveAttribute('href', '/w1/apps/p1/alerts')
+		expect(screen.queryByText('All is well now.')).not.toBeInTheDocument()
+	})
+
+	// #2530: a problem that ended by itself was nowhere on the app's page.
+	it('says what ended in the last day, and keeps it in What happened', async () => {
+		const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
+		const gone = { ...alert, id: 'a9', state: 'resolved', openedAt: ago(74), resolvedAt: ago(60) }
+		const old = { ...gone, id: 'a8', openedAt: ago(4000), resolvedAt: ago(3000) }
+		const ended = `GET ${W}/alerts?state=resolved&project=p1&env=e1&limit=500`
+		api({ [ended]: { body: { alerts: [gone, old] } } })
+		renderAt('/w1/apps/p1')
+		const line = await screen.findByRole('link', {
+			name: /All is well now\. 1 alert ended in the last 24 hours/,
+		})
+		expect(line).toHaveAttribute('href', '/w1/apps/p1/alerts')
+		const row = within(screen.getByRole('region', { name: 'What happened' })).getByRole('link', {
+			name: /Ended after 14 min/,
+		})
+		expect(row).toHaveAttribute('href', '/w1/apps/p1/alerts?alert=a9')
 	})
 
 	it('keeps what it is made of: the address, its code, its variables, backups and the Stackstead way', async () => {

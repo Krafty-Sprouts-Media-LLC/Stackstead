@@ -46,6 +46,11 @@ type DiskReport struct {
 	// Backups is database changes waiting to go to backup storage and the
 	// database snapshots kept on the server.
 	Backups int64 `json:"backups"`
+	// System is the server's own files: everything on its disk that Docker and
+	// Stackstead do not keep. 0 from a helper that does not measure it, or
+	// while it could not be counted to its end: then what is not accounted for
+	// holds it (#2524).
+	System int64 `json:"system,omitempty"`
 	// Clearable is every image Clear would remove now.
 	Clearable []DiskItem `json:"clearable"`
 	// Data is AppsData by volume and part, largest first. Older helpers leave

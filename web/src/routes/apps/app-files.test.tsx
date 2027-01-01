@@ -354,6 +354,30 @@ describe('Files, rendered', () => {
 		expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
 	})
 
+	// #2313: coming back to the window read the file again, and the save then passed for a newer version.
+	it('saves the version the typing began on, though the file was read again since', async () => {
+		const saves: { version?: string }[] = []
+		let now = { content: 'one\n', version: 'v1' }
+		const calls = api('developer', {
+			[`GET ${W}/services/web/files/content?volume=media&path=robots.txt`]: () => ({ body: now }),
+			[`PUT ${W}/services/web/files/content?volume=media`]: (b) => {
+				saves.push(b as { version?: string })
+				return apiError(409, 'files_changed', 'robots.txt changed since you opened it.')
+			},
+		})
+		renderAt('/w1/apps/p1/files')
+		await userEvent.click(await screen.findByText('robots.txt'))
+		const edit = await screen.findByRole('textbox', { name: 'Contents of robots.txt' })
+		fireEvent.change(edit, { target: { value: 'mine\n' } })
+		now = { content: 'theirs\n', version: 'v2' }
+		const reads = () => calls.filter((c) => c.method === 'GET' && c.path.includes('/files/content')).length
+		const before = reads()
+		window.dispatchEvent(new Event('visibilitychange'))
+		await waitFor(() => expect(reads()).toBeGreaterThan(before))
+		await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+		await waitFor(() => expect(saves[0]?.version).toBe('v1'))
+	})
+
 	it('says plainly when a folder cannot be opened', async () => {
 		api('developer', {
 			[`GET ${W}/services/web/files?volume=media&path=`]: apiError(
@@ -420,12 +444,13 @@ describe('the SFTP card (#815)', () => {
 		expect(calls.find((c) => c.method === 'POST' && c.path === SFTP)?.body).toEqual({ auth: 'key' })
 		expect(await screen.findByRole('button', { name: 'Download the key' })).toBeInTheDocument()
 		expect(screen.getByText(/keeps only its public half/)).toBeInTheDocument()
-		expect(within(card).getByText('On until Dec 13')).toBeInTheDocument()
+		// The page names the year of another year's day (#2532).
+		expect(within(card).getByText(/^On until Dec 13( 2026)?$/)).toBeInTheDocument()
 		for (const t of ['203.0.113.9', '2222', 'web-media', 'Your SSH key', 'SHA256:abc'])
 			expect(within(card).getByText(t)).toBeInTheDocument()
 		expect(toasts()).toContainEqual([
 			'SFTP on for media',
-			'Until Dec 13. Every login and change is in Activity.',
+			expect.stringMatching(/^Until Dec 13( 2026)?\. Every login and change is in Activity\.$/),
 		])
 	})
 

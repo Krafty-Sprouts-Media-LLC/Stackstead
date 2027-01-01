@@ -377,7 +377,13 @@ const projectSectionRoute = createRoute({
 		from?: string
 		to?: string
 		roll?: string
+		alert?: string
+		onserver?: string
 	} => ({
+		// Alerts open on this one, as a message names it (#2530).
+		alert: str(s.alert),
+		// Settings open with what the app has on its server, this name marked (#2493).
+		onserver: str(s.onserver),
 		env: str(s.env),
 		part: str(s.part),
 		sec: str(s.sec),

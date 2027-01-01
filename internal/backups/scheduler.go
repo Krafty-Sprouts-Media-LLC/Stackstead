@@ -218,6 +218,10 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	if err := s.d.recoverBases(ctx); err != nil {
 		return err
 	}
+	// An old generation whose removal was cut off is asked for again (#2289).
+	if _, err := s.d.Pool.Exec(ctx, `update pitr_generations set removed_at = null where removed_at is not null and not removal_done`); err != nil {
+		return err
+	}
 	if err := s.d.cleanLeftoverTests(ctx); err != nil {
 		return err
 	}
@@ -265,6 +269,7 @@ func (s *Scheduler) Tick(ctx context.Context) error {
 		{"ending quiet times of moves that ended", func(ctx context.Context, now time.Time) error { return s.d.undoLeft(ctx, now, nil) }},
 		{"telling owners of moves that wait for a choice", s.d.chooseLeft},
 		{"ending the forwards of moved apps", s.d.endForwards},
+		{"reminding of moved apps' old copies", s.d.remindOldCopies},
 		{"queueing due backups", s.queueDue},
 		{"skipping stale runs", s.skipStale},
 		{"telling owners of servers waiting for the key", s.keyWaits},

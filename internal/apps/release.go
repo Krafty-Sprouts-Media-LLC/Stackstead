@@ -396,13 +396,18 @@ func commandSteps(cmd []string) []string {
 	return []string{joinWords(cmd)}
 }
 
+// shellWord is what a shell reads before a command and is not one.
+var shellWord = regexp.MustCompile(`^(?:(?:if|then|elif|else|while|until|do|exec|time|!)(?:\s+|$))+`)
+
 // scriptSteps splits a shell script at &&, ||, ; and new lines that are not
 // inside quotes.
 func scriptSteps(script string) []string {
 	var out []string
 	var b strings.Builder
 	end := func() {
-		if s := strings.TrimSpace(b.String()); s != "" {
+		// "then npx prisma migrate deploy" runs npx: a word of the shell is no
+		// program (#2287).
+		if s := strings.TrimSpace(shellWord.ReplaceAllString(strings.TrimSpace(b.String()), "")); s != "" {
 			out = append(out, s)
 		}
 		b.Reset()

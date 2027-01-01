@@ -49,6 +49,8 @@ type Move struct {
 	// IntoProjectID is the app (made by Add an app) the move fills, when
 	// it fills one instead of making a project of its own.
 	IntoProjectID *uuid.UUID
+	// Error is why the last copy could not start (#2299).
+	Error string
 }
 
 // Host is a Dokploy server a move reads from; DokployServerID is "" for
@@ -63,14 +65,14 @@ type Host struct {
 }
 
 const moveCols = `id, workspace_id, dokploy_url, api_key_sealed, ssh_private_sealed, ssh_public, dokploy_version,
-	dokploy_project_id, project_name, project_id, target_server_id, state, created_at, into_project_id`
+	dokploy_project_id, project_name, project_id, target_server_id, state, created_at, into_project_id, error`
 
 // GetMove reads a move of the workspace; another workspace's is not found.
 func GetMove(ctx context.Context, q dbq.Querier, wsID, id uuid.UUID) (Move, error) {
 	var m Move
 	err := q.QueryRow(ctx, `select `+moveCols+` from import_moves where id = $1 and workspace_id = $2`, id, wsID).Scan(
 		&m.ID, &m.WorkspaceID, &m.DokployURL, &m.APIKeySealed, &m.SSHPrivateSealed, &m.SSHPublic, &m.DokployVersion,
-		&m.DokployProjectID, &m.ProjectName, &m.ProjectID, &m.TargetServerID, &m.State, &m.CreatedAt, &m.IntoProjectID)
+		&m.DokployProjectID, &m.ProjectName, &m.ProjectID, &m.TargetServerID, &m.State, &m.CreatedAt, &m.IntoProjectID, &m.Error)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, projects.ErrNotFound
 	}

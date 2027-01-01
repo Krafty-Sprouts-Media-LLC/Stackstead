@@ -16,6 +16,7 @@ import { Seg } from '@/components/seg'
 import { Button } from '@/components/ui/button'
 import { when } from '@/lib/format'
 import { updateWords, versionLabel } from '@/lib/version'
+import { AppDisk } from '@/routes/apps/app-disk'
 import { AppPerformance, RANGES } from '@/routes/apps/app-performance'
 import { appDeploysQuery } from '@/routes/apps/deploy-entries'
 import { clock, num, SpikeStrip } from '@/routes/apps/metric-card'
@@ -300,6 +301,7 @@ export function AppDiagnostics({
 					}
 				/>
 			)}
+			{!logsFirst && served.length > 0 && !detail && env && <AppDisk ws={w.id} env={env.id} />}
 			{detail && (
 				<PartCharts
 					part={detail}

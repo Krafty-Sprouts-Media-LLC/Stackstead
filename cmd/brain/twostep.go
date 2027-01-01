@@ -11,12 +11,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/user"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/config"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 )
 
@@ -41,16 +46,17 @@ func resetTwoStep(ctx context.Context, cfg config.Config, args []string, stdout 
 	if err != nil {
 		return err
 	}
-	if !u.TOTPEnabled {
-		_, _ = fmt.Fprintf(stdout, "Two-step sign-in is already off for %s. Nothing changed.\n", u.Email)
-		return nil
-	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	email, err := store.ResetTOTP(ctx, tx, u.ID)
+	// Only when it is on, so two runs at once reset it once.
+	email, err := store.DisableTOTP(ctx, tx, u.ID)
+	if errors.Is(err, tenancy.ErrTOTPOff) {
+		_, _ = fmt.Fprintf(stdout, "Two-step sign-in is already off for %s. Nothing changed.\n", u.Email)
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -59,7 +65,9 @@ func resetTwoStep(ctx context.Context, cfg config.Config, args []string, stdout 
 		return err
 	}
 	who := "the control server's command line"
-	if cu, uerr := user.Current(); uerr == nil && cu.Username != "" {
+	if name := os.Getenv("SUDO_USER"); name != "" {
+		who += " (as " + name + ")" // the person, not the root they became
+	} else if cu, uerr := user.Current(); uerr == nil && cu.Username != "" {
 		who += " (as " + cu.Username + ")"
 	}
 	if err := activity.Insert(ctx, tx, activity.Entry{
@@ -67,6 +75,13 @@ func resetTwoStep(ctx context.Context, cfg config.Config, args []string, stdout 
 		TargetKind: "user", TargetID: email,
 		Summary: "Reset two-step sign-in for " + email + " from " + who + ". They were signed out everywhere, and can turn it on again after signing in.",
 		Detail:  map[string]any{"from": "command line", "keysEnded": ended},
+	}); err != nil {
+		return err
+	}
+	// The running control server sends the notices it finds waiting.
+	at := time.Now()
+	if _, err := (&notify.Deps{Pool: pool}).TellOwners(ctx, tx, u.ID, func(ws *uuid.UUID) notify.Message {
+		return notify.TwoStepResetMessage(email, who, at, ws)
 	}); err != nil {
 		return err
 	}

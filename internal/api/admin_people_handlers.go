@@ -15,6 +15,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/auth"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 
 	"github.com/google/uuid"
@@ -74,7 +75,7 @@ func parseUserID(c actions.Call) (uuid.UUID, error) {
 	return id, err
 }
 
-func registerPeopleActions(reg *actions.Registry, store *tenancy.Store, publicURL func() string) {
+func registerPeopleActions(reg *actions.Registry, store *tenancy.Store, publicURL func() string, tell *notify.Deps, now func() time.Time) {
 	reg.Register(actions.Definition{
 		Name: "user.reset_2fa", Risk: actions.RiskNeverAI, InstanceLevel: true,
 		Run: func(ctx context.Context, tx pgx.Tx, c actions.Call) (actions.Result, error) {
@@ -91,6 +92,14 @@ func registerPeopleActions(reg *actions.Registry, store *tenancy.Store, publicUR
 			ended, err := auth.EndAccessForUserIn(ctx, tx, id)
 			if err != nil {
 				return actions.Result{}, err
+			}
+			if tell != nil {
+				at := now()
+				if _, err := tell.TellOwners(ctx, tx, id, func(ws *uuid.UUID) notify.Message {
+					return notify.TwoStepResetMessage(email, c.Actor.Label, at, ws)
+				}); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			return actions.Result{
 				Output: map[string]any{"ok": true, "tokensEnded": ended},

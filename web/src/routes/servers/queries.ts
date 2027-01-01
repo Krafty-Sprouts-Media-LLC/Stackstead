@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { api } from '@/api/client'
 import type { MetricsRange, Server, ServerMetrics } from '@/api/types'
 import { localUtcClocks } from '@/lib/format'
+import type { Grew } from '@/lib/grew'
 
 /** A server with the times in its sentence in the viewer's own time (#1806). */
 const inMyTime = (s: Server): Server => ({
@@ -68,6 +69,12 @@ export const metricsQuery = (ws: string, id: string, range: MetricsRange) =>
 /** What fills a server's disk, by group, in bytes (#845). The list Clear would remove comes to admins and owners only. */
 export type ServerDisk = {
 	at: string
+	/** A newer measure is under way; these are the last figures. */
+	measuring?: boolean
+	/** Why the last try to measure failed. */
+	failed?: string
+	/** The server's own files; 0 from an older helper, or while not counted to the end. */
+	system?: number
 	appsData: number
 	kept: number
 	logs: number
@@ -88,21 +95,34 @@ export type ServerDisk = {
 
 /** One copy of an app on a server's disk; without a slug, what deleted or moved apps left. */
 export type DiskApp = {
+	/** The copy's ID, as its volumes' names carry it (#2493). */
+	id?: string
 	name: string
 	slug?: string
 	env?: string
 	/** No app here has it any more: a deleted or moved app left it. */
 	gone?: boolean
 	bytes: number
-	items: { part: string; what: string; bytes: number }[]
+	grew?: Grew
+	/** `name`: what the server calls a volume; none for files outside them. */
+	items: { part: string; what: string; name?: string; bytes: number; grew?: Grew }[]
 }
 
-/** GET /workspaces/{ws}/servers/{id}/disk. The helper measures at most once a minute. */
-export const diskQuery = (ws: string, id: string) =>
+/** The first measure of a server, still under way: nothing to show yet. */
+export type DiskMeasuring = { measuring: true; at?: undefined }
+
+/**
+ * GET /workspaces/{ws}/servers/{id}/disk: the last measure at once (#2521), read again soon while a
+ * newer one is under way. `fresh` waits for a new one.
+ */
+export const diskQuery = (ws: string, id: string, fresh = false) =>
 	queryOptions({
 		queryKey: ['servers', ws, id, 'disk'],
-		queryFn: () => api<ServerDisk>(`/api/v1/workspaces/${ws}/servers/${id}/disk`),
+		queryFn: () =>
+			api<ServerDisk | DiskMeasuring>(
+				`/api/v1/workspaces/${ws}/servers/${id}/disk${fresh ? '?fresh=1' : ''}`,
+			),
 		staleTime: 60_000,
-		refetchInterval: 5 * 60_000,
+		refetchInterval: (q) => (q.state.data?.measuring ? 3_000 : 5 * 60_000),
 		retry: false,
 	})

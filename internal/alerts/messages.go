@@ -80,6 +80,11 @@ func Recovery(kind, name string, lasted time.Duration) (title, what, matters, to
 			"The copy of " + name + " that kept growing has stopped growing, or was restarted, after " + after + ".",
 			"It is no longer heading for its limit.",
 			"Nothing to do."
+	case KindDiskOutside:
+		return "No longer writing outside its volumes: " + name,
+			"What " + name + " wrote outside its volumes is gone or small again, after " + after + ".",
+			"It no longer fills the server's disk.",
+			"Nothing to do."
 	case KindServerOOM:
 		return "Memory enough again: " + name,
 			name + " has not run out of memory for 30 minutes, back after " + after + ".",

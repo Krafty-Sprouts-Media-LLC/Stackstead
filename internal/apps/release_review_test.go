@@ -99,6 +99,11 @@ func TestReleaseStepFromAShellScript(t *testing.T) {
 			[]string{"sh", "-c", "cd /app && cd api && npx prisma migrate deploy"}},
 		{"a line continued with a backslash is one step", "npx prisma migrate deploy \\\\\\n  --schema db.prisma",
 			[]string{"npx", "prisma", "migrate", "deploy", "--schema", "db.prisma"}},
+		// #2287: a word of the shell is not the program.
+		{"inside an if", "if [ -n x ]; then npx prisma migrate deploy; fi", []string{"npx", "prisma", "migrate", "deploy"}},
+		{"behind exec", "exec npx prisma migrate deploy", []string{"npx", "prisma", "migrate", "deploy"}},
+		{"a cd inside an if", "if [ -d api ]; then cd api; npx prisma migrate deploy; fi",
+			[]string{"sh", "-c", "cd api && npx prisma migrate deploy"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -72,6 +72,9 @@ func mergeSettings(have, file services.Settings) services.Settings {
 		out.FillCommand, out.CommandLine = file.FillCommand, file.CommandLine
 	}
 	if len(file.Entrypoint) > 0 || file.NoEntrypoint {
+		// One or the other: an entrypoint the file now writes runs, also after
+		// it said "" before, and the other way round (#2292).
+		out.Entrypoint, out.NoEntrypoint = file.Entrypoint, file.NoEntrypoint
 		out.FillEntrypoint, out.EntrypointLine = file.FillEntrypoint, file.EntrypointLine
 	}
 	return out

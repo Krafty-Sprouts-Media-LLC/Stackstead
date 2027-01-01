@@ -115,3 +115,18 @@ func TestASecondDatabaseIsItsOwnAddress(t *testing.T) {
 		t.Fatalf("activity = %q", said)
 	}
 }
+
+// #1463 item 39: a version with words after it is its numbers.
+func TestNewerVersionReadsTheNumbers(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"11.8.10", "11.8.10-MariaDB-ubu2404", false}, {"11.8.11", "11.8.10-MariaDB", true},
+		{"18.10", "18.9", true}, {"18", "18.0", false},
+	} {
+		if got := databases.NewerVersion(c.a, c.b); got != c.want {
+			t.Errorf("%s after %s = %v", c.a, c.b, got)
+		}
+	}
+}

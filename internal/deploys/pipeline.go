@@ -1098,9 +1098,20 @@ func (e *Engine) registerPipelineActions(reg *actions.Registry) {
 				if err := json.Unmarshal(old.Snapshot, &snaps); err != nil {
 					return actions.Result{}, err
 				}
-				if old.Trigger == TriggerRollback {
+				switch old.Trigger {
+				case TriggerRollback:
 					req.rollback = snaps
-				} else {
+				case TriggerRefresh:
+					// What runs, again, with its variables: nothing staged is
+					// taken or lost, as in the attempt before (#2295).
+					req.rollback, req.refresh, req.label = snaps, true, old.Label
+					for _, s := range parts {
+						if img, ok := liveBuild(ctx, tx, s); ok {
+							req.images = map[uuid.UUID]BuiltImage{s.ID: img}
+							req.Commit = img.Commit
+						}
+					}
+				default:
 					req.fixed = snaps
 				}
 			}

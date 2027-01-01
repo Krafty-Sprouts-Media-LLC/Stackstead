@@ -255,6 +255,26 @@ export function backupGroups(alerts: Alert[], serverId?: string, partIds?: strin
 	)
 }
 
+/**
+ * What is open for one copy of an app (#2530): its server's alerts, a grouped backup alert it is in,
+ * and those of its parts, its addresses, its check-ins and its limits.
+ */
+export function copyAlerts(
+	alerts: Alert[],
+	copy?: { id: string; serverId: string; services: { id: string }[] },
+): Alert[] {
+	if (!copy) return []
+	const parts = copy.services.map((s) => s.id)
+	return [
+		...serverAlerts(alerts, copy.serverId),
+		...backupGroups(alerts, copy.serverId, parts),
+		...alerts.filter(
+			(a) =>
+				a.state === 'open' && (a.environmentId === copy.id || (!!a.serviceId && parts.includes(a.serviceId))),
+		),
+	]
+}
+
 /** The servers that have stopped reporting: an open "server-silent" alert (#1712). */
 export function silentServers(alerts: Alert[]): Set<string> {
 	return new Set(

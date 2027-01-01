@@ -532,7 +532,7 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			if d.Runner.Busy(c.WorkspaceID) {
 				return actions.Result{}, errBusy
 			}
-			if _, err := tx.Exec(ctx, `update import_moves set state = 'copying' where id = $1`, m.ID); err != nil {
+			if _, err := tx.Exec(ctx, `update import_moves set state = 'copying', error = '' where id = $1`, m.ID); err != nil {
 				return actions.Result{}, err
 			}
 			ws := c.WorkspaceID
@@ -621,6 +621,17 @@ func RegisterActions(reg *actions.Registry, d Deps) {
 			}
 			if _, err := tx.Exec(ctx, `update import_items set state = 'stays', detail = 'Started on Dokploy again; it stays there.' where id = $1`, items[i].ID); err != nil {
 				return actions.Result{}, err
+			}
+			// Its schedules run inside it on Dokploy, so they stay with it: the
+			// move waited for them for ever (#2302).
+			for _, sch := range items {
+				if sch.Becomes.Kind != "scheduled" || sch.Becomes.Of != items[i].DokployID || sch.State == "switched" {
+					continue
+				}
+				if _, err := tx.Exec(ctx, `update import_items set state = 'stays', detail = $2 where id = $1`, sch.ID,
+					"It runs in "+items[i].Name+", which stays on Dokploy."); err != nil {
+					return actions.Result{}, err
+				}
 			}
 			return actions.Result{Output: map[string]any{"started": true}, Activity: entry(m.ID, "Started "+items[i].Name+" on Dokploy again")}, nil
 		},

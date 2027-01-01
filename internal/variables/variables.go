@@ -956,9 +956,13 @@ func secretValues(ctx context.Context, q db.Querier, box *secrets.Box, wsID, ser
 	// view (shared values it gets, then its own). Ones over MaxValue are
 	// skipped; they cannot be deployed, and their secret parts are masked above.
 	for _, w := range []Which{Next, Live} {
-		view := map[string]string{}
-		type secretRef struct{ name, value string }
-		var secretRefs []secretRef
+		// Each name's values, lowest layer first, as Resolve reads them: a
+		// value that refers to its own name reads the one under it.
+		type stored struct {
+			value          string
+			expand, secret bool
+		}
+		view := map[string][]stored{}
 		for _, own := range []bool{false, true} {
 			for _, x := range rows {
 				if (x.ServiceID != nil) != own || own && *x.ServiceID != serviceID {
@@ -975,15 +979,48 @@ func secretValues(ctx context.Context, q db.Querier, box *secrets.Box, wsID, ser
 				if err != nil {
 					return nil, err
 				}
-				view[x.Name] = string(v)
-				if m.Expand && m.Secret {
-					secretRefs = append(secretRefs, secretRef{x.Name, string(v)})
-				}
+				view[x.Name] = append(view[x.Name], stored{string(v), m.Expand, m.Secret})
 			}
 		}
-		for _, r := range secretRefs {
-			if expanded, _, _, _ := expandRefs(r.value, view, r.name, nil); len(expanded) <= MaxValue {
-				values = append(values, expanded)
+		// Each is filled in along the whole chain, as Resolve does, so the
+		// text hidden is the one the app gets. A loop's names stay empty.
+		memo, visiting := map[string]string{}, map[string]bool{}
+		var fill func(name string, layers []stored) string
+		lookup := func(name string) (string, bool) {
+			layers, ok := view[name]
+			if !ok || visiting[name] {
+				return "", ok
+			}
+			v, done := memo[name]
+			if !done {
+				visiting[name] = true
+				v = fill(name, layers)
+				visiting[name] = false
+				memo[name] = v
+			}
+			return v, true
+		}
+		fill = func(name string, layers []stored) string {
+			top, under := layers[len(layers)-1], layers[:len(layers)-1]
+			if !top.expand {
+				return top.value
+			}
+			out, _, _, _ := expandRefsWith(top.value, lookup, name, func() (string, bool) {
+				if len(under) == 0 {
+					return "", false
+				}
+				return fill(name, under), true
+			})
+			if len(out) > MaxValue {
+				return "" // it cannot be deployed
+			}
+			return out
+		}
+		for name, layers := range view {
+			for i, v := range layers {
+				if v.expand && v.secret {
+					values = append(values, fill(name, layers[:i+1]))
+				}
 			}
 		}
 	}

@@ -44,15 +44,24 @@ type Checkin struct {
 	CreatedAt    time.Time  `json:"createdAt"`
 }
 
-// Rhythm is how often the job should call. A schedule's is the gap
-// between its next two runs (a month for a monthly job).
+// Rhythm is how often the job should call. A schedule's is the shortest gap
+// between its next runs (a month for a monthly job, a day for one on
+// weekdays, whatever day it is now: #2308).
 func (c Checkin) Rhythm() time.Duration {
 	if c.EveryMinutes > 0 {
 		return time.Duration(c.EveryMinutes) * time.Minute
 	}
 	if sched, ok := c.cron(); ok {
 		a := sched.Next(time.Now().In(c.location()))
-		return sched.Next(a).Sub(a)
+		var gap time.Duration
+		for range 12 {
+			b := sched.Next(a)
+			if d := b.Sub(a); gap == 0 || d < gap {
+				gap = d
+			}
+			a = b
+		}
+		return gap
 	}
 	return 24 * time.Hour
 }
@@ -102,12 +111,20 @@ func (c Checkin) Due(now time.Time) (time.Time, bool) {
 	if sched, ok := c.cron(); ok {
 		// The latest run whose grace has passed, found by stepping forward
 		// from a little more than two rhythms back (a few steps for a
-		// monthly job, a few hundred for an every-minute one).
+		// monthly job, a few hundred for an every-minute one). With no run
+		// in that time (a weekend, the night of an office-hours job) it is
+		// looked for further back: the run missed before it is still owed
+		// (#2308).
 		loc := c.location()
-		from := now.Add(-2*c.Rhythm() - grace).In(loc)
 		var due time.Time
-		for t := sched.Next(from); !t.Add(grace).After(now); t = sched.Next(t) {
-			due = t
+		for back := 2*c.Rhythm() + grace; due.IsZero(); back *= 2 {
+			from := now.Add(-back).In(loc)
+			for t := sched.Next(from); !t.Add(grace).After(now); t = sched.Next(t) {
+				due = t
+			}
+			if from.Before(c.CreatedAt) {
+				break
+			}
 		}
 		if due.IsZero() || due.Before(c.CreatedAt) {
 			return due, false

@@ -178,7 +178,8 @@ type Schedule struct {
 	Command        string `json:"command"`
 	ScheduleType   string `json:"scheduleType"` // application, compose, server, dokploy-server
 	ServiceName    string `json:"serviceName"`
-	Enabled        bool   `json:"enabled"`
+	// Enabled is nil from a Dokploy that does not say: it runs.
+	Enabled *bool `json:"enabled"`
 }
 
 // Server is one of Dokploy's remote servers.

@@ -297,7 +297,7 @@ func stoppedWords(ctx context.Context, q db.Querier, s services.Service) error {
 	case err == nil && state == "running":
 		return actions.Invalid(s.Name + " waits while Stackstead looks on the server for data an earlier run of the stack left. It can be deployed when that is done, a few seconds.")
 	case err == nil && state == "failed":
-		return actions.Invalid(s.Name + " is held: its import failed. " + reason + " Open " + s.Name + " to import again, or remove it.")
+		return actions.Invalid(s.Name + " is held: its import failed. " + reason + " Import again on the app's Overview, or remove it.")
 	}
 	return actions.Invalid(s.Name + " is stopped. Start it again on its Settings first.")
 }

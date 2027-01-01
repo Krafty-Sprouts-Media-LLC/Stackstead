@@ -159,6 +159,11 @@ func (e *Engine) Waiting(ctx context.Context, wsID, envID uuid.UUID) ([]StagedCh
 				delete(now.Env, variables.PanelURL)
 			}
 		}
+		// Its names on the server are its last deploy's, or none from before
+		// 4.0.0 (#2493): never a change waiting.
+		was.Labels = maps.Clone(was.Labels)
+		delete(was.Labels, proto.LabelApp)
+		delete(was.Labels, proto.LabelPart)
 		if proto.SpecHash(now) == proto.SpecHash(was) {
 			continue
 		}

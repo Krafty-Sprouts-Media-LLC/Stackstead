@@ -1,6 +1,6 @@
 // v6's line chart (the v6 drawing chart()): one series as a line over a soft fill,
-// with three labels under it. A gap in the data (null) is drawn as zero only
-// between known points; with no known point at all, nothing is drawn. The
+// with three labels under it. A gap in the data (null) is a gap in the
+// line (#2311); with no known point at all, nothing is drawn. The
 // quiet tone is v6's grey line on the fill colour, for small charts in rows;
 // a limit draws v6's dashed line (a part's memory limit).
 import { cn } from '@/lib/utils'
@@ -38,11 +38,27 @@ export function LineChart({
 	const n = values.length
 	const x = (i: number) => (n > 1 ? (i / (n - 1)) * 100 : 0)
 	const y = (v: number) => height - (Math.min(v, max) / max) * (height - 4) - 1
-	const pts = values.map((v, i) => `${x(i).toFixed(2)},${y(v ?? 0).toFixed(2)}`)
-	const line = `M${pts.join(' L')}`
-	const peakLine = peak
-		? `M${peak.map((v, i) => `${x(i).toFixed(2)},${y(v ?? 0).toFixed(2)}`).join(' L')}`
-		: undefined
+	// Each run of readings is a line of its own: a time with none is a gap, never zero (#2311).
+	const runs = (list: (number | null)[]) => {
+		const out: [number, number][][] = []
+		list.forEach((v, i) => {
+			if (v == null) return
+			if (i > 0 && list[i - 1] != null) out[out.length - 1].push([x(i), y(v)])
+			else out.push([[x(i), y(v)]])
+		})
+		// A reading alone is a short line, so it is seen.
+		return out.map((r) =>
+			r.length > 1 ? r : [r[0], [Math.min(100, r[0][0] + 0.5), r[0][1]] as [number, number]],
+		)
+	}
+	const at = (p: [number, number]) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`
+	const path = (r: [number, number][]) => `M${r.map(at).join(' L')}`
+	const drawn = runs(values)
+	const line = drawn.map(path).join(' ')
+	const area = drawn
+		.map((r) => `${path(r)} L${r[r.length - 1][0].toFixed(2)},${height} L${r[0][0].toFixed(2)},${height} Z`)
+		.join(' ')
+	const peakLine = peak ? runs(peak).map(path).join(' ') : undefined
 	return (
 		<div className={className}>
 			<svg
@@ -54,7 +70,7 @@ export function LineChart({
 				style={{ height }}
 			>
 				<path
-					d={`${line} L100,${height} L0,${height} Z`}
+					d={area}
 					className={
 						tone === 'brand'
 							? 'fill-brand-soft'

@@ -349,13 +349,13 @@ func TestBuildWorkflowReusesTheImageOfAnUnchangedPart(t *testing.T) {
 	for _, want := range []string{
 		"id: reuse",
 		`BEFORE: ${{ github.event.before }}`,
-		`git diff --name-only "$BEFORE" "$GITHUB_SHA"`,
+		`git -c core.quotePath=false diff --no-renames --name-only "$BEFORE" "$GITHUB_SHA"`,
 		`docker buildx imagetools create -t "$IMAGE:$GITHUB_SHA" "$IMAGE:$BEFORE"`,
 		`if: steps.reuse.outputs.digest == ''`,
 		`DIGEST: ${{ steps.reuse.outputs.digest || steps.build.outputs.digest }}`,
 		`[ -z "$ctx" ] || [ "$ctx" = "." ] && exit 0`,
 		`ctx=${CONTEXT#./}; ctx=${ctx%/}; file=${FILE#./}`,
-		`.github/workflows/*) exit 0`,
+		`.github/workflows/*|\"*) exit 0`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("workflow lacks %q", want)

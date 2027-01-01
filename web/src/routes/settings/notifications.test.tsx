@@ -55,8 +55,43 @@ describe('Settings, Notifications', () => {
 		expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
 	})
 
+	// #2322: it asked for the mail server again, and what was typed replaced the mail service.
+	it('changes who else gets email without touching the mail service', async () => {
+		const email = {
+			...OFF,
+			id: 'm1',
+			kind: 'email',
+			name: 'Email',
+			config: { others: 'team@example.com' },
+			on: true,
+		}
+		const calls = api('admin', {
+			[`GET ${W}/notifications`]: {
+				body: { ...SETTINGS, mail: { configured: true, host: 'smtp.example.com' } },
+			},
+			[`GET ${W}/notifications/channels`]: { body: { channels: [email] } },
+			[`PUT ${W}/notifications/channels/m1`]: { body: { id: 'm1' } },
+			[`POST ${W}/notifications/channels/m1/test`]: { body: { ok: true } },
+		})
+		await openPanel()
+		await userEvent.click(await screen.findByRole('button', { name: /^Edit/ }))
+		const dialog = await screen.findByRole('dialog', { name: /email/i })
+		const others = await within(dialog).findByLabelText('Other addresses')
+		expect(within(dialog).queryByLabelText('Mail server')).not.toBeInTheDocument()
+		await userEvent.clear(others)
+		await userEvent.type(others, 'ops@example.com')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Save and send a test' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+				name: 'Email',
+				others: 'ops@example.com',
+				kind: 'email',
+			}),
+		)
+	})
+
 	it('wraps the email server and port fields in a narrow dialog', async () => {
-		api('admin')
+		api('admin', { [`GET ${W}/notifications`]: { body: SETTINGS } })
 		await openPanel()
 		await userEvent.click(await screen.findByRole('button', { name: 'Add email' }))
 		const dialog = await screen.findByRole('dialog', { name: /email/i })

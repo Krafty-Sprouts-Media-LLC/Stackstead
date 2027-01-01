@@ -24,6 +24,9 @@ type DeployServer struct {
 	DiskKnown bool
 }
 
+// buildsSettings follows a server's page: its builds, in its Settings.
+const buildsSettings = "/settings?sec=builds"
+
 var (
 	// A port after "port ", or after an address: "0.0.0.0:8080", ":::3000",
 	// "tcp :80"; never a clock time such as 14:05.
@@ -97,7 +100,7 @@ func DeployCause(step, output string, srv DeployServer) *Cause {
 			facts = append(facts, Fact{Text: fmt.Sprintf("%s's disk is %.0f%% used", srv.Name, srv.DiskPct)})
 		}
 		return &Cause{Strength: Known, Text: srv.Name + "'s disk is full, so the build had no room.", Short: "the disk is full", Facts: facts,
-			Todo: "Clear " + srv.Name + "'s build cache, then deploy again.", Action: &CauseAction{Label: "Clear the build cache", Link: srv.Link + "/builds"}}
+			Todo: "Clear " + srv.Name + "'s build cache, then deploy again.", Action: &CauseAction{Label: "Clear the build cache", Link: srv.Link + buildsSettings}}
 	}
 	// A port already taken.
 	if line, ok := find(has("address already in use", "eaddrinuse")); ok {
@@ -147,7 +150,7 @@ func DeployCause(step, output string, srv DeployServer) *Cause {
 	if step == "build" {
 		if line, ok := find(has("exit code: 137", "exit code 137", "signal: killed", "out of memory")); ok {
 			return &Cause{Strength: Likely, Text: "The build ran out of memory.", Short: "the build ran out of memory", Facts: []Fact{quote(line)},
-				Todo: "Give builds more memory in " + srv.Name + "'s builds settings.", Action: &CauseAction{Label: "Open its builds", Link: srv.Link + "/builds"}}
+				Todo: "Give builds more memory in " + srv.Name + "'s builds settings.", Action: &CauseAction{Label: "Open its builds", Link: srv.Link + buildsSettings}}
 		}
 	}
 	// The health check, which runs in the start step.

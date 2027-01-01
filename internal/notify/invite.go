@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 )
@@ -65,17 +66,7 @@ func (d *Deps) SendInvite(ctx context.Context, q db.Querier, ws uuid.UUID, in In
 		}
 		// Every send counts, a new invitation or one sent again (#1455
 		// item 1); counted before sending, so a failed send counts too.
-		if _, err := q.Exec(ctx, `delete from invite_sends where sent_at < now() - interval '1 day'`); err != nil {
-			return false, false, err
-		}
-		var n int
-		if err := q.QueryRow(ctx, `select count(*) from invite_sends where workspace_id = $1 and sent_at > now() - interval '1 hour'`, ws).Scan(&n); err != nil {
-			return false, false, err
-		}
-		if n >= InstallationInvitesPerHour {
-			return false, false, fmt.Errorf("this workspace has sent %d invitations in the last hour, the most Stackstead's own mail sends for one workspace; try again later, or set up the workspace's own mail in Settings, Mail", InstallationInvitesPerHour)
-		}
-		if _, err := q.Exec(ctx, `insert into invite_sends (workspace_id) values ($1)`, ws); err != nil {
+		if err := countInvite(ctx, q, ws); err != nil {
 			return false, false, err
 		}
 	}
@@ -97,6 +88,35 @@ func (d *Deps) SendInvite(ctx context.Context, q db.Querier, ws uuid.UUID, in In
 		return false, false, err
 	}
 	return true, scope == nil, nil
+}
+
+// countInvite counts one invitation through the installation's mail, or
+// refuses it past the limit. A workspace's are counted one at a time, so
+// several sent at once cannot pass the limit together.
+func countInvite(ctx context.Context, q db.Querier, ws uuid.UUID) error {
+	b, ok := q.(interface {
+		Begin(ctx context.Context) (pgx.Tx, error)
+	})
+	if !ok {
+		return errors.New("the invitation could not be counted")
+	}
+	return pgx.BeginFunc(ctx, b, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('invite-sends:' || $1::text, 0))`, ws.String()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `delete from invite_sends where sent_at < now() - interval '1 day'`); err != nil {
+			return err
+		}
+		var n int
+		if err := tx.QueryRow(ctx, `select count(*) from invite_sends where workspace_id = $1 and sent_at > now() - interval '1 hour'`, ws).Scan(&n); err != nil {
+			return err
+		}
+		if n >= InstallationInvitesPerHour {
+			return fmt.Errorf("this workspace has sent %d invitations in the last hour, the most Stackstead's own mail sends for one workspace; try again later, or set up the workspace's own mail in Settings, Mail", InstallationInvitesPerHour)
+		}
+		_, err := tx.Exec(ctx, `insert into invite_sends (workspace_id) values ($1)`, ws)
+		return err
+	})
 }
 
 // inviteText is a name people chose, made safe for one line of an email: no

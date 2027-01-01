@@ -5,13 +5,13 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/diskuse"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/tenancy"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
-
-	"github.com/google/uuid"
 )
 
 var (
@@ -22,7 +22,11 @@ var (
 
 func (s *server) mountDisk(h func(string, http.HandlerFunc)) {
 	ws := func(fn http.HandlerFunc) http.HandlerFunc { return s.requireAuth(s.requireWorkspace(fn)) }
+	if s.Disk == nil && s.LogJobs != nil {
+		s.Disk = &diskuse.Keeper{Pool: s.Pool, Jobs: s.LogJobs, Now: s.Now, Logf: s.Logf}
+	}
 	h("GET /api/v1/workspaces/{ws}/servers/{id}/disk", ws(s.serverDisk))
+	h("GET /api/v1/workspaces/{ws}/environments/{id}/storage", ws(s.appStorage))
 	// 202: the helper removes the images in the background, and Activity
 	// says what it removed and what it kept.
 	h("POST /api/v1/workspaces/{ws}/servers/{id}/disk/clear", ws(func(w http.ResponseWriter, r *http.Request) {
@@ -90,40 +94,38 @@ func (s *server) serverVolumes(w http.ResponseWriter, r *http.Request) {
 		"blocked": view.Blocked, "nothingMounts": view.NothingMounts, "total": view.Total()})
 }
 
-// serverDisk asks the server's helper what fills its disk.
+// serverDisk says what fills a server's disk, as last measured.
 func (s *server) serverDisk(w http.ResponseWriter, r *http.Request) {
 	x, ok := s.pathServer(w, r)
 	if !ok {
 		return
 	}
-	if s.LogJobs == nil {
+	if s.Disk == nil {
 		WriteError(w, errDiskNoJobs, s.Logf)
 		return
 	}
-	res, err := s.LogJobs.RunJob(r.Context(), x.ID, proto.Job{ID: uuid.NewString(), Kind: proto.JobDiskReport, Timeout: proto.DiskJobTimeout}, nil)
-	switch {
-	case err != nil:
-		WriteError(w, errDiskAway, s.Logf)
-		return
-	case !res.OK && strings.Contains(res.Message, "does not know the step"):
-		WriteError(w, errDiskOld, s.Logf)
-		return
-	case !res.OK || res.Disk == nil:
-		msg := res.Message
-		if msg == "" {
-			msg = "The helper could not say what fills the disk."
-		}
-		WriteError(w, invalid(msg), s.Logf)
+	last, measuring, err := s.lastDisk(r.Context(), x.ID, r.URL.Query().Has("fresh"))
+	if err != nil {
+		WriteError(w, err, s.Logf)
 		return
 	}
-	rep := *res.Disk
 	canClear := actorFrom(r).Role.AtLeast(tenancy.RoleAdmin)
+	if last.At == nil {
+		// The first measure of a server with much data goes on.
+		writeJSON(w, 200, map[string]any{"measuring": true, "canClear": canClear})
+		return
+	}
+	rep := last.Report
 	if !canClear {
 		rep.Clearable = nil // what is on the server, by name, is for those who may clear it
 	}
 	out := map[string]any{
-		"at": rep.At, "appsData": rep.AppsData, "kept": rep.Kept, "logs": rep.Logs, "unused": rep.Unused,
+		"measuring": measuring, "system": rep.System,
+		"at": last.At, "appsData": rep.AppsData, "kept": rep.Kept, "logs": rep.Logs, "unused": rep.Unused,
 		"other": rep.Other, "buildCache": rep.BuildCache, "backups": rep.Backups, "canClear": canClear,
+	}
+	if last.Error != "" {
+		out["failed"] = diskError(errors.New(last.Error)).Error() // the figures are the last good ones
 	}
 	if rep.OtherName != "" {
 		out["otherName"] = rep.OtherName

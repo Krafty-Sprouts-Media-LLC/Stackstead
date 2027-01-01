@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -110,12 +111,34 @@ type AskVolume struct {
 	Own bool `json:"own,omitempty"`
 }
 
+// clearSent empties each list that raw, settings sent in part, sets: read
+// into the stored one, an entry would take what the one in its place had and
+// it does not say (a volume the read-only of another, #2306).
+func (s *Settings) clearSent(raw json.RawMessage) {
+	var sent map[string]json.RawMessage
+	if json.Unmarshal(raw, &sent) != nil {
+		return // said by the read that follows
+	}
+	v := reflect.ValueOf(s).Elem()
+	for i := range v.NumField() {
+		if v.Field(i).Kind() != reflect.Slice {
+			continue
+		}
+		name, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ",")
+		for key := range sent {
+			if strings.EqualFold(key, name) {
+				v.Field(i).SetZero()
+			}
+		}
+	}
+}
+
 // KeepDeployFacts undoes what a person's settings say that only a deploy
 // may say (#227): which volumes were made or adopted for a folder the image
 // keeps (Image, Adopted), and which folders the image keeps and what a
-// deploy asked about them (Path, Inside, Ask). A volume keeps its marks only
-// when before has the same volume, at the same path, with the same marks; a
-// folder keeps only the person's choices, Keep and Use. So nobody can mount
+// deploy asked about them (Path, Inside, Ask). A volume has the marks
+// the same volume at the same path had before, whatever is sent, and no
+// others; a folder keeps only the person's choices, Keep and Use. So nobody can mount
 // a volume of their choosing by calling it adopted.
 func (s *Settings) KeepDeployFacts(before Settings) {
 	// Nobody chooses the key of the part's own deploy token: it stays while
@@ -129,14 +152,12 @@ func (s *Settings) KeepDeployFacts(before Settings) {
 	}
 	for i := range s.Volumes {
 		v := &s.Volumes[i]
-		if !v.Image && !v.Adopted {
-			continue
+		// Read before it is written: both may be one list.
+		var was Volume
+		if j := slices.IndexFunc(before.Volumes, func(b Volume) bool { return b.Name == v.Name && b.Path == v.Path }); j >= 0 {
+			was = before.Volumes[j]
 		}
-		if !slices.ContainsFunc(before.Volumes, func(b Volume) bool {
-			return b.Name == v.Name && b.Path == v.Path && b.Image == v.Image && b.Adopted == v.Adopted
-		}) {
-			v.Image, v.Adopted = false, false
-		}
+		v.Image, v.Adopted = was.Image, was.Adopted
 	}
 	var folders []ImageFolder
 	for _, b := range before.ImageFolders {

@@ -26,7 +26,8 @@ description: Hear about a broken app before a visitor does, once when it starts 
 | **Keep the copy on (the new server)** | after a move switched, the old server's quiet time ended before it confirmed the switch, so both servers may have writes; the app runs on neither. See [Move an app](move-an-app.md#if-the-quiet-time-ends-after-the-switch) | an owner keeps the copy on the new server |
 | **Not reporting** | a server sends nothing for 5 minutes | it reports |
 | **Every site on a server down** | every address checked on one server, at least 2, fails at the same time | one of them answers for 5 minutes |
-| **A disk will be full soon** | at its pace over the last 7 days, a server's disk will be full within 14 days (wakes within 3 days) | more than 21 days away, and under 90% |
+| **A disk will be full soon** | at its pace over the last 7 days, a server's disk will be full within 14 days (wakes within 3 days). It says the pace, and the app whose data grew most this week | more than 21 days away, and under 90% |
+| **Writing outside its volumes** | a part has written 5 GB or more in its container, outside its volumes. It fills the server's disk, and the next deploy throws it away. Measured once a day, and when someone opens the server's page or the app's Metrics | under 4 GB, or a deploy replaced the container |
 | **Disk nearly full** | over 95% | under 90% |
 | **Memory nearly full** | a server's memory stays over 90% full for 10 minutes; it names the parts using the most | at or under 85% |
 | **Deploy failed** | a deploy does not finish. When a step that runs once for the whole app fails (the release step, a download, a backup before it), you get one alert for the app, not one for each part | the next one succeeds |
@@ -70,7 +71,9 @@ So a report page that always takes 2 seconds is not slow at 2.5, a quiet night i
 
 Each alert opens once and says **what happened**, **whether it matters** and **what to do**, with the technical line and a link (for errors and crashes, to the app's logs at the moment it started). While it lasts you are reminded: an alert that wakes you after an hour, then once a day; anything else once a day. When it ends you get one message saying how long it lasted, such as "shop-web is back after 12 minutes." A problem that ends before its message goes out sends nothing at all.
 
-Open alerts are in the **bell** at the top of every page and on **Alerts**, worst first. **Resolved** lists what ended in the last 7 days, with how long it lasted. Overview lists open alerts first, at the top of the page.
+Open alerts are in the **bell** at the top of every page and on **Alerts**, worst first. **Resolved** lists what ended in the last 90 days, with how long it lasted. Overview lists open alerts first, at the top of the page.
+
+**Each app has its own Alerts page**, in its menu. It shows what is open now, what ended in the last 90 days, and what keeps coming back. Alerts about the server it runs on are there too. Press one that ended to read why it happened, when it began, who was told, how it ended and the log from then. A message about an app opens that alert, also after it ended. Who was told is kept for 30 days, and logs for 14.
 
 ## Fix it in place
 

@@ -2,7 +2,7 @@
 // app's pushes, what GitHub won't let Stackstead change, using an app you
 // already have, and linking that app's installations.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/api/client'
 import { FormError } from '@/auth/layout'
@@ -107,6 +107,10 @@ function AskAgain({
 	const twoStep = !!useMe().data?.user.totpEnabled
 	const [auth, setAuth] = useState({ pw: '', code: '' })
 	const can = ready && !!auth.pw && (!twoStep || auth.code.length === 6) && !busy
+	// What was typed goes with the dialog: opened again, it asks again.
+	useEffect(() => {
+		if (!open) setAuth({ pw: '', code: '' })
+	}, [open])
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent icon="github">

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
@@ -71,5 +72,19 @@ func TestRestartWithVariables(t *testing.T) {
 	err = e.RestartWithVariables(ctx, f.ws, f.web, "Started again")
 	if err == nil || !strings.Contains(err.Error(), "did not answer on port 3000") {
 		t.Fatalf("failed start = %v", err)
+	}
+
+	// #2295: Retry starts what runs again too; a staged version stays staged.
+	f.must(t, dev, "service.update_settings", map[string]any{"serviceId": f.web, "tag": "v2"})
+	delete(h.fail, proto.JobHealth)
+	list, _ = deploys.ForService(ctx, f.pool, f.ws, f.web, 1)
+	f.must(t, dev, "deploy.retry", map[string]any{"deploymentId": list[0].ID})
+	wait, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if d, err := e.Wait(wait, list[0].ID); err != nil || d.Status != deploys.StatusSucceeded {
+		t.Fatalf("the retry = %s %s (%v)", d.Status, d.Reason, err)
+	}
+	if s := f.svc(t); s.LiveTag != "v1" || s.Tag != "v2" || s.Settings.Replicas != 3 || s.LiveSettings.Replicas != 1 {
+		t.Fatalf("after the retry: live %s, next %s, replicas next %d live %d", s.LiveTag, s.Tag, s.Settings.Replicas, s.LiveSettings.Replicas)
 	}
 }

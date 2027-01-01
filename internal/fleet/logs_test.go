@@ -44,6 +44,37 @@ func lines(server uuid.UUID, svc string, texts ...string) proto.Envelope {
 	return proto.Envelope{V: proto.Version, Type: proto.TypeLogLines, Body: raw}
 }
 
+// #2296: a helper that comes back is asked again for what is watched on its
+// server, and the lines it sends again are not shown twice.
+func TestLogsStream_GoesOnWhenTheHelperComesBack(t *testing.T) {
+	h := &logHelper{}
+	logs := fleet.NewLogs(h)
+	server := uuid.New()
+	v := logs.Watch(context.Background(), server, "svc1", func(s string) string { return s })
+	defer v.Stop()
+	first := lines(server, "svc1", "one", "two")
+	logs.Handle(context.Background(), server, first)
+	logs.HelperBack(context.Background(), uuid.New()) // another server's helper
+	logs.HelperBack(context.Background(), server)
+	if len(h.subs) != 2 || h.subs[1] != "sub svc1" {
+		t.Fatalf("the helper was asked %v, want again once it is back", h.subs)
+	}
+	logs.Handle(context.Background(), server, first)
+	logs.Handle(context.Background(), server, lines(server, "svc1", "three"))
+	var got []string
+	for range 3 {
+		select {
+		case l := <-v.Lines:
+			got = append(got, l.Text)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("got %v, then nothing", got)
+		}
+	}
+	if strings.Join(got, " ") != "one two three" {
+		t.Fatalf("lines = %v", got)
+	}
+}
+
 func TestLogsStream_UnsubscribesWhenLastViewerLeaves(t *testing.T) {
 	h := &logHelper{}
 	logs := fleet.NewLogs(h)

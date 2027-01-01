@@ -198,6 +198,12 @@ func (r *Reconciler) mysqlUser(ctx context.Context, j proto.Job, res proto.JobRe
 			res.Message = "A user named " + u.User + " already exists in the database."
 			return res
 		}
+		if u.Op == proto.DBUserMake && strings.Contains(se, "ERROR ") {
+			// The user is the script's first line, so it was made before what
+			// failed: left there, the next try would find its name taken and
+			// give the app another (#1463 item 12).
+			_, _ = ex.ExecIn(context.WithoutCancel(ctx), name, mysqlRoot(eng), strings.NewReader("DROP USER IF EXISTS '"+u.User+"'@'%';\n"), io.Discard)
+		}
 		return fail(hide(mysqlError(se, err)))
 	}
 	return res

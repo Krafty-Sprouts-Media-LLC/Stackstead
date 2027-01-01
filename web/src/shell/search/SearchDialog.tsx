@@ -49,8 +49,12 @@ const searchQuery = (ws: string, q: string) =>
 		staleTime: 10_000,
 	})
 
+/** What an ID, or a name met on a server, is (#2493): before everything else. */
+const BY_ID = 'By its ID'
+
 /** Found kinds, as v6 names them: an app, a part (a database is a part too), a server. */
 const GROUP: Record<string, [label: string, icon: string]> = {
+	ids: [BY_ID, 'box'],
 	projects: ['Apps', 'apps'],
 	services: ['Parts', 'box'],
 	databases: ['Parts', 'database'],
@@ -123,6 +127,9 @@ function Box({ close }: { close: () => void }) {
 	const [logHits, setLogHits] = useState<WorkspaceLogHit[] | null>(null)
 	const [logMissing, setLogMissing] = useState<MissingServer[]>([])
 	const [logBusy, setLogBusy] = useState(false)
+	const [logError, setLogError] = useState('')
+	// The arrows or the pointer chose the row: Enter is that row, not the words typed (#2323).
+	const [moved, setMoved] = useState(false)
 	const logAbort = useRef<AbortController | null>(null)
 	const canReadLogs = !!ws && ['developer', 'admin', 'owner'].includes(ws.role)
 
@@ -136,6 +143,7 @@ function Box({ close }: { close: () => void }) {
 		setLogHits(null)
 		setLogMissing([])
 		setLogBusy(false)
+		setLogError('')
 		logAbort.current?.abort()
 		logAbort.current = null
 	}, [typed])
@@ -163,6 +171,7 @@ function Box({ close }: { close: () => void }) {
 		const ac = new AbortController()
 		logAbort.current = ac
 		setLogBusy(true)
+		setLogError('')
 		setLogHits(null)
 		setLogMissing([])
 		void searchWorkspaceLogs(id, typed, ac.signal)
@@ -171,8 +180,9 @@ function Box({ close }: { close: () => void }) {
 				setLogHits(r.hits)
 				setLogMissing(r.missing ?? [])
 			})
-			.catch(() => {
+			.catch((e) => {
 				if (ac.signal.aborted) return
+				setLogError(`The logs could not be searched. ${e instanceof Error ? e.message : 'Try again.'}`)
 				setLogHits([])
 				setLogMissing([])
 			})
@@ -277,7 +287,7 @@ function Box({ close }: { close: () => void }) {
 			if (g.items.length === 0) continue
 			const label = GROUP[g.kind]?.[0] ?? g.kind
 			// The palette shows v6's three kinds only; the rest are found by their own pages.
-			if (!GROUP_ORDER.includes(label)) continue
+			if (label !== BY_ID && !GROUP_ORDER.includes(label)) continue
 			const options: Option[] = g.items.map((it) => ({
 				key: `${g.kind}-${it.id}`,
 				group: g.kind,
@@ -294,6 +304,8 @@ function Box({ close }: { close: () => void }) {
 				cur.more += g.total - g.items.length
 			} else merged.set(label, { label, more: g.total - g.items.length, options })
 		}
+		const byId = merged.get(BY_ID)
+		merged.delete(BY_ID)
 		const foundGroups = [...merged.values()].sort(
 			(x, y) => ((GROUP_ORDER.indexOf(x.label) + 9) % 10) - ((GROUP_ORDER.indexOf(y.label) + 9) % 10),
 		)
@@ -326,12 +338,16 @@ function Box({ close }: { close: () => void }) {
 					open: true,
 				})
 			}
+			// Searched and found nothing is said too: a search that failed is never read as that (#2324).
 			const note =
-				logMissing.length > 0
+				logError ||
+				(logMissing.length > 0
 					? logMissing
 							.map((m) => `${m.name || 'A server'} is not connected; its apps were not searched`)
 							.join(' ')
-					: undefined
+					: logHits?.length === 0
+						? 'No line in the last 24 hours has it.'
+						: undefined)
 			logGroup.push({ label: 'Logs', options: logOpts, note })
 		}
 		const goToHits = goTo.length > 0 ? [{ label: 'Go to', options: goTo }] : []
@@ -362,7 +378,7 @@ function Box({ close }: { close: () => void }) {
 						},
 					]
 				: []
-		return [...logGroup, ...foundGroups, ...goToHits, ...doHits, ...askHits]
+		return [...(byId ? [byId] : []), ...logGroup, ...foundGroups, ...goToHits, ...doHits, ...askHits]
 	}, [
 		assistant,
 		resolvedTheme,
@@ -378,6 +394,7 @@ function Box({ close }: { close: () => void }) {
 		logHits,
 		logMissing,
 		logBusy,
+		logError,
 		runWorkspaceLogs,
 	])
 
@@ -395,9 +412,11 @@ function Box({ close }: { close: () => void }) {
 	const onKey = async (e: KeyboardEvent<HTMLInputElement>) => {
 		if (e.key === 'ArrowDown') {
 			e.preventDefault()
+			setMoved(true)
 			setActive((a) => Math.min(a + 1, flat.length - 1))
 		} else if (e.key === 'ArrowUp') {
 			e.preventDefault()
+			setMoved(true)
 			setActive((a) => Math.max(a - 1, 0))
 		} else if (e.key === 'Tab' && !chosen && current?.service) {
 			e.preventDefault()
@@ -410,7 +429,7 @@ function Box({ close }: { close: () => void }) {
 		} else if (e.key === 'Enter') {
 			e.preventDefault()
 			const text = q.trim()
-			if (!chosen && text.length >= 2 && !current?.run) {
+			if (!chosen && text.length >= 2 && !(moved && current?.run)) {
 				const answer = await qc.fetchQuery(searchQuery(id, text)).catch(() => undefined)
 				if (answer?.exact) return go({ href: answer.exact.to, label: text })
 				// Typed faster than the pause: what is on screen belongs to older
@@ -442,6 +461,7 @@ function Box({ close }: { close: () => void }) {
 					value={q}
 					onChange={(e) => {
 						setQ(e.target.value)
+						setMoved(false)
 						setActive(0)
 						setChosen(null)
 					}}
@@ -474,7 +494,10 @@ function Box({ close }: { close: () => void }) {
 									role="option"
 									aria-selected={here}
 									tabIndex={-1}
-									onMouseMove={() => setActive(flat.indexOf(o))}
+									onMouseMove={() => {
+										setMoved(true)
+										setActive(flat.indexOf(o))
+									}}
 									onClick={() => pick(o)}
 									onKeyDown={() => undefined}
 									className={cn(

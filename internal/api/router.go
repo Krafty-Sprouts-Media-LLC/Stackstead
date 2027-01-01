@@ -23,6 +23,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/diskuse"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
@@ -128,6 +129,9 @@ type Deps struct {
 	// LogJobs runs log search jobs on helpers (the deploy engine); it
 	// enables searching kept output.
 	LogJobs LogJobs
+	// Disk keeps what fills each server's disk; one is made from LogJobs when
+	// it is not given.
+	Disk *diskuse.Keeper
 	// Moves checks a move of an app to another server (#546); nil turns
 	// the check off.
 	Moves *movecheck.Checker
@@ -282,7 +286,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		}
 	}
 	registerMemberActions(d.Actions, d.Store, pushServer)
-	registerPeopleActions(d.Actions, d.Store, publicURL)
+	registerPeopleActions(d.Actions, d.Store, publicURL, d.Notify, d.Now)
 	registerTwoStepOffAction(d.Actions, d.Store, d.Notify, d.Now)
 	projects.RegisterActions(d.Actions)
 	services.RegisterActions(d.Actions)

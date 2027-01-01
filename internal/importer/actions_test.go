@@ -58,6 +58,8 @@ func fakeDokploy(t *testing.T) *httptest.Server {
 			"databasePassword":"s3cretPW","dockerImage":"postgres:16","environmentId":"e1","serverId":null,"mounts":[]}`,
 		"redis.one/rd1": `{"redisId":"rd1","name":"cache","appName":"cache-q1","databasePassword":"r3disPW","dockerImage":"redis:7","environmentId":"e1","serverId":null,"mounts":[]}`,
 		"schedule.list": `[]`,
+		// web's schedule, when a test sets one (dokployWebSchedule).
+		"schedule.list/a1": `[` + dokployWebSchedule + `]`,
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-api-key") != apiKey {
@@ -80,6 +82,9 @@ func fakeDokploy(t *testing.T) *httptest.Server {
 				a, ok = answers[route+"/"+id]
 			}
 		}
+		if own, has := answers[route+"/"+r.URL.Query().Get("id")]; has {
+			a, ok = own, true
+		}
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -93,6 +98,9 @@ func fakeDokploy(t *testing.T) *httptest.Server {
 // dokployEarlierEnvs are environments Dokploy lists before Shop's
 // production one, for a test to set (with a trailing comma).
 var dokployEarlierEnvs = ""
+
+// dokployWebSchedule is a schedule of web, for a test to set.
+var dokployWebSchedule = ""
 
 // dokployCalled records a change asked of the fake Dokploy ("application.stop a1").
 var dokployCalled = func(string) {}

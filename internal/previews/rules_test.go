@@ -89,10 +89,11 @@ func (f *fixture) rules(t *testing.T) previews.Rules {
 	return r
 }
 
-// fromGitHub makes staging's web build from a GitHub repository.
+// fromGitHub makes staging's web build from a GitHub repository, as it is
+// stored: its branch is the copy's own, "main" unless it is changed (#2459).
 func (f *fixture) fromGitHub(t *testing.T) {
 	t.Helper()
-	if _, err := f.pool.Exec(context.Background(), `update services set source = '{"active":"git","git":{"installationId":42,"repoId":7,"fullName":"acme/shop","branch":"main"}}' where id = $1`, f.web); err != nil {
+	if _, err := f.pool.Exec(context.Background(), `update services set source = '{"active":"git","git":{"installationId":42,"repoId":7,"fullName":"acme/shop"}}' where id = $1`, f.web); err != nil {
 		t.Fatal(err)
 	}
 }

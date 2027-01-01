@@ -26,6 +26,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/activity"
@@ -168,13 +169,11 @@ func (m *Manager) cleanerFor(ctx context.Context, i Info) func(string) string {
 		if err != nil {
 			return func(string) string { return lineHidden }
 		}
-		for rows.Next() {
-			var id uuid.UUID
-			if rows.Scan(&id) == nil {
-				ids = append(ids, id)
-			}
+		// A list cut short would leave some parts' secrets in clear.
+		if ids, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID]); err != nil {
+			m.Logf("terminals: could not list the parts whose secrets to hide in %s: %v", i.where(), err)
+			return func(string) string { return lineHidden }
 		}
-		rows.Close()
 	}
 	var fns []func(string) string
 	for _, id := range ids {
@@ -186,10 +185,7 @@ func (m *Manager) cleanerFor(ctx context.Context, i Info) func(string) string {
 		fns = append(fns, fn)
 	}
 	if len(fns) == 0 {
-		fn, _ := variables.CleanerFor(ctx, m.Pool, m.Box, i.WorkspaceID, uuid.Nil)
-		if fn != nil {
-			fns = append(fns, fn)
-		}
+		fns = append(fns, variables.CleanerOf(nil)) // no part yet: what looks like a secret is still hidden
 	}
 	return func(s string) string {
 		for _, fn := range fns {

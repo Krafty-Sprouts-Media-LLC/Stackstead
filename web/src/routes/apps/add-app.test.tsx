@@ -1253,6 +1253,21 @@ describe('Add an app', () => {
 		expect(screen.queryByText(/does not build images/)).not.toBeInTheDocument()
 	})
 
+	// #2505: the app was made, its deploy refused, and it stayed in Apps.
+	it('makes nothing for the control machine while apps are not allowed there, and asks for no deploy', async () => {
+		const why = 'The control server runs here. An instance admin allows apps on it first.'
+		const calls = api({
+			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {
+				body: { proposal: happy, servers: [{ ...test01, fits: false, appsOff: true, why }] },
+			},
+		})
+		renderAt('/w1/new/app')
+		await userEvent.click(await screen.findByRole('button', { name: /Happy/ }))
+		expect(await screen.findByText(why)).toBeInTheDocument()
+		expect(screen.getByRole('button', { name: 'Apps are not allowed on test-01 yet' })).toBeDisabled()
+		expect(calls.some((c) => c.path.includes('/deployments/'))).toBe(false)
+	})
+
 	it('warns before Deploy that the chosen server does not build (#1014)', async () => {
 		api({
 			'GET /api/v1/workspaces/w1/apps/proposal?installationId=1&repoId=2': {

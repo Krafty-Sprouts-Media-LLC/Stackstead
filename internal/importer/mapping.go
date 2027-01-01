@@ -98,6 +98,8 @@ type Becomes struct {
 	Command       string
 	Schedule      string // UTC cron, for a scheduled service
 	Of            string // for a schedule: the Dokploy id of the service it runs in
+	Part          string // and, in a Compose stack, the stack's service it runs in
+	Off           bool   // a schedule turned off on Dokploy
 	ComposeFile   string
 	ComposeType   string // docker-compose or stack
 }
@@ -626,6 +628,12 @@ func mapSchedules(env dokploy.Environment, serviceID, service string, ss []dokpl
 		// The service it runs in, even when its time can't be read, so a
 		// move into an app can say whether the switch stops that service.
 		it.Becomes.Of = serviceID
+		// Turned off there, it would start running here (#2297).
+		if s.Enabled != nil && !*s.Enabled {
+			it.Grade, it.Note, it.Becomes.Off = Stays, "It is turned off on Dokploy, so it is not made here: "+s.Command, true
+			out = append(out, it)
+			continue
+		}
 		utc, note, err := ConvertSchedule(s.CronExpression, s.Timezone)
 		if err != nil {
 			it.Grade, it.Note = Stays, "Its schedule could not be read: "+err.Error()
@@ -634,7 +642,7 @@ func mapSchedules(env dokploy.Environment, serviceID, service string, ss []dokpl
 		}
 		it.Grade = Note
 		it.Note = strings.TrimSpace("A scheduled service on " + service + "'s image, with its variables and volumes, running " + s.Command + " at " + utc + " UTC. " + note)
-		it.Becomes = Becomes{Kind: "scheduled", Name: service + "-" + slug(s.Name), Command: s.Command, Schedule: utc, Of: serviceID}
+		it.Becomes = Becomes{Kind: "scheduled", Name: service + "-" + slug(s.Name), Command: s.Command, Schedule: utc, Of: serviceID, Part: s.ServiceName}
 		out = append(out, it)
 	}
 	return out

@@ -11,7 +11,7 @@ import { Glyph } from '@/components/glyph'
 import { Panel, StateBadge } from '@/components/panel'
 import { say } from '@/components/toast7'
 import { Button } from '@/components/ui/button'
-import { gb } from '@/lib/format'
+import { ago, gb } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { DiskApps } from '@/routes/servers/disk-apps'
 import { diskQuery, type ServerDisk } from '@/routes/servers/queries'
@@ -44,12 +44,25 @@ export function diskGroups(d: ServerDisk, usedBytes: number, vols?: VolumesView)
 		{ name: 'Build cache', bytes: d.buildCache, colour: 'text-idle' },
 		{ name: 'Backups waiting to upload', bytes: d.backups, colour: 'text-ok' },
 	]
-	const counted = known.reduce((t, g) => t + g.bytes, 0)
+	const rest = Math.max(0, usedBytes - known.reduce((t, g) => t + g.bytes, 0))
+	// An older helper does not measure the system, so what is left holds more than it (#2524).
+	if (!d.system)
+		return [
+			...known,
+			{ name: 'System, and what is not measured', bytes: rest, colour: 'text-disk-system' },
+		].filter((g) => g.bytes > 0)
+	// A little is left over on every server: only what is worth looking for is a line of its own.
+	const lost = rest - d.system > UNKNOWN_LEAST ? rest - d.system : 0
 	return [
 		...known,
-		{ name: 'System', bytes: Math.max(0, usedBytes - counted), colour: 'text-disk-system' },
+		{ name: 'System', bytes: rest - lost, colour: 'text-disk-system' },
+		{ name: NOT_KNOWN, bytes: lost, colour: 'text-share-4' },
 	].filter((g) => g.bytes > 0)
 }
+
+/** What fills the disk and no group explains, and how much of it is worth a line. */
+const NOT_KNOWN = 'Not accounted for'
+const UNKNOWN_LEAST = 1024 ** 3
 
 /** The ring and its names: what fills a disk, and what is free in the middle. */
 export function DiskRing({
@@ -144,16 +157,18 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 		until: number
 	} | null>(null)
 	const disk = useQuery({
-		...diskQuery(ws, s.id),
+		...diskQuery(ws, s.id, !!clearing),
 		enabled: online,
-		refetchInterval: (q) => (clearing && q.state.status !== 'error' ? 3_000 : 5 * 60_000),
+		refetchInterval: (q) =>
+			(clearing && q.state.status !== 'error') || q.state.data?.measuring ? 3_000 : 5 * 60_000,
 	})
 	const [asking, setAsking] = useState(false)
 	// What the dialog lists is fixed when it opens: Clear sends exactly that.
 	const [asked, setAsked] = useState<{ items: NonNullable<ServerDisk['clearable']>; from: string } | null>(
 		null,
 	)
-	const d = disk.data
+	// Nothing to show while the first measure of a server goes on.
+	const d = disk.data?.at ? disk.data : undefined
 
 	// A clear is done once none of its images is on the list, or once the disk
 	// was measured again after it (the helper kept some, and Activity says
@@ -231,12 +246,20 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 					{s.name} is not connected, so its disk cannot be looked at now.
 				</p>
 			)}
-			{online && disk.isPending && <p className="px-5.5 pb-5 text-ink-2">Measuring the disk…</p>}
+			{online && !d && !disk.isError && (
+				<p role="status" className="px-5.5 pb-5 text-ink-2">
+					Measuring the disk…
+					{disk.data?.measuring && ' With much on it, the first time can take some minutes.'}
+				</p>
+			)}
 			{online && disk.isError && <p className="px-5.5 pb-5 text-ink-2">{disk.error.message}</p>}
 			{d && (
 				<>
 					<DiskRing name={s.name} groups={groups} used={used} total={total} />
 					<div className="px-5 pb-3.5 text-note text-ink-3">
+						<p>
+							Measured {ago(d.at)}. {d.measuring ? 'Measuring again…' : d.failed}
+						</p>
 						{d.apps && <DiskApps ws={ws} server={s.name} apps={d.apps} />}
 						{d.canClear && older.length > 0 && !clearing && (
 							<p>
@@ -263,6 +286,8 @@ export function DiskFill({ ws, s }: { ws: string; s: Server }) {
 								` What ${d.otherName ?? 'other software'} left is not Stackstead’s, so the clean-up leaves it.`}
 							{!!d.nameless &&
 								` ${gb(d.nameless)} of it is images with neither a name nor a digest: nothing says whose they are, so Stackstead never removes them.`}
+							{groups.some((g) => g.name === NOT_KNOWN) &&
+								' Not accounted for is room that no file explains, most often a deleted file a program still holds open. Restarting that program gives it back.'}
 							{d.partial && ` ${d.partial}`}
 						</p>
 					</div>

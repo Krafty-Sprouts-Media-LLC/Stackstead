@@ -37,6 +37,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/dbupdates"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/devseed"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/diskuse"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
@@ -216,7 +217,12 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// A helper that connects is asked again for the quiet times it may
 	// still hold for moves that ended (#546, #1433 review).
 	var movesBack atomic.Pointer[backups.Deps]
+	// And for the output people are watching on it (#2296).
+	var watched atomic.Pointer[fleet.Logs]
 	fd.OnHello = func(id uuid.UUID) {
+		if l := watched.Load(); l != nil {
+			go l.HelperBack(runCtx, id)
+		}
 		if reacher != nil {
 			reacher.Kick(id)
 		}
@@ -259,6 +265,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	terms.ControlMachine = onControlMachine
 	terms.Register(reg)
 	logs := fleet.NewLogs(hub)
+	watched.Store(logs)
 	// Helpers update themselves to this version, in stages (#52).
 	helperSums := agentSums(cfg.DataDir)
 	rollout = &fleet.Rollout{
@@ -481,6 +488,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}
 	dnsRecords = certs
 	go certs.Loop(runCtx)
+	// What fills each server's disk, measured once a day and when looked at (#2521, #2524).
+	disk := &diskuse.Keeper{Pool: pool, Jobs: engine, Connected: hub.Connected, Now: time.Now, Logf: logf}
+	go disk.Loop(runCtx)
 	// Previews follow their pull requests (#1306): each nudged one is read
 	// from GitHub, and waiting ones move on when there is room.
 	go (&previews.Engine{Pool: pool, Pull: ghAccess.Pull, Box: box, Gone: func(ctx context.Context, server uuid.UUID) error {
@@ -498,7 +508,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			return strings.TrimRight(address.PublicURL(), "/") + "/w/" + ws.String() + "/deployments/" + dep.String()
 		},
 		Logf: logf}).Run(runCtx)
-	watcher := &registry.Watcher{Pool: pool, Box: box, Deploy: engine.Deploy, Logf: logf}
+	watcher := &registry.Watcher{Pool: pool, Box: box, Client: registry.ClientFromEnv(), Deploy: engine.Deploy, Logf: logf}
 	go watcher.Run(runCtx)
 	// Newer database versions within their major, once a day (#710).
 	go (&dbupdates.Checker{Pool: pool, Box: box, Registry: registry.ClientFromEnv(), Logf: logf}).Loop(runCtx)
@@ -779,7 +789,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			}
 			return ""
 		}, ControlMachineServer: onControlMachine, HelperRefused: helperRefused(pool, helperRefusals), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Moves: moveChecker, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Disk: disk, Moves: moveChecker, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,

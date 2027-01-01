@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"path"
@@ -272,12 +271,7 @@ func (p PlatformRestore) logf(format string, args ...any) {
 // error. The password goes in pg_restore's environment, as PgDump's does.
 func PgRestore(dsn string) func(ctx context.Context, dump io.Reader) error {
 	return func(ctx context.Context, dump io.Reader) error {
-		target, password := dsn, ""
-		if u, err := url.Parse(dsn); err == nil && u.User != nil {
-			password, _ = u.User.Password()
-			u.User = url.User(u.User.Username())
-			target = u.String()
-		}
+		target, password := pgTarget(dsn)
 		cmd := exec.CommandContext(ctx, "pg_restore", "--no-owner", "--no-privileges", "--exit-on-error", "--single-transaction", "--dbname", target)
 		// Its own words in English, which Quiet knows how to read (#1316).
 		cmd.Env = append(os.Environ(), "PGPASSWORD="+password, "LC_ALL=C")

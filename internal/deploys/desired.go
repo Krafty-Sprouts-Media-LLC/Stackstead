@@ -56,6 +56,17 @@ func labels(s services.Service) map[string]string {
 	}
 }
 
+// nameLabels adds a part's app (its short name, as in the dashboard's
+// address) and its own name to the labels of what is deployed.
+func nameLabels(ctx context.Context, q db.Querier, s services.Service, labels map[string]string) error {
+	var app string
+	if err := q.QueryRow(ctx, `select p.slug from environments e join projects p on p.id = e.project_id where e.id = $1`, s.EnvironmentID).Scan(&app); err != nil {
+		return err
+	}
+	labels[proto.LabelApp], labels[proto.LabelPart] = app, s.Name
+	return nil
+}
+
 // wanted reports whether a deployed service should run: one held stopped
 // (Paused) is left out, so its server removes its containers.
 func wanted(s services.Service) bool {

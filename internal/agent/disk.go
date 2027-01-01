@@ -28,8 +28,11 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
-// DiskReportTimeout bounds one measure: Docker sizes every volume.
-const DiskReportTimeout = 2 * time.Minute
+// DiskReportTimeout bounds one measure: Docker sizes every volume, which
+// walks every file. Nobody waits on it (the control server shows the last
+// figures meanwhile), so a server with millions of files gets its sizes in
+// the end (#2521).
+const DiskReportTimeout = 30 * time.Minute
 
 // diskFresh is how long one measure answers reports: Docker sizes every
 // volume, so a page opened again and again does not measure each time.
@@ -54,13 +57,21 @@ func sameVolumes(a, b []docker.DiskVolume) bool {
 	return slices.Equal(names(a), names(b))
 }
 
-// diskMeasure is the last measure, and one measure or clear at a time.
+// diskMeasure is the last measure, with one measure and one clear at a time.
 type diskMeasure struct {
+	one sync.Mutex // held through a measure; the rest under mu
 	mu  sync.Mutex
 	at  time.Time
 	use docker.DiskUse
-	// volsAt is when the volumes in use were last sized.
+	// volsAt is when the volumes in use, and system, were last sized.
 	volsAt time.Time
+	system int64
+	// again counts what asked for a new measure: one under way is then stale
+	// as it ends.
+	again int
+	// clearing holds one clear at a time; cleared counts them.
+	clearing sync.Mutex
+	cleared  int
 }
 
 // diskDriver is what measuring and clearing need from Docker.
@@ -364,50 +375,85 @@ func (r *Reconciler) lastVolumeSize(name string) int64 {
 func (r *Reconciler) remeasureDisk() {
 	r.disk.mu.Lock()
 	r.disk.at, r.disk.volsAt = time.Time{}, time.Time{}
+	r.disk.again++
 	r.disk.mu.Unlock()
 }
 
-// DiskReport measures what fills the server's disk.
+// measureDisk measures again what is no longer fresh. It can take long, so
+// only the next measure waits for it, never who reads the last one.
+func (r *Reconciler) measureDisk(ctx context.Context, d diskDriver) error {
+	r.disk.one.Lock()
+	defer r.disk.one.Unlock()
+	r.disk.mu.Lock()
+	at, volsAt, last, system, again, cleared := r.disk.at, r.disk.volsAt, r.disk.use, r.disk.system, r.disk.again, r.disk.cleared
+	r.disk.mu.Unlock()
+	now := r.Now()
+	if !at.IsZero() && now.Sub(at) < diskFresh && !now.Before(at) {
+		return nil
+	}
+	sizeVolumes := volsAt.IsZero() || now.Sub(volsAt) >= volumesFresh || now.Before(volsAt)
+	ctx, cancel := context.WithTimeout(ctx, DiskReportTimeout)
+	defer cancel()
+	du, err := d.DiskUse(ctx, sizeVolumes)
+	if err != nil {
+		return err
+	}
+	if !sizeVolumes && !sameVolumes(du.Volumes, last.Volumes) {
+		// A volume was made or removed since they were sized: size
+		// them again rather than report a list that is no longer true.
+		sizeVolumes = true
+		if du, err = d.DiskUse(ctx, true); err != nil {
+			return err
+		}
+	}
+	if sizeVolumes {
+		volsAt = now
+		if r.SystemRoot != "" {
+			var whole bool
+			if system, whole = systemSize(ctx, r.SystemRoot, r.notSystem()); !whole {
+				system = 0
+			}
+		}
+	} else {
+		du.Volumes = last.Volumes // the same volumes: their last sizes
+	}
+	r.disk.mu.Lock()
+	r.disk.at, r.disk.volsAt, r.disk.use, r.disk.system = now, volsAt, du, system
+	if r.disk.again != again { // something was removed meanwhile
+		r.disk.at, r.disk.volsAt = time.Time{}, time.Time{}
+	}
+	if r.disk.cleared != cleared { // images were: the volumes' sizes stand
+		r.disk.at = time.Time{}
+	}
+	r.disk.mu.Unlock()
+	r.noteDigests(du.Images)
+	return nil
+}
+
+// dockerDirs are where Docker and containerd keep images, containers and
+// volumes, which Docker itself sizes.
+var dockerDirs = []string{"/var/lib/docker", "/var/lib/containerd"}
+
+// notSystem are the folders counted as something else than the system's.
+func (r *Reconciler) notSystem() []string {
+	return slices.Concat(dockerDirs, logDirs, backupDirs, []string{OwnLogDir(r.StateDir), "/proc", "/sys", "/dev", "/run"})
+}
+
+// DiskReport says what fills the server's disk, measured again when the last
+// measure is no longer fresh.
 func (r *Reconciler) DiskReport(ctx context.Context) (proto.DiskReport, error) {
 	d, ok := r.Driver.(diskDriver)
 	if !ok {
 		return proto.DiskReport{}, errors.New("this server's Docker cannot say what fills the disk")
 	}
-	r.disk.mu.Lock()
-	now := r.Now()
-	if r.disk.at.IsZero() || now.Sub(r.disk.at) >= diskFresh || now.Before(r.disk.at) {
-		sizeVolumes := r.disk.volsAt.IsZero() || now.Sub(r.disk.volsAt) >= volumesFresh || now.Before(r.disk.volsAt)
-		mctx, cancel := context.WithTimeout(ctx, DiskReportTimeout)
-		du, err := d.DiskUse(mctx, sizeVolumes)
-		cancel()
-		if err != nil {
-			r.disk.mu.Unlock()
-			return proto.DiskReport{}, err
-		}
-		if !sizeVolumes && !sameVolumes(du.Volumes, r.disk.use.Volumes) {
-			// A volume was made or removed since they were sized: size
-			// them again rather than report a list that is no longer true.
-			sizeVolumes = true
-			mctx, cancel := context.WithTimeout(ctx, DiskReportTimeout)
-			du, err = d.DiskUse(mctx, true)
-			cancel()
-			if err != nil {
-				r.disk.mu.Unlock()
-				return proto.DiskReport{}, err
-			}
-		}
-		if sizeVolumes {
-			r.disk.volsAt = now
-		} else {
-			du.Volumes = r.disk.use.Volumes // the same volumes: their last sizes
-		}
-		r.disk.at, r.disk.use = now, du
-		r.noteDigests(du.Images)
+	if err := r.measureDisk(ctx, d); err != nil {
+		return proto.DiskReport{}, err
 	}
-	du, at := r.disk.use, r.disk.at
+	r.disk.mu.Lock()
+	du, at, system := r.disk.use, r.disk.at, r.disk.system
 	r.disk.mu.Unlock()
 	v := r.diskView()
-	rep := proto.DiskReport{At: at.UTC(), Clearable: []proto.DiskItem{}}
+	rep := proto.DiskReport{At: at.UTC(), System: system, Clearable: []proto.DiskItem{}}
 	used := map[string]bool{}
 	other := map[string]bool{}
 	wrote, envOf := map[string]int64{}, map[string]string{}
@@ -496,10 +542,17 @@ func (r *Reconciler) DiskClear(ctx context.Context, ids []string) (proto.DiskCle
 	if !ok {
 		return proto.DiskCleared{}, errors.New("this server's Docker cannot clear images")
 	}
-	// Always a fresh measure, and the next report measures again.
-	r.disk.mu.Lock()
-	defer r.disk.mu.Unlock()
-	r.disk.at = time.Time{}
+	// Always a fresh look at the images, without the volumes' sizes, so it is
+	// short and waits for no measure under way; and the next report measures
+	// again, also after one that began before the images went.
+	r.disk.clearing.Lock()
+	defer r.disk.clearing.Unlock()
+	defer func() {
+		r.disk.mu.Lock()
+		r.disk.at = time.Time{}
+		r.disk.cleared++
+		r.disk.mu.Unlock()
+	}()
 	mctx, cancel := context.WithTimeout(ctx, DiskReportTimeout)
 	du, err := d.DiskUse(mctx, false) // a clear removes images only
 	cancel()

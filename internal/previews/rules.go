@@ -224,7 +224,7 @@ func RegisterActions(reg *actions.Registry, box *secrets.Box, missing Missing, p
 			case turningOn:
 				words = "Switched on a preview for each pull request of " + p.Name + "."
 			case in.On != nil && !*in.On:
-				words = "Switched off previews of " + p.Name + ". Open previews stay until their pull requests close."
+				words = "Switched off previews of " + p.Name + ". Open previews are deleted, with their data."
 			}
 			if in.NewPassword {
 				words += " Made a new preview password."

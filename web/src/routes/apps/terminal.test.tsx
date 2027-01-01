@@ -47,15 +47,23 @@ const mapPart = (s: ReturnType<typeof part>, replicas = 1) => ({
 	reaches: [],
 })
 
-function api(services: ReturnType<typeof part>[], role = 'developer', copies: Record<string, number> = {}) {
+function api(
+	services: ReturnType<typeof part>[],
+	role = 'developer',
+	copies: Record<string, number> = {},
+	mapFails = () => false,
+) {
 	return mockApi({
-		[`GET ${W}/projects/p1/map?env=e1`]: {
-			body: {
-				environment: { id: 'e1', name: 'production', serverId: 'sv1', serverName: 'apps-01' },
-				environments: [{ id: 'e1', name: 'production' }],
-				parts: services.map((s) => mapPart(s, copies[s.name])),
-			},
-		},
+		[`GET ${W}/projects/p1/map?env=e1`]: () =>
+			mapFails()
+				? { status: 400, body: { error: { code: 'bad', message: 'Not now.' } } }
+				: {
+						body: {
+							environment: { id: 'e1', name: 'production', serverId: 'sv1', serverName: 'apps-01' },
+							environments: [{ id: 'e1', name: 'production' }],
+							parts: services.map((s) => mapPart(s, copies[s.name])),
+						},
+					},
 		[`GET ${W}/services/db/inside/tables`]: {
 			body: { tables: [{ name: 'tasks', sizeBytes: 8192, rows: 12, estimated: false }] },
 		},
@@ -82,6 +90,22 @@ function api(services: ReturnType<typeof part>[], role = 'developer', copies: Re
 }
 
 describe("an app's Terminal tab", () => {
+	// #2319: one look that failed closed the terminal and said nothing was running.
+	it('keeps the open terminal when a later look at the parts fails', async () => {
+		let fails = false
+		const calls = api([part('w1p', 'web', 'app', 'running')], 'developer', {}, () => fails)
+		renderAt('/w1/apps/telema/terminal')
+		await waitFor(() => expect(FakeSocket.all).toHaveLength(1))
+		fails = true
+		const looks = () => calls.filter((c) => c.path.includes('/map?')).length
+		const before = looks()
+		window.dispatchEvent(new Event('visibilitychange'))
+		await waitFor(() => expect(looks()).toBeGreaterThan(before))
+		await new Promise((r) => setTimeout(r, 50))
+		expect(screen.queryByText('Nothing is running')).not.toBeInTheDocument()
+		expect(FakeSocket.all).toHaveLength(1)
+	})
+
 	it('lists the parts with what opens in each, a stopped one not chosen, and opens in the first', async () => {
 		api([
 			part('w1p', 'web', 'app', 'running'),

@@ -261,13 +261,13 @@ export function Checkins() {
 								</p>
 								<p className="mt-1 flex flex-wrap gap-x-3 text-fine text-ink-3">
 									<span>
-										{rhythm(c)}, {c.graceMinutes} min of grace
+										{rhythm(c)}, {c.graceUsedMinutes} min of grace
 									</span>
 									<span>Last call {c.lastOkAt ? ago(c.lastOkAt) : 'not yet'}</span>
 								</p>
 								{c.state === 'missed' && (
 									<p className="mt-0.5 text-note text-warn-ink">
-										Late: no call in {c.graceUsedMinutes} min of its {c.graceMinutes} min of grace.
+										Late: no call within its {c.graceUsedMinutes} min of grace.
 									</p>
 								)}
 								{c.state === 'failed' && (

@@ -288,11 +288,11 @@ func publish() error {
 		if err := writeChannel(dir, ch, ib, priv); err != nil {
 			return err
 		}
-		if _, err := s3(bytes.NewReader(ib), "cp", "-", base+"/channels/"+ch+".json"); err != nil {
-			return fmt.Errorf("updating channel %s failed: %w", ch, err)
-		}
-		if _, err := s3(bytes.NewReader(ed25519.Sign(priv, ib)), "cp", "-", base+"/channels/"+ch+".sig"); err != nil {
-			return fmt.Errorf("signing channel %s failed: %w", ch, err)
+		// The index and its signature together, or both as they were: with one
+		// of them new, no control server could update until it was put right by
+		// hand (#2309).
+		if err := putSigned(s3Bucket{base, endpoint}, priv, ch, ib, old, oldSig); err != nil {
+			return err
 		}
 	}
 	fmt.Printf("Published %s on the %s channel.\n", version, strings.Join(channels, " and "))

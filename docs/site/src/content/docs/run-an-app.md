@@ -122,6 +122,16 @@ Only one deploy of a part runs at a time. A second one waits, and the trigger lo
 - **Next deployment** or **Restarts part** beside a setting says when a change takes effect. Without either, it applies at once.
 - Copies of the app and previews are on **Environments**, addresses on **Addresses**, and passwords and keys on **Variables**.
 
+### Its ID, and what it has on the server
+
+**Settings** shows the app's **ID**, with Copy. Each part has its own. An ID never changes, also when the app is renamed or moved, and the names of its volumes carry it.
+
+**See it all** lists what this copy of the app has on its server by the names the server uses: its running copies, its files and data with their sizes, and its network.
+
+**Search** finds an app, a part or a volume by its ID, or by a piece of it, and says which app a deleted app's volume came from.
+
+In the server's terminal, `docker ps --filter label=stackstead.app=NAME` lists what the app runs. It carries that label from its next deploy on.
+
 ## Variables
 
 The **Variables** tab lists every variable the app gets, one row for each name. **Goes to** says who reads its value: **Every part**, or the part's name (*web and 3 others*). When parts read different values the row says how many, such as **2 values**; open it to see each value with the parts that read it. Choose a part across the top to see only what that part reads, and whether each is **Its own** or **Set for every part**. Under it, choose a **List** or a **.env file**, and **Find a variable** searches the list. **All**, **Secrets** and **Pending** (changes that wait for a deploy) narrow it; a dot marks a secret.
@@ -255,6 +265,7 @@ The **Metrics** page puts what happened beside the numbers:
 - **Performance**: requests, response time, error rate, uptime and memory over 1 hour, 24 hours, 7 days or 30 days. A deploy or a stop is a mark on the chart.
 - **Timeline**: the deploys and the copies that stopped in that time, with their exit code. Choose one, or a point on the chart, and **Logs** opens at that moment.
 - **Resource use by part**: each part's CPU, its memory against its limit, and its restarts today. Choose a part, here or across the top, for its own charts: its CPU and memory with the highest reading beside the average, so a short spike still shows on a long range, and for a part with a site its client (4xx) and server (5xx) errors and its response times (the median and the slowest 5%).
+- **Disk**: what the app keeps on its server, how much it grew this week, a chart of 30 days, and each volume's size. See [A server's disk](server-disk.md#what-grew).
 
 Charts keep a point a minute for 7 days and a point an hour for 30 days. The dashed line is the time before: the same hour yesterday, or the 24 hours, 7 days or 30 days before. It answers "is this normal?". Choose its name under the chart to hide it.
 

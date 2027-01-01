@@ -25,10 +25,11 @@ import { useCurrentWorkspace } from '@/workspace'
 /** How the first deploy is going: the heading's words, and the body below it. */
 export function useFirstDeploy(id: string) {
 	const w = useCurrentWorkspace()
-	const q = useQuery(pipelineQuery(w.id, id))
+	// Nothing is asked before there is a deploy (#2505).
+	const q = useQuery({ ...pipelineQuery(w.id, id), enabled: !!id })
 	const status = q.data?.status
 	const running = !['succeeded', 'failed', 'cancelled'].includes(status ?? '')
-	const s = useQuery({ ...stepsQuery(w.id, id, running), retry: false })
+	const s = useQuery({ ...stepsQuery(w.id, id, running), retry: false, enabled: !!id })
 	return {
 		w,
 		d: q.data,

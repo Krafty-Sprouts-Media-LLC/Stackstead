@@ -62,6 +62,31 @@ func TestDeploy_ATagLeavesTheReadyMadePartsOfItsGroup(t *testing.T) {
 					t.Errorf("%s runs %q (%v), want %q", s.Name, s.LiveTag, err, want)
 				}
 			}
+			tags := func(id uuid.UUID) (live, next string) {
+				s, err := services.Get(ctx, f.pool, dev, f.ws, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return s.LiveTag, s.Tag
+			}
+			// #2293: a tag deployed from the dashboard is no staged change of
+			// the part that did not take it.
+			f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v3", Trigger: deploys.TriggerDashboard, IncludeStaged: true})
+			if live, next := tags(clickhouse); live != next || !c.moves && next != "26.8" {
+				t.Errorf("after a dashboard deploy of v3 clickhouse runs %s, and %s is staged", live, next)
+			}
+			if live, next := tags(f.web); live != "v3" || next != "v3" {
+				t.Errorf("web runs %s, next %s, want v3 kept", live, next)
+			}
+			if c.moves {
+				return
+			}
+			// #2294: a version staged for it is not lost to a deploy from CI.
+			f.must(t, dev, "service.update_settings", map[string]any{"serviceId": clickhouse, "tag": "26.9"})
+			f.deploy(t, e, deploys.Request{GroupID: &g, Tag: "v4", Trigger: deploys.TriggerCI})
+			if live, next := tags(clickhouse); live != "26.8" || next != "26.9" {
+				t.Errorf("after CI clickhouse runs %s, next %s, want 26.9 still staged", live, next)
+			}
 		})
 	}
 }

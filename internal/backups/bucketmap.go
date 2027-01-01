@@ -25,6 +25,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/databases"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/db"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
@@ -402,7 +403,19 @@ func workspaceReadme(wsName string, ws uuid.UUID, st Storage, repo string, parts
 			sel := fmt.Sprintf("latest --host %s --tag part:%s", p.ServiceID, part)
 			switch part {
 			case PartDatabase:
-				if proto.RedisLike(p.Engine) {
+				switch {
+				case p.Engine == "mariadb" || p.Engine == "mysql":
+					fmt.Fprintf(&b, "  restic dump %s database.sql > database.sql\n", sel)
+					fmt.Fprintf(&b, "  %s -u root -p < database.sql   # into an empty %s, of the same version or later\n", p.Engine, engineWord(p.Engine))
+					b.WriteString("  # It holds no users: make your app's user again, with rights on its database.\n")
+				case p.Engine == databases.ClickHouse:
+					fmt.Fprintf(&b, "  restic dump %s clickhouse.tar > clickhouse.tar\n", sel)
+					b.WriteString("  # On the machine of an empty ClickHouse, of the same version or later:\n")
+					b.WriteString("  mkdir -p /var/lib/clickhouse/backups/restore && tar -C /var/lib/clickhouse/backups/restore -xf clickhouse.tar\n")
+					b.WriteString("  chown -R clickhouse:clickhouse /var/lib/clickhouse/backups\n")
+					b.WriteString("  clickhouse-client -q \"RESTORE ALL EXCEPT DATABASES system, INFORMATION_SCHEMA, information_schema FROM File('restore')\"\n")
+					b.WriteString("  # It holds no users: make your app's user again, with rights on its database.\n")
+				case proto.RedisLike(p.Engine):
 					// A Redis set to keep every write (aof, appendonly yes) ignores a
 					// lone dump.rdb: the data goes in as the base of its
 					// append-only file, as Stackstead's own restore does (#1142).
@@ -419,7 +432,7 @@ func workspaceReadme(wsName string, ws uuid.UUID, st Storage, repo string, parts
 						runs = "Valkey " + cmp.Or(strings.SplitN(p.Version, ".", 2)[0], "8 or later")
 					}
 					fmt.Fprintf(&b, "  # replacing what is there, then start it (%s).\n", runs)
-				} else {
+				default:
 					fmt.Fprintf(&b, "  restic dump %s database.dump > database.dump   # load it with pg_restore\n", sel)
 					fmt.Fprintf(&b, "  # A part with more than one database keeps them all in databases.tar (#733):\n")
 					fmt.Fprintf(&b, "  restic dump %s databases.tar | tar x   # then README.txt says how to join each database's parts\n", sel)
@@ -507,6 +520,12 @@ func engineWord(engine string) string {
 		return "Valkey"
 	case "postgres", "":
 		return "PostgreSQL"
+	case "mariadb":
+		return "MariaDB"
+	case "mysql":
+		return "MySQL"
+	case databases.ClickHouse:
+		return "ClickHouse"
 	}
 	return engine
 }

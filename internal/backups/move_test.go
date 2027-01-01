@@ -1005,6 +1005,22 @@ func TestMoveSwitchesToTheNewServer(t *testing.T) {
 	if !ended || toA != 1 {
 		t.Fatalf("forward ended %v, pushes to A %d", ended, toA)
 	}
+	// Its old copy is mentioned once, 30 days after (#1434 item 1).
+	reminders := func() (n int) {
+		_ = m.pool.QueryRow(ctx, `select count(*) from activity where action = 'move.old_copy'`).Scan(&n)
+		return n
+	}
+	m.setNow(switchedAt.Add(backups.OldCopyAfter - time.Hour))
+	m.tick(t, m.getNow())
+	if n := reminders(); n != 0 {
+		t.Fatalf("reminded %d times before its 30 days", n)
+	}
+	m.setNow(switchedAt.Add(backups.OldCopyAfter + time.Hour))
+	m.tick(t, m.getNow())
+	m.tick(t, m.getNow())
+	if n := reminders(); n != 1 {
+		t.Fatalf("reminded %d times, want once", n)
+	}
 }
 
 // A quiet time that ended before the disarm, or a Redis part that

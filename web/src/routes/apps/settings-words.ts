@@ -21,6 +21,16 @@ export const APP_WORDS: Record<string, Words> = {
 	appName: { label: 'Name', hint: 'What everyone sees.' },
 	what: { label: 'What it is', hint: 'One line, shown under its name.', also: 'Description' },
 	server: { label: 'Where it runs', hint: 'To move it, open the server and choose Move an app here.' },
+	id: {
+		label: 'Its ID',
+		hint: 'What it is called on the server. It stays the same when you rename or move it.',
+		also: 'Environment ID',
+	},
+	onServer: {
+		label: 'What it has on the server',
+		hint: 'Its running copies, its files and data, and its network.',
+		also: 'Volumes, containers, network, docker',
+	},
 	source: { label: 'Where the code comes from', also: 'Source' },
 	repo: { label: 'Where the code comes from', also: 'Repository, Dockerfile, build folder, watch paths' },
 	image: { label: 'Image it runs', hint: 'Its name, as whoever publishes it gives it.', also: 'Image' },
@@ -153,6 +163,11 @@ export const PART_WORDS: Record<string, Words> = {
 	after: { label: 'Start it after', hint: 'Parts that must work first.', also: 'Start order', expert: true },
 	zero: APP_WORDS.zero,
 	partName: { label: 'Its name', hint: 'The other parts find it by this name.' },
+	id: {
+		label: 'ID of this part',
+		hint: 'What it is called on the server. It never changes.',
+		also: 'Service ID',
+	},
 	schedule: {
 		label: 'Run it only at certain times',
 		hint: 'It starts, does its work and stops until the next time.',

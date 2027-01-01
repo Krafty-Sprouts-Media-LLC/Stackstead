@@ -241,7 +241,12 @@ func (s *server) verify2FA(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) logout(w http.ResponseWriter, r *http.Request) {
-	_ = s.Sessions.Delete(r.Context(), tokenFrom(r))
+	// A session that could not be ended still works: say so, and keep the
+	// cookie, so trying again can end it.
+	if err := s.Sessions.Delete(r.Context(), tokenFrom(r)); err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
 	s.clearCookie(w)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

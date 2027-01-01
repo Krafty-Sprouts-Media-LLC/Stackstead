@@ -21,9 +21,16 @@ Open the server's Overview and look at **Disk space**. When the disk is 80% full
 - **What other software left**: Docker's other leftovers.
 - **Build cache**.
 - **Backups waiting to upload**.
-- **System**: the operating system and everything else.
+- **System**: the operating system's and other programs' own files. An older helper does not measure them, and the line then says **System, and what is not measured**.
+- **Not accounted for**: shown when more than 1 GB is used that no file explains. Most often a program still holds open a file that was deleted; restarting that program gives the space back.
 
-While it measures, the page says "Measuring the disk…". It looks again every few minutes.
+The page shows the last measure at once and says when it was. When that is over 10 minutes old, it measures again behind it ("Measuring again…"). The first measure of a server with much data can take some minutes. Each server is also measured once a day.
+
+## What grew
+
+From the daily measures, **See each app** says how much each app and each of its volumes grew this week, for example "+40 GB this week". An app's **Metrics** page has the same for that app alone, under **Disk**, with a chart of the last 30 days.
+
+**Files outside its volumes** is what a part wrote inside its container. The next deploy throws it away. If the files matter, give their folder a volume in the app's settings. From 5 GB on, an [alert](alerts-and-uptime.md) says so.
 
 ## Clear
 

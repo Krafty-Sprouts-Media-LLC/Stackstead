@@ -271,10 +271,14 @@ func BuildWorkflow(in WorkflowInput) (string, error) {
 	w(`          ctx=${CONTEXT#./}; ctx=${ctx%%/}; file=${FILE#./}`)
 	w(`          [ -z "$ctx" ] || [ "$ctx" = "." ] && exit 0`)
 	w(`          git fetch --no-tags --depth=1 origin "$BEFORE" 2>/dev/null || exit 0`)
-	w(`          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA") || exit 0`)
+	// A name with an accent is written as it is, and a moved file under its old
+	// name too: both are changes of the part (#2285). A name git still writes
+	// in quotes counts as one.
+	w(`          changed=$(git -c core.quotePath=false diff --no-renames --name-only "$BEFORE" "$GITHUB_SHA") || exit 0`)
+	w(`          IFS=$'\n'; set -f`)
 	w(`          for f in $changed; do`)
 	w(`            case "$f" in`)
-	w(`              .github/workflows/*) exit 0 ;;`)
+	w(`              .github/workflows/*|\"*) exit 0 ;;`)
 	w(`              "$ctx"/*|"$file") exit 0 ;;`)
 	w(`            esac`)
 	w(`          done`)

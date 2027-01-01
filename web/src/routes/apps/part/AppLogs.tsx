@@ -268,6 +268,7 @@ export function AppLogs({
 					buckets: p.buckets,
 					counts: p.counts,
 					missing: p.missing,
+					since: p.partial ? p.readUntil : undefined,
 				}
 			}
 			const id = chosen?.id ?? ''
@@ -279,6 +280,7 @@ export function AppLogs({
 				buckets: p.buckets ?? [],
 				counts: [] as LogCountByPart[],
 				missing: [] as MissingServer[],
+				since: p.partial ? p.readUntil : undefined,
 			}
 		},
 	})
@@ -701,6 +703,13 @@ export function AppLogs({
 						{m.name || 'A server'} is not connected; its lines are not here
 					</p>
 				))}
+				{/* Older days were not read: no line of them is not "none" (#2284). */}
+				{page.data?.since && (
+					<p className={cn(QUIET, 'text-console-warn')} role="status">
+						Only lines since {when(page.data.since)} were searched: there are too many. Choose a shorter time
+						to search the older ones.
+					</p>
+				)}
 				{page.isError && !neverRan && (
 					<p className={QUIET}>The lines could not be read. Try again in a moment.</p>
 				)}

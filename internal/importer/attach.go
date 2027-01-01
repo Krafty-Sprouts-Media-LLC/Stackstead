@@ -118,6 +118,9 @@ func Match(rep Report, parts []AppPart) []Pairing {
 	var out []Pairing
 	for _, it := range rep.Items {
 		p := Pairing{ItemKey: it.Key, ItemName: it.Name, ItemKind: it.Kind}
+		if it.Becomes.Off {
+			continue // turned off on Dokploy: nothing of it stops or goes on
+		}
 		if it.Kind == "schedule" && it.Becomes.Of != "" {
 			for _, x := range rep.Items {
 				if (x.Kind == "application" || x.Kind == "compose") && x.DokployID == it.Becomes.Of {
@@ -238,7 +241,7 @@ func attachTo(ctx context.Context, tx pgx.Tx, box *secrets.Box, m Move, rep Repo
 		if !ok {
 			note := "Left behind: the app has its own."
 			switch {
-			case it.Key == missingKey:
+			case it.Key == missingKey, it.Becomes.Off:
 				note = it.Note
 			case it.Kind == "schedule":
 				switched, ok := switchedApp(it, items, pairs)

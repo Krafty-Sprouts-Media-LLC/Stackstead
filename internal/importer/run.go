@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/actions"
@@ -386,35 +387,74 @@ func (r *Runner) Copy(ctx context.Context, wsID, moveID uuid.UUID, only []uuid.U
 		return err
 	}
 	defer unlock()
+	started, err := r.copy(ctx, wsID, moveID, only)
+	if err != nil && !started {
+		r.notCopied(context.WithoutCancel(ctx), moveID, err.Error())
+	}
+	return err
+}
+
+// notCopied records a copy that ended before it began (#2299). A move with
+// nothing copied yet goes back to the step before, where it is tried again or
+// cancelled; otherwise what still waited is failed with the reason. Without
+// it the page said "Copying" for ever.
+func (r *Runner) notCopied(ctx context.Context, moveID uuid.UUID, why string) {
+	tag, err := r.Pool.Exec(ctx, `update import_moves set state = 'planned', error = $2 where id = $1 and state = 'copying'
+		and not exists (select 1 from import_items where move_id = $1 and state not in ('planned', 'stays'))`, moveID, why)
+	if err == nil && tag.RowsAffected() == 0 {
+		_, err = r.Pool.Exec(ctx, `update import_items set state = 'failed', detail = $2
+			where move_id = $1 and state = 'planned' and service_id is not null and becomes ->> 'Kind' is distinct from 'scheduled'`, moveID, "It was not copied: "+why)
+	}
+	if err != nil {
+		r.logf("import: recording why move %s was not copied: %v", moveID, err)
+	}
+}
+
+// copy does Copy's work; started says whether any item's copy began, after
+// which each item holds its own result.
+func (r *Runner) copy(ctx context.Context, wsID, moveID uuid.UUID, only []uuid.UUID) (started bool, err error) {
 	s, err := r.open(ctx, wsID, moveID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	chosen := func(it storedItem) bool {
 		return it.State != "switching" && it.State != "switched" && (len(only) == 0 || containsID(only, it.ID))
 	}
 	containers, err := s.containers(chosen)
 	if err != nil {
-		return err
+		return false, err
 	}
 	p, err := s.plan(chosen, containers)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := r.deploy(ctx, wsID, p.dbServices, "databases"); err != nil {
-		return err
+		return false, err
 	}
 	var failed error
+	bad, done := map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
 	for _, group := range [][]work{p.dbs, p.files, p.images} {
 		for _, w := range group {
+			done[w.item.ID] = true
+			if bad[w.item.ID] {
+				continue // its files did not come: its image would say it is ready
+			}
 			s.setState(w.item.ID, "copying", "", 0)
 			size, err := s.copyOne(w)
 			if err != nil {
+				bad[w.item.ID] = true
 				s.setState(w.item.ID, "failed", err.Error(), 0)
 				failed = errors.Join(failed, err)
 				continue
 			}
 			s.setState(w.item.ID, "copied", "", size)
+		}
+	}
+	// What has nothing to copy is ready as it is (#2302). A schedule goes
+	// with its app.
+	for _, it := range s.items {
+		if it.ServiceID != nil && it.State == "planned" && it.Becomes.Kind != "scheduled" && chosen(it) && !done[it.ID] {
+			s.setState(it.ID, "copied", "There was nothing to copy.", 0)
 		}
 	}
 	p.webServices = s.holdLive(wsID, p.webServices)
@@ -429,7 +469,7 @@ func (r *Runner) Copy(ctx context.Context, wsID, moveID uuid.UUID, only []uuid.U
 			}
 		}
 	}
-	return failed
+	return true, failed
 }
 
 func containsID(ids []uuid.UUID, id uuid.UUID) bool {
@@ -495,6 +535,20 @@ func (r *Runner) Recover(ctx context.Context) {
 		detail = 'The control server restarted during its copy or switch. Check it, then switch it again or start it on Dokploy again.'
 		where state in ('copying', 'switching')`); err != nil {
 		r.logf("import: recovering interrupted moves: %v", err)
+	}
+	// One that stopped before its first item, or between two (#2299).
+	rows, err := r.Pool.Query(ctx, `select id from import_moves m where state = 'copying' and exists (select 1 from import_items
+		where move_id = m.id and state = 'planned' and service_id is not null and becomes ->> 'Kind' is distinct from 'scheduled')`)
+	if err != nil {
+		r.logf("import: recovering interrupted moves: %v", err)
+		return
+	}
+	moves, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		r.logf("import: recovering interrupted moves: %v", err)
+	}
+	for _, id := range moves {
+		r.notCopied(ctx, id, "the control server restarted.")
 	}
 }
 

@@ -357,13 +357,18 @@ func (s *server) searchProjectLogs(w http.ResponseWriter, r *http.Request) {
 	if merged.Missing == nil {
 		merged.Missing = []logs.MissingServer{}
 	}
-	writeJSON(w, 200, map[string]any{
+	out := map[string]any{
 		"lines":   merged.Lines,
 		"buckets": merged.Buckets,
 		"counts":  merged.Counts,
 		"missing": merged.Missing,
 		"next":    merged.Next,
-	})
+	}
+	if merged.Partial {
+		// Not everything was searched: an empty answer is not "none" (#2284).
+		out["partial"], out["readUntil"] = true, merged.ReadUntil
+	}
+	writeJSON(w, 200, out)
 }
 
 func cleanersFor(ctx context.Context, s *server, ws uuid.UUID, ids []uuid.UUID) (func(string) string, error) {

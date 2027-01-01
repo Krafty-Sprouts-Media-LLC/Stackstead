@@ -173,7 +173,7 @@ func (s *server) getImport(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"id": m.ID, "dokployUrl": m.DokployURL, "version": m.DokployVersion, "state": m.State,
 		"projectName": m.ProjectName, "projectId": m.ProjectID, "intoProjectId": m.IntoProjectID, "targetServerId": m.TargetServerID, "targetAddress": target,
-		"createdAt": m.CreatedAt, "hosts": hs, "items": items})
+		"createdAt": m.CreatedAt, "hosts": hs, "items": items, "error": m.Error})
 }
 
 var gradeWords = map[string]string{"comes": "Comes over", "note": "With a note", "step": "Data needs a step", "stays": "Stays behind"}

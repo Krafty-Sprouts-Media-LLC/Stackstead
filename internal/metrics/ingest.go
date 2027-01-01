@@ -235,6 +235,10 @@ func InsertStoppedCopiesLogged(ctx context.Context, q db.Querier, serverID uuid.
 				lines[i].Text = mask(lines[i].Text)
 			}
 			size += len(lines[i].Text)
+			// A time PostgreSQL cannot read would fail every answer that reads it.
+			if y := lines[i].At.Year(); y < 2000 || y > 9999 {
+				lines[i].At = c.At
+			}
 			lines[i].Container, lines[i].ServiceID, lines[i].Cursor = "", "", ""
 		}
 		body, err := json.Marshal(lines)

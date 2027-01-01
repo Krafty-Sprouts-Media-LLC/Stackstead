@@ -27,13 +27,16 @@ export const BECOMES: Record<string, string> = {
 }
 
 export function Report({ ws, m }: { ws: string; m: Move }) {
-	if (m.intoProjectId && m.projectId) return <PairedCopy ws={ws} m={m} />
+	if (m.projectId) return <ReadyCopy ws={ws} m={m} />
 	if (m.intoProjectId) return <IntoReport ws={ws} m={m} />
 	return <MakeReport ws={ws} m={m} />
 }
 
-/** A move already paired with its app whose copy did not start: copy, without reading the report again (that would wipe the pairings). */
-function PairedCopy({ ws, m }: { ws: string; m: Move }) {
+/**
+ * A move already paired with its app, or whose app is made, and whose copy did not start: why, and
+ * copy, without reading the report again (that would wipe the pairings) or making the app twice.
+ */
+function ReadyCopy({ ws, m }: { ws: string; m: Move }) {
 	const qc = useQueryClient()
 	const go = useMutation({
 		mutationFn: () => step(ws, m.id, 'copy'),
@@ -41,10 +44,11 @@ function PairedCopy({ ws, m }: { ws: string; m: Move }) {
 	})
 	return (
 		<Block
-			title={`${m.projectName} is paired with Dokploy`}
-			lead="The copy has not started. It copies while the app keeps running on Dokploy."
+			title={m.intoProjectId ? `${m.projectName} is paired with Dokploy` : `${m.projectName} is made here`}
+			lead={`The copy ${m.error ? 'could not start' : 'has not started'}. It copies while the app keeps running on Dokploy.`}
 			match="stage"
 		>
+			<FormError>{m.error}</FormError>
 			<Bar>
 				<Button disabled={go.isPending} onClick={() => go.mutate()}>
 					<Glyph name="copy" size="sm" />

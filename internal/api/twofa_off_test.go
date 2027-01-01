@@ -146,3 +146,26 @@ func TestDisable2FA_OwnLimit(t *testing.T) {
 		t.Fatalf("sign-in code step after this action's limit = %d %v, want 200", code, out)
 	}
 }
+
+// An instance admin who resets someone's two-step sign-in is told on: the
+// owners of their workspaces get a notice.
+func TestReset2FATellsOwners(t *testing.T) {
+	e, _ := newTwoStepOffEnv(t)
+	c, ws := e.admin()
+	if _, err := e.deps.Pool.Exec(t.Context(), `insert into notification_mail (id, workspace_id, host, port, tls, from_addr) values ($1, $2, 'smtp.example.com', 587, 'starttls', 'a@example.com')`,
+		uuid.New(), ws); err != nil {
+		t.Fatal(err)
+	}
+	ada := uuid.New()
+	if _, err := e.deps.Pool.Exec(t.Context(), `with u as (insert into users (id, email, password_hash, totp_enabled) values ($1, 'ada@example.com', 'x', true) returning id)
+		insert into memberships (workspace_id, user_id, role) select $2, $1, 'developer' from u`, ada, ws); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := e.do(c, "POST", "/api/v1/admin/users/"+ada.String()+"/reset-2fa", nil); code != 200 {
+		t.Fatalf("reset = %d %v", code, out)
+	}
+	var what string
+	if err := e.deps.Pool.QueryRow(t.Context(), `select message::text from notification_outbox where channel_id is null and level = 'security' and recipient = 'k@example.com'`).Scan(&what); err != nil || !strings.Contains(what, "ada@example.com was reset by k@example.com") {
+		t.Fatalf("notice = %s, %v", what, err)
+	}
+}

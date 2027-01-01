@@ -305,8 +305,11 @@ func TestControlScript_RefusesBadDomainAndEmail(t *testing.T) {
 			t.Errorf("%q: failed=%v output=%q, want a refusal naming %s", c.args, failed, out, c.say)
 		}
 	}
-	// Good values get past the check (and stop later, on this machine, at the
-	// root or OS check: anything but the refusal above).
+	// Good values get past the check, and stop later at the root check. As root
+	// they would go on and install Stackstead on this machine (#2301).
+	if os.Geteuid() == 0 {
+		t.Skip("run as root, the script would install for real")
+	}
 	for _, args := range [][]string{{"--domain", "panel.example.com", "--email", "you+ops@example.com"}} {
 		if out, _ := runControlScript(t, args...); strings.Contains(out, "is not a domain") || strings.Contains(out, "is not an email") {
 			t.Errorf("%q refused: %s", args, out)

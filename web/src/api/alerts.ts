@@ -11,6 +11,11 @@ export interface Alert {
 	subjectKind: 'service' | 'server' | 'check' | 'checkin' | 'backup-storage' | 'installation'
 	subjectId: string
 	serviceId: string | null
+	/** The app it is about, and its copy; null for a server's or a storage's. */
+	projectId?: string | null
+	environmentId?: string | null
+	/** How often this trouble of this subject came in the 30 days up to it, this one counted (#2530). */
+	times?: number
 	name: string
 	severity: Severity
 	/** How loud it went out, from its route (data at risk wakes, a quiet app waits); falls back to the severity's. */
@@ -106,6 +111,31 @@ export const alertsQuery = (ws: string, state: 'open' | 'resolved' = 'open') =>
 		refetchInterval: state === 'open' ? BELL_EVERY : false,
 	})
 
+/** One app's alerts, of the copy env: open now, or ended in the last 90 days (#2530). */
+export const appAlertsQuery = (ws: string, project: string, env: string, state: 'open' | 'resolved') =>
+	queryOptions({
+		queryKey: ['alerts', ws, 'app', project, env, state],
+		queryFn: () =>
+			api<{ alerts: Alert[] }>(
+				`${base(ws)}?state=${state}&project=${project}${env && `&env=${env}`}&limit=500`,
+			).then((r) => r.alerts),
+		refetchInterval: BELL_EVERY,
+	})
+
+/** One moment of an alert's story: when it began, who was told, how it ended. */
+export interface AlertStep {
+	at: string
+	step: 'began' | 'told' | 'ended'
+	text: string
+}
+
+/** One alert, open or ended, with its story. */
+export const alertQuery = (ws: string, id: string) =>
+	queryOptions({
+		queryKey: ['alerts', ws, 'one', id],
+		queryFn: () => api<{ alert: Alert; story: AlertStep[] }>(`${base(ws)}/${id}`),
+	})
+
 export const alertCountQuery = (ws: string) =>
 	queryOptions({
 		queryKey: ['alerts', ws, 'count'],
@@ -120,6 +150,25 @@ export const snoozeAlert = (ws: string, id: string, until: SnoozeFor) =>
 
 export const muteRule = (ws: string, kind: string, subjectId: string) =>
 	api(`${base(ws)}/mute`, { method: 'POST', body: { kind, subjectId } })
+
+/** A rule turned off for one app, server or address (#2325). */
+export interface Mute {
+	kind: string
+	subjectId: string
+	name: string
+	projectId?: string
+	environmentId?: string
+}
+
+/** The rules turned off, each for one thing. */
+export const mutesQuery = (ws: string) =>
+	queryOptions({
+		queryKey: ['alerts', ws, 'mutes'],
+		queryFn: () => api<{ mutes: Mute[] }>(`${base(ws)}/mutes`).then((r) => r.mutes),
+	})
+
+export const unmuteRule = (ws: string, kind: string, subjectId: string) =>
+	api(`${base(ws)}/mute`, { method: 'DELETE', body: { kind, subjectId } })
 
 /** The words for each severity, as the alerts page groups them. */
 export const SEVERITY: Record<Severity, { label: string; note: string; tone: 'err' | 'warn' | 'idle' }> = {
@@ -149,6 +198,8 @@ export const RULES: Record<string, string> = {
 		"Docker not answering. A server's Docker says it is not running for 2 minutes, while Stackstead's helper is heard. It ends when Docker answers again.",
 	'disk-filling':
 		'A disk will be full soon. Within 14 days at its pace over the last 7 days, once the server has 4 full days of history. The biggest daily jumps (a build, a new app) and the build cache, which Stackstead gives back, are left out of the pace. At once within 3 days. It ends when that is more than 21 days away and the disk is under 90%.',
+	'disk-outside':
+		'Writing outside its volumes. A part has written 5 GB or more in its container, outside its volumes, by the daily measure of its server’s disk. It fills the disk, and the next deploy throws it away. It ends under 4 GB, or when a deploy replaces the container.',
 	'disk-full': 'Disk nearly full. A disk is over 95% full. It ends under 90%.',
 	'deploy-failed': 'Deploy failed. A deploy does not finish. It ends when the next one succeeds.',
 	'run-failed':

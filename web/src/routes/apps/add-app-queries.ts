@@ -97,6 +97,8 @@ export type ServerFit = {
 	online?: boolean
 	/** Builds are turned off on this server, so an app built from its repository cannot go there (#780). */
 	buildsOff?: boolean
+	/** The control server's own machine, where apps are not allowed yet: nothing is made for it (#2505). */
+	appsOff?: boolean
 	/** What follows the part's name in its Stackstead address on this server (#1005). */
 	addressDomain?: string
 	/** The server's memory, 0 while it has not said; and what it keeps free for the system, the helper and builds (#1619). */

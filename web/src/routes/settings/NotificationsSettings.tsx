@@ -68,9 +68,18 @@ function ChannelDialog({
 		setF(editing ? { name: editing.name, ...editing.config, secret: '' } : { tls: 'starttls', port: '587' })
 	}
 	const set = (k: string) => (v: string) => setF((x) => ({ ...x, [k]: v }))
+	// Its server is the mail service's, set on its own: with one there, this is who else gets email
+	// (#2322). Sent again from here it would replace the service, its login with it.
+	const all = base.replace(/\/channels$/, '')
+	const mail = useQuery({
+		queryKey: ['channels', base, 'mail'],
+		queryFn: () => api<{ mail?: { configured: boolean; host?: string } }>(all).then((r) => r.mail ?? null),
+		enabled: kind === 'email',
+	})
+	const service = mail.data?.configured ? mail.data : undefined
 	const save = useMutation({
 		mutationFn: async () => {
-			const body = { ...f, kind }
+			const body = service ? { name: f.name, others: f.others ?? '', kind } : { ...f, kind }
 			const saved = editing
 				? await api<{ id: string }>(`${base}/${editing.id}`, { method: 'PUT', body })
 				: await api<{ id: string }>(base, { method: 'POST', body })
@@ -88,6 +97,15 @@ function ChannelDialog({
 		},
 		onError: (e) => setError(e.message),
 	})
+	const others = (
+		<Field
+			label="Other addresses"
+			value={f.others ?? ''}
+			onChange={set('others')}
+			placeholder="team@example.com"
+			hint="Optional. People in the workspace get email by their own choice; add a shared inbox here."
+		/>
+	)
 	return (
 		<Dialog
 			open={open}
@@ -102,9 +120,11 @@ function ChannelDialog({
 				<DialogHeader>
 					<DialogTitle>{kind === 'email' ? 'Email (SMTP)' : 'Telegram'}</DialogTitle>
 					<DialogDescription>
-						{kind === 'email'
-							? 'Your mail provider gives you these: ZeptoMail, Resend, Postmark, SES, Mailgun or any SMTP server.'
-							: 'Make a bot with BotFather, add it to your chat, and paste its token and the chat ID.'}{' '}
+						{service
+							? `Sent through the mail service, ${service.host}. Change that one in Settings, Mail service.`
+							: kind === 'email'
+								? 'Your mail provider gives you these: ZeptoMail, Resend, Postmark, SES, Mailgun or any SMTP server.'
+								: 'Make a bot with BotFather, add it to your chat, and paste its token and the chat ID.'}{' '}
 						A test message is sent when you save; the channel is used once it arrives.
 					</DialogDescription>
 				</DialogHeader>
@@ -135,6 +155,14 @@ function ChannelDialog({
 								hint={editing ? 'Leave empty to keep the saved one.' : undefined}
 							/>
 						</>
+					) : mail.isPending ? (
+						<p role="status" className="text-ink-2">
+							Looking at the mail service…
+						</p>
+					) : mail.isError ? (
+						<FormError>{`The mail service could not be read. ${mail.error.message}`}</FormError>
+					) : service ? (
+						others
 					) : (
 						<>
 							<div className="flex flex-wrap gap-3">
@@ -176,13 +204,7 @@ function ChannelDialog({
 								placeholder="Stackstead <alerts@example.com>"
 								required
 							/>
-							<Field
-								label="Other addresses"
-								value={f.others ?? ''}
-								onChange={set('others')}
-								placeholder="team@example.com"
-								hint="Optional. People in the workspace get email by their own choice; add a shared inbox here."
-							/>
+							{others}
 						</>
 					)}
 					{error && <FormError>{error}</FormError>}
@@ -197,7 +219,7 @@ function ChannelDialog({
 						>
 							Cancel
 						</Button>
-						<Button type="submit" disabled={save.isPending}>
+						<Button type="submit" disabled={save.isPending || (kind === 'email' && !mail.isSuccess)}>
 							{save.isPending ? 'Sending…' : 'Save and send a test'}
 						</Button>
 					</DialogFooter>
