@@ -57,9 +57,9 @@ func sameVolumes(a, b []docker.DiskVolume) bool {
 	return slices.Equal(names(a), names(b))
 }
 
-// diskMeasure is the last measure, and one measure or clear at a time.
+// diskMeasure is the last measure, with one measure and one clear at a time.
 type diskMeasure struct {
-	one sync.Mutex // held through a measure or a clear; the rest under mu
+	one sync.Mutex // held through a measure; the rest under mu
 	mu  sync.Mutex
 	at  time.Time
 	use docker.DiskUse
@@ -69,6 +69,9 @@ type diskMeasure struct {
 	// again counts what asked for a new measure: one under way is then stale
 	// as it ends.
 	again int
+	// clearing holds one clear at a time; cleared counts them.
+	clearing sync.Mutex
+	cleared  int
 }
 
 // diskDriver is what measuring and clearing need from Docker.
@@ -377,12 +380,12 @@ func (r *Reconciler) remeasureDisk() {
 }
 
 // measureDisk measures again what is no longer fresh. It can take long, so
-// only the next measure or clear waits for it, never who reads the last one.
+// only the next measure waits for it, never who reads the last one.
 func (r *Reconciler) measureDisk(ctx context.Context, d diskDriver) error {
 	r.disk.one.Lock()
 	defer r.disk.one.Unlock()
 	r.disk.mu.Lock()
-	at, volsAt, last, system, again := r.disk.at, r.disk.volsAt, r.disk.use, r.disk.system, r.disk.again
+	at, volsAt, last, system, again, cleared := r.disk.at, r.disk.volsAt, r.disk.use, r.disk.system, r.disk.again, r.disk.cleared
 	r.disk.mu.Unlock()
 	now := r.Now()
 	if !at.IsZero() && now.Sub(at) < diskFresh && !now.Before(at) {
@@ -418,6 +421,9 @@ func (r *Reconciler) measureDisk(ctx context.Context, d diskDriver) error {
 	r.disk.at, r.disk.volsAt, r.disk.use, r.disk.system = now, volsAt, du, system
 	if r.disk.again != again { // something was removed meanwhile
 		r.disk.at, r.disk.volsAt = time.Time{}, time.Time{}
+	}
+	if r.disk.cleared != cleared { // images were: the volumes' sizes stand
+		r.disk.at = time.Time{}
 	}
 	r.disk.mu.Unlock()
 	r.noteDigests(du.Images)
@@ -536,12 +542,17 @@ func (r *Reconciler) DiskClear(ctx context.Context, ids []string) (proto.DiskCle
 	if !ok {
 		return proto.DiskCleared{}, errors.New("this server's Docker cannot clear images")
 	}
-	// Always a fresh measure, and the next report measures again.
-	r.disk.one.Lock()
-	defer r.disk.one.Unlock()
-	r.disk.mu.Lock()
-	r.disk.at = time.Time{}
-	r.disk.mu.Unlock()
+	// Always a fresh look at the images, without the volumes' sizes, so it is
+	// short and waits for no measure under way; and the next report measures
+	// again, also after one that began before the images went.
+	r.disk.clearing.Lock()
+	defer r.disk.clearing.Unlock()
+	defer func() {
+		r.disk.mu.Lock()
+		r.disk.at = time.Time{}
+		r.disk.cleared++
+		r.disk.mu.Unlock()
+	}()
 	mctx, cancel := context.WithTimeout(ctx, DiskReportTimeout)
 	du, err := d.DiskUse(mctx, false) // a clear removes images only
 	cancel()

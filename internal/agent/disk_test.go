@@ -517,3 +517,41 @@ func TestDiskReportNamesTheAppsData(t *testing.T) {
 		t.Fatalf("data = %+v, want %+v", rep.Data, want)
 	}
 }
+
+// slowSizes is a Docker whose volumes take long to size.
+type slowSizes struct {
+	*diskDocker
+	sizing, end chan struct{}
+}
+
+func (d *slowSizes) DiskUse(ctx context.Context, volumes bool) (docker.DiskUse, error) {
+	u, err := d.diskDocker.DiskUse(ctx, volumes)
+	if volumes {
+		d.sizing <- struct{}{}
+		<-d.end
+	}
+	return u, err
+}
+
+// A clear does not wait for a long measure under way, which is then no
+// longer taken as what is there now (#2521).
+func TestDiskClearDoesNotWaitForAMeasure(t *testing.T) {
+	r, d := diskFixture(t)
+	slow := &slowSizes{diskDocker: d, sizing: make(chan struct{}), end: make(chan struct{})}
+	r.Driver = slow
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = r.DiskReport(t.Context())
+	}()
+	<-slow.sizing
+	if out, err := r.DiskClear(t.Context(), []string{"sha256:old"}); err != nil || len(out.Removed) != 1 {
+		t.Fatalf("clear while measuring = %+v, %v", out, err)
+	}
+	close(slow.end)
+	<-done
+	before := d.measured
+	if _, err := r.DiskReport(t.Context()); err != nil || d.measured != before+1 || d.volumes != 1 {
+		t.Fatalf("after it: %d measures more, volumes sized %d times, %v", d.measured-before, d.volumes, err)
+	}
+}
