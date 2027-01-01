@@ -35,13 +35,13 @@ function Days({ list, chosen, onPick }: { list: Alert[]; chosen: string; onPick:
 		new Date(Date.now() - (DAYS - 1 - i) * DAY).toISOString(),
 	)
 	return (
-		<div className="px-5.5 @max-dash-m/page:px-4">
+		<>
 			{/* biome-ignore lint/a11y/useSemanticElements: a fieldset is a form's; this is a row of days. */}
 			<div
 				role="group"
 				aria-label="Alerts by day, last 90 days"
 				data-match="ended-days"
-				className="flex h-11 items-end gap-0.5"
+				className="mx-5.5 mt-1.5 flex h-11 items-end gap-0.5 @max-dash-m/page:mx-4 max-page:gap-px"
 			>
 				{days.map((d) => {
 					const here = by.get(dayKey(d))
@@ -64,11 +64,14 @@ function Days({ list, chosen, onPick }: { list: Alert[]; chosen: string; onPick:
 					)
 				})}
 			</div>
-			<div data-match="ended-ends" className="mt-1.25 flex justify-between text-tag text-ink-3">
+			<div
+				data-match="ended-ends"
+				className="mx-5.5 mt-1.25 flex justify-between text-fine text-ink-3 @max-dash-m/page:mx-4"
+			>
 				<span>{day(days[0])}</span>
 				<span>Today</span>
 			</div>
-		</div>
+		</>
 	)
 }
 
@@ -131,7 +134,7 @@ export function AppAlerts({ p, env }: { p: Project; env?: Environment }) {
 					) : open.length > 0 ? (
 						open.map((a) => <OpenProblem key={a.id} a={a} app={p.name} times={a.times} />)
 					) : (
-						<div data-match="clear" className="flex gap-3 px-5.5 pb-5 @max-dash-m/page:px-4">
+						<div data-match="clear" className="flex items-start gap-3 px-5.5 pt-1 pb-5 @max-dash-m/page:px-4">
 							<Glyph name="okc" className="mt-0.5 shrink-0 text-ok-ink" />
 							<div>
 								<b className="font-name">Nothing is wrong now.</b>
@@ -242,7 +245,8 @@ export function AppAlerts({ p, env }: { p: Project; env?: Environment }) {
 						<PanelNote>{endedQ.data ? 'Nothing came back in 30 days.' : 'Not known yet.'}</PanelNote>
 					)}
 					{back[0] && (
-						<footer className="border-t border-line px-5.5 py-3 @max-dash-m/page:px-4">
+						// The button is not there while the assistant is off: then its line is not either.
+						<footer className="border-t border-line px-5.5 py-3 empty:hidden @max-dash-m/page:px-4">
 							<AskButton
 								label="Ask why it comes back"
 								question={`This came ${back[0].length} times in 30 days. Why does it keep coming back, and what ends it for good?`}
@@ -256,7 +260,7 @@ export function AppAlerts({ p, env }: { p: Project; env?: Environment }) {
 				</Panel>
 				{endedQ.data && openQ.data && (
 					<Panel title="Last 30 days" match="month">
-						<dl className="m-0 px-5.5 pb-3.5 text-more @max-dash-m/page:px-4">
+						<dl className="m-0 px-5.5 pb-3.5 text-ui @max-dash-m/page:px-4">
 							{[
 								[
 									'Alerts',

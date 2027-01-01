@@ -72,6 +72,8 @@ export const appAlerts = {
 		{ name: 'month-row', draw: '.sum60 dl > div' },
 	].map((e) => ({ data: SAMPLE, ...e })),
 	deliberate: {
+		'clear padding-left': "on a phone its words start where the panel's heading does",
+		'clear padding-right': "on a phone its words end where the panel's heading does",
 		'cases min-height': MIN,
 		'ended min-height': MIN,
 		'again min-height': MIN,

@@ -7,6 +7,16 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+### New
+
+- **Each app has its own Alerts page** (#2530), in its menu after Deployments, with a red count while something is open. It shows what is open now, what ended in the last 90 days, by day, part and kind, and what keeps coming back. Press one to read its story: why, when it began, who was told, how it ended, the same trouble before, and the log from then.
+- **Overview remembers a problem that ended by itself** (#2530): "All is well now. 2 alerts ended in the last 24 hours", and **What happened** keeps them.
+- **Emails and Telegram messages about an app open that alert** on the app's page, also after it ended (#2530).
+
+### Changed
+
+- The workspace's **Alerts** can show one app alone, and **Resolved** goes back 90 days; it was 7 (#2530).
+
 ## [3.3.6] - 2026-12-28
 
 Teme no longer says that updates can't run when they can. Update with the **Update** button; helpers update themselves.

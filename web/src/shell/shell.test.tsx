@@ -651,7 +651,7 @@ describe("an app's and a server's own column, v10 (redesign/v10 navigation.js re
 		})
 		renderAt('/w1/apps/p1/metrics')
 		const column = await screen.findByRole('navigation', { name: 'Customer Portal menu' })
-		const link = await within(column).findByRole('link', { name: /^Alerts ?1 open$/ })
+		const link = await within(column).findByRole('link', { name: /^Alerts\s*1\s*open$/ })
 		expect(link).toHaveAttribute('href', '/w1/apps/p1/alerts')
 	})
 

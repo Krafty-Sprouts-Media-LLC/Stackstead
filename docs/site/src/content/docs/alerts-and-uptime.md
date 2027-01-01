@@ -70,7 +70,9 @@ So a report page that always takes 2 seconds is not slow at 2.5, a quiet night i
 
 Each alert opens once and says **what happened**, **whether it matters** and **what to do**, with the technical line and a link (for errors and crashes, to the app's logs at the moment it started). While it lasts you are reminded: an alert that wakes you after an hour, then once a day; anything else once a day. When it ends you get one message saying how long it lasted, such as "shop-web is back after 12 minutes." A problem that ends before its message goes out sends nothing at all.
 
-Open alerts are in the **bell** at the top of every page and on **Alerts**, worst first. **Resolved** lists what ended in the last 7 days, with how long it lasted. Overview lists open alerts first, at the top of the page.
+Open alerts are in the **bell** at the top of every page and on **Alerts**, worst first. **Resolved** lists what ended in the last 90 days, with how long it lasted. Overview lists open alerts first, at the top of the page.
+
+**Each app has its own Alerts page**, in its menu. It shows what is open now, what ended in the last 90 days, and what keeps coming back. Alerts about the server it runs on are there too. Press one that ended to read why it happened, when it began, who was told, how it ended and the log from then. A message about an app opens that alert, also after it ended. Who was told is kept for 30 days, and logs for 14.
 
 ## Fix it in place
 
