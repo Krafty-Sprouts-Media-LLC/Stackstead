@@ -7,15 +7,66 @@ Stackstead, in plain words: what changed, whether you need to do anything, and h
 
 ## [Unreleased]
 
+## [4.0.0] - 2027-01-01
+
+Each app gets its own Alerts page, IDs you can see and search for, and a clear answer to what fills a server's disk. More than fifty faults are fixed, most of them in backups, moves from Dokploy, deploys and logs. Update with the **Update** button; helpers update themselves.
+
+**What to do:** nothing. What grew on a disk shows from the second day, as it is measured once a day.
+
 ### New
 
 - **Each app has its own Alerts page** (#2530), in its menu after Deployments, with a red count while something is open. It shows what is open now, what ended in the last 90 days, by day, part and kind, and what keeps coming back. Press one to read its story: why, when it began, who was told, how it ended, the same trouble before, and the log from then.
 - **Overview remembers a problem that ended by itself** (#2530): "All is well now. 2 alerts ended in the last 24 hours", and **What happened** keeps them.
 - **Emails and Telegram messages about an app open that alert** on the app's page, also after it ended (#2530).
+- **What fills a disk, at once** (#2521, #2524). A server's **Disk space** shows the last measure with its time, and measures again behind it; it said only "Measuring the disk…" for minutes. What no file explains is its own line, **Not accounted for**.
+- **What grew** (#2524). Each app and volume says how much it grew this week, and an app's **Metrics** has a **Disk** panel with a chart of 30 days. The alert that a disk will be full says the pace and the app that grew most, and a new alert says when a part writes 5 GB or more outside its volumes: that fills the disk and is thrown away at the next deploy.
+- **Every app and part has an ID you can see, copy and search for** (#2493), in its Settings. **See it all** lists what the app has on its server, by the names the server uses. Search finds an app, a part or a volume by its ID or a piece of it, also for a deleted app. From its next deploy on, what an app runs carries its name, so `docker ps --filter label=stackstead.app=NAME` lists it.
+- **An alert rule turned off can be turned on again** (#2325), under **Rules turned off** on Alerts.
 
 ### Changed
 
 - The workspace's **Alerts** can show one app alone, and **Resolved** goes back 90 days; it was 7 (#2530).
+- Turning previews off says what it does: it deletes the open previews (#2304).
+- The old copy of a moved app is mentioned again after 30 days, so it is not forgotten on the old server (#1434).
+- Rolling back across a database update says when it cannot bring the version back (#1764).
+- Changing the mail server's host asks for its password again. Owners get a notice when someone resets a person's two-step sign-in. A pull request from outside your repository no longer gets the dashboard's address in its preview.
+
+### Fixed
+
+**Backups and moves**
+
+- Restore tests run also when the daily backup is at 22:00 or later (#2291).
+- Restoring only a Redis database's settings no longer fails its own check (#2290).
+- Removing old database history is tried again when the control server stopped during it (#2289).
+- The instructions kept beside your backups give the right commands for MariaDB, MySQL and ClickHouse (#2288).
+- Moving from Dokploy: a schedule that was off stays behind instead of starting to run (#2297), a moved scheduled job gets the app's variables (#2298), a copy or a switch that fails says why and can be tried again (#2299, #2300), a move can always be finished (#2302), and a failed copy no longer hangs until its time limit (#2278). Importing a Compose file again can set an entrypoint (#2292).
+- A failed database import from a Compose file has **Import again** (#2327).
+
+**Deploys**
+
+- Previews of pull requests start again (#2459).
+- A version you staged survives a deploy by CI, by the registry or by **Deploy a tag** on other parts (#2294, #2293), and trying a failed restart again does not deploy it (#2295).
+- A Dockerfile's health check written as a shell line works with pipes, quotes and variables (#2286), and a release step is read right from an if/then script (#2287).
+- Build on GitHub notices changed files with accents in their names, and files moved out of a part's folder (#2285).
+- Saving volumes no longer mixes up their read-only marks (#2306). Watching a registry on a private address works when that is allowed (#2305). Add an app and Delete no longer contradict each other about backups (#2505).
+
+**Alerts, logs and uptime**
+
+- A missed check-in on a schedule with gaps, such as weekdays, stays open until the job calls (#2308), and the default grace is shown (#2312).
+- Uptime older than 7 days keeps its whole day (#2307).
+- "Can't confirm its connection" ends after the control server restarts (#2283). A removed address is offered as a recent change (#2282), and **Clear the build cache** opens the right page (#2281).
+- Live logs follow a copy that starts later or comes back (#2279), and go on when the server's helper reconnects (#2296). Older lines no longer repeat or skip (#2303).
+- A log search that failed says so (#2324), and one that stopped at its time limit too (#2284).
+- Server charts leave a gap where nothing was measured; they drew zero (#2311).
+
+**The dashboard**
+
+- Saving a file warns when it changed since you opened it (#2313).
+- Enter in Search opens the commit, address or server you pasted (#2323).
+- Editing the email channel no longer asks for the whole mail server (#2322). Clearing **Watch for** really stops the watch (#2321). Saving commands keeps quoted words together (#2320).
+- One failed refresh no longer closes the app's terminal (#2319), **Try** no longer shows an old count under a new statement (#2318), and switching copy on Environments no longer carries the other copy's branch over (#2317).
+- Typing the name of a secret again in **Add** keeps it a secret.
+- Many small points of security and care under the surface, among them: terminals end as soon as the right to them does, secrets built from other values are hidden in logs, and many people opening Alerts at once cannot hold up the control server.
 
 ## [3.3.6] - 2026-12-28
 

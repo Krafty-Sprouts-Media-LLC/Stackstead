@@ -122,6 +122,16 @@ Only one deploy of a part runs at a time. A second one waits, and the trigger lo
 - **Next deployment** or **Restarts part** beside a setting says when a change takes effect. Without either, it applies at once.
 - Copies of the app and previews are on **Environments**, addresses on **Addresses**, and passwords and keys on **Variables**.
 
+### Its ID, and what it has on the server
+
+**Settings** shows the app's **ID**, with Copy. Each part has its own. An ID never changes, also when the app is renamed or moved, and the names of its volumes carry it.
+
+**See it all** lists what this copy of the app has on its server by the names the server uses: its running copies, its files and data with their sizes, and its network.
+
+**Search** finds an app, a part or a volume by its ID, or by a piece of it, and says which app a deleted app's volume came from.
+
+In the server's terminal, `docker ps --filter label=stackstead.app=NAME` lists what the app runs. It carries that label from its next deploy on.
+
 ## Variables
 
 The **Variables** tab lists every variable the app gets, one row for each name. **Goes to** says who reads its value: **Every part**, or the part's name (*web and 3 others*). When parts read different values the row says how many, such as **2 values**; open it to see each value with the parts that read it. Choose a part across the top to see only what that part reads, and whether each is **Its own** or **Set for every part**. Under it, choose a **List** or a **.env file**, and **Find a variable** searches the list. **All**, **Secrets** and **Pending** (changes that wait for a deploy) narrow it; a dot marks a secret.

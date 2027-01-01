@@ -60,6 +60,7 @@ Every package under `internal/`, grouped by what it is for. `tools/task/agents_t
 **Deploys, domains and registries**
 - `internal/deploys`: staged changes, deployments, their logs, and the deploy engine.
 - `internal/devseed`: fills a development installation with sample history.
+- `internal/diskuse`: keeps what fills each server's disk, measured once a day and when looked at, and says what grew.
 - `internal/domains`: web addresses for services, and certificates through DNS (DNS-01).
 - `internal/integrations`: the Cloudflare connector: DNS records for its own domains only.
 - `internal/registry`: reads image registries (exists, platform, tags, digests); never pulls.
