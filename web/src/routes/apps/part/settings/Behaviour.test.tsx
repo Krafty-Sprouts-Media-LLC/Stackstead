@@ -251,6 +251,42 @@ describe('Deploy group panel', () => {
 		)
 	})
 
+	// #2321: only the repository was sent, and it went on deploying by itself.
+	it('clearing Watch for stops the watch when saved', async () => {
+		const calls = api(true, {
+			[`PATCH ${W}/groups/g1`]: { body: { ok: true } },
+			[`PUT ${W}/groups/g1/watch`]: { body: { ok: true } },
+		})
+		const panel = await openPanel()
+		await userEvent.clear(within(panel).getByRole('textbox', { name: 'Watch for' }))
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save how new versions arrive' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'PUT' && c.path.endsWith('/groups/g1/watch'))?.body).toEqual({
+				pattern: '',
+			}),
+		)
+	})
+
+	// #2320: saving the release step split the quoted words of the hooks beside it.
+	it('keeps a quoted hook as it is when another command is saved', async () => {
+		const hook = ['sh', '-c', 'npm run a && npm run b']
+		const s = service(true)
+		const calls = api(true, {
+			[`GET ${W}/services/s1`]: {
+				body: { ...s, group: { ...s.group, beforeRelease: hook, afterDeploy: hook } },
+			},
+			[`PUT ${W}/groups/g1/release`]: { body: { ok: true } },
+		})
+		const panel = await openPanel()
+		await userEvent.click(within(panel).getByRole('button', { name: 'Save the commands' }))
+		await waitFor(() =>
+			expect(calls.find((c) => c.path.endsWith('/groups/g1/release'))?.body).toMatchObject({
+				before: hook,
+				after: hook,
+			}),
+		)
+	})
+
 	it('Stop watching ends the watch', async () => {
 		const calls = api(true, { [`PUT ${W}/groups/g1/watch`]: { body: { ok: true } } })
 		const panel = await openPanel()

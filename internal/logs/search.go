@@ -79,7 +79,10 @@ type Merged struct {
 	Counts  []proto.LogCountByPart
 	Missing []MissingServer
 	Next    string
-	Partial bool
+	// Partial says a part's search stopped at its time limit: nothing before
+	// ReadUntil was searched in every part.
+	Partial   bool
+	ReadUntil time.Time
 }
 
 // SearchParts searches every part in parallel (one goroutine per server),
@@ -168,6 +171,9 @@ func SearchParts(ctx context.Context, jobs Jobs, parts []PartOn, q proto.LogQuer
 			merged.Counts = append(merged.Counts, page.Counts...)
 			if page.Partial {
 				merged.Partial = true
+				if page.ReadUntil.After(merged.ReadUntil) {
+					merged.ReadUntil = page.ReadUntil
+				}
 			}
 			given[page.part], ends[page.part] = len(page.Lines), page.Next
 			if page.Next == "" {

@@ -35,6 +35,7 @@ import { AppPerformance } from '@/routes/apps/app-performance'
 import { frontPart } from '@/routes/apps/app-state'
 import { CopiesFold } from '@/routes/apps/copies-fold'
 import { liveCommits } from '@/routes/apps/env-switch'
+import { ImportHeld } from '@/routes/apps/import-held'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
 import { hubOf } from '@/routes/apps/orbit-shape'
 import { QuickLinks, WhatHappened } from '@/routes/apps/overview-blocks'
@@ -251,6 +252,8 @@ export function AppPage({ id, env }: { id: string; env?: string }) {
 						</Warning>
 					)
 				})}
+
+				<ImportHeld ws={w.id} parts={parts} admin={atLeast(w.role, 'admin')} />
 
 				{/* A bad night that ended by itself leaves a trace (#2530): one line, only when nothing is open. */}
 				{alerts.data && strips.length === 0 && lately.length > 0 && (

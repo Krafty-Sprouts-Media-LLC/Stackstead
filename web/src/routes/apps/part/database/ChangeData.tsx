@@ -4,7 +4,7 @@
 // button says how many rows it changes. Everyone else sees who is changing data.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
 	type ChangesStart,
@@ -44,12 +44,20 @@ function Change({
 	const [sql, setSql] = useState('')
 	const [tried, setTried] = useState<ChangeTry | null>(null)
 	const [table, setTable] = useState('')
+	// What is in the box now: an answer about an earlier text says nothing of it (#2318).
+	const now = useRef('')
 	const edit = (v: string) => {
+		now.current = v
 		setSql(v)
 		setTried(null)
 		setTable('')
 	}
-	const attempt = useMutation({ mutationFn: () => tryChange(ws, id, sql), onSuccess: setTried })
+	const attempt = useMutation({
+		mutationFn: (asked: string) => tryChange(ws, id, asked),
+		onSuccess: (r, asked) => {
+			if (asked === now.current) setTried(r)
+		},
+	})
 	const run = useMutation({
 		mutationFn: () => runChange(ws, id, sql, tried?.needsTableName ? table : undefined),
 		onSuccess: (r) => {
@@ -106,7 +114,7 @@ function Change({
 						Change {n} {n === 1 ? 'row' : 'rows'}
 					</Button>
 				) : (
-					<Button size="sm" disabled={!sql.trim() || attempt.isPending} onClick={() => attempt.mutate()}>
+					<Button size="sm" disabled={!sql.trim() || attempt.isPending} onClick={() => attempt.mutate(sql)}>
 						Try
 					</Button>
 				)}

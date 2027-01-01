@@ -231,8 +231,9 @@ export function DeployBehaviour({ s, onClose }: { s: Service; onClose?: () => vo
 	const [leaving, setLeaving] = useState(false)
 	// Start from the group's saved values, so saving never blanks them.
 	const [cmd, setCmd] = useState(joinCommand(s.group?.releaseCommand ?? []))
-	const [before, setBefore] = useState((s.group?.beforeRelease ?? []).join(' '))
-	const [after, setAfter] = useState((s.group?.afterDeploy ?? []).join(' '))
+	// Quoted as they were given: saving any one of them sends all three (#2320).
+	const [before, setBefore] = useState(joinCommand(s.group?.beforeRelease ?? []))
+	const [after, setAfter] = useState(joinCommand(s.group?.afterDeploy ?? []))
 	const hooks = useCall()
 	// The group's own name and repository, edited in place (#947).
 	const edit = useCall()
@@ -445,7 +446,11 @@ export function DeployBehaviour({ s, onClose }: { s: Service; onClose?: () => vo
 								<div className="flex flex-wrap gap-2">
 									<Button
 										size="sm"
-										disabled={arrive.busy || watch.busy || (pattern.trim() ? !editRepo.trim() : !repoChanged)}
+										disabled={
+											arrive.busy ||
+											watch.busy ||
+											(pattern.trim() ? !editRepo.trim() : !repoChanged && !watching)
+										}
 										onClick={() =>
 											arrive.run(
 												async () => {
@@ -460,10 +465,11 @@ export function DeployBehaviour({ s, onClose }: { s: Service; onClose?: () => vo
 															})
 															repoSaved = true
 														}
-														if (pattern.trim())
+														// Cleared, a watch that is on stops: the words say nothing deploys by itself (#2321).
+														if (pattern.trim() || watching)
 															await api(`${wsPath(w.id)}/groups/${s.groupId}/watch`, {
 																method: 'PUT',
-																body: { pattern: pattern.trim(), every },
+																body: pattern.trim() ? { pattern: pattern.trim(), every } : { pattern: '' },
 															})
 													} catch (e) {
 														if (!repoSaved) throw e

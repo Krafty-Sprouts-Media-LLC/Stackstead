@@ -937,7 +937,7 @@ function Choose({
 					const held = await waitForImports(w.id, dbs)
 					if (held.length > 0) {
 						throw new Error(
-							`${held.join(' ')} Nothing was deployed. Open the database to import again, or remove it.`,
+							`${held.join(' ')} Nothing was deployed. Open ${name} to import again, or remove the database.`,
 						)
 					}
 				} finally {

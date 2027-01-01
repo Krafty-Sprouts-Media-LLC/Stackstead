@@ -876,6 +876,8 @@ function OpenFile({
 	const content = text.data?.content
 	const isText = content !== undefined && !/[\0�]/.test(content)
 	const [draft, setDraft] = useState<string | null>(null)
+	// What was on screen when typing began: a read since then is not what was changed (#2313).
+	const [from, setFrom] = useState<typeof text.data>()
 	const [busy, setBusy] = useState(false)
 	// stale: the save found the file changed since it was opened (#1234).
 	const [stale, setStale] = useState(false)
@@ -889,9 +891,13 @@ function OpenFile({
 				place.via,
 				place.name,
 				path,
-				withLineEnds(content ?? '', draft ?? content ?? ''),
-				text.data?.version ?? '',
+				withLineEnds(from?.content ?? content ?? '', draft ?? content ?? ''),
+				(from ?? text.data)?.version ?? '',
 			)
+			// The next change is made to what was just saved.
+			if (draft !== null) await text.refetch()
+			setDraft(null)
+			setFrom(undefined)
 			say(`${entry.name} saved`, 'The part reads it at once; nothing restarts.')
 			onSaved()
 		} catch (err) {
@@ -908,6 +914,7 @@ function OpenFile({
 	const reload = async () => {
 		await text.refetch()
 		setDraft(null)
+		setFrom(undefined)
 		setStale(false)
 	}
 	let body: ReactNode
@@ -933,7 +940,10 @@ function OpenFile({
 					readOnly={!writable}
 					aria-label={`Contents of ${entry.name}`}
 					value={draft ?? content}
-					onChange={(e) => setDraft(e.target.value)}
+					onChange={(e) => {
+						if (draft === null) setFrom(text.data)
+						setDraft(e.target.value)
+					}}
 					className="min-h-55 w-full resize-y rounded-10 border border-line bg-side p-3 font-mono text-note leading-edit text-ink"
 				/>
 				{stale && (

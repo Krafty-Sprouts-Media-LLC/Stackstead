@@ -104,6 +104,9 @@ export interface ProjectLogPage {
 	counts: LogCountByPart[]
 	missing: MissingServer[]
 	next?: string
+	/** The search stopped at its time limit: nothing before readUntil was searched (#2284). */
+	partial?: boolean
+	readUntil?: string
 }
 
 export interface LogCounts {
@@ -180,6 +183,7 @@ export function searchProjectLogs(ws: string, projectId: string, s: LogSearch): 
 			counts: (r.counts as LogCountByPart[] | null) ?? [],
 			missing: (r.missing as MissingServer[] | null) ?? [],
 			...(r.next ? { next: r.next as string } : {}),
+			...(r.partial ? { partial: true, readUntil: r.readUntil as string } : {}),
 		}),
 	)
 }

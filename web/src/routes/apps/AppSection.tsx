@@ -274,7 +274,7 @@ function AppSectionView({
 						/>
 						{current && (
 							<div className="rounded-card border border-line bg-surface px-5.5 py-4 shadow-panel max-page:px-4">
-								<EnvironmentBranch ws={w.id} env={current} admin={isAdmin} />
+								<EnvironmentBranch key={current.id} ws={w.id} env={current} admin={isAdmin} />
 							</div>
 						)}
 					</div>

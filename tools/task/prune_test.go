@@ -310,3 +310,34 @@ func TestPruneWithoutIndexesRemovesNothing(t *testing.T) {
 		t.Fatalf("changed the bucket: %v", b.log)
 	}
 }
+
+// #2309: a channel's index is only ever there with its own signature, also
+// when it is the channel's first: a publish that failed is run again.
+func TestPutSignedLeavesAPairOrNothing(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pair := func(b *fakeBucket) string {
+		body, ok := b.objects["channels/final.json"]
+		if !ok {
+			return ""
+		}
+		if !ed25519.Verify(pub, body, b.objects["channels/final.sig"]) {
+			t.Fatalf("the index %s is not signed", body)
+		}
+		return string(body)
+	}
+	old := []byte("old")
+	for _, key := range []string{"channels/final.json", "channels/final.sig"} {
+		b := &fakeBucket{objects: map[string][]byte{}, failPut: key}
+		if err := putSigned(b, priv, "final", []byte("first"), nil, nil); err == nil || pair(b) != "" {
+			t.Fatalf("first index, %s failing: %v, left %q", key, err, pair(b))
+		}
+		b.failPut = ""
+		if err := putSigned(b, priv, "final", []byte("first"), nil, nil); err != nil || pair(b) != "first" {
+			t.Fatalf("run again: %v, %q", err, pair(b))
+		}
+	}
+	b := &fakeBucket{objects: map[string][]byte{"channels/final.json": old, "channels/final.sig": ed25519.Sign(priv, old)}, failPut: "channels/final.sig"}
+	if err := putSigned(b, priv, "final", []byte("new"), old, ed25519.Sign(priv, old)); err == nil || pair(b) != "old" {
+		t.Fatalf("a failed signature left %q (%v)", pair(b), err)
+	}
+}

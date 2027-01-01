@@ -114,10 +114,13 @@ export function TerminalTab({
 		retry: false,
 	})
 
-	if (!env || map.isError)
+	if (!env)
 		return (
 			<Empty title="Nothing is running" text="Nothing is running, so there is nothing to open a shell in." />
 		)
+	// One failed look keeps what is known, and the open terminal (#2319).
+	if (map.isError && !map.data)
+		return <Empty title="Its parts could not be read" text={`${map.error.message} Try again in a moment.`} />
 	if (map.isPending)
 		return (
 			<p role="status" className="text-ink-2">

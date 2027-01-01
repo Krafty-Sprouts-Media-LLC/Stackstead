@@ -141,6 +141,42 @@ describe('Find anything', () => {
 		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/deployments/d9'))
 	})
 
+	// #2323: after the pause, the first row is the log search, and Enter ran it.
+	it('a whole commit opens its deployment after a pause too', async () => {
+		const exact = { kind: 'deployment', id: 'd9', to: '/w1/deployments/d9' }
+		const calls = api({
+			[`GET ${W}/search?q=e5d9a40`]: { body: { query: 'e5d9a40', exact, groups: [], looked } },
+			[`GET ${W}/deployments/d9`]: {
+				status: 404,
+				body: { error: { code: 'not_found', message: 'Not found.' } },
+			},
+		})
+		const router = renderAt('/w1')
+		const dialog = await open()
+		const box = within(dialog).getByRole('combobox')
+		await userEvent.type(box, 'e5d9a40')
+		await within(dialog).findByRole('option', { name: /Search logs in every app/ })
+		await userEvent.type(box, '{Enter}')
+		await waitFor(() => expect(router.state.location.pathname).toBe('/w1/deployments/d9'))
+		expect(calls.some((c) => c.path.includes('/logs?'))).toBe(false)
+	})
+
+	// #2324: it looked like a search that found nothing.
+	it('says when the logs could not be searched', async () => {
+		api({
+			[`GET ${W}/search?q=timeout`]: { body: { query: 'timeout', groups: [], looked } },
+			[`GET ${W}/logs?q=timeout`]: {
+				status: 500,
+				body: { error: { code: 'internal', message: 'The server did not answer.' } },
+			},
+		})
+		renderAt('/w1')
+		const dialog = await open()
+		await userEvent.type(within(dialog).getByRole('combobox'), 'timeout')
+		await userEvent.click(await within(dialog).findByRole('option', { name: /Search logs in every app/ }))
+		expect(await within(dialog).findByText(/The logs could not be searched\./)).toBeInTheDocument()
+	})
+
 	it('Tab on a service shows its sections and Deploy, never Delete', async () => {
 		api({
 			[`GET ${W}/search?q=book`]: {

@@ -265,6 +265,17 @@ func putSigned(b releaseBucket, priv ed25519.PrivateKey, ch string, body, oldBod
 		}
 		return err
 	}
+	if oldBody == nil {
+		// A channel's first index: its signature goes first, as a signature
+		// alone is no index yet and the next publish starts again.
+		if err := try("channels/"+ch+".sig", ed25519.Sign(priv, body)); err != nil {
+			return fmt.Errorf("signing channel %s failed: %w", ch, err)
+		}
+		if err := try("channels/"+ch+".json", body); err != nil {
+			return fmt.Errorf("updating channel %s failed: %w", ch, err)
+		}
+		return nil
+	}
 	err := try("channels/"+ch+".json", body)
 	if err == nil {
 		if err = try("channels/"+ch+".sig", ed25519.Sign(priv, body)); err == nil {

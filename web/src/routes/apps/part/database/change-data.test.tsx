@@ -103,6 +103,27 @@ describe('Change data', () => {
 		})
 	})
 
+	// #2318: the answer to an earlier text was shown on the one typed since, which was never tried.
+	it('an answer about what was tried says nothing of what is typed since', async () => {
+		let answer = () => {}
+		const calls = mockApi({
+			[`GET ${I}/changes`]: { body: OPEN },
+			[`POST ${I}/changes/try`]: () =>
+				new Promise((resolve) => {
+					answer = () => resolve({ body: { rowsAffected: 1, needsTableName: false, ms: 3 } })
+				}),
+		})
+		show(true)
+		const box = await screen.findByLabelText('Change in SQL')
+		await userEvent.type(box, 'DELETE FROM tasks WHERE id = 4')
+		await userEvent.click(screen.getByRole('button', { name: 'Try' }))
+		await vi.waitFor(() => expect(calls.some((c) => c.path === `${I}/changes/try`)).toBe(true))
+		await userEvent.type(box, '2')
+		answer()
+		await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Try' })).toBeEnabled())
+		expect(screen.queryByRole('button', { name: /^Change 1 row/ })).not.toBeInTheDocument()
+	})
+
 	it("asks for the table's name before changing every row", async () => {
 		const calls = mockApi({
 			[`GET ${I}/changes`]: { body: OPEN },
