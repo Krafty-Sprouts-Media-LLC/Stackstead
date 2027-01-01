@@ -5,7 +5,7 @@ import { queryOptions, useQuery } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import { Panel } from '@/components/panel'
 import { TrendChart } from '@/components/trend-chart'
-import { ago, gb } from '@/lib/format'
+import { ago, day, gb } from '@/lib/format'
 import { type Grew, grewWords } from '@/lib/grew'
 
 /** What one copy of an app keeps on its server's disk; `at` is absent before the first measure. */
@@ -34,8 +34,7 @@ const DAYS = 30
 const DAY_MS = 86_400_000
 
 /** A day without its year: the chart never goes back further than a month. */
-const dayWords = (day: string) =>
-	new Date(`${day}T12:00:00`).toLocaleDateString([], { day: 'numeric', month: 'short' })
+const dayWords = (iso: string) => day(`${iso}T12:00:00`, new Date(`${iso}T12:00:00`))
 
 /** The last 30 days, oldest first, each with its total or null. */
 function month(days: AppStorage['days'], now = Date.now()) {

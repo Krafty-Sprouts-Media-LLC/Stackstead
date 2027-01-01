@@ -296,17 +296,17 @@ func TestOIDC_ACallerWhoLeavesDoesNotStopTheRead(t *testing.T) {
 	f.hold = make(chan struct{})
 	v := newVerifier(f, &now)
 	ctx, leave := context.WithCancel(t.Context())
-	first := make(chan error, 1)
+	first := make(chan struct{})
 	go func() {
-		_, err := v.Verify(ctx, signJWT(t, key, "k1", goodClaims(now)), audience)
-		first <- err
+		defer close(first)
+		_, _ = v.Verify(ctx, signJWT(t, key, "k1", goodClaims(now)), audience)
 	}()
 	for f.count() == 0 {
 		time.Sleep(5 * time.Millisecond)
 	}
 	leave()
 	close(f.hold)
-	_ = <-first
+	<-first
 	if _, err := v.Verify(t.Context(), signJWT(t, key, "k1", goodClaims(now)), audience); err != nil {
 		t.Fatalf("the next run = %v", err)
 	}
