@@ -197,62 +197,69 @@ func (s *server) readAlerts(r *http.Request, f alertFilter) ([]map[string]any, e
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	// Read to the end before anything else is asked: a list that holds its
+	// connection while it waits for another can use up the pool with a few more.
+	type alertRow struct {
+		id, subject                                                                     uuid.UUID
+		svc                                                                             *uuid.UUID
+		kind, subjectKind, name, severity, st, title, what, matters, todo, detail, link string
+		opened                                                                          time.Time
+		resolved, snoozedUntil                                                          *time.Time
+		tillResolved, held                                                              bool
+		strength, causeText, short                                                      string
+		facts, action                                                                   []byte
+		causedBy                                                                        *uuid.UUID
+		fullIn                                                                          *float64
+		groupServer, project, env                                                       *uuid.UUID
+		times                                                                           int
+	}
+	read, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (a alertRow, err error) {
+		err = row.Scan(&a.id, &a.kind, &a.subjectKind, &a.subject, &a.name, &a.severity, &a.st, &a.opened, &a.resolved, &a.snoozedUntil, &a.tillResolved,
+			&a.title, &a.what, &a.matters, &a.todo, &a.detail, &a.link, &a.svc, &a.strength, &a.causeText, &a.short, &a.facts, &a.action, &a.causedBy, &a.held, &a.fullIn, &a.groupServer,
+			&a.project, &a.env, &a.times)
+		return a, err
+	})
+	if err != nil {
+		return nil, err
+	}
 	ws := workspaceFrom(r)
 	// A skipped backup's reason names what held its server's slot: not an app this person cannot see.
 	names, err := backups.VisibleNames(r.Context(), s.Pool, ws, all, ids)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var id, subject uuid.UUID
-		var svc *uuid.UUID
-		var kind, subjectKind, name, severity, st, title, what, matters, todo, detail, link string
-		var opened time.Time
-		var resolved, snoozedUntil *time.Time
-		var tillResolved, held bool
-		var strength, causeText, short string
-		var facts, action []byte
-		var causedBy *uuid.UUID
-		var fullIn *float64
-		var groupServer, project, env *uuid.UUID
-		var times int
-		if err := rows.Scan(&id, &kind, &subjectKind, &subject, &name, &severity, &st, &opened, &resolved, &snoozedUntil, &tillResolved,
-			&title, &what, &matters, &todo, &detail, &link, &svc, &strength, &causeText, &short, &facts, &action, &causedBy, &held, &fullIn, &groupServer,
-			&project, &env, &times); err != nil {
-			return nil, err
-		}
-		detail, what, causeText, short = backups.HideHolder(detail, names), backups.HideHolder(what, names),
-			backups.HideHolder(causeText, names), backups.HideHolder(short, names)
-		item := map[string]any{"id": id, "kind": kind, "subjectKind": subjectKind, "subjectId": subject, "serviceId": svc,
-			"name": name, "severity": severity, "state": st,
-			"level": alerts.LevelFor(r.Context(), s.Pool, alerts.Alert{WorkspaceID: &ws, Kind: kind, Severity: severity, SubjectKind: subjectKind, SubjectID: subject}), "openedAt": opened, "resolvedAt": resolved,
-			"snoozedUntil": snoozedUntil, "snoozedTillResolved": tillResolved,
-			"title": title, "what": what, "matters": matters, "todo": todo, "detail": detail, "link": link,
-			"projectId": project, "environmentId": env, "times": times,
-			"cause": causeJSON(strength, causeText, short, facts, action, causedBy, held)}
+	for _, a := range read {
+		detail, what, causeText, short := backups.HideHolder(a.detail, names), backups.HideHolder(a.what, names),
+			backups.HideHolder(a.causeText, names), backups.HideHolder(a.short, names)
+		item := map[string]any{"id": a.id, "kind": a.kind, "subjectKind": a.subjectKind, "subjectId": a.subject, "serviceId": a.svc,
+			"name": a.name, "severity": a.severity, "state": a.st,
+			"level": alerts.LevelFor(r.Context(), s.Pool, alerts.Alert{WorkspaceID: &ws, Kind: a.kind, Severity: a.severity, SubjectKind: a.subjectKind, SubjectID: a.subject}), "openedAt": a.opened, "resolvedAt": a.resolved,
+			"snoozedUntil": a.snoozedUntil, "snoozedTillResolved": a.tillResolved,
+			"title": a.title, "what": what, "matters": a.matters, "todo": a.todo, "detail": detail, "link": a.link,
+			"projectId": a.project, "environmentId": a.env, "times": a.times,
+			"cause": causeJSON(a.strength, causeText, short, a.facts, a.action, a.causedBy, a.held)}
 		// The fix right under an open alert, when its cause has one (#850): worked out now, never stored.
-		if st == "open" {
-			if fix := alerts.FixFor(r.Context(), s.Pool, s.Servers, workspaceFrom(r), kind, subject, short); fix != nil {
+		if a.st == "open" {
+			if fix := alerts.FixFor(r.Context(), s.Pool, s.Servers, ws, a.kind, a.subject, short); fix != nil {
 				item["fix"] = fix
 			}
 		}
-		if groupServer != nil {
-			item["serverId"] = *groupServer
+		if a.groupServer != nil {
+			item["serverId"] = *a.groupServer
 		}
 		// The parts a grouped backup alert is about, those of apps this person can see; for
 		// someone who sees only some apps, its words name only those (#1951).
-		if kind == alerts.KindBackupGroup {
+		if a.kind == alerts.KindBackupGroup {
 			members := []map[string]any{}
 			var seen []alerts.GroupMember
-			every := alerts.GroupMembersOf(r.Context(), s.Pool, id, s.Now()) // none once it has ended
+			every := alerts.GroupMembersOf(r.Context(), s.Pool, a.id, s.Now()) // none once it has ended
 			for _, m := range every {
 				if all || slices.Contains(ids, m.App) {
 					seen = append(seen, m)
 					members = append(members, map[string]any{"serviceId": m.Service, "name": m.Name, "appId": m.App, "app": m.AppName})
 				}
 			}
-			if st == "open" {
+			if a.st == "open" {
 				item["members"] = members
 			}
 			// It is an app's only when the app is in it; which apps were is not kept once it ends.
@@ -260,16 +267,16 @@ func (s *server) readAlerts(r *http.Request, f alertFilter) ([]map[string]any, e
 				continue
 			}
 			if !all {
-				item["title"], item["what"], item["todo"] = alerts.GroupWords(name, detail, seen, len(every))
+				item["title"], item["what"], item["todo"] = alerts.GroupWords(a.name, detail, seen, len(every))
 			}
 		}
 		// What a filling disk's alert said when it was last raised, so the header and the strip agree (#1798).
-		if st == "open" && fullIn != nil {
-			item["fullInDays"] = *fullIn
+		if a.st == "open" && a.fullIn != nil {
+			item["fullInDays"] = *a.fullIn
 		}
 		list = append(list, item)
 	}
-	return list, rows.Err()
+	return list, nil
 }
 
 // listMutes lists the rules turned off for one thing each (#2325), named as

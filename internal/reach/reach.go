@@ -27,6 +27,7 @@ import (
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/alerts"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/notify"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/proto"
 )
 
@@ -315,7 +316,7 @@ func (c *Checker) viaProxy(ctx context.Context, hosts []string) bool {
 // public reports whether addr is one visitors on the internet could use.
 func public(a netip.Addr) bool {
 	a = a.Unmap()
-	return a.IsGlobalUnicast() && !a.IsPrivate()
+	return a.IsGlobalUnicast() && notify.PublicIP(a.AsSlice())
 }
 
 // check looks at one server, twice when the first look fails, then stores

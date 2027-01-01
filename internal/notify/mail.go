@@ -112,6 +112,9 @@ func (d *Deps) saveMail(ctx context.Context, tx pgx.Tx, ws *uuid.UUID, in mailIn
 		if in.Username != "" && in.Secret == "" {
 			return nil, actions.Invalid("Enter the mail server's password.")
 		}
+	} else if in.Secret == "" && len(m.sealed) > 0 && in.Username != "" && !strings.EqualFold(in.Host, m.Host) {
+		// The kept password belongs to the server it was entered for.
+		return nil, actions.Invalid("Enter the password for " + in.Host + ". The one kept is for " + m.Host + ".")
 	}
 	m.Host, m.Port, m.TLS, m.Username, m.From = in.Host, port, in.TLS, in.Username, in.From
 	if in.Secret != "" {

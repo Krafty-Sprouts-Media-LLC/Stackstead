@@ -4,6 +4,7 @@
 package github_test
 
 import (
+	"context"
 	"crypto"
 	"crypto/hmac"
 	"crypto/rand"
@@ -283,5 +284,30 @@ func TestOIDC_AFailingKeySetIsReadOncePerWindowAndBlocksNobody(t *testing.T) {
 	_, _ = v.Verify(t.Context(), signJWT(t, key, "unknown-z", goodClaims(now)), audience)
 	if _, err := v.Verify(t.Context(), signJWT(t, key, "k1", goodClaims(now)), audience); err != nil {
 		t.Fatalf("the held key was lost to an empty key set: %v", err)
+	}
+}
+
+// A caller who leaves while the key set is read does not spoil the read for
+// the runs after it.
+func TestOIDC_ACallerWhoLeavesDoesNotStopTheRead(t *testing.T) {
+	now := time.Now()
+	key, f := newRSAKey(t), newFakeJWKS(t)
+	f.set("k1", &key.PublicKey)
+	f.hold = make(chan struct{})
+	v := newVerifier(f, &now)
+	ctx, leave := context.WithCancel(t.Context())
+	first := make(chan error, 1)
+	go func() {
+		_, err := v.Verify(ctx, signJWT(t, key, "k1", goodClaims(now)), audience)
+		first <- err
+	}()
+	for f.count() == 0 {
+		time.Sleep(5 * time.Millisecond)
+	}
+	leave()
+	close(f.hold)
+	<-first
+	if _, err := v.Verify(t.Context(), signJWT(t, key, "k1", goodClaims(now)), audience); err != nil {
+		t.Fatalf("the next run = %v", err)
 	}
 }

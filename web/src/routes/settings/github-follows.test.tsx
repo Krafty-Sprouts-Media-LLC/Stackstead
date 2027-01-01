@@ -63,6 +63,18 @@ describe('the app follows the control server', () => {
 		)
 	})
 
+	it('asks for the password again after Cancel', async () => {
+		connected({ hookUrl: 'https://old.example/hooks/github', hookIsHere: false })
+		await open()
+		await userEvent.click(await screen.findByRole('button', { name: 'Send pushes here' }))
+		let dialog = await screen.findByRole('dialog')
+		await userEvent.type(within(dialog).getByLabelText('Your password'), 'typed then cancelled')
+		await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+		await userEvent.click(await screen.findByRole('button', { name: 'Send pushes here' }))
+		dialog = await screen.findByRole('dialog')
+		expect(within(dialog).getByRole('button', { name: 'Send pushes here' })).toBeDisabled()
+	})
+
 	it('shows checking before the first read', async () => {
 		connected({ hookChecked: false, hookUrl: undefined, hookIsHere: undefined })
 		await open()

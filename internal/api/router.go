@@ -286,7 +286,7 @@ func NewRouter(d Deps) *http.ServeMux {
 		}
 	}
 	registerMemberActions(d.Actions, d.Store, pushServer)
-	registerPeopleActions(d.Actions, d.Store, publicURL)
+	registerPeopleActions(d.Actions, d.Store, publicURL, d.Notify, d.Now)
 	registerTwoStepOffAction(d.Actions, d.Store, d.Notify, d.Now)
 	projects.RegisterActions(d.Actions)
 	services.RegisterActions(d.Actions)

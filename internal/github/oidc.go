@@ -204,7 +204,10 @@ func (o *OIDC) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	o.inflight, o.fetched = done, o.now()
 	o.mu.Unlock()
 
-	keys, err := o.fetchKeys(ctx)
+	// The others wait for this read too, so it goes on when this caller leaves.
+	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	keys, err := o.fetchKeys(read)
+	cancel()
 
 	o.mu.Lock()
 	if err == nil && len(keys) > 0 {

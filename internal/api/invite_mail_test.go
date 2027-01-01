@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/api"
@@ -304,5 +305,28 @@ func TestWorkspaceCreateInviteRecordHasNoWorkspace(t *testing.T) {
 		if total != 2 || withWS != 0 {
 			t.Fatalf("%s records: %d, with a workspace: %d (want 2, 0)", action, total, withWS)
 		}
+	}
+}
+
+// Sent all at once, a workspace's invitations do not pass the limit together.
+func TestInstallationMailInviteLimitAtOnce(t *testing.T) {
+	fake := &inviteMail{}
+	e := newEnvWith(t, func(d *api.Deps) {
+		d.Notify = &notify.Deps{Pool: d.Pool, Box: d.Box, Senders: map[string]notify.Sender{notify.KindEmail: fake}, Logf: t.Logf}
+	})
+	c, ws := e.admin()
+	if code, out := e.do(c, "PUT", "/api/v1/instance/notifications/mail", map[string]any{"host": "smtp.install.example", "port": "587",
+		"tls": "starttls", "username": "inst", "secret": "install-password", "from": "stackstead@install.example"}); code != 200 {
+		t.Fatalf("instance mail = %d %v", code, out)
+	}
+	var wg sync.WaitGroup
+	for i := range 2 * notify.InstallationInvitesPerHour {
+		wg.Go(func() {
+			_, _, _ = e.deps.Notify.SendInvite(t.Context(), e.deps.Pool, uuid.MustParse(ws), notify.Invite{To: fmt.Sprintf("p%d@example.com", i), Link: "https://x", Role: "viewer"})
+		})
+	}
+	wg.Wait()
+	if n := len(fake.list()); n != notify.InstallationInvitesPerHour {
+		t.Fatalf("%d sent", n)
 	}
 }

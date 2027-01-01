@@ -18,7 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -310,12 +309,7 @@ func (p *Platform) failing(ctx context.Context, reason string) {
 // pg_dump's environment, not its command line.
 func PgDump(dsn string) func(ctx context.Context) (io.ReadCloser, error) {
 	return func(ctx context.Context) (io.ReadCloser, error) {
-		target, password := dsn, ""
-		if u, err := url.Parse(dsn); err == nil && u.User != nil {
-			password, _ = u.User.Password()
-			u.User = url.User(u.User.Username())
-			target = u.String()
-		}
+		target, password := pgTarget(dsn)
 		cmd := exec.CommandContext(ctx, "pg_dump", "--format=custom", "--dbname", target)
 		cmd.Env = append(os.Environ(), "PGPASSWORD="+password)
 		out, err := cmd.StdoutPipe()

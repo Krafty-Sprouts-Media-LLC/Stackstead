@@ -148,9 +148,10 @@ func previewOutside(ctx context.Context, q db.Querier, env uuid.UUID) (bool, err
 // its copy holds (owner's review of #1409, 2).
 func stackOwnOnly(res variables.Resolved) variables.Resolved {
 	// The workspace's mail login is Stackstead's value but not the
-	// preview's: an outside pull request never gets it.
-	mail := notify.FilledMailNames()
-	own := func(n string) bool { return res.Sources[n] == variables.FromAutomatic && !slices.Contains(mail, n) }
+	// preview's: an outside pull request never gets it. Nor does it get the
+	// dashboard's address, which an owner may not publish.
+	not := append(notify.FilledMailNames(), variables.PanelURL)
+	own := func(n string) bool { return res.Sources[n] == variables.FromAutomatic && !slices.Contains(not, n) }
 	out := res
 	out.Env, out.Sources, out.Secret = map[string]string{}, map[string]variables.Source{}, map[string]bool{}
 	for n, v := range res.Env {

@@ -154,6 +154,7 @@ type Manager struct {
 	mu       sync.Mutex
 	next     uint32
 	sessions map[uint32]*Session
+	opening  map[uuid.UUID]int // by person: those being opened, which count too
 	watching bool
 }
 
@@ -358,10 +359,37 @@ func offWords(server string, by *string, at *time.Time) string {
 	return w + ". An owner can switch them on in the server's Settings."
 }
 
+// takePlace holds one of a person's places while a terminal opens, so several
+// asked for at once cannot pass the limit together. release gives it back,
+// once however often it is called.
+func (m *Manager) takePlace(user uuid.UUID) (took bool, release func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.count(user)+m.opening[user] >= PerPerson {
+		return false, func() {}
+	}
+	if m.opening == nil {
+		m.opening = map[uuid.UUID]int{}
+	}
+	m.opening[user]++
+	return true, sync.OnceFunc(func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.opening[user]--; m.opening[user] <= 0 {
+			delete(m.opening, user)
+		}
+	})
+}
+
 // Count is how many sessions a person has open.
 func (m *Manager) Count(user uuid.UUID) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.count(user)
+}
+
+// count is Count for a caller that holds the lock.
+func (m *Manager) count(user uuid.UUID) int {
 	n := 0
 	for _, s := range m.sessions {
 		if s.call.Actor.UserID == user {
@@ -380,7 +408,9 @@ func (m *Manager) Open(ctx context.Context, reg *actions.Registry, call actions.
 	if call.Actor.Kind != actions.ActorPerson || call.Scope != nil {
 		return nil, &Refusal{Reason: EndAccess, Words: "A terminal opens only in the dashboard, signed in as yourself."}
 	}
-	if m.Count(call.Actor.UserID) >= PerPerson {
+	took, release := m.takePlace(call.Actor.UserID)
+	defer release()
+	if !took {
 		return nil, &Refusal{Reason: EndTooMany, Words: "You already have 3 terminals open. End one, then open this one."}
 	}
 	raw, _ := json.Marshal(t)
@@ -401,6 +431,7 @@ func (m *Manager) Open(ctx context.Context, reg *actions.Registry, call actions.
 	}
 	o := out.(opened)
 	s := m.start(call, o)
+	release() // the session counts by itself now
 	s.rec.setClean(m.cleanerFor(ctx, o.Info))
 	s.rec.setCheck(checkFor(o.Info))
 	if err := m.Hub.Send(ctx, o.Info.ServerID, proto.TypeTermOpen, s.openMessage(t)); err != nil {
@@ -854,7 +885,8 @@ func (m *Manager) CheckNow(ctx context.Context) {
 func (m *Manager) stillAllowed(ctx context.Context, s *Session) *Refusal {
 	a := s.call.Actor
 	var role string
-	err := m.Pool.QueryRow(ctx, `select role from memberships where workspace_id = $1 and user_id = $2`, s.Info.WorkspaceID, a.UserID).Scan(&role)
+	err := m.Pool.QueryRow(ctx, `select m.role, u.is_instance_admin from memberships m join users u on u.id = m.user_id
+		where m.workspace_id = $1 and m.user_id = $2`, s.Info.WorkspaceID, a.UserID).Scan(&role, &a.InstanceAdmin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return &Refusal{Reason: EndAccess}
 	}

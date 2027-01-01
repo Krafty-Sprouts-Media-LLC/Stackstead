@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -515,4 +516,28 @@ func TestMutedRulesAreListed(t *testing.T) {
 	if got := list(c); len(got) != 0 {
 		t.Fatalf("after turning it on = %v", got)
 	}
+}
+
+// More lists at once than the pool has connections all get an answer: one
+// that held its rows open while asking for more would wait for the others.
+func TestAlertListsAtOnce(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	e.raise(t, ws, alerts.KindStopped, "service", uuid.NewString(), "web")
+	c.Timeout = 30 * time.Second
+	var wg sync.WaitGroup
+	for range 4 * int(e.deps.Pool.Config().MaxConns) {
+		wg.Go(func() {
+			res, err := c.Get(e.srv.URL + "/api/v1/workspaces/" + ws + "/alerts")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_ = res.Body.Close()
+			if res.StatusCode != 200 {
+				t.Errorf("status %d", res.StatusCode)
+			}
+		})
+	}
+	wg.Wait()
 }

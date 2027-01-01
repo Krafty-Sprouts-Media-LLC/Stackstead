@@ -639,6 +639,19 @@ describe('Add', () => {
 		)
 	})
 
+	it('keeps a secret a secret when its name is typed again with a plain value', async () => {
+		const calls = api('developer', { [`POST ${W}/environments/e1/variables`]: { body: {} } })
+		await open()
+		await userEvent.type(screen.getByRole('textbox', { name: 'Value' }), 'abc')
+		await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'DB_NAME{Enter}')
+		await waitFor(() =>
+			expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variables'))?.body).toMatchObject({
+				name: 'DB_NAME',
+				secret: true,
+			}),
+		)
+	})
+
 	it('asks for a name first', async () => {
 		api('developer')
 		await open()

@@ -757,9 +757,12 @@ export function AppVariables({
 				continue
 			}
 			try {
-				const secret = looksSecret(l.name, l.value)
-				// A file stays a file (#2314).
-				const asFile = all.find((v) => v.name === l.name && here(v))?.asFile
+				// A name that is here keeps what it is: a secret stays one, whatever its new
+				// value looks like, and a file stays a file (#2314).
+				const was = all.find((v) => v.name === l.name && here(v))
+				const secret =
+					was?.secret ?? (looksSecret(l.name, l.value) || all.some((v) => v.name === l.name && v.secret))
+				const asFile = was?.asFile
 				const r = await setOne({
 					name: l.name,
 					value: l.value,
