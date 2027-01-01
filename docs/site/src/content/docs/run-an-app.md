@@ -255,6 +255,7 @@ The **Metrics** page puts what happened beside the numbers:
 - **Performance**: requests, response time, error rate, uptime and memory over 1 hour, 24 hours, 7 days or 30 days. A deploy or a stop is a mark on the chart.
 - **Timeline**: the deploys and the copies that stopped in that time, with their exit code. Choose one, or a point on the chart, and **Logs** opens at that moment.
 - **Resource use by part**: each part's CPU, its memory against its limit, and its restarts today. Choose a part, here or across the top, for its own charts: its CPU and memory with the highest reading beside the average, so a short spike still shows on a long range, and for a part with a site its client (4xx) and server (5xx) errors and its response times (the median and the slowest 5%).
+- **Disk**: what the app keeps on its server, how much it grew this week, a chart of 30 days, and each volume's size. See [A server's disk](server-disk.md#what-grew).
 
 Charts keep a point a minute for 7 days and a point an hour for 30 days. The dashed line is the time before: the same hour yesterday, or the 24 hours, 7 days or 30 days before. It answers "is this normal?". Choose its name under the chart to hide it.
 

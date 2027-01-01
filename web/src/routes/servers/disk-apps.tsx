@@ -5,6 +5,7 @@ import { CodeCopy } from '@/components/code-copy'
 import { Go } from '@/components/link'
 import { SidePanel } from '@/components/side-panel'
 import { gb } from '@/lib/format'
+import { grewWords } from '@/lib/grew'
 import { AppTile } from '@/routes/apps/app-header'
 import type { DiskApp } from '@/routes/servers/queries'
 
@@ -48,6 +49,11 @@ export function DiskApps({ ws, server, apps }: { ws: string; server: string; app
 								) : (
 									<b className="min-w-0 flex-1 font-semibold">{a.name}</b>
 								)}
+								{grewWords(a.grew) && (
+									<span className="text-note whitespace-nowrap text-ink-3 tabular-nums">
+										{grewWords(a.grew)}
+									</span>
+								)}
 								<b className="font-semibold tabular-nums">{gb(a.bytes)}</b>
 							</div>
 							{a.id && <CodeCopy text={a.id} quiet className="-mt-1.5" />}
@@ -68,7 +74,12 @@ export function DiskApps({ ws, server, apps }: { ws: string; server: string; app
 												{/* The server's own name for it, under what it is (#2493). */}
 												{x.name && <CodeCopy text={x.name} quiet className="flex" />}
 											</span>
-											<span className="shrink-0 tabular-nums">{gb(x.bytes)}</span>
+											<span className="shrink-0 text-right tabular-nums">
+												{gb(x.bytes)}
+												{grewWords(x.grew) && (
+													<small className="block text-fine text-ink-3">{grewWords(x.grew)}</small>
+												)}
+											</span>
 										</li>
 									))}
 								</ul>

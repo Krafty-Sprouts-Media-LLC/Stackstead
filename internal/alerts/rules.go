@@ -294,7 +294,7 @@ func (r *Rules) Tick(ctx context.Context) error {
 			errs = append(errs, r.stoppedRule(ctx, s, now))
 		}
 	}
-	errs = append(errs, r.serverRules(ctx, now), r.limitsRule(ctx, now), r.growthRule(ctx, svcs, now), r.deployWaitingRule(ctx, now))
+	errs = append(errs, r.serverRules(ctx, now), r.limitsRule(ctx, now), r.growthRule(ctx, svcs, now), r.deployWaitingRule(ctx, now), r.outsideRule(ctx))
 	return errors.Join(errs...)
 }
 

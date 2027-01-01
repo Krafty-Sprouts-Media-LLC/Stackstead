@@ -26,7 +26,8 @@ description: Hear about a broken app before a visitor does, once when it starts 
 | **Keep the copy on (the new server)** | after a move switched, the old server's quiet time ended before it confirmed the switch, so both servers may have writes; the app runs on neither. See [Move an app](move-an-app.md#if-the-quiet-time-ends-after-the-switch) | an owner keeps the copy on the new server |
 | **Not reporting** | a server sends nothing for 5 minutes | it reports |
 | **Every site on a server down** | every address checked on one server, at least 2, fails at the same time | one of them answers for 5 minutes |
-| **A disk will be full soon** | at its pace over the last 7 days, a server's disk will be full within 14 days (wakes within 3 days) | more than 21 days away, and under 90% |
+| **A disk will be full soon** | at its pace over the last 7 days, a server's disk will be full within 14 days (wakes within 3 days). It says the pace, and the app whose data grew most this week | more than 21 days away, and under 90% |
+| **Writing outside its volumes** | a part has written 5 GB or more in its container, outside its volumes. It fills the server's disk, and the next deploy throws it away. Measured once a day, and when someone opens the server's page or the app's Metrics | under 4 GB, or a deploy replaced the container |
 | **Disk nearly full** | over 95% | under 90% |
 | **Memory nearly full** | a server's memory stays over 90% full for 10 minutes; it names the parts using the most | at or under 85% |
 | **Deploy failed** | a deploy does not finish. When a step that runs once for the whole app fails (the release step, a download, a backup before it), you get one alert for the app, not one for each part | the next one succeeds |

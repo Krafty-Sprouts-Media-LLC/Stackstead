@@ -187,12 +187,18 @@ func guess(entries []fs.DirEntry) string {
 	return "Files"
 }
 
-// volumeSizes are the volumes' last measured sizes (at most 15 minutes
-// old, as the disk report keeps them).
+// volumeSizes are the volumes' last measured sizes. They are measured now
+// only when they never were: on a server with much data that takes long, and
+// the list waits for it (#2521).
 func (r *Reconciler) volumeSizes(ctx context.Context) map[string]int64 {
 	out := map[string]int64{}
-	if _, err := r.DiskReport(ctx); err != nil {
-		return out
+	r.disk.mu.Lock()
+	never := r.disk.volsAt.IsZero()
+	r.disk.mu.Unlock()
+	if never {
+		if _, err := r.DiskReport(ctx); err != nil {
+			return out
+		}
 	}
 	r.disk.mu.Lock()
 	defer r.disk.mu.Unlock()

@@ -78,8 +78,11 @@ type ProxyReporter interface {
 type Reconciler struct {
 	Driver   Driver
 	StateDir string
-	Proxy    ProxyApplier // optional
-	Builder  *Builder     // optional: the builder container image builds run in
+	// SystemRoot is the top of the server's own files, measured with the disk
+	// (#2524); empty measures none of them.
+	SystemRoot string
+	Proxy      ProxyApplier // optional
+	Builder    *Builder     // optional: the builder container image builds run in
 	// PreviewBuilder, optional, builds pull requests' previews (#1306),
 	// and nothing else: a preview build never runs in Builder.
 	PreviewBuilder *Builder

@@ -56,6 +56,12 @@ const DISK = {
 	backups: 0,
 }
 
+/** The disk as the page reads it, and as it reads it while a clear goes on: waiting for a new measure. */
+const diskRoutes = (reply: () => { status?: number; body: unknown }) => ({
+	[`GET ${W}/servers/sv1/disk`]: reply,
+	[`GET ${W}/servers/sv1/disk?fresh=1`]: reply,
+})
+
 function api(role: Role) {
 	const admin = role === 'admin' || role === 'owner'
 	return mockApi({
@@ -149,7 +155,7 @@ describe('Disk space', () => {
 			'Logs6.0 GB',
 			'Old images nothing uses9.4 GB',
 			'What Dokploy left12 GB',
-			'System20 GB',
+			'System, and what is not measured20 GB', // an older helper
 		])
 		// What is free is in the middle of the ring.
 		expect(within(sec).getByText('30 GB')).toBeInTheDocument()
@@ -158,6 +164,44 @@ describe('Disk space', () => {
 			within(sec).getByText(/What Dokploy left is not Stackstead’s, so the clean-up leaves it\./),
 		).toBeInTheDocument()
 		expect(within(sec).queryByRole('button', { name: /Clear/ })).not.toBeInTheDocument()
+	})
+
+	// #2521, #2524: the last figures stay while a newer measure runs, and what no file explains is a line.
+	it('shows the last measure while it measures again, and what is not accounted for', async () => {
+		mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false } },
+			'GET /api/v1/me': { body: ME },
+			[`GET ${W}/servers`]: { body: { servers: [SERVER] } },
+			[`GET ${W}/servers/sv1`]: { body: SERVER },
+			[`GET ${W}/servers/sv1/disk`]: {
+				body: {
+					...DISK,
+					at: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+					measuring: true,
+					system: 8 * GiB,
+					canClear: false,
+				},
+			},
+		})
+		renderAt('/w1/servers/sv1')
+		const sec = await screen.findByRole('region', { name: 'Disk space' })
+		expect(await within(sec).findByText('Measured 3 h ago. Measuring again…')).toBeInTheDocument()
+		const legend = within(sec).getByRole('list')
+		expect(legend).toHaveTextContent('System8.0 GB')
+		expect(legend).toHaveTextContent('Not accounted for12 GB')
+	})
+
+	it('says the first measure can take some minutes', async () => {
+		mockApi({
+			'GET /api/v1/setup/status': { body: { needed: false } },
+			'GET /api/v1/me': { body: ME },
+			[`GET ${W}/servers`]: { body: { servers: [SERVER] } },
+			[`GET ${W}/servers/sv1`]: { body: SERVER },
+			[`GET ${W}/servers/sv1/disk`]: { body: { measuring: true, canClear: true } },
+		})
+		renderAt('/w1/servers/sv1')
+		const sec = await screen.findByRole('region', { name: 'Disk space' })
+		expect(await within(sec).findByText(/the first time can take some minutes/)).toBeInTheDocument()
 	})
 
 	it('says why images with neither a name nor a digest are never cleared', async () => {
@@ -199,7 +243,7 @@ describe('Disk space', () => {
 			'GET /api/v1/me': { body: { ...ME, workspaces: [{ ...ME.workspaces[0], role: 'admin' }] } },
 			[`GET ${W}/servers`]: { body: { servers: [SERVER] } },
 			[`GET ${W}/servers/sv1`]: { body: SERVER },
-			[`GET ${W}/servers/sv1/disk`]: () => ({
+			...diskRoutes(() => ({
 				body: {
 					...DISK,
 					// The first measure after the clear may come before the
@@ -213,7 +257,7 @@ describe('Disk space', () => {
 					canClear: true,
 					clearable: [{ id: IMG, name: 'ghcr.io/acme/web:v0', bytes: 9.4 * GiB }],
 				},
-			}),
+			})),
 			[`POST ${W}/servers/sv1/disk/clear`]: () => {
 				cleared = true
 				return { status: 202, body: { clearing: true } }
@@ -246,7 +290,7 @@ describe('Disk space', () => {
 			'GET /api/v1/me': { body: { ...ME, workspaces: [{ ...ME.workspaces[0], role: 'admin' }] } },
 			[`GET ${W}/servers`]: { body: { servers: [SERVER] } },
 			[`GET ${W}/servers/sv1`]: { body: SERVER },
-			[`GET ${W}/servers/sv1/disk`]: () =>
+			...diskRoutes(() =>
 				cleared
 					? { status: 503, body: { code: 'unavailable', message: 'apps-01 is not connected.' } }
 					: {
@@ -256,6 +300,7 @@ describe('Disk space', () => {
 								clearable: [{ id: IMG, name: 'ghcr.io/acme/web:v0', bytes: 9.4 * GiB }],
 							},
 						},
+			),
 			[`POST ${W}/servers/sv1/disk/clear`]: () => {
 				cleared = true
 				return { status: 202, body: { clearing: true } }

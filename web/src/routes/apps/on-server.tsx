@@ -79,7 +79,9 @@ export function OnServerPanel({
 	// The sizes are the disk page's: the server measures them, which can take a while.
 	const disk = useQuery({ ...diskQuery(ws, env.serverId), enabled: !!env.serverId })
 	const sizes = new Map(
-		(disk.data?.apps ?? []).flatMap((a) => a.items.map((x) => [x.name ?? '', x.bytes] as const)),
+		(disk.data?.at ? (disk.data.apps ?? []) : []).flatMap((a) =>
+			a.items.map((x) => [x.name ?? '', x.bytes] as const),
+		),
 	)
 	const d = q.data
 	const total = d?.volumes.reduce((n, v) => n + (sizes.get(v.name) ?? 0), 0) ?? 0
@@ -127,7 +129,11 @@ export function OnServerPanel({
 								what={`${v.part}, ${v.what}`}
 								name={v.name}
 								right={
-									sizes.has(v.name) ? gb(sizes.get(v.name) ?? 0) : disk.isPending ? 'Measuring…' : undefined
+									sizes.has(v.name)
+										? gb(sizes.get(v.name) ?? 0)
+										: disk.isPending || disk.data?.measuring
+											? 'Measuring…'
+											: undefined
 								}
 								hit={v.name === shows}
 							/>

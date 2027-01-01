@@ -37,6 +37,7 @@ import (
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/dbupdates"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/deploys"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/devseed"
+	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/diskuse"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/domains"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/filesvc"
 	"github.com/Krafty-Sprouts-Media-LLC/Stackstead/internal/fleet"
@@ -487,6 +488,9 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	}
 	dnsRecords = certs
 	go certs.Loop(runCtx)
+	// What fills each server's disk, measured once a day and when looked at (#2521, #2524).
+	disk := &diskuse.Keeper{Pool: pool, Jobs: engine, Connected: hub.Connected, Now: time.Now, Logf: logf}
+	go disk.Loop(runCtx)
 	// Previews follow their pull requests (#1306): each nudged one is read
 	// from GitHub, and waiting ones move on when there is room.
 	go (&previews.Engine{Pool: pool, Pull: ghAccess.Pull, Box: box, Gone: func(ctx context.Context, server uuid.UUID) error {
@@ -785,7 +789,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 			}
 			return ""
 		}, ControlMachineServer: onControlMachine, HelperRefused: helperRefused(pool, helperRefusals), TLSMode: string(cfg.TLS), DevSignIn: cfg.DevSignIn,
-		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Moves: moveChecker, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
+		Secure: cfg.TLS.SecureCookies(), SecureFunc: func() bool { return cfg.TLS.SecureCookiesFor(address.PublicURL()) }, Now: time.Now, Logf: logf, Engine: engine, Backups: backupDeps, Notify: notifyDeps, Alerts: alertEngine, Gate: gate, Platform: platform, Tunnels: tunnels, Terminals: terms, Certs: certs, Logs: logs, LogJobs: engine, Disk: disk, Moves: moveChecker, OwnLog: o.OwnLog, OwnSecrets: ownSecrets(cfg), Files: &filesvc.Transport{Jobs: engine, Starter: engine, Hub: hub, Streams: filesStreams}, FilesUploadMax: cfg.FilesUploadMax, HelperUpdates: rollout,
 		Updates: updates, Updater: updater, UpdateBackupSet: platform.Configured,
 		Assistant: &assistant.Runner{Providers: assistant.NewProvider, Now: time.Now},
 		GitHubURL: cfg.GitHubURL, GitHubClient: ghClient, GitHubHandler: engine,

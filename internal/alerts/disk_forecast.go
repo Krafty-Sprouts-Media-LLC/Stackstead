@@ -61,6 +61,8 @@ type DiskForecast struct {
 	State DiskState
 	Days  float64
 	Cache int64
+	// PerDay is the pace, in bytes a day.
+	PerDay float64
 }
 
 // DiskFullIn is how many days until server's disk is full at its pace over
@@ -222,7 +224,7 @@ func fullIn(ctx context.Context, q db.Querier, kind, subject string, total int64
 	if left/perDay > diskSteadyDays {
 		return DiskForecast{State: DiskSteady}, nil
 	}
-	return DiskForecast{State: DiskFilling, Days: left / perDay}, nil
+	return DiskForecast{State: DiskFilling, Days: left / perDay, PerDay: perDay}, nil
 }
 
 // daysWords says a forecast: "about 9 days", "about 1 day", "less than a day".
@@ -269,7 +271,11 @@ func (r *Rules) diskForecastRule(ctx context.Context, ws, server uuid.UUID, name
 				return err
 			}
 		}
-		what := fmt.Sprintf("%s's disk will be full in %s at its pace (%.0f%% now).", name, daysWords(days), pct) + diskCacheLine(cache)
+		most, err := grewMost(ctx, r.pool(), server, now)
+		if err != nil {
+			return err
+		}
+		what := fmt.Sprintf("%s's disk will be full in %s at its pace%s (%.0f%% now).", name, daysWords(days), paceWords(f.PerDay), pct) + most + diskCacheLine(cache)
 		a := Alert{WorkspaceID: &ws, Kind: KindDiskFilling, SubjectKind: "server", SubjectID: server, Name: name, Severity: sev, FullInDays: days,
 			Title:   "Disk filling: " + name,
 			What:    what,

@@ -24,6 +24,7 @@ const show = (body: object, shows?: string) => {
 		[`GET ${W}/environments/e1/on-server`]: { body },
 		[`GET ${W}/servers/sv1/disk`]: {
 			body: {
+				at: '2026-12-27T10:00:00Z',
 				apps: [
 					{
 						name: 'Telema',

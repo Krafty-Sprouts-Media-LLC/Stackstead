@@ -198,6 +198,8 @@ export const RULES: Record<string, string> = {
 		"Docker not answering. A server's Docker says it is not running for 2 minutes, while Stackstead's helper is heard. It ends when Docker answers again.",
 	'disk-filling':
 		'A disk will be full soon. Within 14 days at its pace over the last 7 days, once the server has 4 full days of history. The biggest daily jumps (a build, a new app) and the build cache, which Stackstead gives back, are left out of the pace. At once within 3 days. It ends when that is more than 21 days away and the disk is under 90%.',
+	'disk-outside':
+		'Writing outside its volumes. A part has written 5 GB or more in its container, outside its volumes, by the daily measure of its server’s disk. It fills the disk, and the next deploy throws it away. It ends under 4 GB, or when a deploy replaces the container.',
 	'disk-full': 'Disk nearly full. A disk is over 95% full. It ends under 90%.',
 	'deploy-failed': 'Deploy failed. A deploy does not finish. It ends when the next one succeeds.',
 	'run-failed':

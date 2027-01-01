@@ -77,11 +77,11 @@ func TestServerDisk(t *testing.T) {
 	}
 
 	jobs.refusal = `This helper does not know the step "diskReport". Update the helper.`
-	if code, out := e.do(c, "GET", base, nil); code != 422 || errMessage(out) != "This server's helper is older than Stackstead 1.6.1, so it cannot say what fills the disk. Update the helper on the server's Settings, Updates." {
+	if code, out := e.do(c, "GET", base+"?fresh=1", nil); code != 422 || errMessage(out) != "This server's helper is older than Stackstead 1.6.1, so it cannot say what fills the disk. Update the helper on the server's Settings, Updates." {
 		t.Fatalf("old helper = %d %v", code, out)
 	}
 	jobs.refusal, jobs.away = "", true
-	if code, out := e.do(c, "GET", base, nil); code != 503 {
+	if code, out := e.do(c, "GET", base+"?fresh=1", nil); code != 503 {
 		t.Fatalf("server away = %d %v, want 503", code, out)
 	}
 }

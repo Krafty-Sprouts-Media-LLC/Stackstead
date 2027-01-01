@@ -28,6 +28,7 @@ const KIND: Record<string, [GlyphName, string?]> = {
 	'docker-down': ['server'],
 	'disk-filling': ['database', 'Disk filling'],
 	'disk-full': ['database'],
+	'disk-outside': ['database'],
 	'server-oom': ['server', 'Server out of memory'],
 	'server-memory-short': ['server', 'Server short of memory'],
 	'oom-kill': ['cpu', 'Out of memory'],
