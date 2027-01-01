@@ -306,7 +306,7 @@ func TestOIDC_ACallerWhoLeavesDoesNotStopTheRead(t *testing.T) {
 	}
 	leave()
 	close(f.hold)
-	<-first
+	_ = <-first
 	if _, err := v.Verify(t.Context(), signJWT(t, key, "k1", goodClaims(now)), audience); err != nil {
 		t.Fatalf("the next run = %v", err)
 	}
