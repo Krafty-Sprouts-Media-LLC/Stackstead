@@ -152,10 +152,12 @@ func (s *Settings) KeepDeployFacts(before Settings) {
 	}
 	for i := range s.Volumes {
 		v := &s.Volumes[i]
-		v.Image, v.Adopted = false, false
+		// Read before it is written: both may be one list.
+		var was Volume
 		if j := slices.IndexFunc(before.Volumes, func(b Volume) bool { return b.Name == v.Name && b.Path == v.Path }); j >= 0 {
-			v.Image, v.Adopted = before.Volumes[j].Image, before.Volumes[j].Adopted
+			was = before.Volumes[j]
 		}
+		v.Image, v.Adopted = was.Image, was.Adopted
 	}
 	var folders []ImageFolder
 	for _, b := range before.ImageFolders {

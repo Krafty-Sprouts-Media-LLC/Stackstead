@@ -27,6 +27,7 @@ var commitLike = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 
 func (s *server) mountSearch(h func(string, http.HandlerFunc)) {
 	h("GET /api/v1/workspaces/{ws}/search", s.requireAuth(s.requireWorkspace(s.search)))
+	h("GET /api/v1/workspaces/{ws}/environments/{id}/on-server", s.requireAuth(s.requireWorkspace(s.onServer)))
 }
 
 // envPlace is where an environment sits, for the caller's visible projects.
@@ -118,6 +119,19 @@ func (s *server) search(w http.ResponseWriter, r *http.Request) {
 	groups := []searchGroup{}
 	looked := map[string]int{"projects": len(list)}
 	var exact map[string]string
+
+	// An ID, or a name met on a server (#2493), before names that hold the same letters.
+	all, _, err := s.visible(r)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	ids, err := s.byID(ctx, ws, q, where, all, setup)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	groups = append(groups, ids)
 
 	// Services and databases, the name that starts with the query first.
 	for _, kind := range []string{"app", "database"} {

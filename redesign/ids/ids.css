@@ -1,0 +1,24 @@
+/* IDs you can see, copy and search for (#2493): tokens of the v10 drawing only. */
+.code52{display:inline-flex;align-items:center;gap:2px;max-width:100%;vertical-align:middle}
+.code52 code{padding:0;background:none;font:12.5px/1.5 'Geist Mono',ui-monospace,Consolas,monospace;color:var(--ink-2);overflow-wrap:anywhere;user-select:all}
+.code52 .btn{width:26px;height:26px;flex:none;color:var(--ink-3)}
+.ctl47 .code52 code{font-size:13px;color:var(--ink)}
+.h52{display:flex;justify-content:space-between;align-items:baseline;margin:20px 0 4px;font-size:14px;font-weight:600}.h52:first-child{margin-top:0}.h52 small{font-weight:450;color:var(--ink-3)}
+.list52{list-style:none;margin:0;padding:0}
+.list52 li{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-top:1px solid var(--line);font-size:13px}
+.list52 li>div{min-width:0}.list52 b{display:block;font-weight:550}.list52 li>span{flex:none;color:var(--ink-2)}
+.list52 .code52 code{font-size:12px;color:var(--ink-3)}
+.list52 li.hit52,.gone52.hit52{background:var(--brand-soft);box-shadow:0 0 0 8px var(--brand-soft);border-radius:4px;border-color:transparent}
+.how52{margin-top:22px;padding:14px 16px;border-radius:10px;background:var(--canvas);font-size:13px}.how52 p{margin:3px 0 7px;color:var(--ink-2)}
+.gone52{padding:16px 0;border-top:1px solid var(--line)}
+.gone52>header{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14.5px}
+.gone52>header label,.app52{display:flex;align-items:center;gap:10px;cursor:pointer;text-align:left}.gone52>header b{font-weight:600}
+.app52:hover b{color:var(--brand)}.app52 .mark8{width:26px;height:26px;border-radius:7px}
+.gone52>p{margin:4px 0 6px;font-size:13px;color:var(--ink-3)}
+.gone52 input{width:17px;height:17px;accent-color:var(--brand)}
+.left52{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid var(--line);font-size:13px}.left52 p{flex:1;min-width:210px;margin:0;color:var(--ink-2)}.left52 b{color:var(--ink);font-weight:600}
+.none52{padding:20px;text-align:center;color:var(--ink-3)}
+.try52{position:fixed;right:22px;bottom:14px;z-index:39;display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:7px 12px;border:1px dashed var(--line-2);border-radius:11px;background:var(--bg);color:var(--ink-3);font-size:12.5px}
+.try52 b{color:var(--ink-2)}.try52 a,.try52 button{padding:4px 9px;border-radius:7px;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font-size:12.5px}
+.demo47{display:none}
+@media(max-width:760px){.try52{left:8px;right:8px;bottom:8px}.pal-item .s{max-width:45%}}

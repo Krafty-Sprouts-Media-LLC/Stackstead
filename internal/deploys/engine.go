@@ -1480,9 +1480,11 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 		if err != nil {
 			return nil, err
 		}
-		if outside, err := previewOutside(ctx, q, s.EnvironmentID); err != nil {
+		outside, err := previewOutside(ctx, q, s.EnvironmentID)
+		if err != nil {
 			return nil, err
-		} else if outside {
+		}
+		if outside {
 			res = stackOwnOnly(res)
 		}
 		snap.Automatic = filledBy(res)
@@ -1501,6 +1503,14 @@ func (e *Engine) plan(ctx context.Context, q db.Querier, req Request, svcs []ser
 			unreadable[i] = variables.Mask(res, u) // a secret's value is never shown
 		}
 		ds := toDesired(s, image, st, res, auth)
+		if !outside {
+			// Its names as the server's own `docker ps` can show them (#2493).
+			// Only here: what runs keeps what its deploy gave it, so renaming
+			// the app never starts a part again.
+			if err := nameLabels(ctx, q, s, ds.Labels); err != nil {
+				return nil, err
+			}
+		}
 		if preview {
 			// Every job of a preview's deploy (the release step, the early
 			// database start, the start of its copies) carries it as a preview

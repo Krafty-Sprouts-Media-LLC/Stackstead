@@ -48,6 +48,7 @@ import { api } from '@/api/client'
 import { pitrQuery, windowLine } from '@/api/pitr'
 import { restartEnvironment, restartService } from '@/api/restart'
 import { FormError } from '@/auth/layout'
+import { CodeCopy } from '@/components/code-copy'
 import { Confirm } from '@/components/confirm'
 import { copy } from '@/components/copy'
 import { Empty } from '@/components/empty'
@@ -56,6 +57,7 @@ import { Go } from '@/components/link'
 import { SidePanel } from '@/components/side-panel'
 import { say } from '@/components/toast7'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { copyId, partId } from '@/lib/ids'
 import { isBuiltTag, versionLabel } from '@/lib/version'
 import { AddEnvironmentDialog } from '@/routes/apps/AddEnvironment'
 import { CopyNotice } from '@/routes/apps/AppTop'
@@ -67,6 +69,7 @@ import { joinNames } from '@/routes/apps/deploy-words'
 import { EnvSwitch, liveCommits } from '@/routes/apps/env-switch'
 import { type MemoryOf, MemoryPanel } from '@/routes/apps/memory-panel'
 import { NewServiceDialog } from '@/routes/apps/NewServiceDialog'
+import { OnServerButton } from '@/routes/apps/on-server'
 import { partHref as partHrefOf } from '@/routes/apps/PartChoice'
 import { databaseOf } from '@/routes/apps/part/database/Connect'
 import { dangerLines, sizeLines, useStopDatabase } from '@/routes/apps/part/database/Control'
@@ -1030,6 +1033,27 @@ export function AppSettingsPane({
 			),
 			tip: 'Moving an app to another server is on its server’s page, under Move an app here.',
 		},
+		// What the server's own names carry (#2493).
+		{ k: 'id', label: 'Environment ID', type: 'info', text: <CodeCopy text={copyId(env.id)} /> },
+		...(env.serverName
+			? [
+					{
+						k: 'onServer',
+						label: 'What it has on the server',
+						type: 'custom' as const,
+						render: () => (
+							<OnServerButton
+								key={env.id}
+								ws={w.id}
+								app={p.name}
+								slug={p.slug ?? p.id}
+								env={env}
+								server={env.serverName ?? ''}
+							/>
+						),
+					},
+				]
+			: []),
 	]
 	const deleteLine: Line = {
 		k: 'deleteApp',
@@ -1596,8 +1620,20 @@ export function AppSettingsPane({
 	// The page's own groups, words and order (settings-words.ts); an app with one part shows that
 	// part's settings with its own, as there is nothing to choose.
 	const appShown = arrange('app', appSections)
+	const idLine = (s: Service): Line => ({
+		k: 'id',
+		label: 'Service ID',
+		type: 'info',
+		text: <CodeCopy text={partId(s.id)} />,
+	})
+	// A part's own ID is the first line of what it runs (#2493).
+	const withId = (s: Service) => {
+		const secs = partSections(s)
+		const at = secs.findIndex((x) => ['run', 'engine', 'image'].includes(x.id) && x.lines)
+		return secs.map((x, i) => (i === at ? { ...x, lines: [idLine(s), ...(x.lines ?? [])] } : x))
+	}
 	const partShown = (s: Service) =>
-		arrange('part', partSections(s)).map((x) => ({
+		arrange('part', withId(s)).map((x) => ({
 			...x,
 			lines: (x.lines ?? []).map((l) => ({ ...l, scope: s.name })),
 		}))

@@ -20,12 +20,16 @@ import (
 type diskThing struct {
 	Part  string `json:"part"`
 	What  string `json:"what"`
+	// Name is what the server calls a volume (#2493); none for files outside them.
+	Name  string `json:"name,omitempty"`
 	Bytes int64  `json:"bytes"`
 }
 
 // diskApp is what one copy of an app keeps on a server's disk (#2193). An
 // empty Slug is no app of today: what a deleted or moved app left.
 type diskApp struct {
+	// ID is the copy's own, as its volumes' names carry it (#2493).
+	ID   string `json:"id,omitempty"`
 	Name string `json:"name"`
 	Slug string `json:"slug,omitempty"`
 	Env  string `json:"env,omitempty"`
@@ -84,14 +88,14 @@ func (s *server) diskApps(r *http.Request, serverID uuid.UUID, data []proto.Disk
 			env, known = envs[x.EnvironmentID.String()]
 		}
 		key := d.Environment
-		app := diskApp{Name: env.app, Slug: env.slug, Env: env.name}
-		thing := diskThing{Bytes: d.Bytes}
+		app := diskApp{ID: proto.ShortID(d.Environment, 12), Name: env.app, Slug: env.slug, Env: env.name}
+		thing := diskThing{Name: d.Volume, Bytes: d.Bytes}
 		was, named := left[d.Environment]
 		switch {
 		case deploys.OwnVolume(d.Volume):
 			key, app = itself, diskApp{Name: "Stackstead itself"}
 		case !known && named && all:
-			app = diskApp{Name: was, Gone: true}
+			app = diskApp{ID: app.ID, Name: was, Gone: true}
 		case !known:
 			key, app = gone, diskApp{Name: "Deleted or moved apps", Gone: true}
 		case !all && !slices.Contains(ids, env.project):

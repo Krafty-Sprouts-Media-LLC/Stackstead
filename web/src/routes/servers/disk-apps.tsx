@@ -1,6 +1,7 @@
 // What each app keeps on a server's disk (#2193): the largest in one line under the ring, and all of
 // them in a side panel, each with its volumes and what its parts wrote outside them.
 import { useState } from 'react'
+import { CodeCopy } from '@/components/code-copy'
 import { Go } from '@/components/link'
 import { SidePanel } from '@/components/side-panel'
 import { gb } from '@/lib/format'
@@ -49,6 +50,7 @@ export function DiskApps({ ws, server, apps }: { ws: string; server: string; app
 								)}
 								<b className="font-semibold tabular-nums">{gb(a.bytes)}</b>
 							</div>
+							{a.id && <CodeCopy text={a.id} quiet className="-mt-1.5" />}
 							<div aria-hidden className="h-1.5 overflow-hidden rounded-pill bg-fill-2">
 								<div
 									className="h-full rounded-pill bg-brand"
@@ -62,7 +64,9 @@ export function DiskApps({ ws, server, apps }: { ws: string; server: string; app
 											<span className="min-w-0 break-words">
 												{x.part && <span className="text-ink">{x.part}</span>}
 												{x.part && ' · '}
-												{x.what}
+												{x.what !== x.name && x.what}
+												{/* The server's own name for it, under what it is (#2493). */}
+												{x.name && <CodeCopy text={x.name} quiet className="flex" />}
 											</span>
 											<span className="shrink-0 tabular-nums">{gb(x.bytes)}</span>
 										</li>

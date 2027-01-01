@@ -88,13 +88,16 @@ export type ServerDisk = {
 
 /** One copy of an app on a server's disk; without a slug, what deleted or moved apps left. */
 export type DiskApp = {
+	/** The copy's ID, as its volumes' names carry it (#2493). */
+	id?: string
 	name: string
 	slug?: string
 	env?: string
 	/** No app here has it any more: a deleted or moved app left it. */
 	gone?: boolean
 	bytes: number
-	items: { part: string; what: string; bytes: number }[]
+	/** `name`: what the server calls a volume; none for files outside them. */
+	items: { part: string; what: string; name?: string; bytes: number }[]
 }
 
 /** GET /workspaces/{ws}/servers/{id}/disk. The helper measures at most once a minute. */

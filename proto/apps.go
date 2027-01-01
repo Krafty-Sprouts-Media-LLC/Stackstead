@@ -78,6 +78,14 @@ type Desired struct {
 // LabelEnvironment names the environment a network or volume is for.
 const LabelEnvironment = "stackstead.environment"
 
+// LabelApp and LabelPart are an app's short name and a part's name on what
+// runs of it, as they were at its last deploy (#2493):
+// docker ps --filter label=stackstead.app=blog.
+const (
+	LabelApp  = "stackstead.app"
+	LabelPart = "stackstead.part"
+)
+
 // Network is a private Docker network, one per environment.
 type Network struct {
 	Name   string            `json:"name"`

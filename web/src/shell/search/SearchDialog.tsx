@@ -49,8 +49,12 @@ const searchQuery = (ws: string, q: string) =>
 		staleTime: 10_000,
 	})
 
+/** What an ID, or a name met on a server, is (#2493): before everything else. */
+const BY_ID = 'By its ID'
+
 /** Found kinds, as v6 names them: an app, a part (a database is a part too), a server. */
 const GROUP: Record<string, [label: string, icon: string]> = {
+	ids: [BY_ID, 'box'],
 	projects: ['Apps', 'apps'],
 	services: ['Parts', 'box'],
 	databases: ['Parts', 'database'],
@@ -283,7 +287,7 @@ function Box({ close }: { close: () => void }) {
 			if (g.items.length === 0) continue
 			const label = GROUP[g.kind]?.[0] ?? g.kind
 			// The palette shows v6's three kinds only; the rest are found by their own pages.
-			if (!GROUP_ORDER.includes(label)) continue
+			if (label !== BY_ID && !GROUP_ORDER.includes(label)) continue
 			const options: Option[] = g.items.map((it) => ({
 				key: `${g.kind}-${it.id}`,
 				group: g.kind,
@@ -300,6 +304,8 @@ function Box({ close }: { close: () => void }) {
 				cur.more += g.total - g.items.length
 			} else merged.set(label, { label, more: g.total - g.items.length, options })
 		}
+		const byId = merged.get(BY_ID)
+		merged.delete(BY_ID)
 		const foundGroups = [...merged.values()].sort(
 			(x, y) => ((GROUP_ORDER.indexOf(x.label) + 9) % 10) - ((GROUP_ORDER.indexOf(y.label) + 9) % 10),
 		)
@@ -372,7 +378,7 @@ function Box({ close }: { close: () => void }) {
 						},
 					]
 				: []
-		return [...logGroup, ...foundGroups, ...goToHits, ...doHits, ...askHits]
+		return [...(byId ? [byId] : []), ...logGroup, ...foundGroups, ...goToHits, ...doHits, ...askHits]
 	}, [
 		assistant,
 		resolvedTheme,
