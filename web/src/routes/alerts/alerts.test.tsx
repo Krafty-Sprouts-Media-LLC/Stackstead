@@ -612,6 +612,26 @@ describe('Alerts', () => {
 		expect(screen.getByRole('radio', { name: 'Open · 1' })).toBeInTheDocument()
 	})
 
+	// #2325: a rule turned off was shown nowhere, and nothing turned it back on.
+	it('lists the rules turned off, and an admin turns one back on', async () => {
+		let mutes = [{ kind: 'site-down', subjectId: 'c1', name: 'shop.example' }]
+		const calls = api('admin', {
+			[`GET ${W}/alerts/mutes`]: () => ({ body: { mutes } }),
+			[`DELETE ${W}/alerts/mute`]: () => {
+				mutes = []
+				return { body: { ok: true } }
+			},
+		})
+		renderAt('/w1/alerts')
+		const off = await screen.findByRole('region', { name: /Rules turned off/ })
+		expect(off).toHaveTextContent('shop.example')
+		await userEvent.click(within(off).getByRole('button', { name: /^Turn on .* for shop\.example$/ }))
+		expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ kind: 'site-down', subjectId: 'c1' })
+		await waitFor(() =>
+			expect(screen.queryByRole('region', { name: /Rules turned off/ })).not.toBeInTheDocument(),
+		)
+	})
+
 	it('draws nothing it has not built: no Waiting for your OK, no Coming soon', async () => {
 		api()
 		renderAt('/w1/alerts')

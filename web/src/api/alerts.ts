@@ -151,6 +151,25 @@ export const snoozeAlert = (ws: string, id: string, until: SnoozeFor) =>
 export const muteRule = (ws: string, kind: string, subjectId: string) =>
 	api(`${base(ws)}/mute`, { method: 'POST', body: { kind, subjectId } })
 
+/** A rule turned off for one app, server or address (#2325). */
+export interface Mute {
+	kind: string
+	subjectId: string
+	name: string
+	projectId?: string
+	environmentId?: string
+}
+
+/** The rules turned off, each for one thing. */
+export const mutesQuery = (ws: string) =>
+	queryOptions({
+		queryKey: ['alerts', ws, 'mutes'],
+		queryFn: () => api<{ mutes: Mute[] }>(`${base(ws)}/mutes`).then((r) => r.mutes),
+	})
+
+export const unmuteRule = (ws: string, kind: string, subjectId: string) =>
+	api(`${base(ws)}/mute`, { method: 'DELETE', body: { kind, subjectId } })
+
 /** The words for each severity, as the alerts page groups them. */
 export const SEVERITY: Record<Severity, { label: string; note: string; tone: 'err' | 'warn' | 'idle' }> = {
 	outage: { label: 'Outage', note: 'visitors are affected now', tone: 'err' },

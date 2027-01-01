@@ -40,6 +40,7 @@ import { agoTiny, when } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { AlertFix, fixOf } from '@/routes/alerts/alert-fix'
 import { Again, AlertStory, EndedRow } from '@/routes/alerts/ended'
+import { MutedRules } from '@/routes/alerts/muted'
 import { AppTile } from '@/routes/apps/app-header'
 import { atLeast, useCurrentWorkspace } from '@/workspace'
 
@@ -186,9 +187,12 @@ export function AlertsPage() {
 						</>
 					)}
 				</Panel>
-				<Panel title="When alerts fire" match="rules">
-					<RuleList />
-				</Panel>
+				<div className="grid min-w-0 gap-5 max-page:gap-3.75">
+					<MutedRules project={app || undefined} />
+					<Panel title="When alerts fire" match="rules">
+						<RuleList />
+					</Panel>
+				</div>
 			</div>
 			{story && (
 				<AlertStory id={story} known={ended.data ?? []} onOpen={show} onClose={() => show(undefined)} />

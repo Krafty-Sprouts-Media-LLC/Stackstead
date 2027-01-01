@@ -724,3 +724,22 @@ func TestMessageNamesItsApp(t *testing.T) {
 		t.Fatalf("subjects = %q", got)
 	}
 }
+
+// #2283: an alert the control server's last run left open ends with the
+// first good look of this one.
+func TestUnreachedAlertEndsAfterARestart(t *testing.T) {
+	w := newRWorld(t)
+	w.reach = false
+	for range 32 {
+		w.now = w.now.Add(time.Minute)
+		w.step(t)
+	}
+	if w.open(t, alerts.KindControlUnreached) != 1 {
+		t.Fatal("no alert to begin with")
+	}
+	g := &alerts.Gate{Pool: w.pool, E: w.e, Probe: func(context.Context) bool { return true }, Now: func() time.Time { return w.now }}
+	g.Tick(context.Background())
+	if w.open(t, alerts.KindControlUnreached) != 0 {
+		t.Fatal("the alert of the run before stayed open")
+	}
+}

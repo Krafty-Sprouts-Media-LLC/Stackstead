@@ -31,6 +31,7 @@ func (s *server) mountAlerts(h func(string, http.HandlerFunc)) {
 	base := "/api/v1/workspaces/{ws}"
 	h("GET "+base+"/alerts", ws(s.listAlerts))
 	h("GET "+base+"/alerts/count", ws(s.alertCount))
+	h("GET "+base+"/alerts/mutes", ws(s.listMutes))
 	h("GET "+base+"/alerts/{id}", ws(s.getAlert))
 	h("POST "+base+"/alerts/{id}/snooze", act("alert.snooze", id))
 	h("POST "+base+"/alerts/mute", act("alert.mute", nil))
@@ -269,6 +270,39 @@ func (s *server) readAlerts(r *http.Request, f alertFilter) ([]map[string]any, e
 		list = append(list, item)
 	}
 	return list, rows.Err()
+}
+
+// listMutes lists the rules turned off for one thing each (#2325), named as
+// their last alert was: a rule is turned off on an alert. What is gone since
+// has nothing left to turn on.
+func (s *server) listMutes(w http.ResponseWriter, r *http.Request) {
+	all, ids, err := s.visible(r)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	rows, err := s.Pool.Query(r.Context(), `select distinct on (a.kind, a.subject_id) a.kind, a.subject_id, a.name, coalesce(en.project_id, ar.project_id), en.id `+
+		alertScope+` and exists (select 1 from alert_mutes m where m.workspace_id = a.workspace_id and m.kind = a.kind and m.subject_id = a.subject_id)
+			and (a.subject_kind not in ('service', 'check', 'checkin', 'limit') or en.id is not null)
+			and (a.subject_kind <> 'server' or exists (select 1 from servers v where v.id = a.subject_id and v.removed_at is null))
+		order by a.kind, a.subject_id, a.opened_at desc`, workspaceFrom(r), all, ids)
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	type mute struct {
+		Kind          string     `json:"kind"`
+		SubjectID     uuid.UUID  `json:"subjectId"`
+		Name          string     `json:"name"`
+		ProjectID     *uuid.UUID `json:"projectId,omitempty"`
+		EnvironmentID *uuid.UUID `json:"environmentId,omitempty"`
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[mute])
+	if err != nil {
+		WriteError(w, err, s.Logf)
+		return
+	}
+	writeJSON(w, 200, map[string]any{"mutes": append([]mute{}, list...)})
 }
 
 func (s *server) alertCount(w http.ResponseWriter, r *http.Request) {

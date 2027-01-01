@@ -164,3 +164,21 @@ func TestRecentChangeNeedsOnlyOneConnection(t *testing.T) {
 		t.Fatalf("link = %q, want the service's page", c.Link)
 	}
 }
+
+// #2282: an address that was removed is a change of the part it was on,
+// although no table has it any more.
+func TestRecentChangeNamesARemovedAddress(t *testing.T) {
+	w := newRWorld(t)
+	ctx := context.Background()
+	if err := activity.Insert(ctx, w.pool, activity.Entry{WorkspaceID: &w.ws, ActorKind: "person", ActorLabel: "Adaeze", Action: "domain.remove",
+		TargetKind: "domain", TargetID: uuid.NewString(), Summary: "Removed shop.example.com from shop-web", Detail: map[string]any{"serviceId": w.svc}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.pool.Exec(ctx, `update activity set at = $1 where id = (select max(id) from activity)`, w.now.Add(-2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	c, err := alerts.RecentChange(ctx, w.pool, w.ws, w.svc, w.now)
+	if err != nil || c == nil || c.What != "Removed shop.example.com from shop-web" {
+		t.Fatalf("change = %+v, %v", c, err)
+	}
+}

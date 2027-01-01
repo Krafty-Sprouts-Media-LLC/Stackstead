@@ -107,13 +107,20 @@ func Sync(ctx context.Context, q db.Querier) error {
 // incidents past their time.
 func Rollup(ctx context.Context, q db.Querier, now time.Time) error {
 	today := now.UTC().Truncate(24 * time.Hour)
+	// The oldest day in the results has lost its first hours already: a row it
+	// has was made from all of it, and stays (#2307).
+	whole := today.Add(-ResultsKept)
+	if whole.Before(now.Add(-ResultsKept)) {
+		whole = whole.Add(24 * time.Hour)
+	}
 	if _, err := q.Exec(ctx, `insert into uptime_days (check_id, day, up_share, slowest_ms)
 		select check_id, (at at time zone 'UTC')::date,
 		       (count(*) filter (where up))::real / nullif(count(*) filter (where up is not null), 0), max(ms)
 		from uptime_results where at >= $1 and at < $2
 		group by 1, 2
-		on conflict (check_id, day) do update set up_share = excluded.up_share, slowest_ms = excluded.slowest_ms`,
-		today.Add(-ResultsKept), today); err != nil {
+		on conflict (check_id, day) do update set up_share = excluded.up_share, slowest_ms = excluded.slowest_ms
+		where excluded.day >= $3::date`,
+		today.Add(-ResultsKept), today, whole.Format(time.DateOnly)); err != nil {
 		return err
 	}
 	for _, s := range []struct {

@@ -8,8 +8,10 @@ package fleet
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -47,6 +49,9 @@ type topic struct {
 	viewers map[*Viewer]bool
 	recent  []proto.LogLine // as received; masked per viewer
 	kept    int             // lineCost of recent
+	// last is each copy's newest line, and had the same as its helper came
+	// back: it sends the last 15 minutes again, which viewers have.
+	last, had map[string]time.Time
 }
 
 // lineCost is what a line is counted as against a byte limit: its text and
@@ -135,7 +140,7 @@ func (l *Logs) Watch(ctx context.Context, server uuid.UUID, service string, mask
 	t := l.topics[k]
 	first := t == nil
 	if first {
-		t = &topic{server: server, service: service, viewers: map[*Viewer]bool{}}
+		t = &topic{server: server, service: service, viewers: map[*Viewer]bool{}, last: map[string]time.Time{}}
 		l.topics[k] = t
 	}
 	for _, line := range t.recent {
@@ -148,6 +153,24 @@ func (l *Logs) Watch(ctx context.Context, server uuid.UUID, service string, mask
 		_ = l.hub.Send(ctx, server, proto.TypeLogsSubscribe, proto.LogsSubscribe{ServiceID: service})
 	}
 	return v
+}
+
+// HelperBack asks a helper that connected for every output still watched on
+// its server: what it followed ended with its last connection, and nobody
+// would ask again while someone watches (#2296).
+func (l *Logs) HelperBack(ctx context.Context, server uuid.UUID) {
+	l.mu.Lock()
+	var ask []string
+	for _, t := range l.topics {
+		if t.server == server {
+			t.had = maps.Clone(t.last)
+			ask = append(ask, t.service)
+		}
+	}
+	l.mu.Unlock()
+	for _, service := range ask {
+		_ = l.hub.Send(ctx, server, proto.TypeLogsSubscribe, proto.LogsSubscribe{ServiceID: service})
+	}
 }
 
 // Stop ends watching; the last viewer to leave stops the helper sending.
@@ -186,6 +209,15 @@ func (l *Logs) Handle(_ context.Context, server uuid.UUID, env proto.Envelope) {
 	t := l.topics[key(server, ll.ServiceID)]
 	if t == nil {
 		return // nobody is watching, or not this server's service
+	}
+	ll.Lines = slices.DeleteFunc(ll.Lines, func(line proto.LogLine) bool {
+		had, again := t.had[line.Container]
+		return again && !line.At.After(had)
+	})
+	for _, line := range ll.Lines {
+		if line.At.After(t.last[line.Container]) {
+			t.last[line.Container] = line.At
+		}
 	}
 	// Every line is cut to the limit (a helper that predates it sends lines
 	// of any length) and carries a level. Helpers that predate levels send

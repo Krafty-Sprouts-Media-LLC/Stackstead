@@ -75,6 +75,7 @@ type Gate struct {
 	probedAt  time.Time               // the last look at the control server's reach
 	probedOK  bool
 	stuck     bool // the "can't confirm its connection" alert is open
+	reached   bool // a look since the start found it connected
 }
 
 func (g *Gate) now() time.Time {
@@ -121,6 +122,11 @@ func (g *Gate) observe(ctx context.Context, ok bool, now time.Time) {
 		}
 		g.cutSince, g.backSince = time.Time{}, now
 		clearStuck, g.stuck = g.stuck, false
+	}
+	if ok && !g.reached {
+		// An alert an earlier run left open ends with the first good look
+		// (#2283).
+		g.reached, clearStuck = true, true
 	}
 	since := g.cutSince
 	g.mu.Unlock()

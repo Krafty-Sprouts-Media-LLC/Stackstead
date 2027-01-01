@@ -280,7 +280,7 @@ func (r *Rules) diskForecastRule(ctx context.Context, ws, server uuid.UUID, name
 		if diskCacheLine(cache) != "" {
 			// The way out is a field, so the dashboard offers it without matching words.
 			a.Cause = &Cause{Strength: Known, Text: what, Short: "Build cache",
-				Action: &CauseAction{Label: "Clear the build cache", Link: a.Link + "/settings?sec=builds"}}
+				Action: &CauseAction{Label: "Clear the build cache", Link: a.Link + buildsSettings}}
 		}
 		return r.E.Raise(ctx, a)
 	case (!growing || days > diskClearDays) && pct < diskClearPct:

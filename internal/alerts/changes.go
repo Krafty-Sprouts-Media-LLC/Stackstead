@@ -89,7 +89,8 @@ func changes(ctx context.Context, q db.Querier, ws, svc uuid.UUID, from, to time
 			select a.at, a.actor_label, '', '', '', a.summary, a.action, a.target_kind, coalesce(a.target_id, '') from activity a
 			where a.workspace_id = $1 and a.at > $3 and a.at <= $4 and a.action = any($5) and (
 				(a.target_kind = 'service' and a.target_id = $2::uuid::text)
-				or (a.target_kind = 'domain' and a.target_id in (select id::text from domains where service_id = $2)))
+				or (a.target_kind = 'domain' and (a.detail->>'serviceId' = $2::uuid::text -- one removed since is in no table (#2282)
+					or a.target_id in (select id::text from domains where service_id = $2))))
 		) c order by at desc limit $6`, ws, svc, from, to, liveActions, limit)
 	if err != nil {
 		return nil, err

@@ -16,6 +16,7 @@ import { agoTiny, day, dayKey } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { OpenProblem } from '@/routes/alerts/AlertsPage'
 import { AlertStory, EndedRow, isBad, kindIcon, kindName, lastedShort } from '@/routes/alerts/ended'
+import { MutedRules } from '@/routes/alerts/muted'
 import { useCurrentWorkspace } from '@/workspace'
 
 const DAY = 86_400_000
@@ -258,6 +259,7 @@ export function AppAlerts({ p, env }: { p: Project; env?: Environment }) {
 						</footer>
 					)}
 				</Panel>
+				<MutedRules project={p.id} env={env?.id} />
 				{endedQ.data && openQ.data && (
 					<Panel title="Last 30 days" match="month">
 						<dl className="m-0 px-5.5 pb-3.5 text-ui @max-dash-m/page:px-4">

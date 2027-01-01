@@ -63,7 +63,7 @@ func TestDeployCause(t *testing.T) {
 		t.Fatalf("no clear cause facts %q", f)
 	}
 	disk := alerts.DeployCause("build", "no space left on device", srv)
-	if f := facts(disk); !strings.Contains(f, "main-01's disk is 100% used") || disk.Action == nil || disk.Action.Link != "/w/x/servers/s/builds" {
+	if f := facts(disk); !strings.Contains(f, "main-01's disk is 100% used") || disk.Action == nil || disk.Action.Link != "/w/x/servers/s/settings?sec=builds" {
 		t.Fatalf("disk facts %q action %+v", f, disk.Action)
 	}
 }

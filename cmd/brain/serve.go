@@ -216,7 +216,12 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	// A helper that connects is asked again for the quiet times it may
 	// still hold for moves that ended (#546, #1433 review).
 	var movesBack atomic.Pointer[backups.Deps]
+	// And for the output people are watching on it (#2296).
+	var watched atomic.Pointer[fleet.Logs]
 	fd.OnHello = func(id uuid.UUID) {
+		if l := watched.Load(); l != nil {
+			go l.HelperBack(runCtx, id)
+		}
 		if reacher != nil {
 			reacher.Kick(id)
 		}
@@ -259,6 +264,7 @@ func serve(ctx context.Context, cfg config.Config, o serveOptions) error {
 	terms.ControlMachine = onControlMachine
 	terms.Register(reg)
 	logs := fleet.NewLogs(hub)
+	watched.Store(logs)
 	// Helpers update themselves to this version, in stages (#52).
 	helperSums := agentSums(cfg.DataDir)
 	rollout = &fleet.Rollout{

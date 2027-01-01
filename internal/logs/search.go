@@ -96,15 +96,22 @@ func SearchParts(ctx context.Context, jobs Jobs, parts []PartOn, q proto.LogQuer
 	byServer := map[uuid.UUID][]PartOn{}
 	order := []uuid.UUID{}
 	for _, p := range parts {
+		if cursors[p.ServiceID.String()] == partDone {
+			continue // every line of it was given on an earlier page
+		}
 		if _, ok := byServer[p.ServerID]; !ok {
 			order = append(order, p.ServerID)
 		}
 		byServer[p.ServerID] = append(byServer[p.ServerID], p)
 	}
 
+	type partPage struct {
+		proto.LogPage
+		part string
+	}
 	type serverOut struct {
 		server  uuid.UUID
-		pages   []proto.LogPage
+		pages   []partPage
 		offline bool
 	}
 	outs := make([]serverOut, len(order))
@@ -124,7 +131,7 @@ func SearchParts(ctx context.Context, jobs Jobs, parts []PartOn, q proto.LogQuer
 					o.pages = nil
 					break
 				}
-				o.pages = append(o.pages, page)
+				o.pages = append(o.pages, partPage{page, p.ServiceID.String()})
 			}
 			outs[i] = o
 		}(i, sid, byServer[sid])
@@ -132,10 +139,18 @@ func SearchParts(ctx context.Context, jobs Jobs, parts []PartOn, q proto.LogQuer
 	wg.Wait()
 
 	var (
-		merged  Merged
+		merged Merged
+		// Where each part goes on on the next page (#2303): below its oldest
+		// line on this one; its page's own end when all of that page is on
+		// this one; where it was when none is.
 		nextMap = map[string]string{}
+		given   = map[string]int{} // each part's lines found
+		ends    = map[string]string{}
 		buckets []proto.LogBucket
 	)
+	for part, at := range cursors {
+		nextMap[part] = at
+	}
 	limit := q.Limit
 	if limit <= 0 || limit > 500 {
 		limit = 500
@@ -146,19 +161,17 @@ func SearchParts(ctx context.Context, jobs Jobs, parts []PartOn, q proto.LogQuer
 			continue
 		}
 		for _, page := range o.pages {
+			for i := range page.Lines {
+				page.Lines[i].ServiceID = page.part
+			}
 			merged.Lines = append(merged.Lines, page.Lines...)
 			merged.Counts = append(merged.Counts, page.Counts...)
 			if page.Partial {
 				merged.Partial = true
 			}
-			if page.Next != "" && len(page.Lines) > 0 {
-				svc := page.Lines[0].ServiceID
-				if svc == "" && len(page.Counts) > 0 {
-					svc = page.Counts[0].ServiceID
-				}
-				if svc != "" {
-					nextMap[svc] = page.Next
-				}
+			given[page.part], ends[page.part] = len(page.Lines), page.Next
+			if page.Next == "" {
+				ends[page.part] = partDone
 			}
 			if len(page.Buckets) > 0 {
 				if buckets == nil {
@@ -186,19 +199,34 @@ func SearchParts(ctx context.Context, jobs Jobs, parts []PartOn, q proto.LogQuer
 		return merged.Lines[i].At.After(merged.Lines[j].At)
 	})
 	if len(merged.Lines) > limit {
-		// Truncation: keep cursors so the next page can continue per part.
-		for _, l := range merged.Lines[limit:] {
-			if l.ServiceID != "" && l.Cursor != "" {
-				if _, ok := nextMap[l.ServiceID]; !ok {
-					nextMap[l.ServiceID] = l.Cursor
-				}
-			}
-		}
 		merged.Lines = merged.Lines[:limit]
 	}
-	merged.Next = encodePartCursors(nextMap)
+	kept, oldest := map[string]int{}, map[string]string{}
+	for _, l := range merged.Lines {
+		kept[l.ServiceID]++
+		oldest[l.ServiceID] = l.Cursor
+	}
+	for part, end := range ends {
+		switch {
+		case kept[part] == given[part]:
+			nextMap[part] = end
+		case kept[part] > 0:
+			nextMap[part] = oldest[part]
+		default:
+			nextMap[part] = cursors[part] // none of its lines fitted: asked again
+		}
+	}
+	for _, at := range nextMap {
+		if at != partDone {
+			merged.Next = encodePartCursors(nextMap)
+			break
+		}
+	}
 	return merged, nil
 }
+
+// partDone is the cursor of a part with no older line.
+const partDone = "end"
 
 func encodePartCursors(m map[string]string) string {
 	if len(m) == 0 {

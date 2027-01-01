@@ -477,3 +477,42 @@ func TestAlertStory(t *testing.T) {
 		t.Errorf("no such alert = %d, want 404", code)
 	}
 }
+
+// #2325: the rules turned off are listed, to those who may see what each is
+// about, and turned back on.
+func TestMutedRulesAreListed(t *testing.T) {
+	e := newAlertEnv(t)
+	c, ws := e.admin()
+	proj, _, svc, _ := e.project(t, c, ws)
+	base := "/api/v1/workspaces/" + ws
+	_, other := e.do(c, "POST", base+"/projects", map[string]any{"name": "Other"})
+	e.raise(t, ws, alerts.KindStopped, "service", svc, "web")
+	mute := map[string]any{"kind": alerts.KindStopped, "subjectId": svc}
+	if code, out := e.do(c, "POST", base+"/alerts/mute", mute); code != 200 {
+		t.Fatalf("mute = %d %v", code, out)
+	}
+	list := func(who *http.Client) []any {
+		t.Helper()
+		code, out := e.do(who, "GET", base+"/alerts/mutes", nil)
+		if code != 200 {
+			t.Fatalf("mutes = %d %v", code, out)
+		}
+		return out["mutes"].([]any)
+	}
+	if got := list(c); len(got) != 1 || got[0].(map[string]any)["name"] != "web" || got[0].(map[string]any)["projectId"] != proj {
+		t.Fatalf("mutes = %v", got)
+	}
+	dev, devID := e.join(c, ws, "dev@example.com", "developer")
+	if code, out := e.do(c, "PUT", base+"/members/"+devID+"/projects", map[string]any{"projectIds": []string{other["id"].(string)}}); code != 200 {
+		t.Fatalf("set projects = %d %v", code, out)
+	}
+	if got := list(dev); len(got) != 0 {
+		t.Fatalf("someone who may not see the app is told %v", got)
+	}
+	if code, out := e.do(c, "DELETE", base+"/alerts/mute", mute); code != 200 {
+		t.Fatalf("unmute = %d %v", code, out)
+	}
+	if got := list(c); len(got) != 0 {
+		t.Fatalf("after turning it on = %v", got)
+	}
+}
