@@ -3638,6 +3638,17 @@ func (e *Engine) rollbackRequest(ctx context.Context, tx pgx.Tx, c actions.Call,
 		named = covered
 	}
 	summary := "Rolled back " + serviceNames(named) + " to " + old.Tag
+	// A database whose older deploy recorded only a moving tag ("18") would
+	// be pinned to what that tag is today: it stays as it runs, and that is
+	// said (#1764).
+	for _, s := range svcs {
+		snap, ok := snaps[s.ID]
+		if ok && s.Kind == services.KindDatabase && !strings.Contains(snap.Tag, "@") && strings.Contains(s.LiveTag, "@") {
+			snap.Tag = s.LiveTag
+			snaps[s.ID] = snap
+			summary += "; " + s.Name + " keeps the version it runs, as that deploy did not record its own"
+		}
+	}
 
 	// Images built from Git run as they were: the server is asked
 	// whether it still has each one, by its image ID.
